@@ -24,7 +24,7 @@ source (.vel) + imported .vel files
        Wasm       -> .wasm binary
 ```
 
-### Browser compiler bundle (v0.7, updated v0.10)
+### Browser compiler bundle (v0.7, updated v0.13)
 
 `compiler/src/browser.ts` is the browser entry: it parses, loads, checks and
 emits Wasm for a multi-file project. `scripts/build_playground.mjs` bundles it
@@ -37,7 +37,8 @@ stdlib or preset text is copied by hand. The playground calls
 `VelithPlayground.compileProject(files, entry)`, which returns Wasm bytes or a
 diagnostics list with code, file, line, column, message, help and text;
 `VelithPlayground.compile(source)` remains for single-file callers. The
-bundle is 155,942 bytes (152.3 KB) in v0.10. The module loader accepts
+bundle is 218,283 bytes (213.2 KB) in v0.13, with seven generated presets
+and the bundled `stdlib/json.vel`. The module loader accepts
 virtual project and stdlib maps so the browser uses the same import and E0406
 rules as the CLI; see [10-web-and-playground.md](10-web-and-playground.md).
 
@@ -47,7 +48,8 @@ rules as the CLI; see [10-web-and-playground.md](10-web-and-playground.md).
 | --- | --- | --- |
 | Lexer | `compiler/src/lexer.ts` | Turns text into tokens. Skips comments and spaces. Reports bad characters and unterminated strings or comments. |
 | Parser | `compiler/src/parser.ts` | Builds the AST from tokens. Reports syntax errors with a hint. |
-| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. `import web` resolves to the built-in DOM module (v0.7). |
+| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, then (v0.13) dependency package entries and modules, the `tensor`/`nn`/`json` stdlib, and built-ins `web` (v0.7) and `io` (v0.13). Accepts `::` and `/` module paths, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. |
+| Manifest loader | `compiler/src/manifest.ts` | Reads `velith.toml` (name, version, entry, `[dependencies]` path entries), loads transitive local path dependencies, rejects missing/broken/cyclic manifests with E0407, and finds the closest manifest upward from the current folder (v0.13). |
 | Type checker | `compiler/src/checker.ts` | Infers and checks types. Builds the typed IR. Reports type errors. |
 
 ### Typed IR
@@ -61,8 +63,8 @@ new back ends easy to add.
 
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
-| C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins, `if` expressions, interpolation lowered to string concatenation, nested/module functions) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6) |
+| C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins including `from_codepoint`, `if` expressions, interpolation lowered to string concatenation, nested/module functions, native `std/io`, `main(int argc, char** argv)` with program args) |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13); `std/io` calls are rejected with E0401 |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -113,6 +115,10 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
 - `print` calls host imports in module `env`: `print_i64`, `print_f64`,
   `print_bool` and `print_str(ptr)`. The host (browser or Node.js) supplies
   them, and reads a string with the length-prefix layout above.
+- `from_codepoint(n)` (v0.13) calls the host import `from_codepoint_code(cp)
+  -> i32`; the host writes the UTF-8 bytes for the code point into memory
+  and returns a pointer, or returns `0` for an invalid code point. `print`
+  writes to stdout; `std/io` is rejected with E0401 on Wasm.
 - `str(Float)` calls the host import `str_f64(f64) -> i32`; the host formats
   the number like `%.15g`, writes it into memory with `__vel_alloc` and
   returns the pointer. `int(String)` calls `parse_i64(ptr) -> i64` and
@@ -152,6 +158,14 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
 - From v0.8, `assert` calls `vel_assert(cond, line, message)` which prints
   `runtime error: assertion failed at line N` (plus `: message` when a
   message is given) to standard error and exits with code 1.
+- `std/io` calls lower to `vel_io_*` helpers in the runtime header (v0.13):
+  file reads/writes/appends, existence, remove, recursive `make_dir`,
+  sorted `list_dir`, `args`, `env`, `read_line`, `print` (no added newline)
+  and `eprintln` (one newline, stderr). Runtime failures print
+  `runtime error: io::<name>: ...` and exit 1. Program arguments come from the
+  native `main(int argc, char** argv)`.
+- `from_codepoint(n)` is emitted inline on C and shared with Wasm semantics:
+  valid code point gives its UTF-8 bytes, otherwise `""`.
 - Generated C is C99. It compiles with `clang -O2` and `gcc -O2`.
 
 ## Command line
@@ -160,25 +174,41 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 
 | Command | Job | Status |
 | --- | --- | --- |
-| `velith check <file>` | Lex, parse and type-check. Print errors. No output files. | Implemented |
-| `velith run <file>` | Build for the host and run the program. | Implemented |
-| `velith build <file> -o <out>` | Build a native binary. | Implemented |
-| `velith build --target wasm <file> -o <out.wasm>` | Build a Wasm module. | Implemented |
-| `velith emit-c <file>` | Print the generated C to standard output. | Implemented |
+| `velith init <name>` | Create `<name>/velith.toml` and `<name>/src/main.vel`. | Implemented (v0.13) |
+| `velith check [<file>]` | Lex, parse and type-check. With no file, use the closest `velith.toml` entry. Print errors. No output files. | Implemented |
+| `velith run [<file>] [-- args...]` | Build for the host and run. With no file, use the project entry; arguments after `--` reach `io::args()`. | Implemented (project mode v0.13) |
+| `velith build [<file>] [-o <out>]` | Build a native binary. With no file, write `dist/<name>` from the manifest. | Implemented (project mode v0.13) |
+| `velith build --target wasm [<file>] [-o <out.wasm>]` | Build a Wasm module. With no file, write `dist/<name>.wasm`. | Implemented (project mode v0.13) |
+| `velith emit-c [<file>]` | Print the generated C to standard output. | Implemented |
 | `velith fmt [--check] [file\|dir ...]` | Format source files in place; `--check` lists files that would change and exits 1 without writing. | Implemented (v0.8) |
 | `velith lint [--deny] [file\|dir ...]` | Report warnings with code, line, column and message; `--deny` makes them errors (exit 1). | Implemented (v0.8) |
 | `velith test [--filter <text>] [file\|dir ...]` | Find `#[test]` functions and run each on both back ends. | Implemented (v0.8) |
 | `velith add`, `remove`, `install`, `publish` | Package manager commands. | Planned (phase 2) |
 | `velith repl` | Interactive prompt. | Planned (phase 2) |
 
-`check`, `run`, `build` and `emit-c` take the root `.vel` file of a project.
-`import` resolves files next to the importing file, so `velith run app.vel`
-builds `app.vel` plus every module it imports. `fmt`, `lint` and `test` take
+`check`, `run`, `build` and `emit-c` take an optional root `.vel` file. With
+no file they read the closest `velith.toml` upward from the current folder
+and use its `entry`; `velith build` creates `dist/` when needed. An explicit
+file still works and picks up the closest manifest's dependencies. `import`
+resolves local files first, then dependency packages (entry by package name,
+plain module names in dependency entry folders), then stdlib (`tensor`, `nn`,
+`json`) and built-ins (`web`, `io`). See
+[14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md). `fmt`, `lint` and `test` take
 one or more `.vel` files or directories (default `.`), walk directories in
 sorted order and skip `node_modules`, `.git`, `.velith`, `dist`, `build`,
 `out` and `target`.
 
 ## Developer tools (v0.8)
+
+### Imports and new names (v0.13)
+
+`velith fmt` prints import module paths with `::` or `/` as written
+(`import std::io as io`, `import std/json`). Calls and type annotations with
+`std::io::read_file`, `json::parse`, `std::json::Json` and `from_codepoint(n)`
+format like other calls and paths. `velith lint` computes the default alias
+of `std::io` / `std/io` as `io` and `std::json` / `std/json` as `json`, and
+counts full-path calls as uses of the import (W0501). `from_codepoint` is a
+reserved built-in name (E0316).
 
 ### `velith fmt`
 
@@ -297,7 +327,7 @@ Error code groups:
 | `E01xx` | Lexer | bad character, unterminated string, unterminated block comment |
 | `E02xx` | Parser | expected expression, missing `}`, bad statement |
 | `E03xx` | Type checker | type mismatch, unknown name, wrong argument count, missing return |
-| `E04xx` | Driver and back ends | file not found, unsupported feature for a target, C compiler failed |
+| `E04xx` | Driver and back ends | file not found (E0405), module/import errors (E0406), manifest errors and dependency cycles (E0407), unsupported feature for a target (`web`/`std/io` on the wrong back end, E0401), C compiler failed |
 
 The exact list of codes lives in the compiler source and grows with it.
 

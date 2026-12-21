@@ -1,0 +1,312 @@
+// todo: a small command-line todo list that saves JSON in a file (v0.13).
+import std::io as io
+import std::json as json
+
+fn help_text() -> String {
+    return "todo - keep a small todo list in a JSON file\n\nUsage:\n  todo add <text...>            Add an item\n  todo list [all|open|done]     List items (open first, sorted by title)\n  todo done <id>                Mark an item as done\n  todo remove <id>              Delete an item; later ids move down\n  todo clear                    Remove every item\n  todo help                     Show this help\n\nOptions:\n  --file <path>                 Use this JSON file (default: todo.json or $VELITH_TODO_FILE)\n\nExamples:\n  todo add Buy milk\n  todo list\n  todo done 1\n  todo list open\n  todo remove 2\n"
+}
+
+fn is_number(text: String) -> Bool {
+    if len(text) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        if !contains("0123456789", ch) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn make_item(title: String) -> json::Json {
+    let item = json::object
+    let item2 = json::set(item, "title", json::string(title))
+    return json::set(item2, "done", json::boolean(false))
+}
+
+fn item_title(item: json::Json) -> String {
+    return json::as_string(json::get(item, "title"))
+}
+
+fn item_done(item: json::Json) -> Bool {
+    return json::as_bool(json::get(item, "done"))
+}
+
+fn load_items(path: String) -> json::Json {
+    if !io::file_exists(path) {
+        return json::array
+    }
+    let text = trim(io::read_file(path))
+    if len(text) == 0 {
+        return json::array
+    }
+    return json::parse(text)
+}
+
+fn save_items(path: String, items: json::Json) {
+    io::write_file(path, json::serialize(items) + "\n")
+}
+
+fn join_rest(parts: List<String>, start: Int) -> String {
+    let words: List<String> = []
+    var i = start
+    while i < len(parts) {
+        push(words, parts[i])
+        i = i + 1
+    }
+    return join(words, " ")
+}
+
+fn char_rank(ch: String) -> Int {
+    let lc = lower(ch)
+    if len(lc) == 1 {
+        let letters = index_of("abcdefghijklmnopqrstuvwxyz", lc)
+        if letters >= 0 {
+            return letters + 10
+        }
+        let digits = index_of("0123456789", lc)
+        if digits >= 0 {
+            return digits + 2
+        }
+    }
+    return 100
+}
+
+fn compare_titles(a: String, b: String) -> Int {
+    var limit = len(a)
+    if len(b) < limit {
+        limit = len(b)
+    }
+    var i = 0
+    while i < limit {
+        let ca = char_at(a, i)
+        let cb = char_at(b, i)
+        var la = lower(ca)
+        var lb = lower(cb)
+        if len(la) == 0 {
+            la = ca
+        }
+        if len(lb) == 0 {
+            lb = cb
+        }
+        if la != lb {
+            let ra = char_rank(la)
+            let rb = char_rank(lb)
+            if ra < rb {
+                return -1
+            }
+            if ra > rb {
+                return 1
+            }
+            return 1
+        }
+        var step = len(ca)
+        if step < 1 {
+            step = 1
+        }
+        i = i + step
+    }
+    if len(a) < len(b) {
+        return -1
+    }
+    if len(a) > len(b) {
+        return 1
+    }
+    return 0
+}
+
+fn compare_items(items: json::Json, a: Int, b: Int) -> Int {
+    let da = item_done(json::get_index(items, a))
+    let db = item_done(json::get_index(items, b))
+    if da != db {
+        if da {
+            return 1
+        }
+        return -1
+    }
+    return compare_titles(
+        item_title(json::get_index(items, a)),
+        item_title(json::get_index(items, b)),
+    )
+}
+
+fn sorted_indices(items: json::Json) -> List<Int> {
+    let idx: List<Int> = []
+    var i = 0
+    while i < json::length(items) {
+        push(idx, i)
+        i = i + 1
+    }
+    var k = 1
+    while k < len(idx) {
+        let key = idx[k]
+        var j = k - 1
+        while j >= 0 && compare_items(items, idx[j], key) > 0 {
+            j = j - 1
+        }
+        remove_at(idx, k)
+        insert(idx, j + 1, key)
+        k = k + 1
+    }
+    return idx
+}
+
+fn print_list(items: json::Json, view: String) {
+    let order = sorted_indices(items)
+    var shown = 0
+    var i = 0
+    while i < len(order) {
+        let id = order[i]
+        let item = json::get_index(items, id)
+        let done = item_done(item)
+        let keep = view == "all" || view == "open" && !done || view == "done" && done
+        if keep {
+            if done {
+                print("#{from_int(id + 1)} [x] {item_title(item)}")
+            } else {
+                print("#{from_int(id + 1)} [ ] {item_title(item)}")
+            }
+            shown = shown + 1
+        }
+        i = i + 1
+    }
+    if shown == 0 {
+        if view == "open" {
+            print("No open items.")
+        } else if view == "done" {
+            print("No done items.")
+        } else {
+            print("No items yet. Add one with: todo add <text>")
+        }
+    }
+}
+
+fn remove_at_index(items: json::Json, index: Int) -> json::Json {
+    var out = json::array
+    var i = 0
+    while i < json::length(items) {
+        if i != index {
+            out = json::array_push(out, json::get_index(items, i))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn parse_id(text: String) -> Int {
+    if !is_number(text) {
+        return -1
+    }
+    let value = int(text)
+    if value <= 0 {
+        return -1
+    }
+    return value
+}
+
+fn run(parts: List<String>, path: String) -> Int {
+    if len(parts) == 0 {
+        io::print(help_text())
+        return 0
+    }
+    let cmd = parts[0]
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        io::print(help_text())
+        return 0
+    }
+    let items = load_items(path)
+    if cmd == "list" {
+        var view = "all"
+        if len(parts) > 1 {
+            view = parts[1]
+        }
+        if view != "all" && view != "open" && view != "done" {
+            io::eprintln("todo: unknown list view `{view}`. Use all, open or done.")
+            return 1
+        }
+        print_list(items, view)
+        return 0
+    }
+    if cmd == "add" {
+        let title = join_rest(parts, 1)
+        if len(title) == 0 {
+            io::eprintln("todo: add needs some text. For example: todo add Buy milk")
+            return 1
+        }
+        let next = json::array_push(items, make_item(title))
+        save_items(path, next)
+        print("Added: {title}")
+        return 0
+    }
+    if cmd == "done" {
+        if len(parts) < 2 {
+            io::eprintln("todo: done needs an item id. For example: todo done 1")
+            return 1
+        }
+        let id = parse_id(parts[1])
+        if id < 1 || id > json::length(items) {
+            io::eprintln("todo: no item with id `{parts[1]}`. Run `todo list` to see ids.")
+            return 1
+        }
+        let item = json::get_index(items, id - 1)
+        let title = item_title(item)
+        if item_done(item) {
+            print("Already done: {title}")
+            return 0
+        }
+        let changed = json::set(item, "done", json::boolean(true))
+        let next = json::set_index(items, id - 1, changed)
+        save_items(path, next)
+        print("Done: {title}")
+        return 0
+    }
+    if cmd == "remove" {
+        if len(parts) < 2 {
+            io::eprintln("todo: remove needs an item id. For example: todo remove 1")
+            return 1
+        }
+        let id = parse_id(parts[1])
+        if id < 1 || id > json::length(items) {
+            io::eprintln("todo: no item with id `{parts[1]}`. Run `todo list` to see ids.")
+            return 1
+        }
+        let title = item_title(json::get_index(items, id - 1))
+        let next = remove_at_index(items, id - 1)
+        save_items(path, next)
+        print("Removed: {title}")
+        return 0
+    }
+    if cmd == "clear" {
+        let count = json::length(items)
+        save_items(path, json::array)
+        if count == 1 {
+            print("Cleared 1 item.")
+        } else {
+            print("Cleared {from_int(count)} items.")
+        }
+        return 0
+    }
+    io::eprintln("todo: unknown command `{cmd}`. Run `todo help`.")
+    return 1
+}
+
+fn main() -> Int {
+    let all = io::args
+    var path = io::env("VELITH_TODO_FILE")
+    if len(path) == 0 {
+        path = "todo.json"
+    }
+    var start = 0
+    if len(all) > 0 && (all[0] == "--file" || all[0] == "-f") {
+        if len(all) < 2 || len(all[1]) == 0 {
+            io::eprintln("todo: --file needs a path. For example: todo --file todo.json list")
+            return 1
+        }
+        path = all[1]
+        start = 2
+    }
+    return run(slice(all, start, len(all)), path)
+}

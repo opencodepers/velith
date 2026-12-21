@@ -167,6 +167,18 @@ export class Parser {
   private parseImport(): import("./ast.ts").ImportDecl {
     const kw = this.expect("import", "`import`");
     const module = this.expectIdent("a module name after `import`");
+    // v0.13: standard library paths `std::io`, `std/io`, `std::json`, `std/json`.
+    let fullName = module.name;
+    while (this.check("::") || this.check("/")) {
+      const sep = this.check("::") ? "::" : "/";
+      this.advance();
+      const part = this.expectIdent("a module name part after `::`");
+      fullName += sep + part.name;
+    }
+    if (fullName !== module.name) {
+      module.name = fullName;
+      module.pos = { ...module.pos };
+    }
     let alias: Ident | null = null;
     if (this.check("as")) {
       this.advance();

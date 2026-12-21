@@ -372,7 +372,7 @@ class CFunction {
   extendedBuiltin(e: Extract<IrExpr, { kind: "builtin" }>): string | null {
     const name = e.name;
     const args = e.args;
-    if (name === "split" || name === "replace" || name === "join" || name === "trim" || name === "upper" || name === "lower" || name === "contains" || name === "index_of" || name === "starts_with" || name === "ends_with" || name === "parse_int" || name === "parse_float" || name === "from_int" || name === "from_float" || name === "char_at" || name === "slice") {
+    if (name === "split" || name === "replace" || name === "join" || name === "trim" || name === "upper" || name === "lower" || name === "contains" || name === "index_of" || name === "starts_with" || name === "ends_with" || name === "parse_int" || name === "parse_float" || name === "from_int" || name === "from_float" || name === "from_codepoint" || name === "char_at" || name === "slice") {
       const first = exprType(args[0]!);
       if (name === "split") return `vel_str_split(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
       if (name === "join") return `vel_str_join(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
@@ -386,6 +386,7 @@ class CFunction {
       if (name === "parse_float") return `vel_str_to_f64(${this.expr(args[0]!)})`;
       if (name === "from_int") return `vel_str_i64(${this.expr(args[0]!)})`;
       if (name === "from_float") return `vel_str_f64(${this.expr(args[0]!)})`;
+      if (name === "from_codepoint") return `vel_from_codepoint(${this.expr(args[0]!)})`;
       if (name === "char_at") return `vel_str_char_at(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
       if (name === "contains" || name === "index_of") {
         if (first === "String") {
@@ -668,6 +669,43 @@ class CFunction {
       }
       case "web":
         throw new Error("internal error: web call reached the C back end");
+      case "io": {
+        const a = e.args.map((x) => this.expr(x));
+        switch (e.op) {
+          case "read_file":
+            return `vel_io_read_file(${a[0]})`;
+          case "write_file":
+            this.emit(`vel_io_write_file(${a[0]}, ${a[1]}, 0);`);
+            return "((void)0)";
+          case "append_file":
+            this.emit(`vel_io_write_file(${a[0]}, ${a[1]}, 1);`);
+            return "((void)0)";
+          case "file_exists":
+            return `vel_io_file_exists(${a[0]})`;
+          case "remove_file":
+            this.emit(`vel_io_remove_file(${a[0]});`);
+            return "((void)0)";
+          case "make_dir":
+            this.emit(`vel_io_make_dir(${a[0]});`);
+            return "((void)0)";
+          case "list_dir":
+            return `vel_io_list_dir(${a[0]})`;
+          case "args":
+            return "vel_io_args()";
+          case "env":
+            return `vel_io_env(${a[0]})`;
+          case "read_line":
+            return "vel_io_read_line()";
+          case "print":
+            this.emit(`vel_io_print(${a[0]});`);
+            return "((void)0)";
+          case "eprintln":
+            this.emit(`vel_io_eprintln(${a[0]});`);
+            return "((void)0)";
+          default:
+            throw new Error(`internal error: unknown io op ${e.op}`);
+        }
+      }
       case "builtin":
         return this.builtin(e);
     }
@@ -734,6 +772,9 @@ function rejectWebProgram(mod: IrModule): void {
       case "bool":
       case "string":
       case "var":
+        return;
+      case "io":
+        for (const a of e.args) visitExpr(a);
         return;
       case "call":
         for (const a of e.args) visitExpr(a);
@@ -919,7 +960,8 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   }
   const mainFn = mod.functions.find((f) => f.name === entry);
   if (!mainFn) throw new Error(`internal error: module has no ${entry} function`);
-  out.push("int main(void) {");
+  out.push("int main(int argc, char** argv) {");
+  out.push("    vel_io_set_args(argc, argv);");
   if (mainFn.returnType === "Int") {
     out.push(`    return (int)${cFnName(entry)}();`);
   } else {

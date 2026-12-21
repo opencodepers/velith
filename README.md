@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.12.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.13.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -32,7 +32,11 @@ from one codebase.
 > `filter` and `fold` built-ins. v0.12 adds stateful `web::on` handlers
 > that take capturing closures, a deeper standard library of string, list
 > and math built-ins, and a second real app: a budget tracker in
-> `demos/budget.vel`. Syntax and features can change before v1.0.
+> `demos/budget.vel`. v0.13 adds real command-line tools: `velith.toml`
+> manifests with local path dependencies, `velith init`, project-mode
+> `velith build` and `velith run`, the native-only `std/io` module, the
+> `std/json` module on both back ends, and a real todo CLI in
+> `examples/todo/`. Syntax and features can change before v1.0.
 
 ## Live demos
 
@@ -58,13 +62,17 @@ Three more pages use the same design system:
   capturing `web::on` handlers, shared list state cells, add and delete,
   category filters in the rail, a total, per-category totals, and empty and
   error states. State lives in Wasm memory for the page session.
+- **Todo CLI walkthrough:** https://opencodepers.github.io/velith/todo.html —
+  the `examples/todo/` project, its `velith.toml`, the `std/io` and
+  `std/json` calls, and the recorded terminal transcript with commands and
+  output.
 - **Playground:** https://opencodepers.github.io/velith/playground.html —
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
-  `tensor` and `nn` sources, and built-in `web` with the same E0406 rules as
-  the CLI. Six ready projects are generated from the repository examples
+  `tensor`, `nn` and `json` sources, and built-in `web` with the same E0406 rules as
+  the CLI. Seven ready projects are generated from the repository examples
   (XOR training, DOM panel, stateful handler, struct + match + list, two-file
-  module, tensor shapes + matmul). The project autosaves in this browser; Ctrl/Cmd+Enter
+  module, tensor shapes + matmul, JSON parse + edit). The project autosaves in this browser; Ctrl/Cmd+Enter
   runs; errors show file, line and column and jump to the spot. Compilation
   is local and nothing is sent to a server.
 
@@ -140,6 +148,16 @@ node scripts/bench_matmul.mjs
 node compiler/src/cli.ts test tests-project
 node compiler/src/cli.ts test --filter add tests-project
 
+# Make a project with velith.toml and build it from the manifest
+node compiler/src/cli.ts init myapp
+(cd myapp && node ../compiler/src/cli.ts build && node ../compiler/src/cli.ts run)
+
+# Build and use the real todo CLI in examples/todo
+(cd examples/todo && node ../../compiler/src/cli.ts build)
+examples/todo/dist/todo --file /tmp/todo-demo.json add Buy milk
+examples/todo/dist/todo --file /tmp/todo-demo.json add "Pay rent"
+examples/todo/dist/todo --file /tmp/todo-demo.json list
+
 # Run a struct, enum, list or built-in example
 node compiler/src/cli.ts run examples/points.vel
 node compiler/src/cli.ts run examples/shapes.vel
@@ -163,13 +181,75 @@ cd compiler && npm install && cd ..
 node scripts/build_playground.mjs
 ```
 
-## What works today (v0.12.0)
+## Todo CLI walkthrough (v0.13)
+
+`examples/todo/` is a `velith init` project with a `velith.toml` manifest. It
+uses `std/io` for files, arguments and output, and `std/json` for its storage.
+The full recorded terminal transcript is in
+[`examples/todo/transcript.txt`](examples/todo/transcript.txt) and on the docs
+site at https://opencodepers.github.io/velith/todo.html.
+
+```sh
+$ cd examples/todo
+$ velith build
+wrote dist/todo (compiled with gcc)
+$ ./dist/todo add "Buy milk"
+Added: Buy milk
+$ ./dist/todo add "Pay rent"
+Added: Pay rent
+$ ./dist/todo add "Call Ada"
+Added: Call Ada
+$ ./dist/todo list
+#1 [ ] Buy milk
+#3 [ ] Call Ada
+#2 [ ] Pay rent
+$ ./dist/todo done 2
+Done: Pay rent
+$ ./dist/todo list open
+#1 [ ] Buy milk
+#3 [ ] Call Ada
+$ ./dist/todo remove 1
+Removed: Buy milk
+$ ./dist/todo clear
+Cleared 2 items.
+$ cat todo.json
+[]
+```
+
+Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
+`clear` and `help`. Items live in `todo.json`; use `--file <path>` or
+`VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
+title, then done items. Ids are 1-based and move down after `remove`.
+
+## What works today (v0.13.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
   to the importer; top-level functions, structs and enums are exported;
   cycles and missing files/exports give E0406. A multi-file project builds
   from its root file in the CLI and both back ends.
+- Projects and manifests (v0.13): `velith.toml` has `name`, `version`,
+  `entry` and `[dependencies]`. `velith init <name>` creates a ready project
+  with `velith.toml` and `src/main.vel`. `velith build`, `velith run` and
+  `velith check` read the closest manifest when no file is given and write
+  native builds to `dist/<name>` (`.wasm` with `--target wasm`). Local path
+  dependencies use `greet = { path = "../lib" }`; `import greet` loads that
+  package's entry and `import helper` searches its entry folder. Broken,
+  missing or cyclic manifests give E0407 with the manifest location. A
+  registry and lockfile are still planned.
+- `std/io` (v0.13, native C back end and native CLI only): `read_file`,
+  `write_file`, `append_file`, `file_exists`, `remove_file`, `make_dir`,
+  `list_dir`, `args`, `env`, `read_line`, `print` and `eprintln`. `print`
+  writes to stdout and `eprintln` to stderr, both without an added newline.
+  `import std::io`, `import std/io` and `import io` all work. Wasm builds
+  reject it with E0401.
+- `std/json` (v0.13, C and Wasm): `stdlib/json.vel` is pure Velith with an
+  `enum Json` for null, bool, number, string, array and object. Functions:
+  `parse`, `serialize`, `get`, `set`, `get_index`, `set_index`, `array_push`,
+  `length`, `null_value`, `boolean`, `number`, `integer`, `string`,
+  `object`, `array`, `as_string`, `as_bool`, `as_number`, `as_int`. Invalid
+  JSON stops with an `invalid JSON:` runtime error that names the reason and
+  byte position; wrong typed get/set has a clear error too.
 - Type checker with local inference: return types, `let` types, integer
   literals that become `Float` when a `Float` is expected.
 - `if` used as an expression (`let x = if a { 1 } else { 2 }`) with both
@@ -190,7 +270,7 @@ node scripts/build_playground.mjs
 - Standard library built-ins (v0.12, no import): strings `split`, `join`,
   `trim`, `replace`, `contains`, `index_of`, `starts_with`, `ends_with`,
   `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `slice`,
-  `from_int`, `from_float`; lists `pop`, `insert`, `remove_at`, `index_of`,
+  `from_int`, `from_float`, `from_codepoint`; lists `pop`, `insert`, `remove_at`, `index_of`,
   `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice`; math `abs`,
   `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random(seed)`.
   `index_of`, `contains` and `slice` work on `String` and `List` by first
@@ -261,6 +341,12 @@ node scripts/build_playground.mjs
   total and per-category totals, invalid-amount and empty states, and
   capturing handlers sharing state lists in Wasm memory. Built from
   `budget.vel` to `budget.wasm` by `scripts/build_demos.mjs`.
+- Todo CLI (`examples/todo/`, v0.13): a real command-line app with a
+  `velith.toml` manifest, JSON file storage, `add`, `list` with `all`/`open`/
+  `done` filters, `done`, `remove`, `clear` and `help`. Open items come first
+  and are sorted by title; ids are 1-based. See
+  `examples/todo/transcript.txt`, `examples/todo/README.md` and
+  `docs/todo.html`.
 - Browser playground (`docs/playground.html`, v0.10): a local TypeScript
   compiler bundle (`docs/playground-compiler.js`, built by
   `scripts/build_playground.mjs` with esbuild) compiles a multi-file project
@@ -270,8 +356,11 @@ node scripts/build_playground.mjs
   plain message and clicking one jumps to the spot. `import tensor`,
   `import nn` and `import web` work, and `import name` resolves project files
   with the CLI module rules. Six ready projects come from the repository
-  examples at build time, including a stateful handler preset. Bundle:
-  196,258 bytes (191.7 KB).
+  examples at build time, including a stateful handler preset and a JSON
+  parse + edit preset. Bundle:
+  218,283 bytes (213.2 KB).
+- Native `from_codepoint(Int) -> String` built-in (v0.13) on C and Wasm;
+  used by `std/json` for `\u` escapes, including surrogate pairs.
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
 - WebAssembly back end: writes a `.wasm` binary directly. Supports numbers,
@@ -295,7 +384,11 @@ functions and top-level functions); methods are not first-class values;
 generic functions cannot be used as values (E0326); closures still have no
 anonymous `fn(...)` expression syntax; imports are whole-file only with no
 `pub` visibility; the C back
-end does not free heap memory yet and rejects the `web` module with E0401;
+end does not free heap memory yet and rejects the `web` module and `std/io`
+with E0401; `std/io` works only on native builds; path dependencies are local
+folders only, with no registry, lockfile, publish or version resolution yet;
+`std/json` numbers are `Float` (no separate integer type) and `serialize`
+writes compact JSON only;
 reference cycles (including cycles through closures) in Wasm are not
 collected; the DOM API has no query selector, style setter, event object or
 fetch helper; playground file names are flat `identifier.vel` names with no
@@ -306,7 +399,7 @@ function called only from another file or from JavaScript still gets W0507
 in its own file; formatter comments inside expressions may move to the next
 statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked);
 `Tensor / Float` is not included. Planned next: more standard library,
-package manager, debugger, language server and `pub` visibility. See
+registry packages, debugger, language server and `pub` visibility. See
 [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
 
 ## Repository layout
@@ -316,9 +409,9 @@ package manager, debugger, language server and `pub` visibility. See
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources (`tasks.vel` and `budget.vel` are the apps), the single-file Wasm loader with DOM glue and a README |
-| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`) and the playground (`playground.html`) served by GitHub Pages |
-| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/playground/` holds playground preset sources) |
-| `stdlib/` | Standard library Velith modules: `tensor.vel` and `nn.vel` |
+| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the todo CLI walkthrough (`todo.html`) and the playground (`playground.html`) served by GitHub Pages |
+| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/playground/` holds playground preset sources) |
+| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel` and `json.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build (bundles `stdlib/` and generates presets from `examples/`) |

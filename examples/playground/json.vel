@@ -1,0 +1,11 @@
+import std::json as json
+
+fn main() {
+    let doc = json::parse("\{\"name\":\"Ada\",\"tags\":[\"math\",\"code\"],\"active\":true\}")
+    let edited = json::set(doc, "name", json::string("Grace"))
+    let edited2 = json::set(edited, "count", json::integer(2))
+    let tags = json::get(edited2, "tags")
+    let tags2 = json::array_push(tags, json::string("json"))
+    print(json::serialize(tags2))
+    print(json::serialize(edited2))
+}

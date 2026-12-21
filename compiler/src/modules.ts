@@ -19,6 +19,7 @@ import type {
   TypeExpr,
 } from "./ast.ts";
 import { err } from "./diagnostics.ts";
+import { IO_FUNCTIONS, ioExportName, ioModuleName } from "./io.ts";
 import { parseProgram } from "./parser.ts";
 import { WEB_FUNCTIONS, webExportName } from "./web.ts";
 
@@ -27,7 +28,16 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 // Standard library modules live at the repository root in stdlib/.
 // They get stable internal prefixes so the checker can recognize tensor ops.
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
-const STDLIB_NAMES = new Set(["tensor", "nn"]);
+const STDLIB_NAMES = new Set(["tensor", "nn", "json"]);
+
+export interface PackageInfo {
+  /** Package name from its own velith.toml. */
+  name: string;
+  /** Absolute path to the package entry file. */
+  entry: string;
+  /** Absolute path to the package folder (the folder with its velith.toml). */
+  dir: string;
+}
 
 export interface ModuleLoadOptions {
   /** Virtual project files keyed by file name, for example `main.vel`.
@@ -35,6 +45,23 @@ export interface ModuleLoadOptions {
   files?: Map<string, string>;
   /** Virtual standard library modules keyed by module name, for example `tensor`. */
   stdlib?: Map<string, string>;
+  /** Path dependencies from velith.toml, keyed by package name. */
+  packages?: Map<string, PackageInfo>;
+  /** Extra folders searched for plain module imports (dependency entry folders). */
+  searchDirs?: string[];
+}
+
+/** Strip `std::` or `std/` from a standard library module name. */
+export function stdlibBaseName(name: string): string {
+  if (name.startsWith("std::")) return name.slice(5);
+  if (name.startsWith("std/")) return name.slice(4);
+  return name;
+}
+
+/** Default alias for an import: the last part of `std::json` or `std/json` is `json`. */
+export function defaultImportAlias(name: string): string {
+  const cut = Math.max(name.lastIndexOf("::"), name.lastIndexOf("/"));
+  return cut >= 0 ? name.slice(cut + (name[cut] === ":" ? 2 : 1)) : name;
 }
 
 interface ImportTarget {
@@ -73,6 +100,7 @@ class ModuleLoader {
   private counter = 0;
   private rootPath = "";
   private builtinWeb: LoadedModule | null = null;
+  private builtinIo: LoadedModule | null = null;
   private options: ModuleLoadOptions;
 
   constructor(options: ModuleLoadOptions = {}) {
@@ -135,42 +163,78 @@ class ModuleLoader {
     // Resolve this file's imports first, recursively loading each target module.
     const imports = new Map<string, ImportTarget>();
     for (const imp of program.imports) {
-      const alias = imp.alias ? imp.alias.name : imp.module.name;
+      const rawName = imp.module.name;
+      const alias = imp.alias ? imp.alias.name : defaultImportAlias(rawName);
       if (imports.has(alias)) {
         throw err("E0406", `module alias \`${alias}\` is imported more than once`, imp.alias ? imp.alias.pos : imp.module.pos, alias.length, "give each import a different alias");
       }
-      if (imp.module.name === "web") {
-        imports.set(alias, { alias, pos: imp.pos, module: this.webModule() });
+      const register = (target: LoadedModule): void => {
+        imports.set(alias, { alias, pos: imp.pos, module: target });
+        // `import std::io` can be called as `io::read_file` or `std::io::read_file`.
+        if (rawName !== alias && !imports.has(rawName)) {
+          imports.set(rawName, { alias: rawName, pos: imp.pos, module: target });
+        }
+      };
+      if (rawName === "web") {
+        register(this.webModule());
         continue;
       }
+      if (ioModuleName(rawName) !== null) {
+        register(this.ioModule());
+        continue;
+      }
+      const baseName = stdlibBaseName(rawName);
       let targetPath = this.virtual
-        ? virtualJoin(dirname(absPath), `${imp.module.name}.vel`)
-        : resolve(dirname(absPath), `${imp.module.name}.vel`);
+        ? virtualJoin(dirname(absPath), `${rawName}.vel`)
+        : resolve(dirname(absPath), `${rawName}.vel`);
       if (!this.fileExists(targetPath)) {
-        if (this.virtual) {
-          if (this.options.stdlib?.has(imp.module.name)) targetPath = `stdlib/${imp.module.name}.vel`;
+        // Path dependency with the same name: load its manifest entry file.
+        const pkg = this.options.packages?.get(rawName);
+        if (pkg && !this.virtual && this.fileExists(pkg.entry)) {
+          targetPath = pkg.entry;
         } else {
-          const stdlibPath = resolve(STDLIB_DIR, `${imp.module.name}.vel`);
-          if (existsSync(stdlibPath)) targetPath = stdlibPath;
+          // Plain module files from dependency entry folders.
+          let found = false;
+          if (!this.virtual) {
+            for (const dir of this.options.searchDirs ?? []) {
+              const candidate = resolve(dir, `${rawName}.vel`);
+              if (existsSync(candidate)) {
+                targetPath = candidate;
+                found = true;
+                break;
+              }
+            }
+          }
+          if (!found) {
+            if (this.virtual) {
+              if (this.options.stdlib?.has(baseName)) targetPath = `stdlib/${baseName}.vel`;
+            } else {
+              const stdlibPath = resolve(STDLIB_DIR, `${baseName}.vel`);
+              if (STDLIB_NAMES.has(baseName) && existsSync(stdlibPath)) targetPath = stdlibPath;
+            }
+          }
         }
       }
       const cycleIdx = this.loading.get(targetPath);
       if (cycleIdx !== undefined) {
         const cycle = [...this.stack.slice(cycleIdx), targetPath].map((p) => basename(p)).join(" -> ");
-        throw err("E0406", `circular import: ${cycle}`, imp.module.pos, imp.module.name.length, "remove one import from the cycle");
+        throw err("E0406", `circular import: ${cycle}`, imp.module.pos, rawName.length, "remove one import from the cycle");
       }
       if (!this.fileExists(targetPath)) {
-        throw err("E0406", `cannot find module file \`${imp.module.name}.vel\``, imp.module.pos, imp.module.name.length, `looked next to \`${basename(displayFile)}\` and in stdlib/; create the file or fix the import name`);
+        const where = this.options.packages && this.options.packages.size > 0
+          ? `looked next to \`${basename(displayFile)}\`, in dependency modules and in stdlib/`
+          : `looked next to \`${basename(displayFile)}\` and in stdlib/`;
+        throw err("E0406", `cannot find module file \`${rawName}.vel\``, imp.module.pos, rawName.length, `${where}; create the file or fix the import name`);
       }
       let source: string;
       try {
         source = this.virtual ? (this.virtualSource(targetPath) ?? "") : readFileSync(targetPath, "utf8");
       } catch {
-        throw err("E0406", `cannot read module file \`${targetPath}\``, imp.module.pos, imp.module.name.length);
+        throw err("E0406", `cannot read module file \`${targetPath}\``, imp.module.pos, rawName.length);
       }
       const targetProgram = parseProgram(targetPath, source);
       const targetModule = this.loadModule(targetProgram, targetPath, targetPath, false);
-      imports.set(alias, { alias, pos: imp.pos, module: targetModule });
+      register(targetModule);
     }
 
     // Build this module's export table (all top-level items are exported).
@@ -225,6 +289,16 @@ class ModuleLoader {
     }
     this.builtinWeb = { path: "<builtin:web>", prefix: "__web__", exports, items: [] };
     return this.builtinWeb;
+  }
+
+  private ioModule(): LoadedModule {
+    if (this.builtinIo) return this.builtinIo;
+    const exports = new Map<string, { canonical: string; kind: ExportKind }>();
+    for (const op of Object.keys(IO_FUNCTIONS)) {
+      exports.set(op, { canonical: ioExportName(op), kind: "fn" });
+    }
+    this.builtinIo = { path: "<builtin:io>", prefix: "__io__", exports, items: [] };
+    return this.builtinIo;
   }
 
   private cycleError(program: Program, absPath: string): never {
@@ -441,7 +515,7 @@ class ModuleLoader {
         return e;
       case "variant": {
         const enumName = e.enumName;
-        if (!enumName.includes("::") && ctx.imports.has(enumName)) {
+        if (ctx.imports.has(enumName)) {
           // Parser shape for a qualified call `alias::fn(...)`.
           const exp = this.resolveModuleExport(ctx, enumName, e.variant.name, e.enumPos);
           if (exp.kind !== "fn") {

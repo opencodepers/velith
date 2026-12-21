@@ -10,13 +10,18 @@ import { generateWasm } from "./codegen_wasm.ts";
 import { err } from "./diagnostics.ts";
 import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
-import { loadProgram } from "./modules.ts";
+import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.12.0";
+export const VERSION = "0.13.0";
+
+export interface CompileOptions extends CheckOptions {
+  /** Project context from velith.toml: path dependencies and module folders. */
+  modules?: ModuleLoadOptions;
+}
 
 /** Lex, parse, type-check and lower to typed IR. Throws CompileError. */
-export function compileSource(file: string, source: string, options: CheckOptions = {}): IrModule {
-  const program = loadProgram(file, source);
+export function compileSource(file: string, source: string, options: CompileOptions = {}): IrModule {
+  const program = loadProgram(file, source, options.modules ?? {});
   const checked = checkProgram(program, options);
   return buildIr(checked);
 }
@@ -69,8 +74,8 @@ export function resetCCompilerCache(): void {
 const C_FLAGS = ["-O2", "-std=c99", "-fwrapv"];
 
 /** Compile a Velith program to a native binary at outPath. Returns the generated C. */
-export function buildNative(file: string, source: string, outPath: string): { cSource: string; compiler: string } {
-  const ir = compileSource(file, source);
+export function buildNative(file: string, source: string, outPath: string, modules?: ModuleLoadOptions): { cSource: string; compiler: string } {
+  const ir = compileSource(file, source, { modules });
   const cSource = generateC(ir);
   const cc = findCCompiler();
   const dir = mkdtempSync(join(tmpdir(), "velith-"));
@@ -97,12 +102,12 @@ export function buildNative(file: string, source: string, outPath: string): { cS
 }
 
 /** Build and run a native program. Returns the exit code. */
-export function runNative(file: string, source: string): number {
+export function runNative(file: string, source: string, args: string[] = [], modules?: ModuleLoadOptions): number {
   const dir = mkdtempSync(join(tmpdir(), "velith-run-"));
   const exe = join(dir, process.platform === "win32" ? "program.exe" : "program");
   try {
-    buildNative(file, source, exe);
-    const r = spawnSync(exe, [], { stdio: "inherit" });
+    buildNative(file, source, exe, modules);
+    const r = spawnSync(exe, args, { stdio: "inherit" });
     if (r.error) {
       throw err("E0403", "cannot start the compiled program", { file, line: 1, col: 1, offset: 0 }, 1, r.error.message);
     }
@@ -150,12 +155,12 @@ export function runNativeIR(ir: IrModule, entry: string): NativeEntryResult {
   }
 }
 
-export function emitC(file: string, source: string): string {
-  return generateC(compileSource(file, source));
+export function emitC(file: string, source: string, modules?: ModuleLoadOptions): string {
+  return generateC(compileSource(file, source, { modules }));
 }
 
-export function buildWasm(file: string, source: string): Uint8Array {
-  return generateWasm(compileSource(file, source));
+export function buildWasm(file: string, source: string, modules?: ModuleLoadOptions): Uint8Array {
+  return generateWasm(compileSource(file, source, { modules }));
 }
 
 export type PrintKind = "Int" | "Float" | "Bool" | "String";
@@ -321,6 +326,11 @@ export function instantiateWasm(
       let len = utf8Len(bytes[i]!);
       if (i + len > bytes.length) len = 1;
       return writeString(new TextDecoder().decode(bytes.subarray(i, i + len)));
+    }) as never,
+    from_codepoint: ((cp: bigint): number => {
+      const n = Number(cp);
+      if (!Number.isInteger(n) || n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return writeString("");
+      return writeString(String.fromCodePoint(n));
     }) as never,
     str_slice: ((ptr: number, start: bigint, end: bigint): number => {
       const bytes = readBytes(ptr);

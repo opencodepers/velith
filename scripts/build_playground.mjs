@@ -76,6 +76,13 @@ const presets = [
     entry: "main.vel",
     files: [{ name: "main.vel", source: repoFile("examples/playground/tensor_shapes.vel") }],
   },
+  {
+    id: "json",
+    name: "JSON parse + edit",
+    description: "Parses JSON with std/json, edits keys and arrays, and prints the serialized result.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/json.vel") }],
+  },
 ];
 
 const virtualModules = {

@@ -15,12 +15,13 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [05-concurrency.md](05-concurrency.md) | Planned async, tasks, threads, channels and the data-race rule |
 | [06-modules.md](06-modules.md) | Modules, imports, visibility and file layout |
 | [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, diagnostics and planned tools |
-| [08-package-manager.md](08-package-manager.md) | Planned package manager, manifest, lockfile, registry and foreign sources |
+| [08-package-manager.md](08-package-manager.md) | Manifest and local path dependencies (v0.13), planned lockfile, registry and foreign sources |
 | [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
 | [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |
 | [11-tensors.md](11-tensors.md) | `tensor` and `nn` modules, shape checks, reverse-mode autodiff, training example and benchmark |
 | [12-methods-and-functions.md](12-methods-and-functions.md) | Struct methods, enums as fields and list elements, function values, closures and `map`/`filter`/`fold` (v0.11) |
 | [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | Stateful `web::on` closures, shared list state cells, and the string/list/math standard library built-ins (v0.12) |
+| [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md) | `velith.toml` projects, `velith init`, project-mode build/run, local path dependencies, `std/io`, `std/json`, `from_codepoint` and the todo CLI (v0.13) |
 
 ## Status words used in this spec
 

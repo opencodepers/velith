@@ -36,6 +36,7 @@ import {
   type Type,
   type VarType,
 } from "./types.ts";
+import { IO_FUNCTIONS, ioOpFromCanonical } from "./io.ts";
 import { WEB_FUNCTIONS, webOpFromCanonical } from "./web.ts";
 
 export interface FnSig {
@@ -80,6 +81,8 @@ export interface CheckResult {
   valueCalls: Map<Expr, Type>;
   /** Built-in web DOM operation for each web call expression. */
   webCalls: Map<Expr, string>;
+  /** Built-in std/io operation for each io call expression. */
+  ioCalls: Map<Expr, string>;
   /** Static tensor shape for expressions whose shape is known. */
   tensorShapes: Map<Expr, number[]>;
   /** Tensor operator lowering for binary expressions (add/sub/mul/div/scale/scale_rev). */
@@ -117,7 +120,7 @@ interface FnContext {
 const BUILTINS = new Set([
   "print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
-  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float",
+  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
   "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
 ]);
@@ -154,6 +157,7 @@ class Checker {
   private valueCalls = new Map<Expr, Type>();
   private exprOwners = new Map<Expr, FnSig>();
   private webCalls = new Map<Expr, string>();
+  private ioCalls = new Map<Expr, string>();
   private tensorShapes = new Map<Expr, number[]>();
   private tensorBinary = new Map<Expr, string>();
   private ctx: FnContext | null = null;
@@ -298,6 +302,7 @@ class Checker {
       fnRefs: this.fnRefs,
       valueCalls: this.valueCalls,
       webCalls: this.webCalls,
+      ioCalls: this.ioCalls,
       tensorShapes: this.tensorShapes,
       tensorBinary: this.tensorBinary,
     };
@@ -1216,6 +1221,32 @@ class Checker {
       this.webCalls.set(e, webOp);
       return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : UNIT;
     }
+    const ioOp = ioOpFromCanonical(e.callee);
+    if (ioOp !== null) {
+      const spec = IO_FUNCTIONS[ioOp]!;
+      const display = `io::${ioOp}`;
+      if (e.args.length !== spec.params.length) {
+        const n = spec.params.length;
+        throw err(
+          "E0303",
+          `\`${display}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+          e.pos,
+          display.length,
+          `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
+        );
+      }
+      const ioType = (name: string): Type =>
+        name === "String" ? STRING : name === "Int" ? INT : name === "Bool" ? BOOL : name === "Unit" ? UNIT : listType(STRING);
+      for (let k = 0; k < e.args.length; k++) {
+        const arg = e.args[k]!;
+        const ptText = spec.params[k]!;
+        const pt = ioType(ptText);
+        const at = this.checkExpr(arg, pt);
+        this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
+      }
+      this.ioCalls.set(e, ioOp);
+      return ioType(spec.ret);
+    }
     const sig = this.lookupFn(e.callee) ?? this.signatures.get(e.callee);
     if (!sig) {
       const b = this.lookup(e.callee) ?? this.lookupCapture(e.callee);
@@ -1373,6 +1404,12 @@ class Checker {
       const a = e.args[0]!;
       const want = name === "from_int" ? INT : FLOAT;
       this.unify(want, this.checkExpr(a, want), a.pos, `\`${name}\` needs an \`${name === "from_int" ? "Int" : "Float"}\``);
+      return STRING;
+    }
+    if (name === "from_codepoint") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      this.unify(INT, this.checkExpr(a, INT), a.pos, "`from_codepoint` needs an `Int` code point");
       return STRING;
     }
     if (name === "char_at") {

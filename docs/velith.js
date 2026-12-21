@@ -171,6 +171,11 @@
       str_f64: function (v) {
         return writeString(formatG(v));
       },
+      from_codepoint: function (cp) {
+        var n = Number(cp);
+        if (!Number.isInteger(n) || n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return writeString("");
+        return writeString(String.fromCodePoint(n));
+      },
       parse_i64: function (ptr) {
         return parseI64(readString(ptr));
       },
