@@ -114,6 +114,11 @@
       parse_f64: function (ptr) {
         return parseF64(readString(ptr));
       },
+      assert_fail: function (ptr, line) {
+        var msg = ptr ? readString(ptr) : "";
+        var where = "runtime error: assertion failed at line " + String(line) + (msg ? ": " + msg : "");
+        throw new Error(where);
+      },
 
       // Built-in `web` DOM module (v0.7). See docs/spec/10-web-and-playground.md.
       web_by_id: function (ptr) {

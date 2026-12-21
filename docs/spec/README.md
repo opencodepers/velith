@@ -9,12 +9,12 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | File | Contents |
 | --- | --- |
 | [01-overview.md](01-overview.md) | What Velith is, its goals, non-goals, target platforms and example programs |
-| [02-syntax.md](02-syntax.md) | Lexical rules, grammar, statements, expressions, precedence, built-ins, entry point |
+| [02-syntax.md](02-syntax.md) | Lexical rules, grammar, statements, expressions, precedence, built-ins, `assert` messages, `#[test]` attribute, entry point |
 | [03-types.md](03-types.md) | Type system, inference, coercions, error reporting, planned type features |
 | [04-memory.md](04-memory.md) | Memory model, safety, planned memory management, C ABI rules |
 | [05-concurrency.md](05-concurrency.md) | Planned async, tasks, threads, channels and the data-race rule |
 | [06-modules.md](06-modules.md) | Modules, imports, visibility and file layout |
-| [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, diagnostics and planned tools |
+| [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, diagnostics and planned tools |
 | [08-package-manager.md](08-package-manager.md) | Planned package manager, manifest, lockfile, registry and foreign sources |
 | [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
 | [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |

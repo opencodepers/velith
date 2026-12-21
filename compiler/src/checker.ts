@@ -100,8 +100,13 @@ interface FnContext {
 const BUILTINS = new Set(["print", "len", "str", "to_string", "int", "float", "assert", "push"]);
 const PRIMITIVES = new Set(["Int", "Float", "Bool", "String", "Unit"]);
 
-export function checkProgram(program: Program): CheckResult {
-  const checker = new Checker(program);
+export interface CheckOptions {
+  /** Test files need no `main`; the test runner picks each `#[test]` function as the entry point. */
+  allowNoMain?: boolean;
+}
+
+export function checkProgram(program: Program, options: CheckOptions = {}): CheckResult {
+  const checker = new Checker(program, options);
   return checker.run();
 }
 
@@ -122,8 +127,11 @@ class Checker {
   private webCalls = new Map<Expr, string>();
   private ctx: FnContext | null = null;
 
-  constructor(program: Program) {
+  private allowNoMain: boolean;
+
+  constructor(program: Program, options: CheckOptions = {}) {
     this.program = program;
+    this.allowNoMain = options.allowNoMain === true;
   }
 
   run(): CheckResult {
@@ -220,8 +228,8 @@ class Checker {
       this.checkConstraint(c);
     }
 
-    // 7. Entry point checks.
-    this.checkMain();
+    // 7. Entry point checks. Test files may have no `main`.
+    if (!this.allowNoMain || this.signatures.has("main")) this.checkMain();
 
     return {
       program: this.program,
@@ -1058,10 +1066,17 @@ class Checker {
       return name === "len" || name === "int" ? INT : name === "float" ? FLOAT : STRING;
     }
     if (name === "assert") {
-      this.expectArgs(e, 1);
+      if (e.args.length < 1 || e.args.length > 2) {
+        throw err("E0303", `\`assert\` takes 1 or 2 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.calleePos, name.length, "write `assert(condition)` or `assert(condition, \"message\")`");
+      }
       const arg = e.args[0]!;
       const at = this.checkExpr(arg, BOOL);
       this.unify(BOOL, at, arg.pos, `\`assert\` needs a \`Bool\`, found \`${typeToString(at)}\``);
+      if (e.args.length === 2) {
+        const msg = e.args[1]!;
+        const mt = this.checkExpr(msg, STRING);
+        this.unify(STRING, mt, msg.pos, `the \`assert\` message needs a \`String\`, found \`${typeToString(mt)}\``);
+      }
       return UNIT;
     }
     // push(list, value)

@@ -123,7 +123,11 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
   `String`, list, struct and enum types work in Wasm.
 - `int(Float)` traps on NaN or a value out of the `Int` range, like the
   native back end stops. `float(Int)` uses `f64.convert_i64_s`. `assert`
-  traps with `unreachable` when the condition is false.
+  traps with `unreachable` when the condition is false. From v0.8, a failing
+  assert calls the host import `assert_fail(ptr: i32, line: i64)` (linked
+  only when the program uses `assert`); the pointer is the optional message
+  string or `0`. The Node driver and `demos/velith.js` read the message and
+  throw `runtime error: assertion failed at line N: message`.
 - Integer division by zero traps, as Wasm requires.
 - The JavaScript loader in `demos/velith.js` implements this ABI, and
   `compiler/src/driver.ts` (`instantiateWasm`) implements it for Node.js
@@ -137,6 +141,9 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
   zero and stop the program with a message on standard error.
 - `print` uses `printf` with `%lld` for `Int`, `%.15g` for `Float`, and
   `true`/`false` for `Bool`.
+- From v0.8, `assert` calls `vel_assert(cond, line, message)` which prints
+  `runtime error: assertion failed at line N` (plus `: message` when a
+  message is given) to standard error and exits with code 1.
 - Generated C is C99. It compiles with `clang -O2` and `gcc -O2`.
 
 ## Command line
@@ -149,14 +156,108 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 | `velith run <file>` | Build for the host and run the program. | Implemented |
 | `velith build <file> -o <out>` | Build a native binary. | Implemented |
 | `velith build --target wasm <file> -o <out.wasm>` | Build a Wasm module. | Implemented |
-
-All commands take the root `.vel` file of a project. `import` resolves files next to the importing file, so `velith run app.vel` builds `app.vel` plus every module it imports.
 | `velith emit-c <file>` | Print the generated C to standard output. | Implemented |
-| `velith fmt` | Format source files. | Planned (phase 2) |
-| `velith lint` | Report style and likely bugs. | Planned (phase 2) |
-| `velith test` | Find and run `test` blocks. | Planned (phase 2) |
+| `velith fmt [--check] [file\|dir ...]` | Format source files in place; `--check` lists files that would change and exits 1 without writing. | Implemented (v0.8) |
+| `velith lint [--deny] [file\|dir ...]` | Report warnings with code, line, column and message; `--deny` makes them errors (exit 1). | Implemented (v0.8) |
+| `velith test [--filter <text>] [file\|dir ...]` | Find `#[test]` functions and run each on both back ends. | Implemented (v0.8) |
 | `velith add`, `remove`, `install`, `publish` | Package manager commands. | Planned (phase 2) |
 | `velith repl` | Interactive prompt. | Planned (phase 2) |
+
+`check`, `run`, `build` and `emit-c` take the root `.vel` file of a project.
+`import` resolves files next to the importing file, so `velith run app.vel`
+builds `app.vel` plus every module it imports. `fmt`, `lint` and `test` take
+one or more `.vel` files or directories (default `.`), walk directories in
+sorted order and skip `node_modules`, `.git`, `.velith`, `dist`, `build`,
+`out` and `target`.
+
+## Developer tools (v0.8)
+
+### `velith fmt`
+
+The formatter works from the parsed AST plus a separate comment scanner, so
+every grammar item in `docs/spec/02-syntax.md` is covered. The style has no
+options:
+
+- **Indentation:** 4 spaces per level, LF line endings, no tabs, one final
+  newline, no trailing whitespace.
+- **Top-level items:** imports stay at the top, one per line, with no blank
+  lines between them; one blank line after the import group; one blank line
+  between every pair of top-level items.
+- **Braces:** K&R style, with `{` on the same line as the header. `else` and
+  `else if` follow the previous `}` on the same line (`} else {`,
+  `} else if cond {`). Empty blocks are written as `{` then a new line then
+  `}`.
+- **Spacing:** spaces around binary operators, `=`, `->` and `=>`; one space
+  after `,` and `:`; no spaces inside `()`, `[]`, `<>`, and around `::` and
+  `.`.
+- **Trailing commas:** every multiline list, argument list, parameter list,
+  struct, enum and match arm ends each entry with `,`. Single-line lists and
+  struct literals use `, ` between entries and no trailing comma.
+- **Width and wrapping:** target width is 100 columns including indentation.
+  A long function header breaks one parameter per line. A long call,
+  variant call, list literal or struct literal breaks after `(` or `{`, puts
+  one item per line indented one level, and adds a trailing comma. A long
+  binary chain breaks after the operator and continues one extra indent
+  level. A long `match` or `if` expression breaks its condition the same
+  way. An `if` expression that fits stays on one line.
+- **Comments:** comment text is never changed. A standalone comment stays
+  with the next item or statement, at the item's indent level. A trailing
+  comment stays on the previous line. Block comments keep their exact text
+  and line layout. A comment inside an expression may move to before the
+  next statement or block boundary, but it is never dropped.
+- **Determinism:** formatting is idempotent: formatting already formatted
+  output changes nothing.
+- **Check mode:** `velith fmt --check` writes nothing, prints one
+  `would format <path>` line per file that would change, prints a count, and
+  exits with code 1 when any file would change.
+
+### `velith lint`
+
+The linter parses one file at a time and never changes it. It prints each
+diagnostic with a code, a line, a column, the source line with a caret and a
+short help line. All rules are warnings (exit code 0) unless `--deny` is
+given; `--deny` prints `error[Wxxxx]` and exits 1 if any warning exists.
+
+| Code | Rule | Plain message example |
+| --- | --- | --- |
+| `W0501` | unused import | import `format` is never used |
+| `W0502` | unused local (`let`/`var`) | local `unused` is never used |
+| `W0503` | unreachable code after `return`, `break` or `continue` | this code cannot run because it comes after `return` |
+| `W0504` | shadowed name | name `x` is already declared in this scope |
+| `W0505` | comparing a value with itself (`==` / `!=`) | comparing `x` with itself is always true |
+| `W0506` | empty block | this block is empty |
+| `W0507` | top-level function never called (warning only; `main` and `#[test]` functions are roots) | function `helper` is never called |
+
+Known limits: the linter checks one file at a time, so a top-level function
+called only from another file or from JavaScript still gets `W0507` in its
+own file. `W0507` does not count a function that only calls itself.
+
+### `velith test`
+
+Test syntax is a `#[test]` attribute above a top-level function:
+
+```vel
+#[test]
+fn test_add() {
+    assert(add(2, 3) == 5, "2 + 3 = 5")
+}
+```
+
+A test function takes no parameters and returns no value; a wrong signature
+gives E0202. Tests live in the root file given to `velith test`; imported
+modules are loaded as normal. A test file needs no `main`. `velith test`
+finds the tests, compiles the file once, and runs each selected test on the
+native C back end (each test as the C entry point) and on the Wasm back end
+(each test as a fresh Wasm instance). It prints one line per test:
+
+- pass: `PASS test_name (native + wasm)`
+- fail: `FAIL test_name` followed by `native: ...` and/or `wasm: ...` with
+  the runtime error, including the assert message and line number.
+
+The last line is a summary: `tests: P passed, F failed (T total)`. The exit
+code is 1 if any test fails on either back end and 0 otherwise. `--filter
+<text>` runs only tests whose function name contains `text`. The example
+project in `tests-project/` has four passing tests.
 
 ## Diagnostics
 
@@ -189,18 +290,18 @@ Error code groups:
 
 The exact list of codes lives in the compiler source and grows with it.
 
-## Planned tools
+## Tools
 
-| Tool | Job | Phase |
+| Tool | Job | Status |
 | --- | --- | --- |
-| Formatter | One canonical style. No options to argue about. | 2 |
-| Linter | Style rules and likely bugs, with fixes where safe. | 2 |
-| Test runner | `test "name" { ... }` blocks, clear pass and fail output. | 2 |
-| Debugger | Breakpoints and stepping through DWARF debug info from the C back end. | 2 |
-| Language server (LSP) | Completion, go to definition, find references, inline errors, formatting. | 2 |
-| Editor extension | VS Code first, then others that use LSP. | 2 |
-| Docs site | Generated reference plus guides. Hosted on GitHub Pages. | 7 |
-| Playground | Compile and run Velith in the browser with the Wasm back end. Hosted on GitHub Pages. | 7 |
+| Formatter (`velith fmt`) | One canonical style. No options to argue about. | Implemented (v0.8) |
+| Linter (`velith lint`) | Style rules and likely bugs; warnings with `--deny` for CI. | Implemented (v0.8) |
+| Test runner (`velith test`) | `#[test]` functions run on both back ends with clear pass and fail output. | Implemented (v0.8) |
+| Debugger | Breakpoints and stepping through DWARF debug info from the C back end. | Planned (phase 2) |
+| Language server (LSP) | Completion, go to definition, find references, inline errors, formatting. | Planned (phase 2) |
+| Editor extension | VS Code first, then others that use LSP. | Planned (phase 2) |
+| Docs site | Generated reference plus guides. Hosted on GitHub Pages. | Implemented (v0.7) |
+| Playground | Compile and run Velith in the browser with the Wasm back end. Hosted on GitHub Pages. | Implemented (v0.7) |
 
 ## Testing
 
@@ -211,4 +312,7 @@ The exact list of codes lives in the compiler source and grows with it.
 - Demo checks: `node scripts/build_demos.mjs` builds every demo to
   `docs/demos/*.wasm`; `node scripts/check_demos.mjs` loads each module with
   `demos/velith.js` and checks the demo results.
+- Tool checks: `cd compiler && npm run fmt:check`, `npm run lint` and
+  `npm run test:velith` run the formatter, linter and test runner on the
+  repository's own `.vel` files. `node scripts/lint_repo.mjs` runs them too.
 - CI runs the tests on Linux, macOS and Windows for every pull request.

@@ -1,6 +1,6 @@
 {
   "name": "@velith/compiler",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "The Velith programming language compiler",
   "type": "module",
@@ -11,7 +11,10 @@
   "scripts": {
     "test": "node --test \"tests/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "velith": "node src/cli.ts"
+    "velith": "node src/cli.ts",
+    "fmt:check": "node src/cli.ts fmt --check ../examples ../demos ../tests-project",
+    "lint": "node src/cli.ts lint ../examples ../demos ../tests-project",
+    "test:velith": "node src/cli.ts test ../tests-project"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

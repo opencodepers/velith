@@ -4,7 +4,8 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.7.0, Phase 1 complete). The language core
+> Status: early development (v0.8.0, Phase 1 complete, Phase 2 tooling
+> started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
 > structs, enums with `match`, `List<T>`, generic functions, modules and
@@ -13,8 +14,10 @@ from one codebase.
 > builds and a Wasm back end for numbers, booleans, text, lists, structs,
 > enums and `match`, with memory freeing. v0.7 adds the built-in `web` DOM
 > module for Wasm, a real task list app written in Velith, and a browser
-> playground that compiles and runs Velith in the page. Syntax and features
-> can change before v1.0.
+> playground that compiles and runs Velith in the page. v0.8 adds the
+> developer tools: `velith fmt`, `velith lint` and `velith test`, with
+> `#[test]` test functions and optional `assert` messages. Syntax and
+> features can change before v1.0.
 
 ## Live demos
 
@@ -90,6 +93,18 @@ node compiler/src/cli.ts build examples/fib.vel -o fib
 # Print the generated C
 node compiler/src/cli.ts emit-c examples/hello.vel
 
+# Format files in place, or check that they are already formatted
+node compiler/src/cli.ts fmt examples
+node compiler/src/cli.ts fmt --check examples demos tests-project
+
+# Lint files (warnings exit 0; --deny turns warnings into errors for CI)
+node compiler/src/cli.ts lint examples
+node compiler/src/cli.ts lint --deny examples/hello.vel
+
+# Run the example test project on both back ends (native C and Wasm)
+node compiler/src/cli.ts test tests-project
+node compiler/src/cli.ts test --filter add tests-project
+
 # Run a struct, enum, list or built-in example
 node compiler/src/cli.ts run examples/points.vel
 node compiler/src/cli.ts run examples/shapes.vel
@@ -113,7 +128,7 @@ cd compiler && npm install && cd ..
 node scripts/build_playground.mjs
 ```
 
-## What works today (v0.7.0)
+## What works today (v0.8.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -132,6 +147,8 @@ node scripts/build_playground.mjs
 - Strings: literals, `+` concatenation, `==`/`!=`, `len`, `str`/`to_string`,
   and interpolation (`"total: {x}"`) with `\{` and `\}` for literal braces.
 - Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`.
+  `assert(cond)` and `assert(cond, "message")` report the line and message
+  on both back ends (v0.8).
 - Built-in `web` DOM module for Wasm (D-0027): `import web` gives `by_id`,
   `create`, `append`, `set_text`, `set_attr`, `get_attr`, `get_value`,
   `set_value`, `on`, `clear_children` and `log`. Handles are real `i64`
@@ -139,6 +156,25 @@ node scripts/build_playground.mjs
   handlers call exported Wasm functions by name with no argument or one
   `Node` target. Wasm imports are `env.web_*` and only used ones are linked.
   The C back end rejects `web` with E0401.
+- Formatter (`velith fmt`, v0.8): a deterministic, idempotent formatter for
+  the whole grammar (imports, structs, enums, `match`, `if` expressions,
+  nested functions, interpolation, escapes and comments). Rules are in
+  `docs/spec/07-toolchain.md` and D-0028: 4-space indent, one blank line
+  between top-level items, K&R braces, trailing commas in multiline lists,
+  width 100 with wrapping after operators/brackets, comments kept word for
+  word. `--check` lists files that would change and exits 1. All repo
+  `examples/`, `demos/` and `tests-project/` files are formatted.
+- Linter (`velith lint`, v0.8): warnings with a code, line, column, caret and
+  plain message for unused import (W0501), unused local (W0502), unreachable
+  code after `return`/`break`/`continue` (W0503), shadowed name (W0504),
+  self-comparison (W0505), empty block (W0506) and a top-level function that
+  is never called (W0507, warning only). `--deny` makes warnings errors and
+  exits 1 for CI.
+- Test runner (`velith test`, v0.8): top-level functions marked `#[test]`
+  run on both back ends; no parameters and no return value. Pass/fail per
+  test, failure shows the assert message and line, summary line, exit 1 on
+  failure, `--filter <text>` selects tests by name. Test files need no
+  `main`. Example project in `tests-project/` (4 passing tests).
 - Tasks app (`docs/app.html`, `demos/tasks.vel`): a complete interactive
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.
@@ -169,19 +205,23 @@ visibility; the C back end does not free heap memory yet and rejects the
 `web` module with E0401; reference cycles in Wasm are not collected; the DOM
 API has no query selector, style setter, event object or fetch helper, and
 handlers cannot capture variables; the playground compiles one file, so
-other imports give E0406. Planned next: the standard library, formatter,
-linter, test runner and package manager. See [ROADMAP.md](ROADMAP.md)
-and [TASKS.md](TASKS.md).
+other imports give E0406; the linter works one file at a time, so a
+top-level function called only from another file or from JavaScript still
+gets W0507 in its own file; formatter comments inside expressions may move
+to the next statement boundary. Planned next: the standard library, package
+manager, closures and function values. See [ROADMAP.md](ROADMAP.md) and
+[TASKS.md](TASKS.md).
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, CLI |
+| `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources (`tasks.vel` is the app), the single-file Wasm loader with DOM glue and a README |
 | `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`) and the playground (`playground.html`) served by GitHub Pages |
 | `examples/` | Runnable example programs |
+| `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build |
 | `.github/workflows/` | CI: tests on Linux, macOS and Windows, lint, secret scan, dependency review |
 | `PROGRESS.md` | What is done and what comes next |
@@ -193,6 +233,7 @@ and [TASKS.md](TASKS.md).
 
 - [Design system](docs/design-system.html)
 - [Specification index](docs/spec/README.md)
+- [Toolchain and `fmt`/`lint`/`test` rules](docs/spec/07-toolchain.md)
 - [Language overview](docs/spec/01-overview.md)
 - [Roadmap](ROADMAP.md)
 

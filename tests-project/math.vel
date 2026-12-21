@@ -1,0 +1,12 @@
+// Small helpers used by the example test project.
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn square(n: Int) -> Int {
+    return n * n
+}
+
+fn is_even(n: Int) -> Bool {
+    return n % 2 == 0
+}

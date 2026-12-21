@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.7.0).
+Last update: 2026-12-21 (v0.8.0).
 
 ## Current phase
 
@@ -14,8 +14,10 @@ modules/`import`, `if` expressions, nested functions without capture and
 string interpolation, with a three-file `ledger` demo on the same rail (ten
 demos total). v0.7 adds the built-in `web` DOM module for Wasm, an
 interactive tasks app written in Velith, and a browser playground that
-compiles and runs Velith locally. Next is Phase 2: standard library and
-tooling.
+compiles and runs Velith locally. v0.8 adds the Phase 2 developer tools:
+`velith fmt`, `velith lint` and `velith test`, with `#[test]` test functions
+and optional `assert` messages. Next is the rest of Phase 2: standard
+library, package manager, debugger and language server.
 
 ## Done
 
@@ -139,6 +141,24 @@ tooling.
   assertions covering the app DOM flow and the bundled playground compiler.
   Typecheck, build/check demos and lint pass.
 
+- v0.8.0: developer tools (D-0028, D-0029, D-0030; spec
+  `docs/spec/07-toolchain.md`, `02-syntax.md`). `velith fmt` is a
+  deterministic, idempotent whole-grammar formatter (4-space indent, LF,
+  imports at top, one blank line between top-level items, K&R braces,
+  trailing commas in multiline lists, width 100 with container and binary
+  wrapping, comments kept word for word); `--check` lists changing files
+  and exits 1. `velith lint` reports W0501 unused import, W0502 unused
+  local, W0503 unreachable code, W0504 shadowed name, W0505 self-comparison,
+  W0506 empty block and W0507 function never called with code, line,
+  column, caret and plain message; `--deny` exits 1. `velith test` finds
+  top-level `#[test]` functions, runs each on native C and Wasm, prints
+  pass/fail with assert message and line on failure, summary and exit 1 on
+  failure; `--filter` selects by name. `assert` accepts an optional message
+  with line and message on both back ends. Example `tests-project/` has 4
+  passing tests. All 26 repo `.vel` files formatted; demos rebuilt and 376
+  demo assertions pass; playground bundle rebuilt; 20 new tests (165 total);
+  `npm run typecheck`, `fmt:check`, `lint`, `test:velith`, build/check demos
+  and `scripts/lint_repo.mjs` pass.
 - Release v0.7.0 is published with notes listing what moved and what is still
   unsupported: https://github.com/opencodepers/velith/releases/tag/v0.7.0
   Assets: `velith-v0.7.0.tar.gz` (sha256 4d424d8a49c223d6f738ea47b581f7f79afa4ead6884b175b587d61eb75372d1),
@@ -183,9 +203,9 @@ tooling.
    are UNVERIFIED until then.)
 2. Enable secret scanning, push protection and Dependabot alerts in the new
    repo settings if the API allows it.
-3. Standard library and tooling (Phase 2): formatter, linter, test runner,
-   package manager, method syntax, closures and function values, `pub`
-   visibility and selective imports.
+3. Rest of Phase 2: standard library, package manager, debugger, language
+   server, method syntax, closures and function values, `pub` visibility
+   and selective imports.
 4. Phase 3 remaining: optional cycle collector for Wasm reference cycles,
    C back end freeing and a C implementation of the `web` API; optional
    desktop targets after that.

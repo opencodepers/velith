@@ -1734,8 +1734,19 @@ class WasmFunction {
     const at = e.argTypes[0];
     if (e.name === "assert") {
       this.expr(e.args[0]!);
-      this.op(0x45);
-      this.op(0x04, 0x40, 0x00, 0x0b);
+      this.op(0x45); // eqz
+      this.op(0x04, 0x40); // if (void)
+      if (e.args[1]) {
+        this.expr(e.args[1]);
+      } else {
+        this.op(0x41);
+        this.w.sleb(0n, 32); // i32.const 0 (no message)
+      }
+      this.op(0x42);
+      this.w.sleb(BigInt(e.pos.line), 64); // i64.const line
+      this.op(0x10);
+      this.w.uleb(this.ctx.importIndex("assert_fail"));
+      this.op(0x0b); // end if
       return;
     }
     if (e.name === "len") {
@@ -2228,6 +2239,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   let usesStrF64 = false;
   let usesParseI64 = false;
   let usesParseF64 = false;
+  let usesAssertFail = false;
   const webOps = new Set<string>();
   const literalPointers = new Map<string, number>();
   const literalBytes: { ptr: number; bytes: number[] }[] = [];
@@ -2311,6 +2323,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
         if (e.name === "str" && e.argTypes[0] === "Float") usesStrF64 = true;
         if (e.name === "int" && e.argTypes[0] === "String") usesParseI64 = true;
         if (e.name === "float" && e.argTypes[0] === "String") usesParseF64 = true;
+        if (e.name === "assert") usesAssertFail = true;
         visitType(e.type);
         for (const t of e.argTypes) visitType(t);
         e.args.forEach(scanExpr);
@@ -2452,6 +2465,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   if (usesStrF64) addImport("str_f64", [F64], [I32]);
   if (usesParseI64) addImport("parse_i64", [I32], [I64]);
   if (usesParseF64) addImport("parse_f64", [I32], [F64]);
+  if (usesAssertFail) addImport("assert_fail", [I32, I64], []);
   for (const op of WEB_FUNCTION_ORDER) {
     if (!webOps.has(op)) continue;
     const spec = WEB_FUNCTIONS[op]!;

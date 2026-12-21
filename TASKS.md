@@ -63,13 +63,18 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Interactive tasks app in Velith (`demos/tasks.vel`, `docs/app.html`) using lists, structs, `match`, interpolation and the DOM API, with DOM interaction checks in `scripts/check_demos.mjs` (v0.7)
 - [x] Browser playground (`docs/playground.html`) with a locally bundled TypeScript compiler, four examples, plain errors with line and column, and `import web`; other imports E0406 (v0.7)
 - [x] Release v0.7.0
+- [x] `velith fmt`: deterministic idempotent whole-grammar formatter with comment preservation, `--check`, rules in spec and D-0028; all repo `.vel` files formatted (v0.8)
+- [x] `velith lint`: W0501 to W0507 warnings with code, line, column and message; `--deny` turns warnings into errors (v0.8)
+- [x] `velith test`: `#[test]` functions run on both back ends with assert message and line on failure, summary, exit 1 and `--filter`; example `tests-project/`; `assert(cond, "message")` (v0.8)
+- [x] Repo checks: `npm run fmt:check`, `npm run lint`, `npm run test:velith` and `scripts/lint_repo.mjs`; playground bundle and demos rebuilt (v0.8)
+- [x] Release v0.8.0
 
 ## Phase 2: Standard library, package manager, tooling
 
 - [ ] Built-ins: `input`
-- [ ] Formatter (`velith fmt`)
-- [ ] Linter (`velith lint`)
-- [ ] Test runner (`velith test`)
+- [x] Formatter (`velith fmt`) (v0.8)
+- [x] Linter (`velith lint`) (v0.8)
+- [x] Test runner (`velith test`) (v0.8)
 - [ ] Debugger
 - [ ] Language server
 - [ ] Editor extension (VS Code)

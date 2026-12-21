@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { checkProgram } from "./checker.ts";
+import { checkProgram, type CheckOptions } from "./checker.ts";
 import { generateC } from "./codegen_c.ts";
 import { generateWasm } from "./codegen_wasm.ts";
 import { err } from "./diagnostics.ts";
@@ -12,12 +12,12 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram } from "./modules.ts";
 
-export const VERSION = "0.7.0";
+export const VERSION = "0.8.0";
 
 /** Lex, parse, type-check and lower to typed IR. Throws CompileError. */
-export function compileSource(file: string, source: string): IrModule {
+export function compileSource(file: string, source: string, options: CheckOptions = {}): IrModule {
   const program = loadProgram(file, source);
-  const checked = checkProgram(program);
+  const checked = checkProgram(program, options);
   return buildIr(checked);
 }
 
@@ -112,6 +112,44 @@ export function runNative(file: string, source: string): number {
   }
 }
 
+export interface NativeEntryResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Build a C entry point for `entry` from already lowered IR, run it, and capture output. */
+export function runNativeIR(ir: IrModule, entry: string): NativeEntryResult {
+  const cSource = generateC(ir, entry);
+  const cc = findCCompiler();
+  const dir = mkdtempSync(join(tmpdir(), "velith-test-"));
+  const exe = join(dir, process.platform === "win32" ? "test.exe" : "test");
+  try {
+    const cFile = join(dir, "out.c");
+    writeFileSync(cFile, cSource, "utf8");
+    const c = spawnSync(cc.command, [...cc.args, ...C_FLAGS, cFile, "-o", exe], { encoding: "utf8" });
+    if (c.error) {
+      throw err("E0403", `cannot run the C compiler \`${cc.command}\``, { file: entry, line: 1, col: 1, offset: 0 }, 1, c.error.message);
+    }
+    if (c.status !== 0) {
+      throw err(
+        "E0403",
+        "the C compiler rejected the generated code (this is a compiler bug)",
+        { file: entry, line: 1, col: 1, offset: 0 },
+        1,
+        (c.stderr || "").trim().split("\n").slice(0, 6).join(" | ") || undefined,
+      );
+    }
+    const r = spawnSync(exe, [], { encoding: "utf8" });
+    if (r.error) {
+      throw err("E0403", "cannot start the compiled test program", { file: entry, line: 1, col: 1, offset: 0 }, 1, r.error.message);
+    }
+    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export function emitC(file: string, source: string): string {
   return generateC(compileSource(file, source));
 }
@@ -179,6 +217,11 @@ export function instantiateWasm(
       str_f64: (v: number): number => writeString(formatG(v)),
       parse_i64: (ptr: number): bigint => parseVelithI64(readString(ptr)),
       parse_f64: (ptr: number): number => parseVelithF64(readString(ptr)),
+      assert_fail: (ptr: number, line: bigint): void => {
+        const msg = ptr ? readString(ptr) : "";
+        const where = `assertion failed at line ${line.toString()}${msg ? `: ${msg}` : ""}`;
+        throw new WebAssembly.RuntimeError(`unreachable: ${where}`);
+      },
     },
   };
   const module = new WebAssembly.Module(bytes as unknown as BufferSource);
