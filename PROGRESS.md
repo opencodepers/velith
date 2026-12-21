@@ -259,6 +259,35 @@ hardware is available.
   6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
   v0.11 project using a struct method, enum field, closure capture, `map`
   and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
+- Release v0.15.0 is published with notes, migration note, commands, checks
+  and limits: https://github.com/opencodepers/velith/releases/tag/v0.15.0
+  Assets: `velith-v0.15.0.tar.gz` (sha256 b34261b9db72ca8d6548c7c60b9913e9b55590893674258acffa4a08bed301e3),
+  `velith-v0.15.0.zip` (sha256 3da5c20b19685d47173d53c6e82567cd73a9265d2a52c6448a7aeb5aacb4d9b8)
+  and `SHA256SUMS.txt`. PR #32 merged as `ccda8c6`; tag `v0.15.0` is on
+  `ccda8c6`. Pages build status `built` for `ccda8c6`.
+  Live checks from outside: `errors.html` 200 (10,510 bytes), `index.html`
+  200 (34,528 bytes), `playground.html` 200 (6,286 bytes), `weather.html`
+  200 (8,194 bytes), `budget.html` 200 (9,756 bytes), `todo.html` 200
+  (9,043 bytes), `spec/16-error-handling.md` 200 (9,266 bytes),
+  `demos/weather.wasm` 200 (`application/wasm`, 32,451 bytes),
+  `demos/budget.wasm` 200 (`application/wasm`, 37,769 bytes), `velith.js`
+  200 (46,243 bytes) and `playground-compiler.js` 200 (235,620 bytes). On the
+  live errors page in the browser, the title was `Error handling · Velith`,
+  five cards rendered, and the real outputs `panic: need a number: bad input
+  at errors.vel:3` and `json error: trailing comma in array at byte 3` were
+  present with a link home. On the live playground, nine presets were
+  listed; the `Result and ? end to end` preset compiled in 16 ms, ran in
+  2 ms (Wasm 3,819 B), printed `valid ok: Ada is 36`, `bad text error:
+  invalid integer`, `negative error: age must be zero or more`, `fallback:
+  0` and `answer: 42`, with an empty error panel and `parse_age(age)?` in the
+  source. On the live weather page, Berlin loaded with `5 °C`, `Updated
+  Berlin at 2026-12-22T00:30.` and an empty error line from a real Open-Meteo
+  200 response. On the live budget page, the empty state showed `No saved
+  expenses yet. Add one above.` and `$0.00`. The browser console had no
+  errors or failed requests on the visited pages. Local checks before
+  release: 224 tests pass (214 existing + 10 new v0.15 tests, including the
+  live Open-Meteo test), 714 demo assertions, typecheck, fmt check (44 files)
+  and repository lint pass; demo build and playground build were rerun.
 - Release v0.14.0 is published with notes, commands, checks and limits:
   https://github.com/opencodepers/velith/releases/tag/v0.14.0
   Assets: `velith-v0.14.0.tar.gz` (sha256 a9633be2486c530cebd88888467515ca26935d4813bf2029fb2b447fb77bb51e),
