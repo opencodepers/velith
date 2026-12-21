@@ -2,6 +2,71 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0037: Browser storage, fetch, timers and the live weather page (v0.14)
+
+Date: 2026-12-21. Status: accepted. Design in
+`docs/spec/15-browser-storage-fetch-timers.md`; cross-references in
+`07-toolchain.md`, `10-web-and-playground.md` and `README.md`.
+
+**Browser storage.** The `web` module gains `storage_available`,
+`storage_get`, `storage_set`, `storage_remove` and `storage_clear`, backed by
+`localStorage` in the loader. Velith has no `Option<T>` yet, so
+`storage_get` returns the stored text or `""` for a missing key or blocked
+storage. Writers return `""` on success or a plain error string:
+`"storage is not available"` or `"storage is full"` (quota errors detected by
+name or code). Error text is data, not a trap, so apps can show it. All
+strings use the existing Wasm string ABI and refcounting; the loader
+allocates returned strings and Wasm drops argument strings. `storage_clear`
+removes every key for the origin, so the budget reset uses
+`storage_remove` for its own key to keep the site theme.
+
+**Fetch with callbacks.** `web::fetch(url, on_done, on_error [, timeout_ms])`
+uses the v0.11/v0.12 function-value support. `on_done: fn(Int, String) ->
+Unit` receives the HTTP status and body text for every HTTP response,
+including non-200 statuses, so the callback decides what an HTTP error means;
+`on_error: fn(String) -> Unit` receives `"fetch failed: <reason>"` or
+`"request timed out after N ms"`. The default timeout is 10000 ms; zero or
+less also uses the default. Both callback closures move to the loader, stay
+alive until exactly one callback runs, and are dropped afterwards. The Wasm
+module exports `__vel_call_closure2is` and `__vel_call_closure1s` wrappers
+that call the closure target and then drop the body/message string. This
+keeps captured values alive during the request and keeps memory flat over
+many requests (tested over 2500 fetches). JSON bodies go directly to
+`std/json`.
+
+**Timers.** `set_timeout(delay_ms, callback) -> Int`,
+`set_interval(delay_ms, callback) -> Int`, `clear_timeout(id)` and
+`clear_interval(id)` use the same closure move-and-drop rules: a timeout
+closure drops after it fires; an interval closure stays alive across ticks
+and drops when cleared (or if its callback throws). Unknown ids are no-ops.
+`__vel_drop_closure`, `__vel_call_closure0` and `__vel_call_closure1` are
+shared with `web::on`.
+
+**Budget persistence.** `demos/budget.vel` stores its `List<Expense>` as a
+JSON array under `velith-budget-expenses-v1` using `std/json`. First visit
+shows an empty state and a note; add, delete and reset save the list and show
+a storage error if saving fails; reset empties the list and removes the key.
+Storage being unavailable gives a clear note and the app still works in
+memory.
+
+**Live weather page.** `demos/weather.vel` -> `docs/weather.html` reads the
+keyless public Open-Meteo API for Berlin, Tokyo and New York, shows loading,
+ready and error states, and has Retry and a request token that ignores stale
+answers. The page uses the same design tokens, top bar, rail and footer as
+the other apps. No API key or server proxy is needed.
+
+**Playground and tooling.** No new diagnostic code: callback/type errors are
+E0301, arity errors E0303, and native `web` stays E0401. The formatter and
+linter need no new syntax or warning code. The playground adds an eighth
+preset `live` from `examples/playground/live.vel` (storage, fetch, timer) and
+now updates `#pg-output` and the status line when async callback lines
+arrive; a run counter ignores lines from an older run. The bundle is
+223,979 bytes (218.7 KB). `scripts/check_demos.mjs` runs the live preset with
+injected fake storage and fetch. Tests in `compiler/tests/v014.test.ts` cover
+all new calls, memory flatness, budget and weather with fakes, and a real
+Open-Meteo test that skips with a clear `network unavailable:` note when the
+network probe fails.
+
 ## D-0036: Manifests, path dependencies, native std/io, std/json and the todo CLI (v0.13)
 
 Date: 2026-12-21. Status: accepted. Design in

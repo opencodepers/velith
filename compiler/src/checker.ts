@@ -1163,6 +1163,28 @@ class Checker {
     return sig.returnType;
   }
 
+  private checkWebCallback(arg: Expr, expectedParams: string[], display: string, label: string): void {
+    const t = this.checkExpr(arg);
+    const r = resolve(t);
+    const wanted = expectedParams.length === 0 ? "fn() -> Unit" : `fn(${expectedParams.join(", ")}) -> Unit`;
+    if (r.kind !== "Fn") {
+      throw err("E0301", `the ${label} callback of \`${display}\` must be \`${wanted}\`, found \`${typeToString(t)}\``, arg.pos, undefined, "pass a named function or a nested function with that signature");
+    }
+    let ok = r.params.length === expectedParams.length;
+    if (ok) {
+      for (let k = 0; k < expectedParams.length; k++) {
+        if (resolve(r.params[k]!).kind !== expectedParams[k]) {
+          ok = false;
+          break;
+        }
+      }
+    }
+    const retKind = resolve(r.ret).kind;
+    if (ok && retKind === "Var") (resolve(r.ret) as VarType).instance = UNIT;
+    if (ok && (retKind === "Unit" || retKind === "Var")) return;
+    throw err("E0301", `the ${label} callback of \`${display}\` must be \`${wanted}\`, found \`${typeToString(t)}\``, arg.pos, undefined, `the expected type is \`${wanted}\``);
+  }
+
   private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
     const webOp = webOpFromCanonical(e.callee);
@@ -1198,6 +1220,43 @@ class Checker {
       this.webCalls.set(e, "on");
       return UNIT;
     }
+    if (webOp === "fetch") {
+      const display = "web::fetch";
+      if (e.args.length < 3 || e.args.length > 4) {
+        throw err("E0303", `\`${display}\` takes 3 or 4 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, "the signature is `web::fetch(url, on_done, on_error [, timeout_ms])`");
+      }
+      const urlArg = e.args[0]!;
+      this.unify(STRING, this.checkExpr(urlArg, STRING), urlArg.pos, "argument 1 of `web::fetch` has type `String`");
+      this.checkWebCallback(e.args[1]!, ["Int", "String"], display, "on_done");
+      this.checkWebCallback(e.args[2]!, ["String"], display, "on_error");
+      if (e.args.length === 4) {
+        const msArg = e.args[3]!;
+        this.unify(INT, this.checkExpr(msArg, INT), msArg.pos, "argument 4 of `web::fetch` has type `Int`");
+      }
+      this.webCalls.set(e, "fetch");
+      return UNIT;
+    }
+    if (webOp === "set_timeout" || webOp === "set_interval") {
+      const display = `web::${webOp}`;
+      if (e.args.length !== 2) {
+        throw err("E0303", `\`${display}\` takes 2 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, `the signature is \`${display}(delay_ms, callback) -> Int\``);
+      }
+      const delayArg = e.args[0]!;
+      this.unify(INT, this.checkExpr(delayArg, INT), delayArg.pos, `argument 1 of \`${display}\` has type \`Int\``);
+      this.checkWebCallback(e.args[1]!, [], display, "timer");
+      this.webCalls.set(e, webOp);
+      return INT;
+    }
+    if (webOp === "clear_timeout" || webOp === "clear_interval") {
+      const display = `web::${webOp}`;
+      if (e.args.length !== 1) {
+        throw err("E0303", `\`${display}\` takes 1 argument, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, `the signature is \`${display}(id) -> Unit\``);
+      }
+      const idArg = e.args[0]!;
+      this.unify(INT, this.checkExpr(idArg, INT), idArg.pos, `argument 1 of \`${display}\` has type \`Int\``);
+      this.webCalls.set(e, webOp);
+      return UNIT;
+    }
     if (webOp !== null) {
       const spec = WEB_FUNCTIONS[webOp]!;
       const display = `web::${webOp}`;
@@ -1214,12 +1273,12 @@ class Checker {
       for (let k = 0; k < e.args.length; k++) {
         const arg = e.args[k]!;
         const ptText = spec.params[k]!;
-        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : UNIT;
+        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : ptText === "Int" ? INT : ptText === "Bool" ? BOOL : UNIT;
         const at = this.checkExpr(arg, pt);
         this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
       }
       this.webCalls.set(e, webOp);
-      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : UNIT;
+      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : spec.ret === "Int" ? INT : spec.ret === "Bool" ? BOOL : UNIT;
     }
     const ioOp = ioOpFromCanonical(e.callee);
     if (ioOp !== null) {

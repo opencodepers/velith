@@ -277,61 +277,102 @@ function load(name) {
   assert.ok(existsSync(join(root, "docs", "demos", "tasks.vel")), "docs/demos/tasks.vel exists");
   checks++;
 
-  // Budget app (v0.12): capturing handlers share state cells in Wasm memory.
+  // Budget app (v0.14): expenses persist in browser storage, reset clears them.
   {
-    const ids = [
-      "add-expense", "expense-label", "expense-amount", "expense-category", "expense-list",
-      "budget-status", "budget-total", "budget-count", "expense-empty",
-      "total-food", "total-home", "total-travel", "total-other",
-      "filter-all", "filter-food", "filter-home", "filter-travel", "filter-other",
-    ];
-    const be = {};
-    for (const id of ids) be[id] = new FakeElement(id === "expense-category" ? "select" : "div");
-    be["expense-amount"].value = "";
-    be["expense-label"].value = "";
-    be["expense-category"].value = "Food";
-    for (const [cat, id] of [["All", "filter-all"], ["Food", "filter-food"], ["Home", "filter-home"], ["Travel", "filter-travel"], ["Other", "filter-other"]]) {
-      be[id].setAttribute("data-filter", cat);
+    function makeBudgetPage() {
+      const ids = [
+        "add-expense", "reset-expenses", "expense-label", "expense-amount", "expense-category", "expense-list",
+        "budget-status", "budget-total", "budget-count", "expense-empty",
+        "total-food", "total-home", "total-travel", "total-other",
+        "filter-all", "filter-food", "filter-home", "filter-travel", "filter-other",
+      ];
+      const be = {};
+      for (const id of ids) be[id] = new FakeElement(id === "expense-category" ? "select" : "div");
+      be["expense-amount"].value = "";
+      be["expense-label"].value = "";
+      be["expense-category"].value = "Food";
+      for (const [cat, id] of [["All", "filter-all"], ["Food", "filter-food"], ["Home", "filter-home"], ["Travel", "filter-travel"], ["Other", "filter-other"]]) {
+        be[id].setAttribute("data-filter", cat);
+      }
+      const bdoc = {
+        getElementById: (id) => be[id] || null,
+        createElement: (tag) => new FakeElement(tag),
+      };
+      return { be, bdoc };
     }
-    const bdoc = {
-      getElementById: (id) => be[id] || null,
-      createElement: (tag) => new FakeElement(tag),
-    };
+    function makeFakeStorage() {
+      const map = new Map();
+      return {
+        map,
+        failQuota: false,
+        getItem(k) { return map.has(k) ? map.get(k) : null; },
+        setItem(k, v) {
+          if (this.failQuota) {
+            const err = new Error("quota");
+            err.name = "QuotaExceededError";
+            throw err;
+          }
+          map.set(k, String(v));
+        },
+        removeItem(k) { map.delete(k); },
+        clear() { map.clear(); },
+      };
+    }
     const bbytes = readFileSync(join(root, "docs", "demos", "budget.wasm"));
-    const bapp = Velith.instantiate(bbytes, () => {}, { document: bdoc });
+    const store = makeFakeStorage();
+    const KEY = "velith-budget-expenses-v1";
+    let { be, bdoc } = makeBudgetPage();
+    let bapp = Velith.instantiate(bbytes, () => {}, { document: bdoc, storage: store });
     assert.ok(bapp.has("main"), "budget: no main export");
     bapp.run("main");
-    check(be["expense-list"].children.length, 4, "budget app renders 4 seed expenses");
-    check(be["expense-list"].children[0].children[0].textContent, "Coffee", "budget row label");
-    check(be["expense-list"].children[0].children[1].textContent, "Food", "budget row category tag");
-    check(be["expense-list"].children[0].children[2].textContent, "$4.50", "budget row amount is formatted");
-    check(be["budget-total"].textContent, "$123.79", "budget total starts at $123.79");
-    check(be["budget-count"].textContent, "4 expenses saved in memory", "budget count line");
-    check(be["total-food"].textContent, "$66.80", "budget food total");
-    check(be["total-home"].textContent, "$24.99", "budget home total");
-    check(be["total-travel"].textContent, "$32.00", "budget travel total");
-    check(be["total-other"].textContent, "$0.00", "budget other total");
-    check(be["filter-all"].getAttribute("aria-current"), "true", "budget starts on All filter");
+    check(be["expense-list"].children.length, 0, "budget starts empty on first visit");
+    check(be["budget-total"].textContent, "$0.00", "budget total starts at $0.00");
+    check(be["budget-count"].textContent, "No expenses yet", "budget count starts empty");
+    check(be["expense-empty"].textContent, "No expenses yet. Add one above.", "budget shows the empty state");
+    check(be["budget-status"].textContent, "No saved expenses yet. Add one above.", "budget explains the empty first visit");
 
     // Invalid amount gives an error state and keeps the list unchanged.
     be["expense-label"].value = "Snack";
     be["expense-amount"].value = "12,50";
     be["expense-category"].value = "Other";
     be["add-expense"].dispatch("click");
-    check(be["expense-list"].children.length, 4, "budget ignores an invalid amount");
+    check(be["expense-list"].children.length, 0, "budget ignores an invalid amount");
     check(be["expense-amount"].getAttribute("aria-invalid"), "true", "budget marks the invalid input");
     check(be["budget-status"].textContent, "Enter an amount like 12.50.", "budget gives a plain amount hint");
 
-    // Add an expense.
-    be["expense-amount"].value = "10.00";
-    be["add-expense"].dispatch("click");
-    check(be["expense-list"].children.length, 5, "budget adds an expense");
-    check(be["expense-list"].children[4].children[0].textContent, "Snack", "budget adds the label from the input");
-    check(be["budget-total"].textContent, "$133.79", "budget total updates after add");
-    check(be["total-other"].textContent, "$10.00", "budget other total updates after add");
+    // Add five expenses; each add saves the JSON list in browser storage.
+    for (const [label, amount, category] of [
+      ["Coffee", "4.50", "Food"],
+      ["Groceries", "62.30", "Food"],
+      ["Rent", "24.99", "Home"],
+      ["Train", "32.00", "Travel"],
+      ["Snack", "10.00", "Other"],
+    ]) {
+      be["expense-label"].value = label;
+      be["expense-amount"].value = amount;
+      be["expense-category"].value = category;
+      be["add-expense"].dispatch("click");
+    }
+    check(be["expense-list"].children.length, 5, "budget adds five expenses");
+    check(be["expense-list"].children[0].children[0].textContent, "Coffee", "budget row label");
+    check(be["expense-list"].children[0].children[1].textContent, "Food", "budget row category tag");
+    check(be["expense-list"].children[0].children[2].textContent, "$4.50", "budget row amount is formatted");
+    check(be["budget-total"].textContent, "$133.79", "budget total after adds");
+    check(be["budget-count"].textContent, "5 expenses saved in browser storage", "budget count line");
+    check(be["total-food"].textContent, "$66.80", "budget food total");
+    check(be["total-home"].textContent, "$24.99", "budget home total");
+    check(be["total-travel"].textContent, "$32.00", "budget travel total");
+    check(be["total-other"].textContent, "$10.00", "budget other total");
+    check(be["filter-all"].getAttribute("aria-current"), "true", "budget starts on All filter");
     check(be["budget-status"].textContent, "Added Snack: $10.00.", "budget confirms the added expense");
     check(be["expense-amount"].value, "", "budget clears the amount input");
-    check(be["budget-count"].textContent, "5 expenses saved in memory", "budget count updates after add");
+    assert.ok(store.map.has(KEY), "budget saves expenses under the storage key");
+    checks++;
+    const saved = JSON.parse(store.map.get(KEY));
+    check(Array.isArray(saved) && saved.length, 5, "budget stores a JSON array of five expenses");
+    check(saved[0].label, "Coffee", "budget stored label");
+    check(saved[0].amount, 4.5, "budget stored amount");
+    check(saved[0].category, "Food", "budget stored category");
 
     // Filter by Food through the rail.
     be["filter-food"].dispatch("click");
@@ -354,6 +395,7 @@ function load(name) {
     check(be["budget-status"].textContent, "Deleted Snack: $10.00.", "budget confirms the delete");
     check(be["budget-total"].textContent, "$123.79", "budget total drops after delete");
     check(be["total-other"].textContent, "$0.00", "budget other total returns to zero");
+    check(JSON.parse(store.map.get(KEY)).length, 4, "budget saves four expenses after delete");
 
     // Back to All and delete the first row.
     be["filter-all"].dispatch("click");
@@ -363,7 +405,7 @@ function load(name) {
     check(be["expense-list"].children.length, 3, "budget deletes a row in All view");
     check(be["expense-list"].children[0].children[0].textContent, "Groceries", "budget remaining rows shift up");
     check(be["budget-total"].textContent, "$119.29", "budget total after deleting Coffee");
-    check(be["budget-count"].textContent, "3 expenses saved in memory", "budget count after delete");
+    check(be["budget-count"].textContent, "3 expenses saved in browser storage", "budget count after delete");
     check(be["budget-status"].textContent, "Deleted Coffee: $4.50.", "budget delete message names the row");
 
     // Unknown target data-index is ignored safely.
@@ -371,13 +413,176 @@ function load(name) {
     be["expense-list"].listeners.get("click")({ currentTarget: be["expense-list"], target: stray });
     check(be["expense-list"].children.length, 3, "budget ignores a click with no data-index");
 
+    // A second instance loads the saved expenses from the same storage.
+    ({ be, bdoc } = makeBudgetPage());
+    bapp = Velith.instantiate(bbytes, () => {}, { document: bdoc, storage: store });
+    bapp.run("main");
+    check(be["expense-list"].children.length, 3, "budget loads saved expenses on start");
+    check(be["expense-list"].children[0].children[0].textContent, "Groceries", "budget loaded row label");
+    check(be["expense-list"].children[0].children[2].textContent, "$62.30", "budget loaded row amount");
+    check(be["budget-total"].textContent, "$119.29", "budget loaded total");
+    check(be["budget-count"].textContent, "3 expenses saved in browser storage", "budget loaded count");
+    check(be["budget-status"].textContent, "Loaded 3 saved expenses.", "budget confirms loaded expenses");
+
+    // Reset clears the list and removes the storage key; the empty state returns.
+    be["reset-expenses"].dispatch("click");
+    check(be["expense-list"].children.length, 0, "budget reset clears the list");
+    check(be["budget-total"].textContent, "$0.00", "budget reset clears the total");
+    check(be["budget-count"].textContent, "No expenses yet", "budget reset clears the count line");
+    check(be["expense-empty"].textContent, "No expenses yet. Add one above.", "budget reset shows the empty state");
+    check(be["budget-status"].textContent, "Reset: all expenses removed.", "budget reset confirms the action");
+    check(be["filter-all"].getAttribute("aria-current"), "true", "budget reset returns to All filter");
+    check(store.map.has(KEY), false, "budget reset removes the storage key");
+
+    // A full storage shows a clear save error and keeps the row in memory.
+    store.failQuota = true;
+    be["expense-label"].value = "Tea";
+    be["expense-amount"].value = "3.00";
+    be["expense-category"].value = "Food";
+    be["add-expense"].dispatch("click");
+    check(be["expense-list"].children.length, 1, "budget keeps the row in memory when storage is full");
+    check(be["budget-status"].textContent, "Not saved: storage is full.", "budget shows the storage full error");
+    store.failQuota = false;
+
+    // Unavailable storage shows a clear note on start and no crash.
+    ({ be, bdoc } = makeBudgetPage());
+    bapp = Velith.instantiate(bbytes, () => {}, { document: bdoc, storage: null });
+    bapp.run("main");
+    check(be["expense-list"].children.length, 0, "budget starts empty without storage");
+    check(be["budget-status"].textContent, "Browser storage is not available. Changes will not be saved.", "budget notes unavailable storage");
+  }
+
+  // Live weather page (v0.14): fetch, loading, stale answers, errors and retry.
+  {
+    const ids = [
+      "city-berlin", "city-tokyo", "city-new-york", "weather-retry",
+      "weather-panel", "weather-city", "weather-temp", "weather-humidity", "weather-wind",
+      "weather-error", "weather-status",
+    ];
+    const we = {};
+    for (const id of ids) we[id] = new FakeElement("div");
+    we["city-berlin"].setAttribute("data-city", "Berlin");
+    we["city-tokyo"].setAttribute("data-city", "Tokyo");
+    we["city-new-york"].setAttribute("data-city", "New York");
+    const wdoc = {
+      getElementById: (id) => we[id] || null,
+      createElement: (tag) => new FakeElement(tag),
+    };
+    const pending = [];
+    const fakeFetch = (url, init) => new Promise((resolve, reject) => {
+      pending.push({ url, init, resolve, reject });
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const weatherBytes = readFileSync(join(root, "docs", "demos", "weather.wasm"));
+    const wapp = Velith.instantiate(weatherBytes, () => {}, { document: wdoc, fetch: fakeFetch });
+    assert.ok(wapp.has("main"), "weather: no main export");
+    wapp.run("main");
+    check(pending.length, 1, "weather starts one fetch for Berlin");
+    assert.ok(pending[0].url.includes("latitude=52.52") && pending[0].url.includes("longitude=13.41"), "weather Berlin URL uses Berlin coordinates");
+    checks++;
+    assert.ok(pending[0].url.startsWith("https://api.open-meteo.com/v1/forecast?"), "weather calls the Open-Meteo public API");
+    checks++;
+    check(we["weather-panel"].getAttribute("data-state"), "loading", "weather starts in loading state");
+    check(we["weather-city"].textContent, "Berlin", "weather shows the loading city");
+    check(we["weather-temp"].textContent, "...", "weather shows loading placeholders");
+    check(we["weather-status"].textContent, "Loading Berlin...", "weather status says loading");
+    check(we["city-berlin"].getAttribute("aria-current"), "true", "weather marks Berlin in the rail");
+
+    const openMeteo = (temp, humidity, wind, time) => JSON.stringify({
+      current: { time, temperature_2m: temp, relative_humidity_2m: humidity, wind_speed_10m: wind },
+    });
+    pending[0].resolve({ status: 200, text: async () => openMeteo(5.6, 93, 6.0, "2026-12-21T23:30") });
+    await settle();
+    check(we["weather-panel"].getAttribute("data-state"), "ready", "weather reaches the ready state");
+    check(we["weather-temp"].textContent, "5.6 °C", "weather shows temperature from JSON");
+    check(we["weather-humidity"].textContent, "93 %", "weather shows humidity from JSON");
+    check(we["weather-wind"].textContent, "6 km/h", "weather shows wind from JSON");
+    check(we["weather-error"].textContent, "", "weather clears the error after success");
+    check(we["weather-status"].textContent, "Updated Berlin at 2026-12-21T23:30.", "weather status names the update time");
+
+    // Pick Tokyo, then Berlin again before Tokyo answers: the late Tokyo answer is ignored.
+    we["city-tokyo"].dispatch("click");
+    check(pending.length, 2, "weather fetches Tokyo when the city is chosen");
+    assert.ok(pending[1].url.includes("latitude=35.68") && pending[1].url.includes("longitude=139.69"), "weather Tokyo URL uses Tokyo coordinates");
+    checks++;
+    check(we["city-tokyo"].getAttribute("aria-current"), "true", "weather marks Tokyo in the rail");
+    check(we["city-berlin"].getAttribute("aria-current"), "false", "weather clears the old city mark");
+    we["city-berlin"].dispatch("click");
+    check(pending.length, 3, "weather starts a new Berlin fetch");
+    pending[1].resolve({ status: 200, text: async () => openMeteo(12.0, 50, 3.0, "2026-12-21T23:30") });
+    await settle();
+    check(we["weather-city"].textContent, "Berlin", "weather ignores a late Tokyo answer");
+    check(we["weather-temp"].textContent, "...", "weather stays loading after a stale answer");
+
+    // Network error path.
+    pending[2].reject(new Error("offline"));
+    await settle();
+    check(we["weather-panel"].getAttribute("data-state"), "error", "weather shows the error state");
+    check(we["weather-error"].textContent, "Could not load Berlin: fetch failed: offline. Press Retry to try again.", "weather shows a clear network error");
+    check(we["weather-status"].textContent, "Request failed. Press Retry to try again.", "weather status explains the failure");
+    check(we["weather-temp"].textContent, "—", "weather clears stale values on error");
+
+    // Retry with an HTTP error status.
+    we["weather-retry"].dispatch("click");
+    check(pending.length, 4, "weather retry sends a new request");
+    assert.ok(pending[3].url.includes("latitude=52.52"), "weather retry uses the current city");
+    checks++;
+    pending[3].resolve({ status: 500, text: async () => "server error" });
+    await settle();
+    check(we["weather-panel"].getAttribute("data-state"), "error", "weather shows an error for HTTP 500");
+    check(we["weather-error"].textContent, "The weather service answered HTTP 500. Press Retry to try again.", "weather reports the HTTP status");
+
+    // Retry succeeds.
+    we["weather-retry"].dispatch("click");
+    check(pending.length, 5, "weather retry sends another request");
+    pending[4].resolve({ status: 200, text: async () => openMeteo(7.2, 81, 11.5, "2026-12-21T23:45") });
+    await settle();
+    check(we["weather-panel"].getAttribute("data-state"), "ready", "weather recovers after retry");
+    check(we["weather-temp"].textContent, "7.2 °C", "weather shows the retried temperature");
+    check(we["weather-humidity"].textContent, "81 %", "weather shows the retried humidity");
+    check(we["weather-wind"].textContent, "11.5 km/h", "weather shows the retried wind");
+    check(we["weather-error"].textContent, "", "weather clears the error after retry");
+    check(we["weather-status"].textContent, "Updated Berlin at 2026-12-21T23:45.", "weather status updates after retry");
+
+    // Weather page structure and links.
+    const weatherHtml = readFileSync(join(root, "docs", "weather.html"), "utf8");
+    for (const needle of [
+      "id=\"weather-retry\"", "id=\"weather-panel\"", "id=\"weather-city\"", "id=\"weather-temp\"",
+      "id=\"weather-humidity\"", "id=\"weather-wind\"", "id=\"weather-error\"", "id=\"weather-status\"",
+      "id=\"city-berlin\"", "id=\"city-tokyo\"", "id=\"city-new-york\"",
+      "class=\"rail\"", "demos/weather.wasm", "weather.vel source", "style.css", "velith.js",
+      "Velith.initTheme()", "velith-theme", "Velith.instantiate(bytes, null, { document: document })",
+      "M5.6 4.5h6.6L16 15.1", "href=\"index.html\"", "href=\"budget.html\"", "Open-Meteo",
+    ]) {
+      assert.ok(weatherHtml.includes(needle), `weather.html contains ${needle}`);
+      checks++;
+    }
+    const styleCss = readFileSync(join(root, "docs", "style.css"), "utf8");
+    for (const needle of [".weather-panel", ".weather-grid", ".weather-error", ".weather-metric"]) {
+      assert.ok(styleCss.includes(needle), `weather styles contain ${needle}`);
+      checks++;
+    }
+    assert.ok(loader.includes("web_storage_set") && loader.includes("web_storage_get") && loader.includes("web_storage_clear"), "loader has browser storage glue");
+    checks++;
+    assert.ok(loader.includes("web_fetch") && loader.includes("__vel_call_closure2is") && loader.includes("__vel_call_closure1s"), "loader has fetch callback glue");
+    checks++;
+    assert.ok(loader.includes("web_set_timeout") && loader.includes("web_set_interval") && loader.includes("web_clear_interval"), "loader has timer glue");
+    checks++;
+    const idxHtml2 = readFileSync(join(root, "docs", "index.html"), "utf8");
+    assert.ok(idxHtml2.includes('href="weather.html"'), "index links the weather page");
+    checks++;
+    const budgetHtml2 = readFileSync(join(root, "docs", "budget.html"), "utf8");
+    assert.ok(budgetHtml2.includes('href="weather.html"'), "budget page links the weather page");
+    checks++;
+  }
+
     // Budget page structure and links.
     const budgetHtml = readFileSync(join(root, "docs", "budget.html"), "utf8");
     for (const needle of [
       "id=\"expense-label\"", "id=\"expense-amount\"", "id=\"expense-category\"", "id=\"add-expense\"",
       "id=\"expense-list\"", "id=\"budget-total\"", "id=\"budget-count\"", "id=\"expense-empty\"",
       "id=\"filter-all\"", "id=\"filter-food\"", "id=\"filter-home\"", "id=\"filter-travel\"", "id=\"filter-other\"",
-      "class=\"rail\"", "demos/budget.wasm", "budget.vel source", "style.css", "velith.js",
+      "id=\"reset-expenses\"", "class=\"rail\"", "demos/budget.wasm", "budget.vel source", "style.css", "velith.js",
       "Velith.initTheme()", "velith-theme", "Velith.instantiate(bytes, null, { document: document })",
       "M5.6 4.5h6.6L16 15.1", "href=\"index.html\"", "href=\"app.html\"",
     ]) {
@@ -399,7 +604,6 @@ function load(name) {
     checks++;
     assert.ok(loader.includes("web_on_closure") && loader.includes("__vel_drop_closure") && loader.includes("__vel_call_closure1"), "loader has closure handler glue");
     checks++;
-  }
 
   // App page
   const appHtml = readFileSync(join(root, "docs", "app.html"), "utf8");
@@ -487,6 +691,7 @@ function load(name) {
     "Reset to ",
     "Entry file is ",
     "Add file",
+    "runSeq",
   ]) {
     assert.ok(pgJs.includes(needle) || pgHtml.includes(needle), `playground has ${needle}`);
     checks++;
@@ -523,20 +728,41 @@ function load(name) {
       if (fn) fn({ currentTarget: this, target: this });
     }
   }
-  function runPreset(preset) {
+  async function runPreset(preset) {
     const res = ctx.VelithPlayground.compileProject(preset.files, preset.entry);
     assert.ok(res && res.ok, `preset ${preset.id} compiles: ${res && res.error ? res.error : ""}`);
     checks++;
     const live = new FakeLive();
     const doc = { getElementById: (id) => (id === "playground-live" ? live : null), createElement: () => null };
     const lines = [];
-    const program = Velith.instantiate(res.wasm, (line) => lines.push(line), { document: doc });
+    const opts = { document: doc };
+    if (preset.id === "live") {
+      const store = new Map();
+      opts.storage = {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+        clear: () => store.clear(),
+      };
+      opts.fetch = async (url) => {
+        assert.ok(String(url).startsWith("https://api.open-meteo.com/v1/forecast?"), "live preset fetches Open-Meteo");
+        return {
+          status: 200,
+          text: async () => JSON.stringify({ current: { temperature_2m: 5.6, relative_humidity_2m: 93, wind_speed_10m: 6.0 } }),
+        };
+      };
+    }
+    const program = Velith.instantiate(res.wasm, (line) => lines.push(line), opts);
     program.run("main");
+    if (preset.id === "live") {
+      const start = Date.now();
+      while (lines.length < 6 && Date.now() - start < 1000) await new Promise((r) => setTimeout(r, 2));
+    }
     return { lines, live, wasm: res.wasm };
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json", "playground has the seven generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live", "playground has the eight generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -563,9 +789,17 @@ function load(name) {
       '["math","code","json"]',
       '{"name":"Grace","tags":["math","code"],"active":true,"count":2}',
     ],
+    live: [
+      "storage available: true",
+      "save: []",
+      "load: hello",
+      "remove: []",
+      "Berlin 5.6 °C",
+      "timer fired",
+    ],
   };
   for (const preset of presets) {
-    const run = runPreset(preset);
+    const run = await runPreset(preset);
     check(run.lines.join("\n"), presetExpected[preset.id].join("\n"), `preset ${preset.id} runs with expected output`);
     if (preset.id === "xor") {
       const losses = run.lines.filter((l) => l.startsWith("epoch ")).map((l) => Number(l.trim().split(/\s+/).pop()));
@@ -605,19 +839,19 @@ function load(name) {
   check(badImport.line, 1, "playground E0406 has a line");
   assert.ok(badImport.error.includes("error[E0406]") && badImport.error.includes("cannot find module file \`fs.vel\`"), "playground E0406 uses the standard error format");
   checks++;
-  const webOnly = runPreset({
+  const webOnly = await runPreset({
     id: "web",
     files: [{ name: "main.vel", source: 'import web\nfn main() { web::set_text(web::by_id("playground-live"), "web ok") }\n' }],
     entry: "main.vel",
   });
   check(webOnly.live.textContent, "web ok", "playground accepts import web");
-  const tensorOnly = runPreset({
+  const tensorOnly = await runPreset({
     id: "tensor",
     files: [{ name: "main.vel", source: "import tensor\nfn main() { print(tensor::shape_text(tensor::shape(tensor::zeros([2, 3])))) }\n" }],
     entry: "main.vel",
   });
   check(tensorOnly.lines.join("\n"), "[2, 3]", "playground compiles import tensor from the bundled stdlib");
-  const nnOnly = runPreset({
+  const nnOnly = await runPreset({
     id: "nn",
     files: [
       {
@@ -630,7 +864,7 @@ function load(name) {
   check(nnOnly.lines.join("\n"), "[3, 1]", "playground compiles import nn and tensor together");
 
   // Multi-file rules match the CLI: local imports, cycles, missing files, missing exports.
-  const localProject = runPreset({
+  const localProject = await runPreset({
     id: "local",
     files: [
       { name: "main.vel", source: "import lib\nfn main() { print(lib::double(21)) }\n" },

@@ -1,7 +1,10 @@
 # 10. Web DOM API, tasks app and browser playground
 
 Status: implemented in v0.7.0 (Wasm back end only); stateful `web::on`
-closure handlers and the budget app were added in v0.12 (spec 13). The C back
+closure handlers and the budget app were added in v0.12 (spec 13). v0.14
+adds browser storage, `web::fetch` with callbacks and timeout, and timers
+with cancel to the same module; see
+[15-browser-storage-fetch-timers.md](15-browser-storage-fetch-timers.md). The C back
 end does not support the web DOM API yet; a program that uses `web` gives
 E0401 when built for native.
 

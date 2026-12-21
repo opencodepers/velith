@@ -287,6 +287,25 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .app-notes{margin:0 0 4px; padding-left:18px; display:flex; flex-direction:column; gap:10px; font-size:13.5px; line-height:1.55; color:var(--muted)}
 .app-notes code{color:var(--text)}
 
+/* Weather page (v0.14) */
+.weather-panel{display:flex; flex-direction:column; gap:12px}
+.weather-panel[data-state="loading"] .weather-values,
+.weather-panel[data-state="error"] .weather-values{opacity:.55}
+.weather-city{font:400 24px/1.1 var(--serif); letter-spacing:-.01em}
+.weather-temp{font:400 52px/1 var(--serif); letter-spacing:-.02em}
+.weather-grid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
+.weather-metric{
+  background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-3);
+  padding:12px 14px; display:flex; flex-direction:column; gap:6px;
+}
+.weather-metric span{font:500 11px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--faint)}
+.weather-metric strong{font:500 16px/1.2 var(--mono)}
+.weather-error{margin:0; min-height:20px; font-size:13px; line-height:1.5; color:var(--bad)}
+.weather-error:empty{display:none}
+@media (max-width:620px){
+  .weather-grid{grid-template-columns:1fr}
+}
+
 /* Budget app (v0.12) */
 .budget-form{display:flex; flex-direction:column; gap:10px}
 .budget-fields{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.7fr) minmax(0,.8fr) auto; gap:8px; align-items:end}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live weather · Velith</title>
+  <meta name="description" content="A live weather reader written in Velith and compiled to WebAssembly. It fetches JSON from the Open-Meteo public API with web::fetch and shows loading, error and retry states.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the app</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>live weather</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="budget.html">Budget</a>
+      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Weather cities">
+      <nav aria-label="Choose a city">
+        <button type="button" id="city-berlin" data-city="Berlin" aria-current="true"><span class="n" data-city="Berlin" aria-hidden="true">01</span>Berlin</button>
+        <button type="button" id="city-tokyo" data-city="Tokyo" aria-current="false"><span class="n" data-city="Tokyo" aria-hidden="true">02</span>Tokyo</button>
+        <button type="button" id="city-new-york" data-city="New York" aria-current="false"><span class="n" data-city="New York" aria-hidden="true">03</span>New York</button>
+      </nav>
+      <div class="rail-foot">
+        Pick a city to load its current weather.<br>
+        <a href="index.html">Demos</a> · <a href="budget.html">Budget app</a> · <a href="app.html">Tasks app</a><br>
+        <a href="todo.html">Todo CLI</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Live page / Built in Velith</p>
+      <h1 class="display">Live weather, <em>real fetch.</em></h1>
+      <p class="lead">This page runs <code>weather.wasm</code>. It calls the Open-Meteo API with <code>web::fetch</code>, parses JSON with <code>std/json</code>, and shows loading, error and retry states. No API key is needed.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/weather.vel">weather.vel source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card" aria-labelledby="weather-title">
+          <div class="tool-head">
+            <span class="label" id="weather-title">Current weather</span>
+            <span class="meta">Open-Meteo</span>
+          </div>
+          <div id="weather-panel" class="weather-panel" data-state="loading" aria-busy="true">
+            <div class="weather-values">
+              <div class="weather-city" id="weather-city">Berlin</div>
+              <div class="weather-temp" id="weather-temp">...</div>
+              <div class="weather-grid">
+                <div class="weather-metric"><span>Humidity</span><strong id="weather-humidity">...</strong></div>
+                <div class="weather-metric"><span>Wind</span><strong id="weather-wind">...</strong></div>
+                <div class="weather-metric"><span>Source</span><strong>Open-Meteo</strong></div>
+              </div>
+            </div>
+            <p id="weather-error" class="weather-error" role="alert"></p>
+            <div class="app-row">
+              <button id="weather-retry" class="btn accent" type="button">Retry</button>
+            </div>
+            <p id="weather-status" class="label app-meta" aria-live="polite">Loading weather.wasm...</p>
+          </div>
+          <p class="app-hint">Data from <a href="https://open-meteo.com/">Open-Meteo</a> (no API key). The request times out after 8 seconds. If the network is offline or the service fails, the error appears here and Retry sends a new request.</p>
+        </section>
+
+        <aside class="tool-card app-side" aria-labelledby="weather-how">
+          <div class="tool-head">
+            <span class="label" id="weather-how">How it works</span>
+            <span class="meta">fetch + JSON</span>
+          </div>
+          <ul class="app-notes">
+            <li><code>web::fetch(url, on_done, on_error, 8000)</code> sends a GET request and moves both callback closures to the loader.</li>
+            <li><code>on_done(status, body)</code> checks the HTTP status and parses the body with <code>std/json</code>: <code>current.temperature_2m</code>, relative humidity and wind speed.</li>
+            <li><code>on_error(message)</code> shows network and timeout errors. Retry calls the fetch again for the current city.</li>
+            <li>A shared request token ignores late answers after a newer city is chosen.</li>
+            <li>Callbacks keep their captured city and token alive until the answer arrives, then the loader drops both closures.</li>
+          </ul>
+          <p class="app-hint">The three cities use fixed coordinates in the URL; the weather values are live.</p>
+        </aside>
+      </div>
+
+      <footer class="foot">
+        <span>velith app · prose that runs</span>
+        <span><a href="budget.html">Budget app</a> · <a href="app.html">Tasks app</a> · <a href="todo.html">Todo CLI</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var panel = document.getElementById("weather-panel");
+      var error = document.getElementById("weather-error");
+      var status = document.getElementById("weather-status");
+      function fail(kind) {
+        panel.setAttribute("data-state", "error");
+        panel.setAttribute("aria-busy", "false");
+        status.textContent = kind === "load" ? "The weather page did not load. Reload the page to try again." : "The weather page stopped. Reload the page to try again.";
+        error.textContent = "The weather page did not load. Reload the page to try again.";
+      }
+      fetch("demos/weather.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>

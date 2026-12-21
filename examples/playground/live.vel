@@ -1,0 +1,33 @@
+// Storage, fetch and a timer in one small program (v0.14).
+import web
+import std::json as json
+
+fn main() {
+    print("storage available: " + str(web::storage_available))
+    print("save: [" + web::storage_set("playground-live", "hello") + "]")
+    print("load: " + web::storage_get("playground-live"))
+    print("remove: [" + web::storage_remove("playground-live") + "]")
+    fn on_done(status: Int, body: String) {
+        if status == 200 {
+            let data = json::parse(body)
+            let now = json::get(data, "current")
+            let temp = json::as_number(json::get(now, "temperature_2m"))
+            print("Berlin " + from_float(round(temp * 10.0) / 10.0) + " °C")
+        } else {
+            print("HTTP " + from_int(status))
+        }
+    }
+    fn on_error(msg: String) {
+        print("fetch error: " + msg)
+    }
+    web::fetch(
+        "https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m&timezone=auto",
+        on_done,
+        on_error,
+        8000,
+    )
+    fn later() {
+        print("timer fired")
+    }
+    web::set_timeout(0, later)
+}

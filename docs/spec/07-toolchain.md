@@ -24,7 +24,7 @@ source (.vel) + imported .vel files
        Wasm       -> .wasm binary
 ```
 
-### Browser compiler bundle (v0.7, updated v0.13)
+### Browser compiler bundle (v0.7, updated v0.14)
 
 `compiler/src/browser.ts` is the browser entry: it parses, loads, checks and
 emits Wasm for a multi-file project. `scripts/build_playground.mjs` bundles it
@@ -37,7 +37,7 @@ stdlib or preset text is copied by hand. The playground calls
 `VelithPlayground.compileProject(files, entry)`, which returns Wasm bytes or a
 diagnostics list with code, file, line, column, message, help and text;
 `VelithPlayground.compile(source)` remains for single-file callers. The
-bundle is 218,283 bytes (213.2 KB) in v0.13, with seven generated presets
+bundle is 223,979 bytes (218.7 KB) in v0.14, with eight generated presets
 and the bundled `stdlib/json.vel`. The module loader accepts
 virtual project and stdlib maps so the browser uses the same import and E0406
 rules as the CLI; see [10-web-and-playground.md](10-web-and-playground.md).
@@ -64,7 +64,7 @@ new back ends easy to add.
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
 | C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins including `from_codepoint`, `if` expressions, interpolation lowered to string concatenation, nested/module functions, native `std/io`, `main(int argc, char** argv)` with program args) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13); `std/io` calls are rejected with E0401 |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13), `web` storage / fetch / timer host imports and closure callback wrappers (v0.14); `std/io` calls are rejected with E0401 |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every

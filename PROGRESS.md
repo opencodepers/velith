@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.13.0).
+Last update: 2026-12-21 (v0.14.0).
 
 ## Current phase
 
@@ -34,12 +34,24 @@ preset. v0.13 makes Velith able to build real CLI tools: `velith.toml`
 projects with local path dependencies, `velith init`, project-mode
 `velith build`/`run`, native `std/io`, `std/json` on C and Wasm, and a real
 todo CLI in `examples/todo/` with a recorded transcript and docs page; the
-playground has a JSON preset. Next is the rest of Phase 2 and Phase 5:
+playground has a JSON preset. v0.14 gives browser apps persistence and
+network access: `web::storage_*`, `web::fetch` with callbacks and a timeout,
+`set_timeout`/`set_interval` with cancel, a budget app saved in browser
+storage with Reset, and a live Open-Meteo weather page with loading, error
+and retry states; the playground has a live preset with async output. Next is
+the rest of Phase 2 and Phase 5:
 registry packages and lockfile, debugger, language server, `pub` visibility,
 and GPU back ends when hardware is available.
 
 ## Done
 
+- v0.14.0: browser storage (`web::storage_available`, `storage_get`,
+  `storage_set`, `storage_remove`, `storage_clear`), `web::fetch` with
+  `on_done(status, body)` / `on_error(message)` callbacks and timeout,
+  `set_timeout`/`set_interval` with cancel, closure drop and flat memory,
+  budget app persistence and Reset, live weather page `docs/weather.html`
+  from `demos/weather.vel`, playground `live` preset and async output,
+  spec chapter 15 and D-0037; 214 tests and 689 demo assertions.
 - v0.13.0: `velith.toml` manifest with local path dependencies, `velith init`,
   project-mode `velith build`/`run`/`check`, native `std/io`, `std/json` on C
   and Wasm (`stdlib/json.vel`), `from_codepoint`, real todo CLI in

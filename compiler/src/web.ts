@@ -2,7 +2,7 @@
 // Shared by the module loader, checker, IR builder and Wasm code generator.
 // This file is pure: no Node.js imports, so the browser playground can use it.
 
-export type WebType = "String" | "Node" | "Unit";
+export type WebType = "String" | "Node" | "Int" | "Bool" | "Unit";
 
 export interface WebSpec {
   params: WebType[];
@@ -22,7 +22,20 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   on: { params: ["Node", "String", "String"], ret: "Unit" },
   clear_children: { params: ["Node"], ret: "Unit" },
   log: { params: ["String"], ret: "Unit" },
+  storage_available: { params: [], ret: "Bool" },
+  storage_get: { params: ["String"], ret: "String" },
+  storage_set: { params: ["String", "String"], ret: "String" },
+  storage_remove: { params: ["String"], ret: "String" },
+  storage_clear: { params: [], ret: "String" },
+  fetch: { params: ["String", "String", "String", "Int"], ret: "Unit" },
+  set_timeout: { params: ["Int", "String"], ret: "Int" },
+  set_interval: { params: ["Int", "String"], ret: "Int" },
+  clear_timeout: { params: ["Int"], ret: "Unit" },
+  clear_interval: { params: ["Int"], ret: "Unit" },
 };
+
+/** `web` calls with closure arguments handled by dedicated checker and codegen paths. */
+export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval"];
 
 export const WEB_FUNCTION_ORDER = Object.keys(WEB_FUNCTIONS);
 
