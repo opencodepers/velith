@@ -145,6 +145,26 @@ server, and GPU back ends when hardware is available.
   assertions covering the app DOM flow and the bundled playground compiler.
   Typecheck, build/check demos and lint pass.
 
+- Release v0.9.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.9.0
+  Assets: `velith-v0.9.0.tar.gz` (sha256 a90db889bdb03970119855a77b8a56ebb6ea5e765bafa5c7c3bd0737c5b48911),
+  `velith-v0.9.0.zip` (sha256 425bc693c2ff4fdd68de84445e07babc744dbf19eca69d38ed754298072c10c5)
+  and `SHA256SUMS.txt`. PR #19 merged as `8452835`; a live-check fix
+  (train_report takes steps and learning rate, fixed seeds 11 and 12) merged
+  as PR #20 `831ac5b`, and the v0.9.0 tag was moved to `831ac5b`. Pages
+  build status `built` for `831ac5b`. Live browser check on
+  https://opencodepers.github.io/velith/: all ten older demos returned their
+  expected results (calculator 16.5, interest 1628.89/628.89, rock paper
+  scissors result text, guess too high, text Velith/6/Shout, collatz 27 in
+  111 steps, squares count 5 sum 55, circle area 28.2743338823081, alloc
+  50000 total 738890, ledger 1..5 total 15 odd). The eleventh training panel
+  loaded the rebuilt train.wasm (28.7 KB), trained in about 49.8 to 59.0 ms,
+  showed loss 0.0173 at iteration 60 falling to 6.758e-31 at iteration 200
+  and predictions changing from 0.050/0.773/0.888/0.050 to 0/1/1/0; Stop
+  froze playback at iteration 95 and Start restarted and finished at 200.
+  The playground loaded the rebuilt compiler bundle and ran its default
+  example (`Hello from Velith!` / 3 lines); `import tensor` gives E0406 as
+  documented for the browser shim; no console errors on either page.
 - v0.9.0: Phase 5 maths and AI on CPU (D-0031, D-0032; spec
   `docs/spec/11-tensors.md`). `stdlib/tensor.vel` gives a `Tensor` struct
   with a contiguous `List<Float>` buffer and `shape: List<Int>`, constructors
