@@ -1,53 +1,8 @@
 // C99 back end: turns the typed IR into C source that clang (LLVM) or gcc builds.
 
+import { C_RUNTIME } from "./c_runtime.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-
-const PRELUDE = `#include <inttypes.h>
-#include <math.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-static int64_t vel_idiv(int64_t a, int64_t b) {
-    if (b == 0) {
-        fputs("runtime error: division by zero\\n", stderr);
-        exit(1);
-    }
-    if (a == INT64_MIN && b == -1) {
-        return INT64_MIN;
-    }
-    return a / b;
-}
-
-static int64_t vel_irem(int64_t a, int64_t b) {
-    if (b == 0) {
-        fputs("runtime error: remainder by zero\\n", stderr);
-        exit(1);
-    }
-    if (a == INT64_MIN && b == -1) {
-        return 0;
-    }
-    return a % b;
-}
-
-static void vel_print_i64(int64_t v) {
-    printf("%" PRId64 "\\n", v);
-}
-
-static void vel_print_f64(double v) {
-    printf("%.15g\\n", v);
-}
-
-static void vel_print_bool(bool v) {
-    puts(v ? "true" : "false");
-}
-
-static void vel_print_str(const char* v) {
-    puts(v);
-}
-`;
+import { exprType } from "./ir.ts";
 
 function cType(t: IrType): string {
   switch (t) {
@@ -61,7 +16,17 @@ function cType(t: IrType): string {
       return "const char*";
     case "Unit":
       return "void";
+    default:
+      return t.startsWith("List<") ? "Vel_List" : `Vel_${t}`;
   }
+}
+
+/** C name of a Velith function. Generic instantiations get their own prefix. */
+export function cFnName(name: string): string {
+  if (name.includes("$")) {
+    return "vel_fn_g_" + name.replace(/\$/g, "_").replace(/</g, "_").replace(/>/g, "").replace(/,/g, "_");
+  }
+  return "vel_fn_" + name;
 }
 
 function escapeC(s: string): string {
@@ -137,6 +102,12 @@ class CFunction {
     this.popScope();
   }
 
+  lvalue(e: IrExpr): string {
+    if (e.kind === "var") return this.lookup(e.name);
+    if (e.kind === "field") return `${this.lvalue(e.base)}.f_${e.field}`;
+    throw new Error(`internal error: expression of kind ${e.kind} is not assignable in C`);
+  }
+
   stmt(s: IrStmt): void {
     switch (s.kind) {
       case "let": {
@@ -149,6 +120,12 @@ class CFunction {
         const cname = this.lookup(s.name);
         const value = this.expr(s.value);
         this.emit(`${cname} = ${value};`);
+        return;
+      }
+      case "field_assign": {
+        const left = this.lvalue(s.target);
+        const value = this.expr(s.value);
+        this.emit(`${left} = ${value};`);
         return;
       }
       case "if": {
@@ -223,6 +200,59 @@ class CFunction {
     return `(${left} ${op} ${right})`;
   }
 
+  match(e: Extract<IrExpr, { kind: "match" }>): string {
+    const scrut = this.expr(e.scrutinee);
+    const scrutVar = this.temp();
+    this.emit(`${cType(e.scrutineeType)} ${scrutVar} = ${scrut};`);
+    let res: string | null = null;
+    if (e.type !== "Unit") {
+      res = this.temp();
+      this.emit(`${cType(e.type)} ${res};`);
+    }
+    this.emit(`switch (${scrutVar}.tag) {`);
+    this.indent++;
+    for (const arm of e.arms) {
+      this.emit(`case ${arm.variantIndex}: {`);
+      this.indent++;
+      this.pushScope();
+      for (let k = 0; k < arm.bindings.length; k++) {
+        const b = arm.bindings[k]!;
+        const cname = this.bind(b.name);
+        this.emit(`${cType(b.type)} ${cname} = ${scrutVar}.data.v_${arm.variant}._${k};`);
+      }
+      const val = this.expr(arm.body);
+      if (res !== null) this.emit(`${res} = ${val};`);
+      else this.emit(`${val};`);
+      this.popScope();
+      this.emit("break;");
+      this.indent--;
+      this.emit("}");
+    }
+    this.indent--;
+    this.emit("}");
+    return res ?? "((void)0)";
+  }
+
+  builtin(e: Extract<IrExpr, { kind: "builtin" }>): string {
+    const a = this.expr(e.args[0]!);
+    const at = e.argTypes[0];
+    switch (e.name) {
+      case "len":
+        return at === "String" ? `((int64_t)strlen(${a}))` : `vel_list_len(${a})`;
+      case "str":
+        if (at === "Int") return `vel_str_i64(${a})`;
+        if (at === "Float") return `vel_str_f64(${a})`;
+        if (at === "Bool") return `vel_str_bool(${a})`;
+        return `(${a})`;
+      case "int":
+        return at === "Float" ? `vel_f64_to_i64(${a})` : `vel_str_to_i64(${a})`;
+      case "float":
+        return at === "Int" ? `((double)(${a}))` : `vel_str_to_f64(${a})`;
+      case "assert":
+        return `vel_assert(${a})`;
+    }
+  }
+
   expr(e: IrExpr): string {
     switch (e.kind) {
       case "int":
@@ -237,7 +267,7 @@ class CFunction {
         return this.lookup(e.name);
       case "call": {
         const args = e.args.map((a) => this.expr(a));
-        return `vel_fn_${e.name}(${args.join(", ")})`;
+        return `${cFnName(e.name)}(${args.join(", ")})`;
       }
       case "print": {
         const arg = this.expr(e.arg);
@@ -248,10 +278,8 @@ class CFunction {
             return `vel_print_f64(${arg})`;
           case "Bool":
             return `vel_print_bool(${arg})`;
-          case "String":
+          default:
             return `vel_print_str(${arg})`;
-          case "Unit":
-            throw new Error("internal error: cannot print Unit");
         }
       }
       case "unary": {
@@ -261,31 +289,97 @@ class CFunction {
       }
       case "binary":
         return this.binary(e);
+      case "struct_lit": {
+        const fields = e.fields.map((f) => `.f_${f.name} = ${this.expr(f.value)}`);
+        return `((Vel_${e.name}){ ${fields.join(", ")} })`;
+      }
+      case "field": {
+        const base = this.expr(e.base);
+        return `((${base}).f_${e.field})`;
+      }
+      case "variant": {
+        const args = e.args.map((a) => this.expr(a));
+        return `vel_make_${e.enumName}_${e.variant}(${args.join(", ")})`;
+      }
+      case "match":
+        return this.match(e);
+      case "list": {
+        const t = this.temp();
+        this.emit(`Vel_List ${t} = vel_list_new((int64_t)sizeof(${cType(e.elemType)}));`);
+        for (const el of e.elems) {
+          const v = this.expr(el);
+          const item = this.temp();
+          this.emit(`${cType(e.elemType)} ${item} = ${v};`);
+          this.emit(`vel_list_push(${t}, &${item});`);
+        }
+        return t;
+      }
+      case "index": {
+        const base = this.expr(e.base);
+        const idx = this.expr(e.index);
+        return `(*(((${cType(e.elemType)}*)vel_list_at(${base}, ${idx}))))`;
+      }
+      case "push": {
+        const list = this.expr(e.list);
+        const value = this.expr(e.value);
+        const item = this.temp();
+        this.emit(`${cType(e.elemType)} ${item} = ${value};`);
+        this.emit(`vel_list_push(${list}, &${item});`);
+        return "((void)0)";
+      }
+      case "builtin":
+        return this.builtin(e);
     }
   }
 }
 
 function signature(fn: IrFunction): string {
   const params = fn.params.length === 0 ? "void" : fn.params.map((p) => cType(p.type)).join(", ");
-  return `static ${cType(fn.returnType)} vel_fn_${fn.name}(${params})`;
+  return `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${params})`;
 }
 
 export function generateC(mod: IrModule): string {
   const out: string[] = [];
   out.push("/* Generated by the Velith compiler. Do not edit. */");
-  out.push(PRELUDE.trimEnd());
+  out.push(C_RUNTIME.trimEnd());
   out.push("");
-  for (const fn of mod.functions) {
-    out.push(`${signature(fn)};`);
+  for (const st of mod.structs) {
+    const fields = st.fields.map((f) => `${cType(f.type)} f_${f.name};`).join(" ");
+    out.push(`typedef struct Vel_${st.name} { ${fields} } Vel_${st.name};`);
   }
+  for (const en of mod.enums) {
+    const hasPayload = en.variants.some((v) => v.fields.length > 0);
+    if (!hasPayload) {
+      out.push(`typedef struct Vel_${en.name} { int64_t tag; } Vel_${en.name};`);
+    } else {
+      out.push(`typedef struct Vel_${en.name} { int64_t tag; union {`);
+      for (const v of en.variants) {
+        if (v.fields.length === 0) continue;
+        const fields = v.fields.map((t, k) => `${cType(t)} _${k};`).join(" ");
+        out.push(`    struct { ${fields} } v_${v.name};`);
+      }
+      out.push(`} data; } Vel_${en.name};`);
+    }
+    for (let k = 0; k < en.variants.length; k++) {
+      const v = en.variants[k]!;
+      const params = v.fields.length === 0 ? "void" : v.fields.map((t, i) => `${cType(t)} p${i}`).join(", ");
+      out.push(`static Vel_${en.name} vel_make_${en.name}_${v.name}(${params}) {`);
+      out.push(`    Vel_${en.name} r;`);
+      out.push(`    r.tag = ${k};`);
+      for (let i = 0; i < v.fields.length; i++) out.push(`    r.data.v_${v.name}._${i} = p${i};`);
+      out.push(`    return r;`);
+      out.push(`}`);
+    }
+  }
+  out.push("");
+  for (const fn of mod.functions) out.push(`${signature(fn)};`);
   out.push("");
   for (const fn of mod.functions) {
     const f = new CFunction(fn);
     f.pushScope();
     const paramDecls = fn.params.map((p) => `${cType(p.type)} ${f.bind(p.name)}`);
-    const header = `static ${cType(fn.returnType)} vel_fn_${fn.name}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
+    const header = `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
     out.push(`${header} {`);
-    // The body is emitted with its own scope on top of the parameter scope.
     f.block(fn.body);
     f.popScope();
     for (const line of f.lines) out.push(line);
@@ -293,19 +387,15 @@ export function generateC(mod: IrModule): string {
     out.push("");
   }
   const mainFn = mod.functions.find((f) => f.name === "main");
-  if (!mainFn) {
-    throw new Error("internal error: module has no main function");
-  }
+  if (!mainFn) throw new Error("internal error: module has no main function");
+  out.push("int main(void) {");
   if (mainFn.returnType === "Int") {
-    out.push("int main(void) {");
     out.push("    return (int)vel_fn_main();");
-    out.push("}");
   } else {
-    out.push("int main(void) {");
     out.push("    vel_fn_main();");
     out.push("    return 0;");
-    out.push("}");
   }
+  out.push("}");
   out.push("");
   return out.join("\n");
 }

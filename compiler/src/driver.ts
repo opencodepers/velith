@@ -8,7 +8,7 @@ import { checkProgram } from "./checker.ts";
 import { generateC } from "./codegen_c.ts";
 import { generateWasm } from "./codegen_wasm.ts";
 import { err } from "./diagnostics.ts";
-import { buildIr } from "./ir.ts";
+import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { parseProgram } from "./parser.ts";
 

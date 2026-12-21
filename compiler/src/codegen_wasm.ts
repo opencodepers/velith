@@ -81,46 +81,83 @@ function valtypeOf(t: IrType): number | null {
       return null;
     case "String":
       return null;
+    default:
+      return null;
   }
 }
 
-/** Reject String anywhere in the module, with a clear error. */
-function rejectStrings(mod: IrModule): void {
-  const fail = (pos: { file: string; line: number; col: number; offset: number }): never => {
-    throw err(
-      "E0401",
-      "the Wasm back end does not support `String` yet",
-      pos,
-      1,
-      "the Wasm target accepts Int, Float, Bool and Unit for now (String is planned for phase 3); use the native target instead",
-    );
+/** Message for a type the Wasm back end does not support, or null when it is supported. */
+function unsupportedType(t: IrType, mod: IrModule): string | null {
+  if (t === "Int" || t === "Float" || t === "Bool" || t === "Unit") return null;
+  if (t === "String") return "the Wasm back end does not support `String` yet";
+  if (t.startsWith("List<")) return "the Wasm back end does not support `List` yet";
+  if (mod.structs.some((s) => s.name === t)) return `the Wasm back end does not support the struct \`${t}\` yet`;
+  if (mod.enums.some((e) => e.name === t)) return `the Wasm back end does not support the enum \`${t}\` yet`;
+  return `the Wasm back end does not support \`${t}\` yet`;
+}
+
+/** Reject types and expressions the Wasm back end cannot compile yet, with a clear error. */
+function rejectUnsupported(mod: IrModule): void {
+  const fail = (pos: { file: string; line: number; col: number; offset: number }, message: string): never => {
+    throw err("E0401", message, pos, 1, "the Wasm target accepts Int, Float, Bool and Unit for now (String, lists, structs and enums are planned for phase 3); use the native target instead");
+  };
+  const ensure = (t: IrType, pos: { file: string; line: number; col: number; offset: number }): void => {
+    const m = unsupportedType(t, mod);
+    if (m) fail(pos, m);
+  };
+  const unsupportedNode = (e: Extract<IrExpr, { kind: "struct_lit" | "field" | "variant" | "match" | "list" | "index" | "push" }>): never => {
+    if (e.kind === "match") return fail(e.pos, "the Wasm back end does not support `match` yet");
+    if (e.kind === "push" || e.kind === "list" || e.kind === "index") return fail(e.pos, "the Wasm back end does not support `List` yet");
+    return fail(e.pos, "the Wasm back end does not support structs and enums yet");
   };
   const checkExpr = (e: IrExpr): void => {
     switch (e.kind) {
       case "string":
-        fail(e.pos);
+        fail(e.pos, "the Wasm back end does not support `String` yet");
+        return;
+      case "int":
+      case "float":
+      case "bool":
         return;
       case "var":
-        if (e.type === "String") fail(e.pos);
+        ensure(e.type, e.pos);
         return;
       case "call":
-        if (e.type === "String") fail(e.pos);
+        ensure(e.type, e.pos);
         for (const a of e.args) checkExpr(a);
         return;
       case "print":
-        if (e.argType === "String") fail(e.pos);
+        ensure(e.argType, e.pos);
         checkExpr(e.arg);
         return;
       case "unary":
-        if (e.type === "String" || e.operandType === "String") fail(e.pos);
+        ensure(e.type, e.pos);
+        ensure(e.operandType, e.pos);
         checkExpr(e.operand);
         return;
       case "binary":
-        if (e.type === "String" || e.operandType === "String") fail(e.pos);
+        ensure(e.type, e.pos);
+        ensure(e.operandType, e.pos);
         checkExpr(e.left);
         checkExpr(e.right);
         return;
-      default:
+      case "builtin": {
+        ensure(e.type, e.pos);
+        if (e.name === "len") fail(e.pos, "the Wasm back end does not support `len` yet (it needs String or List)");
+        if (e.name === "str") fail(e.pos, "the Wasm back end does not support `str` yet (it returns String)");
+        if (e.name === "int" && e.argTypes[0] !== "Float") fail(e.pos, "the Wasm back end does not support `int` on a String yet");
+        if (e.name === "float" && e.argTypes[0] !== "Int") fail(e.pos, "the Wasm back end does not support `float` on a String yet");
+        for (const a of e.args) checkExpr(a);
+        return;
+      }
+      case "struct_lit":
+      case "field":
+      case "variant":
+      case "match":
+      case "list":
+      case "index":
+      case "push":
+        unsupportedNode(e);
         return;
     }
   };
@@ -128,13 +165,18 @@ function rejectStrings(mod: IrModule): void {
     for (const s of b.stmts) {
       switch (s.kind) {
         case "let":
-          if (s.type === "String") fail(s.pos);
+          ensure(s.type, s.pos);
           checkExpr(s.init);
           break;
         case "assign":
-          if (s.type === "String") fail(s.pos);
+          ensure(s.type, s.pos);
           checkExpr(s.value);
           break;
+        case "field_assign": {
+          const m = unsupportedType(s.fieldType, mod);
+          fail(s.pos, m ?? "the Wasm back end does not support assigning to a struct field yet");
+          break;
+        }
         case "if":
           checkExpr(s.cond);
           checkBlock(s.then);
@@ -145,7 +187,7 @@ function rejectStrings(mod: IrModule): void {
           checkBlock(s.body);
           break;
         case "return":
-          if (s.valueType === "String") fail(s.pos);
+          ensure(s.valueType, s.pos);
           if (s.value) checkExpr(s.value);
           break;
         case "expr":
@@ -157,10 +199,8 @@ function rejectStrings(mod: IrModule): void {
     }
   };
   for (const fn of mod.functions) {
-    if (fn.returnType === "String") fail(fn.pos);
-    for (const p of fn.params) {
-      if (p.type === "String") fail(fn.pos);
-    }
+    ensure(fn.returnType, fn.pos);
+    for (const p of fn.params) ensure(p.type, fn.pos);
     checkBlock(fn.body);
   }
 }
@@ -431,7 +471,56 @@ class WasmFunction {
       case "binary":
         this.binary(e);
         return;
+      case "builtin":
+        this.builtin(e);
+        return;
+      default:
+        throw new Error(`internal error: ${e.kind} reached the Wasm back end`);
     }
+  }
+
+  builtin(e: Extract<IrExpr, { kind: "builtin" }>): void {
+    if (e.name === "assert") {
+      this.expr(e.args[0]!);
+      this.op(0x45); // i32.eqz
+      this.op(0x04, 0x40, 0x00, 0x0b); // if (failed) unreachable
+      return;
+    }
+    if (e.name === "float") {
+      this.expr(e.args[0]!);
+      this.op(0xb9); // f64.convert_i64_s
+      return;
+    }
+    if (e.name === "int") {
+      const t = this.paramCount + this.locals.length;
+      this.locals.push(F64);
+      this.expr(e.args[0]!);
+      this.op(0x21);
+      this.w.uleb(t); // local.set t
+      // NaN: t != t
+      this.op(0x20);
+      this.w.uleb(t);
+      this.op(0x20);
+      this.w.uleb(t);
+      this.op(0x62, 0x04, 0x40, 0x00, 0x0b);
+      // t >= 2^63
+      this.op(0x20);
+      this.w.uleb(t);
+      this.op(0x44);
+      this.w.f64(9223372036854775808);
+      this.op(0x66, 0x04, 0x40, 0x00, 0x0b);
+      // t < -2^63
+      this.op(0x20);
+      this.w.uleb(t);
+      this.op(0x44);
+      this.w.f64(-9223372036854775808);
+      this.op(0x63, 0x04, 0x40, 0x00, 0x0b);
+      this.op(0x20);
+      this.w.uleb(t);
+      this.op(0xb0); // i64.trunc_f64_s
+      return;
+    }
+    throw new Error(`internal error: builtin ${e.name} reached the Wasm back end`);
   }
 
   finish(): number[] {
@@ -460,7 +549,7 @@ class WasmFunction {
 }
 
 export function generateWasm(mod: IrModule): Uint8Array {
-  rejectStrings(mod);
+  rejectUnsupported(mod);
 
   // Which print imports are used?
   const used = new Set<IrType>();
@@ -479,6 +568,9 @@ export function generateWasm(mod: IrModule): Uint8Array {
       case "binary":
         scanExpr(e.left);
         scanExpr(e.right);
+        return;
+      case "builtin":
+        e.args.forEach(scanExpr);
         return;
       default:
         return;
@@ -591,11 +683,12 @@ export function generateWasm(mod: IrModule): Uint8Array {
     sections.push({ id: 3, data: w.bytes });
   }
 
-  // Export section: every Velith function is exported by its own name.
+  // Export section: every non-generic Velith function is exported by its own name.
   {
+    const exported = mod.functions.filter((f) => !f.name.includes("$"));
     const w = new Writer();
-    w.uleb(mod.functions.length);
-    for (const fn of mod.functions) {
+    w.uleb(exported.length);
+    for (const fn of exported) {
       w.str(fn.name);
       w.byte(0x00);
       w.uleb(fnIndices.get(fn.name)!);
