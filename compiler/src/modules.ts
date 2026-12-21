@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type {
   Block,
   EnumDecl,
@@ -22,6 +23,19 @@ import { parseProgram } from "./parser.ts";
 import { WEB_FUNCTIONS, webExportName } from "./web.ts";
 
 type ExportKind = "fn" | "struct" | "enum" | "type";
+
+// Standard library modules live at the repository root in stdlib/.
+// They get stable internal prefixes so the checker can recognize tensor ops.
+const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
+const STDLIB_NAMES = new Set(["tensor", "nn"]);
+
+function stdlibNameForPath(absPath: string): string | null {
+  if (dirname(absPath) !== STDLIB_DIR) return null;
+  const base = basename(absPath);
+  if (!base.endsWith(".vel")) return null;
+  const name = base.slice(0, -4);
+  return STDLIB_NAMES.has(name) ? name : null;
+}
 
 interface ImportTarget {
   alias: string;
@@ -69,7 +83,8 @@ class ModuleLoader {
     if (existing) return existing;
     if (this.loading.has(absPath)) this.cycleError(program, absPath);
 
-    const prefix = isRoot ? "" : `__mod${++this.counter}__`;
+    const stdlibName = stdlibNameForPath(absPath);
+    const prefix = isRoot ? "" : stdlibName !== null ? `__std_${stdlibName}__` : `__mod${++this.counter}__`;
     this.loading.set(absPath, this.stack.length);
     this.stack.push(absPath);
 
@@ -84,14 +99,18 @@ class ModuleLoader {
         imports.set(alias, { alias, pos: imp.pos, module: this.webModule() });
         continue;
       }
-      const targetPath = resolve(dirname(absPath), `${imp.module.name}.vel`);
+      let targetPath = resolve(dirname(absPath), `${imp.module.name}.vel`);
+      if (!existsSync(targetPath)) {
+        const stdlibPath = resolve(STDLIB_DIR, `${imp.module.name}.vel`);
+        if (existsSync(stdlibPath)) targetPath = stdlibPath;
+      }
       const cycleIdx = this.loading.get(targetPath);
       if (cycleIdx !== undefined) {
         const cycle = [...this.stack.slice(cycleIdx), targetPath].map((p) => basename(p)).join(" -> ");
         throw err("E0406", `circular import: ${cycle}`, imp.module.pos, imp.module.name.length, "remove one import from the cycle");
       }
       if (!existsSync(targetPath)) {
-        throw err("E0406", `cannot find module file \`${imp.module.name}.vel\``, imp.module.pos, imp.module.name.length, `looked next to \`${basename(displayFile)}\`; create the file or fix the import name`);
+        throw err("E0406", `cannot find module file \`${imp.module.name}.vel\``, imp.module.pos, imp.module.name.length, `looked next to \`${basename(displayFile)}\` and in stdlib/; create the file or fix the import name`);
       }
       let source: string;
       try {

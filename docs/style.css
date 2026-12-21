@@ -176,6 +176,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   font:400 clamp(26px,3vw,40px)/1.12 var(--serif); letter-spacing:-.018em; color:var(--text);
   min-height:2.3em;
 }
+.result.train-result{font:500 clamp(18px,2vw,24px)/1.5 var(--mono); letter-spacing:-.01em; min-height:7em}
 .result.is-error{font:500 14px/1.5 var(--sans); letter-spacing:-.005em; color:var(--bad); min-height:2.1em}
 .out-meta{display:flex; justify-content:space-between; gap:10px; margin-top:10px; font:400 11px/1.5 var(--mono); color:var(--faint)}
 

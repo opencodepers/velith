@@ -2,6 +2,110 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0032: Fast Wasm field and list access for hot loops (v0.9)
+
+Date: 2026-12-21. Status: accepted. Code in `compiler/src/codegen_wasm.ts`;
+spec pointer in `docs/spec/11-tensors.md` (Performance section).
+
+The Wasm back end used to clone and drop the whole struct for every field
+read (`a.data`), and clone and drop the list for every index read
+(`a.data[i]`), then call the `list_at` helper for the bounds check. In a
+matmul inner loop that meant several heap allocations and reference-count
+calls per multiply-add (about 0.015 GFLOP/s on the first benchmark).
+
+Now a field read on a variable or a field chain rooted at a variable borrows
+the struct pointer, and a list index whose base is such a name borrows the
+list pointer. There is no clone, allocation or drop for the base. For the
+indexed element, a heap element is still cloned once; a numeric element is
+copied. The bounds check and slot address are emitted inline:
+`index < 0 || index >= length` traps, then `data + index * 8`. The fallback
+path for temporary expressions keeps the old ownership behaviour.
+
+This keeps the language semantics (values are still copied by assignment and
+return; reference counting still frees lists and structs) and makes tight
+numeric loops over `List<Float>` fields fast. With this change the matmul
+benchmark moved from about 0.015 to 0.77-1.24 GFLOP/s on Wasm for sizes 16
+to 96; native stays around 1.4-2.3 GFLOP/s measured through process start.
+The numbers are recorded in `PROGRESS.md`.
+
+## D-0031: Tensor, reverse-mode autodiff, `nn` and training demo (v0.9)
+
+Date: 2026-12-21. Status: accepted. Spec in `docs/spec/11-tensors.md`; index
+entry in `docs/spec/README.md`.
+
+**Tensor as a standard library struct.** `stdlib/tensor.vel` is loaded by
+`import tensor`; `stdlib/nn.vel` is loaded by `import nn`. The module loader
+looks next to the importer first, then in `stdlib/`, and gives standard
+library modules stable internal prefixes (`__std_tensor__`, `__std_nn__`).
+`tensor::Tensor` is a struct with `data: List<Float>` and `shape:
+List<Int>`, plus autodiff fields. On Wasm, `List<Float>` is a contiguous
+array of 8-byte f64 slots in linear memory; on C it is the list's contiguous
+double array. Writing the tensor library in Velith means one implementation
+runs on both back ends and in Wasm without a new code generator or runtime
+ABI. Tensor buffers and shapes use the existing list reference counting on
+Wasm; they are freed when the last handle drops. The C back end keeps its
+existing limit (no heap freeing). The graph is acyclic and is freed the same
+way.
+
+**Operations and shape checks.** `tensor` exports `zeros`, `ones`, `filled`,
+`from_list`, `variable`, `add`, `sub`, `mul`, `div`, `scale`, `matmul`,
+`relu`, `sigmoid`, `tanh`, `sum`, `mean`, `transpose`, `reshape`, `shape`,
+`item`, `to_float`, `shape_text` and `grad`. `+ - * /` on two Tensors are the
+element-wise operations; `Tensor * Float` and `Float * Tensor` are scalar
+multiply. The checker lowers Tensor operators to the library functions. Every
+op checks shapes. When shapes are static (shape list literals tracked through
+tensor expressions and immutable `let` bindings), the checker reports a
+compile-time error E0325 with the operation and both shapes, including
+reshape/from_list element counts and positive dimensions. Otherwise the
+library checks at run time with an `assert` message that names the operation
+and both shapes, and stops with a runtime error. Reason: E0325 gives fast
+feedback for the common literal shapes; runtime checks cover shapes that
+depend on parameters, branches or loops. Tracking shapes in the checker,
+rather than in a new type system, keeps generics and inference unchanged.
+
+**Automatic differentiation.** Each Tensor carries a graph node: op code,
+parent tensors, saved scalar and leaf tag. `tensor::variable(data, shape, id)`
+creates a parameter leaf with a positive id; constructors create constant
+leaves with tag 0. `tensor::grad(loss, params)` requires a scalar loss and
+runs a reverse-mode pullback from adjoint ones over the graph, returning one
+gradient tensor per parameter with the same shape. Differentiable ops are
+add, sub, mul, div, scale, matmul, relu, sigmoid, tanh, sum, mean, reshape,
+transpose and `augment` (a bias-column helper), with the formulas in
+`docs/spec/11-tensors.md`. `zeros`,
+`ones`, `filled` and `from_list` are constants (not parameters); `shape`,
+`item`, `to_float` and `grad` are not in the graph. A non-scalar loss, a
+non-variable parameter, a parameter missing from the graph, or an unknown op
+stops with a clear error. The graph is acyclic (parents only), so Wasm
+reference counting frees it after use; `grad` does not modify parameters.
+Reason: explicit graph nodes on Tensor values keep the API `grad(loss,
+params)` without a global tape or globals in the language, and reverse mode
+matches the cost model of training.
+
+**`nn` module and training.** `nn` exports `Linear { weight: Tensor }`,
+`linear(in_dim, out_dim, seed)`, `forward(layer, x)`, `mse(pred, target)`,
+`sgd_one(param, grad, lr)`, `sgd(params, grads, lr)` and `predict`. A linear
+layer stores one augmented weight of shape `[in_dim + 1, out_dim]` whose
+last row is the bias, so forward is `matmul(augment(x), weight)` and needs
+no broadcast op. `tensor::augment` appends a column of 1.0 and is
+differentiable (backward takes the first `input_dim` columns of the
+adjoint); rebuilding the input list with `from_list` would have cut hidden
+layers out of the graph, which `augment` avoids. `seed` is both the deterministic initializer seed and the
+parameter id; layers use different seeds. SGD returns new leaf tensors with
+the same ids and shapes. `examples/train_xor.vel` trains a 2-4-1 XOR network
+and prints falling loss. `demos/train.vel` exports `train_report`, which
+returns checkpoints of epoch, loss and the four predictions; the eleventh
+rail panel plays those real Wasm checkpoints with Start/Stop and an iteration
+count. Reason: an augmented weight keeps the layer a single parameter and
+one matmul, which keeps the demo fast and the code readable.
+
+**Performance.** `benchmarks/matmul.vel` plus `scripts/bench_matmul.mjs`
+measure square matrix multiply on native and Wasm. The `matmul` inner loop
+keeps row/column bases in locals and accumulates one scalar per output; no
+list or string allocation happens inside the `i`, `j`, `k` loops. The only
+allocation is the output buffer (capacity doubling by `push`), so the Wasm
+back end does not re-allocate per element. Numbers are recorded in
+`PROGRESS.md`.
+
 ## D-0030: Tests use `#[test]`; `assert` takes an optional message (v0.8)
 
 Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`

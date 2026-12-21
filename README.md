@@ -4,8 +4,8 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.8.0, Phase 1 complete, Phase 2 tooling
-> started). The language core
+> Status: early development (v0.9.0, Phase 1 complete, Phase 2 tooling
+> started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
 > structs, enums with `match`, `List<T>`, generic functions, modules and
@@ -16,18 +16,23 @@ from one codebase.
 > module for Wasm, a real task list app written in Velith, and a browser
 > playground that compiles and runs Velith in the page. v0.8 adds the
 > developer tools: `velith fmt`, `velith lint` and `velith test`, with
-> `#[test]` test functions and optional `assert` messages. Syntax and
-> features can change before v1.0.
+> `#[test]` test functions and optional `assert` messages. v0.9 adds the
+> standard library `tensor` and `nn` modules (CPU tensors with shape checks,
+> reverse-mode autodiff, linear layers, MSE and SGD), a CLI XOR training
+> example, an eleventh browser demo that trains with real Wasm, and a matmul
+> benchmark. Syntax and features can change before v1.0.
 
 ## Live demos
 
-Ten real demos written in Velith, compiled to WebAssembly and run in your
+Eleven real demos written in Velith, compiled to WebAssembly and run in your
 browser: **https://opencodepers.github.io/velith/**
 
-One screen, ten demos: pick one in the left rail (or with keys 1 to 9 and
+One screen, eleven demos: pick one in the left rail (or with keys 1 to 9 and
 0 for the tenth), run it in place, read the `.vel` source beside it and copy
 the source. The tenth demo, `ledger.vel`, is built from three Velith files
-with imports. Each demo has a share link, and the theme switch in the top bar
+with imports. The eleventh demo, `train.vel`, trains a tiny XOR network with
+the `tensor` and `nn` modules in Wasm and plays the loss and predictions live
+with Start, Stop and an iteration count. Each demo has a share link, and the theme switch in the top bar
 is saved in `localStorage`.
 
 Two more pages use the same design system:
@@ -101,6 +106,13 @@ node compiler/src/cli.ts fmt --check examples demos tests-project
 node compiler/src/cli.ts lint examples
 node compiler/src/cli.ts lint --deny examples/hello.vel
 
+# Train XOR with tensors and autodiff (prints falling loss)
+node compiler/src/cli.ts run examples/train_xor.vel --target wasm
+node compiler/src/cli.ts run examples/train_xor.vel
+
+# Run the matmul benchmark on Wasm and native
+node scripts/bench_matmul.mjs
+
 # Run the example test project on both back ends (native C and Wasm)
 node compiler/src/cli.ts test tests-project
 node compiler/src/cli.ts test --filter add tests-project
@@ -128,7 +140,7 @@ cd compiler && npm install && cd ..
 node scripts/build_playground.mjs
 ```
 
-## What works today (v0.8.0)
+## What works today (v0.9.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -156,6 +168,23 @@ node scripts/build_playground.mjs
   handlers call exported Wasm functions by name with no argument or one
   `Node` target. Wasm imports are `env.web_*` and only used ones are linked.
   The C back end rejects `web` with E0401.
+- Tensors (`import tensor`, v0.9): `Tensor` is a struct with a contiguous
+  `List<Float>` buffer and a `List<Int>` shape. Constructors `zeros`, `ones`,
+  `filled`, `from_list`, `variable`; element-wise `+ - * /` and `add`,
+  `sub`, `mul`, `div`; scalar multiply; `matmul`; `relu`, `sigmoid`, `tanh`;
+  `sum`, `mean`; `transpose`, `reshape`; `shape`, `item`, `to_float`,
+  `shape_text`. Static shape mismatches are compile-time error E0325 naming
+  the operation and both shapes; non-static shapes are checked at run time
+  with the same clear text.
+- Autodiff (`tensor::grad(loss, params)`, v0.9): reverse-mode gradients over
+  add, sub, mul, div, scale, matmul, relu, sigmoid, tanh, sum, mean, reshape,
+  transpose and augment. The loss is scalar, parameters come from
+  `tensor::variable`, the graph is acyclic and is freed on Wasm by reference
+  counting. `shape`, `item`, `to_float` and `shape_text` are not
+  differentiable; constructors are constants.
+- `nn` module (`import nn`, v0.9): `Linear`, `linear`, `forward`, `mse`,
+  `sgd_one`, `sgd` and `predict`. `examples/train_xor.vel` trains a 2-4-1
+  XOR network to near-zero loss in a few dozen readable lines.
 - Formatter (`velith fmt`, v0.8): a deterministic, idempotent formatter for
   the whole grammar (imports, structs, enums, `match`, `if` expressions,
   nested functions, interpolation, escapes and comments). Rules are in
@@ -190,11 +219,12 @@ node scripts/build_playground.mjs
   generic instances, string concatenation, conversions and `assert`, with a
   free-list heap and reference counting that frees strings, lists and heap
   structs/enums at scope end.
-- Demo site with ten real demos on GitHub Pages, built as one screen with
+- Demo site with eleven real demos on GitHub Pages, built as one screen with
 a fixed rail (chips on a phone), dark and light themes, real error
 messages, Reset, Copy, keyboard control and a share link per demo. The
 tasks app and playground are separate pages in the same style, linked from
-the top bar; the ten-panel rail is unchanged.
+the top bar; the rail uses the same design system. The eleventh panel
+trains XOR with Wasm tensor autodiff and plays loss and predictions live.
 - Design system in `docs/design-system.html`: tokens, type, mark, components,
 motion, scrollbar rules and voice. The demo site uses those tokens as the
 only source of colour, type, spacing, radius and motion.
@@ -204,12 +234,14 @@ and function values are not built; imports are whole-file only with no `pub`
 visibility; the C back end does not free heap memory yet and rejects the
 `web` module with E0401; reference cycles in Wasm are not collected; the DOM
 API has no query selector, style setter, event object or fetch helper, and
-handlers cannot capture variables; the playground compiles one file, so
-other imports give E0406; the linter works one file at a time, so a
+handlers cannot capture variables; the playground compiles one file from a
+virtual filesystem, so `import tensor`, `import nn` and other imports give
+E0406; the linter works one file at a time, so a
 top-level function called only from another file or from JavaScript still
 gets W0507 in its own file; formatter comments inside expressions may move
-to the next statement boundary. Planned next: the standard library, package
-manager, closures and function values. See [ROADMAP.md](ROADMAP.md) and
+to the next statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked); `Tensor / Float` is
+not included; the C back end still does not free heap memory. Planned next:
+more standard library, package manager, closures and function values. See [ROADMAP.md](ROADMAP.md) and
 [TASKS.md](TASKS.md).
 
 ## Repository layout
@@ -220,7 +252,9 @@ manager, closures and function values. See [ROADMAP.md](ROADMAP.md) and
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources (`tasks.vel` is the app), the single-file Wasm loader with DOM glue and a README |
 | `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`) and the playground (`playground.html`) served by GitHub Pages |
-| `examples/` | Runnable example programs |
+| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors) |
+| `stdlib/` | Standard library Velith modules: `tensor.vel` and `nn.vel` |
+| `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build |
 | `.github/workflows/` | CI: tests on Linux, macOS and Windows, lint, secret scan, dependency review |

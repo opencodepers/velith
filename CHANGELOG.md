@@ -11,6 +11,94 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 - Standard library, package manager, debugger, language server and closures.
 
+## [0.9.0] - 2026-12-21
+
+Phase 5 starts for real: tensors with shape checks, reverse-mode automatic
+differentiation, a small `nn` training module, a CLI training example, a
+browser training demo and a matmul benchmark. CPU only; GPU back ends are
+still blocked. Early development; syntax can still change.
+
+### Added
+
+- `stdlib/tensor.vel` (D-0031, spec `docs/spec/11-tensors.md`), loaded with
+  `import tensor`: `Tensor` backed by a contiguous `List<Float>` buffer and a
+  `shape: List<Int>`; constructors `zeros`, `ones`, `filled`, `from_list`,
+  `variable`; element-wise `add`, `sub`, `mul`, `div` and operators
+  `+ - * /`; scalar multiply (`Tensor * Float` and `Float * Tensor`);
+  `matmul`, `relu`, `sigmoid`, `tanh`; reductions `sum` and `mean`;
+  `transpose`, `reshape` (error on element count mismatch), `shape`, `item`,
+  `to_float`, `shape_text` and `augment` (bias-column helper).
+- Shape checking on every tensor operation. Static shapes are tracked through
+  tensor constructors, operations and `let`/`var` bindings; a static mismatch
+  is error E0325 naming the operation and both shapes (including reshape and
+  `from_list` element counts and non-positive dimensions). Otherwise the
+  library checks at run time and stops with an `assert` message naming the
+  operation and both shapes, for example `tensor matmul: shape mismatch
+  [2, 3] and [4, 2] (inner dimensions 3 and 4 differ)`.
+- `tensor::grad(loss, params)` (D-0031): reverse-mode autodiff over add,
+  sub, mul, div, scale, matmul, relu, sigmoid, tanh, sum, mean, reshape,
+  transpose and augment, with a recursive pullback and branch merging. The
+  loss must have one element; parameters must be `tensor::variable` leaves
+  present in the loss graph; other cases give clear errors. The graph is
+  acyclic, parents only, and is freed by existing Wasm reference counting.
+  `shape`, `item`, `to_float`, `shape_text` and `grad` are not in the graph;
+  constructors are constants.
+- `stdlib/nn.vel`, loaded with `import nn`: `Linear { weight: Tensor }`,
+  `linear(in_dim, out_dim, seed)` (deterministic seeds and parameter ids),
+  `forward(layer, x)`, `mse(pred, target)`, `sgd_one(param, grad, lr)`,
+  `sgd(params, grads, lr)` and `predict(pred)`.
+- `examples/train_xor.vel`: trains a 2-4-1 XOR network with the `tensor` and
+  `nn` modules and prints falling loss (about 0.765 to below 0.001 in 200
+  steps) and the four predictions, on native and Wasm.
+- Eleventh demo panel on the existing rail (`demos/train.vel`,
+  `docs/index.html`): a tiny 2-4-1 network trains on XOR with real Wasm
+  autodiff and SGD, returns checkpoints, and the page plays loss and the four
+  predictions live with Start, Stop, Reset and an iteration count. Same
+  design system and rail, no redesign; `docs/train.html` redirects to
+  `#train`; `check_demos.mjs` now runs 409 assertions.
+- `benchmarks/matmul.vel` and `scripts/bench_matmul.mjs`: square matmul
+  benchmark on Wasm and native. After the Wasm field/index fast paths
+  (D-0032), Wasm reaches about 0.77-1.24 GFLOP/s for sizes 16 to 96 and
+  native about 1.4-2.3 GFLOP/s measured through process start on this CPU;
+  numbers are in `PROGRESS.md`.
+- Module loader resolves local `name.vel` first, then `stdlib/name.vel`, with
+  stable `__std_tensor__` and `__std_nn__` prefixes.
+- Compiler tests: 12 new tests (177 total) in `compiler/tests/tensor.test.ts`
+  cover every op, sigmoid/tanh accuracy, static E0325 errors, runtime shape
+  errors naming op and both shapes, gradients against finite differences for
+  add, sub, mul, div, scale, matmul, relu, sigmoid, tanh, sum, mean, reshape,
+  transpose and augment, grad validation errors, `nn` XOR training to a
+  target loss, bounded Wasm memory in a training loop, and the CLI example.
+
+### Changed
+
+- Wasm code generator (D-0032): field reads on variables and field chains
+  borrow the struct pointer instead of cloning and dropping it; list index
+  reads borrow the base list and inline the bounds check and address
+  calculation. This removes per-access heap allocation in tight numeric
+  loops.
+- Checker lowers Tensor operators to `__std_tensor__{add,sub,mul,div,scale}`
+  and tracks static tensor shapes; `CheckResult` now carries `tensorShapes`
+  and `tensorBinary`.
+- `velith fmt --check` now also covers `benchmarks/` and `stdlib/`;
+  `velith lint` also covers `benchmarks/`; `scripts/lint_repo.mjs` runs them.
+- Rebuilt the playground compiler bundle and all demos; copied `train.vel`
+  and `train.wasm` to `docs/demos/`; `docs/velith.js` updated.
+- Version is 0.9.0.
+
+### Notes
+
+- CPU training only; GPU back ends remain BLOCKED (no GPU). macOS, Windows,
+  clang and iOS are UNVERIFIED here (no Mac). CI workflow is still not
+  pushed (token has no `workflow` scope).
+- The C back end still does not free heap memory (existing v0.5 limit);
+  tensor buffers and graph nodes are freed on Wasm by reference counting.
+- The browser playground compiles one file from a virtual filesystem, so
+  `import tensor` and `import nn` are not available there yet (E0406, same
+  as other imports); the built demos run the standard library normally.
+- `Tensor / Float` is not in v0.9; use scalar multiply or an element-wise
+  constant tensor.
+
 ## [0.8.0] - 2026-12-21
 
 Phase 2 developer tools are real: a deterministic formatter, a linter with

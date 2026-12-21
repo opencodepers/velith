@@ -21,6 +21,7 @@ await esbuild.build({
   globalName: "VelithPlayground",
   platform: "browser",
   target: ["es2020"],
+  define: { "import.meta.url": '"file:///velith/compiler/src/modules.ts"' },
   minify: true,
   legalComments: "none",
   logLevel: "warning",
@@ -30,6 +31,7 @@ await esbuild.build({
       setup(build) {
         build.onResolve({ filter: /^node:fs$/ }, () => ({ path: join(root, "compiler", "src", "browser_fs_shim.ts") }));
         build.onResolve({ filter: /^node:path$/ }, () => ({ path: join(root, "compiler", "src", "browser_path_shim.ts") }));
+        build.onResolve({ filter: /^node:url$/ }, () => ({ path: join(root, "compiler", "src", "browser_url_shim.ts") }));
       },
     },
   ],

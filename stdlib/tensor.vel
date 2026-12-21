@@ -1,0 +1,744 @@
+// Velith standard library: tensor arithmetic, shape checks and reverse-mode
+// automatic differentiation (v0.9). See docs/spec/11-tensors.md and D-0031.
+//
+// A Tensor is a struct with a contiguous List<Float> data buffer and a shape
+// List<Int>. On Wasm List<Float> is a contiguous array of f64 slots in linear
+// memory; on C it is the list's contiguous double array.
+//
+// Graph op codes stored in Tensor.op:
+//   0 leaf, 1 add, 2 sub, 3 mul, 4 div, 5 matmul, 6 relu, 7 sigmoid,
+//   8 tanh, 9 scale, 10 sum, 11 mean, 12 reshape, 13 transpose,
+//   14 augment (append a bias column of 1.0, used by nn::forward)
+struct Tensor {
+    data: List<Float>,
+    shape: List<Int>,
+    op: Int,
+    parents: List<Tensor>,
+    saved: Float,
+    tag: Int,
+}
+
+struct GradResult {
+    found: Bool,
+    grad: Tensor,
+}
+
+// ---- shapes and small helpers ----
+fn numel(shape: List<Int>) -> Int {
+    var total = 1
+    var i = 0
+    while i < len(shape) {
+        total = total * shape[i]
+        i = i + 1
+    }
+    return total
+}
+
+fn shape_text(shape: List<Int>) -> String {
+    var s = "["
+    var i = 0
+    while i < len(shape) {
+        if i > 0 {
+            s = s + ", "
+        }
+        s = s + str(shape[i])
+        i = i + 1
+    }
+    return s + "]"
+}
+
+fn shape_equal(a: List<Int>, b: List<Int>) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn validate_shape(shape: List<Int>, op: String) {
+    var i = 0
+    while i < len(shape) {
+        if shape[i] <= 0 {
+            assert(
+                false,
+                "tensor " + op + ": shape dimensions must be positive, got " + shape_text(shape),
+            )
+        }
+        i = i + 1
+    }
+}
+
+fn copy_data(data: List<Float>) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(data) {
+        push(out, data[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn filled_data(shape: List<Int>, value: Float) -> List<Float> {
+    let n = numel(shape)
+    var out: List<Float> = []
+    var i = 0
+    while i < n {
+        push(out, value)
+        i = i + 1
+    }
+    return out
+}
+
+fn const_tensor(data: List<Float>, shape: List<Int>) -> Tensor {
+    return Tensor { data: data, shape: shape, op: 0, parents: [], saved: 0.0, tag: 0 }
+}
+
+fn tracked2(op: Int, a: Tensor, b: Tensor, data: List<Float>, shape: List<Int>) -> Tensor {
+    return Tensor { data: data, shape: shape, op: op, parents: [a, b], saved: 0.0, tag: 0 }
+}
+
+fn tracked1(op: Int, a: Tensor, data: List<Float>, shape: List<Int>, saved: Float) -> Tensor {
+    return Tensor { data: data, shape: shape, op: op, parents: [a], saved: saved, tag: 0 }
+}
+
+fn require_same_shape(op: String, a: Tensor, b: Tensor) {
+    if !shape_equal(a.shape, b.shape) {
+        assert(
+            false,
+            "tensor " + op + ": shape mismatch " + shape_text(a.shape) + " and " +
+                shape_text(b.shape),
+        )
+    }
+}
+
+fn require_buffer(t: Tensor, op: String) {
+    let n = numel(t.shape)
+    if len(t.data) != n {
+        assert(
+            false,
+            "tensor " + op + ": buffer has " + str(len(t.data)) + " elements but shape " +
+                shape_text(t.shape) +
+                " needs " +
+                str(n),
+        )
+    }
+}
+
+// ---- constructors ----
+fn zeros(shape: List<Int>) -> Tensor {
+    validate_shape(shape, "zeros")
+    let data = filled_data(shape, 0.0)
+    return const_tensor(data, shape)
+}
+
+fn ones(shape: List<Int>) -> Tensor {
+    validate_shape(shape, "ones")
+    let data = filled_data(shape, 1.0)
+    return const_tensor(data, shape)
+}
+
+fn filled(shape: List<Int>, value: Float) -> Tensor {
+    validate_shape(shape, "filled")
+    let data = filled_data(shape, value)
+    return const_tensor(data, shape)
+}
+
+fn from_list(data: List<Float>, shape: List<Int>) -> Tensor {
+    validate_shape(shape, "from_list")
+    let n = numel(shape)
+    if len(data) != n {
+        assert(
+            false,
+            "tensor from_list: shape " + shape_text(shape) + " needs " + str(n) + " elements, got " +
+                str(len(data)),
+        )
+    }
+    let owned = copy_data(data)
+    return const_tensor(owned, shape)
+}
+
+fn variable(data: List<Float>, shape: List<Int>, id: Int) -> Tensor {
+    validate_shape(shape, "variable")
+    let n = numel(shape)
+    if len(data) != n {
+        assert(
+            false,
+            "tensor variable: shape " + shape_text(shape) + " needs " + str(n) + " elements, got " +
+                str(len(data)),
+        )
+    }
+    if id <= 0 {
+        assert(false, "tensor variable: id must be positive, got " + str(id))
+    }
+    let owned = copy_data(data)
+    return Tensor { data: owned, shape: shape, op: 0, parents: [], saved: 0.0, tag: id }
+}
+
+// ---- internal (untracked) operations used by forward and backward ----
+fn raw_binary_data(a: Tensor, b: Tensor, op: Int) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    let n = len(a.data)
+    while i < n {
+        let x = a.data[i]
+        let y = b.data[i]
+        if op == 1 {
+            push(out, x + y)
+        } else if op == 2 {
+            push(out, x - y)
+        } else if op == 3 {
+            push(out, x * y)
+        } else {
+            push(out, x / y)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn raw_add(a: Tensor, b: Tensor) -> Tensor {
+    return const_tensor(raw_binary_data(a, b, 1), a.shape)
+}
+
+fn raw_mul(a: Tensor, b: Tensor) -> Tensor {
+    return const_tensor(raw_binary_data(a, b, 3), a.shape)
+}
+
+fn raw_div(a: Tensor, b: Tensor) -> Tensor {
+    return const_tensor(raw_binary_data(a, b, 4), a.shape)
+}
+
+fn raw_neg(a: Tensor) -> Tensor {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        push(out, -a.data[i])
+        i = i + 1
+    }
+    return const_tensor(out, a.shape)
+}
+
+fn raw_scale_data(a: Tensor, s: Float) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        push(out, a.data[i] * s)
+        i = i + 1
+    }
+    return out
+}
+
+fn raw_scale(a: Tensor, s: Float) -> Tensor {
+    return const_tensor(raw_scale_data(a, s), a.shape)
+}
+
+fn raw_filled(shape: List<Int>, value: Float) -> Tensor {
+    return const_tensor(filled_data(shape, value), shape)
+}
+
+fn raw_matmul(a: Tensor, b: Tensor) -> Tensor {
+    let rows = a.shape[0]
+    let inner = a.shape[1]
+    let cols = b.shape[1]
+    var out: List<Float> = []
+    var i = 0
+    while i < rows {
+        let aBase = i * inner
+        var j = 0
+        while j < cols {
+            var acc = 0.0
+            var k = 0
+            while k < inner {
+                acc = acc + a.data[aBase + k] * b.data[k * cols + j]
+                k = k + 1
+            }
+            push(out, acc)
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return const_tensor(out, [rows, cols])
+}
+
+fn raw_transpose(a: Tensor) -> Tensor {
+    let rows = a.shape[0]
+    let cols = a.shape[1]
+    var out: List<Float> = []
+    var c = 0
+    while c < cols {
+        var r = 0
+        while r < rows {
+            push(out, a.data[r * cols + c])
+            r = r + 1
+        }
+        c = c + 1
+    }
+    return const_tensor(out, [cols, rows])
+}
+
+fn raw_reshape(a: Tensor, shape: List<Int>) -> Tensor {
+    return const_tensor(a.data, shape)
+}
+
+// Append a column of 1.0 to a rank 2 tensor: [rows, cols] -> [rows, cols + 1].
+// nn::forward uses this to turn the bias row of Linear.weight into a bias
+// term, and it is differentiable so hidden layers stay in the graph.
+fn augment_values(a: Tensor) -> List<Float> {
+    let rows = a.shape[0]
+    let cols = a.shape[1]
+    var out: List<Float> = []
+    var i = 0
+    while i < rows {
+        let base = i * cols
+        var j = 0
+        while j < cols {
+            push(out, a.data[base + j])
+            j = j + 1
+        }
+        push(out, 1.0)
+        i = i + 1
+    }
+    return out
+}
+
+fn raw_augment_back(adj: Tensor, a: Tensor) -> Tensor {
+    let rows = a.shape[0]
+    let cols = a.shape[1]
+    let augCols = cols + 1
+    var out: List<Float> = []
+    var i = 0
+    while i < rows {
+        let base = i * augCols
+        var j = 0
+        while j < cols {
+            push(out, adj.data[base + j])
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return const_tensor(out, [rows, cols])
+}
+
+fn augment(a: Tensor) -> Tensor {
+    if len(a.shape) != 2 {
+        assert(false, "tensor augment: needs a rank 2 matrix, got shape " + shape_text(a.shape))
+    }
+    require_buffer(a, "augment")
+    return tracked1(14, a, augment_values(a), [a.shape[0], a.shape[1] + 1], 0.0)
+}
+
+fn relu_values(a: Tensor) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        let x = a.data[i]
+        if x > 0.0 {
+            push(out, x)
+        } else {
+            push(out, 0.0)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// exp(x) with range reduction: x = k * ln2 + r, r in [0, ln2), 16 Taylor terms.
+fn exp_approx(x: Float) -> Float {
+    var y = x
+    if y > 60.0 {
+        y = 60.0
+    }
+    if y < -60.0 {
+        y = -60.0
+    }
+    let ln2 = 0.6931471805599453
+    var k = int(y / ln2)
+    if float(k) * ln2 > y {
+        k = k - 1
+    }
+    let r = y - float(k) * ln2
+    var term = 1.0
+    var total = 1.0
+    var n = 1
+    while n <= 16 {
+        term = term * r / float(n)
+        total = total + term
+        n = n + 1
+    }
+    var result = total
+    if k >= 0 {
+        var m = 0
+        while m < k {
+            result = result * 2.0
+            m = m + 1
+        }
+    } else {
+        var m = 0
+        while m > k {
+            result = result * 0.5
+            m = m - 1
+        }
+    }
+    return result
+}
+
+fn sigmoid_value(x: Float) -> Float {
+    return 1.0 / (1.0 + exp_approx(-x))
+}
+
+fn tanh_value(x: Float) -> Float {
+    let e = exp_approx(2.0 * x)
+    return (e - 1.0) / (e + 1.0)
+}
+
+fn sigmoid_values(a: Tensor) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        push(out, sigmoid_value(a.data[i]))
+        i = i + 1
+    }
+    return out
+}
+
+fn tanh_values(a: Tensor) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        push(out, tanh_value(a.data[i]))
+        i = i + 1
+    }
+    return out
+}
+
+fn raw_relu_back(adj: Tensor, a: Tensor) -> Tensor {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        if a.data[i] > 0.0 {
+            push(out, adj.data[i])
+        } else {
+            push(out, 0.0)
+        }
+        i = i + 1
+    }
+    return const_tensor(out, a.shape)
+}
+
+fn raw_sigmoid_back(adj: Tensor, a: Tensor) -> Tensor {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        let s = sigmoid_value(a.data[i])
+        push(out, adj.data[i] * s * (1.0 - s))
+        i = i + 1
+    }
+    return const_tensor(out, a.shape)
+}
+
+fn raw_tanh_back(adj: Tensor, a: Tensor) -> Tensor {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a.data) {
+        let t = tanh_value(a.data[i])
+        push(out, adj.data[i] * (1.0 - t * t))
+        i = i + 1
+    }
+    return const_tensor(out, a.shape)
+}
+
+// ---- public element-wise operations ----
+fn add(a: Tensor, b: Tensor) -> Tensor {
+    require_same_shape("add", a, b)
+    require_buffer(a, "add")
+    require_buffer(b, "add")
+    return tracked2(1, a, b, raw_binary_data(a, b, 1), a.shape)
+}
+
+fn sub(a: Tensor, b: Tensor) -> Tensor {
+    require_same_shape("sub", a, b)
+    require_buffer(a, "sub")
+    require_buffer(b, "sub")
+    return tracked2(2, a, b, raw_binary_data(a, b, 2), a.shape)
+}
+
+fn mul(a: Tensor, b: Tensor) -> Tensor {
+    require_same_shape("mul", a, b)
+    require_buffer(a, "mul")
+    require_buffer(b, "mul")
+    return tracked2(3, a, b, raw_binary_data(a, b, 3), a.shape)
+}
+
+fn div(a: Tensor, b: Tensor) -> Tensor {
+    require_same_shape("div", a, b)
+    require_buffer(a, "div")
+    require_buffer(b, "div")
+    return tracked2(4, a, b, raw_binary_data(a, b, 4), a.shape)
+}
+
+fn scale(a: Tensor, s: Float) -> Tensor {
+    require_buffer(a, "scale")
+    return tracked1(9, a, raw_scale_data(a, s), a.shape, s)
+}
+
+// ---- matmul, transpose, reshape ----
+fn matmul(a: Tensor, b: Tensor) -> Tensor {
+    if len(a.shape) != 2 || len(b.shape) != 2 {
+        assert(
+            false,
+            "tensor matmul: needs rank 2 matrices, got shapes " + shape_text(a.shape) + " and " +
+                shape_text(b.shape),
+        )
+    }
+    if a.shape[1] != b.shape[0] {
+        assert(
+            false,
+            "tensor matmul: shape mismatch " + shape_text(a.shape) + " and " + shape_text(b.shape) +
+                " (inner dimensions " +
+                str(a.shape[1]) +
+                " and " +
+                str(b.shape[0]) +
+                " differ)",
+        )
+    }
+    require_buffer(a, "matmul")
+    require_buffer(b, "matmul")
+    let out = raw_matmul(a, b)
+    return tracked2(5, a, b, out.data, out.shape)
+}
+
+fn transpose(a: Tensor) -> Tensor {
+    if len(a.shape) != 2 {
+        assert(false, "tensor transpose: needs a rank 2 matrix, got shape " + shape_text(a.shape))
+    }
+    require_buffer(a, "transpose")
+    let out = raw_transpose(a)
+    return tracked1(13, a, out.data, out.shape, 0.0)
+}
+
+fn reshape(a: Tensor, shape: List<Int>) -> Tensor {
+    validate_shape(shape, "reshape")
+    let from_n = numel(a.shape)
+    let to_n = numel(shape)
+    if from_n != to_n {
+        assert(
+            false,
+            "tensor reshape: cannot reshape " + shape_text(a.shape) + " (" + str(from_n) +
+                " elements) to " +
+                shape_text(shape) +
+                " (" +
+                str(to_n) +
+                " elements)",
+        )
+    }
+    require_buffer(a, "reshape")
+    return tracked1(12, a, a.data, shape, 0.0)
+}
+
+// ---- activations, reductions and accessors ----
+fn relu(a: Tensor) -> Tensor {
+    require_buffer(a, "relu")
+    return tracked1(6, a, relu_values(a), a.shape, 0.0)
+}
+
+fn sigmoid(a: Tensor) -> Tensor {
+    require_buffer(a, "sigmoid")
+    return tracked1(7, a, sigmoid_values(a), a.shape, 0.0)
+}
+
+fn tanh(a: Tensor) -> Tensor {
+    require_buffer(a, "tanh")
+    return tracked1(8, a, tanh_values(a), a.shape, 0.0)
+}
+
+fn sum(a: Tensor) -> Tensor {
+    require_buffer(a, "sum")
+    var total = 0.0
+    var i = 0
+    while i < len(a.data) {
+        total = total + a.data[i]
+        i = i + 1
+    }
+    let scalar_shape: List<Int> = []
+    return tracked1(10, a, [total], scalar_shape, 0.0)
+}
+
+fn mean(a: Tensor) -> Tensor {
+    require_buffer(a, "mean")
+    let n = len(a.data)
+    if n == 0 {
+        assert(false, "tensor mean: needs at least one element, got shape " + shape_text(a.shape))
+    }
+    var total = 0.0
+    var i = 0
+    while i < n {
+        total = total + a.data[i]
+        i = i + 1
+    }
+    let scalar_shape: List<Int> = []
+    return tracked1(11, a, [total / float(n)], scalar_shape, 0.0)
+}
+
+fn shape(a: Tensor) -> List<Int> {
+    return a.shape
+}
+
+fn item(a: Tensor, index: Int) -> Float {
+    if index < 0 || index >= len(a.data) {
+        assert(
+            false,
+            "tensor item: index " + str(index) + " is out of range (length " + str(len(a.data)) +
+                ")",
+        )
+    }
+    return a.data[index]
+}
+
+fn to_float(a: Tensor) -> Float {
+    if numel(a.shape) != 1 || len(a.data) != 1 {
+        assert(false, "tensor to_float: needs a scalar, got shape " + shape_text(a.shape))
+    }
+    return a.data[0]
+}
+
+// ---- reverse-mode automatic differentiation ----
+fn merge_grads(a: GradResult, b: GradResult) -> GradResult {
+    if a.found && b.found {
+        return GradResult { found: true, grad: raw_add(a.grad, b.grad) }
+    }
+    if a.found {
+        return a
+    }
+    return b
+}
+
+fn pullback(t: Tensor, adj: Tensor, target: Int) -> GradResult {
+    if t.op == 0 {
+        if t.tag == target {
+            return GradResult { found: true, grad: adj }
+        }
+        return GradResult { found: false, grad: t }
+    }
+    if t.op == 1 {
+        let a = t.parents[0]
+        let b = t.parents[1]
+        return merge_grads(pullback(a, adj, target), pullback(b, adj, target))
+    }
+    if t.op == 2 {
+        let a = t.parents[0]
+        let b = t.parents[1]
+        return merge_grads(pullback(a, adj, target), pullback(b, raw_neg(adj), target))
+    }
+    if t.op == 3 {
+        let a = t.parents[0]
+        let b = t.parents[1]
+        let da = raw_mul(adj, b)
+        let db = raw_mul(adj, a)
+        return merge_grads(pullback(a, da, target), pullback(b, db, target))
+    }
+    if t.op == 4 {
+        let a = t.parents[0]
+        let b = t.parents[1]
+        let da = raw_div(adj, b)
+        let db = raw_div(raw_neg(raw_mul(adj, a)), raw_mul(b, b))
+        return merge_grads(pullback(a, da, target), pullback(b, db, target))
+    }
+    if t.op == 5 {
+        let a = t.parents[0]
+        let b = t.parents[1]
+        let da = raw_matmul(adj, raw_transpose(b))
+        let db = raw_matmul(raw_transpose(a), adj)
+        return merge_grads(pullback(a, da, target), pullback(b, db, target))
+    }
+    if t.op == 6 {
+        let a = t.parents[0]
+        return pullback(a, raw_relu_back(adj, a), target)
+    }
+    if t.op == 7 {
+        let a = t.parents[0]
+        return pullback(a, raw_sigmoid_back(adj, a), target)
+    }
+    if t.op == 8 {
+        let a = t.parents[0]
+        return pullback(a, raw_tanh_back(adj, a), target)
+    }
+    if t.op == 9 {
+        let a = t.parents[0]
+        return pullback(a, raw_scale(adj, t.saved), target)
+    }
+    if t.op == 10 {
+        let a = t.parents[0]
+        return pullback(a, raw_filled(a.shape, adj.data[0]), target)
+    }
+    if t.op == 11 {
+        let a = t.parents[0]
+        let n = float(numel(a.shape))
+        return pullback(a, raw_filled(a.shape, adj.data[0] / n), target)
+    }
+    if t.op == 12 {
+        let a = t.parents[0]
+        return pullback(a, raw_reshape(adj, a.shape), target)
+    }
+    if t.op == 13 {
+        let a = t.parents[0]
+        return pullback(a, raw_transpose(adj), target)
+    }
+    if t.op == 14 {
+        let a = t.parents[0]
+        return pullback(a, raw_augment_back(adj, a), target)
+    }
+    assert(false, "tensor grad: operation " + str(t.op) + " is not differentiable")
+    return GradResult { found: false, grad: t }
+}
+
+fn grad(loss: Tensor, params: List<Tensor>) -> List<Tensor> {
+    if numel(loss.shape) != 1 {
+        assert(false, "tensor grad: loss must be a scalar, got shape " + shape_text(loss.shape))
+    }
+    if len(loss.data) != 1 {
+        assert(
+            false,
+            "tensor grad: loss buffer has " + str(len(loss.data)) + " elements but shape " +
+                shape_text(loss.shape) +
+                " needs 1",
+        )
+    }
+    let seed = const_tensor([1.0], loss.shape)
+    var out: List<Tensor> = []
+    var k = 0
+    while k < len(params) {
+        let p = params[k]
+        if p.op != 0 || p.tag <= 0 {
+            assert(
+                false,
+                "tensor grad: parameter " + str(k) +
+                    " is not a variable; create it with tensor::variable",
+            )
+        }
+        let r = pullback(loss, seed, p.tag)
+        if !r.found {
+            assert(
+                false,
+                "tensor grad: parameter " + str(k) + " (id " + str(p.tag) +
+                    ") is not in the loss graph",
+            )
+        }
+        if !shape_equal(r.grad.shape, p.shape) {
+            assert(
+                false,
+                "tensor grad: parameter " + str(k) + " gradient shape " + shape_text(r.grad.shape) +
+                    " does not match parameter shape " +
+                    shape_text(p.shape),
+            )
+        }
+        push(out, r.grad)
+        k = k + 1
+    }
+    return out
+}

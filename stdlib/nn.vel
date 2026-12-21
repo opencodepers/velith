@@ -1,0 +1,130 @@
+// Velith standard library: a small linear layer, MSE loss and SGD update (v0.9).
+// Built on the tensor module. See docs/spec/11-tensors.md and D-0031.
+import tensor
+
+struct Linear {
+    weight: tensor::Tensor,
+}
+
+// Deterministic LCG step for weight initialization. The seed is also the
+// parameter id used by autodiff, so each layer needs a different seed.
+fn linear(in_dim: Int, out_dim: Int, seed: Int) -> Linear {
+    if in_dim <= 0 {
+        assert(false, "nn linear: input dimension must be positive, got " + str(in_dim))
+    }
+    if out_dim <= 0 {
+        assert(false, "nn linear: output dimension must be positive, got " + str(out_dim))
+    }
+    if seed <= 0 {
+        assert(false, "nn linear: seed must be positive, got " + str(seed))
+    }
+    let rows = in_dim + 1
+    let count = rows * out_dim
+    var data: List<Float> = []
+    var state = seed * 7919 + 17
+    var i = 0
+    while i < count {
+        state = state * 1103515245 + 12345
+        state = state % 2147483647
+        if state < 0 {
+            state = state + 2147483647
+        }
+        let r = float(state) / 2147483647.0 - 0.5
+        push(data, r)
+        i = i + 1
+    }
+    let w = tensor::variable(data, [rows, out_dim], seed)
+    return Linear { weight: w }
+}
+
+// x has shape [batch, in_dim]. The last row of the weight is the bias, so the
+// input gets a column of 1.0 at the end and forward is one matmul.
+fn forward(layer: Linear, x: tensor::Tensor) -> tensor::Tensor {
+    if len(x.shape) != 2 {
+        assert(
+            false,
+            "nn forward: input must have shape [batch, in_dim], got " + tensor::shape_text(x.shape),
+        )
+    }
+    if len(layer.weight.shape) != 2 {
+        assert(
+            false,
+            "nn forward: weight must have shape [in_dim + 1, out_dim], got " +
+                tensor::shape_text(layer.weight.shape),
+        )
+    }
+    let in_dim = x.shape[1]
+    let rows = layer.weight.shape[0]
+    if rows != in_dim + 1 {
+        assert(
+            false,
+            "nn forward: input shape " + tensor::shape_text(x.shape) +
+                " does not match weight shape " +
+                tensor::shape_text(layer.weight.shape),
+        )
+    }
+    let aug = tensor::augment(x)
+    return tensor::matmul(aug, layer.weight)
+}
+
+fn mse(pred: tensor::Tensor, target: tensor::Tensor) -> tensor::Tensor {
+    let diff = tensor::sub(pred, target)
+    let sq = tensor::mul(diff, diff)
+    return tensor::mean(sq)
+}
+
+fn sgd_one(param: tensor::Tensor, grad: tensor::Tensor, lr: Float) -> tensor::Tensor {
+    if len(param.shape) != len(grad.shape) || !tensor::shape_equal(param.shape, grad.shape) {
+        assert(
+            false,
+            "nn sgd: parameter shape " + tensor::shape_text(param.shape) +
+                " does not match gradient shape " +
+                tensor::shape_text(grad.shape),
+        )
+    }
+    if len(param.data) != len(grad.data) {
+        assert(
+            false,
+            "nn sgd: parameter has " + str(len(param.data)) + " elements but gradient has " +
+                str(len(grad.data)),
+        )
+    }
+    var data: List<Float> = []
+    var i = 0
+    while i < len(param.data) {
+        push(data, param.data[i] - lr * grad.data[i])
+        i = i + 1
+    }
+    return tensor::variable(data, param.shape, param.tag)
+}
+
+fn sgd(
+    params: List<tensor::Tensor>,
+    grads: List<tensor::Tensor>,
+    lr: Float,
+) -> List<tensor::Tensor> {
+    if len(params) != len(grads) {
+        assert(
+            false,
+            "nn sgd: got " + str(len(params)) + " parameters and " + str(len(grads)) + " gradients",
+        )
+    }
+    var out: List<tensor::Tensor> = []
+    var i = 0
+    while i < len(params) {
+        push(out, sgd_one(params[i], grads[i], lr))
+        i = i + 1
+    }
+    return out
+}
+
+// Copy the values of a tensor for display.
+fn predict(pred: tensor::Tensor) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(pred.data) {
+        push(out, pred.data[i])
+        i = i + 1
+    }
+    return out
+}

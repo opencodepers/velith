@@ -4,6 +4,7 @@ import type { Block, Expr, IfStmt, Stmt } from "./ast.ts";
 import type { CheckResult, FnSig } from "./checker.ts";
 import type { Pos } from "./diagnostics.ts";
 import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
+import { TENSOR_PREFIX } from "./tensor.ts";
 import { exprType, isListType, listElemType } from "./ir.ts";
 import { resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
@@ -244,6 +245,13 @@ class IrBuilder {
       case "binary": {
         const left = this.expr(e.left, subst);
         const right = this.expr(e.right, subst);
+        const tensorOp = this.res.tensorBinary.get(e);
+        if (tensorOp !== undefined) {
+          const isRev = tensorOp === "scale_rev";
+          const fn = TENSOR_PREFIX + (isRev ? "scale" : tensorOp);
+          const args = isRev ? [right, left] : [left, right];
+          return { kind: "call", name: fn, args, type: this.exprType(e, subst), pos: e.pos };
+        }
         return { kind: "binary", op: e.op, left, right, type: this.exprType(e, subst), operandType: exprType(left), pos: e.pos };
       }
       case "struct_lit": {

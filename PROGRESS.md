@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.8.0).
+Last update: 2026-12-21 (v0.9.0).
 
 ## Current phase
 
@@ -16,8 +16,12 @@ demos total). v0.7 adds the built-in `web` DOM module for Wasm, an
 interactive tasks app written in Velith, and a browser playground that
 compiles and runs Velith locally. v0.8 adds the Phase 2 developer tools:
 `velith fmt`, `velith lint` and `velith test`, with `#[test]` test functions
-and optional `assert` messages. Next is the rest of Phase 2: standard
-library, package manager, debugger and language server.
+and optional `assert` messages. v0.9 starts Phase 5 with real maths and AI
+on CPU: the standard library `tensor` and `nn` modules, static and runtime
+shape checks, reverse-mode autodiff, an XOR training example, an eleventh
+training demo on the rail and a matmul benchmark. Next is the rest of Phase 2
+and Phase 5: more standard library, package manager, debugger, language
+server, and GPU back ends when hardware is available.
 
 ## Done
 
@@ -141,6 +145,50 @@ library, package manager, debugger and language server.
   assertions covering the app DOM flow and the bundled playground compiler.
   Typecheck, build/check demos and lint pass.
 
+- v0.9.0: Phase 5 maths and AI on CPU (D-0031, D-0032; spec
+  `docs/spec/11-tensors.md`). `stdlib/tensor.vel` gives a `Tensor` struct
+  with a contiguous `List<Float>` buffer and `shape: List<Int>`, constructors
+  `zeros`, `ones`, `filled`, `from_list`, `variable`, element-wise
+  `+ - * /` and `add`/`sub`/`mul`/`div`, scalar multiply, `matmul`, `relu`,
+  `sigmoid`, `tanh`, `sum`, `mean`, `transpose`, `reshape`, `shape`, `item`,
+  `to_float`, `shape_text` and `augment`. Static shapes are tracked by the
+  checker through constructors, ops and `let`/`var`; static mismatches are
+  E0325 naming the op and both shapes. Non-static shapes stop at run time
+  with an `assert` naming the op and both shapes, for example `tensor
+  matmul: shape mismatch [2, 3] and [4, 2] (inner dimensions 3 and 4
+  differ)`. `tensor::grad(loss, params)` runs reverse-mode autodiff over add,
+  sub, mul, div, scale, matmul, relu, sigmoid, tanh, sum, mean, reshape,
+  transpose and augment; it validates scalar loss, variable parameters and
+  graph membership, and Wasm reference counting frees the graph and tensor
+  buffers. `stdlib/nn.vel` gives `Linear`, `linear`, `forward`, `mse`,
+  `sgd_one`, `sgd` and `predict`. `examples/train_xor.vel` trains XOR and
+  prints loss falling from about 0.765 to below 0.001 in 200 steps on both
+  back ends. The eleventh rail panel (`demos/train.vel`) runs real Wasm
+  training, returns checkpoints and plays loss and four predictions live
+  with Start, Stop, Reset and an iteration count; `docs/train.html` exists
+  and `check_demos.mjs` passes 409 assertions. 12 new tests (177 total) cover
+  every op, static E0325, runtime shape errors, finite-difference gradients
+  for every differentiable op (including add, mul, matmul, relu and
+  sigmoid), grad errors, XOR training to target loss, bounded Wasm memory in
+  a training loop and the CLI example. Wasm codegen now borrows field/index
+  bases and inlines list bounds checks (D-0032), so the matmul benchmark
+  reaches about 0.77-1.24 GFLOP/s on Wasm (up from about 0.015 before the
+  fast path) and 1.4-2.3 GFLOP/s on native measured through process start.
+  Benchmark table from `node scripts/bench_matmul.mjs` on this CPU (2*n^3
+  multiply-adds per repetition):
+
+  | n | reps | Wasm ms | Wasm GFLOP/s | Native ms | Native GFLOP/s |
+  | --- | --- | --- | --- | --- | --- |
+  | 16 | 20000 | 211.8 | 0.774 | 110.1 | 1.489 |
+  | 32 | 4000 | 275.3 | 0.952 | 181.7 | 1.442 |
+  | 64 | 600 | 292.6 | 1.075 | 151.1 | 2.082 |
+  | 96 | 180 | 256.6 | 1.241 | 139.5 | 2.284 |
+
+  The hot `raw_matmul` loop keeps row/column bases in locals and allocates
+  only the output list per call; no allocation happens inside the `i`, `j`,
+  `k` loops. `npm test` (177 tests), `npm run typecheck`, `fmt:check`,
+  `lint`, `test:velith`, `build_demos.mjs`, `check_demos.mjs` and
+  `lint_repo.mjs` pass. CPU only; GPU back ends remain BLOCKED.
 - v0.8.0: developer tools (D-0028, D-0029, D-0030; spec
   `docs/spec/07-toolchain.md`, `02-syntax.md`). `velith fmt` is a
   deterministic, idempotent whole-grammar formatter (4-space indent, LF,
