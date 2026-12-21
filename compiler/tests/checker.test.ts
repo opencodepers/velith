@@ -85,7 +85,7 @@ test("checker: error codes for type mistakes", () => {
     [`fn main() { let x = 1; x = 2 }`, "E0306"],
     [`fn main() { var x = 1; x = "s" }`, "E0301"],
     [`fn main() { print(1 + true) }`, "E0301"],
-    [`fn main() { print("a" + "b") }`, "E0307"],
+    [`fn main() { print("a" - "b") }`, "E0307"],
     [`fn main() { print(1.5 % 2.0) }`, "E0307"],
     [`fn main() { print("a" < "b") }`, "E0307"],
     [`fn main() { print(!1) }`, "E0301"],

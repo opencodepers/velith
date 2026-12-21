@@ -209,11 +209,11 @@ class IrBuilder {
           if (elemType === null) throw new Error("internal error: push on a non-list");
           return { kind: "push", list, value, elemType, pos: e.pos };
         }
-        if (e.callee === "len" || e.callee === "str" || e.callee === "int" || e.callee === "float" || e.callee === "assert") {
+        if (e.callee === "len" || e.callee === "str" || e.callee === "to_string" || e.callee === "int" || e.callee === "float" || e.callee === "assert") {
           const args = e.args.map((a) => this.expr(a, subst));
           return {
             kind: "builtin",
-            name: e.callee,
+            name: e.callee === "to_string" ? "str" : e.callee,
             args,
             argTypes: args.map((a) => exprType(a)),
             type: this.exprType(e, subst),
