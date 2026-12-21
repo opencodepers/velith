@@ -242,6 +242,40 @@ and GPU back ends when hardware is available.
   6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
   v0.11 project using a struct method, enum field, closure capture, `map`
   and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
+- Release v0.14.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.14.0
+  Assets: `velith-v0.14.0.tar.gz` (sha256 a9633be2486c530cebd88888467515ca26935d4813bf2029fb2b447fb77bb51e),
+  `velith-v0.14.0.zip` (sha256 1e22ba5d859b79d3390d7571fa5033b8b3444d2d950418f7604324274e63c87c)
+  and `SHA256SUMS.txt`. PR #30 merged as `4d8688b`; tag `v0.14.0` is on
+  `4d8688b`. Pages build status `built` for `4d8688b`.
+  Live checks from outside: `weather.html` 200 (8,104 bytes), `budget.html`
+  200 (9,563 bytes), `playground.html` 200 (6,212 bytes), `index.html`,
+  `app.html` and `todo.html` 200, `demos/weather.wasm` 200
+  (`application/wasm`, 30,351 bytes), `velith.js` 200 (45,593 bytes) and
+  `playground-compiler.js` 200 (223,979 bytes). On the live weather page in
+  the browser, Berlin loaded with `5.2 °C`, `94 %`, `5.9 km/h` and
+  `Updated Berlin at 2026-12-21T23:45.`; Tokyo loaded with `-0.1 °C`,
+  `100 %`, `2.6 km/h` and `Updated Tokyo at 2026-12-22T07:45.`. With requests
+  to Open-Meteo blocked, Retry showed `Could not load Berlin: fetch failed:
+  Failed to fetch. Press Retry to try again.`, status `Request failed. Press
+  Retry to try again.` and temperature `—`; after unblocking, Retry recovered
+  the real Berlin values. The console had no errors and the network log
+  showed the two Open-Meteo 200 responses. On the live budget page, after
+  clearing the storage key a reload showed 0 rows, `$0.00`,
+  `No expenses yet` and `No saved expenses yet. Add one above.`; adding
+  Coffee 4.50 Food saved
+  `[{"label":"Coffee","amount":4.5,"category":"Food"}]` under
+  `velith-budget-expenses-v1`; a reload showed one Coffee row, `$4.50` and
+  `Loaded 1 saved expenses.`; Reset returned to 0 rows, `$0.00`,
+  `Reset: all expenses removed.` and removed the key. On the live playground
+  eight presets were listed; the `Storage + fetch` preset ran against the
+  real Open-Meteo endpoint and printed 6 lines (storage save/load/remove,
+  `timer fired`, `Berlin 5.2 °C`), with status
+  `Compile 33 ms · Run 2 ms · 6 lines · Wasm 26218 B` and an empty error
+  panel. Local checks before release: 214 tests pass (203 existing + 11 new
+  v0.14, including the live Open-Meteo test), 689 demo assertions,
+  typecheck, fmt check (43 files) and repository lint pass; the v0.13 apps
+  and presets still pass.
 - Release v0.13.0 is published with notes, commands, checks and limits:
   https://github.com/opencodepers/velith/releases/tag/v0.13.0
   Assets: `velith-v0.13.0.tar.gz` (sha256 3cda53c0fb5c46bc0644b8fd6f2504c647e25257b6cf9ccadcf0fb1a604f71ca),
