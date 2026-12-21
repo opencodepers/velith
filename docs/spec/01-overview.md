@@ -49,7 +49,7 @@ Velith is a general-purpose programming language. It aims to be:
 | Linux (x86_64) | Native through the C99 back end. Implemented in v0.1 core. |
 | Windows (x86_64) | Same back end. Planned verification in CI (phase 1). |
 | macOS (x86_64, arm64) | Same back end. Planned verification in CI (phase 1). |
-| Web (WebAssembly) | Direct Wasm back end. Implemented for Int, Float, Bool, Unit, generic functions on those types, `int(Float)`, `float(Int)` and `assert`. String, lists, structs, enums and `match` are planned (phase 3). |
+| Web (WebAssembly) | Direct Wasm back end. Implemented for Int, Float, Bool, String, Unit, generic functions on those types, string concat and comparisons, `len`, `str`/`to_string`, `int`/`float` conversions and `assert`. Lists, structs, enums and `match` are planned (phase 3). |
 | Android | Planned (phase 4). |
 | iOS | Planned (phase 4). Needs a Mac to verify: UNVERIFIED until then. |
 | GPU (CUDA, Metal, ROCm) | Planned (phase 5). No GPU on the build machine: UNVERIFIED. |

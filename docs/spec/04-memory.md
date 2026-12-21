@@ -2,9 +2,11 @@
 
 Status: v0.1 had no user-visible heap allocation. v0.2 adds `List<T>`, which
 allocates on the heap and is **not freed yet** (a known limit, see below).
-Strings live in static memory, and `str`, `int` and `float` allocate small
-buffers that are not freed yet. The automatic memory manager below is the
-design for later phases and is marked planned.
+Strings live in static memory, and `str`, `int`, `float` and `+` on strings
+allocate small buffers that are not freed yet (v0.3). In WebAssembly, linear
+memory holds string literals, a bump allocator and runtime strings. The
+automatic memory manager below is the design for later phases and is marked
+planned.
 
 ## Principles
 
@@ -37,8 +39,10 @@ design for later phases and is marked planned.
   changes the shared list.
 - List indexing is bounds-checked at run time. A bad index stops the program
   with a message and exit code 1.
-- **Known limit (v0.2):** list storage and string conversion buffers are not
-  freed. A long-running program that builds many lists will use more memory.
+- **Known limit (v0.2 and v0.3):** list storage, string concat results and
+  string conversion buffers are not freed. A long-running program that
+  builds many lists or strings will use more memory. In Wasm, the module
+  grows linear memory on demand; it never shrinks.
   Reference counting with a cycle collector is planned (phase 2); until it
   exists, list memory support is experimental.
 - A `String` is immutable. Two variables can refer to the same string. No

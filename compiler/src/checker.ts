@@ -91,7 +91,7 @@ interface FnContext {
   loopDepth: number;
 }
 
-const BUILTINS = new Set(["print", "len", "str", "int", "float", "assert", "push"]);
+const BUILTINS = new Set(["print", "len", "str", "to_string", "int", "float", "assert", "push"]);
 const PRIMITIVES = new Set(["Int", "Float", "Bool", "String", "Unit"]);
 
 export function checkProgram(program: Program): CheckResult {
@@ -870,11 +870,12 @@ class Checker {
       this.constraints.push({ kind: "print", arg: at, pos: arg.pos });
       return UNIT;
     }
-    if (name === "len" || name === "str" || name === "int" || name === "float") {
+    if (name === "len" || name === "str" || name === "to_string" || name === "int" || name === "float") {
       this.expectArgs(e, 1);
       const arg = e.args[0]!;
       const at = this.checkExpr(arg);
-      this.constraints.push({ kind: name, arg: at, pos: arg.pos });
+      const kind = name === "to_string" ? "str" : name;
+      this.constraints.push({ kind, arg: at, pos: arg.pos });
       return name === "len" || name === "int" ? INT : name === "float" ? FLOAT : STRING;
     }
     if (name === "assert") {
@@ -958,7 +959,8 @@ class Checker {
         }
         if (op === "+" || op === "-" || op === "*" || op === "/") {
           if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit") return;
-          const hint = op === "+" ? "`+` works on two Int values or two Float values; Int and Float do not mix" : `\`${op}\` works on two Int values or two Float values`;
+          if (op === "+" && t.kind === "String") return;
+          const hint = op === "+" ? "`+` works on two Int values, two Float values or two String values; Int and Float do not mix" : `\`${op}\` works on two Int values or two Float values`;
           throw err("E0307", `\`${op}\` is not defined for \`${name}\``, c.pos, op.length, hint);
         }
         if (op === "%") {

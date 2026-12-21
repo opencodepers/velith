@@ -192,6 +192,7 @@ class CFunction {
     }
     const left = this.expr(e.left);
     const right = this.expr(e.right);
+    if (e.operandType === "String" && op === "+") return `vel_str_concat(${left}, ${right})`;
     if (e.operandType === "String" && (op === "==" || op === "!=")) {
       return `(strcmp(${left}, ${right}) ${op} 0)`;
     }

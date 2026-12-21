@@ -137,10 +137,14 @@ fn main() {
   assert.deepEqual(r.output, ["2.5", "-1.5", "true", "true", "true", "false", "true", "false"]);
 });
 
-test("wasm: String is rejected with E0401", () => {
-  assert.equal(wasmErrorCode('fn main() { print("hi") }'), "E0401");
-  assert.equal(wasmErrorCode('fn f() -> String { return "x" }\nfn main() { }'), "E0401");
-  assert.equal(wasmErrorCode('fn main() { let s = "a" == "b"; print(s) }'), "E0401");
+test("wasm: lists, structs, enums and match are rejected with E0401", () => {
+  assert.equal(wasmErrorCode("fn main() { let xs = [1, 2]; print(len(xs)) }"), "E0401");
+  assert.equal(wasmErrorCode("struct P { x: Int }\nfn main() { let p = P { x: 1 } }"), "E0401");
+  assert.equal(wasmErrorCode("enum E { A, B }\nfn main() { let e = E::A }\n"), "E0401");
+  assert.equal(
+    wasmErrorCode("enum E { A, B }\nfn main() { let e = E::A; let x = match e { E::A => 1, E::B => 2 } }"),
+    "E0401",
+  );
 });
 
 test("wasm: native also compiles the same numeric program (cross check)", async () => {

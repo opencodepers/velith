@@ -1,5 +1,11 @@
 // WebAssembly back end: writes a .wasm binary directly (no external assembler).
-// v0.1 supports Int (i64), Float (f64), Bool (i32) and Unit. String is rejected with E0401.
+// Supports Int (i64), Float (f64), Bool (i32), Unit and String (i32 pointer).
+// Lists, structs, enums and match are rejected with E0401.
+//
+// String ABI (v0.3): a String value is an i32 pointer into linear memory.
+// At that address: a 4-byte little-endian byte length, then the UTF-8 bytes,
+// then a zero byte. The module exports `memory` and `__vel_alloc(size)` so a
+// host can write a string and read a returned string.
 
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
@@ -9,10 +15,11 @@ const I32 = 0x7f;
 const I64 = 0x7e;
 const F64 = 0x7c;
 
-const PRINT_IMPORTS: Partial<Record<IrType, { name: string; valtype: number }>> = {
-  Int: { name: "print_i64", valtype: I64 },
-  Float: { name: "print_f64", valtype: F64 },
-  Bool: { name: "print_bool", valtype: I32 },
+const PRINT_IMPORTS: Partial<Record<IrType, { name: string; params: number[]; results: number[] }>> = {
+  Int: { name: "print_i64", params: [I64], results: [] },
+  Float: { name: "print_f64", params: [F64], results: [] },
+  Bool: { name: "print_bool", params: [I32], results: [] },
+  String: { name: "print_str", params: [I32], results: [] },
 };
 
 class Writer {
@@ -69,6 +76,468 @@ class Writer {
   }
 }
 
+/** Small instruction builder for the Wasm runtime helpers. */
+class Code {
+  b: number[] = [];
+
+  byte(x: number): void {
+    this.b.push(x & 0xff);
+  }
+
+  op(...xs: number[]): void {
+    for (const x of xs) this.byte(x);
+  }
+
+  uleb(v: number): void {
+    let x = v;
+    do {
+      let b = x % 128;
+      x = Math.floor(x / 128);
+      if (x > 0) b |= 0x80;
+      this.byte(b);
+    } while (x > 0);
+  }
+
+  sleb(v: bigint, bits: number): void {
+    let x = BigInt.asIntN(bits, v);
+    for (;;) {
+      const b = Number(x & 0x7fn);
+      x >>= 7n;
+      const signSet = (b & 0x40) !== 0;
+      const done = (x === 0n && !signSet) || (x === -1n && signSet);
+      this.byte(done ? b : b | 0x80);
+      if (done) break;
+    }
+  }
+
+  i32(v: number): void {
+    this.byte(0x41);
+    this.sleb(BigInt(v), 32);
+  }
+
+  i64(v: bigint): void {
+    this.byte(0x42);
+    this.sleb(v, 64);
+  }
+
+  lget(i: number): void {
+    this.byte(0x20);
+    this.uleb(i);
+  }
+
+  lset(i: number): void {
+    this.byte(0x21);
+    this.uleb(i);
+  }
+
+  gget(i: number): void {
+    this.byte(0x23);
+    this.uleb(i);
+  }
+
+  gset(i: number): void {
+    this.byte(0x24);
+    this.uleb(i);
+  }
+
+  call(i: number): void {
+    this.byte(0x10);
+    this.uleb(i);
+  }
+
+  br(d: number): void {
+    this.byte(0x0c);
+    this.uleb(d);
+  }
+
+  brIf(d: number): void {
+    this.byte(0x0d);
+    this.uleb(d);
+  }
+
+  load32(offset = 0): void {
+    this.byte(0x28);
+    this.uleb(2);
+    this.uleb(offset);
+  }
+
+  store32(offset = 0): void {
+    this.byte(0x36);
+    this.uleb(2);
+    this.uleb(offset);
+  }
+
+  load8u(offset = 0): void {
+    this.byte(0x2d);
+    this.uleb(0);
+    this.uleb(offset);
+  }
+
+  store8(offset = 0): void {
+    this.byte(0x3a);
+    this.uleb(0);
+    this.uleb(offset);
+  }
+
+  blockVoid(): void {
+    this.op(0x02, 0x40);
+  }
+
+  loopVoid(): void {
+    this.op(0x03, 0x40);
+  }
+
+  ifVoid(): void {
+    this.op(0x04, 0x40);
+  }
+
+  ifResult(vt: number): void {
+    this.op(0x04, vt);
+  }
+
+  end(): void {
+    this.byte(0x0b);
+  }
+}
+
+type HelperName = "alloc" | "memcpy" | "concat" | "eq" | "from_i64" | "from_bool";
+const HELPER_ORDER: HelperName[] = ["alloc", "memcpy", "concat", "eq", "from_i64", "from_bool"];
+
+function bodyBytes(locals: number[], code: Code): number[] {
+  const groups: number[][] = [];
+  let k = 0;
+  while (k < locals.length) {
+    const vt = locals[k]!;
+    let n = 1;
+    while (k + n < locals.length && locals[k + n] === vt) n++;
+    const g = new Writer();
+    g.uleb(n);
+    g.byte(vt);
+    groups.push(g.bytes);
+    k += n;
+  }
+  const body = new Writer();
+  body.vec(groups);
+  body.raw(code.b);
+  body.byte(0x0b);
+  const out = new Writer();
+  out.uleb(body.bytes.length);
+  out.raw(body.bytes);
+  return out.bytes;
+}
+
+function add(a: number): number[] {
+  return [0x6a, a & 0xff];
+}
+
+interface HelperIndices {
+  alloc: number;
+  memcpy: number;
+  concat: number;
+  eq: number;
+  from_i64: number;
+  from_bool: number;
+}
+
+function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number): number[][] {
+  const bodies: number[][] = [];
+
+  // __vel_alloc(size: i32) -> i32: bump allocator using global 0 as the heap pointer.
+  {
+    const c = new Code();
+    c.gget(0);
+    c.lset(1);
+    c.lget(0);
+    c.i32(3);
+    c.op(0x6a);
+    c.i32(-4);
+    c.op(0x71);
+    c.lset(0);
+    c.lget(1);
+    c.lget(0);
+    c.op(0x6a);
+    c.lset(2);
+    // need = newp - memory.size * 65536
+    c.lget(2);
+    c.op(0x3f, 0x00);
+    c.i32(16);
+    c.op(0x74);
+    c.op(0x6b);
+    c.lset(3);
+    c.lget(3);
+    c.i32(0);
+    c.op(0x4a);
+    c.ifVoid();
+    c.lget(3);
+    c.i32(65535);
+    c.op(0x6a);
+    c.i32(16);
+    c.op(0x76);
+    c.op(0x40, 0x00);
+    c.op(0x1a);
+    c.end();
+    c.lget(2);
+    c.gset(0);
+    c.lget(1);
+    bodies.push(bodyBytes([I32, I32, I32], c));
+    void add;
+  }
+
+  // __vel_memcpy(dst, src, n): copy n bytes.
+  {
+    const c = new Code();
+    c.i32(0);
+    c.lset(3);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(3);
+    c.lget(2);
+    c.op(0x4f); // i32.ge_u
+    c.brIf(1);
+    c.lget(0);
+    c.lget(3);
+    c.op(0x6a);
+    c.lget(1);
+    c.lget(3);
+    c.op(0x6a);
+    c.load8u(0);
+    c.store8(0);
+    c.lget(3);
+    c.i32(1);
+    c.op(0x6a);
+    c.lset(3);
+    c.br(0);
+    c.end();
+    c.end();
+    bodies.push(bodyBytes([I32], c));
+  }
+
+  // vel_str_concat(a, b) -> String.
+  {
+    const c = new Code();
+    c.lget(0);
+    c.load32(0);
+    c.lset(2);
+    c.lget(1);
+    c.load32(0);
+    c.lset(3);
+    c.lget(2);
+    c.lget(3);
+    c.op(0x6a);
+    c.lset(5);
+    c.lget(5);
+    c.i32(5);
+    c.op(0x6a);
+    c.call(h.alloc);
+    c.lset(4);
+    c.lget(4);
+    c.lget(5);
+    c.store32(0);
+    // memcpy(p + 4, a + 4, la)
+    c.lget(4);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(0);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(2);
+    c.call(h.memcpy);
+    // memcpy(p + 4 + la, b + 4, lb)
+    c.lget(4);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(2);
+    c.op(0x6a);
+    c.lget(1);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(3);
+    c.call(h.memcpy);
+    // NUL at p + 4 + total
+    c.lget(4);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(5);
+    c.op(0x6a);
+    c.i32(0);
+    c.store8(0);
+    c.lget(4);
+    bodies.push(bodyBytes([I32, I32, I32, I32], c));
+  }
+
+  // vel_str_eq(a, b) -> i32 (0 or 1).
+  {
+    const c = new Code();
+    c.lget(0);
+    c.load32(0);
+    c.lset(2);
+    c.lget(1);
+    c.load32(0);
+    c.lset(3);
+    c.lget(2);
+    c.lget(3);
+    c.op(0x47); // i32.ne
+    c.ifVoid();
+    c.i32(0);
+    c.op(0x0f); // return
+    c.end();
+    c.i32(0);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.lget(2);
+    c.op(0x4f); // i32.ge_u
+    c.brIf(1);
+    c.lget(0);
+    c.lget(4);
+    c.op(0x6a);
+    c.load8u(4);
+    c.lget(1);
+    c.lget(4);
+    c.op(0x6a);
+    c.load8u(4);
+    c.op(0x47); // i32.ne
+    c.ifVoid();
+    c.i32(0);
+    c.op(0x0f); // return
+    c.end();
+    c.lget(4);
+    c.i32(1);
+    c.op(0x6a);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.i32(1);
+    bodies.push(bodyBytes([I32, I32, I32], c));
+  }
+
+  // vel_str_from_i64(v: i64) -> String.
+  {
+    const c = new Code();
+    // neg = v < 0
+    c.lget(0);
+    c.i64(0n);
+    c.op(0x53); // i64.lt_s
+    c.lset(1);
+    // mag = neg ? 0 - v : v (unsigned magnitude, handles INT64_MIN)
+    c.lget(1);
+    c.ifResult(I64);
+    c.i64(0n);
+    c.lget(0);
+    c.op(0x7d);
+    c.op(0x05);
+    c.lget(0);
+    c.end();
+    c.lset(2);
+    // count digits
+    c.i32(1);
+    c.lset(3);
+    c.lget(2);
+    c.lset(7);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(7);
+    c.i64(10n);
+    c.op(0x5a); // i64.ge_u
+    c.op(0x45); // i32.eqz
+    c.brIf(1);
+    c.lget(7);
+    c.i64(10n);
+    c.op(0x80); // i64.div_u
+    c.lset(7);
+    c.lget(3);
+    c.i32(1);
+    c.op(0x6a);
+    c.lset(3);
+    c.br(0);
+    c.end();
+    c.end();
+    // total = count + neg
+    c.lget(3);
+    c.lget(1);
+    c.op(0x6a);
+    c.lset(5);
+    // p = alloc(total + 5)
+    c.lget(5);
+    c.i32(5);
+    c.op(0x6a);
+    c.call(h.alloc);
+    c.lset(4);
+    // store length
+    c.lget(4);
+    c.lget(5);
+    c.store32(0);
+    // pos = total + 3 (last digit at p + 4 + total - 1)
+    c.lget(5);
+    c.i32(3);
+    c.op(0x6a);
+    c.lset(6);
+    c.lget(2);
+    c.lset(7);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.lget(6);
+    c.op(0x6a);
+    c.lget(7);
+    c.i64(10n);
+    c.op(0x82); // i64.rem_u
+    c.op(0xa7); // i32.wrap_i64
+    c.i32(48);
+    c.op(0x6a);
+    c.store8(0);
+    c.lget(7);
+    c.i64(10n);
+    c.op(0x80); // i64.div_u
+    c.lset(7);
+    c.lget(6);
+    c.i32(1);
+    c.op(0x6b);
+    c.lset(6);
+    c.lget(7);
+    c.op(0x50); // i64.eqz
+    c.op(0x45); // i32.eqz
+    c.brIf(0);
+    c.end();
+    c.end();
+    // minus sign
+    c.lget(1);
+    c.ifVoid();
+    c.lget(4);
+    c.i32(4);
+    c.op(0x6a);
+    c.i32(45);
+    c.store8(0);
+    c.end();
+    // NUL
+    c.lget(4);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(5);
+    c.op(0x6a);
+    c.i32(0);
+    c.store8(0);
+    c.lget(4);
+    bodies.push(bodyBytes([I32, I64, I32, I32, I32, I32, I64], c));
+  }
+
+  // vel_str_from_bool(b) -> String (points to the constant "true" or "false").
+  {
+    const c = new Code();
+    c.lget(0);
+    c.ifResult(I32);
+    c.i32(truePtr);
+    c.op(0x05);
+    c.i32(falsePtr);
+    c.end();
+    bodies.push(bodyBytes([], c));
+  }
+
+  return bodies;
+}
+
 function valtypeOf(t: IrType): number | null {
   switch (t) {
     case "Int":
@@ -77,9 +546,9 @@ function valtypeOf(t: IrType): number | null {
       return F64;
     case "Bool":
       return I32;
-    case "Unit":
-      return null;
     case "String":
+      return I32;
+    case "Unit":
       return null;
     default:
       return null;
@@ -88,8 +557,7 @@ function valtypeOf(t: IrType): number | null {
 
 /** Message for a type the Wasm back end does not support, or null when it is supported. */
 function unsupportedType(t: IrType, mod: IrModule): string | null {
-  if (t === "Int" || t === "Float" || t === "Bool" || t === "Unit") return null;
-  if (t === "String") return "the Wasm back end does not support `String` yet";
+  if (t === "Int" || t === "Float" || t === "Bool" || t === "Unit" || t === "String") return null;
   if (t.startsWith("List<")) return "the Wasm back end does not support `List` yet";
   if (mod.structs.some((s) => s.name === t)) return `the Wasm back end does not support the struct \`${t}\` yet`;
   if (mod.enums.some((e) => e.name === t)) return `the Wasm back end does not support the enum \`${t}\` yet`;
@@ -99,7 +567,13 @@ function unsupportedType(t: IrType, mod: IrModule): string | null {
 /** Reject types and expressions the Wasm back end cannot compile yet, with a clear error. */
 function rejectUnsupported(mod: IrModule): void {
   const fail = (pos: { file: string; line: number; col: number; offset: number }, message: string): never => {
-    throw err("E0401", message, pos, 1, "the Wasm target accepts Int, Float, Bool and Unit for now (String, lists, structs and enums are planned for phase 3); use the native target instead");
+    throw err(
+      "E0401",
+      message,
+      pos,
+      1,
+      "the Wasm target accepts Int, Float, Bool, String and Unit for now (lists, structs, enums and match are planned for phase 3); use the native target instead",
+    );
   };
   const ensure = (t: IrType, pos: { file: string; line: number; col: number; offset: number }): void => {
     const m = unsupportedType(t, mod);
@@ -113,8 +587,6 @@ function rejectUnsupported(mod: IrModule): void {
   const checkExpr = (e: IrExpr): void => {
     switch (e.kind) {
       case "string":
-        fail(e.pos, "the Wasm back end does not support `String` yet");
-        return;
       case "int":
       case "float":
       case "bool":
@@ -143,10 +615,15 @@ function rejectUnsupported(mod: IrModule): void {
         return;
       case "builtin": {
         ensure(e.type, e.pos);
-        if (e.name === "len") fail(e.pos, "the Wasm back end does not support `len` yet (it needs String or List)");
-        if (e.name === "str") fail(e.pos, "the Wasm back end does not support `str` yet (it returns String)");
-        if (e.name === "int" && e.argTypes[0] !== "Float") fail(e.pos, "the Wasm back end does not support `int` on a String yet");
-        if (e.name === "float" && e.argTypes[0] !== "Int") fail(e.pos, "the Wasm back end does not support `float` on a String yet");
+        if (e.name === "len" && e.argTypes[0] !== "String") {
+          fail(e.pos, "the Wasm back end does not support `len` on a `List` yet");
+        }
+        if (e.name === "int" && e.argTypes[0] !== "Float" && e.argTypes[0] !== "String") {
+          fail(e.pos, "the Wasm back end does not support `int` on this type yet");
+        }
+        if (e.name === "float" && e.argTypes[0] !== "Int" && e.argTypes[0] !== "String") {
+          fail(e.pos, "the Wasm back end does not support `float` on this type yet");
+        }
         for (const a of e.args) checkExpr(a);
         return;
       }
@@ -209,6 +686,14 @@ interface Label {
   kind: "if" | "loop" | "while_block";
 }
 
+interface WasmContext {
+  fnIndex: (name: string) => number;
+  importIndex: (name: string) => number;
+  helperIndex: (which: HelperName) => number;
+  literalPtr: (value: string) => number;
+  importNames: Map<IrType, string>;
+}
+
 class WasmFunction {
   fn: IrFunction;
   w = new Writer();
@@ -216,21 +701,12 @@ class WasmFunction {
   paramCount: number;
   scopes: Map<string, number>[] = [];
   labels: Label[] = [];
-  fnIndex: (name: string) => number;
-  importIndex: (name: string) => number;
-  importNames: Map<IrType, string>;
+  ctx: WasmContext;
 
-  constructor(
-    fn: IrFunction,
-    fnIndex: (name: string) => number,
-    importIndex: (name: string) => number,
-    importNames: Map<IrType, string>,
-  ) {
+  constructor(fn: IrFunction, ctx: WasmContext) {
     this.fn = fn;
     this.paramCount = fn.params.length;
-    this.fnIndex = fnIndex;
-    this.importIndex = importIndex;
-    this.importNames = importNames;
+    this.ctx = ctx;
     this.scopes.push(new Map());
     for (let k = 0; k < fn.params.length; k++) {
       this.scopes[0]!.set(fn.params[k]!.name, k);
@@ -328,9 +804,6 @@ class WasmFunction {
       case "return": {
         if (s.value === null) {
           this.op(0x0f);
-        } else if (s.valueType === "Unit") {
-          this.expr(s.value);
-          this.op(0x0f);
         } else {
           this.expr(s.value);
           this.op(0x0f);
@@ -353,6 +826,16 @@ class WasmFunction {
     }
   }
 
+  callImport(name: string): void {
+    this.op(0x10);
+    this.w.uleb(this.ctx.importIndex(name));
+  }
+
+  callHelper(which: HelperName): void {
+    this.op(0x10);
+    this.w.uleb(this.ctx.helperIndex(which));
+  }
+
   binary(e: Extract<IrExpr, { kind: "binary" }>): void {
     const op = e.op;
     if (op === "&&") {
@@ -373,9 +856,23 @@ class WasmFunction {
       this.op(0x0b);
       return;
     }
+    const t = e.operandType;
+    if (t === "String") {
+      this.expr(e.left);
+      this.expr(e.right);
+      if (op === "+") {
+        this.callHelper("concat");
+        return;
+      }
+      if (op === "==" || op === "!=") {
+        this.callHelper("eq");
+        if (op === "!=") this.op(0x45); // i32.eqz
+        return;
+      }
+      throw new Error(`internal error: Wasm binary operator ${op} on String`);
+    }
     this.expr(e.left);
     this.expr(e.right);
-    const t = e.operandType;
     if (t === "Int") {
       const table: Record<string, number> = {
         "+": 0x7c,
@@ -431,8 +928,12 @@ class WasmFunction {
         this.op(0x41);
         this.w.sleb(e.value ? 1n : 0n, 32);
         return;
-      case "string":
-        throw new Error("internal error: string reached the Wasm back end");
+      case "string": {
+        const ptr = this.ctx.literalPtr(e.value);
+        this.op(0x41);
+        this.w.sleb(BigInt(ptr), 32);
+        return;
+      }
       case "var":
         this.op(0x20);
         this.w.uleb(this.lookup(e.name));
@@ -440,15 +941,15 @@ class WasmFunction {
       case "call": {
         for (const a of e.args) this.expr(a);
         this.op(0x10);
-        this.w.uleb(this.fnIndex(e.name));
+        this.w.uleb(this.ctx.fnIndex(e.name));
         return;
       }
       case "print": {
-        const importName = this.importNames.get(e.argType);
+        const importName = this.ctx.importNames.get(e.argType);
         if (!importName) throw new Error(`internal error: no print import for ${e.argType}`);
         this.expr(e.arg);
         this.op(0x10);
-        this.w.uleb(this.importIndex(importName));
+        this.w.uleb(this.ctx.importIndex(importName));
         return;
       }
       case "unary": {
@@ -480,18 +981,60 @@ class WasmFunction {
   }
 
   builtin(e: Extract<IrExpr, { kind: "builtin" }>): void {
+    const at = e.argTypes[0];
     if (e.name === "assert") {
       this.expr(e.args[0]!);
       this.op(0x45); // i32.eqz
       this.op(0x04, 0x40, 0x00, 0x0b); // if (failed) unreachable
       return;
     }
+    if (e.name === "len") {
+      if (at !== "String") throw new Error("internal error: Wasm len on a non-String");
+      this.expr(e.args[0]!);
+      this.op(0x28); // i32.load
+      this.w.uleb(2);
+      this.w.uleb(0);
+      this.op(0xad); // i64.extend_i32_u
+      return;
+    }
+    if (e.name === "str") {
+      if (at === "String") {
+        this.expr(e.args[0]!);
+        return;
+      }
+      if (at === "Int") {
+        this.expr(e.args[0]!);
+        this.callHelper("from_i64");
+        return;
+      }
+      if (at === "Bool") {
+        this.expr(e.args[0]!);
+        this.callHelper("from_bool");
+        return;
+      }
+      if (at === "Float") {
+        this.expr(e.args[0]!);
+        this.callImport("str_f64");
+        return;
+      }
+      throw new Error(`internal error: Wasm str on ${at}`);
+    }
     if (e.name === "float") {
+      if (at === "String") {
+        this.expr(e.args[0]!);
+        this.callImport("parse_f64");
+        return;
+      }
       this.expr(e.args[0]!);
       this.op(0xb9); // f64.convert_i64_s
       return;
     }
     if (e.name === "int") {
+      if (at === "String") {
+        this.expr(e.args[0]!);
+        this.callImport("parse_i64");
+        return;
+      }
       const t = this.paramCount + this.locals.length;
       this.locals.push(F64);
       this.expr(e.args[0]!);
@@ -524,7 +1067,6 @@ class WasmFunction {
   }
 
   finish(): number[] {
-    // Body: local declarations, instructions, end.
     const groups: number[][] = [];
     let k = 0;
     while (k < this.locals.length) {
@@ -551,12 +1093,44 @@ class WasmFunction {
 export function generateWasm(mod: IrModule): Uint8Array {
   rejectUnsupported(mod);
 
-  // Which print imports are used?
-  const used = new Set<IrType>();
+  // Scan the IR: print imports used, host string imports used, string literals.
+  const usedPrint = new Set<IrType>();
+  let usesStrF64 = false;
+  let usesParseI64 = false;
+  let usesParseF64 = false;
+  const literalPointers = new Map<string, number>();
+  const literalBytes: { ptr: number; bytes: number[] }[] = [];
+  let dataOffset = 16;
+  const addLiteral = (value: string): number => {
+    const existing = literalPointers.get(value);
+    if (existing !== undefined) return existing;
+    const enc = new TextEncoder().encode(value);
+    const ptr = dataOffset;
+    const bytes: number[] = [];
+    const len = enc.length;
+    bytes.push(len & 0xff, (len >>> 8) & 0xff, (len >>> 16) & 0xff, (len >>> 24) & 0xff);
+    for (const b of enc) bytes.push(b);
+    bytes.push(0);
+    literalPointers.set(value, ptr);
+    literalBytes.push({ ptr, bytes });
+    dataOffset = (ptr + bytes.length + 3) & ~3;
+    return ptr;
+  };
+  const truePtr = addLiteral("true");
+  const falsePtr = addLiteral("false");
+
   const scanExpr = (e: IrExpr): void => {
     switch (e.kind) {
+      case "string":
+        addLiteral(e.value);
+        return;
+      case "int":
+      case "float":
+      case "bool":
+      case "var":
+        return;
       case "print":
-        used.add(e.argType);
+        usedPrint.add(e.argType);
         scanExpr(e.arg);
         return;
       case "call":
@@ -570,6 +1144,9 @@ export function generateWasm(mod: IrModule): Uint8Array {
         scanExpr(e.right);
         return;
       case "builtin":
+        if (e.name === "str" && e.argTypes[0] === "Float") usesStrF64 = true;
+        if (e.name === "int" && e.argTypes[0] === "String") usesParseI64 = true;
+        if (e.name === "float" && e.argTypes[0] === "String") usesParseF64 = true;
         e.args.forEach(scanExpr);
         return;
       default:
@@ -620,18 +1197,44 @@ export function generateWasm(mod: IrModule): Uint8Array {
     return idx;
   };
 
-  // Imports in a fixed order: Int, Float, Bool.
+  // Imports in a fixed order, only the ones the program uses.
   const importDefs: { mod: string; name: string; typeIdx: number }[] = [];
   const importNames = new Map<IrType, string>();
   const importIdxByName = new Map<string, number>();
-  for (const t of ["Int", "Float", "Bool"] as IrType[]) {
-    if (!used.has(t)) continue;
+  const addImport = (name: string, params: number[], results: number[]): void => {
+    const typeIdx = internType(params, results);
+    importIdxByName.set(name, importDefs.length);
+    importDefs.push({ mod: "env", name, typeIdx });
+  };
+  for (const t of ["Int", "Float", "Bool", "String"] as IrType[]) {
+    if (!usedPrint.has(t)) continue;
     const def = PRINT_IMPORTS[t]!;
-    const typeIdx = internType([def.valtype], []);
-    importIdxByName.set(def.name, importDefs.length);
+    addImport(def.name, def.params, def.results);
     importNames.set(t, def.name);
-    importDefs.push({ mod: "env", name: def.name, typeIdx });
   }
+  if (usesStrF64) addImport("str_f64", [F64], [I32]);
+  if (usesParseI64) addImport("parse_i64", [I32], [I64]);
+  if (usesParseF64) addImport("parse_f64", [I32], [F64]);
+
+  // Runtime helpers, always present. Their type indices are interned here.
+  const helperBase = importDefs.length;
+  const helperTypeIdx: Record<HelperName, number> = {
+    alloc: internType([I32], [I32]),
+    memcpy: internType([I32, I32, I32], []),
+    concat: internType([I32, I32], [I32]),
+    eq: internType([I32, I32], [I32]),
+    from_i64: internType([I64], [I32]),
+    from_bool: internType([I32], [I32]),
+  };
+  const helperIndices: HelperIndices = {
+    alloc: helperBase + 0,
+    memcpy: helperBase + 1,
+    concat: helperBase + 2,
+    eq: helperBase + 3,
+    from_i64: helperBase + 4,
+    from_bool: helperBase + 5,
+  };
+  const fnBase = helperBase + HELPER_ORDER.length;
 
   // Defined functions.
   const fnTypeIdx = new Map<string, number>();
@@ -642,10 +1245,12 @@ export function generateWasm(mod: IrModule): Uint8Array {
     if (params.some((p) => p === null)) throw new Error(`internal error: bad parameter type in ${fn.name}`);
     const ret = valtypeOf(fn.returnType);
     fnTypeIdx.set(fn.name, internType(params as number[], ret === null ? [] : [ret]));
-    fnIndices.set(fn.name, importDefs.length + k);
+    fnIndices.set(fn.name, fnBase + k);
   }
 
-  // Sections.
+  const heapStart = (dataOffset + 7) & ~7;
+  const minPages = Math.max(1, Math.ceil((heapStart + 4096) / 65536));
+
   const sections: { id: number; data: number[] }[] = [];
 
   // Type section.
@@ -675,47 +1280,100 @@ export function generateWasm(mod: IrModule): Uint8Array {
     sections.push({ id: 2, data: w.bytes });
   }
 
-  // Function section.
+  // Function section: helpers then user functions.
   {
     const w = new Writer();
-    w.uleb(mod.functions.length);
+    w.uleb(HELPER_ORDER.length + mod.functions.length);
+    for (const name of HELPER_ORDER) w.uleb(helperTypeIdx[name]);
     for (const fn of mod.functions) w.uleb(fnTypeIdx.get(fn.name)!);
     sections.push({ id: 3, data: w.bytes });
   }
 
-  // Export section: every non-generic Velith function is exported by its own name.
+  // Memory section: one memory.
+  {
+    const w = new Writer();
+    w.uleb(1);
+    w.byte(0x00); // no maximum
+    w.uleb(minPages);
+    sections.push({ id: 5, data: w.bytes });
+  }
+
+  // Global section: one mutable i32 heap pointer.
+  {
+    const w = new Writer();
+    w.uleb(1);
+    w.byte(I32);
+    w.byte(0x01); // mutable
+    w.byte(0x41);
+    w.sleb(BigInt(heapStart), 32);
+    w.byte(0x0b);
+    sections.push({ id: 6, data: w.bytes });
+  }
+
+  // Export section: user functions, memory, __vel_alloc.
   {
     const exported = mod.functions.filter((f) => !f.name.includes("$"));
     const w = new Writer();
-    w.uleb(exported.length);
+    w.uleb(exported.length + 2);
     for (const fn of exported) {
       w.str(fn.name);
       w.byte(0x00);
       w.uleb(fnIndices.get(fn.name)!);
     }
+    w.str("memory");
+    w.byte(0x02); // memory
+    w.uleb(0);
+    w.str("__vel_alloc");
+    w.byte(0x00);
+    w.uleb(helperIndices.alloc);
     sections.push({ id: 7, data: w.bytes });
   }
 
-  // Code section.
+  // Code section: helper bodies then user function bodies.
   {
     const w = new Writer();
     const bodies: number[][] = [];
+    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr));
+    const ctx: WasmContext = {
+      fnIndex: (name) => {
+        const idx = fnIndices.get(name);
+        if (idx === undefined) throw new Error(`internal error: unknown function ${name}`);
+        return idx;
+      },
+      importIndex: (name) => {
+        const idx = importIdxByName.get(name);
+        if (idx === undefined) throw new Error(`internal error: missing import ${name}`);
+        return idx;
+      },
+      helperIndex: (which) => helperIndices[which],
+      literalPtr: (value) => {
+        const ptr = literalPointers.get(value);
+        if (ptr === undefined) throw new Error(`internal error: missing string literal`);
+        return ptr;
+      },
+      importNames,
+    };
     for (const fn of mod.functions) {
-      const f = new WasmFunction(
-        fn,
-        (name) => {
-          const idx = fnIndices.get(name);
-          if (idx === undefined) throw new Error(`internal error: unknown function ${name}`);
-          return idx;
-        },
-        (name) => importIdxByName.get(name)!,
-        importNames,
-      );
+      const f = new WasmFunction(fn, ctx);
       f.block(fn.body);
       bodies.push(f.finish());
     }
     w.vec(bodies);
     sections.push({ id: 10, data: w.bytes });
+  }
+
+  // Data section: string literals.
+  {
+    const w = new Writer();
+    w.uleb(literalBytes.length);
+    for (const item of literalBytes) {
+      w.byte(0x00); // active, memory 0
+      w.byte(0x41);
+      w.sleb(BigInt(item.ptr), 32);
+      w.byte(0x0b);
+      w.vec(item.bytes.map((b) => [b]));
+    }
+    sections.push({ id: 11, data: w.bytes });
   }
 
   // Module.

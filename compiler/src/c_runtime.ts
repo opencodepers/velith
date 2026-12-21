@@ -81,6 +81,19 @@ static const char* vel_str_bool(bool v) {
     return v ? "true" : "false";
 }
 
+static const char* vel_str_concat(const char* a, const char* b) {
+    size_t la = strlen(a);
+    size_t lb = strlen(b);
+    char* out = (char*)malloc(la + lb + 1);
+    if (!out) {
+        vel_oom();
+    }
+    memcpy(out, a, la);
+    memcpy(out + la, b, lb);
+    out[la + lb] = '\\0';
+    return out;
+}
+
 static int64_t vel_f64_to_i64(double v) {
     if (v != v || v >= 9223372036854775808.0 || v < -9223372036854775808.0) {
         fputs("runtime error: Float value is out of the Int range\\n", stderr);
