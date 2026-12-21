@@ -50,8 +50,10 @@ expression, nested functions and string interpolation.
   is in the working folder but not pushed, because the given token has no
   `workflow` scope. Until it is pushed, GitHub CI does not run.
 - v0.1.0 and v0.2.0 were tagged in the git history, which was moved to
-  `opencodepers/velith`. Release v0.3.0 is published on `opencodepers/velith`
-  (see `CHANGELOG.md`).
+  `opencodepers/velith`. Release v0.3.0 is published with notes and a
+  `SHA256SUMS` asset: https://github.com/opencodepers/velith/releases/tag/v0.3.0
+  Source archives v0.3.0: tar.gz sha256 052e11cf702803892afd69b1e9fb973ccbad409ff678fdc93e9de5b209461467,
+  zip sha256 d7a49f7d013a96152f7b3f110d3c90d66868cbbf9ade9782802333e48157cb57.
 
 ## Next steps (exact)
 
