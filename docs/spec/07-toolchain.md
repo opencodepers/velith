@@ -43,7 +43,7 @@ new back ends easy to add.
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
 | C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for `Int`, `Float`, `Bool`, `Unit`, generic functions on those types, `int(Float)`, `float(Int)` and `assert`; `String`, `List`, structs, enums, `match` and string conversions are planned (phase 3) |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for `Int`, `Float`, `Bool`, `String`, `Unit`, generic functions on those types, string concat, string equality, `len(String)`, `str`/`to_string`, `int`/`float` conversions and `assert` (v0.3); `List`, structs, enums and `match` are planned (phase 3) |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -51,22 +51,50 @@ machine. This gives native code on Linux, Windows and macOS early, without
 writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
 7 for better speed, debug info and optimization control.
 
-### Wasm back end details (v0.1)
+### Wasm back end details (v0.3)
 
-- Each Velith function becomes one Wasm function. `main` is exported.
-- `Int` is `i64`, `Float` is `f64`, `Bool` is `i32`, `Unit` is no value.
-- `print` calls host imports: `print_i64`, `print_f64`, `print_bool`. The
-  host (browser or Node.js) supplies them.
-- `String` is not supported yet. Using a string with the Wasm target is an
-  error with code E0401. The same error covers `List`, structs, enums,
-  `match`, `len`, `str`, `push`, and `int`/`float` on strings.
+- Each Velith function becomes one Wasm function. Every non-generic
+  function is exported by its Velith name; generic instances are not
+  exported.
+- `Int` is `i64`, `Float` is `f64`, `Bool` is `i32`, `Unit` is no value,
+  `String` is `i32`.
+- A `String` value is an `i32` pointer into linear memory. At that address
+  there is a 4-byte little-endian byte length, then the UTF-8 bytes, then a
+  zero byte. This is the same layout for string literals and for strings
+  built at run time.
+- String literals live in a data segment at the low end of memory. After
+  them there is a bump allocator. The module exports one memory named
+  `memory` and a function `__vel_alloc(size: i32) -> i32`. The allocator
+  rounds the size up to 4 bytes, grows memory with `memory.grow` when
+  needed and returns the old heap pointer. Memory is never freed (known
+  limit).
+- `print` calls host imports in module `env`: `print_i64`, `print_f64`,
+  `print_bool` and `print_str(ptr)`. The host (browser or Node.js) supplies
+  them, and reads a string with the length-prefix layout above.
+- `str(Float)` calls the host import `str_f64(f64) -> i32`; the host formats
+  the number like `%.15g`, writes it into memory with `__vel_alloc` and
+  returns the pointer. `int(String)` calls `parse_i64(ptr) -> i64` and
+  `float(String)` calls `parse_f64(ptr) -> f64`. These imports follow the
+  same rules as the native back end and fail (throw or trap) on bad input.
+- Imports are emitted only when the program uses them. A program that does
+  not use prints or host string conversions has no imports.
+- `str(Int)`, `str(Bool)` and `String + String` are pure Wasm helpers.
+  `str(Bool)` returns a pointer to the constant `"true"` or `"false"`.
+  String `==` and `!=` compare bytes.
+- `len(String)` loads the 4-byte length and widens it to `i64`; it counts
+  UTF-8 bytes, as on native.
+- `List<T>`, structs, enums, `match`, `push` and `len(List)` are rejected
+  with error E0401.
 - Generic functions are monomorphized before codegen. Instances on scalar
-  types work in Wasm; instantiated functions are not exported. Only
-  non-generic functions are exported.
+  and `String` types work in Wasm.
 - `int(Float)` traps on NaN or a value out of the `Int` range, like the
   native back end stops. `float(Int)` uses `f64.convert_i64_s`. `assert`
   traps with `unreachable` when the condition is false.
 - Integer division by zero traps, as Wasm requires.
+- The JavaScript loader in `demos/velith.js` implements this ABI, and
+  `compiler/src/driver.ts` (`instantiateWasm`) implements it for Node.js
+  tests. The `scripts/check_demos.mjs` check loads each demo with the same
+  loader the demo pages use.
 
 ### C back end details (v0.1)
 
@@ -143,5 +171,8 @@ The exact list of codes lives in the compiler source and grows with it.
 - Unit tests for the lexer, parser and type checker.
 - End-to-end tests: compile each example to C, build it, run it, compare the
   output. Compile to Wasm, run it in Node.js with host imports, compare the
-  output.
+  output. String programs are run on both back ends and compared.
+- Demo checks: `node scripts/build_demos.mjs` builds every demo to
+  `docs/demos/*.wasm`; `node scripts/check_demos.mjs` loads each module with
+  `demos/velith.js` and checks the demo results.
 - CI runs the tests on Linux, macOS and Windows for every pull request.

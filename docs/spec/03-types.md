@@ -1,8 +1,8 @@
 # 03. Types
 
 Status: the type system below is implemented (v0.1 core plus structs, enums,
-lists, generic functions and the v0.2 built-ins). Items marked planned are
-not built yet.
+lists, generic functions and the v0.2 built-ins; String concatenation and
+`to_string` in v0.3). Items marked planned are not built yet.
 
 ## Principles
 
@@ -142,8 +142,11 @@ Rules:
   inferred type; a mismatch is error E0301.
 - Struct values have value semantics; lists have reference semantics
   (copies share the same elements).
-- `==` and `!=` work on `Int`, `Float`, `Bool` and `String` only. Structs,
-  enums and lists cannot be compared yet.
+- `==` and `!=` work on `Int`, `Float`, `Bool` and `String` only. String
+  equality compares the bytes, not the pointer. Structs, enums and lists
+  cannot be compared yet.
+- `+` on two `String` values gives a new `String` (v0.3). The result is a
+  fresh heap string; the inputs do not change.
 - `print` accepts `Int`, `Float`, `Bool` and `String` only.
 - Struct and enum names share one namespace with each other. They cannot
   reuse a built-in type name or `List`.
@@ -167,10 +170,10 @@ Rules:
   is error E0322; annotate the binding or declare the return type.
 - A `match` must list every variant exactly once. All arms must have the
   same type; the `match` result has that type.
-- Built-in checks: `len` needs `String` or `List`; `str` needs `Int`,
-  `Float`, `Bool` or `String`; `int` needs `Float` or `String`; `float`
-  needs `Int` or `String`; `push` needs a `List` and a value of its element
-  type; `assert` needs `Bool` (E0324, E0301).
+- Built-in checks: `len` needs `String` or `List`; `str` and `to_string`
+  need `Int`, `Float`, `Bool` or `String`; `int` needs `Float` or `String`;
+  `float` needs `Int` or `String`; `push` needs a `List` and a value of its
+  element type; `assert` needs `Bool` (E0324, E0301).
 
 ## Planned type features
 

@@ -1,7 +1,8 @@
 # 02. Syntax
 
 Status: the syntax below is implemented in the compiler (v0.1 core plus
-structs, enums, `match`, lists and generic functions, v0.2). Items marked
+structs, enums, `match`, lists and generic functions, v0.2; String
+concatenation, `to_string` and the Wasm String target, v0.3). Items marked
 planned are not parsed yet.
 
 ## Lexical rules
@@ -301,6 +302,8 @@ Rules:
 
 - `+`, `-`, `*`, `/` take two `Int` values or two `Float` values. Mixing
   `Int` and `Float` is a type error.
+- `+` on two `String` values joins them and gives a new `String`
+  (v0.3). Other arithmetic operators on `String` are errors (E0307).
 - `%` takes two `Int` values.
 - `/` on `Int` truncates toward zero: `7 / 2` is `3`, `-7 / 2` is `-3`.
 - `%` has the sign of the dividend: `-7 % 2` is `-1`.
@@ -317,11 +320,12 @@ Rules:
 
 | Call | Types | Result | Status |
 | --- | --- | --- | --- |
-| `print(value)` | `Int`, `Float`, `Bool`, `String` | `Unit` | Implemented (native) |
-| `len(x)` | `String`, `List<T>` | `Int` | Implemented (native; `List` only for `len`) |
-| `str(x)` | `Int`, `Float`, `Bool`, `String` | `String` | Implemented (native) |
-| `int(x)` | `Float`, `String` | `Int` | Implemented (native; Float in Wasm) |
-| `float(x)` | `Int`, `String` | `Float` | Implemented (native; Int in Wasm) |
+| `print(value)` | `Int`, `Float`, `Bool`, `String` | `Unit` | Implemented (native and Wasm) |
+| `len(x)` | `String`, `List<T>` | `Int` | Implemented (native and Wasm; `List` native only) |
+| `str(x)` | `Int`, `Float`, `Bool`, `String` | `String` | Implemented (native and Wasm) |
+| `to_string(x)` | `Int`, `Float`, `Bool`, `String` | `String` | Implemented (alias of `str`, v0.3) |
+| `int(x)` | `Float`, `String` | `Int` | Implemented (native and Wasm) |
+| `float(x)` | `Int`, `String` | `Float` | Implemented (native and Wasm) |
 | `push(list, value)` | `List<T>` and `T` | `Unit` | Implemented (native) |
 | `assert(cond)` | `Bool` | `Unit` | Implemented (native and Wasm) |
 | `input()` | none | `String` | Planned (phase 2) |
@@ -331,6 +335,8 @@ significant digits (the C format `%.15g`). `Bool` prints `true` or `false`.
 
 - `len(s)` on a `String` counts UTF-8 bytes. `len(list)` counts elements.
 - `str(x)` formats a value the same way as `print`, without the newline.
+  `to_string(x)` is another name for `str(x)` (v0.3). On Wasm, `str(Float)`
+  uses the host import `str_f64`, which formats the same way as `%.15g`.
 - `int(f)` truncates a `Float` toward zero. `int(s)` reads an `Int` from a
   string, with an optional sign and optional spaces around it. A value out
   of range, NaN, or a string that is not an integer stops the program with
