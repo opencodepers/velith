@@ -1,6 +1,7 @@
 // Type checker: infers and checks types, with clear diagnostics.
 
 import { CompileError, err, type Pos } from "./diagnostics.ts";
+import { TENSOR_PREFIX, isTensorTypeName } from "./tensor.ts";
 import type {
   BinaryOp,
   Block,
@@ -69,11 +70,17 @@ export interface CheckResult {
   callTargets: Map<Expr, FnSig>;
   /** Built-in web DOM operation for each web call expression. */
   webCalls: Map<Expr, string>;
+  /** Static tensor shape for expressions whose shape is known. */
+  tensorShapes: Map<Expr, number[]>;
+  /** Tensor operator lowering for binary expressions (add/sub/mul/div/scale/scale_rev). */
+  tensorBinary: Map<Expr, string>;
 }
 
 interface Binding {
   type: Type;
   mutable: boolean;
+  staticShape?: number[] | null;
+  intList?: number[] | null;
 }
 
 type Constraint =
@@ -125,6 +132,8 @@ class Checker {
   private blockFns = new WeakMap<Block, Map<string, FnSig>>();
   private callTargets = new Map<Expr, FnSig>();
   private webCalls = new Map<Expr, string>();
+  private tensorShapes = new Map<Expr, number[]>();
+  private tensorBinary = new Map<Expr, string>();
   private ctx: FnContext | null = null;
 
   private allowNoMain: boolean;
@@ -240,6 +249,8 @@ class Checker {
       floatLits: this.floatLits,
       callTargets: this.callTargets,
       webCalls: this.webCalls,
+      tensorShapes: this.tensorShapes,
+      tensorBinary: this.tensorBinary,
     };
   }
 
@@ -520,7 +531,12 @@ class Checker {
             throw err("E0301", `variable \`${name}\` cannot have a function type`, s.name.pos, name.length, "call the function directly instead");
           }
         }
-        this.bind(name, { type, mutable: s.kind === "var" });
+        this.bind(name, {
+          type,
+          mutable: s.kind === "var",
+          staticShape: this.staticShapeOf(s.init),
+          intList: this.staticShapeList(s.init),
+        });
         return;
       }
       case "assign": {
@@ -542,6 +558,8 @@ class Checker {
         }
         const vt = this.checkExpr(s.value, b.type);
         this.unify(b.type, vt, s.value.pos, `\`${target.name}\` has type \`${typeToString(b.type)}\``);
+        b.staticShape = this.staticShapeOf(s.value);
+        b.intList = this.staticShapeList(s.value);
         return;
       }
       case "if":
@@ -687,7 +705,10 @@ class Checker {
         return STRING;
       case "ident": {
         const b = this.lookup(e.name);
-        if (b) return b.type;
+        if (b) {
+          if (b.staticShape) this.tensorShapes.set(e, b.staticShape);
+          return b.type;
+        }
         if (this.signatures.has(e.name)) {
           throw err("E0304", `function \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it with arguments, for example \`${e.name}(...)\``);
         }
@@ -1045,6 +1066,7 @@ class Checker {
       const at = this.checkExpr(arg, pt);
       this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${sig.name}\` has type \`${typeToString(pt)}\``);
     }
+    this.inferTensorCall(e, sig.returnType);
     return sig.returnType;
   }
 
@@ -1101,6 +1123,151 @@ class Checker {
     throw err("E0324", `\`push\` needs a \`List\` as its first argument, found \`${typeToString(l)}\``, listArg.pos, 1, "call it as `push(list, value)`");
   }
 
+  // ---- tensor static shapes ----
+
+  private staticShapeOf(e: Expr): number[] | null {
+    return this.tensorShapes.get(e) ?? null;
+  }
+
+  private staticShapeList(e: Expr): number[] | null {
+    if (e.kind === "list") {
+      const out: number[] = [];
+      for (const el of e.elems) {
+        if (el.kind !== "int") return null;
+        out.push(Number(el.value));
+      }
+      return out;
+    }
+    if (e.kind === "ident") {
+      const b = this.lookup(e.name);
+      if (b && b.intList) return b.intList;
+    }
+    return null;
+  }
+
+  private validateStaticShape(shape: number[], op: string, pos: Pos): void {
+    for (const d of shape) {
+      if (d <= 0) {
+        throw err("E0325", `tensor \`${op}\` shape mismatch: ${shapeText(shape)} has a non-positive dimension`, pos, op.length, "tensor shapes must have positive dimensions");
+      }
+    }
+  }
+
+  private inferTensorCall(e: Extract<Expr, { kind: "call" }>, resultType: Type): void {
+    const name = e.callee;
+    if (!name.startsWith(TENSOR_PREFIX)) return;
+    const op = name.slice(TENSOR_PREFIX.length);
+    const args = e.args;
+    if ((op === "zeros" || op === "ones" || op === "filled") && args.length === 1) {
+      const shape = this.staticShapeList(args[0]!);
+      if (shape) {
+        this.validateStaticShape(shape, op, args[0]!.pos);
+        this.tensorShapes.set(e, shape);
+      }
+      return;
+    }
+    if (op === "variable" && args.length === 3) {
+      const shape = this.staticShapeList(args[1]!);
+      if (shape) {
+        this.validateStaticShape(shape, op, args[1]!.pos);
+        this.checkStaticElementCount(op, args[0]!, shape, args[0]!.pos);
+        this.tensorShapes.set(e, shape);
+      }
+      return;
+    }
+    if (op === "from_list" && args.length === 2) {
+      const shape = this.staticShapeList(args[1]!);
+      if (shape) {
+        this.validateStaticShape(shape, op, args[1]!.pos);
+        this.checkStaticElementCount(op, args[0]!, shape, args[0]!.pos);
+        this.tensorShapes.set(e, shape);
+      }
+      return;
+    }
+    if ((op === "add" || op === "sub" || op === "mul" || op === "div") && args.length === 2) {
+      const a = this.staticShapeOf(args[0]!);
+      const b = this.staticShapeOf(args[1]!);
+      if (a && b && !sameShape(a, b)) {
+        throw err("E0325", `tensor \`${op}\` shape mismatch: ${shapeText(a)} and ${shapeText(b)}`, e.pos, e.callee.length, "both sides must have the same shape; use reshape or transpose to change a shape");
+      }
+      if (a) this.tensorShapes.set(e, a);
+      else if (b) this.tensorShapes.set(e, b);
+      return;
+    }
+    if (op === "scale" && args.length === 2) {
+      const a = this.staticShapeOf(args[0]!);
+      if (a) this.tensorShapes.set(e, a);
+      return;
+    }
+    if (op === "matmul" && args.length === 2) {
+      const a = this.staticShapeOf(args[0]!);
+      const b = this.staticShapeOf(args[1]!);
+      if (a && b) {
+        if (a.length !== 2 || b.length !== 2) {
+          throw err("E0325", `tensor \`matmul\` shape mismatch: ${shapeText(a)} and ${shapeText(b)} (both must be rank 2)`, e.pos, e.callee.length, "matmul needs two rank 2 matrices");
+        }
+        if (a[1] !== b[0]) {
+          throw err("E0325", `tensor \`matmul\` shape mismatch: ${shapeText(a)} and ${shapeText(b)} (inner dimensions ${a[1]} and ${b[0]} differ)`, e.pos, e.callee.length, "the columns of the left matrix must equal the rows of the right matrix");
+        }
+        this.tensorShapes.set(e, [a[0]!, b[1]!]);
+      }
+      return;
+    }
+    if (op === "transpose" && args.length === 1) {
+      const a = this.staticShapeOf(args[0]!);
+      if (a) {
+        if (a.length !== 2) {
+          throw err("E0325", `tensor \`transpose\` shape mismatch: ${shapeText(a)} is rank ${a.length}, needs rank 2`, e.pos, e.callee.length, "transpose works on rank 2 matrices");
+        }
+        this.tensorShapes.set(e, [a[1]!, a[0]!]);
+      }
+      return;
+    }
+    if (op === "reshape" && args.length === 2) {
+      const a = this.staticShapeOf(args[0]!);
+      const target = this.staticShapeList(args[1]!);
+      if (target) this.validateStaticShape(target, op, args[1]!.pos);
+      if (a && target) {
+        const fromN = product(a);
+        const toN = product(target);
+        if (fromN !== toN) {
+          throw err("E0325", `tensor \`reshape\` shape mismatch: cannot reshape ${shapeText(a)} (${fromN} elements) to ${shapeText(target)} (${toN} elements)`, e.pos, e.callee.length, "reshape needs the same number of elements");
+        }
+      }
+      if (target) this.tensorShapes.set(e, target);
+      return;
+    }
+    if ((op === "relu" || op === "sigmoid" || op === "tanh") && args.length === 1) {
+      const a = this.staticShapeOf(args[0]!);
+      if (a) this.tensorShapes.set(e, a);
+      return;
+    }
+    if (op === "augment" && args.length === 1) {
+      const a = this.staticShapeOf(args[0]!);
+      if (a) {
+        if (a.length !== 2) {
+          throw err("E0325", `tensor \`augment\` shape mismatch: ${shapeText(a)} is rank ${a.length}, needs rank 2`, e.pos, e.callee.length, "augment adds a bias column to a rank 2 matrix");
+        }
+        this.tensorShapes.set(e, [a[0]!, a[1]! + 1]);
+      }
+      return;
+    }
+    if ((op === "sum" || op === "mean") && args.length === 1) {
+      const a = this.staticShapeOf(args[0]!);
+      if (a) this.tensorShapes.set(e, []);
+      return;
+    }
+    void resultType;
+  }
+
+  private checkStaticElementCount(op: string, dataArg: Expr, shape: number[], pos: Pos): void {
+    if (dataArg.kind !== "list") return;
+    const n = product(shape);
+    if (dataArg.elems.length !== n) {
+      throw err("E0325", `tensor \`${op}\` shape mismatch: list has ${dataArg.elems.length} elements and shape ${shapeText(shape)} needs ${n}`, pos, op.length, "the list length must equal the product of the shape dimensions");
+    }
+  }
+
   // ---- binary operators ----
 
   private checkBinary(e: Extract<Expr, { kind: "binary" }>, expected: Type | undefined): Type {
@@ -1118,6 +1285,51 @@ class Checker {
     if (op === "+" || op === "-" || op === "*" || op === "/" || op === "%") {
       const lt = this.checkExpr(e.left, wantFloat ? FLOAT : undefined);
       const rt = this.checkExpr(e.right, wantFloat ? FLOAT : undefined);
+      const lTensor = isTensorType(lt);
+      const rTensor = isTensorType(rt);
+      if (lTensor || rTensor) {
+        if (op === "%") {
+          throw err("E0307", "`%` is not defined for `Tensor`", e.opPos, 1, "tensor operators are `+`, `-`, `*`, `/` on two Tensors, or `*` with a Float scalar");
+        }
+        if (lTensor && rTensor) {
+          const tOp = op === "+" ? "add" : op === "-" ? "sub" : op === "*" ? "mul" : "div";
+          const ls = this.staticShapeOf(e.left);
+          const rs = this.staticShapeOf(e.right);
+          if (ls && rs && !sameShape(ls, rs)) {
+            throw err("E0325", `tensor \`${tOp}\` shape mismatch: ${shapeText(ls)} and ${shapeText(rs)}`, e.opPos, op.length, "both sides must have the same shape; use reshape or transpose to change a shape");
+          }
+          const merged = this.unify(lt, rt, e.right.pos, "both sides must be the same Tensor type");
+          this.tensorBinary.set(e, tOp);
+          if (ls) this.tensorShapes.set(e, ls);
+          else if (rs) this.tensorShapes.set(e, rs);
+          return merged;
+        }
+        if (op === "*") {
+          if (lTensor) {
+            const ur = resolve(rt);
+            if (ur.kind === "Float" || ur.kind === "IntLit") {
+              if (ur.kind === "IntLit") this.unify(FLOAT, rt, e.right.pos, "the scalar must be a Float");
+              this.tensorBinary.set(e, "scale");
+              const ls = this.staticShapeOf(e.left);
+              if (ls) this.tensorShapes.set(e, ls);
+              return lt;
+            }
+            throw err("E0307", `\`*\` between a Tensor and \`${typeToString(rt)}\` is not defined`, e.opPos, 1, "multiply a Tensor by a Float scalar, for example `t * 2.0`");
+          }
+          const ul = resolve(lt);
+          if (ul.kind === "Float" || ul.kind === "IntLit") {
+            if (ul.kind === "IntLit") this.unify(FLOAT, lt, e.left.pos, "the scalar must be a Float");
+            this.tensorBinary.set(e, "scale_rev");
+            const rs = this.staticShapeOf(e.right);
+            if (rs) this.tensorShapes.set(e, rs);
+            return rt;
+          }
+          throw err("E0307", `\`*\` between \`${typeToString(lt)}\` and a Tensor is not defined`, e.opPos, 1, "multiply a Tensor by a Float scalar, for example `2.0 * t`");
+        }
+        const tside = lTensor ? "left" : "right";
+        const other = lTensor ? rt : lt;
+        throw err("E0307", `\`${op}\` is not defined between a Tensor and \`${typeToString(other)}\` on the ${tside}`, e.opPos, op.length, "use `+`, `-`, `*`, `/` on two Tensors, or `*` with a Float scalar");
+      }
       if (wantFloat) {
         this.unify(FLOAT, lt, e.left.pos);
         this.unify(FLOAT, rt, e.right.pos);
@@ -1334,3 +1546,24 @@ function stmtAlwaysReturns(s: Stmt): boolean {
 }
 
 export { CompileError };
+
+function isTensorType(t: Type): boolean {
+  const r = resolve(t);
+  return r.kind === "Struct" && isTensorTypeName(r.name);
+}
+
+function sameShape(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function shapeText(shape: number[]): string {
+  return "[" + shape.join(", ") + "]";
+}
+
+function product(shape: number[]): number {
+  let n = 1;
+  for (const d of shape) n *= d;
+  return n;
+}

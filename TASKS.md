@@ -68,6 +68,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] `velith test`: `#[test]` functions run on both back ends with assert message and line on failure, summary, exit 1 and `--filter`; example `tests-project/`; `assert(cond, "message")` (v0.8)
 - [x] Repo checks: `npm run fmt:check`, `npm run lint`, `npm run test:velith` and `scripts/lint_repo.mjs`; playground bundle and demos rebuilt (v0.8)
 - [x] Release v0.8.0
+- [x] Release v0.9.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -96,10 +97,11 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Phase 5: Maths and AI
 
-- [ ] Tensors with shape checks
-- [ ] Automatic differentiation
-- [ ] CPU training loop
-- [ ] GPU back ends: CUDA, Metal, ROCm (no GPU here: UNVERIFIED or BLOCKED)
+- [x] Tensors with shape checks: `stdlib/tensor.vel`, contiguous f64 buffer in linear memory, `zeros`, `ones`, `filled`, `from_list`, `+ - * /`, scalar multiply, `matmul`, `relu`, `sigmoid`, `tanh`, `sum`, `mean`, `transpose`, `reshape`; static E0325 and runtime shape errors name the op and both shapes (v0.9)
+- [x] Automatic differentiation: reverse-mode `tensor::grad(loss, params)` over add, sub, mul, div, scale, matmul, relu, sigmoid, tanh, sum, mean, reshape, transpose and augment; graph freed by Wasm reference counting; clear errors for non-scalar loss, non-variable or absent parameters (v0.9)
+- [x] CPU training loop: `stdlib/nn.vel` (`Linear`, `linear`, `forward`, `mse`, `sgd`, `predict`), `examples/train_xor.vel`, and eleventh rail demo `demos/train.vel` with live checkpoints, Start/Stop and iteration count (v0.9)
+- [x] Matmul benchmark `benchmarks/matmul.vel` + `scripts/bench_matmul.mjs`; Wasm hot-loop field/index fast paths; numbers in `PROGRESS.md` (v0.9)
+- [!] GPU back ends: CUDA, Metal, ROCm: BLOCKED (no GPU here; CPU only)
 - [ ] Python ML library interop
 
 ## Phase 6: UI

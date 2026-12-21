@@ -1,0 +1,60 @@
+// Train a tiny 2-4-1 network to learn XOR with tensor autodiff and nn.
+// Run: velith run examples/train_xor.vel --target wasm
+import tensor
+import nn
+
+fn forward_loss(
+    w1: tensor::Tensor,
+    w2: tensor::Tensor,
+    xs: tensor::Tensor,
+    ys: tensor::Tensor,
+) -> tensor::Tensor {
+    let h = tensor::relu(nn::forward(nn::Linear { weight: w1 }, xs))
+    let pred = nn::forward(nn::Linear { weight: w2 }, h)
+    return nn::mse(pred, ys)
+}
+
+// One SGD step. Keeping the forward graph in a helper lets Wasm reference
+// counting free it when the helper returns.
+fn train_step(
+    w1: tensor::Tensor,
+    w2: tensor::Tensor,
+    xs: tensor::Tensor,
+    ys: tensor::Tensor,
+    lr: Float,
+) -> List<tensor::Tensor> {
+    let h = tensor::relu(nn::forward(nn::Linear { weight: w1 }, xs))
+    let pred = nn::forward(nn::Linear { weight: w2 }, h)
+    let loss = nn::mse(pred, ys)
+    let grads = tensor::grad(loss, [w1, w2])
+    return nn::sgd([w1, w2], grads, lr)
+}
+
+fn main() {
+    let xs = tensor::from_list([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2])
+    let ys = tensor::from_list([0.0, 1.0, 1.0, 0.0], [4, 1])
+    let l1 = nn::linear(2, 4, 11)
+    let l2 = nn::linear(4, 1, 12)
+    var w1 = l1.weight
+    var w2 = l2.weight
+    let epochs = 200
+    let lr = 0.5
+    var epoch = 0
+    while epoch <= epochs {
+        if epoch % 50 == 0 {
+            let loss = forward_loss(w1, w2, xs, ys)
+            print("epoch " + str(epoch) + "  loss " + str(tensor::item(loss, 0)))
+        }
+        if epoch < epochs {
+            let next = train_step(w1, w2, xs, ys, lr)
+            w1 = next[0]
+            w2 = next[1]
+        }
+        epoch = epoch + 1
+    }
+    let h = tensor::relu(nn::forward(nn::Linear { weight: w1 }, xs))
+    let pred = nn::forward(nn::Linear { weight: w2 }, h)
+    let values = nn::predict(pred)
+    print("predictions for [0,0] [0,1] [1,0] [1,1]:")
+    print(str(values[0]) + ", " + str(values[1]) + ", " + str(values[2]) + ", " + str(values[3]))
+}

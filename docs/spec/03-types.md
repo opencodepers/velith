@@ -159,7 +159,7 @@ Rules:
   passing, returning, `T` inside `List<T>`, `len`, `push` and indexing a
   `List<T>` are allowed on values that involve `T`. Operators, `print`,
   `str`, `int`, `float`, field access and `match` on a bare `T` are compile
-  errors (E0307, E0301, E0324, E0320, E0322).
+  errors (E0307, E0301, E0324, E0320, E0322); static tensor shape mismatches use E0325 and are described in `11-tensors.md`.
 - Generic functions are monomorphized: each set of concrete type arguments
   gives one compiled copy. Type arguments come only from inference on the
   arguments; a type parameter that does not appear in a parameter type

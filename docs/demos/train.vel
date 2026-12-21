@@ -1,0 +1,78 @@
+// Train a tiny XOR network in Wasm and return checkpoints for the demo page.
+// Each checkpoint line is: step|loss|p(0,0)|p(0,1)|p(1,0)|p(1,1)
+import tensor
+import nn
+
+fn train_step(
+    w1: tensor::Tensor,
+    w2: tensor::Tensor,
+    xs: tensor::Tensor,
+    ys: tensor::Tensor,
+    lr: Float,
+) -> List<tensor::Tensor> {
+    let h = tensor::relu(nn::forward(nn::Linear { weight: w1 }, xs))
+    let pred = nn::forward(nn::Linear { weight: w2 }, h)
+    let loss = nn::mse(pred, ys)
+    let grads = tensor::grad(loss, [w1, w2])
+    return nn::sgd([w1, w2], grads, lr)
+}
+
+fn report_line(
+    w1: tensor::Tensor,
+    w2: tensor::Tensor,
+    xs: tensor::Tensor,
+    ys: tensor::Tensor,
+    epoch: Int,
+) -> String {
+    let h = tensor::relu(nn::forward(nn::Linear { weight: w1 }, xs))
+    let pred = nn::forward(nn::Linear { weight: w2 }, h)
+    let loss = tensor::item(nn::mse(pred, ys), 0)
+    let values = nn::predict(pred)
+    return str(epoch) + "|" + str(loss) + "|" + str(values[0]) + "|" + str(values[1]) + "|" +
+        str(values[2]) +
+        "|" +
+        str(values[3])
+}
+
+fn train_report(steps: Int, lr: Float, seed: Int) -> String {
+    if steps < 1 || steps > 2000 {
+        return "Use steps from 1 to 2000."
+    }
+    if lr <= 0.0 || lr > 2.0 {
+        return "Use a learning rate above 0 and up to 2."
+    }
+    if seed < 1 || seed > 999999 {
+        return "Use a seed from 1 to 999999."
+    }
+    let xs = tensor::from_list([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2])
+    let ys = tensor::from_list([0.0, 1.0, 1.0, 0.0], [4, 1])
+    let l1 = nn::linear(2, 4, seed)
+    let l2 = nn::linear(4, 1, seed + 1)
+    var w1 = l1.weight
+    var w2 = l2.weight
+    var stride = steps / 40
+    if stride < 1 {
+        stride = 1
+    }
+    var out = ""
+    var epoch = 0
+    while epoch <= steps {
+        if epoch % stride == 0 || epoch == steps {
+            if out != "" {
+                out = out + "\n"
+            }
+            out = out + report_line(w1, w2, xs, ys, epoch)
+        }
+        if epoch < steps {
+            let next = train_step(w1, w2, xs, ys, lr)
+            w1 = next[0]
+            w2 = next[1]
+        }
+        epoch = epoch + 1
+    }
+    return out
+}
+
+fn main() {
+    print("A tiny 2-4-1 network trains on XOR here in Wasm. Press Start to watch loss fall.")
+}

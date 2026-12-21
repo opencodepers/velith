@@ -147,6 +147,29 @@ function load(name) {
   check(report(11n), "Use 10 or less.", "ledger above range");
 }
 
+// train demo (tensor + nn training in Wasm)
+{
+  const { program, lines } = load("train");
+  check(lines.length, 1, "train main prints one line");
+  const report = (steps, lr, seed) => program.readString(program.call("train_report", steps, lr, seed));
+  const full = report(200n, 0.5, 11n);
+  const rows = full.split("\n").map((row) => row.split("|"));
+  assert.ok(rows.length >= 20, "train report has checkpoints");
+  checks++;
+  check(rows[0][0], "0", "train starts at step 0");
+  const firstLoss = Number(rows[0][1]);
+  assert.ok(firstLoss > 0.5 && firstLoss < 1.0, "train initial loss is near 0.75");
+  checks++;
+  const last = rows[rows.length - 1];
+  check(last[0], "200", "train ends at the requested step");
+  assert.ok(Number(last[1]) < 0.001, "train loss falls below 0.001");
+  checks++;
+  assert.ok(Number(last[2]) < 0.05 && Number(last[3]) > 0.95 && Number(last[4]) > 0.95 && Number(last[5]) < 0.05, "train learns XOR predictions");
+  checks++;
+  check(report(0n, 0.5, 11n), "Use steps from 1 to 2000.", "train rejects zero steps");
+  check(report(10n, -1.0, 11n), "Use a learning rate above 0 and up to 2.", "train rejects negative learning rate");
+}
+
 // loader helpers
 {
   const html = Velith.highlightVelith('fn calc(a: Float) -> String {\n    return "x" // note\n}');
@@ -372,7 +395,7 @@ function load(name) {
 }
 
 // Each old demo URL is a redirect page to the new single-screen app.
-const pages = ["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc", "ledger"];
+const pages = ["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc", "ledger", "train"];
 for (const name of pages) {
   const html = readFileSync(join(root, "docs", `${name}.html`), "utf8");
   assert.ok(html.includes("Built in Velith."), `${name}.html says it is built in Velith`);
@@ -386,18 +409,18 @@ const index = readFileSync(join(root, "docs", "index.html"), "utf8");
 const css = readFileSync(join(root, "docs", "style.css"), "utf8");
 const loader = readFileSync(join(root, "docs", "velith.js"), "utf8");
 
-check((index.match(/class="panel/g) || []).length, 10, "index has 10 demo panels");
-check((index.match(/data-demo="/g) || []).length, 20, "index has 10 rail buttons and 10 panels");
-check((index.match(/data-form/g) || []).length, 10, "index has 10 demo forms");
-check((index.match(/data-result/g) || []).length, 10, "index has 10 result outputs");
-check((index.match(/data-reset/g) || []).length, 10, "index has 10 Reset buttons");
-check((index.match(/data-copy/g) || []).length, 10, "index has 10 Copy buttons");
-check((index.match(/data-wasm-meta/g) || []).length, 10, "index has 10 wasm meta slots");
-check((index.match(/data-time/g) || []).length, 10, "index has 10 call time slots");
-check((index.match(/data-output/g) || []).length, 10, "index has 10 program hint slots");
-check((index.match(/data-source-text/g) || []).length, 10, "index has 10 source code blocks");
-check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 10, "results start with no demo numbers");
-check((index.match(/class="btn accent"/g) || []).length, 10, "each demo has one accent run button");
+check((index.match(/class="panel/g) || []).length, 11, "index has 11 demo panels");
+check((index.match(/data-demo="/g) || []).length, 22, "index has 11 rail buttons and 11 panels");
+check((index.match(/data-form/g) || []).length, 11, "index has 11 demo forms");
+check((index.match(/data-result/g) || []).length, 11, "index has 11 result outputs");
+check((index.match(/data-reset/g) || []).length, 11, "index has 11 Reset buttons");
+check((index.match(/data-copy/g) || []).length, 11, "index has 11 Copy buttons");
+check((index.match(/data-wasm-meta/g) || []).length, 11, "index has 11 wasm meta slots");
+check((index.match(/data-time/g) || []).length, 11, "index has 11 call time slots");
+check((index.match(/data-output/g) || []).length, 11, "index has 11 program hint slots");
+check((index.match(/data-source-text/g) || []).length, 11, "index has 11 source code blocks");
+check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 11, "results start with no demo numbers");
+check((index.match(/class="btn accent"/g) || []).length, 11, "each demo has one accent run button");
 
 for (const name of pages) {
   assert.ok(index.includes(`data-demo="${name}"`), `rail/panel entry for ${name}`);
@@ -430,7 +453,7 @@ for (const name of pages) {
       checks += 2;
     }
   }
-  check(visible, 15, "visible form controls count");
+  check(visible, 17, "visible form controls count");
   assert.ok(index.includes('data-type="Seed"'), "rps has a hidden Seed argument");
   checks++;
   assert.ok(index.includes('type="hidden" data-arg data-type="Seed"'), "Seed input is hidden and typed");
@@ -444,6 +467,10 @@ for (const name of pages) {
   assert.ok(index.includes('M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z'), "top bar carries the Velith mark");
   checks++;
   assert.ok(index.includes("Velith.boot()"), "index boots the loader");
+  checks++;
+  assert.ok(index.includes("data-trainer"), "train panel is a live trainer");
+  checks++;
+  assert.ok(index.includes("data-train-stop") && index.includes("data-train-iter"), "train panel has Stop and iteration count");
   checks++;
   assert.ok(index.includes("velith-theme"), "index reads the saved theme");
   checks++;

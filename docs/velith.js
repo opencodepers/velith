@@ -402,6 +402,77 @@
       return "Use a number, for example " + example + ".";
     }
 
+    function stopTraining(st) {
+      if (st.trainTimer) {
+        clearInterval(st.trainTimer);
+        st.trainTimer = null;
+      }
+      st.playing = false;
+    }
+
+    function formatLoss(value) {
+      if (value === 0) return "0";
+      if (Math.abs(value) < 0.0001) return value.toExponential(3);
+      return value.toFixed(4);
+    }
+
+    function formatPred(value) {
+      if (value === 0) return "0.000";
+      if (Math.abs(value) < 0.0005) return "0.000";
+      if (Math.abs(value) > 0.9995) return "1.000";
+      return value.toFixed(3);
+    }
+
+    function renderCheckpoint(st, cp) {
+      if (st.iterEl) st.iterEl.textContent = "iteration " + cp.step + " / " + st.totalSteps;
+      st.result.textContent =
+        "Loss  " + formatLoss(cp.loss) + "\n" +
+        "[0,0] " + formatPred(cp.p0) + "   [0,1] " + formatPred(cp.p1) + "\n" +
+        "[1,0] " + formatPred(cp.p2) + "   [1,1] " + formatPred(cp.p3);
+    }
+
+    function startPlayback(st, text, args) {
+      stopTraining(st);
+      var rows = String(text).split("\n");
+      var checkpoints = [];
+      for (var i = 0; i < rows.length; i++) {
+        var row = rows[i].trim();
+        if (!row) continue;
+        var parts = row.split("|");
+        if (parts.length !== 6) continue;
+        var step = parseInt(parts[0], 10);
+        var loss = Number(parts[1]);
+        var p0 = Number(parts[2]);
+        var p1 = Number(parts[3]);
+        var p2 = Number(parts[4]);
+        var p3 = Number(parts[5]);
+        if (!isFinite(step) || !isFinite(loss) || !isFinite(p0) || !isFinite(p1) || !isFinite(p2) || !isFinite(p3)) continue;
+        checkpoints.push({ step: step, loss: loss, p0: p0, p1: p1, p2: p2, p3: p3 });
+      }
+      if (checkpoints.length === 0) {
+        st.result.textContent = String(text);
+        return;
+      }
+      st.checkpoints = checkpoints;
+      st.totalSteps = Number(args[0]);
+      st.cpIndex = 0;
+      st.playing = true;
+      renderCheckpoint(st, checkpoints[0]);
+      st.trainTimer = setInterval(function () {
+        if (!st.playing) return;
+        st.cpIndex += 1;
+        if (st.cpIndex >= st.checkpoints.length) {
+          st.cpIndex = st.checkpoints.length - 1;
+          stopTraining(st);
+          return;
+        }
+        renderCheckpoint(st, st.checkpoints[st.cpIndex]);
+        if (st.cpIndex >= st.checkpoints.length - 1) {
+          stopTraining(st);
+        }
+      }, 70);
+    }
+
     function runForm(st, silent) {
       clearErrors(st);
       if (!st.program) return;
@@ -473,6 +544,12 @@
         else if (ret === "Float") text = formatG(Number(value));
         else if (ret === "Bool") text = value ? "true" : "false";
         else text = String(value);
+        if (st.trainer) {
+          startPlayback(st, text, args);
+          st.result.classList.remove("is-error");
+          if (st.time) st.time.textContent = "trained in " + (ended - started).toFixed(2) + " ms";
+          return;
+        }
         st.result.textContent = text;
         st.result.classList.remove("is-error");
         if (st.time) st.time.textContent = "call " + (ended - started).toFixed(2) + " ms";
@@ -528,6 +605,7 @@
       if (resetBtn) resetBtn.addEventListener("click", function () { resetForm(st); });
       var copyBtn = st.panel.querySelector("[data-copy]");
       if (copyBtn) copyBtn.addEventListener("click", function () { copySource(st, copyBtn); });
+      if (st.trainStop) st.trainStop.addEventListener("click", function () { stopTraining(st); });
     }
 
     function stateFor(name) {
@@ -548,6 +626,14 @@
         time: panel.querySelector("[data-time]"),
         meta: panel.querySelector("[data-wasm-meta]"),
         hint: panel.querySelector("[data-output]"),
+        trainer: form.hasAttribute("data-trainer"),
+        iterEl: panel.querySelector("[data-train-iter]"),
+        trainStop: panel.querySelector("[data-train-stop]"),
+        trainTimer: null,
+        playing: false,
+        checkpoints: null,
+        totalSteps: 0,
+        cpIndex: 0,
       };
       states[name] = st;
       bindState(st);
@@ -591,6 +677,9 @@
 
     async function activate(name, updateHash) {
       if (names.indexOf(name) < 0) name = names[0];
+      Object.keys(states).forEach(function (n) {
+        if (n !== name && states[n]) stopTraining(states[n]);
+      });
       navBtns.forEach(function (b) {
         if (b.getAttribute("data-demo") === name) b.setAttribute("aria-current", "true");
         else b.removeAttribute("aria-current");

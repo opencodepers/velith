@@ -18,6 +18,7 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [08-package-manager.md](08-package-manager.md) | Planned package manager, manifest, lockfile, registry and foreign sources |
 | [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
 | [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |
+| [11-tensors.md](11-tensors.md) | `tensor` and `nn` modules, shape checks, reverse-mode autodiff, training example and benchmark |
 
 ## Status words used in this spec
 

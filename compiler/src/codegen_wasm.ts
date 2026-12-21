@@ -1378,6 +1378,60 @@ class WasmFunction {
     }
   }
 
+  /** True for a var or a field chain rooted at a var; such a base can be borrowed. */
+  isBorrowableBase(e: IrExpr): boolean {
+    if (e.kind === "var") return true;
+    if (e.kind === "field") return this.isBorrowableBase(e.base);
+    return false;
+  }
+
+  /** Push the heap pointer held by a var or field chain without cloning it. */
+  emitBorrowedHeapPtr(e: IrExpr): void {
+    if (e.kind === "var") {
+      this.getLocal(this.lookup(e.name));
+      return;
+    }
+    if (e.kind === "field") {
+      this.emitBaseStructPtr(e.base);
+      const baseType = exprType(e.base);
+      const off = fieldOffset(this.mod, baseType, e.field);
+      if (off !== 0) {
+        this.op(0x41);
+        this.w.sleb(BigInt(off), 32);
+        this.op(0x6a);
+      }
+      this.w.load32(0);
+      return;
+    }
+    throw new Error(`internal error: expression of kind ${e.kind} is not a borrowed heap pointer`);
+  }
+
+  /** Inline list index bounds check; pushes the address of the 8-byte slot. */
+  emitIndexAddress(baseLocal: number, idxLocal: number): void {
+    this.getLocal(idxLocal);
+    this.op(0x42);
+    this.w.sleb(0n, 64);
+    this.op(0x53); // index < 0
+    this.ifVoid();
+    this.op(0x00);
+    this.end();
+    this.getLocal(idxLocal);
+    this.getLocal(baseLocal);
+    this.w.load64(0);
+    this.op(0x59); // index >= length
+    this.ifVoid();
+    this.op(0x00);
+    this.end();
+    this.getLocal(baseLocal);
+    this.w.load32(16);
+    this.getLocal(idxLocal);
+    this.op(0x42);
+    this.w.sleb(8n, 64);
+    this.op(0x7e); // i64.mul
+    this.op(0xa7); // i32.wrap_i64
+    this.op(0x6a); // i32.add
+  }
+
   stmt(s: IrStmt): void {
     switch (s.kind) {
       case "let": {
@@ -1969,6 +2023,28 @@ class WasmFunction {
         const baseType = exprType(e.base);
         const ft = fieldType(this.mod, baseType, e.field);
         const off = fieldOffset(this.mod, baseType, e.field);
+        if (this.isBorrowableBase(e.base)) {
+          // Read a field from a named variable or field chain by borrowing the
+          // base instead of cloning and dropping the whole struct each time.
+          if (e.base.kind === "var") this.getLocal(this.lookup(e.base.name));
+          else this.emitBaseStructPtr(e.base);
+          if (off !== 0) {
+            this.op(0x41);
+            this.w.sleb(BigInt(off), 32);
+            this.op(0x6a);
+          }
+          if (this.isHeap(ft)) {
+            this.w.load32(0);
+            this.cloneTop(ft);
+          } else if (ft === "Int") {
+            this.w.load64(0);
+          } else if (ft === "Float") {
+            this.w.loadF64(0);
+          } else {
+            this.w.load32(0);
+          }
+          return;
+        }
         this.expr(e.base);
         const base = this.declareTemp(baseType);
         this.setLocal(base);
@@ -2056,16 +2132,20 @@ class WasmFunction {
         return;
       }
       case "index": {
-        this.expr(e.base);
-        const base = this.declareTemp(e.baseType);
+        const borrowBase = this.isBorrowableBase(e.base);
+        if (borrowBase) {
+          this.emitBorrowedHeapPtr(e.base);
+        } else {
+          this.expr(e.base);
+        }
+        const base = this.declareTemp("Int");
+        this.locals[this.locals.length - 1] = I32;
         this.setLocal(base);
         this.expr(e.index);
         const idx = this.declareTemp("Int");
         this.locals[this.locals.length - 1] = I64;
         this.setLocal(idx);
-        this.getLocal(base);
-        this.getLocal(idx);
-        this.callHelper("list_at");
+        this.emitIndexAddress(base, idx);
         const addr = this.declareTemp("Int");
         this.locals[this.locals.length - 1] = I32;
         this.setLocal(addr);
@@ -2075,16 +2155,20 @@ class WasmFunction {
           this.cloneTop(e.elemType);
           const res = this.declareTemp(e.elemType);
           this.setLocal(res);
-          this.getLocal(base);
-          this.dropTop(e.baseType);
+          if (!borrowBase) {
+            this.getLocal(base);
+            this.dropTop(e.baseType);
+          }
           this.getLocal(res);
         } else {
           this.getLocal(addr);
           this.emitLoadAt(e.elemType);
           const res = this.declareTemp(e.elemType);
           this.setLocal(res);
-          this.getLocal(base);
-          this.dropTop(e.baseType);
+          if (!borrowBase) {
+            this.getLocal(base);
+            this.dropTop(e.baseType);
+          }
           this.getLocal(res);
         }
         return;
