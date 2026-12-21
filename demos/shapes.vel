@@ -1,0 +1,50 @@
+struct Box {
+    width: Float,
+    height: Float,
+}
+
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float),
+    Square(Float),
+}
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Shape::Circle(r) => 3.141592653589793 * r * r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Square(side) => side * side,
+    }
+}
+
+fn describe(s: Shape) -> String {
+    return match s {
+        Shape::Circle(r) => "Circle r=" + str(r) + " area=" + str(area(s)),
+        Shape::Rect(w, h) => "Rectangle " + str(w) + " x " + str(h) + " area=" + str(area(s)),
+        Shape::Square(side) => "Square side=" + str(side) + " area=" + str(area(s)),
+    }
+}
+
+fn describe_shape(kind: Int, size: Int) -> String {
+    if size < 1 {
+        return "Use a size from 1 or more."
+    }
+    if size > 20 {
+        return "Use 20 or less."
+    }
+    let side = float(size)
+    var s = Shape::Circle(side)
+    if kind == 1 {
+        let b = Box { width: side, height: side * 2.0 }
+        s = Shape::Rect(b.width, b.height)
+    } else if kind == 2 {
+        s = Shape::Square(side)
+    } else if kind != 0 {
+        return "Pick circle, rectangle or square."
+    }
+    return describe(s)
+}
+
+fn main() {
+    print("Pick a shape and a size. Match picks the branch.")
+}

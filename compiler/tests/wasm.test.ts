@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildWasm } from "../src/driver.ts";
-import { runVelithWasm, wasmErrorCode } from "./helpers.ts";
+import { runVelithWasm } from "./helpers.ts";
 
 test("wasm: print an Int", () => {
   const r = runVelithWasm("fn main() { print(42) }");
@@ -137,14 +137,26 @@ fn main() {
   assert.deepEqual(r.output, ["2.5", "-1.5", "true", "true", "true", "false", "true", "false"]);
 });
 
-test("wasm: lists, structs, enums and match are rejected with E0401", () => {
-  assert.equal(wasmErrorCode("fn main() { let xs = [1, 2]; print(len(xs)) }"), "E0401");
-  assert.equal(wasmErrorCode("struct P { x: Int }\nfn main() { let p = P { x: 1 } }"), "E0401");
-  assert.equal(wasmErrorCode("enum E { A, B }\nfn main() { let e = E::A }\n"), "E0401");
-  assert.equal(
-    wasmErrorCode("enum E { A, B }\nfn main() { let e = E::A; let x = match e { E::A => 1, E::B => 2 } }"),
-    "E0401",
-  );
+test("wasm: lists, structs, enums and match compile and run", () => {
+  const r = runVelithWasm(`struct Point { x: Int, y: Int }
+enum Color { Red, Green, Blue }
+fn main() {
+  let xs = [1, 2, 3]
+  push(xs, 4)
+  print(len(xs))
+  print(xs[3])
+  let p = Point { x: 2, y: 3 }
+  print(p.x + p.y)
+  var e = Color::Blue
+  e = Color::Green
+  let n = match e {
+    Color::Red => 1,
+    Color::Green => 2,
+    Color::Blue => 3,
+  }
+  print(n)
+}`);
+  assert.deepEqual(r.output, ["4", "4", "5", "2"]);
 });
 
 test("wasm: native also compiles the same numeric program (cross check)", async () => {

@@ -1,0 +1,43 @@
+// Structs, enums and match: describe boxes and round things.
+struct Box {
+    width: Int,
+    height: Int,
+    label: String,
+}
+
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float),
+    Square(Float),
+}
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Shape::Circle(r) => 3.141592653589793 * r * r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Square(side) => side * side,
+    }
+}
+
+fn describe(s: Shape) -> String {
+    return match s {
+        Shape::Circle(r) => "circle r=" + str(r) + " area=" + str(area(s)),
+        Shape::Rect(w, h) => "rect " + str(w) + "x" + str(h) + " area=" + str(area(s)),
+        Shape::Square(side) => "square " + str(side) + " area=" + str(area(s)),
+    }
+}
+
+fn box_area(b: Box) -> Int {
+    return b.width * b.height
+}
+
+fn main() {
+    var b = Box { width: 3, height: 4, label: "crate" }
+    print(b.label)
+    print(box_area(b))
+    b.width = 5
+    print(box_area(b))
+    print(describe(Shape::Circle(2.0)))
+    print(describe(Shape::Rect(2.0, 3.0)))
+    print(describe(Shape::Square(4.0)))
+}

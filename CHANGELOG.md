@@ -13,6 +13,59 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   interpolation.
 - Standard library, formatter, linter, test runner and package manager.
 
+## [0.5.0] - 2026-12-21
+
+Wasm backend gap closed: lists, structs, enums, `match`, `for` and memory
+freeing. Early development; syntax can still change.
+
+### Added
+
+- `for x in list_expr { ... }` statements with `break` and `continue` in the
+  checker, C backend and Wasm backend.
+- Lists in the Wasm backend: list literal, bounds-checked index, `len`,
+  `push` with capacity growth in linear memory, `for` iteration, passing and
+  returning lists by value/handle, lists of strings/structs/lists, and
+  generated drop code for elements.
+- Structs in the Wasm backend: fields in declaration order at 8 bytes each,
+  literals, field read and write on `var` bindings, nested structs and
+  value-copy semantics (clone functions).
+- Enums and `match` in the Wasm backend: tag plus 8-byte payload slots,
+  payload binding, unit-only enums, struct payloads, exhaustive `match`
+  lowered to branches.
+- Wasm heap with a 16-byte block header and a best-fit free-list allocator
+  (`__vel_alloc` splits and reuses freed blocks; grows with `memory.grow`
+  only when needed).
+- Ownership in Wasm by reference counting: scope-end, `break`, `continue`,
+  `return`, field overwrite and temp drops free strings, lists and heap
+  structs/enums. A loop-allocation test proves Wasm memory stays flat
+  (65536 bytes) over 100000 iterations of string plus list allocation.
+- Differential C/Wasm test over every `examples/*.vel` named program plus a
+  struct/enum/list/`for` program.
+- New examples: `squares.vel` (lists + `for`), `catalog.vel` (structs + enum
+  + `match`), `alloc_loop.vel` (allocation loop).
+- New web demos on the same rail and design system: `stats.vel` (lists),
+  `shapes.vel` (structs + `match`), `alloc.vel` (allocation loop); rail now
+  has nine panels and keys 1 to 9; `stats.html`, `shapes.html`, `alloc.html`
+  redirect pages. `check_demos.mjs` now has 275 assertions.
+- 16 new compiler tests (124 total).
+
+### Changed
+
+- Wasm backend no longer rejects lists, structs, enums or `match` with
+  E0401; `len(List)`, `push` and `for` work in the browser.
+- `break`/`continue` error text now says "inside a loop" (works for `for`
+  too).
+- Demo site meta/lead copy says nine demos; the rail layout, tokens, panels
+  and design system are unchanged.
+
+### Known limits
+
+- Reference cycles in Wasm leak (no cycle collector yet).
+- The C backend still does not free list and string heap memory.
+- WebAssembly DOM API and a browser playground are not built yet.
+- macOS, Windows and clang builds are UNVERIFIED; CI workflow is still not
+  pushed because the token has no `workflow` scope.
+
 ## [0.4.0] - 2026-12-21
 
 Demo site redesign with the Velith design system. Early development; syntax
@@ -204,7 +257,8 @@ First release. Early development; the language core is experimental.
   end is planned for phase 7.
 - No prebuilt binaries: run the compiler from source with Node.js 24.
 
-[Unreleased]: https://github.com/opencodepers/velith/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/opencodepers/velith/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/opencodepers/velith/releases/tag/v0.5.0
 [0.4.0]: https://github.com/opencodepers/velith/releases/tag/v0.4.0
 [0.3.0]: https://github.com/opencodepers/velith/releases/tag/v0.3.0
 [0.2.0]: https://github.com/opencodepers/velith/releases/tag/v0.2.0

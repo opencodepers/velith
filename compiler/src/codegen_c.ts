@@ -153,6 +153,21 @@ class CFunction {
         this.emit("}");
         return;
       }
+      case "for": {
+        const listVar = this.temp();
+        this.emit(`Vel_List ${listVar} = ${this.expr(s.iterable)};`);
+        const iVar = this.temp();
+        this.emit(`for (int64_t ${iVar} = 0; ${iVar} < vel_list_len(${listVar}); ${iVar}++) {`);
+        this.indent++;
+        this.pushScope();
+        const cname = this.bind(s.varName);
+        this.emit(`${cType(s.varType)} ${cname} = *(((${cType(s.varType)}*)vel_list_at(${listVar}, ${iVar})));`);
+        this.block(s.body);
+        this.popScope();
+        this.indent--;
+        this.emit("}");
+        return;
+      }
       case "return": {
         if (s.value === null) {
           this.emit("return;");

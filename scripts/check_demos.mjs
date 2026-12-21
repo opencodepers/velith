@@ -99,6 +99,42 @@ function load(name) {
   check(collatz(10000001n), "Use a number up to 10000000.", "collatz above range");
 }
 
+// square list
+{
+  const { program, lines } = load("stats");
+  check(lines.length, 1, "stats main prints one line");
+  const summarize = (n) => program.readString(program.call("summarize", n));
+  check(summarize(5n), "Squares of 1..5: 1, 4, 9, 16, 25\nCount: 5\nSum: 55", "stats squares 5");
+  check(summarize(1n), "Squares of 1..1: 1\nCount: 1\nSum: 1", "stats squares 1");
+  check(summarize(12n), "Squares of 1..12: 1, 4, 9, 16, 25, 36, 49, 64, 81, 100, 121, 144\nCount: 12\nSum: 650", "stats squares 12");
+  check(summarize(0n), "Use a whole number from 1 or more.", "stats below range");
+  check(summarize(21n), "Use 20 or less.", "stats above range");
+}
+
+// shape match
+{
+  const { program, lines } = load("shapes");
+  check(lines.length, 1, "shapes main prints one line");
+  const describe = (kind, size) => program.readString(program.call("describe_shape", kind, size));
+  check(describe(0n, 3n), "Circle r=3 area=28.2743338823081", "shapes circle");
+  check(describe(1n, 3n), "Rectangle 3 x 6 area=18", "shapes rectangle");
+  check(describe(2n, 4n), "Square side=4 area=16", "shapes square");
+  check(describe(9n, 3n), "Pick circle, rectangle or square.", "shapes bad kind");
+  check(describe(0n, 0n), "Use a size from 1 or more.", "shapes below range");
+  check(describe(0n, 21n), "Use 20 or less.", "shapes above range");
+}
+
+// allocation loop
+{
+  const { program, lines } = load("alloc");
+  check(lines.length, 1, "alloc main prints one line");
+  const stress = (n) => program.readString(program.call("stress", n));
+  check(stress(10n), "Allocated 10 strings and lists in a loop.\nTotal length: 110\nMemory is freed and reused.", "alloc 10");
+  check(stress(1000n), "Allocated 1000 strings and lists in a loop.\nTotal length: 12890\nMemory is freed and reused.", "alloc 1000");
+  check(stress(0n), "Use a whole number from 1 or more.", "alloc below range");
+  check(stress(200001n), "Use 200000 or less.", "alloc above range");
+}
+
 // loader helpers
 {
   const html = Velith.highlightVelith('fn calc(a: Float) -> String {\n    return "x" // note\n}');
@@ -111,7 +147,7 @@ function load(name) {
 }
 
 // Each old demo URL is a redirect page to the new single-screen app.
-const pages = ["calculator", "interest", "rps", "guess", "text", "collatz"];
+const pages = ["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc"];
 for (const name of pages) {
   const html = readFileSync(join(root, "docs", `${name}.html`), "utf8");
   assert.ok(html.includes("Built in Velith."), `${name}.html says it is built in Velith`);
@@ -125,18 +161,18 @@ const index = readFileSync(join(root, "docs", "index.html"), "utf8");
 const css = readFileSync(join(root, "docs", "style.css"), "utf8");
 const loader = readFileSync(join(root, "docs", "velith.js"), "utf8");
 
-check((index.match(/class="panel/g) || []).length, 6, "index has 6 demo panels");
-check((index.match(/data-demo="/g) || []).length, 12, "index has 6 rail buttons and 6 panels");
-check((index.match(/data-form/g) || []).length, 6, "index has 6 demo forms");
-check((index.match(/data-result/g) || []).length, 6, "index has 6 result outputs");
-check((index.match(/data-reset/g) || []).length, 6, "index has 6 Reset buttons");
-check((index.match(/data-copy/g) || []).length, 6, "index has 6 Copy buttons");
-check((index.match(/data-wasm-meta/g) || []).length, 6, "index has 6 wasm meta slots");
-check((index.match(/data-time/g) || []).length, 6, "index has 6 call time slots");
-check((index.match(/data-output/g) || []).length, 6, "index has 6 program hint slots");
-check((index.match(/data-source-text/g) || []).length, 6, "index has 6 source code blocks");
-check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 6, "results start with no demo numbers");
-check((index.match(/class="btn accent"/g) || []).length, 6, "each demo has one accent run button");
+check((index.match(/class="panel/g) || []).length, 9, "index has 9 demo panels");
+check((index.match(/data-demo="/g) || []).length, 18, "index has 9 rail buttons and 9 panels");
+check((index.match(/data-form/g) || []).length, 9, "index has 9 demo forms");
+check((index.match(/data-result/g) || []).length, 9, "index has 9 result outputs");
+check((index.match(/data-reset/g) || []).length, 9, "index has 9 Reset buttons");
+check((index.match(/data-copy/g) || []).length, 9, "index has 9 Copy buttons");
+check((index.match(/data-wasm-meta/g) || []).length, 9, "index has 9 wasm meta slots");
+check((index.match(/data-time/g) || []).length, 9, "index has 9 call time slots");
+check((index.match(/data-output/g) || []).length, 9, "index has 9 program hint slots");
+check((index.match(/data-source-text/g) || []).length, 9, "index has 9 source code blocks");
+check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 9, "results start with no demo numbers");
+check((index.match(/class="btn accent"/g) || []).length, 9, "each demo has one accent run button");
 
 for (const name of pages) {
   assert.ok(index.includes(`data-demo="${name}"`), `rail/panel entry for ${name}`);
@@ -169,7 +205,7 @@ for (const name of pages) {
       checks += 2;
     }
   }
-  check(visible, 10, "visible form controls count");
+  check(visible, 14, "visible form controls count");
   assert.ok(index.includes('data-type="Seed"'), "rps has a hidden Seed argument");
   checks++;
   assert.ok(index.includes('type="hidden" data-arg data-type="Seed"'), "Seed input is hidden and typed");

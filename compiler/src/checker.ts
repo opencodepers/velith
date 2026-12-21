@@ -457,6 +457,21 @@ class Checker {
         this.checkBlock(s.body);
         this.ctx!.loopDepth -= 1;
         return;
+      case "for": {
+        const iterType = this.checkExpr(s.iterable);
+        const r = resolve(iterType);
+        if (r.kind !== "List") {
+          throw err("E0301", `the value in a \`for\` loop must be a \`List\`, found \`${typeToString(iterType)}\``, s.iterable.pos, 1, "iterate over a list, for example `for x in xs`");
+        }
+        this.checkNoBuiltinName(s.name.name, s.name.pos, "a loop variable name");
+        this.scopes.push(new Map());
+        this.bind(s.name.name, { type: r.elem, mutable: false });
+        this.ctx!.loopDepth += 1;
+        this.checkBlock(s.body);
+        this.ctx!.loopDepth -= 1;
+        this.scopes.pop();
+        return;
+      }
       case "return": {
         const ret = this.ctx!.sig.returnType;
         if (s.value === null) {
@@ -469,12 +484,12 @@ class Checker {
       }
       case "break":
         if (this.ctx!.loopDepth === 0) {
-          throw err("E0310", "`break` is only allowed inside a `while` loop", s.pos, 5, "remove it or move it into a loop");
+          throw err("E0310", "`break` is only allowed inside a loop", s.pos, 5, "remove it or move it into a loop");
         }
         return;
       case "continue":
         if (this.ctx!.loopDepth === 0) {
-          throw err("E0310", "`continue` is only allowed inside a `while` loop", s.pos, 8, "remove it or move it into a loop");
+          throw err("E0310", "`continue` is only allowed inside a loop", s.pos, 8, "remove it or move it into a loop");
         }
         return;
       case "expr_stmt":

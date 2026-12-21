@@ -43,7 +43,7 @@ new back ends easy to add.
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
 | C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for `Int`, `Float`, `Bool`, `String`, `Unit`, generic functions on those types, string concat, string equality, `len(String)`, `str`/`to_string`, `int`/`float` conversions and `assert` (v0.3); `List`, structs, enums and `match` are planned (phase 3) |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5) |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -51,23 +51,41 @@ machine. This gives native code on Linux, Windows and macOS early, without
 writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
 7 for better speed, debug info and optimization control.
 
-### Wasm back end details (v0.3)
+### Wasm back end details (v0.5)
 
 - Each Velith function becomes one Wasm function. Every non-generic
   function is exported by its Velith name; generic instances are not
   exported.
 - `Int` is `i64`, `Float` is `f64`, `Bool` is `i32`, `Unit` is no value,
-  `String` is `i32`.
-- A `String` value is an `i32` pointer into linear memory. At that address
-  there is a 4-byte little-endian byte length, then the UTF-8 bytes, then a
-  zero byte. This is the same layout for string literals and for strings
-  built at run time.
-- String literals live in a data segment at the low end of memory. After
-  them there is a bump allocator. The module exports one memory named
-  `memory` and a function `__vel_alloc(size: i32) -> i32`. The allocator
-  rounds the size up to 4 bytes, grows memory with `memory.grow` when
-  needed and returns the old heap pointer. Memory is never freed (known
-  limit).
+  `String`, `List<T>`, structs and enums are `i32` payload pointers into
+  linear memory.
+- Every heap block has a 16-byte header before the payload pointer: refcount
+  `i32` at `ptr-16` (`-1` for immortal string literals), total block size at
+  `ptr-12`, kind at `ptr-8`, free-list next at `ptr-4`.
+- A `String` payload is a 4-byte little-endian byte length, then the UTF-8
+  bytes, then a zero byte. This is the same layout for string literals and
+  for strings built at run time.
+- A `List<T>` payload is 24 bytes: `len i64` at offset 0, `cap i64` at 8,
+  data pointer `i32` at 16. Data is a heap block of 8-byte element slots;
+  `push` grows it (capacity 4, then doubled) by allocating, copying and
+  freeing the old block. An out-of-range index traps with `unreachable`.
+- A struct payload is 8 bytes per field in declaration order (`Int`/`Float`
+  are 8-byte loads/stores, `Bool`/pointers 4-byte). An enum payload is the
+  tag `i32` in an 8-byte slot at offset 0 followed by 8 bytes per payload
+  field. Structs and enums are copied by generated clone functions; strings
+  and lists are retained as shared handles. `match` lowers to tag checks and
+  branches, binding payload values into locals.
+- String literals live in a data segment at the low end of memory. Heap
+  blocks start after them. The module exports one memory named `memory` and
+  a function `__vel_alloc(size: i32) -> i32`. `__vel_alloc` is a best-fit
+  free-list allocator with a bump top: it scans the free list for the
+  smallest fitting block, splits it when the remainder is at least 32 bytes,
+  and grows memory with `memory.grow` only when nothing fits. Freed blocks
+  go back on the free list through `free_raw(ptr)`. `drop_string`, generated
+  per-type drop functions and generated clone functions handle ownership.
+- `for x in list_expr { ... }` evaluates the list once into hidden locals,
+  loads each element into the loop binding and releases it each round;
+  `continue` goes to the increment and `break` leaves the loop.
 - `print` calls host imports in module `env`: `print_i64`, `print_f64`,
   `print_bool` and `print_str(ptr)`. The host (browser or Node.js) supplies
   them, and reads a string with the length-prefix layout above.
@@ -83,10 +101,10 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
   String `==` and `!=` compare bytes.
 - `len(String)` loads the 4-byte length and widens it to `i64`; it counts
   UTF-8 bytes, as on native.
-- `List<T>`, structs, enums, `match`, `push` and `len(List)` are rejected
-  with error E0401.
-- Generic functions are monomorphized before codegen. Instances on scalar
-  and `String` types work in Wasm.
+- Lists, structs, enums, `match`, `push` and `len(List)` are supported;
+  `for` loops and generic instances on lists/structs/enums work too.
+- Generic functions are monomorphized before codegen. Instances on scalar,
+  `String`, list, struct and enum types work in Wasm.
 - `int(Float)` traps on NaN or a value out of the `Int` range, like the
   native back end stops. `float(Int)` uses `f64.convert_i64_s`. `assert`
   traps with `unreachable` when the condition is false.

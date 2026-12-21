@@ -25,7 +25,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] C back end (native through clang or gcc)
 - [x] Wasm back end (Int, Float, Bool, Unit)
 - [x] Wasm back end: String, concat, len, str/to_string, int/float conversions (v0.3)
-- [x] Test runner and example programs (108 tests)
+- [x] Test runner and example programs (124 tests)
 - [x] Run test programs end to end (exit test)
 - [x] Release v0.1.0 (full history moved to `opencodepers/velith`)
 - [x] Structs: declaration, literal, field access
@@ -43,6 +43,14 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Sixth demo: Collatz steps with real wasm size and call time (`demos/collatz.vel`)
 - [x] Extend `scripts/check_demos.mjs` for the collatz demo and the new site controls (205 assertions)
 - [x] Release v0.4.0
+- [x] `for x in list_expr { ... }` loop syntax on both back ends (v0.5)
+- [x] Wasm lists: linear-memory allocator, index, `len`, `push` growth, `for`, passing and returning lists (v0.5)
+- [x] Wasm structs and enums: field layout, literals, field read/write, value copy, enum tags, `match` branches with payload binding (v0.5)
+- [x] Wasm memory freeing: reference counting with per-type drop/clone and a best-fit free list; loop allocation test proves memory stops growing (v0.5)
+- [x] Differential C/Wasm test over all examples plus struct/enum/list/`for` program (v0.5)
+- [x] Examples `squares.vel`, `catalog.vel`, `alloc_loop.vel`; demos `stats.vel`, `shapes.vel`, `alloc.wasm`/`alloc.vel` on the rail (v0.5)
+- [x] Extend `scripts/check_demos.mjs` to 9 panels and 14 visible controls (275 assertions)
+- [x] Release v0.5.0
 - [ ] Confirm CI passes on Linux, macOS and Windows runners
 - [ ] Modules and `import`
 - [ ] `if` as an expression
@@ -64,8 +72,9 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Phase 3: Web and desktop targets
 
-- [x] Wasm with String (linear memory, bump allocator; memory not freed yet)
-- [ ] Wasm with lists, structs and enums
+- [x] Wasm with String (linear memory, v0.3)
+- [x] Wasm with lists, structs and enums, `match` and `for` (v0.5)
+- [x] Wasm memory freeing: reference counting and free-list allocator (v0.5; C back end still leaks, cycles leak)
 - [ ] Wasm with the web DOM API and a browser playground
 - [ ] Desktop windowing (Linux, Windows)
 

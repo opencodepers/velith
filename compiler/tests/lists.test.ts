@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorCode, example, runVelith, runVelithWasm, wasmErrorCode } from "./helpers.ts";
+import { errorCode, example, runVelith, runVelithWasm } from "./helpers.ts";
 
 test("lists: literal, index, len, push, loop", () => {
   const r = runVelith(`fn sum(xs: List<Int>) -> Int {
@@ -220,9 +220,19 @@ test("lists and generics: error codes", () => {
   }
 });
 
-test("lists: Wasm back end reports E0401 and supports generic scalar functions", () => {
-  assert.equal(wasmErrorCode("fn main() { let xs = [1, 2]; print(len(xs)) }"), "E0401");
-  assert.equal(wasmErrorCode("fn f(xs: List<Int>) -> Int { return xs[0] }\nfn main() { }"), "E0401");
+test("lists: Wasm supports lists and generic functions", () => {
+  const lists = runVelithWasm(`fn first(xs: List<Int>) -> Int { return xs[0] }
+fn main() {
+    let xs = [1, 2, 3]
+    push(xs, 4)
+    print(len(xs))
+    print(xs[3])
+    print(first(xs))
+    let ys: List<String> = []
+    push(ys, "hi")
+    print(ys[0])
+}`);
+  assert.deepEqual(lists.output, ["4", "4", "1", "hi"]);
   const r = runVelithWasm(`fn id<T>(x: T) -> T { return x }
 fn main() {
     print(id(42))

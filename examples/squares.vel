@@ -1,0 +1,41 @@
+// Lists: build a list, grow it, return it from a function and iterate with for.
+fn squares(n: Int) -> List<Int> {
+    let out: List<Int> = []
+    var i = 1
+    while i <= n {
+        push(out, i * i)
+        i = i + 1
+    }
+    return out
+}
+
+fn sum(items: List<Int>) -> Int {
+    var total = 0
+    for item in items {
+        total = total + item
+    }
+    return total
+}
+
+fn join(items: List<Int>) -> String {
+    var text = ""
+    var first = true
+    for item in items {
+        if !first {
+            text = text + ", "
+        }
+        text = text + str(item)
+        first = false
+    }
+    return text
+}
+
+fn main() {
+    let xs = squares(6)
+    print(len(xs))
+    print(join(xs))
+    print(sum(xs))
+    push(xs, 49)
+    print(len(xs))
+    print(sum(xs))
+}

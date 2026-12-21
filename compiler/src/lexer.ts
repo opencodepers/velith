@@ -15,6 +15,8 @@ export type TokenKind =
   | "if"
   | "else"
   | "while"
+  | "for"
+  | "in"
   | "return"
   | "break"
   | "continue"
@@ -74,6 +76,8 @@ const KEYWORDS: Record<string, TokenKind> = {
   if: "if",
   else: "else",
   while: "while",
+  for: "for",
+  in: "in",
   return: "return",
   break: "break",
   continue: "continue",

@@ -148,6 +148,12 @@ class IrBuilder {
         return this.ifStmt(s, subst);
       case "while":
         return { kind: "while", cond: this.expr(s.cond, subst), body: this.block(s.body, subst), pos: s.pos };
+      case "for": {
+        const iterable = this.expr(s.iterable, subst);
+        const varType = listElemType(exprType(iterable));
+        if (varType === null) throw new Error("internal error: for loop over a non-list");
+        return { kind: "for", varName: s.name.name, varType, iterable, body: this.block(s.body, subst), pos: s.pos };
+      }
       case "return": {
         if (!s.value) return { kind: "return", value: null, valueType: "Unit", pos: s.pos };
         const value = this.expr(s.value, subst);
