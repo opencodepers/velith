@@ -4,12 +4,20 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.2.0, Phase 1). The language core works:
+> Status: early development (v0.3.0, Phase 1). The language core works:
 > functions, `let`/`var`, `if`/`else`, `while`, `Int`, `Float`, `Bool`,
 > `String`, `Unit`, structs, enums with `match`, `List<T>`, generic
-> functions, the built-ins `len`, `str`, `int`, `float`, `assert` and `push`,
-> type inference, native builds and a Wasm back end for numbers and booleans.
-> Syntax and features can change before v1.0.
+> functions, the built-ins `len`, `str`, `to_string`, `int`, `float`,
+> `assert` and `push`, type inference, native builds and a Wasm back end for
+> numbers, booleans and text. Syntax and features can change before v1.0.
+
+## Live demos
+
+Real demos written in Velith, compiled to WebAssembly and run in your
+browser: **https://opencodepers.github.io/velith/**
+
+The demo sources are in [`demos/`](demos/) and the site is in [`docs/`](docs/).
+See [demos/README.md](demos/README.md) to build and run it yourself.
 
 ## Goals
 
@@ -64,16 +72,20 @@ node compiler/src/cli.ts run examples/shapes.vel
 node compiler/src/cli.ts run examples/lists.vel
 node compiler/src/cli.ts run examples/builtins.vel
 
-# Build a WebAssembly module (Int, Float, Bool and Unit; no String, list,
+# Build a WebAssembly module (Int, Float, Bool, String and Unit; no list,
 # struct or enum yet)
 node compiler/src/cli.ts build --target wasm examples/fib.vel -o fib.wasm
 
 # Run the compiler tests (no npm install needed)
 cd compiler
 npm test
+
+# Rebuild the demo site modules and check them
+node scripts/build_demos.mjs
+node scripts/check_demos.mjs
 ```
 
-## What works today (v0.2.0)
+## What works today (v0.3.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Type checker with local inference: return types, `let` types, integer
@@ -81,18 +93,21 @@ npm test
 - Structs (value semantics), enums with `match` (exhaustive), `List<T>`
   (shared handle, runtime bounds check), generic functions by
   monomorphization.
-- Built-ins: `len`, `str`, `int`, `float`, `assert`, `push`.
+- Strings: literals, `+` concatenation, `==`/`!=`, `len`, `str`/`to_string`.
+- Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`.
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
-- WebAssembly back end: writes a `.wasm` binary directly. Supports numbers
-  and booleans, generic scalar instances, `int`/`float` conversions and
-  `assert`. Other types return error E0401.
+- WebAssembly back end: writes a `.wasm` binary directly. Supports numbers,
+  booleans, `String`, generic scalar and String instances, string
+  concatenation, `int`/`float` conversions and `assert`. Lists, structs,
+  enums and `match` return error E0401.
+- Demo site with five real demos on GitHub Pages.
 
-Known limits: list memory is not freed yet; Wasm does not support `String`,
-lists, structs or enums yet. Planned next: modules and `import`, `if` as an
-expression, string concatenation, the standard library, the formatter, the
-linter and the package manager. See [ROADMAP.md](ROADMAP.md) and
-[TASKS.md](TASKS.md).
+Known limits: list and string heap memory is not freed yet; Wasm does not
+support lists, structs or enums yet. Planned next: modules and `import`,
+`if` as an expression, string interpolation, the standard library, the
+formatter, the linter and the package manager. See [ROADMAP.md](ROADMAP.md)
+and [TASKS.md](TASKS.md).
 
 ## Repository layout
 
@@ -100,9 +115,10 @@ linter and the package manager. See [ROADMAP.md](ROADMAP.md) and
 | --- | --- |
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
-| `scripts/` | Repository lint script used by CI |
-| `docs/spec/` | Language and toolchain specification |
+| `demos/` | Velith demo sources, the single-file Wasm loader and a README |
+| `docs/` | Spec in `docs/spec/` and the static demo site served by GitHub Pages |
 | `examples/` | Runnable example programs |
+| `scripts/` | Repository lint, demo build and demo check scripts |
 | `.github/workflows/` | CI: tests on Linux, macOS and Windows, lint, secret scan, dependency review |
 | `PROGRESS.md` | What is done and what comes next |
 | `TASKS.md` | Open tasks, grouped by phase |

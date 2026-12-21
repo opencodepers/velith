@@ -23,21 +23,26 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Type checker with inference and clear errors
 - [x] Typed IR
 - [x] C back end (native through clang or gcc)
-- [x] Wasm back end (Int, Float, Bool, Unit; no String yet)
-- [x] Test runner and example programs (101 tests)
+- [x] Wasm back end (Int, Float, Bool, Unit)
+- [x] Wasm back end: String, concat, len, str/to_string, int/float conversions (v0.3)
+- [x] Test runner and example programs (108 tests)
 - [x] Run test programs end to end (exit test)
 - [x] Release v0.1.0 (full history moved to `opencodepers/velith`)
 - [x] Structs: declaration, literal, field access
 - [ ] Struct methods
 - [x] Enums and `match`
 - [x] Lists and generics (`List<T>`)
-- [x] Built-ins: `len`, `str`, `int`, `float`, `assert`, `push`
+- [x] Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`
 - [x] Release v0.2.0
+- [x] Demo programs in Velith, loader, demo site in `docs/` (v0.3)
+- [x] Build and check scripts for the demos (`scripts/build_demos.mjs`, `scripts/check_demos.mjs`)
+- [x] Publish the demo site on GitHub Pages: https://opencodepers.github.io/velith/
+- [x] Release v0.3.0
 - [ ] Confirm CI passes on Linux, macOS and Windows runners
 - [ ] Modules and `import`
 - [ ] `if` as an expression
 - [ ] Nested functions
-- [ ] String concatenation with `+`
+- [x] String concatenation with `+`
 - [ ] String interpolation
 
 ## Phase 2: Standard library, package manager, tooling
@@ -54,7 +59,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Phase 3: Web and desktop targets
 
-- [ ] Wasm with String (linear memory, allocator)
+- [x] Wasm with String (linear memory, bump allocator; memory not freed yet)
 - [ ] Wasm with lists, structs and enums
 - [ ] Wasm with the web DOM API and a browser playground
 - [ ] Desktop windowing (Linux, Windows)
