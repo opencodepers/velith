@@ -227,8 +227,8 @@ Rules:
 | --- | --- | --- |
 | Generic structs and enums | `struct Box<T> { value: T }` | 2 |
 | Explicit type arguments | `first::<Int>(xs)` | 2 |
-| `Option<T>` | `Some(value)` or `None`; replaces null | 2 |
-| `Result<T, E>` | `Ok(value)` or `Err(error)`; the `?` operator propagates errors | 2 |
+| `Option<T>` | `Some(value)` or `None`; implemented as a built-in enum in v0.15 (chapter 16) | 2 |
+| `Result<T, E>` | `Ok(value)` or `Err(error)`; implemented as a built-in enum with `?` in v0.15 (chapter 16) | 2 |
 | Traits (interfaces) | `trait Show { fn show(self) -> String }`; checked at compile time, no runtime lookup unless asked | 2 |
 | Anonymous function expressions | `fn(x) { ... }` syntax; v0.11 uses named nested functions | 2 |
 | Type aliases | `type Meters = Float` | 2 |

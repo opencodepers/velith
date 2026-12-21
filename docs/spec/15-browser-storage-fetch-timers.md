@@ -32,16 +32,18 @@ Rules:
 
 ## Network fetch
 
-`fetch(url: String, on_done: fn(Int, String) -> Unit, on_error: fn(String) -> Unit[, timeout_ms: Int]) -> Unit`
+`fetch(url: String, on_done: fn(String) -> Unit, on_error: fn(String) -> Unit[, timeout_ms: Int]) -> Unit`
 
-Sends a GET request and returns at once. Exactly one callback runs:
+Sends a GET request and returns at once. Exactly one callback runs. v0.15
+changed the callback shapes from v0.14 (see chapter 16):
 
-- `on_done(status, body)` runs for every HTTP response, including non-200
-  statuses. `status` is the HTTP status code and `body` is the full response
-  text. JSON can go straight into `std/json`: `json::parse(body)`.
+- `on_done(body)` runs for a 2xx HTTP response. `body` is the full response
+  text. JSON can go straight into `std/json`: `json::parse(body)` now returns
+  `Result<Json, String>`.
 - `on_error(message)` runs for a network failure, a missing `fetch` function,
-  or a timeout. Messages are `"fetch failed: <reason>"` and
-  `"request timed out after N ms"`.
+  a timeout, or a non-2xx HTTP response. Messages are `"fetch failed:
+  <reason>"`, `"request timed out after N ms"`, and `"HTTP <status>: <body>"`
+  (or `"HTTP <status>"` when the body is empty).
 - `timeout_ms` defaults to `10000` ms when omitted. A value of zero or less
   also uses the default. The loader sets a timer and aborts the request with
   `AbortController` when available; a late response is ignored because the
@@ -51,8 +53,9 @@ Sends a GET request and returns at once. Exactly one callback runs:
   loader calls exactly one of them once and then drops both closures, so a
   captured value stays alive until the answer arrives and is freed after it.
   The body or error text string is passed to the callback and dropped by the
-  generated `__vel_call_closure2is` / `__vel_call_closure1s` wrappers after
-  the callback returns.
+  generated `__vel_call_closure1s` wrapper after the callback returns. The
+  `__vel_call_closure2is` export is still generated for compatibility but the
+  loader does not use it for fetch.
 - Wasm imports: `web_fetch(url_ptr i32, timeout_ms i64, done_closure i32,
   error_closure i32) -> ()`. The URL string is read by the loader and then
   dropped by the caller.
@@ -84,8 +87,8 @@ Rules:
   `web_set_interval(i64, i32) -> i64`, `web_clear_timeout(i64) -> ()`,
   `web_clear_interval(i64) -> ()`. Generated exports
   `__vel_drop_closure`, `__vel_call_closure0` and `__vel_call_closure1` are
-  shared with `web::on`; `__vel_call_closure2is` and `__vel_call_closure1s`
-  are added only when `fetch` is used.
+  shared with `web::on`; `__vel_call_closure1s` (and the compatibility
+  `__vel_call_closure2is`) are added only when `fetch` is used.
 
 ## Loader options for tests
 
@@ -103,9 +106,14 @@ falls back safely when it is not. Pages use the defaults.
 `velith-budget-expenses-v1` as a JSON array of
 `{"label": String, "amount": Float, "category": String}` made with
 `std/json`. On start it calls `web::storage_get`; an empty result gives the
-empty state and the note "No saved expenses yet. Add one above.". Every add,
-delete and reset saves the whole list with `web::storage_set` and shows the
-returned error (`Not saved: storage is full.`) instead of hiding it. The
+empty state and the note "No saved expenses yet. Add one above.". v0.15:
+`load_expenses` returns `Result<Bool, String>` and uses `json::parse(text)?`,
+so invalid stored JSON shows `Saved data could not be read: ...`; bad
+amounts use `parse_float` and show `Enter an amount like 12.50.`;
+`save_expenses` wraps `web::storage_set` errors as `Result` so blocked or
+full storage shows `Not saved: ...` while the app keeps working in memory.
+Every add, delete and reset saves the whole list with `web::storage_set` and
+shows the returned error instead of hiding it. The
 Reset button removes the key with `web::storage_remove` (not
 `storage_clear`, so the site theme key stays), empties the list and returns
 to All. Blocked storage shows "Browser storage is not available. Changes will
@@ -127,8 +135,9 @@ The rail picks Berlin (52.52, 13.41), Tokyo (35.68, 139.69) or New York
   `data-state="loading"`.
 - **ready:** temperature (`°C`), humidity (`%`), wind (`km/h`), and
   "Updated <city> at <time>." from `current.time`; `data-state="ready"`.
-- **error:** a clear message for a network failure, timeout or non-200 HTTP
-  status, `data-state="error"`, and a Retry button that requests the current
+- **error:** a clear message for a network failure, timeout, non-2xx HTTP
+  status (through `on_error`, including `HTTP <status>: <body>`) or invalid
+  JSON, `data-state="error"`, and a Retry button that requests the current
   city again.
 - A shared request token ignores a late answer for a city the user already
   replaced. The fetch timeout is 8000 ms.
@@ -141,9 +150,11 @@ the page exercises `web::on`, `web::fetch`, `std/json` and closures together.
 
 ## Playground
 
-A new preset `live` comes from `examples/playground/live.vel`: it checks
+A preset `live` comes from `examples/playground/live.vel`: it checks
 storage, saves, loads and removes a key, fetches current Berlin weather from
-Open-Meteo, parses it with `std/json` and runs a timeout. The playground now
+Open-Meteo, parses it with `std/json` and runs a timeout. v0.15 adds a ninth
+preset `errors` from `examples/playground/errors.vel` that shows `Result`,
+`?`, `parse_int_or`, `match` and `expect` end to end. The playground now
 updates `#pg-output` and the status line whenever a line arrives, so output
 from fetch and timer callbacks appears after Run finishes; a run sequence
 counter ignores late lines from an older run. `scripts/check_demos.mjs` runs
@@ -153,8 +164,8 @@ lines. The bundle also keeps the `stdlib/json.vel` source.
 ## Diagnostics, formatter, linter and tests
 
 - Wrong argument types or callback signatures give E0301 with the expected
-  type, for example `fn(Int, String) -> Unit` for `on_done`, `fn(String) ->
-  Unit` for `on_error`, and `fn() -> Unit` for timer callbacks. Wrong arity
+  type, for example `fn(String) -> Unit` for `on_done` and `on_error`
+  (v0.15) and `fn() -> Unit` for timer callbacks. Wrong arity
   gives E0303. `web::fetch` takes 3 or 4 arguments; timers take 2; clear
   functions take 1; storage calls take their declared arguments.
 - Storage calls and `clear_timeout` / `clear_interval` return `String`,

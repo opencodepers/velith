@@ -159,7 +159,8 @@ export type Expr =
   | ListLit
   | IndexExpr
   | IfExpr
-  | InterpExpr;
+  | InterpExpr
+  | TryExpr;
 
 export interface IntLit extends Node {
   kind: "int";
@@ -288,4 +289,10 @@ export interface IfExpr extends Node {
 export interface InterpExpr extends Node {
   kind: "interp";
   parts: (string | Expr)[];
+}
+
+/** Postfix error propagation: `expr?` (v0.15). */
+export interface TryExpr extends Node {
+  kind: "try";
+  expr: Expr;
 }

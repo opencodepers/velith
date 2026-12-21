@@ -55,22 +55,26 @@ fn expense_json(e: Expense) -> json::Json {
     return json::set(item3, "category", json::string(e.category))
 }
 
-fn save_expenses(expenses: List<Expense>) -> String {
+fn save_expenses(expenses: List<Expense>) -> Result<Bool, String> {
     var data = json::array
     var i = 0
     while i < len(expenses) {
         data = json::array_push(data, expense_json(expenses[i]))
         i = i + 1
     }
-    return web::storage_set(storage_key(), json::serialize(data))
+    let err = web::storage_set(storage_key(), json::serialize(data))
+    if len(err) > 0 {
+        return Result::Err(err)
+    }
+    return Result::Ok(true)
 }
 
-fn load_expenses(expenses: List<Expense>) {
+fn load_expenses(expenses: List<Expense>) -> Result<Bool, String> {
     let text = web::storage_get(storage_key())
     if len(text) == 0 {
-        return
+        return Result::Ok(true)
     }
-    let data = json::parse(text)
+    let data = json::parse(text)?
     var i = 0
     while i < json::length(data) {
         let item = json::get_index(data, i)
@@ -79,6 +83,21 @@ fn load_expenses(expenses: List<Expense>) {
         let category = json::as_string(json::get(item, "category"))
         push(expenses, Expense { label: label, amount: amount, category: category })
         i = i + 1
+    }
+    return Result::Ok(true)
+}
+
+fn save_message(result: Result<Bool, String>) -> String {
+    return match result {
+        Result::Ok(ok) => "",
+        Result::Err(err) => err,
+    }
+}
+
+fn amount_message(result: Result<Float, String>) -> String {
+    return match result {
+        Result::Ok(value) => "",
+        Result::Err(err) => err,
     }
 }
 
@@ -192,7 +211,7 @@ fn render(expenses: List<Expense>, current: String) {
 
 fn main() {
     var expenses: List<Expense> = []
-    load_expenses(expenses)
+    let loadErr = save_message(load_expenses(expenses))
     var filterCell: List<String> = ["All"]
     fn on_add() {
         let amountText = web::get_value(web::by_id("expense-amount"))
@@ -204,9 +223,19 @@ fn main() {
         let rawLabel = trim(web::get_value(web::by_id("expense-label")))
         let category = web::get_value(web::by_id("expense-category"))
         let label = if len(rawLabel) == 0 { category } else { rawLabel }
-        let amount = parse_float(trim(amountText))
+        let parsedAmount = parse_float(trim(amountText))
+        let amountErr = amount_message(parsedAmount)
+        if len(amountErr) > 0 {
+            web::set_attr(web::by_id("expense-amount"), "aria-invalid", "true")
+            web::set_text(web::by_id("budget-status"), "Enter an amount like 12.50.")
+            return
+        }
+        let amount = match parsedAmount {
+            Result::Ok(value) => value,
+            Result::Err(err) => 0.0,
+        }
         push(expenses, Expense { label: label, amount: amount, category: category })
-        let saveErr = save_expenses(expenses)
+        let saveErr = save_message(save_expenses(expenses))
         web::set_value(web::by_id("expense-amount"), "")
         web::set_value(web::by_id("expense-label"), "")
         web::set_attr(web::by_id("expense-amount"), "aria-invalid", "false")
@@ -232,12 +261,12 @@ fn main() {
         if len(raw) == 0 {
             return
         }
-        let index = parse_int(raw)
+        let index = parse_int_or(raw, -1)
         if index < 0 || index >= len(expenses) {
             return
         }
         let removed = remove_at(expenses, index)
-        let saveErr = save_expenses(expenses)
+        let saveErr = save_message(save_expenses(expenses))
         render(expenses, filterCell[0])
         if len(saveErr) > 0 {
             web::set_text(web::by_id("budget-status"), "Not saved: {saveErr}.")
@@ -281,6 +310,8 @@ fn main() {
             web::by_id("budget-status"),
             "Browser storage is not available. Changes will not be saved.",
         )
+    } else if len(loadErr) > 0 {
+        web::set_text(web::by_id("budget-status"), "Saved data could not be read: {loadErr}.")
     } else if len(expenses) == 0 {
         web::set_text(web::by_id("budget-status"), "No saved expenses yet. Add one above.")
     } else {

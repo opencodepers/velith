@@ -205,10 +205,13 @@ sorted order and skip `node_modules`, `.git`, `.velith`, `dist`, `build`,
 `velith fmt` prints import module paths with `::` or `/` as written
 (`import std::io as io`, `import std/json`). Calls and type annotations with
 `std::io::read_file`, `json::parse`, `std::json::Json` and `from_codepoint(n)`
-format like other calls and paths. `velith lint` computes the default alias
-of `std::io` / `std/io` as `io` and `std::json` / `std/json` as `json`, and
-counts full-path calls as uses of the import (W0501). `from_codepoint` is a
-reserved built-in name (E0316).
+format like other calls and paths. Postfix `?` (v0.15) prints directly after
+its operand (`value?`) and parenthesizes when needed. `velith lint` computes
+the default alias of `std::io` / `std/io` as `io` and `std::json` /
+`std/json` as `json`, counts full-path calls as uses of the import (W0501),
+and handles `try` expressions and the `panic`/`parse_*_or` built-ins. The
+reserved built-in names include `panic`, `parse_int_or` and `parse_float_or`
+(E0316).
 
 ### `velith fmt`
 

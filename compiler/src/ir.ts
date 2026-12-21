@@ -84,7 +84,8 @@ export type IrExpr =
   | { kind: "filter"; list: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; type: IrType; pos: Pos }
   | { kind: "fold"; list: IrExpr; init: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; accType: IrType; type: IrType; pos: Pos }
   | { kind: "web"; op: string; args: IrExpr[]; type: IrType; pos: Pos }
-  | { kind: "io"; op: string; args: IrExpr[]; type: IrType; pos: Pos };
+  | { kind: "io"; op: string; args: IrExpr[]; type: IrType; pos: Pos }
+  | { kind: "try"; expr: IrExpr; enumName: IrType; enumKind: "result" | "option"; type: IrType; pos: Pos };
 
 export interface IrMatchArm {
   variant: string;
@@ -181,6 +182,7 @@ export function exprType(e: IrExpr): IrType {
     case "fold":
     case "web":
     case "io":
+    case "try":
       return e.type;
     case "push":
       return "Unit";

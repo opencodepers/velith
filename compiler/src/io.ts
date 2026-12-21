@@ -2,7 +2,7 @@
 // Shared by the module loader, checker, IR builder and C code generator.
 // This file is pure: no Node.js imports, so the browser playground can bundle it.
 
-export type IoType = "String" | "Int" | "Bool" | "List<String>" | "Unit";
+export type IoType = "String" | "Int" | "Bool" | "List<String>" | "Unit" | "Result<String, String>" | "Result<Bool, String>";
 
 export interface IoSpec {
   params: IoType[];
@@ -11,8 +11,8 @@ export interface IoSpec {
 
 /** Every function of the `std/io` module, keyed by its short name. */
 export const IO_FUNCTIONS: Record<string, IoSpec> = {
-  read_file: { params: ["String"], ret: "String" },
-  write_file: { params: ["String", "String"], ret: "Unit" },
+  read_file: { params: ["String"], ret: "Result<String, String>" },
+  write_file: { params: ["String", "String"], ret: "Result<Bool, String>" },
   append_file: { params: ["String", "String"], ret: "Unit" },
   file_exists: { params: ["String"], ret: "Bool" },
   remove_file: { params: ["String"], ret: "Unit" },

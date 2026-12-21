@@ -244,6 +244,18 @@
       parse_f64: function (ptr) {
         return parseF64(readString(ptr));
       },
+      parse_i64_ok: function (ptr) {
+        try { parseI64(readString(ptr)); return 1; } catch (e) { return 0; }
+      },
+      parse_f64_ok: function (ptr) {
+        try { parseF64(readString(ptr)); return 1; } catch (e) { return 0; }
+      },
+      panic: function (ptr) {
+        var msg = ptr ? readString(ptr) : "";
+        var text = "panic: " + msg;
+        if (typeof console !== "undefined" && console.error) console.error(text);
+        throw new Error(text);
+      },
       str_split: function (ptr, sepPtr) {
         var s = readString(ptr);
         var sep = readString(sepPtr);
@@ -588,11 +600,11 @@
           dropClosure(doneClosure);
           dropClosure(errorClosure);
         }
-        function finishDone(status, text) {
+        function finishDone(text) {
           if (settled) return;
           settled = true;
           cleanupTimer();
-          try { callClosure2is(doneClosure, status, text); } finally { dropBoth(); }
+          try { callClosure1s(doneClosure, text); } finally { dropBoth(); }
         }
         function finishError(message) {
           if (settled) return;
@@ -620,7 +632,12 @@
           if (settled || !res) return;
           return Promise.resolve(res.text()).then(function (body) {
             if (settled) return;
-            finishDone(res.status, body == null ? "" : String(body));
+            var text = body == null ? "" : String(body);
+            if (res.status < 200 || res.status >= 300) {
+              finishError("HTTP " + res.status + (text ? ": " + text : ""));
+              return;
+            }
+            finishDone(text);
           });
         }).catch(function (err) {
           if (settled) return;

@@ -394,6 +394,9 @@ class LintWalker {
         this.visitExpr(e.thenExpr);
         this.visitExpr(e.elseExpr);
         return;
+      case "try":
+        this.visitExpr(e.expr);
+        return;
     }
   }
 }

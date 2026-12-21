@@ -101,6 +101,13 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Playground preset `live` (storage + fetch + timer), async output update, eight presets, bundle rebuilt at 223,979 bytes (v0.14)
 - [x] Formatter, linter, `v014.test.ts` (11 tests), spec chapter 15, D-0037, README, CHANGELOG, TASKS and PROGRESS for browser storage/fetch/timers (v0.14)
 - [x] Release v0.14.0
+- [x] `Result<T, E>` and `Option<T>` built-in generic enums with payloads (`Ok`, `Err`, `Some`, `None`), usable in return types, struct fields, list elements and `match` (v0.15)
+- [x] `expr?` for Result and Option with matching-return-type checks and E0327/E0301 suggestions; `unwrap`/`expect` with file and line in failure messages; `panic(String)` on C and Wasm (Wasm console + page error state) (v0.15)
+- [x] Honest fallible stdlib: `parse_int`/`parse_float` return Result with `_or` fallbacks, `std/json parse`, `std/io read_file`/`write_file`, `web::fetch` `on_done(String)` / HTTP errors to `on_error`; CHANGELOG migration notes (v0.15)
+- [x] Update `examples/todo`, `demos/budget.vel`, `demos/weather.vel` and playground presets for Result/Option/`?`; add `errors` preset (nine presets) and rebuild bundle at 235,620 bytes (v0.15)
+- [x] Teaching page `docs/errors.html` with five examples and real outputs, linked from the home page and playground (v0.15)
+- [x] Formatter/linter support for `?`, Result/Option and new built-ins; `v015.test.ts` (10 tests), demo assertions, spec chapter 16, D-0038, README, CHANGELOG, TASKS and PROGRESS (v0.15)
+- [x] Release v0.15.0
 
 ## Phase 2: Standard library, package manager, tooling
 

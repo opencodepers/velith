@@ -47,6 +47,8 @@ export interface StructType {
 export interface EnumType {
   kind: "Enum";
   name: string;
+  /** Type arguments for built-in generic enums such as Result<T, E> and Option<T>. */
+  args: Type[];
 }
 export interface ListType {
   kind: "List";
@@ -97,8 +99,8 @@ export function structType(name: string): StructType {
   return { kind: "Struct", name };
 }
 
-export function enumType(name: string): EnumType {
-  return { kind: "Enum", name };
+export function enumType(name: string, args: Type[] = []): EnumType {
+  return { kind: "Enum", name, args };
 }
 
 export function listType(elem: Type): ListType {
@@ -132,9 +134,10 @@ export function resolveFully(t: Type): Type {
     case "IntLit":
     case "Error":
     case "Struct":
-    case "Enum":
     case "Param":
       return r;
+    case "Enum":
+      return enumType(r.name, r.args.map(resolveFully));
     case "List":
       return listType(resolveFully(r.elem));
     case "Fn":
@@ -180,8 +183,9 @@ export function typeToString(t: Type): string {
     case "Error":
       return "<error>";
     case "Struct":
-    case "Enum":
       return t.name;
+    case "Enum":
+      return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(typeToString).join(", ")}>`;
     case "Param":
       return t.name;
     case "List":
@@ -201,6 +205,8 @@ export function substitute(t: Type, map: Map<string, Type>): Type {
     }
     case "List":
       return listType(substitute(r.elem, map));
+    case "Enum":
+      return enumType(r.name, r.args.map((a) => substitute(a, map)));
     case "Fn":
       return { kind: "Fn", params: r.params.map((p) => substitute(p, map)), ret: substitute(r.ret, map) };
     default:

@@ -105,8 +105,8 @@ E0401: ``the `io` module works only in native builds``.
 
 | Function | Signature | Behaviour |
 | --- | --- | --- |
-| `read_file` | `(String) -> String` | Reads the whole file as UTF-8. Missing or unreadable file stops with `runtime error: io::read_file: ...`. |
-| `write_file` | `(String, String) -> Unit` | Writes or replaces the file. |
+| `read_file` | `(String) -> Result<String, String>` | Reads the whole file as UTF-8. Missing or unreadable file returns `Err("io::read_file: ...")` (v0.15). |
+| `write_file` | `(String, String) -> Result<Bool, String>` | Writes or replaces the file. Returns `Ok(true)` or `Err("io::write_file: ...")` (v0.15). |
 | `append_file` | `(String, String) -> Unit` | Appends to the file, creating it if needed. |
 | `file_exists` | `(String) -> Bool` | True for an existing file or folder. |
 | `remove_file` | `(String) -> Unit` | Removes a file. Failure stops with a clear runtime error. |
@@ -159,7 +159,7 @@ lone surrogates, missing colons and extra text after the value.
 
 | Function | Signature | Behaviour |
 | --- | --- | --- |
-| `parse` | `(String) -> Json` | Parses JSON; bad input stops with `runtime error: ... invalid JSON: <reason> at byte N`. |
+| `parse` | `(String) -> Result<Json, String>` | Parses JSON; bad input returns `Err("<reason> at byte N")` (v0.15). |
 | `serialize` | `(Json) -> String` | Compact JSON text. |
 | `get` | `(Json, String) -> Json` | Object member, or `Json::Null` when the key is missing. Error if the value is not an object. |
 | `set` | `(Json, String, Json) -> Json` | New object with the key replaced or added at the end. Error if not an object. |
@@ -178,8 +178,8 @@ point is negative, above `0x10FFFF`, or a surrogate. It works on C and Wasm.
 ## Tooling
 
 - Formatter (`velith fmt`): prints import paths with `::` or `/` as written,
-  handles calls like `std::io::read_file(...)`, `json::parse(...)` and
-  `from_codepoint(n)`, and is idempotent on the new files.
+  handles calls like `std::io::read_file(...)`, `json::parse(...)`,
+  `from_codepoint(n)` and postfix `?`, and is idempotent on the new files.
 - Linter (`velith lint`): W0501 knows the default alias of `std::io`,
   `std/io`, `std::json` and `std/json` and full-path calls. No new warning
   code is added.
@@ -209,7 +209,9 @@ point is negative, above `0x10FFFF`, or a surrogate. It works on C and Wasm.
 Storage is a JSON array of `{"title": "...", "done": false}`. The default file
 is `todo.json` in the current folder, or `VELITH_TODO_FILE`, or `--file/-f
 <path>` before the command. Errors go to stderr with exit code 1 (unknown
-command, unknown filter, bad or missing id, missing text, bad storage JSON).
+command, unknown filter, bad or missing id, missing text, invalid storage
+JSON, and unreadable or unwritable files). v0.15 uses `Result` and `?` for
+file reads, writes and JSON parsing, and `parse_int_or` for ids.
 The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
 
 ## Limits
@@ -219,6 +221,6 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
 - `std/io` is native CLI only; Wasm programs get E0401.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; `serialize` has no pretty-print mode.
-- No `Option<T>` yet, so missing object keys return `Json::Null` and parse
-  failures stop the program with a runtime error.
+- Missing object keys still return `Json::Null` (not `Option<Json>`), while
+  parse failures now return `Err(String)` through `Result` (v0.15).
 - macOS, Windows, clang and iOS builds remain UNVERIFIED.

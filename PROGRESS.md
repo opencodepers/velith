@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.14.0).
+Last update: 2026-12-21 (v0.15.0).
 
 ## Current phase
 
@@ -38,13 +38,30 @@ playground has a JSON preset. v0.14 gives browser apps persistence and
 network access: `web::storage_*`, `web::fetch` with callbacks and a timeout,
 `set_timeout`/`set_interval` with cancel, a budget app saved in browser
 storage with Reset, and a live Open-Meteo weather page with loading, error
-and retry states; the playground has a live preset with async output. Next is
-the rest of Phase 2 and Phase 5:
-registry packages and lockfile, debugger, language server, `pub` visibility,
-and GPU back ends when hardware is available.
+and retry states; the playground has a live preset with async output. v0.15
+adds proper error handling: `Result<T, E>` and `Option<T>` as built-in
+generic enums, the `?` operator with clear diagnostics, `unwrap`/`expect`
+and `panic` on C and Wasm, honest fallible `parse_int`/`parse_float`,
+`std/io`, `std/json` and `web::fetch` APIs, updated todo/budget/weather
+code, nine playground presets and a teaching page with five examples. Next
+is the rest of Phase 2 and Phase 5: registry packages and lockfile,
+debugger, language server, `pub` visibility, and GPU back ends when
+hardware is available.
 
 ## Done
 
+- v0.15.0: `Result<T, E>` and `Option<T>` built-in generic enums with
+  payloads (`Ok`, `Err`, `Some`, `None`), `expr?` for Result and Option with
+  E0327/E0301 return-type diagnostics and suggestions, `unwrap`/`expect`
+  with file and line in failure messages, `panic(String)` (native stderr and
+  exit 1; Wasm console and page error state through the loader), fallible
+  `parse_int`/`parse_float` Result with `parse_int_or`/`parse_float_or`
+  fallbacks, `std/json parse`, `std/io read_file`/`write_file`, and
+  `web::fetch` `on_done(String)` / non-2xx HTTP errors to `on_error`;
+  updated `examples/todo`, `demos/budget.vel`, `demos/weather.vel` and
+  playground presets plus the `errors` preset (nine total, bundle 235,620
+  bytes), teaching page `docs/errors.html`, spec chapter 16 and D-0038;
+  224 tests and 714 demo assertions.
 - v0.14.0: browser storage (`web::storage_available`, `storage_get`,
   `storage_set`, `storage_remove`, `storage_clear`), `web::fetch` with
   `on_done(status, body)` / `on_error(message)` callbacks and timeout,
