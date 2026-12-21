@@ -116,6 +116,16 @@ demos total). Next is Phase 2: standard library and tooling.
   imports `demos/format.vel` and `demos/mathx.vel`; site has 10 panels, 15
   visible controls, 296 demo assertions, and `docs/ledger.html` redirects to
   `#ledger` without a redesign.
+- Release v0.6.0 is published with notes listing what moved and what is still
+  unsupported: https://github.com/opencodepers/velith/releases/tag/v0.6.0
+  Assets: `velith-v0.6.0.tar.gz` (sha256 d316899a20038554b22ce57bc8d0bf54af65e12925a58c9a5cec313d7c2ae05c),
+  `velith-v0.6.0.zip` (sha256 cea0bf6e3881d0df07c86d859864b0b7d95b1920999b3df8f82a12a9ffda7427)
+  and `SHA256SUMS.txt`.
+  Pages build `built` for `fd6d771`; live browser check on
+  https://opencodepers.github.io/velith/ shows ten panels. The ledger demo
+  (default count 5) returns `Ledger 1..5` rows, `Total: 15` and
+  `Ends on 5 (odd)` from `ledger.wasm` (2.8 KB); all nine earlier demos still
+  return their expected results and the console has no errors.
 - Release v0.5.0 is published with notes listing what moved and what is still
   unsupported: https://github.com/opencodepers/velith/releases/tag/v0.5.0
   Assets: `velith-v0.5.0.tar.gz` (sha256 3fb9e629cb5be7f946f51cef438f210c450c219538fbcaadffdd74ac21606b91),
