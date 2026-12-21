@@ -3,8 +3,9 @@
 Status: the syntax below is implemented in the compiler (v0.1 core plus
 structs, enums, `match`, lists and generic functions, v0.2; String
 concatenation, `to_string` and the Wasm String target, v0.3; `for x in list`,
-Wasm lists/structs/enums/`match` and memory freeing, v0.5). Items marked
-planned are not parsed yet.
+Wasm lists/structs/enums/`match` and memory freeing, v0.5; modules/imports,
+`if` expressions, nested functions and string interpolation, v0.6). Items
+marked planned are not parsed yet.
 
 ## Lexical rules
 
@@ -14,15 +15,17 @@ planned are not parsed yet.
 - Identifiers match `[A-Za-z_][A-Za-z0-9_]*`.
 - Style: `snake_case` for functions and variables, `PascalCase` for types.
 - Keywords: `fn`, `let`, `var`, `if`, `else`, `while`, `for`, `in`, `return`,
-  `break`, `continue`, `true`, `false`, `match`, `struct`, `enum`. `import`, `as` and
-  `pub` are reserved for planned features and are not parsed yet.
+  `break`, `continue`, `true`, `false`, `match`, `struct`, `enum`, `import`,
+  `as`. `pub` is reserved for a planned feature and is not parsed yet.
 - Integer literals are decimal digits. `_` may separate digits: `1_000_000`.
   Type: `Int`.
 - Float literals have a decimal point or an exponent: `1.5`, `2.0e3`,
   `1_000.5`. Type: `Float`.
 - Boolean literals: `true`, `false`.
 - String literals use double quotes: `"text"`. Escapes: `\n`, `\t`, `\r`,
-  `\\`, `\"`, `\0`. A string is immutable UTF-8 text.
+  `\\`, `\"`, `\0`, `\{`, `\}`. A string is immutable UTF-8 text.
+  `{expr}` inside a string is interpolation (v0.6): see String interpolation
+  below.
 - A newline or `;` ends a statement. Both are accepted.
 - An expression can continue on the next line only inside parentheses or
   after a binary operator. A newline after a complete expression ends the
@@ -33,7 +36,8 @@ planned are not parsed yet.
 This EBNF describes the v0.1 core. `NEWLINE` and `;` both end a statement.
 
 ```ebnf
-program     = { fn_decl | struct_decl | enum_decl } ;
+program     = { import_decl } { fn_decl | struct_decl | enum_decl } ;
+import_decl = "import" IDENT [ "as" IDENT ] ;
 fn_decl     = "fn" IDENT [ "<" IDENT { "," IDENT } [ "," ] ">" ]
               "(" [ params ] ")" [ "->" type ] block ;
 struct_decl = "struct" IDENT "{" { IDENT ":" type } "}" ;
@@ -41,12 +45,13 @@ enum_decl   = "enum" IDENT "{" { variant } "}" ;
 variant     = IDENT [ "(" [ type { "," type } [ "," ] ] ")" ] ;
 params      = param { "," param } [ "," ] ;
 param       = IDENT ":" type ;
-type        = IDENT [ "<" type { "," type } [ "," ] ">" ] ;
+type        = IDENT { "::" IDENT } [ "<" type { "," type } [ "," ] ">" ] ;
 
 block       = "{" { NEWLINE } { stmt { NEWLINE } } "}" ;
 
 stmt        = let_stmt | var_stmt | assign_stmt | if_stmt | while_stmt
-            | for_stmt | return_stmt | break_stmt | continue_stmt | expr_stmt ;
+            | for_stmt | fn_decl | return_stmt | break_stmt | continue_stmt
+            | expr_stmt ;
 let_stmt    = "let" IDENT [ ":" type ] "=" expr ;
 var_stmt    = "var" IDENT [ ":" type ] "=" expr ;
 assign_stmt = ( IDENT | IDENT "." IDENT ) "=" expr ;
@@ -70,12 +75,13 @@ postfix     = primary { "(" [ args ] ")" | "." IDENT | "[" expr "]" } ;
 args        = expr { "," expr } [ "," ] ;
 primary     = INT | FLOAT | "true" | "false" | STRING | IDENT
             | "(" expr ")"
-            | IDENT "::" IDENT [ "(" [ args ] ")" ]   (* enum variant *)
+            | IDENT { "::" IDENT } [ "(" [ args ] ")" ] (* variant or qualified call *)
+            | "if" expr block "else" block            (* if expression *)
             | IDENT "{" [ field_inits ] "}"            (* struct literal *)
             | "[" [ args ] "]"                         (* list literal *)
             | match_expr ;
 match_expr  = "match" expr "{" { pattern "=>" expr } "}" ;
-pattern     = IDENT "::" IDENT [ "(" [ IDENT { "," IDENT } ] ")" ] ;
+pattern     = IDENT { "::" IDENT } [ "(" [ IDENT { "," IDENT } ] ")" ] ;
 field_inits = IDENT ":" expr { "," IDENT ":" expr } [ "," ] ;
 ```
 
@@ -167,6 +173,53 @@ loop; use `while` with an index to write `xs[i]`.
 `return` ends the function. `return expr` gives the value. A bare `return`
 gives `Unit`. A function with a non-`Unit` return type must return a value on
 every path. The compiler checks this.
+
+### Imports
+
+```vel
+import math
+import text as t
+
+fn main() {
+    print(math::add(1, 2))
+    print(t::shout("hi"))
+}
+```
+
+`import name` loads `name.vel` next to the current file. Use its top-level
+functions, structs and enums through `name::item`; `import name as alias` uses
+`alias::item` instead. Imports come before other top-level items. See
+[06-modules.md](06-modules.md) for the full rules.
+
+### Nested functions
+
+```vel
+fn outer(n: Int) -> Int {
+    fn square(x: Int) -> Int {
+        return x * x
+    }
+    return square(n) + 1
+}
+```
+
+A function can be declared inside a block. It is visible by name in that
+block and can call itself, sibling nested functions and top-level functions.
+Nested functions in v0.6 do not capture outer local variables: using a
+variable of the enclosing function inside a nested function is error E0318.
+Pass values as parameters instead. Closures are still planned.
+
+### String interpolation
+
+```vel
+let name = "Velith"
+let n = 3
+print("hello {name}, {n + 1} times")
+print("literal braces: \{x\}")
+```
+
+An unescaped `{expr}` inside a string evaluates the expression and inserts
+its text. The expression must have a type that `str` accepts (`Int`, `Float`,
+`Bool` or `String`), else E0324. `\{` and `\}` are literal braces.
 
 ## Structs
 
@@ -292,6 +345,19 @@ fn main() {
 - Generic structs and generic enums are planned.
 
 ## Expressions
+
+### `if` expression
+
+```vel
+let x = if a > 0 { 1 } else { 2 }
+```
+
+Both branches are required. Each branch block contains exactly one
+expression statement, which is the value of that branch. The condition is
+`Bool` and both branch values must have the same type. An `else if` chain
+inside an expression is allowed and means a nested `if` expression in the
+`else` branch (`if a { 1 } else if b { 2 } else { 3 }`). An `if` expression
+without a final `else` is error E0202.
 
 - Integer literals: `42`, `1_000_000`.
 - Float literals: `1.5`, `2.0e3`.

@@ -1,7 +1,10 @@
 # 06. Modules and packages
 
-Status: v0.1 has one file per program and no imports. Everything below
-marked planned is scheduled for phase 2.
+Status: v0.6 implements simple modules: one file is one module, `import name`
+and `import name as alias` load a `.vel` file relative to the importing
+file, and all top-level items are exported (D-0026). The package manifest,
+selective imports, namespaces/packages, `pub` visibility, interface files and
+the standard library below are still planned.
 
 ## Files and modules
 
@@ -25,25 +28,40 @@ my_app/
       format.vel    // module my_app::text::format
 ```
 
-## Imports (planned, phase 2)
+## Imports (implemented, v0.6)
 
 ```vel
 import math
-import math::{add, multiply as mul}
-import text::format::pad_left
-import std::io::print
+import math as m
+
+fn main() {
+    print(math::add(1, 2))
+    print(m::double(4))
+}
 ```
 
 Rules:
 
-- `import path` brings the module name into scope. Use it as `math::add(1, 2)`.
-- `import path::{a, b as c}` brings selected items into scope.
-- `import path::*` brings all public items into scope. It is allowed but
-  discouraged in libraries.
-- The path starts at the current package. `std::` is the standard library.
-  `pkg::name::` refers to a dependency (planned).
-- Imports must be at the top of the file, before other items.
-- Import cycles between modules are an error. The compiler reports the cycle.
+- `import name` loads `name.vel` from the same folder as the importing file.
+  `name` is a simple identifier (no folders or packages yet).
+- Use items through the module name or alias: `math::add(1, 2)`,
+  `m::Point { x: 1.0, y: 2.0 }`, `m::Color::Red`, and in a pattern
+  `m::Color::Red(v)`. Types in annotations also work: `m::Point`,
+  `List<m::Point>`.
+- `import name as alias` changes the name used in that file. An alias must be
+  unique in one file and must not be a built-in type name.
+- All top-level functions, structs and enums are exported. There is no `pub`
+  keyword yet; `pub` is still reserved.
+- Imports must come before `fn`, `struct` and `enum` declarations.
+- Import cycles between modules are E0406, with the cycle path in the error.
+  A missing module file or an item that the module does not export is also
+  E0406.
+- The CLI compiles the root file plus every imported file as one program.
+  Imported items get an internal prefix; the root file's names stay as
+  written. An imported module may have its own `fn main`; it is not the entry
+  point. Only the root file needs `main`.
+- Selective imports (`import m::{a, b}`), `import path::*`, folders, packages
+  and `std::` are still planned.
 
 ## Visibility (planned, phase 2)
 
@@ -96,8 +114,9 @@ arrive, and stays available without an import for small programs.
 | Feature | Status |
 | --- | --- |
 | Single file, no imports | Implemented (v0.1 core) |
-| `import` statements | Planned (phase 2) |
+| `import name` / `import name as alias` | Implemented (v0.6, D-0026) |
+| Cycles and missing modules | Implemented (E0406) |
 | `pub` visibility | Planned (phase 2) |
-| Multi-file packages | Planned (phase 2) |
+| Selective imports, folders and packages | Planned (phase 2) |
 | Standard library modules | Planned (phase 2) |
 | Interface files and incremental builds | Planned (phase 2) |

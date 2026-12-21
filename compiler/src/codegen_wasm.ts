@@ -1095,6 +1095,12 @@ function rejectUnsupported(mod: IrModule): void {
         checkExpr(e.base);
         checkExpr(e.index);
         return;
+      case "if_expr":
+        ensure(e.type, e.pos);
+        checkExpr(e.cond);
+        checkExpr(e.thenExpr);
+        checkExpr(e.elseExpr);
+        return;
       case "push":
         ensure(exprType(e.list), e.pos);
         ensure(e.elemType, e.pos);
@@ -1998,6 +2004,16 @@ class WasmFunction {
       case "match":
         this.match(e);
         return;
+      case "if_expr": {
+        this.expr(e.cond);
+        const bt = e.type === "Int" ? I64 : e.type === "Float" ? F64 : e.type === "Unit" ? 0x40 : I32;
+        this.op(0x04, bt);
+        this.expr(e.thenExpr);
+        this.op(0x05);
+        this.expr(e.elseExpr);
+        this.op(0x0b);
+        return;
+      }
       case "list": {
         this.callHelper("list_new");
         const list = this.declareTemp(e.type);
@@ -2302,6 +2318,12 @@ export function generateWasm(mod: IrModule): Uint8Array {
         scanExpr(e.base);
         scanExpr(e.index);
         return;
+      case "if_expr":
+        visitType(e.type);
+        scanExpr(e.cond);
+        scanExpr(e.thenExpr);
+        scanExpr(e.elseExpr);
+        return;
       case "push":
         visitType(exprType(e.list));
         visitType(e.elemType);
@@ -2525,7 +2547,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
 
   // Export section: user functions, memory, __vel_alloc.
   {
-    const exported = mod.functions.filter((f) => !f.name.includes("$"));
+    const exported = mod.functions.filter((f) => !f.name.includes("$") && !f.name.startsWith("__mod"));
     const w = new Writer();
     w.uleb(exported.length + 2);
     for (const fn of exported) {

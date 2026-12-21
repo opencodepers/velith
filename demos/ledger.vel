@@ -1,0 +1,27 @@
+import format
+import mathx as mx
+
+fn report(n: Int) -> String {
+    if n < 1 {
+        return "Use a whole number from 1 or more."
+    }
+    if n > 10 {
+        return "Use 10 or less."
+    }
+    fn line(k: Int) -> String {
+        return "  " + format::row(k)
+    }
+    var rows = ""
+    var i = 1
+    while i <= n {
+        rows = rows + line(i) + "\n"
+        i = i + 1
+    }
+    let total = mx::sum_to(n)
+    let parity = if n % 2 == 0 { "even" } else { "odd" }
+    return "Ledger 1..{n}\n{rows}Total: {total}\nEnds on {n} ({parity})"
+}
+
+fn main() {
+    print("Enter a count from 1 to 10. This report comes from three Velith files.")
+}

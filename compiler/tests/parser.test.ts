@@ -122,7 +122,7 @@ test("parser: errors", () => {
   assert.equal(parseCode("fn main( { }"), "E0201", "missing )");
   assert.equal(parseCode("fn main() { let x = }"), "E0202", "missing expression");
   assert.equal(parseCode("fn main() {\n  let x = 1\n"), "E0202", "unclosed block");
-  assert.equal(parseCode("import foo"), "E0203", "reserved keyword");
+  assert.equal(parseCode("fn main() {\n  import foo\n}"), "E0203", "import inside a function");
   assert.equal(parseCode("fn main() -> { }"), "E0201", "missing type");
   assert.equal(parseCode("fn main() { let x = 1 print(x) }"), "E0202", "missing separator");
 });

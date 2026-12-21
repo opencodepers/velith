@@ -250,6 +250,12 @@ export function tokenize(file: string, source: string): Token[] {
           if (i >= n) break;
           const e = bump();
           switch (e) {
+            case "{":
+              value += "\uE001";
+              break;
+            case "}":
+              value += "\uE002";
+              break;
             case "n":
               value += "\n";
               break;
@@ -269,7 +275,7 @@ export function tokenize(file: string, source: string): Token[] {
               value += "\0";
               break;
             default:
-              throw err("E0103", `invalid escape sequence \`\\${e}\``, { file, line: escLine, col: escCol, offset: escOff }, 2, "valid escapes are \\n \\t \\r \\\\ \\\" \\0");
+              throw err("E0103", `invalid escape sequence \`\\${e}\``, { file, line: escLine, col: escCol, offset: escOff }, 2, "valid escapes are \\n \\t \\r \\\\ \\\" \\0 \\{ \\}");
           }
           continue;
         }

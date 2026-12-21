@@ -2,6 +2,62 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0026: Modules, `if` expressions, nested functions and string interpolation (v0.6)
+
+Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`,
+`03-types.md`, `06-modules.md` and `07-toolchain.md`.
+
+**Modules.** A file is one module. `import name` loads `name.vel` next to the
+importing file; `import name as alias` uses `alias` instead of `name` in that
+file. `alias::fn(...)`, `alias::Type`, `alias::Type { ... }`,
+`alias::Enum::Variant` and patterns with `alias::Enum::Variant` refer to
+items of that module. All top-level functions, structs and enums of a module
+are exported (there is no `pub` keyword yet). An import alias must be unique
+in one file; imports come before other items. Import cycles are rejected with
+E0406 and the cycle path in the message. A missing module file or an item
+that the module does not export is also E0406. Modules are compiled as one
+program: imported items get a unique internal prefix, and each file is
+checked as a normal set of top-level items. The entry file is the CLI's root
+file; imported modules may have their own `fn main`, which is not the entry
+point.
+
+**`if` expressions.** `let x = if cond { a } else { b }` is an expression.
+Both branches are required and each branch block must contain exactly one
+expression statement. The condition is checked as `Bool`; both branches are
+unified to the same type, and that type is the result. An `else if` chain in
+an expression is syntax sugar for a nested `if` expression in the `else`
+branch, and the final branch must still have an `else`. The C back end lowers it to a result temporary and an `if`/`else`; Wasm uses
+a result-typed `if` block. An `if` expression with no `else` is E0202.
+
+**Nested functions.** `fn inner(...) { ... }` may be declared inside a
+function block. Nested functions are visible in their block by name and may
+call themselves, sibling nested functions and top-level functions. They
+**do not capture outer local variables**, a design choice recorded here:
+nested functions are compiled as ordinary top-level functions with a unique
+internal name, and a nested function body that names an enclosing local
+variable is error E0318 ("nested function cannot capture ..."). Parameters,
+locals, `for` variables and `match` bindings of the enclosing function are
+not in scope inside the nested body. Capturing by value or reference (real
+closures) and passing functions as values remain unsupported; this avoids
+half-implemented closures. Nested functions may use module types and
+functions and their own parameters and locals.
+
+**String interpolation.** A string literal may contain `{expr}` holes:
+`"total: {x}"`. The lexer decodes escapes; `\{` is a literal `{` and
+`\}` is a literal `}` (also accepted are the existing escapes `\n`, `\t`,
+`\r`, `\\`, `\"`, `\0`). Inside `{...}` the compiler parses an
+expression; it is checked with the normal expression rules, and its type
+must be printable by `str` (`Int`, `Float`, `Bool` or `String`); otherwise
+E0324. An unclosed `{` or an empty `{}` is E0202/E0203. Interpolation lowers
+to String concatenation with `str(...)` around non-String values, so it
+works identically in C and Wasm. There is no nested string interpolation
+inside a hole beyond normal string literals.
+
+Reason for the scope: one simple namespace form (`alias::item`) and
+top-level exports make multi-file programs work without a package format;
+non-capturing nested functions and single-expression `if` branches are small
+and predictable; interpolation reuses the existing String operations.
+
 ## D-0025: Wasm heap layout, reference counting, free-list allocator and `for`
 
 Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`,

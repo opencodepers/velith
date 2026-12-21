@@ -249,6 +249,29 @@ class CFunction {
     return res ?? "((void)0)";
   }
 
+  ifExpr(e: Extract<IrExpr, { kind: "if_expr" }>): string {
+    const cond = this.expr(e.cond);
+    let res: string | null = null;
+    if (e.type !== "Unit") {
+      res = this.temp();
+      this.emit(`${cType(e.type)} ${res};`);
+    }
+    this.emit(`if (${cond}) {`);
+    this.indent++;
+    const thenVal = this.expr(e.thenExpr);
+    if (res !== null) this.emit(`${res} = ${thenVal};`);
+    else this.emit(`${thenVal};`);
+    this.indent--;
+    this.emit("} else {");
+    this.indent++;
+    const elseVal = this.expr(e.elseExpr);
+    if (res !== null) this.emit(`${res} = ${elseVal};`);
+    else this.emit(`${elseVal};`);
+    this.indent--;
+    this.emit("}");
+    return res ?? "((void)0)";
+  }
+
   builtin(e: Extract<IrExpr, { kind: "builtin" }>): string {
     const a = this.expr(e.args[0]!);
     const at = e.argTypes[0];
@@ -319,6 +342,8 @@ class CFunction {
       }
       case "match":
         return this.match(e);
+      case "if_expr":
+        return this.ifExpr(e);
       case "list": {
         const t = this.temp();
         this.emit(`Vel_List ${t} = vel_list_new((int64_t)sizeof(${cType(e.elemType)}));`);

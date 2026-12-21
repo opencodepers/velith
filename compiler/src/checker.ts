@@ -63,6 +63,8 @@ export interface CheckResult {
   exprTypes: Map<Expr, Type>;
   /** Integer literals that must be emitted as Float. */
   floatLits: Set<IntLit>;
+  /** Resolved callee signature for every user function call. */
+  callTargets: Map<Expr, FnSig>;
 }
 
 interface Binding {
@@ -109,6 +111,10 @@ class Checker {
   private floatLits = new Set<IntLit>();
   private constraints: Constraint[] = [];
   private scopes: Map<string, Binding>[] = [];
+  private captureScopes: Map<string, Binding>[] | null = null;
+  private fnScopes: Map<string, FnSig>[] = [];
+  private blockFns = new WeakMap<Block, Map<string, FnSig>>();
+  private callTargets = new Map<Expr, FnSig>();
   private ctx: FnContext | null = null;
 
   constructor(program: Program) {
@@ -161,7 +167,7 @@ class Checker {
     }
     this.checkTypeCycles();
 
-    // 3. Collect function signatures.
+    // 3. Collect function signatures (top level, then nested functions).
     for (const item of this.program.items) {
       if (item.kind !== "fn") continue;
       const fn = item;
@@ -172,41 +178,22 @@ class Checker {
       if (BUILTINS.has(name)) {
         throw err("E0316", `\`${name}\` is a built-in function and cannot be redefined`, fn.name.pos, name.length, "choose another function name");
       }
-      const typeParams: string[] = [];
-      for (const tp of fn.typeParams) {
-        if (typeParams.includes(tp.name)) {
-          throw err("E0323", `type parameter \`${tp.name}\` is declared more than once`, tp.pos, tp.name.length);
-        }
-        if (PRIMITIVES.has(tp.name) || tp.name === "List" || this.typeNames.has(tp.name)) {
-          throw err("E0323", `type parameter \`${tp.name}\` has the same name as a type`, tp.pos, tp.name.length, "use a name like `T`");
-        }
-        typeParams.push(tp.name);
-      }
-      const params: Type[] = [];
-      const paramNames: string[] = [];
-      for (const p of fn.params) {
-        if (paramNames.includes(p.name.name)) {
-          throw err("E0315", `parameter \`${p.name.name}\` is declared more than once`, p.name.pos, p.name.name.length, "give each parameter a different name");
-        }
-        const t = this.resolveTypeExpr(p.type, typeParams);
-        if (t.kind === "Unit") {
-          throw err("E0301", `parameter \`${p.name.name}\` cannot have type \`Unit\``, p.type.pos, 4, "Unit means \"no value\"; remove the parameter");
-        }
-        params.push(t);
-        paramNames.push(p.name.name);
-      }
-      const declaredReturn = fn.returnType !== null;
-      const returnType: Type = fn.returnType ? this.resolveTypeExpr(fn.returnType, typeParams) : freshVar();
-      this.signatures.set(name, { name, typeParams, params, paramNames, returnType, declaredReturn, decl: fn });
+      this.registerSignature(fn, name);
+    }
+    for (const item of this.program.items) {
+      if (item.kind !== "fn") continue;
+      this.collectNested(item.body, item.name.name);
     }
 
-    // 4. Check function bodies.
+    // 4. Check top-level function bodies (nested bodies are checked at their declarations).
     for (const item of this.program.items) {
       if (item.kind !== "fn") continue;
       const fn = item;
       const sig = this.signatures.get(fn.name.name)!;
       this.ctx = { sig, loopDepth: 0 };
       this.scopes = [new Map()];
+      this.captureScopes = null;
+      this.fnScopes = [];
       for (let k = 0; k < fn.params.length; k++) {
         this.scopes[0]!.set(sig.paramNames[k]!, { type: sig.params[k]!, mutable: false });
       }
@@ -238,7 +225,83 @@ class Checker {
       enums: this.enums,
       exprTypes: this.exprTypes,
       floatLits: this.floatLits,
+      callTargets: this.callTargets,
     };
+  }
+
+  private registerSignature(fn: FnDecl, name: string): FnSig {
+    const typeParams: string[] = [];
+    for (const tp of fn.typeParams) {
+      if (typeParams.includes(tp.name)) {
+        throw err("E0323", `type parameter \`${tp.name}\` is declared more than once`, tp.pos, tp.name.length);
+      }
+      if (PRIMITIVES.has(tp.name) || tp.name === "List" || this.typeNames.has(tp.name)) {
+        throw err("E0323", `type parameter \`${tp.name}\` has the same name as a type`, tp.pos, tp.name.length, "use a name like `T`");
+      }
+      typeParams.push(tp.name);
+    }
+    const params: Type[] = [];
+    const paramNames: string[] = [];
+    for (const p of fn.params) {
+      if (paramNames.includes(p.name.name)) {
+        throw err("E0315", `parameter \`${p.name.name}\` is declared more than once`, p.name.pos, p.name.name.length, "give each parameter a different name");
+      }
+      const t = this.resolveTypeExpr(p.type, typeParams);
+      if (t.kind === "Unit") {
+        throw err("E0301", `parameter \`${p.name.name}\` cannot have type \`Unit\``, p.type.pos, 4, "Unit means \"no value\"; remove the parameter");
+      }
+      params.push(t);
+      paramNames.push(p.name.name);
+    }
+    const declaredReturn = fn.returnType !== null;
+    const returnType: Type = fn.returnType ? this.resolveTypeExpr(fn.returnType, typeParams) : freshVar();
+    const sig: FnSig = { name, typeParams, params, paramNames, returnType, declaredReturn, decl: fn };
+    this.signatures.set(name, sig);
+    return sig;
+  }
+
+  private collectNested(block: Block, parentName: string): void {
+    const map = new Map<string, FnSig>();
+    for (const stmt of block.stmts) {
+      if (stmt.kind !== "nested_fn") continue;
+      const decl = stmt.decl;
+      const orig = decl.name.name;
+      if (map.has(orig)) {
+        throw err("E0311", `function \`${orig}\` is declared more than once in this block`, decl.name.pos, orig.length, "nested function names must be unique in a block");
+      }
+      let mangled = `${parentName}$${orig}`;
+      let k = 2;
+      while (this.signatures.has(mangled)) {
+        mangled = `${parentName}$${orig}$${k}`;
+        k += 1;
+      }
+      if (BUILTINS.has(orig)) {
+        throw err("E0316", `\`${orig}\` is a built-in function and cannot be redefined`, decl.name.pos, orig.length, "choose another function name");
+      }
+      decl.name.name = mangled;
+      const sig = this.registerSignature(decl, mangled);
+      map.set(orig, sig);
+    }
+    this.blockFns.set(block, map);
+    for (const stmt of block.stmts) {
+      this.collectNestedInStmt(stmt, parentName);
+    }
+  }
+
+  private collectNestedInStmt(stmt: Stmt, parentName: string): void {
+    if (stmt.kind === "nested_fn") {
+      this.collectNested(stmt.decl.body, stmt.decl.name.name);
+    } else if (stmt.kind === "if") {
+      this.collectNested(stmt.then, parentName);
+      if (stmt.else) {
+        if ("stmts" in stmt.else) this.collectNested(stmt.else, parentName);
+        else this.collectNestedInStmt(stmt.else, parentName);
+      }
+    } else if (stmt.kind === "while") {
+      this.collectNested(stmt.body, parentName);
+    } else if (stmt.kind === "for") {
+      this.collectNested(stmt.body, parentName);
+    }
   }
 
   // ---- type resolution ----
@@ -387,8 +450,20 @@ class Checker {
 
   private checkBlock(block: Block): void {
     this.scopes.push(new Map());
+    this.fnScopes.push(this.blockFns.get(block) ?? new Map());
     for (const s of block.stmts) this.checkStmt(s);
+    this.fnScopes.pop();
     this.scopes.pop();
+  }
+
+  private reportCapture(name: string, pos: Pos): void {
+    if (!this.captureScopes) return;
+    for (let i = this.captureScopes.length - 1; i >= 0; i--) {
+      if (this.captureScopes[i]!.has(name)) {
+        const display = this.ctx?.sig.name.split("$").pop() ?? name;
+        throw err("E0318", `nested function \`${display}\` cannot capture \`${name}\` from an enclosing scope`, pos, name.length, "pass the value as a parameter; nested functions do not capture variables");
+      }
+    }
   }
 
   private checkNoBuiltinName(name: string, pos: Pos, what: string): void {
@@ -439,6 +514,7 @@ class Checker {
         }
         const b = this.lookup(target.name);
         if (!b) {
+          this.reportCapture(target.name, target.pos);
           throw err("E0302", `cannot find variable \`${target.name}\``, target.pos, target.name.length, "declare it first with `let` or `var`");
         }
         if (!b.mutable) {
@@ -492,6 +568,24 @@ class Checker {
           throw err("E0310", "`continue` is only allowed inside a loop", s.pos, 8, "remove it or move it into a loop");
         }
         return;
+      case "nested_fn": {
+        const sig = this.signatures.get(s.decl.name.name)!;
+        const savedCtx = this.ctx;
+        const savedScopes = this.scopes;
+        const savedCapture = this.captureScopes;
+        this.captureScopes = savedCapture ? [...savedCapture, ...savedScopes] : [...savedScopes];
+        this.scopes = [new Map()];
+        for (let k = 0; k < s.decl.params.length; k++) {
+          this.scopes[0]!.set(sig.paramNames[k]!, { type: sig.params[k]!, mutable: false });
+        }
+        this.ctx = { sig, loopDepth: 0 };
+        this.checkBlock(s.decl.body);
+        this.ctx = savedCtx;
+        this.scopes = savedScopes;
+        this.captureScopes = savedCapture;
+        this.constraints.push({ kind: "returnPath", sig });
+        return;
+      }
       case "expr_stmt":
         this.checkExpr(s.expr);
         return;
@@ -580,6 +674,10 @@ class Checker {
         if (BUILTINS.has(e.name)) {
           throw err("E0304", `built-in \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it, for example \`${e.name}(x)\``);
         }
+        this.reportCapture(e.name, e.pos);
+        if (this.lookupFn(e.name)) {
+          throw err("E0304", `function \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it with arguments, for example \`${e.name}(...)\``);
+        }
         throw err("E0302", `cannot find value \`${e.name}\` in this scope`, e.pos, e.name.length, "declare it first with `let` or `var`");
       }
       case "call":
@@ -612,7 +710,35 @@ class Checker {
         return this.checkList(e, expected);
       case "index":
         return this.checkIndex(e);
+      case "if_expr": {
+        this.checkCond(e.cond, "if");
+        const thenType = this.checkExpr(e.thenExpr, expected);
+        const elseType = this.checkExpr(e.elseExpr, expected ?? thenType);
+        return this.unify(thenType, elseType, e.elseExpr.pos, `both branches of an \`if\` expression must have the same type; the then branch is \`${typeToString(resolve(thenType))}\` and the else branch is \`${typeToString(resolve(elseType))}\``);
+      }
+      case "interp": {
+        for (const part of e.parts) {
+          if (typeof part === "string") continue;
+          const t = this.checkExpr(part);
+          const r = resolve(t);
+          if (r.kind === "Param") {
+            throw err("E0324", `cannot put the type parameter \`${r.name}\` in a string`, part.pos, 1, "a generic function body can only interpolate Int, Float, Bool and String");
+          }
+          if (r.kind !== "Int" && r.kind !== "IntLit" && r.kind !== "Float" && r.kind !== "Bool" && r.kind !== "String" && r.kind !== "Var" && r.kind !== "Error") {
+            throw err("E0324", `cannot put \`${typeToString(r)}\` in a string`, part.pos, 1, "interpolation works with Int, Float, Bool and String; convert the value with `str` first");
+          }
+        }
+        return STRING;
+      }
     }
+  }
+
+  private lookupFn(name: string): FnSig | null {
+    for (let i = this.fnScopes.length - 1; i >= 0; i--) {
+      const sig = this.fnScopes[i]!.get(name);
+      if (sig) return sig;
+    }
+    return null;
   }
 
   private checkStructLit(e: Extract<Expr, { kind: "struct_lit" }>): Type {
@@ -835,14 +961,16 @@ class Checker {
 
   private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
-    const sig = this.signatures.get(e.callee);
+    const sig = this.lookupFn(e.callee) ?? this.signatures.get(e.callee);
     if (!sig) {
+      this.reportCapture(e.callee, e.calleePos);
       const b = this.lookup(e.callee);
       if (b) {
         throw err("E0304", `\`${e.callee}\` is not a function`, e.calleePos, e.callee.length, `only named functions can be called; \`${e.callee}\` is a variable of type \`${typeToString(b.type)}\``);
       }
       throw err("E0302", `cannot find function \`${e.callee}\``, e.calleePos, e.callee.length, `declare it with \`fn ${e.callee}(...) { ... }\``);
     }
+    this.callTargets.set(e, sig);
     if (e.args.length !== sig.params.length) {
       const n = sig.params.length;
       const sigText = `${sig.name}${sig.typeParams.length ? `<${sig.typeParams.join(", ")}>` : ""}(${sig.params.map(typeToString).join(", ")})`;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Velith demos · Prose that runs</title>
-  <meta name="description" content="Nine small Velith programs, compiled to WebAssembly and running in this page.">
+  <meta name="description" content="Ten small Velith programs, compiled to WebAssembly and running in this page.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -51,6 +51,7 @@
         <button type="button" data-demo="stats"><span class="n" aria-hidden="true">07</span>Square list</button>
         <button type="button" data-demo="shapes"><span class="n" aria-hidden="true">08</span>Shape match</button>
         <button type="button" data-demo="alloc"><span class="n" aria-hidden="true">09</span>Alloc loop</button>
+        <button type="button" data-demo="ledger"><span class="n" aria-hidden="true">10</span>Ledger report</button>
       </nav>
       <div class="rail-foot">
         Press <kbd>1</kbd> to <kbd>9</kbd> to switch demos.<br>
@@ -64,7 +65,7 @@
       <section class="panel on" id="panel-calculator" data-demo="calculator" data-wasm="demos/calculator.wasm" data-source="demos/calculator.vel" aria-labelledby="title-calculator">
         <p class="kicker">01 / Run in your browser</p>
         <h1 class="display" id="title-calculator">Small things, <em>compiled.</em></h1>
-        <p class="lead">Nine small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers.</p>
+        <p class="lead">Ten small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/calculator.vel">calculator.vel source</a> · <a href="calculator.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -424,6 +425,43 @@
           </div>
           <div class="code">
             <div class="bar"><a href="demos/alloc.vel">alloc.vel</a><button class="copy" type="button" data-copy aria-label="Copy alloc.vel source">Copy</button></div>
+            <pre><code data-source-text>Loading the source...</code></pre>
+          </div>
+        </div>
+        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+      </section>
+
+      <!-- 10 LEDGER -->
+      <section class="panel" id="panel-ledger" data-demo="ledger" data-wasm="demos/ledger.wasm" data-source="demos/ledger.vel" aria-labelledby="title-ledger">
+        <p class="kicker">10 / Multi-file program</p>
+        <h1 class="display" id="title-ledger">Many files, <em>one ledger.</em></h1>
+        <p class="lead">This demo imports <a href="demos/format.vel">format.vel</a> and <a href="demos/mathx.vel">mathx.vel</a>, then uses nested functions, an <code>if</code> expression and string interpolation.</p>
+        <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/ledger.vel">ledger.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/format.vel">format.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">mathx.vel</a> · <a href="ledger.html">share this demo</a></p>
+        <p class="demo-hint" data-output></p>
+        <div class="workspace">
+          <div class="stage">
+            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <form class="demo-form" data-form data-fn="report" data-returns="String" aria-label="Ledger report input">
+              <div class="fields one">
+                <div class="field">
+                  <label for="ledger-n">Count</label>
+                  <input id="ledger-n" data-arg data-type="Int" data-example="8" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="ledger-n-err">
+                  <span class="err" id="ledger-n-err" data-err></span>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="btn accent" type="submit">Build ledger</button>
+                <button class="btn ghost" type="button" data-reset>Reset</button>
+              </div>
+            </form>
+            <div class="stage-out">
+              <span class="label">Result</span>
+              <output class="result" data-result aria-live="polite">Run to see the output.</output>
+              <div class="out-meta"><span>report(n)</span><span data-time></span></div>
+            </div>
+          </div>
+          <div class="code">
+            <div class="bar"><a href="demos/ledger.vel">ledger.vel</a><button class="copy" type="button" data-copy aria-label="Copy ledger.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
