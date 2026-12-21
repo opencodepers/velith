@@ -13,6 +13,59 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   interpolation.
 - Standard library, formatter, linter, test runner and package manager.
 
+## [0.4.0] - 2026-12-21
+
+Demo site redesign with the Velith design system. Early development; syntax
+can still change.
+
+### Added
+
+- Velith design system 1.0 in `docs/design-system.html`, linked from the
+  README as the design reference: tokens, type faces, mark, components,
+  motion, scrollbar rules and voice.
+- Single-screen demo site in `docs/index.html`: a fixed left rail of six
+  numbered demos that becomes a row of chips on a phone, six panels that
+  swap in place with no page load, a share link and a hash route per demo
+  (`#calculator`, `#interest`, `#rps`, `#guess`, `#text`, `#collatz`).
+- Sixth demo: `demos/collatz.vel`, a small maths demo that counts the
+  steps to reach 1 and shows the real wasm size and call time.
+- Theme switch in the top bar (dark by default, light theme, saved in
+  `localStorage` as `velith-theme`), the Velith mark in the top bar, a skip
+  link, visible focus rings, aria labels on every control and 44 px touch
+  targets.
+- Each demo panel shows the running demo, the `.vel` source in a dark code
+  block with Copy, and one line about what it shows. Main output from the
+  running program, wasm size from the fetched bytes and call time from
+  `performance.now()` are all live values.
+- Plain-word field errors ("Use a number, for example 60."), a Reset
+  button on every demo, keyboard submit and keys 1 to 6 to switch demos.
+- Old demo URLs (`calculator.html` and the other five) redirect to the new
+  hash routes, so every demo still has a shareable link.
+
+### Changed
+
+- `docs/style.css` is built from the design-system token block; Instrument
+  Serif, Inter and IBM Plex Mono are the only type faces, Ember `#FF4B1F`
+  is the single accent, and every scroll area uses the same custom
+  scrollbar.
+- `demos/velith.js` (copied to `docs/velith.js`) now boots the single
+  screen: form arguments, validation, error slots, Copy, theme, keyboard
+  and auto-run. The module API (`formatG`, `parseI64`, `parseF64`,
+  `instantiate`, `load`) is kept for checks and tests.
+- `scripts/build_demos.mjs` also copies each `.vel` source to
+  `docs/demos/` so the page can show the real source.
+- `scripts/check_demos.mjs` now covers the collatz demo and the new site
+  controls, links, aria wiring and design tokens (205 assertions).
+- README, `demos/README.md`, `PROGRESS.md`, `TASKS.md` and `DECISIONS.md`
+  updated; decisions D-0023 and D-0024 added.
+
+### Known limits
+
+- Same compiler limits as v0.3.0: Wasm has no lists, structs or enums, and
+  memory is not freed yet.
+- macOS, Windows and clang builds are UNVERIFIED. The CI workflow is still
+  not pushed because the token has no `workflow` scope.
+
 ## [0.3.0] - 2026-12-21
 
 Web target and demo site. Early development; syntax can still change.
@@ -151,7 +204,8 @@ First release. Early development; the language core is experimental.
   end is planned for phase 7.
 - No prebuilt binaries: run the compiler from source with Node.js 24.
 
-[Unreleased]: https://github.com/opencodepers/velith/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/opencodepers/velith/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/opencodepers/velith/releases/tag/v0.4.0
 [0.3.0]: https://github.com/opencodepers/velith/releases/tag/v0.3.0
 [0.2.0]: https://github.com/opencodepers/velith/releases/tag/v0.2.0
 [0.1.0]: https://github.com/opencodepers/velith/releases/tag/v0.1.0
