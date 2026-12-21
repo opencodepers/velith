@@ -93,6 +93,14 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Playground preset `json` from `examples/playground/json.vel`; seven presets; bundle rebuilt (v0.13)
 - [x] Formatter, linter and tests for manifests, `std::io`, `std/json`, `from_codepoint` and the todo CLI; spec chapter 14, D-0036, README and CHANGELOG updated (v0.13)
 - [x] Release v0.13.0
+- [x] Browser storage in `web`: `storage_available`, `storage_get` (`""` when missing), `storage_set`, `storage_remove`, `storage_clear`; clear unavailable/full error strings; loader glue with refcounting (v0.14)
+- [x] `web::fetch(url, on_done, on_error[, timeout_ms])` with `fn(Int, String) -> Unit` / `fn(String) -> Unit` callbacks, default 10000 ms timeout, clear network/timeout errors, closure drop after callback and flat memory test; JSON goes into `std/json`; real Open-Meteo test with skip note when offline (v0.14)
+- [x] `web::set_timeout`, `web::set_interval`, `web::clear_timeout`, `web::clear_interval` with the same closure move/drop rules (v0.14)
+- [x] Budget app persistence: JSON in browser storage (`velith-budget-expenses-v1`), empty first visit, save/load, Reset button removing the key, storage error status (v0.14)
+- [x] Live weather page `demos/weather.vel` -> `docs/weather.html` using keyless Open-Meteo JSON with loading/error/retry states and rail cities, same design system (v0.14)
+- [x] Playground preset `live` (storage + fetch + timer), async output update, eight presets, bundle rebuilt at 223,979 bytes (v0.14)
+- [x] Formatter, linter, `v014.test.ts` (11 tests), spec chapter 15, D-0037, README, CHANGELOG, TASKS and PROGRESS for browser storage/fetch/timers (v0.14)
+- [x] Release v0.14.0
 
 ## Phase 2: Standard library, package manager, tooling
 

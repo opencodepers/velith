@@ -19,7 +19,7 @@
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
 import { exprType, isFnType, listElemType, parseFnType } from "./ir.ts";
-import { WEB_FUNCTION_ORDER, WEB_FUNCTIONS, webImportName } from "./web.ts";
+import { WEB_CALLBACK_OPS, WEB_FUNCTION_ORDER, WEB_FUNCTIONS, webImportName } from "./web.ts";
 
 const I32 = 0x7f;
 const I64 = 0x7e;
@@ -65,6 +65,11 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   round_f64: { params: [F64], results: [F64] },
   random_f64: { params: [I64], results: [F64] },
   web_on_closure: { params: [I64, I32, I32, I32], results: [] },
+  web_fetch: { params: [I32, I64, I32, I32], results: [] },
+  web_set_timeout: { params: [I64, I32], results: [I64] },
+  web_set_interval: { params: [I64, I32], results: [I64] },
+  web_clear_timeout: { params: [I64], results: [] },
+  web_clear_interval: { params: [I64], results: [] },
 };
 
 const PRINT_IMPORTS: Partial<Record<IrType, { name: string; params: number[]; results: number[] }>> = {
@@ -3210,6 +3215,50 @@ class WasmFunction {
       case "io":
         throw new Error("internal error: io call reached the Wasm back end");
       case "web": {
+        if (e.op === "fetch") {
+          const argTemps: { idx: number; type: IrType }[] = [];
+          for (const a of e.args) {
+            const at = exprType(a);
+            this.expr(a);
+            const t = this.declareTemp(at);
+            this.setLocal(t);
+            argTemps.push({ idx: t, type: at });
+          }
+          this.getLocal(argTemps[0]!.idx);
+          if (argTemps.length === 4) {
+            this.getLocal(argTemps[3]!.idx);
+          } else {
+            this.op(0x42);
+            this.w.sleb(10000n, 64);
+          }
+          this.getLocal(argTemps[1]!.idx);
+          this.getLocal(argTemps[2]!.idx);
+          this.op(0x10);
+          this.w.uleb(this.ctx.importIndex("web_fetch"));
+          // Both closures move to the loader; the URL string is only read.
+          this.getLocal(argTemps[0]!.idx);
+          this.dropTop("String");
+          return;
+        }
+        if (e.op === "set_timeout" || e.op === "set_interval") {
+          const argTemps: { idx: number; type: IrType }[] = [];
+          for (const a of e.args) {
+            const at = exprType(a);
+            this.expr(a);
+            const t = this.declareTemp(at);
+            this.setLocal(t);
+            argTemps.push({ idx: t, type: at });
+          }
+          this.getLocal(argTemps[0]!.idx);
+          this.getLocal(argTemps[1]!.idx);
+          this.op(0x10);
+          this.w.uleb(this.ctx.importIndex(webImportName(e.op)));
+          const resT = this.declareTemp(e.type);
+          this.setLocal(resT);
+          // The callback closure moves to the loader; the delay is an Int.
+          this.getLocal(resT);
+          return;
+        }
         if (e.op === "on_closure") {
           const argTemps: { idx: number; type: IrType }[] = [];
           for (const a of e.args) {
@@ -3743,10 +3792,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
     const sig = EXTRA_IMPORT_SIGS[name]!;
     addImport(name, sig.params, sig.results);
   }
+  const webSpecial = new Set<string>(WEB_CALLBACK_OPS);
   for (const op of WEB_FUNCTION_ORDER) {
-    if (!webOps.has(op)) continue;
+    if (!webOps.has(op) || webSpecial.has(op)) continue;
     const spec = WEB_FUNCTIONS[op]!;
-    const val = (t: string): number => (t === "String" ? I32 : t === "Node" ? I64 : 0);
+    const val = (t: string): number => (t === "String" || t === "Bool" ? I32 : t === "Node" || t === "Int" ? I64 : 0);
     const params = spec.params.map(val);
     const results = spec.ret === "Unit" ? [] : [val(spec.ret)];
     addImport(webImportName(op), params, results);
@@ -3754,6 +3804,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
   if (webOps.has("on_closure")) {
     const sig = EXTRA_IMPORT_SIGS.web_on_closure!;
     addImport("web_on_closure", sig.params, sig.results);
+  }
+  for (const op of WEB_CALLBACK_OPS) {
+    if (!webOps.has(op)) continue;
+    const sig = EXTRA_IMPORT_SIGS[webImportName(op)]!;
+    addImport(webImportName(op), sig.params, sig.results);
   }
 
   // Runtime helper types.
@@ -3867,15 +3922,27 @@ export function generateWasm(mod: IrModule): Uint8Array {
     closurePlans.push({ target, wrapperIdx, dropIdx, wrapperTypeIdx, fnType });
   }
   const usesOnClosure = webOps.has("on_closure");
+  const usesFetch = webOps.has("fetch");
+  const usesClosureGlue = usesOnClosure || usesFetch || webOps.has("set_timeout") || webOps.has("set_interval");
   let callClosure0Type = -1;
   let callClosure1Type = -1;
   let callClosure0Idx: number | null = null;
   let callClosure1Idx: number | null = null;
-  if (usesOnClosure) {
+  if (usesClosureGlue) {
     callClosure0Type = internType([I32], []);
     callClosure1Type = internType([I32, I64], []);
     callClosure0Idx = nextFnIndex++;
     callClosure1Idx = nextFnIndex++;
+  }
+  let callFetchDoneType = -1;
+  let callFetchErrorType = -1;
+  let callFetchDoneIdx: number | null = null;
+  let callFetchErrorIdx: number | null = null;
+  if (usesFetch) {
+    callFetchDoneType = internType([I32, I64, I32], []);
+    callFetchErrorType = internType([I32, I32], []);
+    callFetchDoneIdx = nextFnIndex++;
+    callFetchErrorIdx = nextFnIndex++;
   }
 
   const heapStart = (dataOffset + 7) & ~7;
@@ -3914,7 +3981,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const w = new Writer();
     const closureFnCount = closurePlans.reduce((n, p) => n + (p.wrapperIdx !== null ? 1 : 0) + 1, 0);
-    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesOnClosure ? 2 : 0));
+    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesClosureGlue ? 2 : 0) + (usesFetch ? 2 : 0));
     for (const name of RUNTIME_ORDER) w.uleb(helperTypeIdx[name]);
     const dropType = internType([I32], []);
     for (let k = 0; k < dropTypes.length; k++) w.uleb(dropType);
@@ -3925,9 +3992,13 @@ export function generateWasm(mod: IrModule): Uint8Array {
       if (plan.wrapperIdx !== null) w.uleb(plan.wrapperTypeIdx!);
       w.uleb(dropType);
     }
-    if (usesOnClosure) {
+    if (usesClosureGlue) {
       w.uleb(callClosure0Type);
       w.uleb(callClosure1Type);
+    }
+    if (usesFetch) {
+      w.uleb(callFetchDoneType);
+      w.uleb(callFetchErrorType);
     }
     sections.push({ id: 3, data: w.bytes });
   }
@@ -3972,7 +4043,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const exported = mod.functions.filter((f) => !f.name.includes("$") && !f.name.startsWith("__mod"));
     const w = new Writer();
-    w.uleb(exported.length + 2 + (usesOnClosure ? 3 : 0));
+    w.uleb(exported.length + 2 + (usesClosureGlue ? 3 : 0) + (usesFetch ? 2 : 0));
     for (const fn of exported) {
       w.str(fn.name);
       w.byte(0x00);
@@ -3984,7 +4055,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
     w.str("__vel_alloc");
     w.byte(0x00);
     w.uleb(helperIndices.alloc);
-    if (usesOnClosure) {
+    if (usesClosureGlue) {
       w.str("__vel_drop_closure");
       w.byte(0x00);
       w.uleb(helperIndices.drop_closure);
@@ -3994,6 +4065,14 @@ export function generateWasm(mod: IrModule): Uint8Array {
       w.str("__vel_call_closure1");
       w.byte(0x00);
       w.uleb(callClosure1Idx!);
+    }
+    if (usesFetch) {
+      w.str("__vel_call_closure2is");
+      w.byte(0x00);
+      w.uleb(callFetchDoneIdx!);
+      w.str("__vel_call_closure1s");
+      w.byte(0x00);
+      w.uleb(callFetchErrorIdx!);
     }
     sections.push({ id: 7, data: w.bytes });
   }
@@ -4201,7 +4280,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
       }
       bodies.push(bodyBytes([], c));
     }
-    if (usesOnClosure) {
+    if (usesClosureGlue) {
       const c0 = new Code();
       c0.lget(0);
       c0.lget(0);
@@ -4219,6 +4298,31 @@ export function generateWasm(mod: IrModule): Uint8Array {
       c1.uleb(callClosure1Type);
       c1.uleb(0);
       bodies.push(bodyBytes([], c1));
+    }
+    if (usesFetch) {
+      const cd = new Code();
+      cd.lget(0);
+      cd.lget(1);
+      cd.lget(2);
+      cd.lget(0);
+      cd.load32(0);
+      cd.op(0x11);
+      cd.uleb(callFetchDoneType);
+      cd.uleb(0);
+      cd.lget(2);
+      cd.call(helperIndices.drop_string);
+      bodies.push(bodyBytes([], cd));
+      const ce = new Code();
+      ce.lget(0);
+      ce.lget(1);
+      ce.lget(0);
+      ce.load32(0);
+      ce.op(0x11);
+      ce.uleb(callFetchErrorType);
+      ce.uleb(0);
+      ce.lget(1);
+      ce.call(helperIndices.drop_string);
+      bodies.push(bodyBytes([], ce));
     }
     w.vec(bodies);
     sections.push({ id: 10, data: w.bytes });

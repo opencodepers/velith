@@ -1,9 +1,15 @@
+// budget: a small budget tracker saved in browser storage (v0.14).
 import web
+import std::json as json
 
 struct Expense {
     label: String,
     amount: Float,
     category: String,
+}
+
+fn storage_key() -> String {
+    return "velith-budget-expenses-v1"
 }
 
 fn money(value: Float) -> String {
@@ -40,6 +46,40 @@ fn valid_amount(text: String) -> Bool {
         i = i + 1
     }
     return digits > 0
+}
+
+fn expense_json(e: Expense) -> json::Json {
+    let item = json::object
+    let item2 = json::set(item, "label", json::string(e.label))
+    let item3 = json::set(item2, "amount", json::number(e.amount))
+    return json::set(item3, "category", json::string(e.category))
+}
+
+fn save_expenses(expenses: List<Expense>) -> String {
+    var data = json::array
+    var i = 0
+    while i < len(expenses) {
+        data = json::array_push(data, expense_json(expenses[i]))
+        i = i + 1
+    }
+    return web::storage_set(storage_key(), json::serialize(data))
+}
+
+fn load_expenses(expenses: List<Expense>) {
+    let text = web::storage_get(storage_key())
+    if len(text) == 0 {
+        return
+    }
+    let data = json::parse(text)
+    var i = 0
+    while i < json::length(data) {
+        let item = json::get_index(data, i)
+        let label = json::as_string(json::get(item, "label"))
+        let amount = json::as_number(json::get(item, "amount"))
+        let category = json::as_string(json::get(item, "category"))
+        push(expenses, Expense { label: label, amount: amount, category: category })
+        i = i + 1
+    }
 }
 
 fn expense_row(e: Expense, index: Int) -> Node {
@@ -122,7 +162,14 @@ fn render(expenses: List<Expense>, current: String) {
     }
     web::set_text(web::by_id("budget-total"), money(total))
     if current == "All" {
-        web::set_text(web::by_id("budget-count"), "{from_int(count)} expenses saved in memory")
+        if count == 0 {
+            web::set_text(web::by_id("budget-count"), "No expenses yet")
+        } else {
+            web::set_text(
+                web::by_id("budget-count"),
+                "{from_int(count)} expenses saved in browser storage",
+            )
+        }
     } else {
         web::set_text(
             web::by_id("budget-count"),
@@ -144,12 +191,8 @@ fn render(expenses: List<Expense>, current: String) {
 }
 
 fn main() {
-    var expenses: List<Expense> = [
-        Expense { label: "Coffee", amount: 4.5, category: "Food" },
-        Expense { label: "Groceries", amount: 62.3, category: "Food" },
-        Expense { label: "Bus pass", amount: 32.0, category: "Travel" },
-        Expense { label: "Desk lamp", amount: 24.99, category: "Home" },
-    ]
+    var expenses: List<Expense> = []
+    load_expenses(expenses)
     var filterCell: List<String> = ["All"]
     fn on_add() {
         let amountText = web::get_value(web::by_id("expense-amount"))
@@ -163,11 +206,16 @@ fn main() {
         let label = if len(rawLabel) == 0 { category } else { rawLabel }
         let amount = parse_float(trim(amountText))
         push(expenses, Expense { label: label, amount: amount, category: category })
+        let saveErr = save_expenses(expenses)
         web::set_value(web::by_id("expense-amount"), "")
         web::set_value(web::by_id("expense-label"), "")
         web::set_attr(web::by_id("expense-amount"), "aria-invalid", "false")
-        web::set_text(web::by_id("budget-status"), "Added {label}: {money(amount)}.")
         render(expenses, filterCell[0])
+        if len(saveErr) > 0 {
+            web::set_text(web::by_id("budget-status"), "Not saved: {saveErr}.")
+        } else {
+            web::set_text(web::by_id("budget-status"), "Added {label}: {money(amount)}.")
+        }
     }
     fn on_filter(target: Node) {
         let next = web::get_attr(target, "data-filter")
@@ -189,11 +237,30 @@ fn main() {
             return
         }
         let removed = remove_at(expenses, index)
-        web::set_text(
-            web::by_id("budget-status"),
-            "Deleted {removed.label}: {money(removed.amount)}.",
-        )
+        let saveErr = save_expenses(expenses)
         render(expenses, filterCell[0])
+        if len(saveErr) > 0 {
+            web::set_text(web::by_id("budget-status"), "Not saved: {saveErr}.")
+        } else {
+            web::set_text(
+                web::by_id("budget-status"),
+                "Deleted {removed.label}: {money(removed.amount)}.",
+            )
+        }
+    }
+    fn on_reset() {
+        while len(expenses) > 0 {
+            pop(expenses)
+        }
+        let removeErr = web::storage_remove(storage_key())
+        remove_at(filterCell, 0)
+        insert(filterCell, 0, "All")
+        render(expenses, "All")
+        if len(removeErr) > 0 {
+            web::set_text(web::by_id("budget-status"), "Reset in memory only: {removeErr}.")
+        } else {
+            web::set_text(web::by_id("budget-status"), "Reset: all expenses removed.")
+        }
     }
     web::on(web::by_id("add-expense"), "click", on_add)
     let filterIds: List<String> = [
@@ -207,6 +274,19 @@ fn main() {
         web::on(web::by_id(id), "click", on_filter)
     }
     web::on(web::by_id("expense-list"), "click", on_list_click)
-    web::set_text(web::by_id("budget-status"), "4 sample expenses saved in memory.")
+    web::on(web::by_id("reset-expenses"), "click", on_reset)
     render(expenses, "All")
+    if !web::storage_available {
+        web::set_text(
+            web::by_id("budget-status"),
+            "Browser storage is not available. Changes will not be saved.",
+        )
+    } else if len(expenses) == 0 {
+        web::set_text(web::by_id("budget-status"), "No saved expenses yet. Add one above.")
+    } else {
+        web::set_text(
+            web::by_id("budget-status"),
+            "Loaded {from_int(len(expenses))} saved expenses.",
+        )
+    }
 }

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.13.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.14.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -36,7 +36,11 @@ from one codebase.
 > manifests with local path dependencies, `velith init`, project-mode
 > `velith build` and `velith run`, the native-only `std/io` module, the
 > `std/json` module on both back ends, and a real todo CLI in
-> `examples/todo/`. Syntax and features can change before v1.0.
+> `examples/todo/`. v0.14 gives browser apps real persistence and network
+> access: `web::storage_*`, `web::fetch` with callbacks and a timeout,
+> `set_timeout`/`set_interval` with cancel, a budget app that saves expenses
+> in browser storage, and a live weather page that reads Open-Meteo JSON.
+> Syntax and features can change before v1.0.
 
 ## Live demos
 
@@ -51,7 +55,7 @@ the `tensor` and `nn` modules in Wasm and plays the loss and predictions live
 with Start, Stop and an iteration count. Each demo has a share link, and the theme switch in the top bar
 is saved in `localStorage`.
 
-Three more pages use the same design system:
+More pages use the same design system:
 
 - **Tasks app:** https://opencodepers.github.io/velith/app.html — a real
   interactive task list written in Velith (`demos/tasks.vel`) with `import
@@ -61,7 +65,16 @@ Three more pages use the same design system:
   tracker written in Velith (`demos/budget.vel`) with `import web`,
   capturing `web::on` handlers, shared list state cells, add and delete,
   category filters in the rail, a total, per-category totals, and empty and
-  error states. State lives in Wasm memory for the page session.
+  error states. Expenses are saved in browser storage with
+  `web::storage_set` as JSON and loaded on start, so they stay across
+  reloads; Reset clears the list and removes the saved key. Storage errors
+  (unavailable or full) appear in the status line.
+- **Live weather:** https://opencodepers.github.io/velith/weather.html — a
+  live reader written in Velith (`demos/weather.vel`) that calls the keyless
+  Open-Meteo public API with `web::fetch`, parses the JSON with `std/json`,
+  and shows temperature, humidity and wind for Berlin, Tokyo or New York.
+  It has loading, error and Retry states and ignores late answers after a
+  city change.
 - **Todo CLI walkthrough:** https://opencodepers.github.io/velith/todo.html —
   the `examples/todo/` project, its `velith.toml`, the `std/io` and
   `std/json` calls, and the recorded terminal transcript with commands and
@@ -70,11 +83,13 @@ Three more pages use the same design system:
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
   `tensor`, `nn` and `json` sources, and built-in `web` with the same E0406 rules as
-  the CLI. Seven ready projects are generated from the repository examples
+  the CLI. Eight ready projects are generated from the repository examples
   (XOR training, DOM panel, stateful handler, struct + match + list, two-file
-  module, tensor shapes + matmul, JSON parse + edit). The project autosaves in this browser; Ctrl/Cmd+Enter
-  runs; errors show file, line and column and jump to the spot. Compilation
-  is local and nothing is sent to a server.
+  module, tensor shapes + matmul, JSON parse + edit, storage + fetch + timer).
+  Output from async fetch and timer callbacks appears as it arrives. The
+  project autosaves in this browser; Ctrl/Cmd+Enter runs; errors show file,
+  line and column and jump to the spot. Compilation is local; only programs
+  that call `web::fetch` make a network request.
 
 The demo sources are in [`demos/`](demos/) and the site is in [`docs/`](docs/).
 The design reference is [`docs/design-system.html`](docs/design-system.html):
@@ -221,7 +236,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.13.0)
+## What works today (v0.14.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -294,7 +309,14 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `pop`. The loader calls the event target (`ev.target`, else the bound
   node) and drops the old closure when the same node and event get a new
   handler; 100,000 rebinds keep Wasm memory flat. Wasm imports are
-  `env.web_*` and only used ones are linked. The C back end rejects `web`
+  `env.web_*` and only used ones are linked. v0.14 adds browser storage
+  (`web::storage_available`, `storage_get`, `storage_set`, `storage_remove`,
+  `storage_clear`), network `web::fetch(url, on_done, on_error[, timeout_ms])`
+  with `fn(Int, String) -> Unit` / `fn(String) -> Unit` callbacks and a
+  default 10000 ms timeout, and timers (`set_timeout`, `set_interval`,
+  `clear_timeout`, `clear_interval`). Fetch callbacks and timer callbacks
+  keep their captures alive until they run and are dropped afterwards; JSON
+  from `fetch` goes straight into `std/json`. The C back end rejects `web`
   with E0401.
 - Tensors (`import tensor`, v0.9): `Tensor` is a struct with a contiguous
   `List<Float>` buffer and a `List<Int>` shape. Constructors `zeros`, `ones`,
@@ -336,11 +358,19 @@ title, then done items. Ids are 1-based and move down after `remove`.
 - Tasks app (`docs/app.html`, `demos/tasks.vel`): a complete interactive
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.
-- Budget app (`docs/budget.html`, `demos/budget.vel`, v0.12): a second real
-  app in Velith with a rail category filter, add and delete expenses,
-  total and per-category totals, invalid-amount and empty states, and
-  capturing handlers sharing state lists in Wasm memory. Built from
-  `budget.vel` to `budget.wasm` by `scripts/build_demos.mjs`.
+- Budget app (`docs/budget.html`, `demos/budget.vel`, v0.12; browser storage
+  v0.14): a real app in Velith with a rail category filter, add and delete
+  expenses, total and per-category totals, invalid-amount and empty states,
+  and capturing handlers sharing state lists in Wasm memory. Expenses are
+  saved as JSON in browser storage (`velith-budget-expenses-v1`) and loaded
+  on start; Reset removes the key and returns to the empty state; unavailable
+  or full storage shows a clear status message. Built from `budget.vel` to
+  `budget.wasm` by `scripts/build_demos.mjs`.
+- Live weather (`docs/weather.html`, `demos/weather.vel`, v0.14): fetches
+  current weather JSON from the keyless Open-Meteo public API with
+  `web::fetch`, parses it with `std/json`, and shows temperature, humidity
+  and wind for Berlin, Tokyo or New York with loading, error and Retry
+  states. Built by `scripts/build_demos.mjs` from `weather.vel`.
 - Todo CLI (`examples/todo/`, v0.13): a real command-line app with a
   `velith.toml` manifest, JSON file storage, `add`, `list` with `all`/`open`/
   `done` filters, `done`, `remove`, `clear` and `help`. Open items come first
@@ -355,10 +385,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `localStorage`; Ctrl/Cmd+Enter runs; errors list file, line, column and a
   plain message and clicking one jumps to the spot. `import tensor`,
   `import nn` and `import web` work, and `import name` resolves project files
-  with the CLI module rules. Six ready projects come from the repository
-  examples at build time, including a stateful handler preset and a JSON
-  parse + edit preset. Bundle:
-  218,283 bytes (213.2 KB).
+  with the CLI module rules. Eight ready projects come from the repository
+  examples at build time, including a stateful handler preset, a JSON parse +
+  edit preset and a storage + fetch + timer preset; output from async
+  callbacks appears as it arrives. Bundle:
+  223,979 bytes (218.7 KB).
 - Native `from_codepoint(Int) -> String` built-in (v0.13) on C and Wasm;
   used by `std/json` for `\u` escapes, including surrogate pairs.
 - Typed IR shared by the back ends.
@@ -408,8 +439,8 @@ registry packages, debugger, language server and `pub` visibility. See
 | --- | --- |
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
-| `demos/` | Velith demo sources (`tasks.vel` and `budget.vel` are the apps), the single-file Wasm loader with DOM glue and a README |
-| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the todo CLI walkthrough (`todo.html`) and the playground (`playground.html`) served by GitHub Pages |
+| `demos/` | Velith demo sources (`tasks.vel`, `budget.vel` and `weather.vel` are the apps), the single-file Wasm loader with DOM glue and a README |
+| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the live weather page (`weather.html`), the todo CLI walkthrough (`todo.html`) and the playground (`playground.html`) served by GitHub Pages |
 | `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/playground/` holds playground preset sources) |
 | `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel` and `json.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |

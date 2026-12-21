@@ -12,6 +12,63 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Registry packages, lockfile, debugger, language server, `pub` visibility
   and more standard library modules.
 
+## [0.14.0] - 2026-12-21
+
+Browser apps can save data, call a public API and use timers. The budget
+app now keeps its expenses in browser storage, and a new live weather page
+reads Open-Meteo JSON with `web::fetch`.
+
+### Added
+
+- Browser storage in `web` (D-0037, spec
+  `docs/spec/15-browser-storage-fetch-timers.md`): `storage_available() ->
+  Bool`, `storage_get(key) -> String` (`""` for a missing key or blocked
+  storage), `storage_set(key, value) -> String`, `storage_remove(key) ->
+  String` and `storage_clear() -> String`. Writers return `""` on success or
+  `"storage is not available"` / `"storage is full"`; works through
+  `demos/velith.js` with the existing string memory and refcount rules.
+- `web::fetch(url, on_done, on_error[, timeout_ms])`: GET request; `on_done`
+  is `fn(Int, String) -> Unit` with the HTTP status and body text for every
+  HTTP response, `on_error` is `fn(String) -> Unit` with
+  `"fetch failed: <reason>"` or `"request timed out after N ms"`. Timeout
+  defaults to 10000 ms. Callback closures keep captures alive until one
+  callback runs and are dropped after; body/message strings drop after the
+  callback. New loader exports `__vel_call_closure2is` and
+  `__vel_call_closure1s`.
+- Timers in `web`: `set_timeout` and `set_interval` (with `fn() -> Unit`
+  callbacks and `Int` ids), `clear_timeout` and `clear_interval`. Timeout
+  closures drop after firing; interval closures drop when cleared.
+- `demos/budget.vel` saves expenses as JSON under
+  `velith-budget-expenses-v1`, loads them on start, starts empty on first
+  visit and has a Reset button that removes the key and returns to the empty
+  state; storage unavailable/full errors show in the status line.
+  `docs/budget.html` documents the new behavior.
+- Live weather page `docs/weather.html` built from `demos/weather.vel` with
+  the keyless Open-Meteo API: Berlin, Tokyo and New York in the rail,
+  temperature/humidity/wind, loading, error and Retry states, and a request
+  token that ignores stale answers.
+- Playground preset `live` from `examples/playground/live.vel` (storage +
+  fetch + timer). The playground updates `#pg-output` and the status line as
+  async callback lines arrive and ignores lines from older runs. Bundle
+  rebuilt at 223,979 bytes (218.7 KB), eight presets.
+- `compiler/tests/v014.test.ts`: 11 new tests (214 total) cover storage
+  success/full/unavailable, fetch success/HTTP error/network error/timeout/
+  default timeout/JSON in `on_done`, flat memory over 2500 fetches and 5000
+  timer closures, timers fire/repeat/cancel, checker diagnostics,
+  formatter/linter, budget persistence/reset, weather loading/error/retry
+  with a mock fetch, and a real Open-Meteo test that skips with a clear
+  `network unavailable:` note when the probe fails.
+- `scripts/check_demos.mjs` covers budget storage persistence/reset/errors,
+  the weather page states, and the live preset: 689 assertions.
+
+### Changed
+
+- `demos/velith.js` / `docs/velith.js` accept test options `storage`,
+  `fetch`, `setTimeout`, `clearTimeout`, `setInterval` and `clearInterval`;
+  pages keep using the real browser objects. Top navigation and rail links
+  include the weather page.
+- Version 0.14.0 in `compiler/package.json`, lockfile and CLI.
+
 ## [0.13.0] - 2026-12-21
 
 Real command-line tools in Velith: project manifests with local path

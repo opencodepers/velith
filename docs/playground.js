@@ -366,6 +366,8 @@
     setStatus("At " + file + " line " + line + ", column " + col + ".");
   }
 
+  var runSeq = 0;
+
   function run() {
     if (!window.VelithPlayground || typeof window.VelithPlayground.compileProject !== "function") {
       showRuntimeError("The playground compiler did not load. Reload the page to try again.", "Compiler not loaded.");
@@ -396,21 +398,40 @@
     }
 
     var lines = [];
+    var runSeqNow = ++runSeq;
+    var runMs = 0;
+    var wasmSize = result.wasm.length;
+    var renderLines = function () {
+      if (runSeqNow !== runSeq) return;
+      outputEl.textContent = lines.length ? lines.join("\n") : "(The program finished and printed nothing.)";
+    };
+    var writeStatus = function () {
+      if (runSeqNow !== runSeq) return;
+      setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lines.length + " lines · Wasm " + wasmSize + " B");
+    };
+    var onLine = function (line) {
+      if (runSeqNow !== runSeq) return;
+      lines.push(line);
+      renderLines();
+      if (runMs > 0) writeStatus();
+    };
     var runStart = now();
     try {
-      var program = window.Velith.instantiate(result.wasm, function (line) { lines.push(line); }, {
+      var program = window.Velith.instantiate(result.wasm, onLine, {
         document: document,
-        onLog: function (line) { lines.push("log: " + line); },
+        onLog: function (line) { onLine("log: " + line); },
       });
       program.run("main");
     } catch (e) {
+      if (runSeqNow === runSeq) runSeq++;
       var msg = e && e.message ? e.message : String(e);
       showRuntimeError("Runtime error: " + msg + "\nThe program stopped before it finished.", "Runtime error.");
       return;
     }
-    var runMs = Math.max(1, Math.round(now() - runStart));
-    outputEl.textContent = lines.length ? lines.join("\n") : "(The program finished and printed nothing.)";
-    setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lines.length + " lines · Wasm " + result.wasm.length + " B");
+    if (runSeqNow !== runSeq) return;
+    runMs = Math.max(1, Math.round(now() - runStart));
+    renderLines();
+    writeStatus();
     saveProject();
   }
 

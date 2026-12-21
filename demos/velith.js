@@ -48,6 +48,23 @@
     var doc = opts.document || (typeof document !== "undefined" ? document : null);
     var onLog = typeof opts.onLog === "function" ? opts.onLog : null;
 
+    // v0.14 browser capabilities. Tests may inject storage, fetch and timer
+    // functions through options; pages use the real browser objects.
+    var storage = null;
+    if (Object.prototype.hasOwnProperty.call(opts, "storage")) {
+      storage = opts.storage || null;
+    } else {
+      try { storage = typeof localStorage !== "undefined" ? localStorage : null; } catch (e) { storage = null; }
+    }
+    var fetchFn = typeof opts.fetch === "function" ? opts.fetch : (typeof fetch === "function" ? fetch : null);
+    var timerSetTimeout = typeof opts.setTimeout === "function" ? opts.setTimeout : null;
+    var timerClearTimeout = typeof opts.clearTimeout === "function" ? opts.clearTimeout : null;
+    var timerSetInterval = typeof opts.setInterval === "function" ? opts.setInterval : null;
+    var timerClearInterval = typeof opts.clearInterval === "function" ? opts.clearInterval : null;
+    var timeouts = new Map();
+    var intervals = new Map();
+    var timerSeq = 0;
+
     // DOM handle table (v0.7): a Velith Node is an i64 handle; this table maps
     // it to the real element. Handle 0 means "no element".
     var nodes = new Map();
@@ -154,6 +171,51 @@
       return Number(x >> BigInt(11)) / 9007199254740992;
     }
     var closureHandlers = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+
+    function storageAvailable() {
+      if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function") return false;
+      try {
+        storage.getItem("__velith_storage_probe__");
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    function storageError(e) {
+      var name = e && e.name ? String(e.name) : "";
+      var msg = e && e.message ? String(e.message) : "";
+      if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED" || (e && (e.code === 22 || e.code === 1014)) || /quota/i.test(msg)) {
+        return "storage is full";
+      }
+      return "storage is not available";
+    }
+    function storageWrite(fn) {
+      if (!storageAvailable()) return "storage is not available";
+      try {
+        fn();
+        return "";
+      } catch (e) {
+        return storageError(e);
+      }
+    }
+    function dropClosure(ptr) {
+      if (!ptr || !instance || typeof instance.exports.__vel_drop_closure !== "function") return;
+      try { instance.exports.__vel_drop_closure(ptr); } catch (e) {}
+    }
+    function callClosure0(ptr) {
+      if (!instance || typeof instance.exports.__vel_call_closure0 !== "function") return;
+      instance.exports.__vel_call_closure0(ptr);
+    }
+    function callClosure2is(ptr, status, body) {
+      if (!instance || typeof instance.exports.__vel_call_closure2is !== "function") return;
+      var bodyPtr = writeString(body);
+      instance.exports.__vel_call_closure2is(ptr, BigInt(status), bodyPtr);
+    }
+    function callClosure1s(ptr, message) {
+      if (!instance || typeof instance.exports.__vel_call_closure1s !== "function") return;
+      var msgPtr = writeString(message);
+      instance.exports.__vel_call_closure1s(ptr, msgPtr);
+    }
 
     var env = {
       print_i64: function (v) {
@@ -416,6 +478,155 @@
         var text = readString(ptr);
         if (onLog) onLog(text);
         else if (typeof console !== "undefined" && console.log) console.log(text);
+      },
+
+      // Browser storage (v0.14). storage_set/remove/clear return "" on success
+      // or a clear error string; storage_get returns "" for a missing key.
+      web_storage_available: function () {
+        return storageAvailable() ? 1 : 0;
+      },
+      web_storage_get: function (keyPtr) {
+        if (!storageAvailable()) return writeString("");
+        try {
+          var value = storage.getItem(readString(keyPtr));
+          return writeString(value == null ? "" : String(value));
+        } catch (e) {
+          return writeString("");
+        }
+      },
+      web_storage_set: function (keyPtr, valuePtr) {
+        var key = readString(keyPtr);
+        var value = readString(valuePtr);
+        return writeString(storageWrite(function () { storage.setItem(key, value); }));
+      },
+      web_storage_remove: function (keyPtr) {
+        var key = readString(keyPtr);
+        return writeString(storageWrite(function () { storage.removeItem(key); }));
+      },
+      web_storage_clear: function () {
+        return writeString(storageWrite(function () { storage.clear(); }));
+      },
+
+      // Timers (v0.14): closures stay alive until the timeout fires or the
+      // interval is cleared, then the loader drops them.
+      web_set_timeout: function (delayBits, closurePtr) {
+        var id = ++timerSeq;
+        var delay = Number(delayBits);
+        if (!(delay >= 0)) delay = 0;
+        var entry = { nativeId: null, closure: closurePtr };
+        timeouts.set(id, entry);
+        var schedule = timerSetTimeout || function (fn, ms) { return setTimeout(fn, ms); };
+        entry.nativeId = schedule(function () {
+          var cur = timeouts.get(id);
+          if (!cur) return;
+          timeouts.delete(id);
+          try { callClosure0(cur.closure); } finally { dropClosure(cur.closure); }
+        }, delay);
+        return BigInt(id);
+      },
+      web_clear_timeout: function (idBits) {
+        var id = Number(idBits);
+        var entry = timeouts.get(id);
+        if (!entry) return;
+        timeouts.delete(id);
+        var cancel = timerClearTimeout || function (handle) { clearTimeout(handle); };
+        cancel(entry.nativeId);
+        dropClosure(entry.closure);
+      },
+      web_set_interval: function (delayBits, closurePtr) {
+        var id = ++timerSeq;
+        var delay = Number(delayBits);
+        if (!(delay >= 0)) delay = 0;
+        var entry = { nativeId: null, closure: closurePtr };
+        intervals.set(id, entry);
+        var schedule = timerSetInterval || function (fn, ms) { return setInterval(fn, ms); };
+        entry.nativeId = schedule(function () {
+          var cur = intervals.get(id);
+          if (!cur) return;
+          try {
+            callClosure0(cur.closure);
+          } catch (e) {
+            var cancel = timerClearInterval || function (handle) { clearInterval(handle); };
+            cancel(cur.nativeId);
+            intervals.delete(id);
+            dropClosure(cur.closure);
+            throw e;
+          }
+        }, delay);
+        return BigInt(id);
+      },
+      web_clear_interval: function (idBits) {
+        var id = Number(idBits);
+        var entry = intervals.get(id);
+        if (!entry) return;
+        intervals.delete(id);
+        var cancel = timerClearInterval || function (handle) { clearInterval(handle); };
+        cancel(entry.nativeId);
+        dropClosure(entry.closure);
+      },
+
+      // Network fetch (v0.14): on_done(status, body) or on_error(message);
+      // closures move to the loader and are dropped after one callback runs.
+      web_fetch: function (urlPtr, timeoutBits, donePtr, errorPtr) {
+        var url = readString(urlPtr);
+        var timeoutMs = Number(timeoutBits);
+        if (!(timeoutMs > 0)) timeoutMs = 10000;
+        var settled = false;
+        var timerId = null;
+        var controller = typeof AbortController === "function" ? new AbortController() : null;
+        var doneClosure = donePtr;
+        var errorClosure = errorPtr;
+        var schedule = timerSetTimeout || function (fn, ms) { return setTimeout(fn, ms); };
+        var cancel = timerClearTimeout || function (handle) { clearTimeout(handle); };
+        function cleanupTimer() {
+          if (timerId !== null) {
+            cancel(timerId);
+            timerId = null;
+          }
+        }
+        function dropBoth() {
+          dropClosure(doneClosure);
+          dropClosure(errorClosure);
+        }
+        function finishDone(status, text) {
+          if (settled) return;
+          settled = true;
+          cleanupTimer();
+          try { callClosure2is(doneClosure, status, text); } finally { dropBoth(); }
+        }
+        function finishError(message) {
+          if (settled) return;
+          settled = true;
+          cleanupTimer();
+          try { callClosure1s(errorClosure, message); } finally { dropBoth(); }
+        }
+        timerId = schedule(function () {
+          timerId = null;
+          if (settled) return;
+          settled = true;
+          if (controller) { try { controller.abort(); } catch (e) {} }
+          try { callClosure1s(errorClosure, "request timed out after " + timeoutMs + " ms"); } finally { dropBoth(); }
+        }, timeoutMs);
+        var request;
+        try {
+          if (typeof fetchFn !== "function") throw new Error("fetch is not available");
+          request = fetchFn(url, controller ? { signal: controller.signal } : undefined);
+        } catch (err) {
+          var thrown = err && err.message ? String(err.message) : String(err);
+          Promise.resolve().then(function () { finishError("fetch failed: " + thrown); });
+          return;
+        }
+        Promise.resolve(request).then(function (res) {
+          if (settled || !res) return;
+          return Promise.resolve(res.text()).then(function (body) {
+            if (settled) return;
+            finishDone(res.status, body == null ? "" : String(body));
+          });
+        }).catch(function (err) {
+          if (settled) return;
+          var msg = err && err.message ? String(err.message) : String(err);
+          finishError("fetch failed: " + msg);
+        });
       },
     };
 

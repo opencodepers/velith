@@ -83,6 +83,13 @@ const presets = [
     entry: "main.vel",
     files: [{ name: "main.vel", source: repoFile("examples/playground/json.vel") }],
   },
+  {
+    id: "live",
+    name: "Storage + fetch",
+    description: "Saves and loads text in browser storage, fetches live weather JSON from Open-Meteo and runs a timer.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/live.vel") }],
+  },
 ];
 
 const virtualModules = {

@@ -1,0 +1,115 @@
+// weather: a live weather reader using web::fetch and std/json (v0.14).
+import web
+import std::json as json
+
+fn city_url(city: String) -> String {
+    if city == "Tokyo" {
+        return "https://api.open-meteo.com/v1/forecast?latitude=35.68&longitude=139.69&current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto"
+    }
+    if city == "New York" {
+        return "https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto"
+    }
+    return "https://api.open-meteo.com/v1/forecast?latitude=52.52&longitude=13.41&current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=auto"
+}
+
+fn fmt_number(value: Float) -> String {
+    return from_float(round(value * 10.0) / 10.0)
+}
+
+fn set_active_city(city: String) {
+    let ids: List<String> = ["city-berlin", "city-tokyo", "city-new-york"]
+    let names: List<String> = ["Berlin", "Tokyo", "New York"]
+    var i = 0
+    while i < len(ids) {
+        let btn = web::by_id(ids[i])
+        if names[i] == city {
+            web::set_attr(btn, "aria-current", "true")
+        } else {
+            web::set_attr(btn, "aria-current", "false")
+        }
+        i = i + 1
+    }
+}
+
+fn show_loading(city: String) {
+    web::set_attr(web::by_id("weather-panel"), "data-state", "loading")
+    web::set_text(web::by_id("weather-city"), city)
+    web::set_text(web::by_id("weather-temp"), "...")
+    web::set_text(web::by_id("weather-humidity"), "...")
+    web::set_text(web::by_id("weather-wind"), "...")
+    web::set_text(web::by_id("weather-error"), "")
+    web::set_text(web::by_id("weather-status"), "Loading {city}...")
+    set_active_city(city)
+}
+
+fn show_error(city: String, message: String) {
+    web::set_attr(web::by_id("weather-panel"), "data-state", "error")
+    web::set_text(web::by_id("weather-city"), city)
+    web::set_text(web::by_id("weather-temp"), "—")
+    web::set_text(web::by_id("weather-humidity"), "—")
+    web::set_text(web::by_id("weather-wind"), "—")
+    web::set_text(web::by_id("weather-error"), message)
+    web::set_text(web::by_id("weather-status"), "Request failed. Press Retry to try again.")
+    set_active_city(city)
+}
+
+fn load_city(city: String, seq: List<Int>, current: List<String>) {
+    let token = seq[0] + 1
+    remove_at(seq, 0)
+    insert(seq, 0, token)
+    remove_at(current, 0)
+    insert(current, 0, city)
+    show_loading(city)
+    fn on_done(status: Int, body: String) {
+        if seq[0] != token {
+            return
+        }
+        if status != 200 {
+            show_error(
+                city,
+                "The weather service answered HTTP {from_int(status)}. Press Retry to try again.",
+            )
+            return
+        }
+        let doc = json::parse(body)
+        let now = json::get(doc, "current")
+        let temp = json::as_number(json::get(now, "temperature_2m"))
+        let humidity = json::as_number(json::get(now, "relative_humidity_2m"))
+        let wind = json::as_number(json::get(now, "wind_speed_10m"))
+        let at = json::as_string(json::get(now, "time"))
+        web::set_attr(web::by_id("weather-panel"), "data-state", "ready")
+        web::set_text(web::by_id("weather-city"), city)
+        web::set_text(web::by_id("weather-temp"), fmt_number(temp) + " °C")
+        web::set_text(web::by_id("weather-humidity"), fmt_number(humidity) + " %")
+        web::set_text(web::by_id("weather-wind"), fmt_number(wind) + " km/h")
+        web::set_text(web::by_id("weather-error"), "")
+        web::set_text(web::by_id("weather-status"), "Updated {city} at {at}.")
+    }
+    fn on_error(msg: String) {
+        if seq[0] != token {
+            return
+        }
+        show_error(city, "Could not load {city}: {msg}. Press Retry to try again.")
+    }
+    web::fetch(city_url(city), on_done, on_error, 8000)
+}
+
+fn main() {
+    let seq: List<Int> = [0]
+    let current: List<String> = ["Berlin"]
+    fn on_city(target: Node) {
+        let city = web::get_attr(target, "data-city")
+        if len(city) > 0 {
+            load_city(city, seq, current)
+        }
+    }
+    fn on_retry() {
+        load_city(current[0], seq, current)
+    }
+    let cityIds: List<String> = ["city-berlin", "city-tokyo", "city-new-york"]
+    for id in cityIds {
+        web::on(web::by_id(id), "click", on_city)
+    }
+    web::on(web::by_id("weather-retry"), "click", on_retry)
+    load_city("Berlin", seq, current)
+}

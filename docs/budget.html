@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Budget app · Velith</title>
-  <meta name="description" content="A budget tracker written in Velith and compiled to WebAssembly. Capturing event handlers keep the expense list, filter and totals in memory.">
+  <meta name="description" content="A budget tracker written in Velith and compiled to WebAssembly. Expenses are saved in browser storage and loaded on start.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -33,6 +33,7 @@
     <div class="top-right">
       <a class="pill-btn wide-only" href="index.html">Demos</a>
       <a class="pill-btn wide-only" href="app.html">Tasks app</a>
+      <a class="pill-btn wide-only" href="weather.html">Weather</a>
       <a class="pill-btn wide-only" href="todo.html">Todo CLI</a>
       <a class="pill-btn wide-only" href="playground.html">Playground</a>
       <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
@@ -60,7 +61,7 @@
     <main id="main" class="tool-page" tabindex="-1">
       <p class="kicker">App / Built in Velith</p>
       <h1 class="display">Small budget, <em>real state.</em></h1>
-      <p class="lead">This page runs <code>budget.wasm</code>. Event handlers are Velith functions that capture shared list cells, so adding, filtering and deleting expenses keeps state between clicks.</p>
+      <p class="lead">This page runs <code>budget.wasm</code>. Expenses are saved in browser storage with <code>web::storage_set</code> and loaded on start, so they stay after a reload. Event handlers capture shared list cells for add, filter, delete and reset.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/budget.vel">budget.vel source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
@@ -90,6 +91,7 @@
               </div>
               <div class="budget-field budget-field-btn">
                 <button id="add-expense" class="btn accent" type="button">Add expense</button>
+                <button id="reset-expenses" class="btn ghost" type="button">Reset</button>
               </div>
             </div>
           </div>
@@ -101,13 +103,13 @@
           </div>
           <p id="expense-empty" class="expense-empty" aria-live="polite"></p>
           <ul id="expense-list" class="expense-list" aria-label="Expense list"></ul>
-          <p class="app-hint">State lives in Wasm memory. Add an expense, filter with the rail, or delete a row. The list and totals redraw after each change.</p>
+          <p class="app-hint">Expenses are stored in this browser's storage under <code>velith-budget-expenses-v1</code>. Add an expense, filter with the rail, delete a row, or use Reset to clear them. The list and totals redraw after each change.</p>
         </section>
 
         <aside class="tool-card app-side" aria-labelledby="how-title">
           <div class="tool-head">
             <span class="label" id="how-title">Totals by category</span>
-            <span class="meta">In memory</span>
+            <span class="meta">Browser storage</span>
           </div>
           <ul class="budget-cats">
             <li><span class="cat-dot" data-category="Food" aria-hidden="true"></span><span>Food</span><strong id="total-food">$0.00</strong></li>
@@ -116,12 +118,13 @@
             <li><span class="cat-dot" data-category="Other" aria-hidden="true"></span><span>Other</span><strong id="total-other">$0.00</strong></li>
           </ul>
           <ul class="app-notes">
-            <li><code>main</code> creates two shared list cells: the <code>Expense</code> list and the active filter.</li>
-            <li>Local handler functions capture those cells by value and change them with <code>push</code>, <code>insert</code> and <code>remove_at</code>.</li>
-            <li><code>web::on(node, "click", handler)</code> takes a function value, so each button and the list container get a capturing closure.</li>
-            <li><code>sort</code>, <code>split</code>, <code>trim</code>, <code>round</code> and <code>floor</code> handle the text and totals.</li>
+            <li><code>main</code> loads expenses from browser storage and keeps two shared list cells: the <code>Expense</code> list and the active filter.</li>
+            <li><code>web::storage_set</code> saves the list as JSON with <code>std/json</code> after every add, delete and reset. <code>web::storage_get</code> loads it on start.</li>
+            <li>Local handler functions capture those cells by value and change them with <code>push</code>, <code>insert</code>, <code>remove_at</code> and <code>pop</code>.</li>
+            <li><code>web::on(node, "click", handler)</code> takes a function value, so each button, reset and the list container get a capturing closure.</li>
+            <li>When storage is not available or full, the status line shows the error instead of hiding it.</li>
           </ul>
-          <p class="app-hint">Reload the page to start again with the four sample expenses.</p>
+          <p class="app-hint">Reload the page to load the saved expenses again. Reset removes the saved list and returns to the empty state.</p>
         </aside>
       </div>
 
