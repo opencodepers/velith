@@ -18,7 +18,7 @@
 
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-import { exprType, listElemType } from "./ir.ts";
+import { exprType, isFnType, listElemType, parseFnType } from "./ir.ts";
 import { WEB_FUNCTION_ORDER, WEB_FUNCTIONS, webImportName } from "./web.ts";
 
 const I32 = 0x7f;
@@ -278,7 +278,8 @@ type HelperName =
   | "list_new"
   | "list_push"
   | "list_len"
-  | "list_at";
+  | "list_at"
+  | "drop_closure";
 
 const RUNTIME_ORDER: HelperName[] = [
   "alloc",
@@ -294,6 +295,7 @@ const RUNTIME_ORDER: HelperName[] = [
   "list_push",
   "list_len",
   "list_at",
+  "drop_closure",
 ];
 
 type HelperIndices = Record<HelperName, number>;
@@ -321,7 +323,7 @@ function bodyBytes(locals: number[], code: Code): number[] {
   return out.bytes;
 }
 
-function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number): number[][] {
+function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number): number[][] {
   const bodies: number[][] = [];
 
   // __vel_alloc(size: i32) -> i32. Best-fit free-list allocator with a bump top.
@@ -937,6 +939,21 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number): numb
     bodies.push(bodyBytes([], c));
   }
 
+  // drop_closure(ptr): release; at zero call the env-drop table entry, then free.
+  {
+    const c = new Code();
+    emitReleasePrologue(c);
+    c.lget(0);
+    c.lget(0);
+    c.load32(SLOT);
+    c.op(0x11);
+    c.uleb(closureDropType);
+    c.uleb(0);
+    c.lget(0);
+    c.call(h.free_raw);
+    bodies.push(bodyBytes([I32], c));
+  }
+
   return bodies;
 }
 
@@ -949,7 +966,7 @@ function isEnumName(t: IrType, mod: IrModule): boolean {
 }
 
 function isHeapType(t: IrType, mod: IrModule): boolean {
-  return t === "String" || t.startsWith("List<") || isStructName(t, mod) || isEnumName(t, mod);
+  return t === "String" || t.startsWith("List<") || isStructName(t, mod) || isEnumName(t, mod) || isFnType(t);
 }
 
 function valtypeOf(t: IrType, mod: IrModule): number | null {
@@ -1014,7 +1031,7 @@ function unsupportedType(t: IrType, mod: IrModule): string | null {
     const elem = listElemType(t);
     return elem === null ? `the Wasm back end does not support the type \`${t}\`` : unsupportedType(elem, mod);
   }
-  if (isStructName(t, mod) || isEnumName(t, mod)) return null;
+  if (isStructName(t, mod) || isEnumName(t, mod) || isFnType(t)) return null;
   return `the Wasm back end does not support \`${t}\``;
 }
 
@@ -1039,6 +1056,38 @@ function rejectUnsupported(mod: IrModule): void {
       case "call":
         ensure(e.type, e.pos);
         for (const a of e.args) checkExpr(a);
+        return;
+      case "closure":
+        ensure(e.fnType, e.pos);
+        ensure(e.type, e.pos);
+        for (const c of e.captures) {
+          ensure(c.type, e.pos);
+          checkExpr(c.value);
+        }
+        return;
+      case "call_fn":
+        ensure(e.fnType, e.pos);
+        ensure(e.type, e.pos);
+        checkExpr(e.callee);
+        for (const a of e.args) checkExpr(a);
+        return;
+      case "map":
+      case "filter":
+        ensure(e.fnType, e.pos);
+        ensure(e.elemType, e.pos);
+        ensure(e.type, e.pos);
+        if (e.kind === "map") ensure(e.outType, e.pos);
+        checkExpr(e.list);
+        checkExpr(e.fn);
+        return;
+      case "fold":
+        ensure(e.fnType, e.pos);
+        ensure(e.elemType, e.pos);
+        ensure(e.accType, e.pos);
+        ensure(e.type, e.pos);
+        checkExpr(e.list);
+        checkExpr(e.init);
+        checkExpr(e.fn);
         return;
       case "print":
         ensure(e.argType, e.pos);
@@ -1178,6 +1227,8 @@ interface WasmContext {
   cloneIndex: (t: IrType) => number;
   literalPtr: (value: string) => number;
   importNames: Map<IrType, string>;
+  fnTypeIndex: (fnType: IrType) => number;
+  closureInfo: (fnName: string) => { call: number; drop: number };
 }
 
 class WasmFunction {
@@ -1193,13 +1244,28 @@ class WasmFunction {
 
   constructor(fn: IrFunction, ctx: WasmContext) {
     this.fn = fn;
-    this.paramCount = fn.params.length;
+    const hasEnv = (fn.captures?.length ?? 0) > 0;
+    const base = hasEnv ? 1 : 0;
+    this.paramCount = base + fn.params.length;
     this.ctx = ctx;
     this.mod = ctx.mod;
     this.scopes.push(new Map());
     this.scopeVars.push([]);
     for (let k = 0; k < fn.params.length; k++) {
-      this.scopes[0]!.set(fn.params[k]!.name, k);
+      this.scopes[0]!.set(fn.params[k]!.name, base + k);
+    }
+    if (fn.captures) {
+      for (let k = 0; k < fn.captures.length; k++) {
+        const cap = fn.captures[k]!;
+        const idx = this.declareTemp(cap.type);
+        this.getLocal(0);
+        const off = SLOT * (2 + k);
+        if (cap.type === "Int") this.w.load64(off);
+        else if (cap.type === "Float") this.w.loadF64(off);
+        else this.w.load32(off);
+        this.setLocal(idx);
+        this.scopes[0]!.set(cap.name, idx);
+      }
     }
   }
 
@@ -1209,6 +1275,14 @@ class WasmFunction {
 
   ifVoid(): void {
     this.op(0x04, 0x40);
+  }
+
+  blockVoid(): void {
+    this.op(0x02, 0x40);
+  }
+
+  loopVoid(): void {
+    this.op(0x03, 0x40);
   }
 
   end(): void {
@@ -1898,6 +1972,161 @@ class WasmFunction {
     throw new Error(`internal error: builtin ${e.name} reached the Wasm back end`);
   }
 
+  /** Call a closure local with arguments already in locals; leaves result on stack. */
+  callClosure(fnLocal: number, fnType: IrType, args: { idx: number; type: IrType }[]): void {
+    this.getLocal(fnLocal);
+    for (const a of args) this.getLocal(a.idx);
+    this.getLocal(fnLocal);
+    this.w.load32(0);
+    this.op(0x11);
+    this.w.uleb(this.ctx.fnTypeIndex(fnType));
+    this.w.uleb(0);
+  }
+
+  emitLoadListElem(list: number, index: number, elemType: IrType): number {
+    this.getLocal(list);
+    this.getLocal(index);
+    this.callHelper("list_at");
+    const addr = this.declareTemp("Int");
+    this.locals[this.locals.length - 1] = I32;
+    this.setLocal(addr);
+    const res = this.declareTemp(elemType);
+    if (this.isHeap(elemType)) {
+      this.getLocal(addr);
+      this.w.load32(0);
+      this.cloneTop(elemType);
+    } else {
+      this.getLocal(addr);
+      this.emitLoadAt(elemType);
+    }
+    this.setLocal(res);
+    return res;
+  }
+
+  emitPushListElem(list: number, value: number, elemType: IrType): void {
+    this.getLocal(list);
+    this.getLocal(value);
+    if (elemType === "Float") this.op(0xbd);
+    else if (elemType === "Bool") this.op(0xad);
+    else if (this.isHeap(elemType)) this.op(0xad);
+    this.callHelper("list_push");
+  }
+
+  fnBuiltin(e: Extract<IrExpr, { kind: "map" | "filter" | "fold" }>): void {
+    this.expr(e.list);
+    const list = this.declareTemp(exprType(e.list));
+    this.setLocal(list);
+    let acc = -1;
+    if (e.kind === "fold") {
+      acc = this.declareTemp(e.accType);
+      this.expr(e.init);
+      this.setLocal(acc);
+    }
+    this.expr(e.fn);
+    const fn = this.declareTemp(e.fnType);
+    this.setLocal(fn);
+    if (e.kind === "map" || e.kind === "filter") {
+      this.callHelper("list_new");
+      const out = this.declareTemp(e.type);
+      this.setLocal(out);
+      const i = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.op(0x42);
+      this.w.sleb(0n, 64);
+      this.setLocal(i);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.getLocal(list);
+      this.callHelper("list_len");
+      this.op(0x59);
+      this.op(0x0d);
+      this.w.uleb(1);
+      const item = this.emitLoadListElem(list, i, e.elemType);
+      this.callClosure(fn, e.fnType, [{ idx: item, type: e.elemType }]);
+      if (e.kind === "map") {
+        const res = this.declareTemp(e.outType);
+        this.setLocal(res);
+        if (this.isHeap(e.elemType)) {
+          this.getLocal(item);
+          this.dropTop(e.elemType);
+        }
+        this.emitPushListElem(out, res, e.outType);
+      } else {
+        const keep = this.declareTemp("Bool");
+        this.setLocal(keep);
+        this.getLocal(keep);
+        this.ifVoid();
+        this.emitPushListElem(out, item, e.elemType);
+        if (this.isHeap(e.elemType)) {
+          this.op(0x05);
+          this.getLocal(item);
+          this.dropTop(e.elemType);
+        }
+        this.end();
+      }
+      this.getLocal(i);
+      this.op(0x42);
+      this.w.sleb(1n, 64);
+      this.op(0x7c);
+      this.setLocal(i);
+      this.op(0x0c);
+      this.w.uleb(0);
+      this.end();
+      this.end();
+      this.getLocal(fn);
+      this.dropTop(e.fnType);
+      this.getLocal(list);
+      this.dropTop(exprType(e.list));
+      this.getLocal(out);
+      return;
+    }
+    const i = this.declareTemp("Int");
+    this.locals[this.locals.length - 1] = I64;
+    this.op(0x42);
+    this.w.sleb(0n, 64);
+    this.setLocal(i);
+    this.blockVoid();
+    this.loopVoid();
+    this.getLocal(i);
+    this.getLocal(list);
+    this.callHelper("list_len");
+    this.op(0x59);
+    this.op(0x0d);
+    this.w.uleb(1);
+    const item = this.emitLoadListElem(list, i, e.elemType);
+    this.callClosure(fn, e.fnType, [
+      { idx: acc, type: e.accType },
+      { idx: item, type: e.elemType },
+    ]);
+    const next = this.declareTemp(e.accType);
+    this.setLocal(next);
+    if (this.isHeap(e.accType)) {
+      this.getLocal(acc);
+      this.dropTop(e.accType);
+    }
+    this.getLocal(next);
+    this.setLocal(acc);
+    if (this.isHeap(e.elemType)) {
+      this.getLocal(item);
+      this.dropTop(e.elemType);
+    }
+    this.getLocal(i);
+    this.op(0x42);
+    this.w.sleb(1n, 64);
+    this.op(0x7c);
+    this.setLocal(i);
+    this.op(0x0c);
+    this.w.uleb(0);
+    this.end();
+    this.end();
+    this.getLocal(fn);
+    this.dropTop(e.fnType);
+    this.getLocal(list);
+    this.dropTop(exprType(e.list));
+    this.getLocal(acc);
+  }
+
   expr(e: IrExpr): void {
     switch (e.kind) {
       case "int":
@@ -2200,6 +2429,78 @@ class WasmFunction {
         if (resT !== null) this.getLocal(resT);
         return;
       }
+      case "closure": {
+        const capTemps: { idx: number; type: IrType }[] = [];
+        for (const cap of e.captures) {
+          this.expr(cap.value);
+          const t = this.declareTemp(cap.type);
+          this.setLocal(t);
+          capTemps.push({ idx: t, type: cap.type });
+        }
+        this.op(0x41);
+        this.w.sleb(BigInt(SLOT * (2 + e.captures.length)), 32);
+        this.callHelper("alloc");
+        const box = this.declareTemp(e.type);
+        this.setLocal(box);
+        const info = this.ctx.closureInfo(e.fnName);
+        this.getLocal(box);
+        this.op(0x41);
+        this.w.sleb(BigInt(info.call), 32);
+        this.w.store32(0);
+        this.getLocal(box);
+        this.op(0x41);
+        this.w.sleb(BigInt(info.drop), 32);
+        this.w.store32(SLOT);
+        for (let k = 0; k < capTemps.length; k++) {
+          const cap = e.captures[k]!;
+          this.getLocal(box);
+          const off = SLOT * (2 + k);
+          if (off !== 0) {
+            this.op(0x41);
+            this.w.sleb(BigInt(off), 32);
+            this.op(0x6a);
+          }
+          this.getLocal(capTemps[k]!.idx);
+          this.emitStoreAt(cap.type);
+        }
+        this.getLocal(box);
+        return;
+      }
+      case "call_fn": {
+        this.expr(e.callee);
+        const callee = this.declareTemp(e.fnType);
+        this.setLocal(callee);
+        const argTemps: { idx: number; type: IrType }[] = [];
+        for (const a of e.args) {
+          const at = exprType(a);
+          this.expr(a);
+          const t = this.declareTemp(at);
+          this.setLocal(t);
+          argTemps.push({ idx: t, type: at });
+        }
+        this.callClosure(callee, e.fnType, argTemps);
+        let res: number | null = null;
+        if (e.type !== "Unit") {
+          res = this.declareTemp(e.type);
+          this.setLocal(res);
+        }
+        for (let k = argTemps.length - 1; k >= 0; k--) {
+          const a = argTemps[k]!;
+          if (this.isHeap(a.type)) {
+            this.getLocal(a.idx);
+            this.dropTop(a.type);
+          }
+        }
+        this.getLocal(callee);
+        this.dropTop(e.fnType);
+        if (res !== null) this.getLocal(res);
+        return;
+      }
+      case "map":
+      case "filter":
+      case "fold":
+        this.fnBuiltin(e);
+        return;
       case "push": {
         const listType = exprType(e.list);
         this.expr(e.list);
@@ -2306,7 +2607,7 @@ function emitCloneField(
     c.load32(off);
     c.call(cloneIndex(ft));
     c.store32(off);
-  } else if (ft === "String" || ft.startsWith("List<")) {
+  } else if (ft === "String" || ft.startsWith("List<") || isFnType(ft)) {
     c.lget(newLocal);
     c.lget(oldLocal);
     c.load32(off);
@@ -2360,13 +2661,55 @@ export function generateWasm(mod: IrModule): Uint8Array {
     if (isHeapType(t, mod)) usedHeapTypes.add(t);
     const elem = listElemType(t);
     if (elem !== null) visitType(elem);
+    if (isFnType(t)) {
+      const parts = parseFnType(t);
+      for (const p of parts.params) visitType(p);
+      visitType(parts.ret);
+    }
     const st = structInfo(mod, t);
     if (st) for (const f of st.fields) visitType(f.type);
     const en = enumInfo(mod, t);
     if (en) for (const v of en.variants) for (const ft of v.fields) visitType(ft);
   };
+  const closureTargets = new Map<string, IrFunction>();
   const scanExpr = (e: IrExpr): void => {
     switch (e.kind) {
+      case "closure": {
+        const target = mod.functions.find((f) => f.name === e.fnName);
+        if (!target) throw new Error(`internal error: closure target ${e.fnName} not found`);
+        closureTargets.set(e.fnName, target);
+        visitType(e.fnType);
+        visitType(e.type);
+        for (const c of e.captures) {
+          visitType(c.type);
+          scanExpr(c.value);
+        }
+        return;
+      }
+      case "call_fn":
+        visitType(e.fnType);
+        visitType(e.type);
+        scanExpr(e.callee);
+        for (const a of e.args) scanExpr(a);
+        return;
+      case "map":
+      case "filter":
+        visitType(e.type);
+        visitType(e.fnType);
+        visitType(e.elemType);
+        if (e.kind === "map") visitType(e.outType);
+        scanExpr(e.list);
+        scanExpr(e.fn);
+        return;
+      case "fold":
+        visitType(e.type);
+        visitType(e.fnType);
+        visitType(e.elemType);
+        visitType(e.accType);
+        scanExpr(e.list);
+        scanExpr(e.init);
+        scanExpr(e.fn);
+        return;
       case "string":
         addLiteral(e.value);
         visitType("String");
@@ -2515,6 +2858,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   for (const fn of mod.functions) {
     visitType(fn.returnType);
     for (const p of fn.params) visitType(p.type);
+    if (fn.captures) for (const c of fn.captures) visitType(c.type);
     scanBlock(fn.body);
   }
 
@@ -2575,6 +2919,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
     list_push: internType([I32, I64], []),
     list_len: internType([I32], [I64]),
     list_at: internType([I32, I64], [I32]),
+    drop_closure: internType([I32], []),
   };
   const helperIndices = {} as HelperIndices;
   RUNTIME_ORDER.forEach((name, k) => {
@@ -2582,12 +2927,13 @@ export function generateWasm(mod: IrModule): Uint8Array {
   });
 
   // Generated drop and clone functions for each concrete heap type.
-  const dropTypes = [...usedHeapTypes].filter((t) => t !== "String").sort();
+  const dropTypes = [...usedHeapTypes].filter((t) => t !== "String" && !isFnType(t)).sort();
   const dropBase = helperBase + RUNTIME_ORDER.length;
   const dropMap = new Map<IrType, number>();
   dropMap.set("String", helperIndices.drop_string);
   dropTypes.forEach((t, k) => dropMap.set(t, dropBase + k));
   const dropIndex = (t: IrType): number => {
+    if (isFnType(t)) return helperIndices.drop_closure;
     const idx = dropMap.get(t);
     if (idx === undefined) throw new Error(`internal error: no drop function for ${t}`);
     return idx;
@@ -2611,11 +2957,58 @@ export function generateWasm(mod: IrModule): Uint8Array {
   const fnIndices = new Map<string, number>();
   for (let k = 0; k < mod.functions.length; k++) {
     const fn: IrFunction = mod.functions[k]!;
-    const params = fn.params.map((p) => valtypeOf(p.type, mod));
-    if (params.some((p) => p === null)) throw new Error(`internal error: bad parameter type in ${fn.name}`);
+    const params: number[] = [];
+    if ((fn.captures?.length ?? 0) > 0) params.push(I32);
+    for (const p of fn.params) {
+      const vt = valtypeOf(p.type, mod);
+      if (vt === null) throw new Error(`internal error: bad parameter type in ${fn.name}`);
+      params.push(vt);
+    }
     const ret = valtypeOf(fn.returnType, mod);
-    fnTypeIdx.set(fn.name, internType(params as number[], ret === null ? [] : [ret]));
+    fnTypeIdx.set(fn.name, internType(params, ret === null ? [] : [ret]));
     fnIndices.set(fn.name, fnBase + k);
+  }
+
+  // Closures: wrapper functions for non-capturing targets, environment-drop
+  // functions for every target, a function table and call_indirect type map.
+  interface ClosurePlan {
+    target: IrFunction;
+    wrapperIdx: number | null;
+    dropIdx: number;
+    wrapperTypeIdx: number | null;
+    fnType: IrType;
+  }
+  const closurePlans: ClosurePlan[] = [];
+  const closureInfoMap = new Map<string, { call: number; drop: number }>();
+  const closureTypeByFnType = new Map<IrType, number>();
+  const tableEntries: number[] = [];
+  let nextFnIndex = fnBase + mod.functions.length;
+  const emptyDropType = internType([I32], []);
+  void emptyDropType;
+  for (const target of closureTargets.values()) {
+    const fnType = `fn(${target.params.map((p) => p.type).join(",")})->${target.returnType}`;
+    const cparams: number[] = [I32];
+    for (const p of target.params) {
+      const vt = valtypeOf(p.type, mod);
+      if (vt === null) throw new Error(`internal error: bad closure parameter type in ${target.name}`);
+      cparams.push(vt);
+    }
+    const ret = valtypeOf(target.returnType, mod);
+    closureTypeByFnType.set(fnType, internType(cparams, ret === null ? [] : [ret]));
+    let wrapperIdx: number | null = null;
+    let wrapperTypeIdx: number | null = null;
+    if ((target.captures?.length ?? 0) === 0) {
+      wrapperIdx = nextFnIndex++;
+      wrapperTypeIdx = internType(cparams, ret === null ? [] : [ret]);
+    }
+    const dropIdx = nextFnIndex++;
+    const callFnIdx = (target.captures?.length ?? 0) > 0 ? fnIndices.get(target.name)! : wrapperIdx!;
+    const callPos = tableEntries.length;
+    tableEntries.push(callFnIdx);
+    const dropPos = tableEntries.length;
+    tableEntries.push(dropIdx);
+    closureInfoMap.set(target.name, { call: callPos, drop: dropPos });
+    closurePlans.push({ target, wrapperIdx, dropIdx, wrapperTypeIdx, fnType });
   }
 
   const heapStart = (dataOffset + 7) & ~7;
@@ -2653,14 +3046,29 @@ export function generateWasm(mod: IrModule): Uint8Array {
   // Function section: runtime helpers, generated drop/clone functions, user functions.
   {
     const w = new Writer();
-    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length);
+    const closureFnCount = closurePlans.reduce((n, p) => n + (p.wrapperIdx !== null ? 1 : 0) + 1, 0);
+    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount);
     for (const name of RUNTIME_ORDER) w.uleb(helperTypeIdx[name]);
     const dropType = internType([I32], []);
     for (let k = 0; k < dropTypes.length; k++) w.uleb(dropType);
     const cloneType = internType([I32], [I32]);
     for (let k = 0; k < cloneTypes.length; k++) w.uleb(cloneType);
     for (const fn of mod.functions) w.uleb(fnTypeIdx.get(fn.name)!);
+    for (const plan of closurePlans) {
+      if (plan.wrapperIdx !== null) w.uleb(plan.wrapperTypeIdx!);
+      w.uleb(dropType);
+    }
     sections.push({ id: 3, data: w.bytes });
+  }
+
+  // Table section: closure call wrappers and environment-drop functions.
+  {
+    const w = new Writer();
+    w.uleb(1);
+    w.byte(0x70);
+    w.byte(0x00);
+    w.uleb(tableEntries.length);
+    sections.push({ id: 4, data: w.bytes });
   }
 
   // Memory section: one memory, no maximum.
@@ -2706,6 +3114,19 @@ export function generateWasm(mod: IrModule): Uint8Array {
     w.byte(0x00);
     w.uleb(helperIndices.alloc);
     sections.push({ id: 7, data: w.bytes });
+  }
+
+  // Element section: fill the closure table.
+  if (tableEntries.length > 0) {
+    const w = new Writer();
+    w.uleb(1);
+    w.uleb(0);
+    w.byte(0x41);
+    w.sleb(0n, 32);
+    w.byte(0x0b);
+    w.uleb(tableEntries.length);
+    for (const idx of tableEntries) w.uleb(idx);
+    sections.push({ id: 9, data: w.bytes });
   }
 
   // Generated drop and clone bodies.
@@ -2840,7 +3261,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const w = new Writer();
     const bodies: number[][] = [];
-    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr));
+    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr, helperTypeIdx.free_raw));
     bodies.push(...generatedBodies);
     const ctx: WasmContext = {
       mod,
@@ -2863,11 +3284,40 @@ export function generateWasm(mod: IrModule): Uint8Array {
         return ptr;
       },
       importNames,
+      fnTypeIndex: (fnType) => {
+        const idx = closureTypeByFnType.get(fnType);
+        if (idx === undefined) throw new Error(`internal error: no closure type for ${fnType}`);
+        return idx;
+      },
+      closureInfo: (fnName) => {
+        const info = closureInfoMap.get(fnName);
+        if (!info) throw new Error(`internal error: no closure entry for ${fnName}`);
+        return info;
+      },
     };
     for (const fn of mod.functions) {
       const f = new WasmFunction(fn, ctx);
       f.block(fn.body);
       bodies.push(f.finish());
+    }
+    for (const plan of closurePlans) {
+      if (plan.wrapperIdx !== null) {
+        const c = new Code();
+        for (let k = 0; k < plan.target.params.length; k++) c.lget(1 + k);
+        c.call(fnIndices.get(plan.target.name)!);
+        bodies.push(bodyBytes([], c));
+      }
+      const c = new Code();
+      const caps = plan.target.captures ?? [];
+      for (let k = 0; k < caps.length; k++) {
+        const cap = caps[k]!;
+        if (isHeapType(cap.type, mod)) {
+          c.lget(0);
+          c.load32(SLOT * (2 + k));
+          c.call(dropIndex(cap.type));
+        }
+      }
+      bodies.push(bodyBytes([], c));
     }
     w.vec(bodies);
     sections.push({ id: 10, data: w.bytes });

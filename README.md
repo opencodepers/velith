@@ -4,13 +4,14 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.10.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.11.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
 > structs, enums with `match`, `List<T>`, generic functions, modules and
 > `import`/`as`, string interpolation, the built-ins `len`, `str`,
-> `to_string`, `int`, `float`, `assert` and `push`, type inference, native
+> `to_string`, `int`, `float`, `assert`, `push`, `map`, `filter` and `fold`,
+> type inference, native
 > builds and a Wasm back end for numbers, booleans, text, lists, structs,
 > enums and `match`, with memory freeing. v0.7 adds the built-in `web` DOM
 > module for Wasm, a real task list app written in Velith, and a browser
@@ -24,8 +25,11 @@ from one codebase.
 > project files with add, rename, delete and Entry, the same module rules as
 > the CLI, the real `tensor` and `nn` sources bundled inline, five ready
 > projects generated from the repository examples, autosave, Ctrl/Cmd+Enter
-> and clickable errors that jump to the file and line. Syntax and features can
-> change before v1.0.
+> and clickable errors that jump to the file and line. v0.11 adds struct
+> methods (`fn (p: Point) len() -> Float`, called as `p.len()`), enums as
+> struct fields and in lists, function values with explicit `fn(...) -> T`
+> types, closures that capture outer variables by value, and the `map`,
+> `filter` and `fold` built-ins. Syntax and features can change before v1.0.
 
 ## Live demos
 
@@ -44,7 +48,8 @@ Two more pages use the same design system:
 
 - **Tasks app:** https://opencodepers.github.io/velith/app.html — a real
   interactive task list written in Velith (`demos/tasks.vel`) with `import
-  web`, lists, structs, `match`, interpolation and DOM events.
+  web`, lists, structs, enum fields, a `Task.row()` method, `fold` with a
+  function value, `match`, interpolation and DOM events.
 - **Playground:** https://opencodepers.github.io/velith/playground.html —
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
@@ -150,7 +155,7 @@ cd compiler && npm install && cd ..
 node scripts/build_playground.mjs
 ```
 
-## What works today (v0.10.0)
+## What works today (v0.11.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -161,16 +166,23 @@ node scripts/build_playground.mjs
   literals that become `Float` when a `Float` is expected.
 - `if` used as an expression (`let x = if a { 1 } else { 2 }`) with both
   branches required and type-checked to the same type.
-- Nested functions inside a block, with no capture of outer variables
-  (capture is a clear E0318 error; closures are not built yet).
-- Structs (value semantics), enums with `match` (exhaustive), `List<T>`
-  (shared handle, runtime bounds check), generic functions by
-  monomorphization.
+- Nested functions inside a block; a nested function that reads an outer
+  variable captures it by value when the closure is made. Captured bindings
+  are read-only (assigning gives E0318).
+- Structs (value semantics), struct methods `fn (p: Point) len() -> Float`
+  called as `p.len()` (v0.11), enums with `match` (exhaustive), enums as
+  struct fields and in lists (v0.11), `List<T>` (shared handle, runtime
+  bounds check), generic functions by monomorphization.
+- Function values with the type `fn(T, ...) -> R`: pass, return, store in
+  lists and struct fields, and call them like named functions (v0.11).
+  Closures capture outer variables by value; Wasm frees closures and their
+  captured values with reference counting. `map(xs, f)`, `filter(xs, pred)`
+  and `fold(xs, init, f)` work on `List<T>` on both back ends (v0.11).
 - Strings: literals, `+` concatenation, `==`/`!=`, `len`, `str`/`to_string`,
   and interpolation (`"total: {x}"`) with `\{` and `\}` for literal braces.
-- Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`.
-  `assert(cond)` and `assert(cond, "message")` report the line and message
-  on both back ends (v0.8).
+- Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`,
+  `map`, `filter`, `fold`. `assert(cond)` and `assert(cond, "message")`
+  report the line and message on both back ends (v0.8).
 - Built-in `web` DOM module for Wasm (D-0027): `import web` gives `by_id`,
   `create`, `append`, `set_text`, `set_attr`, `get_attr`, `get_value`,
   `set_value`, `on`, `clear_children` and `log`. Handles are real `i64`
@@ -244,22 +256,24 @@ trains XOR with Wasm tensor autodiff and plays loss and predictions live.
 motion, scrollbar rules and voice. The demo site uses those tokens as the
 only source of colour, type, spacing, radius and motion.
 
-Known limits: nested functions cannot capture variables (E0318); closures
-and function values are not built; imports are whole-file only with no `pub`
-visibility; the C back end does not free heap memory yet and rejects the
-`web` module with E0401; reference cycles in Wasm are not collected; the DOM
-API has no query selector, style setter, event object or fetch helper, and
-handlers cannot capture variables; playground file names are flat
-`identifier.vel` names with no folders or packages, the bundled stdlib is a
-build-time snapshot, the compiler reports the first error per compile, and
-playground compilation runs on the main thread; the linter works one file at a
-time, so a
-top-level function called only from another file or from JavaScript still
-gets W0507 in its own file; formatter comments inside expressions may move
-to the next statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked); `Tensor / Float` is
-not included; the C back end still does not free heap memory. Planned next:
-more standard library, package manager, closures and function values. See [ROADMAP.md](ROADMAP.md) and
-[TASKS.md](TASKS.md).
+Known limits: no anonymous `fn(...)` expression syntax (use nested named
+functions and top-level functions); methods are not first-class values;
+generic functions cannot be used as values (E0326); `web::on` handlers still
+cannot capture
+variables; imports are whole-file only with no `pub` visibility; the C back
+end does not free heap memory yet and rejects the `web` module with E0401;
+reference cycles (including cycles through closures) in Wasm are not
+collected; the DOM API has no query selector, style setter, event object or
+fetch helper; playground file names are flat `identifier.vel` names with no
+folders or packages, the bundled stdlib is a build-time snapshot, the
+compiler reports the first error per compile, and playground compilation runs
+on the main thread; the linter works one file at a time, so a top-level
+function called only from another file or from JavaScript still gets W0507
+in its own file; formatter comments inside expressions may move to the next
+statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked);
+`Tensor / Float` is not included. Planned next: more standard library,
+package manager, debugger, language server and `pub` visibility. See
+[ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
 
 ## Repository layout
 

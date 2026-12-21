@@ -5,7 +5,7 @@ import type { CheckResult, FnSig } from "./checker.ts";
 import type { Pos } from "./diagnostics.ts";
 import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
 import { TENSOR_PREFIX } from "./tensor.ts";
-import { exprType, isListType, listElemType } from "./ir.ts";
+import { exprType, isListType, listElemType, parseFnType } from "./ir.ts";
 import { resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
 class IrBuilder {
@@ -40,6 +40,8 @@ class IrBuilder {
         return r.name;
       case "List":
         return `List<${this.irTypeFrom(r.elem)}>`;
+      case "Fn":
+        return `fn(${r.params.map((p) => this.irTypeFrom(p)).join(",")})->${this.irTypeFrom(r.ret)}`;
       case "Var":
         return "Int";
       default:
@@ -65,6 +67,10 @@ class IrBuilder {
     }
     if (p.kind === "List" && a.kind === "List") {
       this.matchPattern(p.elem, a.elem, out);
+    }
+    if (p.kind === "Fn" && a.kind === "Fn") {
+      for (let k = 0; k < p.params.length && k < a.params.length; k++) this.matchPattern(p.params[k]!, a.params[k]!, out);
+      this.matchPattern(p.ret, a.ret, out);
     }
   }
 
@@ -96,7 +102,11 @@ class IrBuilder {
     const params = sig.params.map((t, k) => ({ name: sig.paramNames[k]!, type: this.irType(t, subst) }));
     const returnType = this.irType(sig.returnType, subst);
     const body = this.block(sig.decl.body, subst);
-    return { name: irName, params, returnType, body, pos: sig.decl.name.pos };
+    const fn: IrFunction = { name: irName, params, returnType, body, pos: sig.decl.name.pos };
+    if (sig.captures.length > 0) {
+      fn.captures = sig.captures.map((c) => ({ name: c.name, type: this.irType(c.type, subst) }));
+    }
+    return fn;
   }
 
   /** Create (or reuse) a concrete copy of a generic function. Returns the IR function name. */
@@ -193,6 +203,14 @@ class IrBuilder {
     return this.instantiate(sig, typeArgs, e.pos);
   }
 
+  private makeClosure(sig: FnSig, fnType: IrType, pos: Pos, subst: Map<string, Type>): IrExpr {
+    const captures = sig.captures.map((c) => {
+      const type = this.irType(c.type, subst);
+      return { name: c.name, type, value: { kind: "var", name: c.name, type, pos } as IrExpr };
+    });
+    return { kind: "closure", fnName: sig.name, fnType, captures, type: fnType, pos };
+  }
+
   expr(e: Expr, subst: Map<string, Type>): IrExpr {
     switch (e.kind) {
       case "int":
@@ -204,8 +222,17 @@ class IrBuilder {
         return { kind: "bool", value: e.value, pos: e.pos };
       case "string":
         return { kind: "string", value: e.value, pos: e.pos };
-      case "ident":
+      case "ident": {
+        const sig = this.res.fnRefs.get(e);
+        if (sig) return this.makeClosure(sig, this.exprType(e, subst), e.pos, subst);
         return { kind: "var", name: e.name, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "method_call": {
+        const sig = this.res.methodCalls.get(e)!;
+        const base = this.expr(e.base, subst);
+        const args = e.args.map((a) => this.expr(a, subst));
+        return { kind: "call", name: sig.name, args: [base, ...args], type: this.exprType(e, subst), pos: e.pos };
+      }
       case "call": {
         if (e.callee === "print") {
           const arg = this.expr(e.args[0]!, subst);
@@ -229,12 +256,46 @@ class IrBuilder {
             pos: e.pos,
           };
         }
+        if (e.callee === "map" || e.callee === "filter") {
+          const list = this.expr(e.args[0]!, subst);
+          const fn = this.expr(e.args[1]!, subst);
+          const fnType = exprType(fn);
+          const elemType = listElemType(exprType(list));
+          if (elemType === null) throw new Error("internal error: map/filter over a non-list");
+          const type = this.exprType(e, subst);
+          if (e.callee === "map") {
+            const outType = parseFnType(fnType).ret;
+            return { kind: "map", list, fn, fnType, elemType, outType, type, pos: e.pos };
+          }
+          return { kind: "filter", list, fn, fnType, elemType, type, pos: e.pos };
+        }
+        if (e.callee === "fold") {
+          const list = this.expr(e.args[0]!, subst);
+          const init = this.expr(e.args[1]!, subst);
+          const fn = this.expr(e.args[2]!, subst);
+          const fnType = exprType(fn);
+          const elemType = listElemType(exprType(list));
+          if (elemType === null) throw new Error("internal error: fold over a non-list");
+          const accType = exprType(init);
+          return { kind: "fold", list, init, fn, fnType, elemType, accType, type: this.exprType(e, subst), pos: e.pos };
+        }
         const args = e.args.map((a) => this.expr(a, subst));
         const webOp = this.res.webCalls.get(e);
         if (webOp !== undefined) {
           return { kind: "web", op: webOp, args, type: this.exprType(e, subst), pos: e.pos };
         }
+        const valueCall = this.res.valueCalls.get(e);
+        if (valueCall !== undefined) {
+          const calleeType = this.irType(valueCall, subst);
+          const callee: IrExpr = { kind: "var", name: e.callee, type: calleeType, pos: e.calleePos };
+          return { kind: "call_fn", callee, fnType: calleeType, args, type: this.exprType(e, subst), pos: e.pos };
+        }
         const sig = this.res.callTargets.get(e)!;
+        if (sig.captures.length > 0) {
+          const fnType = this.irType({ kind: "Fn", params: sig.params, ret: sig.returnType }, subst);
+          const callee = this.makeClosure(sig, fnType, e.calleePos, subst);
+          return { kind: "call_fn", callee, fnType, args, type: this.exprType(e, subst), pos: e.pos };
+        }
         const name = sig.typeParams.length > 0 ? this.instantiateCall(e, args, subst) : sig.name;
         return { kind: "call", name, args, type: this.exprType(e, subst), pos: e.pos };
       }

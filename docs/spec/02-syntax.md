@@ -6,7 +6,10 @@ concatenation, `to_string` and the Wasm String target, v0.3; `for x in list`,
 Wasm lists/structs/enums/`match` and memory freeing, v0.5; modules/imports,
 `if` expressions, nested functions and string interpolation, v0.6; the
 built-in `web` module and its `Node` type, v0.7; the `#[test]` attribute and
-the optional `assert` message, v0.8). Items marked planned are not parsed yet.
+the optional `assert` message, v0.8; struct methods, enum fields, function
+types and function values with closures, v0.11). Items marked planned are not
+parsed yet. See [12-methods-and-functions.md](12-methods-and-functions.md) for
+the v0.11 rules.
 
 ## Lexical rules
 
@@ -207,9 +210,21 @@ fn outer(n: Int) -> Int {
 
 A function can be declared inside a block. It is visible by name in that
 block and can call itself, sibling nested functions and top-level functions.
-Nested functions in v0.6 do not capture outer local variables: using a
-variable of the enclosing function inside a nested function is error E0318.
-Pass values as parameters instead. Closures are still planned.
+In v0.11 a nested function that reads an outer local variable or parameter
+captures it **by value** when the function value is created; later changes to
+the outer variable do not change the captured copy. Assigning to a captured
+variable inside the nested function is E0318. See
+[12-methods-and-functions.md](12-methods-and-functions.md).
+
+### Function types and function values
+
+A function type is written `fn(Int, String) -> Bool` or `fn() -> Unit`. It
+can annotate a binding, parameter, return type, list element, struct field or
+enum payload. A function value comes from a top-level function name or a
+nested function name, and is called with the usual `f(x)` syntax (v0.11).
+Methods and built-ins are not first-class values; generic functions as values
+and anonymous `fn(...) { ... }` expressions give clear errors
+(E0326/E0304). Recursive nested functions may capture outer values.
 
 ### String interpolation
 
@@ -252,7 +267,10 @@ fn main() {
   types.
 - Structs cannot be compared with `==` or printed with `print` yet. Compare
   fields instead.
-- Methods (`p.method()`) are planned.
+- A struct can have methods: `fn (p: Point) len() -> Float { ... }`, called as
+  `p.len()` (v0.11). The receiver is parameter 0 and passes by value; methods
+  work in modules and on imported structs, and give clear errors for a wrong
+  receiver, unknown method, or wrong argument count or type.
 
 ## Enums and `match`
 
@@ -415,6 +433,9 @@ Rules:
 | `float(x)` | `Int`, `String` | `Float` | Implemented (native and Wasm) |
 | `push(list, value)` | `List<T>` and `T` | `Unit` | Implemented (native and Wasm) |
 | `assert(cond [, "message"])` | `Bool`, optional `String` | `Unit` | Implemented (native and Wasm) |
+| `map(xs, f)` | `List<T>` and `fn(T) -> U` | `List<U>` | Implemented (v0.11) |
+| `filter(xs, pred)` | `List<T>` and `fn(T) -> Bool` | `List<T>` | Implemented (v0.11) |
+| `fold(xs, init, f)` | `List<T>`, `U` and `fn(U, T) -> U` | `U` | Implemented (v0.11) |
 | `input()` | none | `String` | Planned (phase 2) |
 
 `print` writes the value and a newline. `Float` prints with up to 15

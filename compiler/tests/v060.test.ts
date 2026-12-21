@@ -183,23 +183,21 @@ test("v0.6 nested functions: no captures, self and sibling calls work on both ba
   assertBoth(source, "12 14 21\n");
 });
 
-test("v0.6 nested functions: capturing a variable or parameter is E0318", () => {
+test("v0.6/v0.11 nested functions: captures are read-only by value, E0318 on write", () => {
   const local = `fn main() {
   let x = 1
   fn inner() -> Int { return x }
   print(inner())
 }
 `;
-  assert.equal(errorCode(local), "E0318");
-  assert.equal(wasmErrorCode(local), "E0318");
+  assertBoth(local, "1\n");
   const param = `fn outer(n: Int) -> Int {
   fn inner() -> Int { return n }
   return inner()
 }
 fn main() { print(outer(4)) }
 `;
-  assert.equal(errorCode(param), "E0318");
-  assert.equal(wasmErrorCode(param), "E0318");
+  assertBoth(param, "4\n");
   const mutate = `fn main() {
   var x = 1
   fn inner() { x = 2 }
@@ -208,6 +206,7 @@ fn main() { print(outer(4)) }
 }
 `;
   assert.equal(errorCode(mutate), "E0318");
+  assert.equal(wasmErrorCode(mutate), "E0318");
 });
 
 test("v0.6 string interpolation: values, expressions and escaped braces on both back ends", () => {

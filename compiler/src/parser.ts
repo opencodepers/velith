@@ -259,7 +259,20 @@ export class Parser {
 
   private parseFn(): FnDecl {
     const fnTok = this.expect("fn", "`fn`");
-    const name = this.expectIdent("a function name");
+    let receiver: Param | null = null;
+    if (this.check("(")) {
+      this.advance();
+      this.skipNewlines();
+      const rname = this.expectIdent("a receiver name");
+      this.expect(":", "`:` after the receiver name", "write a method receiver as `(p: Point)`");
+      this.skipNewlines();
+      const rtype = this.parseType();
+      this.skipNewlines();
+      this.expect(")", "`)` to close the receiver");
+      receiver = { name: rname, type: rtype, pos: rname.pos };
+      this.skipNewlines();
+    }
+    const name = this.expectIdent(receiver ? "a method name" : "a function name");
     const typeParams: Ident[] = [];
     if (this.check("<")) {
       this.advance();
@@ -307,13 +320,38 @@ export class Parser {
     }
     this.skipNewlines();
     const body = this.parseBlock();
-    return { kind: "fn", name, typeParams, params, returnType, body, pos: this.posOf(fnTok), endCol: body.endCol };
+    return { kind: "fn", name, receiver, typeParams, params, returnType, body, pos: this.posOf(fnTok), endCol: body.endCol };
   }
 
   parseType(): TypeExpr {
     const t = this.peek();
+    if (t.kind === "fn") {
+      this.advance();
+      this.expect("(", "`(` after `fn` in a function type");
+      const params: TypeExpr[] = [];
+      this.skipNewlines();
+      if (!this.check(")")) {
+        for (;;) {
+          this.skipNewlines();
+          params.push(this.parseType());
+          this.skipNewlines();
+          if (this.match(",")) {
+            this.skipNewlines();
+            if (this.check(")")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      this.expect(")", "`)` to close the function type parameters");
+      this.skipNewlines();
+      this.expect("->", "`->` after function type parameters", "write a function type as `fn(Int) -> Int`");
+      this.skipNewlines();
+      const ret = this.parseType();
+      return { name: "fn", args: params, fnReturn: ret, pos: this.posOf(t), endCol: t.endCol };
+    }
     if (t.kind !== "ident") {
-      throw err("E0201", `expected a type, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length), "types are `Int`, `Float`, `Bool`, `String`, `Unit`, a struct name, or `List<T>`");
+      throw err("E0201", `expected a type, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length), "types are `Int`, `Float`, `Bool`, `String`, `Unit`, a struct or enum name, `List<T>`, or `fn(T) -> R`");
     }
     this.advance();
     const parts = [t.text];
@@ -624,7 +662,34 @@ export class Parser {
       }
       if (this.check(".")) {
         this.advance();
-        const field = this.expectIdent("a field name");
+        const field = this.expectIdent("a field or method name");
+        if (this.check("(")) {
+          this.advance();
+          const args: Expr[] = [];
+          const saved = this.noStructLit;
+          this.noStructLit = false;
+          try {
+            this.skipNewlines();
+            if (!this.check(")")) {
+              for (;;) {
+                this.skipNewlines();
+                args.push(this.parseExpr());
+                this.skipNewlines();
+                if (this.match(",")) {
+                  this.skipNewlines();
+                  if (this.check(")")) break;
+                  continue;
+                }
+                break;
+              }
+            }
+          } finally {
+            this.noStructLit = saved;
+          }
+          this.expect(")", "`)` to close the method argument list");
+          expr = { kind: "method_call", base: expr, method: field, args, pos: expr.pos };
+          continue;
+        }
         expr = { kind: "field", base: expr, field, pos: expr.pos };
         continue;
       }

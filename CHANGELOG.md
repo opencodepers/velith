@@ -9,7 +9,70 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Standard library, package manager, debugger, language server and closures.
+- Standard library, package manager, debugger, language server and `pub`
+  visibility.
+
+## [0.11.0] - 2026-12-21
+
+Language gaps close on both back ends: struct methods, enums as struct fields
+and in lists, and function values with closures that capture by value. The
+tasks demo now uses a `Task.row()` method and `fold` with a function value.
+Same rail and design system; no new panel.
+
+### Added
+
+- Struct methods: `fn (p: Point) len() -> Float { ... }`, called as
+  `p.len()`. The receiver is parameter 0, passed by value; methods work on
+  variables, fields, list elements, call results and `match` results, across
+  module imports, and on structs imported from another module. Clear errors
+  for a non-struct receiver or unknown method (E0320), duplicate method
+  (E0311), method type parameters (E0323), wrong argument count (E0303) and
+  wrong argument type (E0301). Methods are not first-class values.
+- Enums as struct fields and enums in lists on both back ends, including
+  `match p.status` and `match xs[i]`; the C back end now declares enums
+  before structs and returns enum values by value. Payloads follow the same
+  reference-counting rules as other values.
+- Function types `fn(T, ...) -> R` and function values from top-level and
+  nested named functions: pass them, return them, store them in lists,
+  structs and enum payloads, and call them like named functions. Nested
+  functions capture outer variables by value when the closure is created;
+  captured bindings are read-only (E0318 on assignment). Captures are
+  transitive.
+- Built-ins `map(xs, f): List<U>`, `filter(xs, pred): List<T>` and
+  `fold(xs, init, f): U` for `List<T>`, reserved like `len` and `push`.
+- Wasm closures are reference-counted heap blocks with a call-table index, a
+  per-target environment-drop index and captured slots; copying retains,
+  dropping releases captures and then frees the block. A new memory test
+  reuses closure, enum payload and function-field blocks over 100000 loop
+  iterations without growing memory.
+- Formatter and linter handle methods, function types and `method_call`
+  expressions; function values used as arguments or values count as calls
+  for W0507.
+- `docs/spec/12-methods-and-functions.md` and D-0034 record the design,
+  capture rules, runtime representation and limits.
+
+### Changed
+
+- The v0.6 capture rule (all captures E0318) is replaced by capture by value
+  with read-only captured bindings; old tests updated.
+- `demos/tasks.vel` is shorter and clearer: a `Task` has a `row()` method,
+  and `fold(seed, list, attach_row)` builds the sample rows through a function
+  value. `docs/demos/tasks.wasm` and `docs/demos/tasks.vel` are rebuilt;
+  `docs/app.html` notes explain the method and `fold`.
+- Playground compiler bundle rebuilt: 173,308 bytes (169.2 KB), including
+  the new syntax; all five presets still compile and run.
+- Version is 0.11.0.
+
+### Notes
+
+- Limits: no anonymous `fn(...)` expression syntax; methods are not
+  first-class values; generic functions as values are E0326; `web::on`
+  handlers cannot capture. The C
+  back end still does not free heap memory; Wasm reference cycles (including
+  cycles through closures) are not collected.
+- CPU only; GPU back ends remain BLOCKED (no GPU). macOS, Windows, clang and
+  iOS are UNVERIFIED here (no Mac). CI workflow is still not pushed (token
+  has no `workflow` scope).
 
 ## [0.10.0] - 2026-12-21
 

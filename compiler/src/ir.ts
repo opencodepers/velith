@@ -31,6 +31,14 @@ export interface IrFunction {
   returnType: IrType;
   body: IrBlock;
   pos: Pos;
+  /** Values captured by a nested closure function, in order. */
+  captures?: { name: string; type: IrType }[];
+}
+
+export interface IrFnCapture {
+  name: string;
+  type: IrType;
+  value: IrExpr;
 }
 
 export interface IrBlock {
@@ -70,6 +78,11 @@ export type IrExpr =
   | { kind: "if_expr"; cond: IrExpr; thenExpr: IrExpr; elseExpr: IrExpr; type: IrType; pos: Pos }
   | { kind: "push"; list: IrExpr; value: IrExpr; elemType: IrType; pos: Pos }
   | { kind: "builtin"; name: BuiltinName; args: IrExpr[]; argTypes: IrType[]; type: IrType; pos: Pos }
+  | { kind: "closure"; fnName: string; fnType: IrType; captures: IrFnCapture[]; type: IrType; pos: Pos }
+  | { kind: "call_fn"; callee: IrExpr; fnType: IrType; args: IrExpr[]; type: IrType; pos: Pos }
+  | { kind: "map"; list: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; outType: IrType; type: IrType; pos: Pos }
+  | { kind: "filter"; list: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; type: IrType; pos: Pos }
+  | { kind: "fold"; list: IrExpr; init: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; accType: IrType; type: IrType; pos: Pos }
   | { kind: "web"; op: string; args: IrExpr[]; type: IrType; pos: Pos };
 
 export interface IrMatchArm {
@@ -87,6 +100,51 @@ export function isListType(t: IrType): boolean {
 export function listElemType(t: IrType): IrType | null {
   if (!t.startsWith("List<") || !t.endsWith(">")) return null;
   return t.slice(5, -1);
+}
+
+/** True when the IR type is a function value type `fn(...)->...`. */
+export function isFnType(t: IrType): boolean {
+  return t.startsWith("fn(");
+}
+
+/** Split an IR function type into parameter and return types. */
+export function parseFnType(t: IrType): { params: IrType[]; ret: IrType } {
+  if (!isFnType(t)) throw new Error(`internal error: ${t} is not a function type`);
+  const splitTop = (s: string, sep: string): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i]!;
+      if (ch === "(" || ch === "<") depth++;
+      else if (ch === ")" || ch === ">") depth--;
+      else if (depth === 0 && s.startsWith(sep, i)) {
+        out.push(s.slice(start, i));
+        i += sep.length - 1;
+        start = i + 1;
+      }
+    }
+    out.push(s.slice(start));
+    return out;
+  };
+  let depth = 0;
+  let close = -1;
+  for (let i = 3; i < t.length; i++) {
+    const ch = t[i]!;
+    if (ch === "(" || ch === "<") depth++;
+    else if (ch === ")" || ch === ">") {
+      if (ch === ")" && depth === 0) {
+        close = i;
+        break;
+      }
+      depth--;
+    }
+  }
+  if (close < 0 || !t.startsWith("->", close + 1)) throw new Error(`internal error: malformed function type ${t}`);
+  const inner = t.slice(3, close);
+  const params = inner === "" ? [] : splitTop(inner, ",").map((p) => p.trim());
+  const ret = t.slice(close + 3).trim();
+  return { params, ret };
 }
 
 export function exprType(e: IrExpr): IrType {
@@ -115,6 +173,11 @@ export function exprType(e: IrExpr): IrType {
     case "index":
     case "if_expr":
     case "builtin":
+    case "closure":
+    case "call_fn":
+    case "map":
+    case "filter":
+    case "fold":
     case "web":
       return e.type;
     case "push":

@@ -2,6 +2,63 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0034: Struct methods, enum fields/lists and function values with captures (v0.11)
+
+Date: 2026-12-21. Status: accepted. Design in
+`docs/spec/12-methods-and-functions.md`; cross-references in `02-syntax.md`,
+`03-types.md`, `04-memory.md` and `06-modules.md`.
+
+**Methods use a receiver parameter.** The syntax is
+`fn (p: Point) len() -> Float { ... }`, called as `p.len()`. The receiver is
+parameter 0 and is passed by value; methods are ordinary module functions
+with a mangled name (`Struct$method`), so imports, lists, fields and `match`
+results work without dynamic dispatch. Methods cannot declare type parameters
+and are not first-class values. Wrong receiver, unknown method and argument
+errors are E0320/E0303/E0301.
+
+**Enums are ordinary field and list element types.** The C back end now emits
+enum declarations before struct declarations and returns enum values by
+value; Wasm already had the layout. `match p.status` and `match xs[i]` use the
+same clone/drop rules as other payload reads. D-0033's reason for excluding
+`examples/playground/types.vel` from the parity test is gone.
+
+**Function values and closures.** The type is `fn(T, ...) -> R` and values
+come from top-level function names and nested named functions. A nested
+function that reads an outer local captures it **by value** at closure
+creation; captured bindings are read-only inside the nested function (E0318
+for assignment). Captures are transitive. The v0.6 rule that all captures
+are E0318 is replaced: reading outer variables is now supported by value.
+There is no anonymous function expression syntax in v0.11; nested named
+functions and top-level functions are the closure forms. Generic functions
+as values, built-ins as values, method values and capturing `web::on`
+handlers are rejected with clear errors (E0326/E0304/E0320), not half-supported.
+Recursive nested functions may capture outer values; recursive calls use the
+same closure environment and work on both back ends.
+
+**Runtime representation.** Wasm closures are reference-counted heap blocks
+holding a call-table index, a per-target environment-drop table index and
+one slot per captured value. A function value table and `call_indirect`
+dispatch calls; non-capturing targets get a tiny wrapper, captured nested
+functions take the environment pointer directly. Captured heap values are
+retained/cloned on creation and dropped by the per-target drop function when
+the closure count reaches zero. The C back end uses `Vel_Closure` (function
+pointer plus a generated environment struct) and copies captures by value;
+C still does not free heap memory, as before. Cycles through closures are not
+collected (same limit as the existing cycle limit).
+
+**`map`, `filter` and `fold` are built-ins.** `map(xs, f): List<U>`,
+`filter(xs, pred): List<T>`, `fold(xs, init, f): U` with `f: fn(U, T) -> U`.
+They work on `List<T>` without an import, evaluate the list and function
+once, return a new list for `map`/`filter`, and let the back ends generate
+loops that call the closure. Names are reserved like other built-ins.
+
+The formatter and linter understand method declarations, `method_call`
+expressions and `fn(...)` types; a function value used as an argument or value
+counts as a call for W0507. The tasks demo proves the features together: a
+`Task.row()` method builds each row and `fold(seed, list, attach_row)` appends
+the sample rows through a function value. No new rail panel is added because
+the tasks page already shows the same app with the new syntax.
+
 ## D-0033: Playground multi-file projects, bundled stdlib and generated presets (v0.10)
 
 Date: 2026-12-21. Status: accepted. Spec changes in

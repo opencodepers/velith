@@ -167,6 +167,7 @@ function parenthesize(text: string, wrap: boolean): string {
 }
 
 function formatType(t: TypeExpr): string {
+  if (t.name === "fn") return `fn(${t.args.map(formatType).join(", ")}) -> ${t.fnReturn ? formatType(t.fnReturn) : "Unit"}`;
   return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(formatType).join(", ")}>`;
 }
 
@@ -191,6 +192,13 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
       return `"${escapeStringText(e.value)}"`;
     case "ident":
       return e.name;
+    case "method_call": {
+      const base = flatExpr(e.base, 7, "none", noStructLit);
+      if (base === null) return null;
+      const args = e.args.map((a) => flatExpr(a, 0, "none", false));
+      if (args.some((a) => a === null)) return null;
+      return `${base}.${e.method.name}(${args.join(", ")})`;
+    }
     case "interp": {
       let out = '"';
       for (const part of e.parts) {
@@ -396,7 +404,8 @@ class Formatter {
     if (fn.test) this.out.push(`${indent(level)}#[test]`);
     const typeParams = fn.typeParams.length === 0 ? "" : `<${fn.typeParams.map((t) => t.name).join(", ")}>`;
     const ret = fn.returnType ? ` -> ${formatType(fn.returnType)}` : "";
-    const head = `fn ${fn.name.name}${typeParams}(`;
+    const recv = fn.receiver ? ` (${fn.receiver.name.name}: ${formatType(fn.receiver.type)})` : "";
+    const head = `fn${recv} ${fn.name.name}${typeParams}(`;
     const paramsFlat = fn.params.map((p) => `${p.name.name}: ${formatType(p.type)}`).join(", ");
     const flatHeader = `${head}${paramsFlat})${ret} {`;
     if (indent(level).length + flatHeader.length <= MAX_WIDTH || fn.params.length === 0) {
@@ -544,6 +553,26 @@ class Formatter {
         }
         lines.push(`${pad})`);
         return lines;
+      }
+      case "method_call": {
+        if (e.args.length === 0) {
+          if (flat !== null) return [flat];
+          const baseOnly = this.formatExprLines(e.base, level, firstPrefixLen, 8, "none", noStructLit);
+          baseOnly[baseOnly.length - 1] += `.${e.method.name}()`;
+          return baseOnly;
+        }
+        if (flat !== null && parentPrec > 8) return [flat];
+        const baseLines = this.formatExprLines(e.base, level, firstPrefixLen, 8, "none", noStructLit);
+        baseLines[baseLines.length - 1] += `.${e.method.name}(`;
+        const argPad = indent(level + 1);
+        for (const a of e.args) {
+          const argLines = this.formatExprLines(a, level + 1, argPad.length, 0, "none", false);
+          argLines[0] = argPad + argLines[0];
+          argLines[argLines.length - 1] += ",";
+          baseLines.push(...argLines);
+        }
+        baseLines.push(`${indent(level)})`);
+        return baseLines;
       }
       case "variant": {
         if (e.args.length === 0) return [flat ?? `${e.enumName}::${e.variant.name}`];

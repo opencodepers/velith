@@ -24,7 +24,7 @@ fn next_status(status: Status) -> Status {
     }
 }
 
-fn make_row(task: Task) -> Node {
+fn (task: Task) row() -> Node {
     let li = web::create("li")
     web::set_attr(li, "class", "task-row")
     let toggle = web::create("button")
@@ -42,6 +42,11 @@ fn make_row(task: Task) -> Node {
     return li
 }
 
+fn attach_row(parent: Node, task: Task) -> Node {
+    web::append(parent, task.row())
+    return parent
+}
+
 fn add_task() {
     let input = web::by_id("task-input")
     let text = web::get_value(input)
@@ -51,7 +56,7 @@ fn add_task() {
         return
     }
     let task = Task { text: text, status: Status::Open }
-    web::append(web::by_id("task-list"), make_row(task))
+    web::append(web::by_id("task-list"), task.row())
     web::set_value(input, "")
     web::set_text(web::by_id("task-count"), "Added: {text}")
 }
@@ -77,9 +82,7 @@ fn main() {
         Task { text: "Build a Velith web app", status: Status::Open },
     ]
     let list = web::by_id("task-list")
-    for task in seed {
-        web::append(list, make_row(task))
-    }
+    fold(seed, list, attach_row)
     web::set_text(web::by_id("task-count"), "3 sample tasks ready.")
     web::on(web::by_id("add-task"), "click", "add_task")
     web::on(web::by_id("clear-tasks"), "click", "clear_tasks")
