@@ -2,7 +2,8 @@
 
 Status: the syntax below is implemented in the compiler (v0.1 core plus
 structs, enums, `match`, lists and generic functions, v0.2; String
-concatenation, `to_string` and the Wasm String target, v0.3). Items marked
+concatenation, `to_string` and the Wasm String target, v0.3; `for x in list`,
+Wasm lists/structs/enums/`match` and memory freeing, v0.5). Items marked
 planned are not parsed yet.
 
 ## Lexical rules
@@ -12,8 +13,8 @@ planned are not parsed yet.
 - Block comments start with `/*` and end with `*/`. They do not nest.
 - Identifiers match `[A-Za-z_][A-Za-z0-9_]*`.
 - Style: `snake_case` for functions and variables, `PascalCase` for types.
-- Keywords: `fn`, `let`, `var`, `if`, `else`, `while`, `return`, `break`,
-  `continue`, `true`, `false`, `match`, `struct`, `enum`. `import`, `as` and
+- Keywords: `fn`, `let`, `var`, `if`, `else`, `while`, `for`, `in`, `return`,
+  `break`, `continue`, `true`, `false`, `match`, `struct`, `enum`. `import`, `as` and
   `pub` are reserved for planned features and are not parsed yet.
 - Integer literals are decimal digits. `_` may separate digits: `1_000_000`.
   Type: `Int`.
@@ -45,12 +46,13 @@ type        = IDENT [ "<" type { "," type } [ "," ] ">" ] ;
 block       = "{" { NEWLINE } { stmt { NEWLINE } } "}" ;
 
 stmt        = let_stmt | var_stmt | assign_stmt | if_stmt | while_stmt
-            | return_stmt | break_stmt | continue_stmt | expr_stmt ;
+            | for_stmt | return_stmt | break_stmt | continue_stmt | expr_stmt ;
 let_stmt    = "let" IDENT [ ":" type ] "=" expr ;
 var_stmt    = "var" IDENT [ ":" type ] "=" expr ;
 assign_stmt = ( IDENT | IDENT "." IDENT ) "=" expr ;
 if_stmt     = "if" expr block { "else" "if" expr block } [ "else" block ] ;
 while_stmt  = "while" expr block ;
+for_stmt    = "for" IDENT "in" expr block ;
 return_stmt = "return" [ expr ] ;
 break_stmt  = "break" ;
 continue_stmt = "continue" ;
@@ -142,8 +144,23 @@ while i < 10 {
 }
 ```
 
-`break` leaves the nearest `while` loop. `continue` starts the next round of
-the nearest `while` loop. Both are errors outside a loop.
+`break` leaves the nearest `while` or `for` loop. `continue` starts the next
+round of the nearest loop. Both are errors outside a loop.
+
+### `for`
+
+```vel
+let xs = [1, 2, 3]
+for x in xs {
+    print(x * x)
+}
+```
+
+`for x in list_expr { ... }` visits each element of a `List<T>` in order. The
+list expression is evaluated once before the loop. The loop variable `x` is
+immutable and has type `T`; it hides any outer `x` while the body runs.
+`break` and `continue` work as in `while`. The list is not changed by the
+loop; use `while` with an index to write `xs[i]`.
 
 ### `return`
 
@@ -242,9 +259,10 @@ fn main() {
 - A list is a shared handle: copies of a list see the same elements, and
   `push` through one copy is seen through all copies. `let` stops rebinding
   the variable, not `push`.
-- Lists are allocated on the heap and are not freed yet (see
-  [04-memory.md](04-memory.md)). Element assignment `xs[i] = v`, `pop` and
-  slices are planned.
+- Lists are allocated on the heap. The Wasm back end frees them by reference
+  counting (see [04-memory.md](04-memory.md)); the C back end does not free
+  heap memory yet. Element assignment `xs[i] = v`, `pop` and slices are
+  planned.
 
 ## Generic functions
 
@@ -269,8 +287,8 @@ fn main() {
   `match` on a bare `T` are compile errors. Use `len`, `push` and indexing on
   `List<T>` values, or write a separate function per type.
 - Each call with new type arguments gets its own compiled copy of the
-  function (monomorphization). `id<Int>` works in the Wasm back end;
-  `first<...>` needs lists, which Wasm does not support yet.
+  function (monomorphization). Both back ends support generic instances on
+  lists, structs, enums and scalar types.
 - Generic structs and generic enums are planned.
 
 ## Expressions
@@ -321,12 +339,12 @@ Rules:
 | Call | Types | Result | Status |
 | --- | --- | --- | --- |
 | `print(value)` | `Int`, `Float`, `Bool`, `String` | `Unit` | Implemented (native and Wasm) |
-| `len(x)` | `String`, `List<T>` | `Int` | Implemented (native and Wasm; `List` native only) |
+| `len(x)` | `String`, `List<T>` | `Int` | Implemented (native and Wasm) |
 | `str(x)` | `Int`, `Float`, `Bool`, `String` | `String` | Implemented (native and Wasm) |
 | `to_string(x)` | `Int`, `Float`, `Bool`, `String` | `String` | Implemented (alias of `str`, v0.3) |
 | `int(x)` | `Float`, `String` | `Int` | Implemented (native and Wasm) |
 | `float(x)` | `Int`, `String` | `Float` | Implemented (native and Wasm) |
-| `push(list, value)` | `List<T>` and `T` | `Unit` | Implemented (native) |
+| `push(list, value)` | `List<T>` and `T` | `Unit` | Implemented (native and Wasm) |
 | `assert(cond)` | `Bool` | `Unit` | Implemented (native and Wasm) |
 | `input()` | none | `String` | Planned (phase 2) |
 

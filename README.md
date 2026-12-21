@@ -4,19 +4,19 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.4.0, Phase 1). The language core works:
+> Status: early development (v0.5.0, Phase 1). The language core works:
 > functions, `let`/`var`, `if`/`else`, `while`, `Int`, `Float`, `Bool`,
 > `String`, `Unit`, structs, enums with `match`, `List<T>`, generic
 > functions, the built-ins `len`, `str`, `to_string`, `int`, `float`,
 > `assert` and `push`, type inference, native builds and a Wasm back end for
-> numbers, booleans and text. Syntax and features can change before v1.0.
+> numbers, booleans, text, lists, structs, enums and `match`, with memory freeing. Syntax and features can change before v1.0.
 
 ## Live demos
 
-Six real demos written in Velith, compiled to WebAssembly and run in your
+Nine real demos written in Velith, compiled to WebAssembly and run in your
 browser: **https://opencodepers.github.io/velith/**
 
-One screen, six demos: pick one in the left rail (or with keys 1 to 6), run
+One screen, nine demos: pick one in the left rail (or with keys 1 to 9), run
 it in place, read the `.vel` source beside it and copy the source. Each demo
 has a share link, and the theme switch in the top bar is saved in
 `localStorage`.
@@ -78,10 +78,10 @@ node compiler/src/cli.ts emit-c examples/hello.vel
 node compiler/src/cli.ts run examples/points.vel
 node compiler/src/cli.ts run examples/shapes.vel
 node compiler/src/cli.ts run examples/lists.vel
+node compiler/src/cli.ts run examples/catalog.vel
 node compiler/src/cli.ts run examples/builtins.vel
 
-# Build a WebAssembly module (Int, Float, Bool, String and Unit; no list,
-# struct or enum yet)
+# Build a WebAssembly module (same language features as native)
 node compiler/src/cli.ts build --target wasm examples/fib.vel -o fib.wasm
 
 # Run the compiler tests (no npm install needed)
@@ -93,7 +93,7 @@ node scripts/build_demos.mjs
 node scripts/check_demos.mjs
 ```
 
-## What works today (v0.4.0)
+## What works today (v0.5.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Type checker with local inference: return types, `let` types, integer
@@ -106,18 +106,20 @@ node scripts/check_demos.mjs
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
 - WebAssembly back end: writes a `.wasm` binary directly. Supports numbers,
-  booleans, `String`, generic scalar and String instances, string
-  concatenation, `int`/`float` conversions and `assert`. Lists, structs,
-  enums and `match` return error E0401.
-- Demo site with six real demos on GitHub Pages, built as one screen with
+  booleans, `String`, `List<T>`, structs, enums, `match`, `for x in list`,
+  generic instances, string concatenation, conversions and `assert`, with a
+  free-list heap and reference counting that frees strings, lists and heap
+  structs/enums at scope end.
+- Demo site with nine real demos on GitHub Pages, built as one screen with
 a fixed rail (chips on a phone), dark and light themes, real error
 messages, Reset, Copy, keyboard control and a share link per demo.
 - Design system in `docs/design-system.html`: tokens, type, mark, components,
 motion, scrollbar rules and voice. The demo site uses those tokens as the
 only source of colour, type, spacing, radius and motion.
 
-Known limits: list and string heap memory is not freed yet; Wasm does not
-support lists, structs or enums yet. Planned next: modules and `import`,
+Known limits: the C back end does not free heap memory yet; reference cycles
+in Wasm are not collected; WebAssembly DOM APIs and a browser playground are
+not built yet. Planned next: modules and `import`,
 `if` as an expression, string interpolation, the standard library, the
 formatter, the linter and the package manager. See [ROADMAP.md](ROADMAP.md)
 and [TASKS.md](TASKS.md).

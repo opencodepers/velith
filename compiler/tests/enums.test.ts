@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorCode, example, runVelith, wasmErrorCode } from "./helpers.ts";
+import { errorCode, example, runVelith, runVelithWasm } from "./helpers.ts";
 
 test("enums: variants, payloads and match expression", () => {
   const r = runVelith(`enum Shape {
@@ -129,7 +129,26 @@ test("enums: error codes", () => {
   }
 });
 
-test("enums: Wasm back end reports E0401", () => {
-  assert.equal(wasmErrorCode("enum E { A, B }\nfn main() { let e = E::A }"), "E0401");
-  assert.equal(wasmErrorCode("enum E { A }\nfn f(e: E) -> E { return e }\nfn main() { }"), "E0401");
+test("enums: Wasm tags, payload binding and match branches", () => {
+  const r = runVelithWasm(`enum Shape { Circle(Float), Rect(Float, Float), Empty }
+fn area(s: Shape) -> Float {
+    return match s {
+        Shape::Circle(r) => 3.141592653589793 * r * r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Empty => 0.0,
+    }
+}
+fn main() {
+    print(area(Shape::Circle(2.0)))
+    print(area(Shape::Rect(2.0, 3.0)))
+    print(area(Shape::Empty))
+    var s = Shape::Empty
+    s = Shape::Rect(4.0, 5.0)
+    match s {
+        Shape::Circle(r) => print(r),
+        Shape::Rect(w, h) => print(w + h),
+        Shape::Empty => print("empty"),
+    }
+}`);
+  assert.deepEqual(r.output, ["12.5663706143592", "6", "0", "9"]);
 });

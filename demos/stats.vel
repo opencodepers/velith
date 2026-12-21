@@ -1,0 +1,41 @@
+fn squares(n: Int) -> List<Int> {
+    let out: List<Int> = []
+    var i = 1
+    while i <= n {
+        push(out, i * i)
+        i = i + 1
+    }
+    return out
+}
+
+fn sum(items: List<Int>) -> Int {
+    var total = 0
+    for item in items {
+        total = total + item
+    }
+    return total
+}
+
+fn summarize(n: Int) -> String {
+    if n < 1 {
+        return "Use a whole number from 1 or more."
+    }
+    if n > 20 {
+        return "Use 20 or less."
+    }
+    let xs = squares(n)
+    var text = ""
+    var first = true
+    for x in xs {
+        if !first {
+            text = text + ", "
+        }
+        text = text + str(x)
+        first = false
+    }
+    return "Squares of 1.." + str(n) + ": " + text + "\nCount: " + str(len(xs)) + "\nSum: " + str(sum(xs))
+}
+
+fn main() {
+    print("Enter a number from 1 to 20. This list is built in Wasm memory.")
+}

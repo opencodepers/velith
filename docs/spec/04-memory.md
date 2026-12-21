@@ -1,12 +1,11 @@
 # 04. Memory model
 
 Status: v0.1 had no user-visible heap allocation. v0.2 adds `List<T>`, which
-allocates on the heap and is **not freed yet** (a known limit, see below).
-Strings live in static memory, and `str`, `int`, `float` and `+` on strings
-allocate small buffers that are not freed yet (v0.3). In WebAssembly, linear
-memory holds string literals, a bump allocator and runtime strings. The
-automatic memory manager below is the design for later phases and is marked
-planned.
+allocates on the heap. v0.5 adds reference-counted ownership and a free-list
+allocator in the WebAssembly back end, so Wasm strings, lists and heap
+structs/enums are freed at scope end and their blocks are reused. The C back
+end still does not free heap memory (known limit). The automatic manager
+below is the long-term design and is marked planned where not yet built.
 
 ## Principles
 
@@ -39,12 +38,23 @@ planned.
   changes the shared list.
 - List indexing is bounds-checked at run time. A bad index stops the program
   with a message and exit code 1.
-- **Known limit (v0.2 and v0.3):** list storage, string concat results and
-  string conversion buffers are not freed. A long-running program that
-  builds many lists or strings will use more memory. In Wasm, the module
-  grows linear memory on demand; it never shrinks.
-  Reference counting with a cycle collector is planned (phase 2); until it
-  exists, list memory support is experimental.
+- **Wasm (v0.5):** each heap block has a 16-byte header before the payload
+  pointer: refcount `i32` at `ptr-16`, block size at `ptr-12`, kind at
+  `ptr-8`, free-list next at `ptr-4`. Every expression yields an owned
+  reference; copying into a `var` or passing a handle retains; parameters
+  are borrowed; callers release argument temps; locals release at scope end,
+  on `break`/`continue` for scopes inside the loop and on `return` for all
+  scopes; field assignment drops the old field. Structs and enums clone on
+  copy; Strings and Lists retain (shared handles). `__vel_alloc` is a
+  best-fit free-list allocator that splits blocks and grows linear memory
+  with `memory.grow` only when nothing fits. A loop that allocates strings
+  and lists 100000 times stays at 65536 bytes of Wasm memory.
+- **Known limit (v0.5):** reference cycles (for example a struct that holds
+  a list that holds that struct) are not freed in Wasm; a cycle collector
+  is planned. The C back end still does not free list, string or heap
+  struct/enum memory. In Wasm, linear memory itself never shrinks.
+  Reference counting with a cycle collector is planned (phase 2/3); until
+  it exists, list memory support is experimental.
 - A `String` is immutable. Two variables can refer to the same string. No
   code can change it, so sharing is safe.
 - v0.1 has no `null`. A function that may have no result will return

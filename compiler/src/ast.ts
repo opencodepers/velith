@@ -62,7 +62,7 @@ export interface Block extends Node {
   stmts: Stmt[];
 }
 
-export type Stmt = LetStmt | AssignStmt | IfStmt | WhileStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprStmt;
+export type Stmt = LetStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprStmt;
 
 export interface LetStmt extends Node {
   kind: "let" | "var";
@@ -88,6 +88,13 @@ export interface IfStmt extends Node {
 export interface WhileStmt extends Node {
   kind: "while";
   cond: Expr;
+  body: Block;
+}
+
+export interface ForStmt extends Node {
+  kind: "for";
+  name: Ident;
+  iterable: Expr;
   body: Block;
 }
 

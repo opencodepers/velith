@@ -1,14 +1,17 @@
 # Progress
 
-Last update: 2026-12-21 (v0.4.0).
+Last update: 2026-12-21 (v0.5.0).
 
 ## Current phase
 
 Phase 0: complete. Phase 1: first compiler works. v0.3 added `String` in the
-Wasm back end and a live demo site. v0.4 rebuilds the demo site as one
-screen that follows the Velith design system, adds a sixth demo and moves
-the site to the v0.4.0 release. Phase 1 continues with modules, `if` as an
-expression, nested functions and string interpolation.
+Wasm back end and a live demo site. v0.4 rebuilt the demo site as one screen
+that follows the Velith design system. v0.5 closes the Wasm feature gap:
+lists, structs, enums, `match`, `for x in list`, a reference-counted
+free-list heap that frees strings and lists, a differential C/Wasm test over
+all examples, and three more demos on the same rail (nine total). Phase 1
+continues with modules, `if` as an expression, nested functions and string
+interpolation.
 
 ## Done
 
@@ -30,6 +33,25 @@ expression, nested functions and string interpolation.
   `len(String)`, `str`/`to_string`, `int(String)`, `float(String)`. Host
   imports `print_str`, `str_f64`, `parse_i64`, `parse_f64` are emitted only
   when used. Lists, structs, enums, `match` and `push` still give E0401.
+- v0.5 Wasm features (D-0025): lists (literal, index bounds check, `len`,
+  `push` growth, pass/return, `for`), structs (fields in declaration order,
+  literals, read/write, value copy), enums (tag plus payload slots), `match`
+  lowered to branches with payload binding, and `for x in list { ... }` with
+  `break`/`continue` on both back ends.
+- v0.5 memory: every Wasm heap block has a 16-byte header (refcount, size,
+  kind, free-list next). Strings, lists and heap structs/enums are reference
+  counted; scope end, `break`/`continue`/`return` and field overwrite drop
+  owned values; a best-fit free-list allocator with splitting reuses freed
+  blocks and grows memory with `memory.grow` only when needed. Cycles leak
+  (documented limit); the C back end still does not free heap memory.
+- v0.5 tests: 124 pass (`npm test`), including new Wasm list/struct/enum/
+  `match`/`for` tests, a loop-allocation test that checks Wasm memory stays
+  at 65536 bytes across 100000 iterations, and a differential test that runs
+  every `examples/*.vel` through both back ends and compares output.
+- v0.5 examples: `squares.vel`, `catalog.vel`, `alloc_loop.vel`.
+- v0.5 demos: `stats.vel` (lists), `shapes.vel` (structs + enum + `match`),
+  `alloc.vel` (allocation loop); site rail has nine panels, 14 visible
+  controls, keys 1 to 9; `check_demos.mjs` has 275 assertions.
 - `to_string` alias and `String + String` on the C back end too.
 - 108 tests pass locally with gcc (`npm test`, `npm run typecheck`,
   `node scripts/lint_repo.mjs` all pass).
@@ -63,7 +85,8 @@ expression, nested functions and string interpolation.
 - GitHub Pages enabled from `main` branch, folder `/docs`. Live site:
   https://opencodepers.github.io/velith/
 - Examples: `hello.vel`, `fib.vel`, `factorial.vel`, `pi.vel`, `points.vel`,
-  `shapes.vel`, `lists.vel`, `builtins.vel`.
+  `shapes.vel`, `lists.vel`, `builtins.vel`, `squares.vel`, `catalog.vel`,
+  `alloc_loop.vel`.
 - CI workflow (ubuntu, macos, windows; gcc and clang; lint; gitleaks;
   dependency review) and `scripts/lint_repo.mjs`. BLOCKED: `.github/workflows/ci.yml`
   is in the working folder but not pushed, because the given token has no
@@ -93,8 +116,8 @@ expression, nested functions and string interpolation.
    first. Add tests for both back ends.
 4. Standard library and tooling: formatter, linter, test runner, package
    manager.
-5. Free list and string memory (allocator design) and Wasm support for
-   lists, structs, enums and `match` (phase 3).
+5. Phase 3 next: Wasm DOM API and browser playground. Optional: add freeing
+   to the C back end and a cycle collector for Wasm reference cycles.
 
 ## Open questions
 

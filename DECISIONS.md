@@ -2,6 +2,44 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0025: Wasm heap layout, reference counting, free-list allocator and `for`
+
+Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`,
+`04-memory.md` and `07-toolchain.md`.
+
+Every Wasm heap block has a 16-byte header before the payload pointer:
+refcount `i32` at `ptr-16`, total block size at `ptr-12`, kind at `ptr-8` and
+free-list next at `ptr-4`. `ptr` is always the payload address. String
+literals are immortal (refcount `-1`). `String` payload is 4-byte length,
+UTF-8 bytes and NUL; `List<T>` payload is `len i64`, `cap i64`, `data ptr
+i32` (24 bytes); `List` data is 8-byte element slots; a struct payload is 8
+bytes per field in declaration order; an enum payload is the tag `i32` in an
+8-byte slot plus 8 bytes per payload field. `__vel_alloc(size)` is a best-fit
+free-list allocator with a bump top: it scans the free list for the smallest
+fitting block, splits blocks when the remainder is at least 32 bytes and
+grows memory with `memory.grow` only when nothing fits. `free_raw(ptr)` pushes
+a payload block on the free list. No coalescing.
+
+Ownership is reference counting with one rule: every expression yields an
+owned reference. A `var` binding or reference copy retains; function
+parameters are borrowed; callers release argument temps after the call;
+locals release at scope end, on `break`/`continue` for scopes inside the
+loop, and on `return` for all scopes; field assignment drops the old field
+value. Structs and enums clone on copy (value semantics, recursively
+retaining heap fields); Strings and Lists retain (shared handles). Generated
+per-type drop and clone functions exist for every used struct, enum and
+`List<T>`. Reference cycles are not collected (known limit). The C back end
+still does not free heap memory (known limit).
+
+`for x in list_expr { ... }` iterates a `List<T>` by value: the list
+expression is evaluated once, `x` is immutable in the body, `break` and
+`continue` work inside it, and both `while` and `for` count as loops for the
+checker. On Wasm the loop keeps hidden list/index locals and releases the
+loop binding each round. Reason: the value model already matched the spec's
+planned reference counting; a small header and best-fit free list is simple
+to generate and test, and the loop allocation test proves memory stops
+growing.
+
 ## D-0024: The demo site is one screen with a rail and live panels
 
 Date: 2026-12-21. Status: accepted. Replaces the page layout part of D-0022.

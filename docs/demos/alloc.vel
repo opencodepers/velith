@@ -1,0 +1,27 @@
+fn work(n: Int) -> Int {
+    var i = 0
+    var total = 0
+    while i < n {
+        let s = str(i) + "-tick"
+        let xs = [i, i + 1, i + 2, i + 3]
+        push(xs, i + 4)
+        total = total + len(s) + len(xs)
+        i = i + 1
+    }
+    return total
+}
+
+fn stress(n: Int) -> String {
+    if n < 1 {
+        return "Use a whole number from 1 or more."
+    }
+    if n > 200000 {
+        return "Use 200000 or less."
+    }
+    let total = work(n)
+    return "Allocated " + str(n) + " strings and lists in a loop.\nTotal length: " + str(total) + "\nMemory is freed and reused."
+}
+
+fn main() {
+    print("Strings and lists are allocated in a loop, then freed.")
+}

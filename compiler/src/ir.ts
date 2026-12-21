@@ -43,6 +43,7 @@ export type IrStmt =
   | { kind: "field_assign"; target: IrExpr; field: string; fieldType: IrType; value: IrExpr; pos: Pos }
   | { kind: "if"; cond: IrExpr; then: IrBlock; else: IrBlock | null; pos: Pos }
   | { kind: "while"; cond: IrExpr; body: IrBlock; pos: Pos }
+  | { kind: "for"; varName: string; varType: IrType; iterable: IrExpr; body: IrBlock; pos: Pos }
   | { kind: "return"; value: IrExpr | null; valueType: IrType; pos: Pos }
   | { kind: "break"; pos: Pos }
   | { kind: "continue"; pos: Pos }

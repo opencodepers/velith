@@ -327,6 +327,8 @@ export class Parser {
         return this.parseIf();
       case "while":
         return this.parseWhile();
+      case "for":
+        return this.parseFor();
       case "return": {
         this.advance();
         let value: Expr | null = null;
@@ -371,6 +373,24 @@ export class Parser {
     }
     const expr = this.parseExpr();
     return { kind: "expr_stmt", expr, pos: expr.pos };
+  }
+
+  private parseFor(): Stmt {
+    const kw = this.expect("for", "`for`");
+    const name = this.expectIdent("a loop variable name");
+    this.expect("in", "`in` after the loop variable", "write `for x in xs { ... }`");
+    this.skipNewlines();
+    const saved = this.noStructLit;
+    this.noStructLit = true;
+    let iterable: Expr;
+    try {
+      iterable = this.parseExpr();
+    } finally {
+      this.noStructLit = saved;
+    }
+    this.skipNewlines();
+    const body = this.parseBlock();
+    return { kind: "for", name, iterable, body, pos: this.posOf(kw), endCol: kw.endCol };
   }
 
   private parseLet(): Stmt {

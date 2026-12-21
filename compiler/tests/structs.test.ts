@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { errorCode, example, runVelith, wasmErrorCode } from "./helpers.ts";
+import { errorCode, example, runVelith, runVelithWasm } from "./helpers.ts";
 
 test("structs: literal, field access, nested structs, copied on assignment", () => {
   const r = runVelith(`struct Point { x: Float, y: Float }
@@ -143,7 +143,20 @@ fn main() {
   assert.equal(r.stdout, "1\n1\n2\n");
 });
 
-test("structs: Wasm back end reports E0401", () => {
-  assert.equal(wasmErrorCode("struct Point { x: Float }\nfn main() { let p = Point { x: 1.0 } }"), "E0401");
-  assert.equal(wasmErrorCode("struct Point { x: Float }\nfn f(p: Point) { }\nfn main() { }"), "E0401");
+test("structs: Wasm literals, field read/write and value copy", () => {
+  const r = runVelithWasm(`struct Point { x: Float, y: Float }
+struct Rect { origin: Point, w: Float, h: Float }
+fn make(x: Float, y: Float) -> Point { return Point { x: x, y: y } }
+fn area(r: Rect) -> Float { return r.w * r.h }
+fn main() {
+    var p = make(1.0, 2.0)
+    let q = p
+    p.x = 10.0
+    print(p.x)
+    print(q.x)
+    let r = Rect { origin: q, w: 2.0, h: 3.0 }
+    print(area(r))
+    print(r.origin.y)
+}`);
+  assert.deepEqual(r.output, ["10", "1", "6", "2"]);
 });
