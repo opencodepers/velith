@@ -221,6 +221,35 @@ available.
   6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
   v0.11 project using a struct method, enum field, closure capture, `map`
   and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
+- Release v0.12.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.12.0
+  Assets: `velith-v0.12.0.tar.gz` (sha256 6d66417a511b9e062694149e8bf01771610141648e5efd4006f1a29c99da2c79),
+  `velith-v0.12.0.zip` (sha256 8399838961a5d00fad5f551d0962549afdf88b3a54e84acefe0f0d397ac08d80)
+  and `SHA256SUMS.txt`. PR #26 merged as `5117e67`; tag `v0.12.0` is on
+  `5117e67`. Pages build status `built` for `5117e67`.
+  Live browser check on https://opencodepers.github.io/velith/budget.html:
+  four seed rows rendered with total `$123.79`, count `4 expenses saved in
+  memory`, Food `$66.80`, Home `$24.99`, Travel `$32.00`, Other `$0.00` and
+  All marked current. An invalid amount `12,50` left four rows and showed
+  `Enter an amount like 12.50.` with `aria-invalid=true`. Adding Snack,
+  $10.00, Other made five rows, total `$133.79`, Other `$10.00`, count
+  `5 expenses saved in memory`, cleared the amount and showed `Added Snack:
+  $10.00.`. The Food rail filter showed two rows (Coffee, Groceries),
+  `2 of 5 expenses shown`, Food current and All not current. The Other
+  filter showed Snack; deleting it left zero rows, `No expenses in Other
+  yet.`, total `$123.79` and Other `$0.00`. All showed four rows; deleting
+  Coffee left three rows starting with Groceries, total `$119.29`, count
+  `3 expenses saved in memory` and `Deleted Coffee: $4.50.`. Computed style
+  showed the list with `overflow-y: auto` and custom `scrollbar-color`, the
+  rail with a 1px border and design tokens present. On the live home page
+  there were 11 panels and two budget links; the tasks app rendered three
+  seed rows and added `Check v0.12` (four rows). On the live playground six
+  presets were listed; the Stateful handler preset compiled (compile 14 ms,
+  run 1 ms, Wasm 3,129 B), rendered `Clicks: 0 · 1 items: Write Velith`, and
+  two clicks on the live target gave `Clicks: 1 · 2 items: Item 2, Write
+  Velith` and `Clicks: 2 · 3 items: Item 3, Item 2, Write Velith`. No
+  console errors or failed requests on the budget, home, tasks or playground
+  pages.
 - v0.12.0: stateful `web::on` handlers, standard library depth and the
   budget app (D-0035; spec `docs/spec/13-apps-and-stdlib.md`). `web::on` now
   takes a top-level handler name or a function value `fn() -> Unit` /
