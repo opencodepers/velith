@@ -101,8 +101,11 @@ class LintWalker {
 
   run(program: Program): LintDiagnostic[] {
     for (const imp of program.imports) {
-      const alias = imp.alias ? imp.alias.name : imp.module.name;
-      this.imports.push({ alias, moduleName: imp.module.name, pos: imp.module.pos, used: false });
+      const raw = imp.module.name;
+      const cut = Math.max(raw.lastIndexOf("::"), raw.lastIndexOf("/"));
+      const defaultAlias = cut >= 0 ? raw.slice(cut + (raw[cut] === ":" ? 2 : 1)) : raw;
+      const alias = imp.alias ? imp.alias.name : defaultAlias;
+      this.imports.push({ alias, moduleName: raw, pos: imp.module.pos, used: false });
     }
     // Register top-level functions first so call order does not matter.
     for (const item of program.items) {
@@ -140,7 +143,9 @@ class LintWalker {
   private markImport(name: string): void {
     const idx = name.indexOf("::");
     const alias = idx < 0 ? name : name.slice(0, idx);
-    for (const imp of this.imports) if (imp.alias === alias) imp.used = true;
+    for (const imp of this.imports) {
+      if (imp.alias === alias || name === imp.moduleName || name.startsWith(imp.moduleName + "::")) imp.used = true;
+    }
   }
 
   private visitType(t: TypeExpr): void {

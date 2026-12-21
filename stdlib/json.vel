@@ -1,0 +1,690 @@
+// Velith standard library: JSON values, parse, serialize, get and set (v0.13).
+// Works on C and Wasm. See docs/spec/14-cli-packages-and-native-stdlib.md.
+enum Json {
+    Null,
+    Bool(Bool),
+    Number(Float),
+    String(String),
+    Array(List<Json>),
+    Object(List<JsonField>),
+}
+
+struct JsonField {
+    key: String,
+    value: Json,
+}
+
+fn invalid(msg: String) {
+    assert(false, "invalid JSON: " + msg)
+}
+
+fn bad_call(msg: String) {
+    assert(false, msg)
+}
+
+fn fail_object() -> Json {
+    bad_call("json::set: value is not an object")
+    return Json::Null
+}
+
+fn fail_array_set() -> Json {
+    bad_call("json::set_index: value is not an array")
+    return Json::Null
+}
+
+fn fail_array_push() -> Json {
+    bad_call("json::array_push: value is not an array")
+    return Json::Null
+}
+
+fn fail_string() -> String {
+    bad_call("json::as_string: value is not a string")
+    return ""
+}
+
+fn fail_bool() -> Bool {
+    bad_call("json::as_bool: value is not a bool")
+    return false
+}
+
+fn fail_number() -> Float {
+    bad_call("json::as_number: value is not a number")
+    return 0.0
+}
+
+fn set_pos(st: List<Int>, value: Int) {
+    remove_at(st, 0)
+    insert(st, 0, value)
+}
+
+fn is_digit(ch: String) -> Bool {
+    return len(ch) == 1 && contains("0123456789", ch)
+}
+
+fn is_hex(ch: String) -> Bool {
+    return len(ch) == 1 && contains("0123456789abcdef", lower(ch))
+}
+
+fn hex_value(ch: String) -> Int {
+    return index_of("0123456789abcdef", lower(ch))
+}
+
+fn skip_ws(s: String, st: List<Int>) {
+    var i = st[0]
+    while i < len(s) {
+        let ch = char_at(s, i)
+        if ch == " " || ch == "\t" || ch == "\n" || ch == "\r" {
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    set_pos(st, i)
+}
+
+fn parse_hex4(s: String, at: Int) -> Int {
+    if at + 4 > len(s) {
+        invalid("short \\u escape at byte " + from_int(at))
+        return 0
+    }
+    var value = 0
+    var i = 0
+    while i < 4 {
+        let ch = char_at(s, at + i)
+        if !is_hex(ch) {
+            invalid("bad hex digit in \\u escape at byte " + from_int(at + i))
+            return 0
+        }
+        value = value * 16 + hex_value(ch)
+        i = i + 1
+    }
+    return value
+}
+
+fn parse_escape(s: String, st: List<Int>) -> String {
+    // The caller consumed the backslash and put st at the escape letter.
+    if st[0] >= len(s) {
+        invalid("unterminated escape in string")
+        return ""
+    }
+    let esc = char_at(s, st[0])
+    set_pos(st, st[0] + 1)
+    if esc == "\"" {
+        return "\""
+    }
+    if esc == "\\" {
+        return "\\"
+    }
+    if esc == "/" {
+        return "/"
+    }
+    if esc == "b" {
+        return from_codepoint(8)
+    }
+    if esc == "f" {
+        return from_codepoint(12)
+    }
+    if esc == "n" {
+        return "\n"
+    }
+    if esc == "r" {
+        return "\r"
+    }
+    if esc == "t" {
+        return "\t"
+    }
+    if esc == "u" {
+        var code = parse_hex4(s, st[0])
+        set_pos(st, st[0] + 4)
+        if code >= 55296 && code <= 56319 {
+            if st[0] + 2 > len(s) || char_at(s, st[0]) != "\\" || char_at(s, st[0] + 1) != "u" {
+                invalid(
+                    "high surrogate must be followed by a low surrogate at byte " + from_int(st[0]),
+                )
+                return ""
+            }
+            let low = parse_hex4(s, st[0] + 2)
+            if low < 56320 || low > 57343 {
+                invalid("bad low surrogate in \\u escape at byte " + from_int(st[0] + 2))
+                return ""
+            }
+            set_pos(st, st[0] + 6)
+            code = 65536 + (code - 55296) * 1024 + (low - 56320)
+        } else if code >= 56320 && code <= 57343 {
+            invalid("lone low surrogate in \\u escape at byte " + from_int(st[0]))
+            return ""
+        }
+        let ch = from_codepoint(code)
+        if len(ch) == 0 {
+            invalid("bad Unicode code point in \\u escape at byte " + from_int(st[0]))
+            return ""
+        }
+        return ch
+    }
+    invalid("unknown string escape \\" + esc + " at byte " + from_int(st[0] - 1))
+    return ""
+}
+
+fn parse_string(s: String, st: List<Int>) -> String {
+    // Caller saw the opening quote at st[0]; consume it.
+    set_pos(st, st[0] + 1)
+    let parts: List<String> = []
+    while true {
+        if st[0] >= len(s) {
+            invalid("unterminated string")
+            return ""
+        }
+        let ch = char_at(s, st[0])
+        if ch == "\"" {
+            set_pos(st, st[0] + 1)
+            return join(parts, "")
+        }
+        if ch == "\\" {
+            set_pos(st, st[0] + 1)
+            push(parts, parse_escape(s, st))
+        } else {
+            push(parts, ch)
+            set_pos(st, st[0] + len(ch))
+        }
+    }
+    return ""
+}
+
+fn parse_literal(s: String, st: List<Int>, word: String, kind: Int) -> Json {
+    let end = st[0] + len(word)
+    if end > len(s) || slice(s, st[0], end) != word {
+        invalid("expected `" + word + "` at byte " + from_int(st[0]))
+        return Json::Null
+    }
+    set_pos(st, end)
+    if kind == 0 {
+        return Json::Bool(true)
+    }
+    if kind == 1 {
+        return Json::Bool(false)
+    }
+    return Json::Null
+}
+
+fn parse_number(s: String, st: List<Int>) -> Json {
+    let start = st[0]
+    var i = start
+    if char_at(s, i) == "-" {
+        i = i + 1
+    }
+    if i >= len(s) || !is_digit(char_at(s, i)) {
+        invalid("expected digits in number at byte " + from_int(start))
+        return Json::Number(0.0)
+    }
+    let first_digit = i
+    while i < len(s) && is_digit(char_at(s, i)) {
+        i = i + 1
+    }
+    let int_digits = i - first_digit
+    if int_digits > 1 && char_at(s, first_digit) == "0" {
+        invalid("number cannot have a leading zero at byte " + from_int(start))
+        return Json::Number(0.0)
+    }
+    if i < len(s) && char_at(s, i) == "." {
+        i = i + 1
+        var frac = 0
+        while i < len(s) && is_digit(char_at(s, i)) {
+            frac = frac + 1
+            i = i + 1
+        }
+        if frac == 0 {
+            invalid("expected digits after decimal point at byte " + from_int(i))
+            return Json::Number(0.0)
+        }
+    }
+    if i < len(s) && (char_at(s, i) == "e" || char_at(s, i) == "E") {
+        i = i + 1
+        if i < len(s) && (char_at(s, i) == "+" || char_at(s, i) == "-") {
+            i = i + 1
+        }
+        var exp_digits = 0
+        while i < len(s) && is_digit(char_at(s, i)) {
+            exp_digits = exp_digits + 1
+            i = i + 1
+        }
+        if exp_digits == 0 {
+            invalid("expected digits in exponent at byte " + from_int(i))
+            return Json::Number(0.0)
+        }
+    }
+    let text = slice(s, start, i)
+    set_pos(st, i)
+    return Json::Number(parse_float(text))
+}
+
+fn parse_array(s: String, st: List<Int>) -> Json {
+    set_pos(st, st[0] + 1)
+    let items: List<Json> = []
+    skip_ws(s, st)
+    if st[0] < len(s) && char_at(s, st[0]) == "]" {
+        set_pos(st, st[0] + 1)
+        return Json::Array(items)
+    }
+    while true {
+        skip_ws(s, st)
+        if st[0] >= len(s) {
+            invalid("unterminated array")
+            return Json::Array(items)
+        }
+        if char_at(s, st[0]) == "]" {
+            invalid("trailing comma in array at byte " + from_int(st[0]))
+            return Json::Array(items)
+        }
+        push(items, parse_value(s, st))
+        skip_ws(s, st)
+        if st[0] >= len(s) {
+            invalid("unterminated array")
+            return Json::Array(items)
+        }
+        let ch = char_at(s, st[0])
+        if ch == "," {
+            set_pos(st, st[0] + 1)
+        } else if ch == "]" {
+            set_pos(st, st[0] + 1)
+            return Json::Array(items)
+        } else {
+            invalid("expected `,` or `]` in array at byte " + from_int(st[0]))
+            return Json::Array(items)
+        }
+    }
+    return Json::Array(items)
+}
+
+fn parse_object(s: String, st: List<Int>) -> Json {
+    set_pos(st, st[0] + 1)
+    let fields: List<JsonField> = []
+    skip_ws(s, st)
+    if st[0] < len(s) && char_at(s, st[0]) == "\}" {
+        set_pos(st, st[0] + 1)
+        return Json::Object(fields)
+    }
+    while true {
+        skip_ws(s, st)
+        if st[0] >= len(s) {
+            invalid("unterminated object")
+            return Json::Object(fields)
+        }
+        if char_at(s, st[0]) != "\"" {
+            invalid("expected a string key at byte " + from_int(st[0]))
+            return Json::Object(fields)
+        }
+        let key = parse_string(s, st)
+        skip_ws(s, st)
+        if st[0] >= len(s) || char_at(s, st[0]) != ":" {
+            invalid("expected `:` after object key at byte " + from_int(st[0]))
+            return Json::Object(fields)
+        }
+        set_pos(st, st[0] + 1)
+        skip_ws(s, st)
+        let value = parse_value(s, st)
+        push(fields, JsonField { key: key, value: value })
+        skip_ws(s, st)
+        if st[0] >= len(s) {
+            invalid("unterminated object")
+            return Json::Object(fields)
+        }
+        let ch = char_at(s, st[0])
+        if ch == "," {
+            set_pos(st, st[0] + 1)
+        } else if ch == "\}" {
+            set_pos(st, st[0] + 1)
+            return Json::Object(fields)
+        } else {
+            invalid("expected `,` or `\}` in object at byte " + from_int(st[0]))
+            return Json::Object(fields)
+        }
+    }
+    return Json::Object(fields)
+}
+
+fn parse_value(s: String, st: List<Int>) -> Json {
+    skip_ws(s, st)
+    if st[0] >= len(s) {
+        invalid("unexpected end of input")
+        return Json::Null
+    }
+    let ch = char_at(s, st[0])
+    if ch == "\{" {
+        return parse_object(s, st)
+    }
+    if ch == "[" {
+        return parse_array(s, st)
+    }
+    if ch == "\"" {
+        return Json::String(parse_string(s, st))
+    }
+    if ch == "t" {
+        return parse_literal(s, st, "true", 0)
+    }
+    if ch == "f" {
+        return parse_literal(s, st, "false", 1)
+    }
+    if ch == "n" {
+        return parse_literal(s, st, "null", 2)
+    }
+    if ch == "-" || is_digit(ch) {
+        return parse_number(s, st)
+    }
+    invalid("unexpected character `" + ch + "` at byte " + from_int(st[0]))
+    return Json::Null
+}
+
+fn hex_digit(n: Int) -> String {
+    let digits = "0123456789abcdef"
+    return char_at(digits, n)
+}
+
+fn escape_control(ch: String) -> String {
+    // Control characters below space are written as \u00XX.
+    if ch == "\t" {
+        return "\\t"
+    }
+    if ch == "\n" {
+        return "\\n"
+    }
+    if ch == "\r" {
+        return "\\r"
+    }
+    if ch == from_codepoint(8) {
+        return "\\b"
+    }
+    if ch == from_codepoint(12) {
+        return "\\f"
+    }
+    // Other controls: read the single byte value.
+    var i = 0
+    while i < 32 {
+        if ch == from_codepoint(i) {
+            return "\\u00" + hex_digit(i / 16) + hex_digit(i % 16)
+        }
+        i = i + 1
+    }
+    return ch
+}
+
+fn quote_string(s: String) -> String {
+    let parts: List<String> = []
+    push(parts, "\"")
+    var i = 0
+    while i < len(s) {
+        let ch = char_at(s, i)
+        if len(ch) == 0 {
+            i = i + 1
+        } else if ch == "\"" {
+            push(parts, "\\\"")
+            i = i + 1
+        } else if ch == "\\" {
+            push(parts, "\\\\")
+            i = i + 1
+        } else if ch == "\n" || ch == "\r" || ch == "\t" || ch == from_codepoint(8) ||
+            ch == from_codepoint(12) {
+            push(parts, escape_control(ch))
+            i = i + 1
+        } else {
+            push(parts, ch)
+            i = i + len(ch)
+        }
+    }
+    push(parts, "\"")
+    return join(parts, "")
+}
+
+fn serialize_array(xs: List<Json>) -> String {
+    let parts: List<String> = []
+    var i = 0
+    while i < len(xs) {
+        push(parts, serialize(xs[i]))
+        i = i + 1
+    }
+    return "[" + join(parts, ",") + "]"
+}
+
+fn serialize_object(fields: List<JsonField>) -> String {
+    let parts: List<String> = []
+    var i = 0
+    while i < len(fields) {
+        let f = fields[i]
+        push(parts, quote_string(f.key) + ":" + serialize(f.value))
+        i = i + 1
+    }
+    return "\{" + join(parts, ",") + "\}"
+}
+
+fn bool_text(value: Bool) -> String {
+    if value {
+        return "true"
+    }
+    return "false"
+}
+
+fn serialize(value: Json) -> String {
+    return match value {
+        Json::Null => "null",
+        Json::Bool(b) => bool_text(b),
+        Json::Number(n) => from_float(n),
+        Json::String(s) => quote_string(s),
+        Json::Array(xs) => serialize_array(xs),
+        Json::Object(fields) => serialize_object(fields),
+    }
+}
+
+fn parse(text: String) -> Json {
+    let st: List<Int> = [0]
+    skip_ws(text, st)
+    if st[0] >= len(text) {
+        invalid("unexpected end of input")
+        return Json::Null
+    }
+    let value = parse_value(text, st)
+    skip_ws(text, st)
+    if st[0] < len(text) {
+        invalid("unexpected text after value at byte " + from_int(st[0]))
+        return Json::Null
+    }
+    return value
+}
+
+fn get_obj(fields: List<JsonField>, key: String) -> Json {
+    var i = 0
+    while i < len(fields) {
+        if fields[i].key == key {
+            return fields[i].value
+        }
+        i = i + 1
+    }
+    return Json::Null
+}
+
+fn get(value: Json, key: String) -> Json {
+    return match value {
+        Json::Object(fields) => get_obj(fields, key),
+        Json::Bool(other) => Json::Null,
+        Json::Number(other) => Json::Null,
+        Json::String(other) => Json::Null,
+        Json::Array(other) => Json::Null,
+        Json::Null => Json::Null,
+    }
+}
+
+fn get_index(value: Json, index: Int) -> Json {
+    return match value {
+        Json::Array(xs) => get_array(xs, index),
+        Json::Bool(other) => Json::Null,
+        Json::Number(other) => Json::Null,
+        Json::String(other) => Json::Null,
+        Json::Object(other) => Json::Null,
+        Json::Null => Json::Null,
+    }
+}
+
+fn get_array(xs: List<Json>, index: Int) -> Json {
+    if index < 0 || index >= len(xs) {
+        return Json::Null
+    }
+    return xs[index]
+}
+
+fn set_obj(fields: List<JsonField>, key: String, value: Json) -> Json {
+    let out: List<JsonField> = []
+    var replaced = false
+    var i = 0
+    while i < len(fields) {
+        let f = fields[i]
+        if f.key == key {
+            push(out, JsonField { key: key, value: value })
+            replaced = true
+        } else {
+            push(out, f)
+        }
+        i = i + 1
+    }
+    if !replaced {
+        push(out, JsonField { key: key, value: value })
+    }
+    return Json::Object(out)
+}
+
+fn set(value: Json, key: String, newValue: Json) -> Json {
+    return match value {
+        Json::Object(fields) => set_obj(fields, key, newValue),
+        Json::Null => Json::Object([JsonField { key: key, value: newValue }]),
+        Json::Bool(other) => fail_object(),
+        Json::Number(other) => fail_object(),
+        Json::String(other) => fail_object(),
+        Json::Array(other) => fail_object(),
+    }
+}
+
+fn set_index_list(xs: List<Json>, index: Int, value: Json) -> Json {
+    if index < 0 || index >= len(xs) {
+        bad_call(
+            "json::set_index: index " + from_int(index) + " is out of range (length " +
+                from_int(len(xs)) +
+                ")",
+        )
+        return Json::Null
+    }
+    let out: List<Json> = []
+    var i = 0
+    while i < len(xs) {
+        if i == index {
+            push(out, value)
+        } else {
+            push(out, xs[i])
+        }
+        i = i + 1
+    }
+    return Json::Array(out)
+}
+
+fn set_index(value: Json, index: Int, newValue: Json) -> Json {
+    return match value {
+        Json::Array(xs) => set_index_list(xs, index, newValue),
+        Json::Bool(other) => fail_array_set(),
+        Json::Number(other) => fail_array_set(),
+        Json::String(other) => fail_array_set(),
+        Json::Object(other) => fail_array_set(),
+        Json::Null => fail_array_set(),
+    }
+}
+
+fn array_push_list(xs: List<Json>, item: Json) -> Json {
+    let out: List<Json> = []
+    for x in xs {
+        push(out, x)
+    }
+    push(out, item)
+    return Json::Array(out)
+}
+
+fn array_push(value: Json, item: Json) -> Json {
+    return match value {
+        Json::Array(xs) => array_push_list(xs, item),
+        Json::Bool(other) => fail_array_push(),
+        Json::Number(other) => fail_array_push(),
+        Json::String(other) => fail_array_push(),
+        Json::Object(other) => fail_array_push(),
+        Json::Null => fail_array_push(),
+    }
+}
+
+fn length(value: Json) -> Int {
+    return match value {
+        Json::Array(xs) => len(xs),
+        Json::Object(fields) => len(fields),
+        Json::Bool(other) => 0,
+        Json::Number(other) => 0,
+        Json::String(other) => 0,
+        Json::Null => 0,
+    }
+}
+
+fn null_value() -> Json {
+    return Json::Null
+}
+
+fn boolean(value: Bool) -> Json {
+    return Json::Bool(value)
+}
+
+fn number(value: Float) -> Json {
+    return Json::Number(value)
+}
+
+fn integer(value: Int) -> Json {
+    return Json::Number(float(value))
+}
+
+fn string(value: String) -> Json {
+    return Json::String(value)
+}
+
+fn object() -> Json {
+    return Json::Object([])
+}
+
+fn array() -> Json {
+    return Json::Array([])
+}
+
+fn as_string(value: Json) -> String {
+    return match value {
+        Json::String(s) => s,
+        Json::Bool(other) => fail_string(),
+        Json::Number(other) => fail_string(),
+        Json::Array(other) => fail_string(),
+        Json::Object(other) => fail_string(),
+        Json::Null => fail_string(),
+    }
+}
+
+fn as_bool(value: Json) -> Bool {
+    return match value {
+        Json::Bool(b) => b,
+        Json::Number(other) => fail_bool(),
+        Json::String(other) => fail_bool(),
+        Json::Array(other) => fail_bool(),
+        Json::Object(other) => fail_bool(),
+        Json::Null => fail_bool(),
+    }
+}
+
+fn as_number(value: Json) -> Float {
+    return match value {
+        Json::Number(n) => n,
+        Json::Bool(other) => fail_number(),
+        Json::String(other) => fail_number(),
+        Json::Array(other) => fail_number(),
+        Json::Object(other) => fail_number(),
+        Json::Null => fail_number(),
+    }
+}
+
+fn as_int(value: Json) -> Int {
+    return int(as_number(value))
+}

@@ -1,0 +1,74 @@
+$ velith build
+wrote dist/todo (compiled with gcc)
+$ ./dist/todo help
+todo - keep a small todo list in a JSON file
+
+Usage:
+  todo add <text...>            Add an item
+  todo list [all|open|done]     List items (open first, sorted by title)
+  todo done <id>                Mark an item as done
+  todo remove <id>              Delete an item; later ids move down
+  todo clear                    Remove every item
+  todo help                     Show this help
+
+Options:
+  --file <path>                 Use this JSON file (default: todo.json or $VELITH_TODO_FILE)
+
+Examples:
+  todo add Buy milk
+  todo list
+  todo done 1
+  todo list open
+  todo remove 2
+$ ./dist/todo list
+No items yet. Add one with: todo add <text>
+$ ./dist/todo add Buy milk
+Added: Buy milk
+$ ./dist/todo add "Pay rent"
+Added: Pay rent
+$ ./dist/todo add Call Ada
+Added: Call Ada
+$ ./dist/todo add "Write docs"
+Added: Write docs
+$ ./dist/todo list
+#1 [ ] Buy milk
+#3 [ ] Call Ada
+#2 [ ] Pay rent
+#4 [ ] Write docs
+$ ./dist/todo done 2
+Done: Pay rent
+$ ./dist/todo done 3
+Done: Call Ada
+$ ./dist/todo list
+#1 [ ] Buy milk
+#4 [ ] Write docs
+#3 [x] Call Ada
+#2 [x] Pay rent
+$ ./dist/todo list open
+#1 [ ] Buy milk
+#4 [ ] Write docs
+$ ./dist/todo list done
+#3 [x] Call Ada
+#2 [x] Pay rent
+$ ./dist/todo done 3
+Already done: Call Ada
+$ ./dist/todo done 9
+todo: no item with id `9`. Run `todo list` to see ids.
+(exit 1)
+$ ./dist/todo list bogus
+todo: unknown list view `bogus`. Use all, open or done.
+(exit 1)
+$ ./dist/todo remove 1
+Removed: Buy milk
+$ ./dist/todo list
+#3 [ ] Write docs
+#2 [x] Call Ada
+#1 [x] Pay rent
+$ cat todo.json
+[{"title":"Pay rent","done":true},{"title":"Call Ada","done":true},{"title":"Write docs","done":false}]
+$ ./dist/todo clear
+Cleared 3 items.
+$ ./dist/todo list
+No items yet. Add one with: todo add <text>
+$ cat todo.json
+[]

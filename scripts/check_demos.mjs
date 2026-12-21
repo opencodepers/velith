@@ -536,7 +536,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor", "playground has the six generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json", "playground has the seven generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -558,6 +558,10 @@ function load(name) {
       "reshape shape: [3, 2]",
       "c shape: [2, 2]",
       "c values: 4, 5, 10, 11",
+    ],
+    json: [
+      '["math","code","json"]',
+      '{"name":"Grace","tags":["math","code"],"active":true,"count":2}',
     ],
   };
   for (const preset of presets) {
@@ -809,6 +813,64 @@ for (const needle of [
   "M5.6 4.5h6.6L16 15.1",
 ]) {
   assert.ok(ds.includes(needle), `design system contains ${needle}`);
+  checks++;
+}
+
+// v0.13 todo CLI project, manifest, transcript and docs walkthrough.
+{
+  const todoDir = join(root, "examples", "todo");
+  const manifest = readFileSync(join(todoDir, "velith.toml"), "utf8");
+  const todoMain = readFileSync(join(todoDir, "src", "main.vel"), "utf8");
+  const transcript = readFileSync(join(todoDir, "transcript.txt"), "utf8");
+  for (const needle of ['name = "todo"', 'version = "0.1.0"', 'entry = "src/main.vel"', "[dependencies]"]) {
+    assert.ok(manifest.includes(needle), `todo manifest has ${needle}`);
+    checks++;
+  }
+  for (const needle of ["import std::io", "import std::json", "todo add <text...>", "todo list [all|open|done]", "todo done <id>", "todo remove <id>", "todo clear", "VELITH_TODO_FILE"]) {
+    assert.ok(todoMain.includes(needle), `todo source has ${needle}`);
+    checks++;
+  }
+  for (const needle of [
+    "$ velith build",
+    "wrote dist/todo",
+    'Added: Pay rent',
+    '#1 [ ] Buy milk',
+    '#3 [x] Call Ada',
+    'Done: Pay rent',
+    'Already done: Call Ada',
+    'Removed: Buy milk',
+    'Cleared 3 items.',
+    '[]',
+  ]) {
+    assert.ok(transcript.includes(needle), `todo transcript has ${needle}`);
+    checks++;
+  }
+  const todoHtml = readFileSync(join(root, "docs", "todo.html"), "utf8");
+  for (const needle of [
+    "Todo CLI walkthrough",
+    "examples/todo/",
+    "velith.toml",
+    "std/io",
+    "std/json",
+    "examples/todo/transcript.txt",
+    'href="playground.html"',
+    'href="index.html"',
+    "Cleared 3 items.",
+  ]) {
+    assert.ok(todoHtml.includes(needle), `docs/todo.html has ${needle}`);
+    checks++;
+  }
+  for (const page of ["index.html", "app.html", "budget.html", "playground.html"]) {
+    assert.ok(readFileSync(join(root, "docs", page), "utf8").includes('href="todo.html"'), `${page} links the todo walkthrough`);
+    checks++;
+  }
+  const jsonStdlib = readFileSync(join(root, "stdlib", "json.vel"), "utf8");
+  for (const needle of ["enum Json", "fn parse(", "fn serialize(", "fn get(", "fn set(", "fn get_index(", "fn set_index(", "fn array_push("]) {
+    assert.ok(jsonStdlib.includes(needle), `stdlib/json.vel has ${needle}`);
+    checks++;
+  }
+  const budgets = readFileSync(join(root, "docs", "playground.html"), "utf8");
+  assert.ok(!budgets.includes("six generated presets"), "playground copy does not say six presets");
   checks++;
 }
 

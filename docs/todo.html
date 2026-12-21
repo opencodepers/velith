@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Todo CLI walkthrough · Velith</title>
+  <meta name="description" content="Walkthrough of examples/todo, a real command-line todo tool written in Velith with velith.toml, std/io and std/json.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the walkthrough</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>todo cli</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
+      <a class="pill-btn wide-only" href="budget.html">Budget app</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Docs / CLI project</p>
+    <h1 class="display">A todo tool, <em>from a manifest.</em></h1>
+    <p class="lead">This is a real native command-line program in <code>examples/todo/</code>. <code>velith build</code> reads <code>velith.toml</code>, resolves <code>std/io</code> and <code>std/json</code>, and writes <code>dist/todo</code> with the C back end. No flags needed.</p>
+    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/todo/src/main.vel">main.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/todo/velith.toml">velith.toml</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/todo/transcript.txt">transcript.txt</a></p>
+
+    <section class="tool-card" aria-labelledby="project-title">
+      <div class="tool-head">
+        <span class="label" id="project-title">Make a project</span>
+        <span class="meta">velith init</span>
+      </div>
+      <div class="code">
+        <div class="bar"><span>terminal</span></div>
+        <pre><code>$ velith init myapp
+$ cd myapp
+$ velith build
+wrote dist/myapp (compiled with gcc)
+$ ./dist/myapp
+Hello from myapp!</code></pre>
+      </div>
+      <p class="app-hint">A project has a <code>velith.toml</code> with <code>name</code>, <code>version</code>, <code>entry</code> and optional local path dependencies. <code>velith run</code> reads the same manifest and passes arguments after <code>--</code> to the program.</p>
+    </section>
+
+    <section class="tool-card" aria-labelledby="manifest-title">
+      <div class="tool-head">
+        <span class="label" id="manifest-title">The manifest</span>
+        <span class="meta">velith.toml</span>
+      </div>
+      <div class="code">
+        <div class="bar"><span>examples/todo/velith.toml</span></div>
+        <pre><code>name = "todo"
+version = "0.1.0"
+entry = "src/main.vel"
+
+[dependencies]</code></pre>
+      </div>
+      <p class="app-hint">With a dependency such as <code>greet = { path = "../lib" }</code>, <code>import greet</code> loads that folder's manifest entry, and <code>import helper</code> searches its entry folder. A missing or broken manifest stops the build with error <code>E0407</code>.</p>
+    </section>
+
+    <section class="tool-card" aria-labelledby="commands-title">
+      <div class="tool-head">
+        <span class="label" id="commands-title">Commands and standard library</span>
+        <span class="meta">std/io + std/json</span>
+      </div>
+      <ul class="app-points">
+        <li><code>add &lt;text...&gt;</code>, <code>list [all|open|done]</code>, <code>done &lt;id&gt;</code>, <code>remove &lt;id&gt;</code>, <code>clear</code> and <code>help</code>.</li>
+        <li>Items live in <code>todo.json</code> (change it with <code>--file &lt;path&gt;</code> or <code>VELITH_TODO_FILE</code>).</li>
+        <li><code>std/io</code> reads, writes and removes files, lists folders, and reads arguments, environment variables and standard input.</li>
+        <li><code>std/json</code> parses and serializes JSON and edits objects and arrays with clear errors on bad input.</li>
+        <li>Lists show open items first, sorted by title, then done items. Ids are 1-based and move down after <code>remove</code>.</li>
+      </ul>
+    </section>
+
+    <section class="tool-card" aria-labelledby="transcript-title">
+      <div class="tool-head">
+        <span class="label" id="transcript-title">Recorded terminal transcript</span>
+        <span class="meta">examples/todo/transcript.txt</span>
+      </div>
+      <div class="code">
+        <div class="bar"><span>real commands and output, run in a clean copy of examples/todo</span></div>
+        <pre><code>$ velith build
+wrote dist/todo (compiled with gcc)
+$ ./dist/todo help
+todo - keep a small todo list in a JSON file
+
+Usage:
+  todo add &lt;text...&gt;            Add an item
+  todo list [all|open|done]     List items (open first, sorted by title)
+  todo done &lt;id&gt;                Mark an item as done
+  todo remove &lt;id&gt;              Delete an item; later ids move down
+  todo clear                    Remove every item
+  todo help                     Show this help
+
+Options:
+  --file &lt;path&gt;                 Use this JSON file (default: todo.json or $VELITH_TODO_FILE)
+
+Examples:
+  todo add Buy milk
+  todo list
+  todo done 1
+  todo list open
+  todo remove 2
+$ ./dist/todo list
+No items yet. Add one with: todo add &lt;text&gt;
+$ ./dist/todo add Buy milk
+Added: Buy milk
+$ ./dist/todo add &quot;Pay rent&quot;
+Added: Pay rent
+$ ./dist/todo add Call Ada
+Added: Call Ada
+$ ./dist/todo add &quot;Write docs&quot;
+Added: Write docs
+$ ./dist/todo list
+#1 [ ] Buy milk
+#3 [ ] Call Ada
+#2 [ ] Pay rent
+#4 [ ] Write docs
+$ ./dist/todo done 2
+Done: Pay rent
+$ ./dist/todo done 3
+Done: Call Ada
+$ ./dist/todo list
+#1 [ ] Buy milk
+#4 [ ] Write docs
+#3 [x] Call Ada
+#2 [x] Pay rent
+$ ./dist/todo list open
+#1 [ ] Buy milk
+#4 [ ] Write docs
+$ ./dist/todo list done
+#3 [x] Call Ada
+#2 [x] Pay rent
+$ ./dist/todo done 3
+Already done: Call Ada
+$ ./dist/todo done 9
+todo: no item with id `9`. Run `todo list` to see ids.
+(exit 1)
+$ ./dist/todo list bogus
+todo: unknown list view `bogus`. Use all, open or done.
+(exit 1)
+$ ./dist/todo remove 1
+Removed: Buy milk
+$ ./dist/todo list
+#3 [ ] Write docs
+#2 [x] Call Ada
+#1 [x] Pay rent
+$ cat todo.json
+[{&quot;title&quot;:&quot;Pay rent&quot;,&quot;done&quot;:true},{&quot;title&quot;:&quot;Call Ada&quot;,&quot;done&quot;:true},{&quot;title&quot;:&quot;Write docs&quot;,&quot;done&quot;:false}]
+$ ./dist/todo clear
+Cleared 3 items.
+$ ./dist/todo list
+No items yet. Add one with: todo add &lt;text&gt;
+$ cat todo.json
+[]</code></pre>
+      </div>
+      <p class="app-hint">Build with <code>velith build</code> and run the binary. On a machine without a C compiler, <code>velith run</code> still compiles and runs the same project.</p>
+    </section>
+
+    <footer class="foot">
+      <span>velith cli · prose that runs</span>
+      <span><a href="app.html">Tasks app</a> · <a href="budget.html">Budget app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+    })();
+  </script>
+</body>
+</html>

@@ -86,6 +86,13 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Playground preset `state` from `examples/playground/state.vel`; six generated presets; playground bundle rebuilt (v0.12)
 - [x] Formatter and linter updates for capturing handlers and state cells; all repo Velith files formatted (v0.12)
 - [x] Release v0.12.0
+- [x] `velith.toml` manifest (name, version, entry, `[dependencies]` path entries), `velith init <name>`, project-mode `velith build`/`run`/`check`, local path dependencies and `--` program arguments; clear E0407 manifest errors, cycles and transitive dependencies (v0.13)
+- [x] Native `std/io` module (`read_file`, `write_file`, `append_file`, `file_exists`, `remove_file`, `make_dir`, `list_dir`, `args`, `env`, `read_line`, `print`, `eprintln`) on the C back end and native CLI; Wasm gives E0401 (v0.13)
+- [x] `std/json` module (`stdlib/json.vel`) with `Json` values, `parse`, `serialize`, key/index get and set, array push, constructors and typed reads on C and Wasm; clear invalid-JSON errors; `from_codepoint` built-in (v0.13)
+- [x] Real CLI app `examples/todo/` with manifest, JSON storage, add/list/done/remove/clear/help, filters, sorted open-first output, README, recorded `transcript.txt` and `docs/todo.html` walkthrough (v0.13)
+- [x] Playground preset `json` from `examples/playground/json.vel`; seven presets; bundle rebuilt (v0.13)
+- [x] Formatter, linter and tests for manifests, `std::io`, `std/json`, `from_codepoint` and the todo CLI; spec chapter 14, D-0036, README and CHANGELOG updated (v0.13)
+- [x] Release v0.13.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -96,8 +103,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [ ] Debugger
 - [ ] Language server
 - [ ] Editor extension (VS Code)
-- [ ] Package manager with manifest `velith.toml` and lockfile
-- [ ] Real CLI app in Velith
+- [~] Package manager with manifest `velith.toml` and lockfile (manifest + local path dependencies v0.13; lockfile, registry, publish and `velith add` still planned)
+- [x] Real CLI app in Velith (`examples/todo/`, v0.13)
 
 ## Phase 3: Web and desktop targets
 

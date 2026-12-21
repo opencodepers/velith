@@ -2,6 +2,70 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0036: Manifests, path dependencies, native std/io, std/json and the todo CLI (v0.13)
+
+Date: 2026-12-21. Status: accepted. Design in
+`docs/spec/14-cli-packages-and-native-stdlib.md`; cross-references in
+`06-modules.md`, `07-toolchain.md`, `08-package-manager.md` and `README.md`.
+
+**Manifest and path dependencies.** `velith.toml` uses a small strict TOML
+subset: `name`, `version`, `entry`, optional `[package]` section and optional
+`[dependencies]` with `name = { path = "../folder" }` (or a bare string
+path). A dependency must be a folder with its own manifest whose `name`
+matches the key. Dependencies are transitive, cycles and duplicate paths stop
+with E0407, and every manifest problem is E0407 with the file and line. No
+registry, lockfile or version resolution is added yet; that keeps v0.13
+small while fixing the manifest shape users see today. `velith init <name>`
+creates `velith.toml` plus `src/main.vel`. `velith build`, `run`, `check` and
+`emit-c` with no file read the closest manifest upward from the current
+folder; native output defaults to `dist/<name>` and Wasm to `dist/<name>.wasm`.
+An explicit source file still works and uses the closest manifest for
+dependencies. `velith run ... -- args` passes the arguments to the program.
+
+**Import rules.** Local files stay first, so existing modules are unchanged.
+Then an exact dependency package name loads its manifest entry; a plain
+module name is searched in dependency entry folders; then standard library
+(`tensor`, `nn`, `json`); then built-in `io`. `::` and `/` module paths let
+`std::io`, `std/io`, `std::json` and `std/json` work, with default alias
+`io` or `json`. Full-path calls such as `std::io::read_file` work through
+the existing raw-module alias rewrite.
+
+**`std/io` is a native built-in.** It is metadata (`compiler/src/io.ts`) like
+`web`, checked by the type checker, lowered to an `io` IR call and emitted as
+`vel_io_*` helpers in C. Wasm rejects it with E0401 because a browser
+sandbox has no real file system, args or stderr. `print` and `eprintln` add
+no newline; `eprintln` adds one, as its name says. `read_line` returns `""`
+at end of input. `list_dir` sorts names and omits `.` and `..`. `args`
+returns `argv[1..]`. The C back end still does not free heap memory, so the
+existing memory rule is unchanged.
+
+**`std/json` is pure Velith.** `stdlib/json.vel` defines a recursive
+`enum Json` (`Null`, `Bool`, `Number(Float)`, `String`, `Array(List<Json>)`,
+`Object(List<JsonField>)`) with parse, serialize, key/index get and set,
+array push, constructors and typed reads. Keeping it in Velith means it works
+on C and Wasm, the playground bundles it automatically, and the JSON code
+does not live in two back ends. Numbers are `Float` because Velith has one
+numeric type for JSON. Missing object keys return `Json::Null` because there
+is no `Option<T>` yet. Invalid JSON stops with `invalid JSON: <reason> at
+byte N`, and wrong-kind access has a clear message. `from_codepoint(Int) ->
+String` was added on both back ends to decode `\uXXXX` escapes, including
+surrogate pairs.
+
+**Todo app proof.** `examples/todo/` is the project `velith init todo` makes,
+then filled in: a manifest, `src/main.vel` with `std::io` and `std::json`,
+a README and a recorded transcript. It stores items in `todo.json` (or
+`VELITH_TODO_FILE` / `--file`), supports add, list, done, remove, clear and
+help, filters `all`/`open`/`done`, sorts open items before done items and by
+title, and moves ids down after `remove`. Open items first, then done, keeps
+the useful work visible without a separate database.
+
+**Tooling.** No new diagnostic range is added: manifest problems are E0407,
+Wasm `std/io` is E0401, and `std/io` argument errors reuse E0301/E0303/E0406.
+Formatter import output needs no new syntax code; linter W0501 now computes
+the default alias from the last `::` or `/` segment and marks full-path
+calls used. The playground gets a seventh preset (`json`) from
+`examples/playground/json.vel` with no browser-specific code.
+
 ## D-0035: Stateful web handlers and the standard library (v0.12)
 
 Date: 2026-12-21. Status: accepted. Design in

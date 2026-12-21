@@ -83,7 +83,8 @@ export type IrExpr =
   | { kind: "map"; list: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; outType: IrType; type: IrType; pos: Pos }
   | { kind: "filter"; list: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; type: IrType; pos: Pos }
   | { kind: "fold"; list: IrExpr; init: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; accType: IrType; type: IrType; pos: Pos }
-  | { kind: "web"; op: string; args: IrExpr[]; type: IrType; pos: Pos };
+  | { kind: "web"; op: string; args: IrExpr[]; type: IrType; pos: Pos }
+  | { kind: "io"; op: string; args: IrExpr[]; type: IrType; pos: Pos };
 
 export interface IrMatchArm {
   variant: string;
@@ -179,6 +180,7 @@ export function exprType(e: IrExpr): IrType {
     case "filter":
     case "fold":
     case "web":
+    case "io":
       return e.type;
     case "push":
       return "Unit";

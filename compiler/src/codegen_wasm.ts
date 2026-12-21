@@ -38,6 +38,7 @@ const HOST_BUILTIN_IMPORTS: Record<string, string> = {
   upper: "str_upper",
   lower: "str_lower",
   char_at: "str_char_at",
+  from_codepoint: "from_codepoint",
   sort: "list_sort",
   pow: "pow_f64",
   round: "round_f64",
@@ -56,6 +57,7 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   str_upper: { params: [I32], results: [I32] },
   str_lower: { params: [I32], results: [I32] },
   str_char_at: { params: [I32, I64], results: [I32] },
+  from_codepoint: { params: [I64], results: [I32] },
   str_slice: { params: [I32, I64, I64], results: [I32] },
   list_index_of: { params: [I32, I64, I32], results: [I64] },
   list_sort: { params: [I32, I32], results: [I32] },
@@ -1361,6 +1363,8 @@ function rejectUnsupported(mod: IrModule): void {
         ensure(e.type, e.pos);
         for (const a of e.args) checkExpr(a);
         return;
+      case "io":
+        throw err("E0401", "the `io` module works only in native builds", e.pos, 1, "build or run this program with the default native target (std/io reads files and stdin)");
     }
   };
   const checkBlock = (b: IrBlock): void => {
@@ -2176,6 +2180,11 @@ class WasmFunction {
     if (name === "from_float") {
       this.expr(args[0]!);
       this.callImport("str_f64");
+      return true;
+    }
+    if (name === "from_codepoint") {
+      this.expr(args[0]!);
+      this.callImport("from_codepoint");
       return true;
     }
     if (name === "char_at") {
@@ -3198,6 +3207,8 @@ class WasmFunction {
         }
         return;
       }
+      case "io":
+        throw new Error("internal error: io call reached the Wasm back end");
       case "web": {
         if (e.op === "on_closure") {
           const argTemps: { idx: number; type: IrType }[] = [];
@@ -3587,6 +3598,10 @@ export function generateWasm(mod: IrModule): Uint8Array {
       }
       case "web":
         webOps.add(e.op);
+        visitType(e.type);
+        for (const a of e.args) scanExpr(a);
+        return;
+      case "io":
         visitType(e.type);
         for (const a of e.args) scanExpr(a);
         return;

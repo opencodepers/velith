@@ -1,6 +1,7 @@
 // C runtime prelude included in every generated C file.
 
-export const C_RUNTIME = `#include <errno.h>
+export const C_RUNTIME = `#include <dirent.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
@@ -8,6 +9,8 @@ export const C_RUNTIME = `#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 
 static void vel_oom(void) {
     fputs("runtime error: out of memory\\n", stderr);
@@ -481,6 +484,28 @@ static double vel_random(int64_t seed) {
     return (double)(bits >> 11) * (1.0 / 9007199254740992.0);
 }
 
+static const char* vel_from_codepoint(int64_t cp) {
+    if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return vel_copy_bytes("", 0);
+    unsigned char buf[5];
+    size_t n = 0;
+    if (cp < 0x80) {
+        buf[n++] = (unsigned char)cp;
+    } else if (cp < 0x800) {
+        buf[n++] = (unsigned char)(0xC0 | (cp >> 6));
+        buf[n++] = (unsigned char)(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        buf[n++] = (unsigned char)(0xE0 | (cp >> 12));
+        buf[n++] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+        buf[n++] = (unsigned char)(0x80 | (cp & 0x3F));
+    } else {
+        buf[n++] = (unsigned char)(0xF0 | (cp >> 18));
+        buf[n++] = (unsigned char)(0x80 | ((cp >> 12) & 0x3F));
+        buf[n++] = (unsigned char)(0x80 | ((cp >> 6) & 0x3F));
+        buf[n++] = (unsigned char)(0x80 | (cp & 0x3F));
+    }
+    return vel_copy_bytes((const char*)buf, n);
+}
+
 typedef struct Vel_Closure {
     void* fn;
     unsigned char env[];
@@ -495,5 +520,176 @@ static Vel_Fn vel_closure_new(void* fn, size_t env_size) {
     c->fn = fn;
     memset(c->env, 0, env_size);
     return c;
+}
+
+/* v0.13 std/io helpers (native C back end only). */
+static int vel_io_argc = 0;
+static char** vel_io_argv = NULL;
+
+static void vel_io_fail(const char* op, const char* path) {
+    fprintf(stderr, "runtime error: io::%s: %s", op, strerror(errno));
+    if (path != NULL && path[0] != '\\0') fprintf(stderr, " \\"%s\\"", path);
+    fputc('\\n', stderr);
+    exit(1);
+}
+
+static void vel_io_set_args(int argc, char** argv) {
+    vel_io_argc = argc;
+    vel_io_argv = argv;
+}
+
+static Vel_List vel_io_args(void) {
+    Vel_List out = vel_list_new((int64_t)sizeof(const char*));
+    for (int i = 1; i < vel_io_argc; i++) {
+        const char* a = vel_copy_bytes(vel_io_argv[i], strlen(vel_io_argv[i]));
+        vel_list_push(out, &a);
+    }
+    return out;
+}
+
+static const char* vel_io_env(const char* name) {
+    const char* v = getenv(name);
+    return v ? v : "";
+}
+
+static const char* vel_io_read_line(void) {
+    size_t cap = 128;
+    size_t len = 0;
+    char* buf = (char*)malloc(cap);
+    if (!buf) vel_oom();
+    int c;
+    while ((c = fgetc(stdin)) != EOF && c != '\\n') {
+        if (len + 2 > cap) {
+            cap *= 2;
+            buf = (char*)realloc(buf, cap);
+            if (!buf) vel_oom();
+        }
+        buf[len++] = (char)c;
+    }
+    if (len > 0 && buf[len - 1] == '\\r') len--;
+    buf[len] = '\\0';
+    return buf;
+}
+
+static void vel_io_print(const char* text) {
+    fputs(text, stdout);
+    fflush(stdout);
+}
+
+static void vel_io_eprintln(const char* text) {
+    fputs(text, stderr);
+    fputc('\\n', stderr);
+    fflush(stderr);
+}
+
+static const char* vel_io_read_file(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) vel_io_fail("read_file", path);
+    size_t cap = 4096;
+    size_t len = 0;
+    char* buf = (char*)malloc(cap);
+    if (!buf) vel_oom();
+    for (;;) {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            buf = (char*)realloc(buf, cap);
+            if (!buf) vel_oom();
+        }
+        size_t n = fread(buf + len, 1, cap - len - 1, f);
+        len += n;
+        if (n == 0) break;
+    }
+    if (ferror(f)) {
+        fclose(f);
+        free(buf);
+        errno = EIO;
+        vel_io_fail("read_file", path);
+    }
+    fclose(f);
+    buf[len] = '\\0';
+    return buf;
+}
+
+static void vel_io_write_file(const char* path, const char* text, int append) {
+    FILE* f = fopen(path, append ? "ab" : "wb");
+    if (!f) vel_io_fail("write_file", path);
+    size_t n = strlen(text);
+    if (n > 0 && fwrite(text, 1, n, f) != n) {
+        int saved = errno;
+        fclose(f);
+        errno = saved;
+        vel_io_fail("write_file", path);
+    }
+    if (fclose(f) != 0) vel_io_fail("write_file", path);
+}
+
+static bool vel_io_file_exists(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+static void vel_io_remove_file(const char* path) {
+    if (remove(path) != 0) vel_io_fail("remove_file", path);
+}
+
+static void vel_io_make_dir(const char* path) {
+    if (path == NULL || path[0] == '\\0') {
+        errno = EINVAL;
+        vel_io_fail("make_dir", path ? path : "");
+    }
+    char* tmp = vel_copy_bytes(path, strlen(path));
+    size_t len = strlen(tmp);
+    while (len > 1 && tmp[len - 1] == '/') {
+        tmp[--len] = '\\0';
+    }
+    for (char* p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\\0';
+            if (mkdir(tmp, 0777) != 0) {
+                struct stat st;
+                if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+                    free(tmp);
+                    vel_io_fail("make_dir", path);
+                }
+            }
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0777) != 0) {
+        struct stat st;
+        if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            free(tmp);
+            vel_io_fail("make_dir", path);
+        }
+    }
+    free(tmp);
+}
+
+static int vel_io_cmp_str(const void* a, const void* b) {
+    const char* sa = *(const char* const*)a;
+    const char* sb = *(const char* const*)b;
+    return strcmp(sa, sb);
+}
+
+static Vel_List vel_io_list_dir(const char* path) {
+    DIR* d = opendir(path);
+    if (!d) vel_io_fail("list_dir", path);
+    Vel_List out = vel_list_new((int64_t)sizeof(const char*));
+    struct dirent* e;
+    errno = 0;
+    while ((e = readdir(d)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
+        const char* name = vel_copy_bytes(e->d_name, strlen(e->d_name));
+        vel_list_push(out, &name);
+    }
+    if (errno != 0) {
+        int saved = errno;
+        closedir(d);
+        errno = saved;
+        vel_io_fail("list_dir", path);
+    }
+    closedir(d);
+    if (out->len > 1) qsort(out->data, (size_t)out->len, (size_t)out->elem_size, vel_io_cmp_str);
+    return out;
 }
 `;

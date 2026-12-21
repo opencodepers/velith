@@ -9,8 +9,81 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Standard library, package manager, debugger, language server and `pub`
-  visibility.
+- Registry packages, lockfile, debugger, language server, `pub` visibility
+  and more standard library modules.
+
+## [0.13.0] - 2026-12-21
+
+Real command-line tools in Velith: project manifests with local path
+dependencies, native `std/io`, `std/json` on both back ends, and a real todo
+CLI with a recorded transcript and docs walkthrough. The v0.12 web apps and
+playground presets still work.
+
+### Added
+
+- `velith.toml` manifest (D-0036, spec
+  `docs/spec/14-cli-packages-and-native-stdlib.md`): required `name`,
+  `version`, `entry` (root keys or `[package]`), optional `[dependencies]`
+  with `name = { path = "../folder" }` or a bare path. Transitive path
+  dependencies, dependency entry modules and plain modules in dependency
+  entry folders resolve with existing `import` syntax. Missing, broken,
+  duplicate-path and cyclic manifests give E0407 with file and line.
+- `velith init <name>` creates `velith.toml` and `src/main.vel` and refuses
+  an existing non-empty folder (E0407).
+- Project mode for `velith check`, `build`, `run` and `emit-c`: no file
+  argument reads the closest manifest upward from the current folder.
+  Native output defaults to `dist/<name>` and Wasm to `dist/<name>.wasm`;
+  `dist/` is created when needed. `velith run ... -- args` passes arguments
+  to the program (`io::args()` returns `argv[1..]`). Explicit source files
+  still work and use the closest manifest for dependencies.
+- Standard module paths `import std::io`, `import std/io`, `import io`,
+  `import std::json`, `import std/json` and `import json`, with calls through
+  either the default alias or the full path.
+- `std/io` built-in module for native builds and the native CLI:
+  `read_file`, `write_file`, `append_file`, `file_exists`, `remove_file`,
+  `make_dir`, `list_dir` (sorted, no `.`/`..`), `args`, `env`, `read_line`,
+  `print` (stdout, no added newline) and `eprintln` (stderr, one newline).
+  Wrong calls give E0301/E0303/E0406; Wasm builds reject `std/io` with E0401.
+- `stdlib/json.vel` (`import std/json` or `json`): pure Velith `enum Json`
+  (`Null`, `Bool`, `Number(Float)`, `String`, `Array`, `Object` with
+  `JsonField`) and `parse`, `serialize`, `get`, `set`, `get_index`,
+  `set_index`, `array_push`, `length`, constructors and typed reads. Works on
+  C and Wasm. Invalid JSON gives `invalid JSON: <reason> at byte N`; wrong
+  typed get/set has a clear error. Supports string escapes, `\uXXXX` and
+  surrogate pairs.
+- `from_codepoint(Int) -> String` built-in on C and Wasm (used by JSON
+  `\u` escapes): one UTF-8 character, or `""` for an invalid code point.
+- `examples/todo/`: a `velith init` project with manifest and `src/main.vel`.
+  Commands `add <text...>`, `list [all|open|done]`, `done <id>`, `remove
+  <id>`, `clear`, `help`; filters; open items first and sorted by title;
+  1-based ids that move down after `remove`; JSON file storage in
+  `todo.json`, `VELITH_TODO_FILE` or `--file/-f <path>`; clear stderr errors.
+  Includes `README.md` and `transcript.txt` recorded from a real run.
+- Docs site page `docs/todo.html` with the project, manifest, commands and
+  recorded transcript, linked from the home page and top bars.
+- Playground preset `json` from `examples/playground/json.vel`; seven ready
+  presets and `stdlib/json.vel` bundled. Bundle rebuilt at 218,283 bytes
+  (213.2 KB). `demos/velith.js` / `docs/velith.js` add the `from_codepoint`
+  host import.
+- `compiler/tests/v013.test.ts`: 6 new tests (203 total) cover `velith init`,
+  manifest build/run/path dependencies and `--` arguments, E0407 manifest
+  errors and cycles, all `std/io` calls with temp files/args/env/stdin and
+  Wasm E0401, `std/json` on C and Wasm including escapes/surrogates and
+  invalid JSON errors, the todo CLI end to end, and formatter/linter/test
+  runner with the new imports.
+- `scripts/check_demos.mjs` covers the todo manifest/source/transcript/page
+  and JSON preset: 594 assertions.
+
+### Changed
+
+- Module loader resolves dependency packages, `std::` / slash module paths
+  and stdlib `json`; linter W0501 computes default aliases from `::`/`/`
+  segments and marks full-path calls used.
+- CLI diagnostics read the manifest source so E0407 shows the offending
+  line; usage text lists `init` and project-mode build/run.
+- Spec adds chapter 14 and updates chapters 02, 06, 07 and 08; D-0036 records
+  the design; README adds the todo walkthrough; `compiler/package.json` and
+  lockfile move to 0.13.0.
 
 ## [0.12.0] - 2026-12-21
 

@@ -7,7 +7,7 @@ Wasm lists/structs/enums/`match` and memory freeing, v0.5; modules/imports,
 `if` expressions, nested functions and string interpolation, v0.6; the
 built-in `web` module and its `Node` type, v0.7; the `#[test]` attribute and
 the optional `assert` message, v0.8; struct methods, enum fields, function
-types and function values with closures, v0.11). Items marked planned are not
+types and function values with closures, v0.11; `from_codepoint`, v0.13). Items marked planned are not
 parsed yet. See [12-methods-and-functions.md](12-methods-and-functions.md) for
 the v0.11 rules.
 
@@ -439,6 +439,7 @@ Rules:
 | `split`, `join`, `trim`, `replace`, `contains`, `index_of`, `starts_with`, `ends_with`, `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `slice`, `from_int`, `from_float` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | string results | Implemented (v0.12) |
 | `pop`, `insert`, `remove_at`, `index_of`, `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | element, `Unit`, `Int`, `Bool` or list results | Implemented (v0.12) |
 | `abs`, `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | numeric results (`random(seed)` is pure) | Implemented (v0.12) |
+| `from_codepoint(n)` | `Int` | `String` | One UTF-8 character for a Unicode code point, or `""` for an invalid code point (v0.13) |
 | `input()` | none | `String` | Planned (phase 2) |
 
 `print` writes the value and a newline. `Float` prints with up to 15

@@ -11,7 +11,7 @@ import { resolve, resolveFully, substitute, typeToString, type Type } from "./ty
 const BUILTIN_CALLS = new Set([
   "len", "str", "to_string", "int", "float", "assert",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
-  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float",
+  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
   "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
 ]);
@@ -291,6 +291,10 @@ class IrBuilder {
         const webOp = this.res.webCalls.get(e);
         if (webOp !== undefined) {
           return { kind: "web", op: webOp, args, type: this.exprType(e, subst), pos: e.pos };
+        }
+        const ioOp = this.res.ioCalls.get(e);
+        if (ioOp !== undefined) {
+          return { kind: "io", op: ioOp, args, type: this.exprType(e, subst), pos: e.pos };
         }
         const valueCall = this.res.valueCalls.get(e);
         if (valueCall !== undefined) {

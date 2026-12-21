@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.12.0).
+Last update: 2026-12-21 (v0.13.0).
 
 ## Current phase
 
@@ -30,12 +30,21 @@ method and `fold` with a function value. v0.12 makes real interactive apps
 practical: `web::on` takes capturing closures, state lives in shared `List<T>`
 cells, string/list/math built-ins fill out the standard library, and a
 budget tracker app ships on the site; the playground has a stateful handler
-preset. Next is the rest of Phase 2 and Phase 5: package manager, debugger,
-language server, `pub` visibility, and GPU back ends when hardware is
-available.
+preset. v0.13 makes Velith able to build real CLI tools: `velith.toml`
+projects with local path dependencies, `velith init`, project-mode
+`velith build`/`run`, native `std/io`, `std/json` on C and Wasm, and a real
+todo CLI in `examples/todo/` with a recorded transcript and docs page; the
+playground has a JSON preset. Next is the rest of Phase 2 and Phase 5:
+registry packages and lockfile, debugger, language server, `pub` visibility,
+and GPU back ends when hardware is available.
 
 ## Done
 
+- v0.13.0: `velith.toml` manifest with local path dependencies, `velith init`,
+  project-mode `velith build`/`run`/`check`, native `std/io`, `std/json` on C
+  and Wasm (`stdlib/json.vel`), `from_codepoint`, real todo CLI in
+  `examples/todo/` with transcript and `docs/todo.html`, playground JSON
+  preset, spec chapter 14 and D-0036; 203 tests and 594 demo assertions.
 - Name check; public repo `opencodepers/velith` (MIT). The earlier pushes to
   `creagonlabs/velith` were to the wrong account; the owner will remove that
   repo (D-0020).

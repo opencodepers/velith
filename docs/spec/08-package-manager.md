@@ -1,8 +1,11 @@
 # 08. Package manager
 
-Status: **design only, not built yet (phase 2)**. This file records the plan
-so that the manifest format and the registry can be built without breaking
-users later.
+Status: **partly implemented in v0.13** (D-0036,
+[14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md)):
+`velith init <name>`, `velith.toml` with `name`, `version`, `entry` and local
+path dependencies (`name = { path = "../folder" }`), and project-mode
+`velith build`/`run`/`check` work today. The lockfile, version resolution,
+registry, publish and foreign sources below are still **planned (phase 2)**.
 
 ## Name and commands
 
@@ -11,7 +14,7 @@ program.
 
 | Command | Job |
 | --- | --- |
-| `velith init` | Create `velith.toml` and `src/main.vel` |
+| `velith init <name>` | Create `velith.toml` and `src/main.vel` (implemented v0.13) |
 | `velith add <name>[@<version>]` | Add a dependency and update the lockfile |
 | `velith remove <name>` | Remove a dependency |
 | `velith install` | Install exactly the versions in `velith.lock` |
@@ -21,6 +24,13 @@ program.
 | `velith search <text>` | Search the registry index |
 
 ## Manifest: `velith.toml`
+
+Implemented subset (v0.13): root keys `name`, `version`, `entry` (or under
+`[package]`), and `[dependencies]` entries with `path = "..."`. Paths point
+to local folders with their own `velith.toml`; dependency keys must match the
+dependency package name. Missing, broken or cyclic manifests give E0407.
+
+Planned full form:
 
 ```toml
 [package]
@@ -55,6 +65,8 @@ Rules:
 - `[foreign]` declares packages from other ecosystems (see below).
 
 ## Lockfile: `velith.lock`
+
+> Not built yet. Path dependencies need no lockfile in v0.13.
 
 - The lockfile is always committed to version control.
 - It records the exact version, source URL, integrity hash and dependencies

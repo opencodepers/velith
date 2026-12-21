@@ -2,9 +2,12 @@
 
 Status: v0.6 implements simple modules: one file is one module, `import name`
 and `import name as alias` load a `.vel` file relative to the importing
-file, and all top-level items are exported (D-0026). The package manifest,
-selective imports, namespaces/packages, `pub` visibility, interface files and
-the standard library below are still planned.
+file, and all top-level items are exported (D-0026). v0.13 adds `velith.toml`
+manifests, local path dependencies, `std::io` / `std/io` (native built-in)
+and `std::json` / `std/json` (pure Velith), with `::` and `/` module paths
+(D-0036, [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md)).
+Selective imports, `pub` visibility, interface files and the registry are
+still planned.
 
 ## Files and modules
 
@@ -43,7 +46,12 @@ fn main() {
 Rules:
 
 - `import name` loads `name.vel` from the same folder as the importing file.
-  `name` is a simple identifier (no folders or packages yet).
+- With a `velith.toml` project (v0.13), a name that is not a local file is
+  resolved next: exact dependency package name loads its manifest entry, then
+  a plain module name in a dependency entry folder, then the standard library
+  (`tensor`, `nn`, `json`), then built-in `io`. Module paths may use `::` or
+  `/`: `import std::io`, `import std/io`, `import std::json`, `import
+  std/json` (D-0036).
 - Use items through the module name or alias: `math::add(1, 2)`,
   `m::Point { x: 1.0, y: 2.0 }`, `m::Color::Red`, and in a pattern
   `m::Color::Red(v)`. Types in annotations also work: `m::Point`,
@@ -60,8 +68,9 @@ Rules:
   Imported items get an internal prefix; the root file's names stay as
   written. An imported module may have its own `fn main`; it is not the entry
   point. Only the root file needs `main`.
-- Selective imports (`import m::{a, b}`), `import path::*`, folders, packages
-  and `std::` are still planned.
+- Selective imports (`import m::{a, b}`), `import path::*` and `pub`
+  visibility are still planned. Registry packages are planned; local path
+  dependencies work in v0.13.
 
 ## Built-in `web` module (implemented, v0.7)
 
@@ -89,13 +98,17 @@ to the bundled `tensor` and `nn` standard library (v0.10).
 - Constants use `UPPER_SNAKE_CASE`.
 - A module name must not start with a digit and must not be a keyword.
 
-## The standard library (planned, phase 2)
+## The standard library (partly implemented, v0.13)
 
-The standard library is a set of modules under `std::`:
+The standard library is a set of modules under `std::`. `std::io` (native
+built-in) and `std::json` (Velith source) are implemented in v0.13; see
+[14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md).
+The rest is planned:
 
 | Module | Contents |
 | --- | --- |
-| `std::io` | `print`, `println`, `read_line`, file read and write |
+| `std::io` | Implemented (v0.13, native only): `print`, `eprintln`, `read_line`, `args`, `env`, file and folder helpers, `read_file`, `write_file`, `append_file`, `file_exists`, `remove_file`, `make_dir`, `list_dir` |
+| `std::json` | Implemented (v0.13, C and Wasm): `stdlib/json.vel` with `Json`, `parse`, `serialize`, key/index get and set |
 | `std::string` | `len`, `split`, `join`, `trim`, `contains`, `replace` |
 | `std::collections` | `List`, `Map`, `Set` |
 | `std::math` | `abs`, `min`, `max`, `sqrt`, `sin`, `cos`, `pi`, `e` |
@@ -129,6 +142,7 @@ arrive, and stays available without an import for small programs.
 | Built-in `web` module (Wasm DOM API) | Implemented (v0.7, D-0027) |
 | Cycles and missing modules | Implemented (E0406) |
 | `pub` visibility | Planned (phase 2) |
-| Selective imports, folders and packages | Planned (phase 2) |
-| Standard library modules | Planned (phase 2) |
+| Local path dependencies and manifest projects | Implemented (v0.13, D-0036) |
+| Selective imports and registry packages | Planned (phase 2) |
+| Standard library modules `std::io` and `std::json` | Implemented (v0.13, D-0036) |
 | Interface files and incremental builds | Planned (phase 2) |

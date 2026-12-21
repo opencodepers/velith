@@ -1,30 +1,41 @@
 #!/usr/bin/env node
 // Velith command line: check, run, build, emit-c, fmt, lint, test.
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { CompileError, err, formatDiagnostic } from "./diagnostics.ts";
 import { VERSION, buildNative, buildWasm, defaultOutput, emitC, readSource, runNative } from "./driver.ts";
 import type { CCompiler } from "./driver.ts";
 import { collectVelithFiles } from "./files.ts";
 import { formatSource } from "./formatter.ts";
 import { formatLintDiagnostic, lintSource } from "./linter.ts";
+import { loadProject, projectForFile } from "./manifest.ts";
+import type { ModuleLoadOptions } from "./modules.ts";
 import { runTestFile } from "./test_runner.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
 Usage:
-  velith check <file.vel>                         Type-check a program
-  velith run <file.vel>                           Build and run a native program
-  velith build <file.vel> [-o <out>]              Build a native binary
-  velith build --target wasm <file.vel> [-o <out.wasm>]
+  velith init <name>                              Make a new project with velith.toml
+  velith check [file.vel]                         Type-check a program or the current project
+  velith run [file.vel] [-- args...]              Build and run a native program or project
+  velith build [file.vel] [-o <out>]              Build a native binary or project
+  velith build --target wasm [file.vel] [-o <out.wasm>]
                                                   Build a WebAssembly module
-  velith emit-c <file.vel>                        Print the generated C
+  velith emit-c [file.vel]                        Print the generated C
   velith fmt [--check] [file|dir ...]             Format Velith files in place
   velith lint [--deny] [file|dir ...]             Report lint warnings
   velith test [--filter <text>] [file|dir ...]    Run #[test] functions on both back ends
   velith --version                                Print the version
   velith --help                                   Show this help
+
+Project mode:
+  With no file, check, run and build read velith.toml in the current folder or
+  a parent folder. The entry file comes from the manifest and build writes
+  dist/<name> (or dist/<name>.wasm for --target wasm) in the project folder.
+  Path dependencies from [dependencies] resolve imports by package name and
+  from each dependency entry folder. Arguments after -- go to the program
+  when you run with: velith run -- args...
 
 Options:
   --check          For fmt: list files that would change and exit 1 (no writes)
@@ -40,15 +51,20 @@ interface Options {
   check: boolean;
   deny: boolean;
   filter?: string;
+  programArgs: string[];
   help: boolean;
   version: boolean;
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, programArgs: [], help: false, version: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
+    if (a === "--") {
+      opts.programArgs = argv.slice(i + 1);
+      break;
+    }
     if (a === "--help" || a === "-h") opts.help = true;
     else if (a === "--version" || a === "-V") opts.version = true;
     else if (a === "--check") opts.check = true;
@@ -86,7 +102,15 @@ function pos() {
 
 function fail(e: unknown, source: string | null): number {
   if (e instanceof CompileError) {
-    process.stderr.write(formatDiagnostic(e.diag, source ?? "") + "\n");
+    let text = source ?? "";
+    if (source === null && e.diag.pos.file && e.diag.pos.file !== "<cli>" && existsSync(e.diag.pos.file)) {
+      try {
+        text = readFileSync(e.diag.pos.file, "utf8");
+      } catch {
+        text = "";
+      }
+    }
+    process.stderr.write(formatDiagnostic(e.diag, text) + "\n");
     return 1;
   }
   const msg = e instanceof Error ? e.message : String(e);
@@ -126,46 +150,65 @@ function main(argv: string[]): number {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["check", "run", "build", "emit-c", "fmt", "lint", "test"];
+  const known = ["init", "check", "run", "build", "emit-c", "fmt", "lint", "test"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
 
+  if (opts.command === "init") return runInit(opts);
   if (opts.command === "fmt") return runFmt(opts);
   if (opts.command === "lint") return runLint(opts);
   if (opts.command === "test") return runTest(opts);
 
-  const fileOpt = singleFile(opts);
-  if (fileOpt === null) return 1;
-  const file = fileOpt;
+  let file: string;
+  let modules: ModuleLoadOptions | undefined;
+  let projectName: string | null = null;
+  let projectDir: string | null = null;
   let source: string | null = null;
   try {
+    if (opts.paths.length === 0) {
+      // Project mode: read velith.toml from the current folder or a parent.
+      const project = loadProject(process.cwd());
+      file = project.root.entry;
+      modules = project.modules;
+      projectName = project.root.name;
+      projectDir = project.root.dir;
+    } else {
+      const fileOpt = singleFile(opts);
+      if (fileOpt === null) return 1;
+      file = fileOpt;
+      modules = projectForFile(file)?.modules;
+    }
     source = readSource(file);
     switch (opts.command) {
       case "check": {
         // compileSource throws on any error.
-        emitC(file, source);
+        emitC(file, source, modules);
         return 0;
       }
       case "run": {
-        const code = runNative(file, source);
+        const code = runNative(file, source, opts.programArgs, modules);
         return code;
       }
       case "build": {
-        const out = opts.output ?? defaultOutput(file, opts.target === "wasm");
-        if (opts.target === "wasm") {
-          const bytes = buildWasm(file, source);
-          writeFileSync(out, bytes);
-          process.stdout.write(`wrote ${out} (${bytes.length} bytes)\n`);
+        const wasm = opts.target === "wasm";
+        const out = opts.output ?? (projectName !== null && projectDir !== null
+          ? join(projectDir, "dist", projectName + (wasm ? ".wasm" : process.platform === "win32" ? ".exe" : ""))
+          : defaultOutput(file, wasm));
+        const absOut = resolve(out);
+        mkdirSync(dirname(absOut), { recursive: true });
+        if (wasm) {
+          const bytes = buildWasm(file, source, modules);
+          writeFileSync(absOut, bytes);
+          process.stdout.write(`wrote ${displayPath(absOut)} (${bytes.length} bytes)\n`);
         } else {
-          const abs = resolve(out);
-          const r: { compiler: CCompiler | string } = buildNative(file, source, abs);
-          process.stdout.write(`wrote ${out} (compiled with ${typeof r.compiler === "string" ? r.compiler : r.compiler.command})\n`);
+          const r: { compiler: CCompiler | string } = buildNative(file, source, absOut, modules);
+          process.stdout.write(`wrote ${displayPath(absOut)} (compiled with ${typeof r.compiler === "string" ? r.compiler : r.compiler.command})\n`);
         }
         return 0;
       }
       case "emit-c": {
-        process.stdout.write(emitC(file, source));
+        process.stdout.write(emitC(file, source, modules));
         return 0;
       }
     }
@@ -173,6 +216,38 @@ function main(argv: string[]): number {
   } catch (e) {
     return fail(e, source);
   }
+}
+
+function runInit(opts: Options): number {
+  if (opts.paths.length !== 1) {
+    return fail(err("E0405", "`velith init` needs one project name", pos(), 4, "for example `velith init todo`"), null);
+  }
+  const raw = opts.paths[0]!;
+  const dir = resolve(raw);
+  const name = basename(dir);
+  if (!/^[A-Za-z0-9_-]+$/.test(name) || name === "." || name === "..") {
+    return fail(err("E0405", `bad project name \`${raw}\``, pos(), raw.length, "use letters, digits, `_` or `-`"), null);
+  }
+  if (existsSync(dir)) {
+    if (!statSync(dir).isDirectory()) {
+      return fail(err("E0407", `\`${raw}\` already exists and is not a folder`, pos(), raw.length, "choose a new folder name"), null);
+    }
+    if (readdirSync(dir).length > 0) {
+      return fail(err("E0407", `folder \`${raw}\` already exists and is not empty`, pos(), raw.length, "choose a new folder name or remove its files"), null);
+    }
+  }
+  const srcDir = join(dir, "src");
+  mkdirSync(srcDir, { recursive: true });
+  const manifestPath = join(dir, "velith.toml");
+  const mainPath = join(srcDir, "main.vel");
+  const manifest = `name = "${name}"\nversion = "0.1.0"\nentry = "src/main.vel"\n\n[dependencies]\n`;
+  const mainSource = `fn main() {\n    print("Hello from ${name}!")\n}\n`;
+  writeFileSync(manifestPath, manifest, "utf8");
+  writeFileSync(mainPath, mainSource, "utf8");
+  process.stdout.write(`created ${displayPath(manifestPath)}\n`);
+  process.stdout.write(`created ${displayPath(mainPath)}\n`);
+  process.stdout.write(`\nNext steps:\n  cd ${displayPath(dir)}\n  velith run\n`);
+  return 0;
 }
 
 function runFmt(opts: Options): number {
