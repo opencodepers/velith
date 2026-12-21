@@ -37,8 +37,10 @@ expression, nested functions and string operations.
   `workflow` scope. Until it is pushed, GitHub CI does not run.
 - First pull request merged (#1, in the old repo); v0.1.0 tagged and released
   there. The full history including tag v0.1.0 is pushed to
-  `opencodepers/velith`. Release v0.2.0 is published on
-  `opencodepers/velith` (see `CHANGELOG.md`).
+  `opencodepers/velith`. Release v0.2.0 is published with notes and a
+  `SHA256SUMS` asset: https://github.com/opencodepers/velith/releases/tag/v0.2.0
+  Source archives v0.2.0: tar.gz sha256 e576355643cb59226d08f3ec0c36409e4ff4d7ecea2918ee5d381db9ac7f8b9b,
+  zip sha256 cc7097107d6211a81f3e685c4ec7de0298ac4f84ea2b916eb4bad3324a9a70b4.
 
 ## Next steps (exact)
 
