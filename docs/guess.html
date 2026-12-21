@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess the number · Velith demos</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+<header class="top">
+  <a class="brand" href="index.html"><span class="dot"></span>Velith</a>
+  <nav>
+    <a href="index.html">All demos</a>
+    <a href="https://github.com/opencodepers/velith">GitHub</a>
+  </nav>
+</header>
+
+<h1>Guess the number</h1>
+<p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/guess.vel">View the .vel source</a>.</p>
+<p class="intro" data-output></p>
+
+<section class="panel">
+  <div class="field">
+    <label for="n">Your guess (1 to 100)</label>
+    <input id="n" type="number" value="50" min="1" max="100" step="1" inputmode="numeric">
+  </div>
+  <button type="button" data-call="guess" data-args="n:Int" data-returns="String">Guess</button>
+</section>
+
+<section class="result-panel">
+  <h2>Result</h2>
+  <pre class="result" data-result aria-live="polite">Enter a guess and press Guess.</pre>
+</section>
+
+<footer>Hint logic is in the Velith function <code>guess</code> compiled to WebAssembly.</footer>
+</main>
+<script src="velith.js"></script>
+<script>Velith.start({ wasm: "demos/guess.wasm" });</script>
+</body>
+</html>

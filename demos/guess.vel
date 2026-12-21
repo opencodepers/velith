@@ -1,0 +1,16 @@
+fn guess(n: Int) -> String {
+    if n < 1 || n > 100 {
+        return "Enter a whole number from 1 to 100."
+    }
+    if n < 42 {
+        return "Too low. Try a bigger number."
+    }
+    if n > 42 {
+        return "Too high. Try a smaller number."
+    }
+    return "Correct! The secret number is 42."
+}
+
+fn main() {
+    print("Guess the secret number between 1 and 100.")
+}

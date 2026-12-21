@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text tools · Velith demos</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+<header class="top">
+  <a class="brand" href="index.html"><span class="dot"></span>Velith</a>
+  <nav>
+    <a href="index.html">All demos</a>
+    <a href="https://github.com/opencodepers/velith">GitHub</a>
+  </nav>
+</header>
+
+<h1>Text tools</h1>
+<p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/text.vel">View the .vel source</a>.</p>
+<p class="intro" data-output></p>
+
+<section class="panel">
+  <div class="field">
+    <label for="text">Your text</label>
+    <input id="text" type="text" value="Hello from Velith" autocomplete="off">
+  </div>
+  <button type="button" data-call="describe" data-args="text:String" data-returns="String">Run</button>
+</section>
+
+<section class="result-panel">
+  <h2>Result</h2>
+  <pre class="result" data-result aria-live="polite">Type some text and press Run.</pre>
+</section>
+
+<footer>Text goes into the Velith function <code>describe</code> as a String in WebAssembly memory. The function builds the answer with string concatenation, <code>len</code> and <code>str</code>.</footer>
+</main>
+<script src="velith.js"></script>
+<script>Velith.start({ wasm: "demos/text.wasm" });</script>
+</body>
+</html>
