@@ -28,6 +28,8 @@ target/
 
 # Velith compiler output
 *.wasm
+# The demo site ships its built modules so GitHub Pages can serve them.
+!docs/demos/*.wasm
 *.o
 *.exe
 .velith/
