@@ -12,6 +12,73 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Standard library, package manager, debugger, language server and `pub`
   visibility.
 
+## [0.12.0] - 2026-12-21
+
+Stateful event handlers, a deeper standard library and a second real app in
+Velith. `web::on` now takes capturing function values; a budget tracker page
+uses them with shared list state cells. Same design system, same pages, no
+redesign.
+
+### Added
+
+- Stateful `web::on(node, "event", handler)` handlers (D-0035, spec
+  `docs/spec/13-apps-and-stdlib.md`): the third argument is either the old
+  top-level function name or a function value of type `fn() -> Unit` or
+  `fn(Node) -> Unit`. Capturing closures reuse the v0.11 closure machinery;
+  handlers see the event target (`ev.target`, else the bound node), and the
+  loader replaces the listener and drops the old closure when the same node
+  and event get a new handler. Wrong handler arity/result gives E0301/E0303;
+  built-ins and methods as values stay E0304/E0320.
+- Shared list state cells: capture a `List<T>` in handler closures and change
+  it with `push`, `insert`, `remove_at` or `pop`; scalar captures stay
+  read-only copies. A Wasm memory test rebinds handler closures 100,000 times
+  and keeps memory flat.
+- Standard library built-ins without imports, on C and Wasm: strings `split`,
+  `join`, `trim`, `replace`, `contains`, `index_of`, `starts_with`,
+  `ends_with`, `upper`, `lower`, `parse_int`, `parse_float`, `char_at`,
+  `slice`, `from_int`, `from_float`; lists `pop`, `insert`, `remove_at`,
+  `index_of`, `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice`;
+  math `abs`, `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`,
+  `random(seed)`. `index_of`, `contains` and `slice` choose String or List by
+  first argument type. String indexes are UTF-8 byte offsets. `sort` works on
+  Int, Float and String elements; `sort_by(xs, less)` takes a comparator
+  function value, is stable and works for any element type. Names are
+  reserved (E0316); unsupported element types give E0324.
+- Second real app: `demos/budget.vel` compiled to `docs/demos/budget.wasm`,
+  shipped as `docs/budget.html`. It has add expense (label, amount,
+  category), delete, category filters in the rail, a total, per-category
+  totals, invalid-amount and empty states, and state in shared lists held by
+  capturing handlers in Wasm memory. Same design tokens, top navigation and
+  rail treatment as the other pages; the list uses custom scrollbars. Linked
+  from the home page and the tasks app.
+- Playground preset `state` from `examples/playground/state.vel`: shows a
+  capturing handler with shared list cells; clicking the DOM target adds
+  items. Six generated presets now; bundle rebuilt at 196,258 bytes
+  (191.7 KB).
+- `compiler/tests/v012.test.ts`: 8 new tests (197 total) cover every new
+  built-in on C and Wasm, struct `sort_by`/`find` and stability, runtime
+  errors, capturing handlers with shared state and a `Node` target, closure
+  replacement and the 100,000-rebind memory test, clear handler/built-in
+  diagnostics, formatter and linter.
+- `scripts/check_demos.mjs` now covers the budget app interactions and page
+  (add, invalid amount, filter, empty filter state, delete, totals, links,
+  CSS) and the stateful playground preset: 548 assertions.
+
+### Changed
+
+- Wasm runtime adds list `pop`/`insert`/`remove` helpers and exports
+  `__vel_drop_closure`, `__vel_call_closure0` and `__vel_call_closure1` when
+  `web::on` takes a function value; the loader has new host imports for the
+  string, list and math built-ins.
+- C runtime adds the string, list and math helpers; C still does not free
+  heap memory.
+- Linter W0502 counts a local captured by a nested handler as used, and no
+  longer warns on shared state cells in `main`. Formatter formats the new
+  sources; all repo Velith files are formatted.
+- Spec cross-references in `02-syntax.md`, `10-web-and-playground.md` and
+  `12-methods-and-functions.md`; README and TASKS updated.
+- Version is 0.12.0.
+
 ## [0.11.0] - 2026-12-21
 
 Language gaps close on both back ends: struct methods, enums as struct fields

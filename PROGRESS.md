@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.11.0).
+Last update: 2026-12-21 (v0.12.0).
 
 ## Current phase
 
@@ -26,9 +26,13 @@ presets, autosave, Ctrl/Cmd+Enter and clickable errors. v0.11 closes language
 gaps: struct methods, enums as struct fields and list elements, function
 values with capture-by-value closures, recursive capturing closures, and the
 `map`/`filter`/`fold` built-ins on both back ends; the tasks demo uses a
-method and `fold` with a function value. Next is the rest of Phase 2 and
-Phase 5: more standard library, package manager, debugger, language server,
-`pub` visibility, and GPU back ends when hardware is available.
+method and `fold` with a function value. v0.12 makes real interactive apps
+practical: `web::on` takes capturing closures, state lives in shared `List<T>`
+cells, string/list/math built-ins fill out the standard library, and a
+budget tracker app ships on the site; the playground has a stateful handler
+preset. Next is the rest of Phase 2 and Phase 5: package manager, debugger,
+language server, `pub` visibility, and GPU back ends when hardware is
+available.
 
 ## Done
 
@@ -217,6 +221,39 @@ Phase 5: more standard library, package manager, debugger, language server,
   6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
   v0.11 project using a struct method, enum field, closure capture, `map`
   and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
+- v0.12.0: stateful `web::on` handlers, standard library depth and the
+  budget app (D-0035; spec `docs/spec/13-apps-and-stdlib.md`). `web::on` now
+  takes a top-level handler name or a function value `fn() -> Unit` /
+  `fn(Node) -> Unit`; capturing closures share `List<T>` state cells changed
+  with `push`, `insert`, `remove_at` or `pop`. The loader passes `ev.target`
+  (else the bound node), keeps one listener per element and event, and drops
+  the old closure with the new Wasm exports `__vel_drop_closure`,
+  `__vel_call_closure0` and `__vel_call_closure1`; 100,000 rebinds keep Wasm
+  memory flat. String, list and math built-ins work without imports on C and
+  Wasm (`split`, `join`, `trim`, `replace`, `contains`, `index_of`,
+  `starts_with`, `ends_with`, `upper`, `lower`, `parse_int`, `parse_float`,
+  `char_at`, `slice`, `from_int`, `from_float`; `pop`, `insert`,
+  `remove_at`, `find`, `sort`, `sort_by`, `reverse`; `abs`, `floor`, `ceil`,
+  `round`, `min`, `max`, `pow`, `sqrt`, `random`); `index_of`, `contains`
+  and `slice` choose String or List by first argument type; `sort_by` takes a
+  comparator function value, is stable and works for any element type;
+  `random(seed)` is a pure SplitMix64-style mix equal on both back ends.
+  `demos/budget.vel` builds `docs/budget.html`: a second real app with add
+  expense (label, amount, category), delete, rail category filters, total and
+  per-category totals, invalid-amount and empty states, shared list state in
+  Wasm memory, design tokens and custom scrollbars. Playground preset `state`
+  from `examples/playground/state.vel` shows a capturing handler with shared
+  list cells; six presets; bundle 196,258 bytes (191.7 KB). Linter W0502
+  counts captured locals as used; formatter handles the new sources. Compiler
+  tests: 8 new v0.12 tests (197 total) cover every built-in on C and Wasm,
+  struct `sort_by`/`find`, runtime errors, handlers with shared state and a
+  `Node` target, closure replacement and the 100,000-rebind memory test,
+  diagnostics, formatter and linter. Checks: `npm test` (197 pass),
+  `npm run typecheck`, `npm run fmt:check` (38 files), `npm run lint` (19
+  known W0507 warnings), `npm run test:velith` (4 pass),
+  `node scripts/build_demos.mjs` (15 demos),
+  `node scripts/check_demos.mjs` (548 assertions),
+  `node scripts/lint_repo.mjs`.
 - v0.11.0: struct methods, enum fields/lists and function values with
   closures (D-0034; spec `docs/spec/12-methods-and-functions.md`). Methods use
   `fn (p: Point) len() -> Float`, called as `p.len()`, with the receiver passed

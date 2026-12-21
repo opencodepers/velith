@@ -240,7 +240,7 @@ fn add(a: Int, b: Int) -> Int {
     return a + b
 }
 
-fn join(a: String, b: Int) -> String {
+fn join_text(a: String, b: Int) -> String {
     return a + str(b)
 }
 

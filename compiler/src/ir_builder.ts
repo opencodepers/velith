@@ -8,6 +8,14 @@ import { TENSOR_PREFIX } from "./tensor.ts";
 import { exprType, isListType, listElemType, parseFnType } from "./ir.ts";
 import { resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
+const BUILTIN_CALLS = new Set([
+  "len", "str", "to_string", "int", "float", "assert",
+  "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
+  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float",
+  "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
+  "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
+]);
+
 class IrBuilder {
   res: CheckResult;
   functions: IrFunction[] = [];
@@ -245,7 +253,7 @@ class IrBuilder {
           if (elemType === null) throw new Error("internal error: push on a non-list");
           return { kind: "push", list, value, elemType, pos: e.pos };
         }
-        if (e.callee === "len" || e.callee === "str" || e.callee === "to_string" || e.callee === "int" || e.callee === "float" || e.callee === "assert") {
+        if (BUILTIN_CALLS.has(e.callee)) {
           const args = e.args.map((a) => this.expr(a, subst));
           return {
             kind: "builtin",

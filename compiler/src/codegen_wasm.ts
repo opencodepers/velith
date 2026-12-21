@@ -28,6 +28,43 @@ const F64 = 0x7c;
 const HEADER = 16;
 const SLOT = 8;
 
+const HOST_BUILTIN_IMPORTS: Record<string, string> = {
+  split: "str_split",
+  join: "str_join",
+  trim: "str_trim",
+  replace: "str_replace",
+  starts_with: "str_starts_with",
+  ends_with: "str_ends_with",
+  upper: "str_upper",
+  lower: "str_lower",
+  char_at: "str_char_at",
+  sort: "list_sort",
+  pow: "pow_f64",
+  round: "round_f64",
+  random: "random_f64",
+};
+
+const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }> = {
+  str_split: { params: [I32, I32], results: [I32] },
+  str_join: { params: [I32, I32], results: [I32] },
+  str_trim: { params: [I32], results: [I32] },
+  str_replace: { params: [I32, I32, I32], results: [I32] },
+  str_contains: { params: [I32, I32], results: [I32] },
+  str_index_of: { params: [I32, I32], results: [I64] },
+  str_starts_with: { params: [I32, I32], results: [I32] },
+  str_ends_with: { params: [I32, I32], results: [I32] },
+  str_upper: { params: [I32], results: [I32] },
+  str_lower: { params: [I32], results: [I32] },
+  str_char_at: { params: [I32, I64], results: [I32] },
+  str_slice: { params: [I32, I64, I64], results: [I32] },
+  list_index_of: { params: [I32, I64, I32], results: [I64] },
+  list_sort: { params: [I32, I32], results: [I32] },
+  pow_f64: { params: [F64, F64], results: [F64] },
+  round_f64: { params: [F64], results: [F64] },
+  random_f64: { params: [I64], results: [F64] },
+  web_on_closure: { params: [I64, I32, I32, I32], results: [] },
+};
+
 const PRINT_IMPORTS: Partial<Record<IrType, { name: string; params: number[]; results: number[] }>> = {
   Int: { name: "print_i64", params: [I64], results: [] },
   Float: { name: "print_f64", params: [F64], results: [] },
@@ -279,6 +316,9 @@ type HelperName =
   | "list_push"
   | "list_len"
   | "list_at"
+  | "list_pop"
+  | "list_insert"
+  | "list_remove"
   | "drop_closure";
 
 const RUNTIME_ORDER: HelperName[] = [
@@ -295,6 +335,9 @@ const RUNTIME_ORDER: HelperName[] = [
   "list_push",
   "list_len",
   "list_at",
+  "list_pop",
+  "list_insert",
+  "list_remove",
   "drop_closure",
 ];
 
@@ -939,6 +982,163 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     bodies.push(bodyBytes([], c));
   }
 
+  // list_pop(list: i32) -> i64. Traps on an empty list.
+  {
+    const c = new Code();
+    c.lget(0);
+    c.load64(0);
+    c.op(0x50);
+    c.ifVoid();
+    c.op(0x00);
+    c.end();
+    c.lget(0);
+    c.lget(0);
+    c.load64(0);
+    c.i64(1n);
+    c.op(0x7d);
+    c.store64(0);
+    c.lget(0);
+    c.load32(16);
+    c.lget(0);
+    c.load64(0);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    bodies.push(bodyBytes([], c));
+  }
+
+  // list_insert(list: i32, index: i64, value: i64). Traps when index is out of range.
+  {
+    const c = new Code();
+    // local3 = old length, local4 = j, local5 = address
+    c.lget(1);
+    c.i64(0n);
+    c.op(0x53);
+    c.ifVoid();
+    c.op(0x00);
+    c.end();
+    c.lget(0);
+    c.load64(0);
+    c.lset(3);
+    c.lget(1);
+    c.lget(3);
+    c.op(0x55); // i64.gt_s
+    c.ifVoid();
+    c.op(0x00);
+    c.end();
+    c.lget(0);
+    c.i64(0n);
+    c.call(h.list_push);
+    c.lget(3);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(1);
+    c.lget(4);
+    c.op(0x53); // index < j?
+    c.op(0x45);
+    c.brIf(1);
+    c.lget(0);
+    c.load32(16);
+    c.lget(4);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lset(5);
+    c.lget(5);
+    c.lget(5);
+    c.i32(8);
+    c.op(0x6b);
+    c.load64(0);
+    c.store64(0);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(0);
+    c.load32(16);
+    c.lget(1);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lset(5);
+    c.lget(5);
+    c.lget(2);
+    c.store64(0);
+    bodies.push(bodyBytes([I64, I64, I32], c));
+  }
+
+  // list_remove(list: i32, index: i64) -> i64. Traps when index is out of range.
+  {
+    const c = new Code();
+    // local2 = result, local3 = length, local4 = address
+    c.lget(1);
+    c.i64(0n);
+    c.op(0x53);
+    c.ifVoid();
+    c.op(0x00);
+    c.end();
+    c.lget(0);
+    c.load64(0);
+    c.lset(3);
+    c.lget(1);
+    c.lget(3);
+    c.op(0x59); // index >= len
+    c.ifVoid();
+    c.op(0x00);
+    c.end();
+    c.lget(0);
+    c.load32(16);
+    c.lget(1);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lset(4);
+    c.lget(4);
+    c.load64(0);
+    c.lset(2);
+    c.lget(3);
+    c.lget(1);
+    c.op(0x7d);
+    c.i64(1n);
+    c.op(0x7d);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.i32(0);
+    c.op(0x4b); // i32.gt_s (count > 0)
+    c.ifVoid();
+    c.lget(4);
+    c.lget(4);
+    c.i32(8);
+    c.op(0x6a);
+    c.lget(3);
+    c.lget(1);
+    c.op(0x7d);
+    c.i64(1n);
+    c.op(0x7d);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.call(h.memcpy);
+    c.end();
+    c.lget(0);
+    c.lget(3);
+    c.i64(1n);
+    c.op(0x7d);
+    c.store64(0);
+    c.lget(2);
+    bodies.push(bodyBytes([I64, I64, I32], c));
+  }
+
   // drop_closure(ptr): release; at zero call the env-drop table entry, then free.
   {
     const c = new Code();
@@ -1352,6 +1552,34 @@ class WasmFunction {
   getLocal(idx: number): void {
     this.op(0x20);
     this.w.uleb(idx);
+  }
+
+  i32(v: number): void {
+    this.op(0x41);
+    this.w.sleb(BigInt(v), 32);
+  }
+
+  i64(v: bigint): void {
+    this.op(0x42);
+    this.w.sleb(v, 64);
+  }
+
+  brIf(depth: number): void {
+    this.op(0x0d);
+    this.w.uleb(depth);
+  }
+
+  br(depth: number): void {
+    this.op(0x0c);
+    this.w.uleb(depth);
+  }
+
+  ifResult(vt: number): void {
+    this.op(0x04, vt);
+  }
+
+  elseOp(): void {
+    this.op(0x05);
   }
 
   isHeap(t: IrType): boolean {
@@ -1858,7 +2086,575 @@ class WasmFunction {
     if (res !== null) this.getLocal(res);
   }
 
+  extendedBuiltin(e: Extract<IrExpr, { kind: "builtin" }>): boolean {
+    const name = e.name;
+    const args = e.args;
+    const argT = e.argTypes;
+    const strArg = (i: number): number => {
+      this.expr(args[i]!);
+      const t = this.declareTemp("String");
+      this.setLocal(t);
+      return t;
+    };
+    const intArg = (i: number): number => {
+      this.expr(args[i]!);
+      const t = this.declareTemp("Int");
+      this.setLocal(t);
+      return t;
+    };
+    const floatArg = (i: number): number => {
+      this.expr(args[i]!);
+      const t = this.declareTemp("Float");
+      this.setLocal(t);
+      return t;
+    };
+    const dropStr = (t: number): void => {
+      this.getLocal(t);
+      this.dropTop("String");
+    };
+    const hostString = (imp: string, argCount: number): void => {
+      const ts: number[] = [];
+      for (let i = 0; i < argCount; i++) ts.push(strArg(i));
+      for (const t of ts) this.getLocal(t);
+      this.callImport(imp);
+      const res = this.declareTemp(e.type);
+      this.setLocal(res);
+      for (let i = ts.length - 1; i >= 0; i--) dropStr(ts[i]!);
+      this.getLocal(res);
+    };
+    if (name === "split") { hostString("str_split", 2); return true; }
+    if (name === "join") {
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const sep = strArg(1);
+      this.getLocal(list);
+      this.getLocal(sep);
+      this.callImport("str_join");
+      const res = this.declareTemp("String");
+      this.setLocal(res);
+      dropStr(sep);
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "trim" || name === "upper" || name === "lower") {
+      hostString(name === "trim" ? "str_trim" : name === "upper" ? "str_upper" : "str_lower", 1);
+      return true;
+    }
+    if (name === "replace") { hostString("str_replace", 3); return true; }
+    if (name === "starts_with" || name === "ends_with") {
+      const a = strArg(0);
+      const b = strArg(1);
+      this.getLocal(a);
+      this.getLocal(b);
+      this.callImport(name === "starts_with" ? "str_starts_with" : "str_ends_with");
+      const res = this.declareTemp("Bool");
+      this.setLocal(res);
+      dropStr(b);
+      dropStr(a);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "parse_int" || name === "parse_float") {
+      const a = strArg(0);
+      this.getLocal(a);
+      this.callImport(name === "parse_int" ? "parse_i64" : "parse_f64");
+      const rt: IrType = name === "parse_int" ? "Int" : "Float";
+      const res = this.declareTemp(rt);
+      this.setLocal(res);
+      dropStr(a);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "from_int") {
+      this.expr(args[0]!);
+      this.callHelper("from_i64");
+      return true;
+    }
+    if (name === "from_float") {
+      this.expr(args[0]!);
+      this.callImport("str_f64");
+      return true;
+    }
+    if (name === "char_at") {
+      const s = strArg(0);
+      const i = intArg(1);
+      this.getLocal(s);
+      this.getLocal(i);
+      this.callImport("str_char_at");
+      const res = this.declareTemp("String");
+      this.setLocal(res);
+      dropStr(s);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "contains" || name === "index_of") {
+      if (argT[0] === "String") {
+        const a = strArg(0);
+        const b = strArg(1);
+        this.getLocal(a);
+        this.getLocal(b);
+        this.callImport(name === "contains" ? "str_contains" : "str_index_of");
+        const rt: IrType = name === "contains" ? "Bool" : "Int";
+        const res = this.declareTemp(rt);
+        this.setLocal(res);
+        dropStr(b);
+        dropStr(a);
+        this.getLocal(res);
+        return true;
+      }
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      this.expr(args[1]!);
+      const val = this.declareTemp(elemType);
+      this.setLocal(val);
+      this.getLocal(list);
+      this.getLocal(val);
+      if (elemType === "Float") this.op(0xbd);
+      else if (elemType === "Bool" || this.isHeap(elemType)) this.op(0xad);
+      const kind = elemType === "Int" || elemType === "IntLit" ? 0 : elemType === "Float" ? 1 : elemType === "Bool" ? 2 : 3;
+      this.op(0x41);
+      this.w.sleb(BigInt(kind), 32);
+      this.callImport("list_index_of");
+      const idx = this.declareTemp("Int");
+      this.setLocal(idx);
+      if (this.isHeap(elemType)) {
+        this.getLocal(val);
+        this.dropTop(elemType);
+      }
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      if (name === "index_of") {
+        this.getLocal(idx);
+        return true;
+      }
+      this.getLocal(idx);
+      this.i64(0n);
+      this.op(0x59); // idx >= 0
+      return true;
+    }
+    if (name === "slice") {
+      if (argT[0] === "String") {
+        const s = strArg(0);
+        const a = intArg(1);
+        const b = intArg(2);
+        this.getLocal(s);
+        this.getLocal(a);
+        this.getLocal(b);
+        this.callImport("str_slice");
+        const res = this.declareTemp("String");
+        this.setLocal(res);
+        dropStr(s);
+        this.getLocal(res);
+        return true;
+      }
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      const start = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.expr(args[1]!);
+      this.setLocal(start);
+      const end = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.expr(args[2]!);
+      this.setLocal(end);
+      // start = max(start, 0)
+      this.getLocal(start);
+      this.i64(0n);
+      this.op(0x53);
+      this.ifVoid();
+      this.i64(0n);
+      this.setLocal(start);
+      this.end();
+      // end = min(end, len)
+      this.getLocal(end);
+      this.getLocal(list);
+      this.callHelper("list_len");
+      this.op(0x55);
+      this.ifVoid();
+      this.getLocal(list);
+      this.callHelper("list_len");
+      this.setLocal(end);
+      this.end();
+      this.callHelper("list_new");
+      const out = this.declareTemp(argT[0]!);
+      this.setLocal(out);
+      const i = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.getLocal(start);
+      this.setLocal(i);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.getLocal(end);
+      this.op(0x59); // i >= end
+      this.brIf(1);
+      const item = this.emitLoadListElem(list, i, elemType);
+      this.emitPushListElem(out, item, elemType);
+      this.getLocal(i);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(i);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(out);
+      return true;
+    }
+    if (name === "pop" || name === "insert" || name === "remove_at") {
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      if (name === "pop") {
+        this.getLocal(list);
+        this.callHelper("list_pop");
+      } else {
+        const idx = intArg(1);
+        if (name === "remove_at") {
+          this.getLocal(list);
+          this.getLocal(idx);
+          this.callHelper("list_remove");
+        } else {
+          this.expr(args[2]!);
+          const val = this.declareTemp(elemType);
+          this.setLocal(val);
+          this.getLocal(list);
+          this.getLocal(idx);
+          this.getLocal(val);
+          if (elemType === "Float") this.op(0xbd);
+          else if (elemType === "Bool" || this.isHeap(elemType)) this.op(0xad);
+          this.callHelper("list_insert");
+          this.getLocal(list);
+          this.dropTop(argT[0]!);
+          return true;
+        }
+      }
+      if (elemType === "Float") this.op(0xbf);
+      else if (elemType === "Bool" || this.isHeap(elemType)) this.op(0xa7);
+      const res = this.declareTemp(elemType);
+      this.setLocal(res);
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "reverse") {
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      this.callHelper("list_new");
+      const out = this.declareTemp(argT[0]!);
+      this.setLocal(out);
+      const i = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.getLocal(list);
+      this.callHelper("list_len");
+      this.i64(1n);
+      this.op(0x7d);
+      this.setLocal(i);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.i64(0n);
+      this.op(0x53);
+      this.brIf(1);
+      const item = this.emitLoadListElem(list, i, elemType);
+      this.emitPushListElem(out, item, elemType);
+      this.getLocal(i);
+      this.i64(1n);
+      this.op(0x7d);
+      this.setLocal(i);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(out);
+      return true;
+    }
+    if (name === "sort") {
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      const kind = elemType === "Int" || elemType === "IntLit" ? 0 : elemType === "Float" ? 1 : 2;
+      this.getLocal(list);
+      this.op(0x41);
+      this.w.sleb(BigInt(kind), 32);
+      this.callImport("list_sort");
+      const res = this.declareTemp(argT[0]!);
+      this.setLocal(res);
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "find") {
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      this.expr(args[1]!);
+      const fnType = argT[1]!;
+      const fn = this.declareTemp(fnType);
+      this.setLocal(fn);
+      const res = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.i64(-1n);
+      this.setLocal(res);
+      const i = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.i64(0n);
+      this.setLocal(i);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.getLocal(list);
+      this.callHelper("list_len");
+      this.op(0x59);
+      this.brIf(1);
+      const item = this.emitLoadListElem(list, i, elemType);
+      this.callClosure(fn, fnType, [{ idx: item, type: elemType }]);
+      const cond = this.declareTemp("Bool");
+      this.setLocal(cond);
+      if (this.isHeap(elemType)) {
+        this.getLocal(item);
+        this.dropTop(elemType);
+      }
+      this.getLocal(cond);
+      this.ifVoid();
+      this.getLocal(i);
+      this.setLocal(res);
+      this.br(2);
+      this.end();
+      this.getLocal(i);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(i);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(fn);
+      this.dropTop(fnType);
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(res);
+      return true;
+    }
+    if (name === "sort_by") {
+      this.expr(args[0]!);
+      const list = this.declareTemp(argT[0]!);
+      this.setLocal(list);
+      const elemType = listElemType(argT[0]!)!;
+      this.expr(args[1]!);
+      const fnType = argT[1]!;
+      const fn = this.declareTemp(fnType);
+      this.setLocal(fn);
+      this.callHelper("list_new");
+      const out = this.declareTemp(argT[0]!);
+      this.setLocal(out);
+      // Copy elements into a new list (heap elements are cloned).
+      const ci = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.i64(0n);
+      this.setLocal(ci);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(ci);
+      this.getLocal(list);
+      this.callHelper("list_len");
+      this.op(0x59);
+      this.brIf(1);
+      const cItem = this.emitLoadListElem(list, ci, elemType);
+      this.emitPushListElem(out, cItem, elemType);
+      this.getLocal(ci);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(ci);
+      this.br(0);
+      this.end();
+      this.end();
+      // Stable insertion sort by swapping adjacent raw slots.
+      const i = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      this.i64(1n);
+      this.setLocal(i);
+      const j = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const addrJ = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      const bitsJ = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const bitsP = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const cond = this.declareTemp("Bool");
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.getLocal(out);
+      this.callHelper("list_len");
+      this.op(0x59);
+      this.brIf(1);
+      this.getLocal(i);
+      this.setLocal(j);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(j);
+      this.i64(0n);
+      this.op(0x57); // j <= 0
+      this.brIf(1);
+      this.getLocal(out);
+      this.w.load32(16);
+      this.getLocal(j);
+      this.i64(8n);
+      this.op(0x7e);
+      this.op(0xa7);
+      this.op(0x6a);
+      this.setLocal(addrJ);
+      this.getLocal(addrJ);
+      this.w.load64(0);
+      this.setLocal(bitsJ);
+      this.getLocal(addrJ);
+      this.i32(8);
+      this.op(0x6b);
+      this.w.load64(0);
+      this.setLocal(bitsP);
+      let valJ = bitsJ;
+      let valP = bitsP;
+      if (elemType === "Float") {
+        this.getLocal(bitsJ);
+        this.op(0xbf);
+        valJ = this.declareTemp("Float");
+        this.setLocal(valJ);
+        this.getLocal(bitsP);
+        this.op(0xbf);
+        valP = this.declareTemp("Float");
+        this.setLocal(valP);
+      } else if (elemType === "Bool" || this.isHeap(elemType)) {
+        this.getLocal(bitsJ);
+        this.op(0xa7);
+        valJ = this.declareTemp(elemType);
+        this.setLocal(valJ);
+        this.getLocal(bitsP);
+        this.op(0xa7);
+        valP = this.declareTemp(elemType);
+        this.setLocal(valP);
+      }
+      this.callClosure(fn, fnType, [
+        { idx: valJ, type: elemType },
+        { idx: valP, type: elemType },
+      ]);
+      this.setLocal(cond);
+      this.getLocal(cond);
+      this.op(0x45);
+      this.brIf(1);
+      // swap raw slots j and j-1
+      this.getLocal(addrJ);
+      this.getLocal(bitsP);
+      this.w.store64(0);
+      this.getLocal(addrJ);
+      this.i32(8);
+      this.op(0x6b);
+      this.getLocal(bitsJ);
+      this.w.store64(0);
+      this.getLocal(j);
+      this.i64(1n);
+      this.op(0x7d);
+      this.setLocal(j);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(i);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(i);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(fn);
+      this.dropTop(fnType);
+      this.getLocal(list);
+      this.dropTop(argT[0]!);
+      this.getLocal(out);
+      return true;
+    }
+    if (name === "abs") {
+      if (argT[0] === "Float") {
+        this.expr(args[0]!);
+        this.op(0x99);
+      } else {
+        this.expr(args[0]!);
+        const t = this.declareTemp("Int");
+        this.setLocal(t);
+        this.getLocal(t);
+        this.i64(0n);
+        this.op(0x53);
+        this.ifResult(I64);
+        this.i64(0n);
+        this.getLocal(t);
+        this.op(0x7d);
+        this.elseOp();
+        this.getLocal(t);
+        this.end();
+      }
+      return true;
+    }
+    if (name === "floor" || name === "ceil") {
+      this.expr(args[0]!);
+      this.op(name === "floor" ? 0x9c : 0x9b);
+      return true;
+    }
+    if (name === "round") {
+      this.expr(args[0]!);
+      this.callImport("round_f64");
+      return true;
+    }
+    if (name === "min" || name === "max") {
+      const t = argT[0] === "Float" ? "Float" : "Int";
+      const a = t === "Float" ? floatArg(0) : intArg(0);
+      const b = t === "Float" ? floatArg(1) : intArg(1);
+      this.getLocal(a);
+      this.getLocal(b);
+      this.getLocal(a);
+      this.getLocal(b);
+      if (t === "Float") this.op(name === "min" ? 0x63 : 0x64);
+      else this.op(name === "min" ? 0x53 : 0x55);
+      this.op(0x1b);
+      return true;
+    }
+    if (name === "pow") {
+      const a = floatArg(0);
+      const b = floatArg(1);
+      this.getLocal(a);
+      this.getLocal(b);
+      this.callImport("pow_f64");
+      return true;
+    }
+    if (name === "sqrt") {
+      this.expr(args[0]!);
+      this.op(0x9f);
+      return true;
+    }
+    if (name === "random") {
+      this.expr(args[0]!);
+      this.callImport("random_f64");
+      return true;
+    }
+    return false;
+  }
+
   builtin(e: Extract<IrExpr, { kind: "builtin" }>): void {
+    if (this.extendedBuiltin(e)) return;
     const at = e.argTypes[0];
     if (e.name === "assert") {
       this.expr(e.args[0]!);
@@ -2403,6 +3199,28 @@ class WasmFunction {
         return;
       }
       case "web": {
+        if (e.op === "on_closure") {
+          const argTemps: { idx: number; type: IrType }[] = [];
+          for (const a of e.args) {
+            const at = exprType(a);
+            this.expr(a);
+            const t = this.declareTemp(at);
+            this.setLocal(t);
+            argTemps.push({ idx: t, type: at });
+          }
+          this.getLocal(argTemps[0]!.idx);
+          this.getLocal(argTemps[1]!.idx);
+          this.getLocal(argTemps[2]!.idx);
+          const arity = parseFnType(argTemps[2]!.type).params.length;
+          this.op(0x41);
+          this.w.sleb(BigInt(arity), 32);
+          this.op(0x10);
+          this.w.uleb(this.ctx.importIndex("web_on_closure"));
+          // The closure reference moves to the loader; drop only the event name.
+          this.getLocal(argTemps[1]!.idx);
+          this.dropTop("String");
+          return;
+        }
         const argTemps: { idx: number; type: IrType }[] = [];
         for (const a of e.args) {
           const at = exprType(a);
@@ -2625,6 +3443,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   let usesParseI64 = false;
   let usesParseF64 = false;
   let usesAssertFail = false;
+  const extraImports = new Set<string>();
   const webOps = new Set<string>();
   const literalPointers = new Map<string, number>();
   const literalBytes: { ptr: number; bytes: number[] }[] = [];
@@ -2746,15 +3565,26 @@ export function generateWasm(mod: IrModule): Uint8Array {
         scanExpr(e.left);
         scanExpr(e.right);
         return;
-      case "builtin":
+      case "builtin": {
         if (e.name === "str" && e.argTypes[0] === "Float") usesStrF64 = true;
         if (e.name === "int" && e.argTypes[0] === "String") usesParseI64 = true;
         if (e.name === "float" && e.argTypes[0] === "String") usesParseF64 = true;
+        if (e.name === "parse_int") usesParseI64 = true;
+        if (e.name === "parse_float") usesParseF64 = true;
+        if (e.name === "from_float") usesStrF64 = true;
         if (e.name === "assert") usesAssertFail = true;
+        const host = HOST_BUILTIN_IMPORTS[e.name];
+        if (host) extraImports.add(host);
+        if (e.name === "slice" && e.argTypes[0] === "String") extraImports.add("str_slice");
+        if (e.name === "contains" || e.name === "index_of") {
+          if (e.argTypes[0] === "String") extraImports.add(e.name === "contains" ? "str_contains" : "str_index_of");
+          else extraImports.add("list_index_of");
+        }
         visitType(e.type);
         for (const t of e.argTypes) visitType(t);
         e.args.forEach(scanExpr);
         return;
+      }
       case "web":
         webOps.add(e.op);
         visitType(e.type);
@@ -2894,6 +3724,10 @@ export function generateWasm(mod: IrModule): Uint8Array {
   if (usesParseI64) addImport("parse_i64", [I32], [I64]);
   if (usesParseF64) addImport("parse_f64", [I32], [F64]);
   if (usesAssertFail) addImport("assert_fail", [I32, I64], []);
+  for (const name of extraImports) {
+    const sig = EXTRA_IMPORT_SIGS[name]!;
+    addImport(name, sig.params, sig.results);
+  }
   for (const op of WEB_FUNCTION_ORDER) {
     if (!webOps.has(op)) continue;
     const spec = WEB_FUNCTIONS[op]!;
@@ -2901,6 +3735,10 @@ export function generateWasm(mod: IrModule): Uint8Array {
     const params = spec.params.map(val);
     const results = spec.ret === "Unit" ? [] : [val(spec.ret)];
     addImport(webImportName(op), params, results);
+  }
+  if (webOps.has("on_closure")) {
+    const sig = EXTRA_IMPORT_SIGS.web_on_closure!;
+    addImport("web_on_closure", sig.params, sig.results);
   }
 
   // Runtime helper types.
@@ -2919,6 +3757,9 @@ export function generateWasm(mod: IrModule): Uint8Array {
     list_push: internType([I32, I64], []),
     list_len: internType([I32], [I64]),
     list_at: internType([I32, I64], [I32]),
+    list_pop: internType([I32], [I64]),
+    list_insert: internType([I32, I64, I64], []),
+    list_remove: internType([I32, I64], [I64]),
     drop_closure: internType([I32], []),
   };
   const helperIndices = {} as HelperIndices;
@@ -3010,6 +3851,17 @@ export function generateWasm(mod: IrModule): Uint8Array {
     closureInfoMap.set(target.name, { call: callPos, drop: dropPos });
     closurePlans.push({ target, wrapperIdx, dropIdx, wrapperTypeIdx, fnType });
   }
+  const usesOnClosure = webOps.has("on_closure");
+  let callClosure0Type = -1;
+  let callClosure1Type = -1;
+  let callClosure0Idx: number | null = null;
+  let callClosure1Idx: number | null = null;
+  if (usesOnClosure) {
+    callClosure0Type = internType([I32], []);
+    callClosure1Type = internType([I32, I64], []);
+    callClosure0Idx = nextFnIndex++;
+    callClosure1Idx = nextFnIndex++;
+  }
 
   const heapStart = (dataOffset + 7) & ~7;
   const minPages = Math.max(1, Math.ceil((heapStart + 4096) / 65536));
@@ -3047,7 +3899,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const w = new Writer();
     const closureFnCount = closurePlans.reduce((n, p) => n + (p.wrapperIdx !== null ? 1 : 0) + 1, 0);
-    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount);
+    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesOnClosure ? 2 : 0));
     for (const name of RUNTIME_ORDER) w.uleb(helperTypeIdx[name]);
     const dropType = internType([I32], []);
     for (let k = 0; k < dropTypes.length; k++) w.uleb(dropType);
@@ -3057,6 +3909,10 @@ export function generateWasm(mod: IrModule): Uint8Array {
     for (const plan of closurePlans) {
       if (plan.wrapperIdx !== null) w.uleb(plan.wrapperTypeIdx!);
       w.uleb(dropType);
+    }
+    if (usesOnClosure) {
+      w.uleb(callClosure0Type);
+      w.uleb(callClosure1Type);
     }
     sections.push({ id: 3, data: w.bytes });
   }
@@ -3101,7 +3957,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const exported = mod.functions.filter((f) => !f.name.includes("$") && !f.name.startsWith("__mod"));
     const w = new Writer();
-    w.uleb(exported.length + 2);
+    w.uleb(exported.length + 2 + (usesOnClosure ? 3 : 0));
     for (const fn of exported) {
       w.str(fn.name);
       w.byte(0x00);
@@ -3113,6 +3969,17 @@ export function generateWasm(mod: IrModule): Uint8Array {
     w.str("__vel_alloc");
     w.byte(0x00);
     w.uleb(helperIndices.alloc);
+    if (usesOnClosure) {
+      w.str("__vel_drop_closure");
+      w.byte(0x00);
+      w.uleb(helperIndices.drop_closure);
+      w.str("__vel_call_closure0");
+      w.byte(0x00);
+      w.uleb(callClosure0Idx!);
+      w.str("__vel_call_closure1");
+      w.byte(0x00);
+      w.uleb(callClosure1Idx!);
+    }
     sections.push({ id: 7, data: w.bytes });
   }
 
@@ -3318,6 +4185,25 @@ export function generateWasm(mod: IrModule): Uint8Array {
         }
       }
       bodies.push(bodyBytes([], c));
+    }
+    if (usesOnClosure) {
+      const c0 = new Code();
+      c0.lget(0);
+      c0.lget(0);
+      c0.load32(0);
+      c0.op(0x11);
+      c0.uleb(callClosure0Type);
+      c0.uleb(0);
+      bodies.push(bodyBytes([], c0));
+      const c1 = new Code();
+      c1.lget(0);
+      c1.lget(1);
+      c1.lget(0);
+      c1.load32(0);
+      c1.op(0x11);
+      c1.uleb(callClosure1Type);
+      c1.uleb(0);
+      bodies.push(bodyBytes([], c1));
     }
     w.vec(bodies);
     sections.push({ id: 10, data: w.bytes });

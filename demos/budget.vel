@@ -1,0 +1,212 @@
+import web
+
+struct Expense {
+    label: String,
+    amount: Float,
+    category: String,
+}
+
+fn money(value: Float) -> String {
+    let cents = round(value * 100.0)
+    let whole = floor(cents / 100.0)
+    let frac = int(cents - whole * 100.0)
+    let w = from_int(int(whole))
+    if frac < 10 {
+        return "$" + w + ".0" + from_int(frac)
+    }
+    return "$" + w + "." + from_int(frac)
+}
+
+fn valid_amount(text: String) -> Bool {
+    let s = trim(text)
+    if len(s) == 0 {
+        return false
+    }
+    var i = 0
+    var dots = 0
+    var digits = 0
+    while i < len(s) {
+        let ch = char_at(s, i)
+        if contains("0123456789", ch) {
+            digits = digits + 1
+        } else if ch == "." {
+            dots = dots + 1
+            if dots > 1 {
+                return false
+            }
+        } else {
+            return false
+        }
+        i = i + 1
+    }
+    return digits > 0
+}
+
+fn expense_row(e: Expense, index: Int) -> Node {
+    let li = web::create("li")
+    web::set_attr(li, "class", "expense-row")
+    web::set_attr(li, "data-category", e.category)
+    let label = web::create("span")
+    web::set_attr(label, "class", "expense-label")
+    web::set_text(label, e.label)
+    let tag = web::create("span")
+    web::set_attr(tag, "class", "expense-tag")
+    web::set_attr(tag, "data-category", e.category)
+    web::set_text(tag, e.category)
+    let amount = web::create("span")
+    web::set_attr(amount, "class", "expense-amount")
+    web::set_text(amount, money(e.amount))
+    let del = web::create("button")
+    web::set_attr(del, "type", "button")
+    web::set_attr(del, "class", "expense-del")
+    web::set_attr(del, "data-index", from_int(index))
+    web::set_attr(del, "aria-label", "Delete {e.label}")
+    web::set_text(del, "Delete")
+    web::append(li, label)
+    web::append(li, tag)
+    web::append(li, amount)
+    web::append(li, del)
+    return li
+}
+
+fn set_filter_buttons(active: String) {
+    let ids: List<String> = [
+        "filter-all",
+        "filter-food",
+        "filter-home",
+        "filter-travel",
+        "filter-other",
+    ]
+    let cats: List<String> = ["All", "Food", "Home", "Travel", "Other"]
+    var i = 0
+    while i < len(ids) {
+        let btn = web::by_id(ids[i])
+        if cats[i] == active {
+            web::set_attr(btn, "aria-current", "true")
+        } else {
+            web::set_attr(btn, "aria-current", "false")
+        }
+        i = i + 1
+    }
+}
+
+fn render(expenses: List<Expense>, current: String) {
+    let list = web::by_id("expense-list")
+    web::clear_children(list)
+    var total = 0.0
+    var food = 0.0
+    var home = 0.0
+    var travel = 0.0
+    var other = 0.0
+    var count = 0
+    var shown = 0
+    var i = 0
+    while i < len(expenses) {
+        let e = expenses[i]
+        total = total + e.amount
+        count = count + 1
+        if e.category == "Food" {
+            food = food + e.amount
+        } else if e.category == "Home" {
+            home = home + e.amount
+        } else if e.category == "Travel" {
+            travel = travel + e.amount
+        } else {
+            other = other + e.amount
+        }
+        if current == "All" || e.category == current {
+            web::append(list, expense_row(e, i))
+            shown = shown + 1
+        }
+        i = i + 1
+    }
+    web::set_text(web::by_id("budget-total"), money(total))
+    if current == "All" {
+        web::set_text(web::by_id("budget-count"), "{from_int(count)} expenses saved in memory")
+    } else {
+        web::set_text(
+            web::by_id("budget-count"),
+            "{from_int(shown)} of {from_int(count)} expenses shown",
+        )
+    }
+    web::set_text(web::by_id("total-food"), money(food))
+    web::set_text(web::by_id("total-home"), money(home))
+    web::set_text(web::by_id("total-travel"), money(travel))
+    web::set_text(web::by_id("total-other"), money(other))
+    if count == 0 {
+        web::set_text(web::by_id("expense-empty"), "No expenses yet. Add one above.")
+    } else if shown == 0 {
+        web::set_text(web::by_id("expense-empty"), "No expenses in {current} yet.")
+    } else {
+        web::set_text(web::by_id("expense-empty"), "")
+    }
+    set_filter_buttons(current)
+}
+
+fn main() {
+    var expenses: List<Expense> = [
+        Expense { label: "Coffee", amount: 4.5, category: "Food" },
+        Expense { label: "Groceries", amount: 62.3, category: "Food" },
+        Expense { label: "Bus pass", amount: 32.0, category: "Travel" },
+        Expense { label: "Desk lamp", amount: 24.99, category: "Home" },
+    ]
+    var filterCell: List<String> = ["All"]
+    fn on_add() {
+        let amountText = web::get_value(web::by_id("expense-amount"))
+        if !valid_amount(amountText) {
+            web::set_attr(web::by_id("expense-amount"), "aria-invalid", "true")
+            web::set_text(web::by_id("budget-status"), "Enter an amount like 12.50.")
+            return
+        }
+        let rawLabel = trim(web::get_value(web::by_id("expense-label")))
+        let category = web::get_value(web::by_id("expense-category"))
+        let label = if len(rawLabel) == 0 { category } else { rawLabel }
+        let amount = parse_float(trim(amountText))
+        push(expenses, Expense { label: label, amount: amount, category: category })
+        web::set_value(web::by_id("expense-amount"), "")
+        web::set_value(web::by_id("expense-label"), "")
+        web::set_attr(web::by_id("expense-amount"), "aria-invalid", "false")
+        web::set_text(web::by_id("budget-status"), "Added {label}: {money(amount)}.")
+        render(expenses, filterCell[0])
+    }
+    fn on_filter(target: Node) {
+        let next = web::get_attr(target, "data-filter")
+        if len(next) == 0 {
+            return
+        }
+        remove_at(filterCell, 0)
+        insert(filterCell, 0, next)
+        web::set_text(web::by_id("budget-status"), "Filter: {next}.")
+        render(expenses, next)
+    }
+    fn on_list_click(target: Node) {
+        let raw = web::get_attr(target, "data-index")
+        if len(raw) == 0 {
+            return
+        }
+        let index = parse_int(raw)
+        if index < 0 || index >= len(expenses) {
+            return
+        }
+        let removed = remove_at(expenses, index)
+        web::set_text(
+            web::by_id("budget-status"),
+            "Deleted {removed.label}: {money(removed.amount)}.",
+        )
+        render(expenses, filterCell[0])
+    }
+    web::on(web::by_id("add-expense"), "click", on_add)
+    let filterIds: List<String> = [
+        "filter-all",
+        "filter-food",
+        "filter-home",
+        "filter-travel",
+        "filter-other",
+    ]
+    for id in filterIds {
+        web::on(web::by_id(id), "click", on_filter)
+    }
+    web::on(web::by_id("expense-list"), "click", on_list_click)
+    web::set_text(web::by_id("budget-status"), "4 sample expenses saved in memory.")
+    render(expenses, "All")
+}

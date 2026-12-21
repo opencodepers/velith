@@ -3,7 +3,7 @@
 import { C_RUNTIME } from "./c_runtime.ts";
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-import { exprType, isFnType, parseFnType } from "./ir.ts";
+import { exprType, isFnType, listElemType, parseFnType } from "./ir.ts";
 
 function cType(t: IrType): string {
   switch (t) {
@@ -369,7 +369,164 @@ class CFunction {
     return acc;
   }
 
+  extendedBuiltin(e: Extract<IrExpr, { kind: "builtin" }>): string | null {
+    const name = e.name;
+    const args = e.args;
+    if (name === "split" || name === "replace" || name === "join" || name === "trim" || name === "upper" || name === "lower" || name === "contains" || name === "index_of" || name === "starts_with" || name === "ends_with" || name === "parse_int" || name === "parse_float" || name === "from_int" || name === "from_float" || name === "char_at" || name === "slice") {
+      const first = exprType(args[0]!);
+      if (name === "split") return `vel_str_split(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
+      if (name === "join") return `vel_str_join(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
+      if (name === "trim") return `vel_str_trim(${this.expr(args[0]!)})`;
+      if (name === "upper") return `vel_str_upper(${this.expr(args[0]!)})`;
+      if (name === "lower") return `vel_str_lower(${this.expr(args[0]!)})`;
+      if (name === "replace") return `vel_str_replace(${this.expr(args[0]!)}, ${this.expr(args[1]!)}, ${this.expr(args[2]!)})`;
+      if (name === "starts_with") return `vel_str_starts_with(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
+      if (name === "ends_with") return `vel_str_ends_with(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
+      if (name === "parse_int") return `vel_str_to_i64(${this.expr(args[0]!)})`;
+      if (name === "parse_float") return `vel_str_to_f64(${this.expr(args[0]!)})`;
+      if (name === "from_int") return `vel_str_i64(${this.expr(args[0]!)})`;
+      if (name === "from_float") return `vel_str_f64(${this.expr(args[0]!)})`;
+      if (name === "char_at") return `vel_str_char_at(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
+      if (name === "contains" || name === "index_of") {
+        if (first === "String") {
+          const a = this.expr(args[0]!);
+          const b = this.expr(args[1]!);
+          return name === "contains" ? `vel_str_contains(${a}, ${b})` : `vel_str_index_of(${a}, ${b})`;
+        }
+        const list = this.temp();
+        this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
+        const elem = listElemType(first)!;
+        const et = elem === "IntLit" ? "Int" : elem;
+        const val = this.temp();
+        this.emit(`${cType(et)} ${val} = ${this.expr(args[1]!)};`);
+        const kind = et === "Int" ? 0 : et === "Float" ? 1 : et === "Bool" ? 2 : 3;
+        const idx = this.temp();
+        this.emit(`int64_t ${idx} = vel_list_index_of_kind(${list}, &${val}, ${kind});`);
+        return name === "contains" ? `(${idx} >= 0)` : idx;
+      }
+      if (name === "slice") {
+        const a = this.temp();
+        this.emit(`${first === "String" ? "const char*" : "Vel_List"} ${a} = ${this.expr(args[0]!)};`);
+        const s = this.temp();
+        this.emit(`int64_t ${s} = ${this.expr(args[1]!)};`);
+        const t = this.temp();
+        this.emit(`int64_t ${t} = ${this.expr(args[2]!)};`);
+        return first === "String" ? `vel_str_slice(${a}, ${s}, ${t})` : `vel_list_slice(${a}, ${s}, ${t})`;
+      }
+    }
+    if (name === "pop" || name === "insert" || name === "remove_at") {
+      const list = this.temp();
+      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
+      const elemType = listElemType(exprType(args[0]!))!;
+      if (name === "pop") {
+        const out = this.temp();
+        this.emit(`${cType(elemType)} ${out};`);
+        this.emit(`vel_list_pop(${list}, &${out});`);
+        return out;
+      }
+      const index = this.temp();
+      this.emit(`int64_t ${index} = ${this.expr(args[1]!)};`);
+      if (name === "insert") {
+        const val = this.temp();
+        this.emit(`${cType(elemType)} ${val} = ${this.expr(args[2]!)};`);
+        this.emit(`vel_list_insert(${list}, ${index}, &${val});`);
+        return "((void)0)";
+      }
+      const out = this.temp();
+      this.emit(`${cType(elemType)} ${out};`);
+      this.emit(`vel_list_remove_at(${list}, ${index}, &${out});`);
+      return out;
+    }
+    if (name === "reverse" || name === "sort") {
+      const list = this.temp();
+      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
+      if (name === "reverse") return `vel_list_reverse(${list})`;
+      const elem = listElemType(exprType(args[0]!))!;
+      const kind = elem === "Int" || elem === "IntLit" ? 0 : elem === "Float" ? 1 : 2;
+      return `vel_list_sorted(${list}, ${kind})`;
+    }
+    if (name === "find") {
+      const list = this.temp();
+      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
+      const fnv = this.temp();
+      this.emit(`Vel_Fn ${fnv} = ${this.expr(args[1]!)};`);
+      const elemType = listElemType(exprType(args[0]!))!;
+      const fnType = exprType(args[1]!);
+      const idx = this.temp();
+      this.emit(`int64_t ${idx} = -1;`);
+      const i = this.temp();
+      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+      this.indent++;
+      const item = this.temp();
+      this.emit(`${cType(elemType)} ${item} = *(((${cType(elemType)}*)vel_list_at(${list}, ${i})));`);
+      const ok = this.callClosure(fnv, fnType, [{ t: item, type: elemType }]);
+      this.emit(`if (${ok}) { ${idx} = ${i}; break; }`);
+      this.indent--;
+      this.emit("}");
+      return idx;
+    }
+    if (name === "sort_by") {
+      const list = this.temp();
+      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
+      const fnv = this.temp();
+      this.emit(`Vel_Fn ${fnv} = ${this.expr(args[1]!)};`);
+      const elemType = listElemType(exprType(args[0]!))!;
+      const fnType = exprType(args[1]!);
+      const out = this.temp();
+      this.emit(`Vel_List ${out} = vel_list_copy(${list});`);
+      const i = this.temp();
+      this.emit(`for (int64_t ${i} = 1; ${i} < vel_list_len(${out}); ${i}++) {`);
+      this.indent++;
+      const key = this.temp();
+      this.emit(`${cType(elemType)} ${key} = *(((${cType(elemType)}*)vel_list_at(${out}, ${i})));`);
+      const j = this.temp();
+      this.emit(`int64_t ${j} = ${i} - 1;`);
+      this.emit(`while (${j} >= 0) {`);
+      this.indent++;
+      const prev = this.temp();
+      this.emit(`${cType(elemType)} ${prev} = *(((${cType(elemType)}*)vel_list_at(${out}, ${j})));`);
+      const less = this.callClosure(fnv, fnType, [{ t: key, type: elemType }, { t: prev, type: elemType }]);
+      this.emit(`if (!(${less})) break;`);
+      this.emit(`*(((${cType(elemType)}*)vel_list_at(${out}, ${j} + 1))) = ${prev};`);
+      this.emit(`${j}--;`);
+      this.indent--;
+      this.emit("}");
+      this.emit(`*(((${cType(elemType)}*)vel_list_at(${out}, ${j} + 1))) = ${key};`);
+      this.indent--;
+      this.emit("}");
+      return out;
+    }
+    if (name === "abs") {
+      const a = this.expr(args[0]!);
+      const at = exprType(args[0]!);
+      if (at === "Float") return `fabs(${a})`;
+      const v = this.temp();
+      this.emit(`int64_t ${v} = ${a};`);
+      return `(${v} < 0 ? -${v} : ${v})`;
+    }
+    if (name === "floor" || name === "ceil" || name === "round") {
+      return `${name}(${this.expr(args[0]!)})`;
+    }
+    if (name === "min" || name === "max") {
+      const a = this.expr(args[0]!);
+      const b = this.expr(args[1]!);
+      const at = exprType(args[0]!);
+      const ct = at === "Float" ? "double" : "int64_t";
+      const ta = this.temp();
+      const tb = this.temp();
+      this.emit(`${ct} ${ta} = ${a};`);
+      this.emit(`${ct} ${tb} = ${b};`);
+      return name === "min" ? `(${ta} < ${tb} ? ${ta} : ${tb})` : `(${ta} > ${tb} ? ${ta} : ${tb})`;
+    }
+    if (name === "pow") return `pow(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
+    if (name === "sqrt") return `sqrt(${this.expr(args[0]!)})`;
+    if (name === "random") return `vel_random(${this.expr(args[0]!)})`;
+    return null;
+  }
+
   builtin(e: Extract<IrExpr, { kind: "builtin" }>): string {
+    const ext = this.extendedBuiltin(e);
+    if (ext !== null) return ext;
     if (e.name === "assert") {
       const cond = this.expr(e.args[0]!);
       const msg = e.args[1] ? this.expr(e.args[1]) : "NULL";

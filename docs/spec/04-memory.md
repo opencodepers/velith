@@ -5,6 +5,8 @@ allocates on the heap. v0.5 adds reference-counted ownership and a free-list
 allocator in the WebAssembly back end, so Wasm strings, lists and heap
 structs/enums are freed at scope end and their blocks are reused. v0.11 adds
 reference-counted closures and function-value fields to the same Wasm heap;
+v0.12 moves `web::on` closure references into the loader registry (one per
+element and event) and replaces/drops the old closure on rebind;
 enums are also ordinary struct fields and list elements. The C back end still
 does not free heap memory (known limit). The automatic manager
 below is the long-term design and is marked planned where not yet built.

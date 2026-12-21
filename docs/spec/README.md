@@ -20,6 +20,7 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |
 | [11-tensors.md](11-tensors.md) | `tensor` and `nn` modules, shape checks, reverse-mode autodiff, training example and benchmark |
 | [12-methods-and-functions.md](12-methods-and-functions.md) | Struct methods, enums as fields and list elements, function values, closures and `map`/`filter`/`fold` (v0.11) |
+| [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | Stateful `web::on` closures, shared list state cells, and the string/list/math standard library built-ins (v0.12) |
 
 ## Status words used in this spec
 

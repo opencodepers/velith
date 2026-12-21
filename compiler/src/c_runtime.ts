@@ -190,6 +190,297 @@ static int64_t vel_list_len(Vel_List h) {
     return h->len;
 }
 
+/* v0.12 standard library helpers: text, list mutations and math. */
+static char* vel_copy_bytes(const char* s, size_t n) {
+    char* out = (char*)malloc(n + 1);
+    if (!out) vel_oom();
+    if (n > 0) memcpy(out, s, n);
+    out[n] = '\\0';
+    return out;
+}
+
+static int vel_utf8_len(unsigned char c) {
+    if (c < 0x80) return 1;
+    if ((c & 0xE0) == 0xC0) return 2;
+    if ((c & 0xF0) == 0xE0) return 3;
+    if ((c & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+static const char* vel_str_slice(const char* s, int64_t start, int64_t end) {
+    int64_t n = (int64_t)strlen(s);
+    if (start < 0) start = 0;
+    if (end > n) end = n;
+    if (start >= end) return vel_copy_bytes(s, 0);
+    return vel_copy_bytes(s + start, (size_t)(end - start));
+}
+
+static const char* vel_str_char_at(const char* s, int64_t i) {
+    int64_t n = (int64_t)strlen(s);
+    if (i < 0 || i >= n) return vel_copy_bytes(s, 0);
+    unsigned char c = (unsigned char)s[i];
+    if ((c & 0xC0) == 0x80) return vel_copy_bytes(s, 0);
+    int len = vel_utf8_len(c);
+    if (i + len > n) len = 1;
+    return vel_copy_bytes(s + i, (size_t)len);
+}
+
+static const char* vel_str_trim(const char* s) {
+    const char* a = s;
+    while (*a == ' ' || *a == '\\t' || *a == '\\n' || *a == '\\r') a++;
+    const char* b = s + strlen(s);
+    while (b > a && (b[-1] == ' ' || b[-1] == '\\t' || b[-1] == '\\n' || b[-1] == '\\r')) b--;
+    return vel_copy_bytes(a, (size_t)(b - a));
+}
+
+static const char* vel_str_upper(const char* s) {
+    size_t n = strlen(s);
+    char* out = vel_copy_bytes(s, n);
+    for (size_t i = 0; i < n; i++) {
+        if (out[i] >= 'a' && out[i] <= 'z') out[i] = (char)(out[i] - 'a' + 'A');
+    }
+    return out;
+}
+
+static const char* vel_str_lower(const char* s) {
+    size_t n = strlen(s);
+    char* out = vel_copy_bytes(s, n);
+    for (size_t i = 0; i < n; i++) {
+        if (out[i] >= 'A' && out[i] <= 'Z') out[i] = (char)(out[i] - 'A' + 'a');
+    }
+    return out;
+}
+
+static int64_t vel_str_index_of(const char* s, const char* sub) {
+    const char* p = strstr(s, sub);
+    return p ? (int64_t)(p - s) : -1;
+}
+
+static bool vel_str_contains(const char* s, const char* sub) {
+    return strstr(s, sub) != NULL;
+}
+
+static bool vel_str_starts_with(const char* s, const char* prefix) {
+    size_t n = strlen(prefix);
+    return strncmp(s, prefix, n) == 0;
+}
+
+static bool vel_str_ends_with(const char* s, const char* suffix) {
+    size_t n = strlen(s);
+    size_t m = strlen(suffix);
+    return m <= n && memcmp(s + n - m, suffix, m) == 0;
+}
+
+static const char* vel_str_replace(const char* s, const char* from, const char* to) {
+    size_t from_len = strlen(from);
+    if (from_len == 0) return vel_copy_bytes(s, strlen(s));
+    size_t to_len = strlen(to);
+    size_t cap = strlen(s) + 16;
+    char* out = (char*)malloc(cap);
+    if (!out) vel_oom();
+    size_t len = 0;
+    const char* cur = s;
+    while (true) {
+        const char* hit = strstr(cur, from);
+        size_t chunk = hit ? (size_t)(hit - cur) : strlen(cur);
+        if (len + chunk + to_len + 1 > cap) {
+            while (len + chunk + to_len + 1 > cap) cap *= 2;
+            out = (char*)realloc(out, cap);
+            if (!out) vel_oom();
+        }
+        memcpy(out + len, cur, chunk);
+        len += chunk;
+        if (!hit) break;
+        memcpy(out + len, to, to_len);
+        len += to_len;
+        cur = hit + from_len;
+    }
+    out[len] = '\\0';
+    return out;
+}
+
+static Vel_List vel_str_split(const char* s, const char* sep);
+static const char* vel_str_join(Vel_List xs, const char* sep);
+
+static bool vel_list_compare_elem(const void* a, const void* b, int kind) {
+    if (kind == 0) return *(const int64_t*)a == *(const int64_t*)b;
+    if (kind == 1) return *(const double*)a == *(const double*)b;
+    if (kind == 2) return *(const bool*)a == *(const bool*)b;
+    return strcmp(*(const char* const*)a, *(const char* const*)b) == 0;
+}
+
+static int64_t vel_list_index_of_kind(Vel_List h, const void* value, int kind) {
+    for (int64_t i = 0; i < h->len; i++) {
+        if (vel_list_compare_elem((const char*)h->data + i * h->elem_size, value, kind)) return i;
+    }
+    return -1;
+}
+
+static void vel_list_pop(Vel_List h, void* out) {
+    if (h->len <= 0) {
+        fputs("runtime error: cannot pop from an empty list\\n", stderr);
+        exit(1);
+    }
+    h->len -= 1;
+    memcpy(out, (char*)h->data + h->len * h->elem_size, (size_t)h->elem_size);
+}
+
+static void vel_list_insert(Vel_List h, int64_t index, const void* elem) {
+    if (index < 0 || index > h->len) {
+        fprintf(stderr, "runtime error: insert index %" PRId64 " is out of range (length %" PRId64 ")\\n", index, h->len);
+        exit(1);
+    }
+    if (h->len == h->cap) {
+        int64_t cap = h->cap == 0 ? 4 : h->cap * 2;
+        void* data = realloc(h->data, (size_t)(cap * h->elem_size));
+        if (!data) vel_oom();
+        h->data = data;
+        h->cap = cap;
+    }
+    char* p = (char*)h->data;
+    memmove(p + (index + 1) * h->elem_size, p + index * h->elem_size, (size_t)((h->len - index) * h->elem_size));
+    memcpy(p + index * h->elem_size, elem, (size_t)h->elem_size);
+    h->len += 1;
+}
+
+static void vel_list_remove_at(Vel_List h, int64_t index, void* out) {
+    if (index < 0 || index >= h->len) {
+        fprintf(stderr, "runtime error: remove_at index %" PRId64 " is out of range (length %" PRId64 ")\\n", index, h->len);
+        exit(1);
+    }
+    char* p = (char*)h->data;
+    memcpy(out, p + index * h->elem_size, (size_t)h->elem_size);
+    memmove(p + index * h->elem_size, p + (index + 1) * h->elem_size, (size_t)((h->len - index - 1) * h->elem_size));
+    h->len -= 1;
+}
+
+static Vel_List vel_list_new_copy(Vel_List h, int64_t count) {
+    Vel_List out = vel_list_new(h->elem_size);
+    if (count <= 0) return out;
+    out->data = malloc((size_t)(count * h->elem_size));
+    if (!out->data) vel_oom();
+    out->cap = count;
+    out->len = 0;
+    return out;
+}
+
+static Vel_List vel_list_copy(Vel_List h) {
+    Vel_List out = vel_list_new_copy(h, h->len);
+    if (h->len > 0) memcpy(out->data, h->data, (size_t)(h->len * h->elem_size));
+    out->len = h->len;
+    return out;
+}
+
+static Vel_List vel_list_reverse(Vel_List h) {
+    Vel_List out = vel_list_new_copy(h, h->len);
+    for (int64_t i = 0; i < h->len; i++) {
+        memcpy((char*)out->data + i * h->elem_size, (char*)h->data + (h->len - 1 - i) * h->elem_size, (size_t)h->elem_size);
+    }
+    out->len = h->len;
+    return out;
+}
+
+static Vel_List vel_list_slice(Vel_List h, int64_t start, int64_t end) {
+    if (start < 0) start = 0;
+    if (end > h->len) end = h->len;
+    if (start >= end) return vel_list_new_copy(h, 0);
+    int64_t count = end - start;
+    Vel_List out = vel_list_new_copy(h, count);
+    memcpy(out->data, (char*)h->data + start * h->elem_size, (size_t)(count * h->elem_size));
+    out->len = count;
+    return out;
+}
+
+static bool vel_sort_less(const void* a, const void* b, int kind) {
+    if (kind == 0) return *(const int64_t*)a < *(const int64_t*)b;
+    if (kind == 1) return *(const double*)a < *(const double*)b;
+    return strcmp(*(const char* const*)a, *(const char* const*)b) < 0;
+}
+
+static Vel_List vel_list_sorted(Vel_List h, int kind) {
+    Vel_List out = vel_list_copy(h);
+    char* data = (char*)out->data;
+    char* key = (char*)malloc((size_t)out->elem_size);
+    if (!key) vel_oom();
+    for (int64_t i = 1; i < out->len; i++) {
+        memcpy(key, data + i * out->elem_size, (size_t)out->elem_size);
+        int64_t j = i - 1;
+        while (j >= 0 && vel_sort_less(key, data + j * out->elem_size, kind)) {
+            memcpy(data + (j + 1) * out->elem_size, data + j * out->elem_size, (size_t)out->elem_size);
+            j--;
+        }
+        memcpy(data + (j + 1) * out->elem_size, key, (size_t)out->elem_size);
+    }
+    free(key);
+    return out;
+}
+
+static Vel_List vel_str_split(const char* s, const char* sep) {
+    Vel_List out = vel_list_new((int64_t)sizeof(const char*));
+    size_t n = strlen(s);
+    if (n == 0) return out;
+    size_t sep_len = strlen(sep);
+    if (sep_len == 0) {
+        size_t i = 0;
+        while (i < n) {
+            int len = vel_utf8_len((unsigned char)s[i]);
+            if (i + (size_t)len > n) len = 1;
+            const char* part = vel_copy_bytes(s + i, (size_t)len);
+            vel_list_push(out, &part);
+            i += (size_t)len;
+        }
+        return out;
+    }
+    const char* cur = s;
+    while (true) {
+        const char* hit = strstr(cur, sep);
+        size_t len = hit ? (size_t)(hit - cur) : strlen(cur);
+        const char* part = vel_copy_bytes(cur, len);
+        vel_list_push(out, &part);
+        if (!hit) break;
+        cur = hit + sep_len;
+    }
+    return out;
+}
+
+static const char* vel_str_join(Vel_List xs, const char* sep) {
+    size_t total = 0;
+    size_t sep_len = strlen(sep);
+    for (int64_t i = 0; i < xs->len; i++) {
+        const char* item = *(const char* const*)((char*)xs->data + i * xs->elem_size);
+        total += strlen(item);
+        if (i + 1 < xs->len) total += sep_len;
+    }
+    char* out = (char*)malloc(total + 1);
+    if (!out) vel_oom();
+    size_t pos = 0;
+    for (int64_t i = 0; i < xs->len; i++) {
+        const char* item = *(const char* const*)((char*)xs->data + i * xs->elem_size);
+        size_t len = strlen(item);
+        memcpy(out + pos, item, len);
+        pos += len;
+        if (i + 1 < xs->len) {
+            memcpy(out + pos, sep, sep_len);
+            pos += sep_len;
+        }
+    }
+    out[pos] = '\\0';
+    return out;
+}
+
+static uint64_t vel_random_bits(int64_t seed) {
+    uint64_t x = (uint64_t)seed;
+    x += UINT64_C(0x9E3779B97F4A7C15);
+    x = (x ^ (x >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+    x = (x ^ (x >> 27)) * UINT64_C(0x94D049BB133111EB);
+    return x ^ (x >> 31);
+}
+
+static double vel_random(int64_t seed) {
+    uint64_t bits = vel_random_bits(seed);
+    return (double)(bits >> 11) * (1.0 / 9007199254740992.0);
+}
+
 typedef struct Vel_Closure {
     void* fn;
     unsigned char env[];

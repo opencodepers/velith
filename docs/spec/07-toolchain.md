@@ -229,14 +229,17 @@ given; `--deny` prints `error[Wxxxx]` and exits 1 if any warning exists.
 | Code | Rule | Plain message example |
 | --- | --- | --- |
 | `W0501` | unused import | import `format` is never used |
-| `W0502` | unused local (`let`/`var`) | local `unused` is never used |
+| `W0502` | unused local (`let`/`var`); a local read by a nested handler or function counts as used (v0.12) | local `unused` is never used |
 | `W0503` | unreachable code after `return`, `break` or `continue` | this code cannot run because it comes after `return` |
 | `W0504` | shadowed name | name `x` is already declared in this scope |
 | `W0505` | comparing a value with itself (`==` / `!=`) | comparing `x` with itself is always true |
 | `W0506` | empty block | this block is empty |
 | `W0507` | top-level function never called (warning only; `main` and `#[test]` functions are roots) | function `helper` is never called |
 
-Known limits: the linter checks one file at a time, so a top-level function
+`W0502` follows nested functions into outer scopes, so a shared state cell
+captured by a `web::on` closure is not reported as unused. `velith fmt`
+formats capturing handlers and state-cell code with the same rules as other
+calls and blocks. Known limits: the linter checks one file at a time, so a top-level function
 called only from another file or from JavaScript still gets `W0507` in its
 own file. `W0507` does not count a function that only calls itself.
 

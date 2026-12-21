@@ -57,7 +57,7 @@ export type IrStmt =
   | { kind: "continue"; pos: Pos }
   | { kind: "expr"; expr: IrExpr; pos: Pos };
 
-export type BuiltinName = "len" | "str" | "int" | "float" | "assert";
+export type BuiltinName = string;
 
 export type IrExpr =
   | { kind: "int"; value: bigint; pos: Pos }

@@ -277,6 +277,130 @@ function load(name) {
   assert.ok(existsSync(join(root, "docs", "demos", "tasks.vel")), "docs/demos/tasks.vel exists");
   checks++;
 
+  // Budget app (v0.12): capturing handlers share state cells in Wasm memory.
+  {
+    const ids = [
+      "add-expense", "expense-label", "expense-amount", "expense-category", "expense-list",
+      "budget-status", "budget-total", "budget-count", "expense-empty",
+      "total-food", "total-home", "total-travel", "total-other",
+      "filter-all", "filter-food", "filter-home", "filter-travel", "filter-other",
+    ];
+    const be = {};
+    for (const id of ids) be[id] = new FakeElement(id === "expense-category" ? "select" : "div");
+    be["expense-amount"].value = "";
+    be["expense-label"].value = "";
+    be["expense-category"].value = "Food";
+    for (const [cat, id] of [["All", "filter-all"], ["Food", "filter-food"], ["Home", "filter-home"], ["Travel", "filter-travel"], ["Other", "filter-other"]]) {
+      be[id].setAttribute("data-filter", cat);
+    }
+    const bdoc = {
+      getElementById: (id) => be[id] || null,
+      createElement: (tag) => new FakeElement(tag),
+    };
+    const bbytes = readFileSync(join(root, "docs", "demos", "budget.wasm"));
+    const bapp = Velith.instantiate(bbytes, () => {}, { document: bdoc });
+    assert.ok(bapp.has("main"), "budget: no main export");
+    bapp.run("main");
+    check(be["expense-list"].children.length, 4, "budget app renders 4 seed expenses");
+    check(be["expense-list"].children[0].children[0].textContent, "Coffee", "budget row label");
+    check(be["expense-list"].children[0].children[1].textContent, "Food", "budget row category tag");
+    check(be["expense-list"].children[0].children[2].textContent, "$4.50", "budget row amount is formatted");
+    check(be["budget-total"].textContent, "$123.79", "budget total starts at $123.79");
+    check(be["budget-count"].textContent, "4 expenses saved in memory", "budget count line");
+    check(be["total-food"].textContent, "$66.80", "budget food total");
+    check(be["total-home"].textContent, "$24.99", "budget home total");
+    check(be["total-travel"].textContent, "$32.00", "budget travel total");
+    check(be["total-other"].textContent, "$0.00", "budget other total");
+    check(be["filter-all"].getAttribute("aria-current"), "true", "budget starts on All filter");
+
+    // Invalid amount gives an error state and keeps the list unchanged.
+    be["expense-label"].value = "Snack";
+    be["expense-amount"].value = "12,50";
+    be["expense-category"].value = "Other";
+    be["add-expense"].dispatch("click");
+    check(be["expense-list"].children.length, 4, "budget ignores an invalid amount");
+    check(be["expense-amount"].getAttribute("aria-invalid"), "true", "budget marks the invalid input");
+    check(be["budget-status"].textContent, "Enter an amount like 12.50.", "budget gives a plain amount hint");
+
+    // Add an expense.
+    be["expense-amount"].value = "10.00";
+    be["add-expense"].dispatch("click");
+    check(be["expense-list"].children.length, 5, "budget adds an expense");
+    check(be["expense-list"].children[4].children[0].textContent, "Snack", "budget adds the label from the input");
+    check(be["budget-total"].textContent, "$133.79", "budget total updates after add");
+    check(be["total-other"].textContent, "$10.00", "budget other total updates after add");
+    check(be["budget-status"].textContent, "Added Snack: $10.00.", "budget confirms the added expense");
+    check(be["expense-amount"].value, "", "budget clears the amount input");
+    check(be["budget-count"].textContent, "5 expenses saved in memory", "budget count updates after add");
+
+    // Filter by Food through the rail.
+    be["filter-food"].dispatch("click");
+    check(be["expense-list"].children.length, 2, "budget filters to Food");
+    check(be["expense-list"].children[0].children[0].textContent, "Coffee", "budget filtered row 1");
+    check(be["expense-list"].children[1].children[0].textContent, "Groceries", "budget filtered row 2");
+    check(be["budget-count"].textContent, "2 of 5 expenses shown", "budget filter count line");
+    check(be["filter-food"].getAttribute("aria-current"), "true", "budget marks the active filter");
+    check(be["filter-all"].getAttribute("aria-current"), "false", "budget clears the old filter mark");
+    check(be["budget-status"].textContent, "Filter: Food.", "budget confirms the filter change");
+
+    // Filter to Other and delete the only row by clicking its delete target.
+    be["filter-other"].dispatch("click");
+    check(be["expense-list"].children.length, 1, "budget filters to Other");
+    const otherDel = be["expense-list"].children[0].children[3];
+    check(otherDel.getAttribute("data-index"), "4", "budget delete button carries the expense index");
+    be["expense-list"].listeners.get("click")({ currentTarget: be["expense-list"], target: otherDel });
+    check(be["expense-list"].children.length, 0, "budget deletes the expense through the list listener");
+    check(be["expense-empty"].textContent, "No expenses in Other yet.", "budget shows the empty filter state");
+    check(be["budget-status"].textContent, "Deleted Snack: $10.00.", "budget confirms the delete");
+    check(be["budget-total"].textContent, "$123.79", "budget total drops after delete");
+    check(be["total-other"].textContent, "$0.00", "budget other total returns to zero");
+
+    // Back to All and delete the first row.
+    be["filter-all"].dispatch("click");
+    check(be["expense-list"].children.length, 4, "budget shows all rows again");
+    const firstDel = be["expense-list"].children[0].children[3];
+    be["expense-list"].listeners.get("click")({ currentTarget: be["expense-list"], target: firstDel });
+    check(be["expense-list"].children.length, 3, "budget deletes a row in All view");
+    check(be["expense-list"].children[0].children[0].textContent, "Groceries", "budget remaining rows shift up");
+    check(be["budget-total"].textContent, "$119.29", "budget total after deleting Coffee");
+    check(be["budget-count"].textContent, "3 expenses saved in memory", "budget count after delete");
+    check(be["budget-status"].textContent, "Deleted Coffee: $4.50.", "budget delete message names the row");
+
+    // Unknown target data-index is ignored safely.
+    const stray = new FakeElement("button");
+    be["expense-list"].listeners.get("click")({ currentTarget: be["expense-list"], target: stray });
+    check(be["expense-list"].children.length, 3, "budget ignores a click with no data-index");
+
+    // Budget page structure and links.
+    const budgetHtml = readFileSync(join(root, "docs", "budget.html"), "utf8");
+    for (const needle of [
+      "id=\"expense-label\"", "id=\"expense-amount\"", "id=\"expense-category\"", "id=\"add-expense\"",
+      "id=\"expense-list\"", "id=\"budget-total\"", "id=\"budget-count\"", "id=\"expense-empty\"",
+      "id=\"filter-all\"", "id=\"filter-food\"", "id=\"filter-home\"", "id=\"filter-travel\"", "id=\"filter-other\"",
+      "class=\"rail\"", "demos/budget.wasm", "budget.vel source", "style.css", "velith.js",
+      "Velith.initTheme()", "velith-theme", "Velith.instantiate(bytes, null, { document: document })",
+      "M5.6 4.5h6.6L16 15.1", "href=\"index.html\"", "href=\"app.html\"",
+    ]) {
+      assert.ok(budgetHtml.includes(needle), `budget.html contains ${needle}`);
+      checks++;
+    }
+    const budgetCss = readFileSync(join(root, "docs", "style.css"), "utf8");
+    for (const needle of [".budget-fields", ".expense-list", ".expense-row", ".expense-list::-webkit-scrollbar", "--accent"]) {
+      assert.ok(budgetCss.includes(needle), `budget styles contain ${needle}`);
+      checks++;
+    }
+    assert.ok(budgetCss.includes(".expense-list{") && budgetCss.includes("overflow-y:auto"), "budget list scrolls with custom scrollbars");
+    checks++;
+    const idxHtml = readFileSync(join(root, "docs", "index.html"), "utf8");
+    assert.ok(idxHtml.includes('href="budget.html"'), "index links the budget app");
+    checks++;
+    const taskHtml = readFileSync(join(root, "docs", "app.html"), "utf8");
+    assert.ok(taskHtml.includes('href="budget.html"'), "tasks app links the budget app");
+    checks++;
+    assert.ok(loader.includes("web_on_closure") && loader.includes("__vel_drop_closure") && loader.includes("__vel_call_closure1"), "loader has closure handler glue");
+    checks++;
+  }
+
   // App page
   const appHtml = readFileSync(join(root, "docs", "app.html"), "utf8");
   for (const needle of [
@@ -389,9 +513,15 @@ function load(name) {
   checks++;
 
   class FakeLive {
-    constructor() { this.textContent = ""; this.attrs = new Map(); }
+    constructor() { this.textContent = ""; this.attrs = new Map(); this.listeners = new Map(); }
     setAttribute(k, v) { this.attrs.set(k, String(v)); }
     getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    addEventListener(name, fn) { this.listeners.set(name, fn); }
+    removeEventListener(name) { this.listeners.delete(name); }
+    dispatch(name) {
+      const fn = this.listeners.get(name);
+      if (fn) fn({ currentTarget: this, target: this });
+    }
   }
   function runPreset(preset) {
     const res = ctx.VelithPlayground.compileProject(preset.files, preset.entry);
@@ -406,7 +536,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,struct,modules,tensor", "playground has the five generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor", "playground has the six generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -418,6 +548,7 @@ function load(name) {
       "1.04947910163285e-15, 1, 1, 1.20072827056187e-15",
     ],
     dom: ["Set the text of #playground-live and counted 3 words."],
+    state: ["Capturing handler bound. Click the DOM target to add items."],
     struct: ["Ada (lead): 20", "Grace (coder): 13", "Linus (tester): 9", "Team total: 42"],
     modules: ["add(4, 5) = 9", "square(6) = 36", "sum of squares = 25"],
     tensor: [
@@ -440,6 +571,13 @@ function load(name) {
     if (preset.id === "dom") {
       check(run.live.textContent, "Hello from the DOM, Velith!", "DOM preset updates #playground-live");
       check(run.live.getAttribute("data-ran"), "yes", "DOM preset sets an attribute");
+    }
+    if (preset.id === "state") {
+      check(run.live.textContent, "Clicks: 0 · 1 items: Write Velith", "state preset sets its initial DOM text");
+      run.live.dispatch("click");
+      check(run.live.textContent, "Clicks: 1 · 2 items: Item 2, Write Velith", "state preset handler keeps state across clicks");
+      run.live.dispatch("click");
+      check(run.live.textContent, "Clicks: 2 · 3 items: Item 3, Item 2, Write Velith", "state preset handler adds another item");
     }
     if (preset.id === "modules") {
       check(preset.files.length, 2, "modules preset has two files");

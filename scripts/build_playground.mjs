@@ -46,6 +46,13 @@ const presets = [
     files: [{ name: "main.vel", source: repoFile("examples/playground/dom.vel") }],
   },
   {
+    id: "state",
+    name: "Stateful handler",
+    description: "Capturing handler with a shared list cell: click the DOM target to add items and see state change.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/state.vel") }],
+  },
+  {
     id: "struct",
     name: "Struct, match, list",
     description: "A struct, an enum with match and a list of team members.",

@@ -30,8 +30,8 @@ test("wasm: str and to_string for Int, Float, Bool and String", () => {
   print(str(0))
   print(str(-42))
   print(str(9223372036854775807))
-  let min = -9223372036854775807 - 1
-  print(str(min))
+  let smallest = -9223372036854775807 - 1
+  print(str(smallest))
   print(str(1.5))
   print(str(0.25 + 0.5))
   print(str(true))

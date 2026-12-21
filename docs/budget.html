@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Budget app · Velith</title>
+  <meta name="description" content="A budget tracker written in Velith and compiled to WebAssembly. Capturing event handlers keep the expense list, filter and totals in memory.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the app</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>budget app</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Budget filters">
+      <nav aria-label="Filter expenses by category">
+        <button type="button" id="filter-all" data-filter="All" aria-current="true"><span class="n" aria-hidden="true">01</span>All</button>
+        <button type="button" id="filter-food" data-filter="Food" aria-current="false"><span class="n" aria-hidden="true">02</span>Food</button>
+        <button type="button" id="filter-home" data-filter="Home" aria-current="false"><span class="n" aria-hidden="true">03</span>Home</button>
+        <button type="button" id="filter-travel" data-filter="Travel" aria-current="false"><span class="n" aria-hidden="true">04</span>Travel</button>
+        <button type="button" id="filter-other" data-filter="Other" aria-current="false"><span class="n" aria-hidden="true">05</span>Other</button>
+      </nav>
+      <div class="rail-foot">
+        Pick a category to filter the list.<br>
+        <a href="index.html">Demos</a> · <a href="app.html">Tasks app</a><br>
+        <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">App / Built in Velith</p>
+      <h1 class="display">Small budget, <em>real state.</em></h1>
+      <p class="lead">This page runs <code>budget.wasm</code>. Event handlers are Velith functions that capture shared list cells, so adding, filtering and deleting expenses keeps state between clicks.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/budget.vel">budget.vel source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card app-card" aria-labelledby="expense-title">
+          <div class="tool-head">
+            <span class="label" id="expense-title">Expenses</span>
+            <span class="meta">Wasm + DOM</span>
+          </div>
+          <div class="budget-form">
+            <div class="budget-fields">
+              <div class="budget-field">
+                <label for="expense-label">What</label>
+                <input id="expense-label" type="text" placeholder="Coffee, rent, ..." autocomplete="off" maxlength="80">
+              </div>
+              <div class="budget-field">
+                <label for="expense-amount">Amount</label>
+                <input id="expense-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="16" aria-describedby="budget-status">
+              </div>
+              <div class="budget-field">
+                <label for="expense-category">Category</label>
+                <select id="expense-category">
+                  <option value="Food">Food</option>
+                  <option value="Home">Home</option>
+                  <option value="Travel">Travel</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div class="budget-field budget-field-btn">
+                <button id="add-expense" class="btn accent" type="button">Add expense</button>
+              </div>
+            </div>
+          </div>
+          <p id="budget-status" class="label app-meta" aria-live="polite">Loading budget.wasm...</p>
+          <div class="budget-summary">
+            <span class="label">Total</span>
+            <strong id="budget-total">$0.00</strong>
+            <span id="budget-count" class="budget-count">No expenses yet</span>
+          </div>
+          <p id="expense-empty" class="expense-empty" aria-live="polite"></p>
+          <ul id="expense-list" class="expense-list" aria-label="Expense list"></ul>
+          <p class="app-hint">State lives in Wasm memory. Add an expense, filter with the rail, or delete a row. The list and totals redraw after each change.</p>
+        </section>
+
+        <aside class="tool-card app-side" aria-labelledby="how-title">
+          <div class="tool-head">
+            <span class="label" id="how-title">Totals by category</span>
+            <span class="meta">In memory</span>
+          </div>
+          <ul class="budget-cats">
+            <li><span class="cat-dot" data-category="Food" aria-hidden="true"></span><span>Food</span><strong id="total-food">$0.00</strong></li>
+            <li><span class="cat-dot" data-category="Home" aria-hidden="true"></span><span>Home</span><strong id="total-home">$0.00</strong></li>
+            <li><span class="cat-dot" data-category="Travel" aria-hidden="true"></span><span>Travel</span><strong id="total-travel">$0.00</strong></li>
+            <li><span class="cat-dot" data-category="Other" aria-hidden="true"></span><span>Other</span><strong id="total-other">$0.00</strong></li>
+          </ul>
+          <ul class="app-notes">
+            <li><code>main</code> creates two shared list cells: the <code>Expense</code> list and the active filter.</li>
+            <li>Local handler functions capture those cells by value and change them with <code>push</code>, <code>insert</code> and <code>remove_at</code>.</li>
+            <li><code>web::on(node, "click", handler)</code> takes a function value, so each button and the list container get a capturing closure.</li>
+            <li><code>sort</code>, <code>split</code>, <code>trim</code>, <code>round</code> and <code>floor</code> handle the text and totals.</li>
+          </ul>
+          <p class="app-hint">Reload the page to start again with the four sample expenses.</p>
+        </aside>
+      </div>
+
+      <footer class="foot">
+        <span>velith app · prose that runs</span>
+        <span><a href="app.html">Tasks app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("budget-status");
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The budget app did not load. Reload the page to try again." : "The budget app stopped. Reload the page to try again.";
+      }
+      fetch("demos/budget.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>
