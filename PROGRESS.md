@@ -168,6 +168,30 @@ server, and GPU back ends when hardware is available.
   The playground loaded the rebuilt compiler bundle and ran its default
   example (`Hello from Velith!` / 3 lines); `import tensor` gives E0406 as
   documented for the browser shim; no console errors on either page.
+- Release v0.10.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.10.0
+  Assets: `velith-v0.10.0.tar.gz` (sha256 e186596394ab0133d23a0ca2f57f846c50ed5b65c8d49ffebfa1bce71f73550c),
+  `velith-v0.10.0.zip` (sha256 ec4e5e45c7101ca3a9856073a84126b63cd54782483b0e949c56b4c077a624cb)
+  and `SHA256SUMS.txt`. PR #22 merged as `355b273`; tag `v0.10.0` is on
+  `355b273`. Pages build status `built` for `355b273`.
+  Live browser check on https://opencodepers.github.io/velith/playground.html:
+  the bundle decoded to 155,942 bytes (transfer 39,135 bytes, encoded 38,835
+  bytes gzip), resource 181 ms; page DOMContentLoaded 368 ms and load 375 ms
+  in a fresh browser context. All five presets compiled and ran with expected
+  output: XOR training printed loss 0.765 to 6.758e-31 (compile 39 ms, run
+  32 ms, Wasm 29,026 B); DOM panel updated #playground-live text and
+  data-ran=yes; struct/match/list printed team total 42; two-file module
+  printed 9, 36, 25; tensor shapes + matmul printed the shapes and 4, 5, 10,
+  11. Ctrl+Enter ran the two-file project; Entry select to math.vel ran that
+  file (`Math helpers: add=3 square=9`); adding util.vel and renaming it to
+  helper.vel updated the tabs; a type error showed a clickable
+  `main.vel:3:16 · E0301` item, clicking it focused #pg-source, selected
+  offset 39 (the quote at line 3 column 16) and set status `At main.vel line
+  3, column 16.`; fixing the line and pressing Ctrl+Enter printed `42`;
+  reload restored the saved project (`helper.vel` plus edited `main.vel`);
+  Reset restored the two preset files; Delete removed an added file. The
+  home page still had 11 panels and calculator returned 16.5. No console
+  errors or failed requests on the playground or home page.
 - v0.10.0: the browser playground is a multi-file IDE (D-0033; spec
   `docs/spec/10-web-and-playground.md`). `compiler/src/modules.ts` accepts
   virtual project and stdlib maps; `compiler/src/browser.ts` exposes
