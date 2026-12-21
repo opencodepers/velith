@@ -11,6 +11,67 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 - Standard library, package manager, debugger, language server and closures.
 
+## [0.10.0] - 2026-12-21
+
+The browser playground becomes a small multi-file IDE. It resolves project
+files with the same module rules as the CLI, bundles the real `tensor` and
+`nn` standard library sources, and ships five ready projects generated from
+the repository examples. Same design system, one two-column page, dark/light
+switch and custom scrollbars; no redesign.
+
+### Added
+
+- Multi-file projects in `docs/playground.html`: file tab strip with add,
+  rename, delete and select, and an Entry select for the root file. `import
+  name` reads `name.vel` in the project first and then the bundled stdlib;
+  `import web` stays the built-in DOM module. Cycles, missing files and
+  missing exports give E0406 with file, line and column.
+- `VelithPlayground.compileProject(files, entry)` in the browser compiler
+  bundle. It returns Wasm bytes or a diagnostics list; each diagnostic has
+  code, file, line, column, plain message, help and formatted text.
+  `VelithPlayground.compile(source)` stays for single-file callers.
+- Bundled standard library: `scripts/build_playground.mjs` reads
+  `stdlib/*.vel` at build time and injects the sources into the bundle as a
+  virtual module. `import tensor` and `import nn` now work in the playground;
+  `import web` and the DOM target still work.
+- Five ready projects generated at build time from repository sources (no
+  hand copies): XOR training from `examples/train_xor.vel`; a DOM panel from
+  `examples/playground/dom.vel`; struct + match + list from
+  `examples/playground/types.vel`; a two-file module project from
+  `examples/playground/modules/main.vel` and `math.vel`; and tensor shapes +
+  matmul from `examples/playground/tensor_shapes.vel`.
+- Playground usability: autosave of the project in `localStorage`
+  (`velith-playground-project-v1`), Reset project, Ctrl/Cmd+Enter to run,
+  clickable error list that jumps to the file, line and column, a status line
+  with compile time, run time, line count and Wasm size, file name validation,
+  screen-reader labels and visible focus rings on the new controls.
+- New compiler tests in `compiler/tests/project.test.ts` (2 tests, 179 total)
+  cover virtual project files, bundled stdlib `tensor` + `nn`, cycle E0406,
+  missing module, missing export and an error in an imported file.
+  `scripts/check_demos.mjs` now compiles and runs all five presets, checks
+  `import web`, `import tensor`, `import nn`, multi-file imports, a cycle with
+  E0406, missing exports, errors in another file and the new page controls:
+  468 assertions.
+
+### Changed
+
+- `compiler/src/modules.ts` accepts optional virtual project and stdlib maps;
+  the CLI loader path is unchanged.
+- Playground compiler bundle: 155,942 bytes (152.3 KB), up from about 124 KB,
+  mostly the bundled stdlib sources.
+- Version is 0.10.0.
+
+### Notes
+
+- Limits: playground file names are flat `identifier.vel` names (no folders
+  or packages); the stdlib in the bundle is a build-time snapshot; the
+  compiler reports the first error per compile; compilation runs on the main
+  thread. `Tensor / Float` is still not available.
+- CPU only; GPU back ends remain BLOCKED (no GPU). macOS, Windows, clang and
+  iOS are UNVERIFIED here (no Mac). The C back end still does not free heap
+  memory and cannot yet declare a struct field whose type is an enum. CI
+  workflow is still not pushed (token has no `workflow` scope).
+
 ## [0.9.0] - 2026-12-21
 
 Phase 5 starts for real: tensors with shape checks, reverse-mode automatic

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.9.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.10.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -20,7 +20,12 @@ from one codebase.
 > standard library `tensor` and `nn` modules (CPU tensors with shape checks,
 > reverse-mode autodiff, linear layers, MSE and SGD), a CLI XOR training
 > example, an eleventh browser demo that trains with real Wasm, and a matmul
-> benchmark. Syntax and features can change before v1.0.
+> benchmark. v0.10 turns the browser playground into a small multi-file IDE:
+> project files with add, rename, delete and Entry, the same module rules as
+> the CLI, the real `tensor` and `nn` sources bundled inline, five ready
+> projects generated from the repository examples, autosave, Ctrl/Cmd+Enter
+> and clickable errors that jump to the file and line. Syntax and features can
+> change before v1.0.
 
 ## Live demos
 
@@ -41,9 +46,14 @@ Two more pages use the same design system:
   interactive task list written in Velith (`demos/tasks.vel`) with `import
   web`, lists, structs, `match`, interpolation and DOM events.
 - **Playground:** https://opencodepers.github.io/velith/playground.html —
-  edit Velith source in the browser and press Run. The TypeScript compiler
-  is bundled for the page, so compilation is local and nothing is sent to a
-  server. It has four ready examples and plain errors with line and column.
+  a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
+  files and the Entry file; `import name` resolves project files, the bundled
+  `tensor` and `nn` sources, and built-in `web` with the same E0406 rules as
+  the CLI. Five ready projects are generated from the repository examples
+  (XOR training, DOM panel, struct + match + list, two-file module, tensor
+  shapes + matmul). The project autosaves in this browser; Ctrl/Cmd+Enter
+  runs; errors show file, line and column and jump to the spot. Compilation
+  is local and nothing is sent to a server.
 
 The demo sources are in [`demos/`](demos/) and the site is in [`docs/`](docs/).
 The design reference is [`docs/design-system.html`](docs/design-system.html):
@@ -140,7 +150,7 @@ cd compiler && npm install && cd ..
 node scripts/build_playground.mjs
 ```
 
-## What works today (v0.9.0)
+## What works today (v0.10.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -207,11 +217,16 @@ node scripts/build_playground.mjs
 - Tasks app (`docs/app.html`, `demos/tasks.vel`): a complete interactive
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.
-- Browser playground (`docs/playground.html`): a local TypeScript compiler
-  bundle (`docs/playground-compiler.js`, built by `scripts/build_playground.mjs`
-  with esbuild) compiles source in the page and runs it with the same
-  loader. Four examples, plain compile errors with line and column, and
-  `import web` works; other imports give E0406.
+- Browser playground (`docs/playground.html`, v0.10): a local TypeScript
+  compiler bundle (`docs/playground-compiler.js`, built by
+  `scripts/build_playground.mjs` with esbuild) compiles a multi-file project
+  in the page and runs the entry file with the same loader. File tabs add,
+  rename, delete and select files; Entry picks the root; the project saves in
+  `localStorage`; Ctrl/Cmd+Enter runs; errors list file, line, column and a
+  plain message and clicking one jumps to the spot. `import tensor`,
+  `import nn` and `import web` work, and `import name` resolves project files
+  with the CLI module rules. Five ready projects come from the repository
+  examples at build time. Bundle: 155,942 bytes (152.3 KB).
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
 - WebAssembly back end: writes a `.wasm` binary directly. Supports numbers,
@@ -234,9 +249,11 @@ and function values are not built; imports are whole-file only with no `pub`
 visibility; the C back end does not free heap memory yet and rejects the
 `web` module with E0401; reference cycles in Wasm are not collected; the DOM
 API has no query selector, style setter, event object or fetch helper, and
-handlers cannot capture variables; the playground compiles one file from a
-virtual filesystem, so `import tensor`, `import nn` and other imports give
-E0406; the linter works one file at a time, so a
+handlers cannot capture variables; playground file names are flat
+`identifier.vel` names with no folders or packages, the bundled stdlib is a
+build-time snapshot, the compiler reports the first error per compile, and
+playground compilation runs on the main thread; the linter works one file at a
+time, so a
 top-level function called only from another file or from JavaScript still
 gets W0507 in its own file; formatter comments inside expressions may move
 to the next statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked); `Tensor / Float` is
@@ -252,11 +269,11 @@ more standard library, package manager, closures and function values. See [ROADM
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources (`tasks.vel` is the app), the single-file Wasm loader with DOM glue and a README |
 | `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`) and the playground (`playground.html`) served by GitHub Pages |
-| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors) |
+| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/playground/` holds playground preset sources) |
 | `stdlib/` | Standard library Velith modules: `tensor.vel` and `nn.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
-| `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build |
+| `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build (bundles `stdlib/` and generates presets from `examples/`) |
 | `.github/workflows/` | CI: tests on Linux, macOS and Windows, lint, secret scan, dependency review |
 | `PROGRESS.md` | What is done and what comes next |
 | `TASKS.md` | Open tasks, grouped by phase |

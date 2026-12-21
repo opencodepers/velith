@@ -2,6 +2,49 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0033: Playground multi-file projects, bundled stdlib and generated presets (v0.10)
+
+Date: 2026-12-21. Status: accepted. Spec changes in
+`docs/spec/10-web-and-playground.md`, `06-modules.md`, `07-toolchain.md` and
+`11-tensors.md`.
+
+**Virtual project files in the same module loader.** The CLI module loader
+(`compiler/src/modules.ts`) accepts optional virtual `files` and `stdlib`
+maps. With them, `import name` resolves `name.vel` in the project map first,
+then the bundled standard library (`tensor`, `nn`), while `import web` stays
+the built-in DOM module. Cycles, missing files and missing exports give the
+same E0406 errors and positions as the CLI. `browser.ts` exposes
+`compileProject(files, entry)` and keeps `compile(source)` for single-file
+callers. Virtual paths join without the host working directory, so the same
+test passes in Node and the browser. The CLI path with no virtual maps is
+unchanged.
+
+**Bundled stdlib and generated presets.** `scripts/build_playground.mjs`
+reads every `stdlib/*.vel` and the playground example sources from
+`examples/` at build time, then esbuild injects them as virtual modules
+(`virtual:velith-stdlib`, `virtual:velith-presets`). No stdlib or preset text
+is copied by hand. The five presets are XOR training
+(`examples/train_xor.vel`), DOM panel (`examples/playground/dom.vel`), struct
++ match + list (`examples/playground/types.vel`), two-file module
+(`examples/playground/modules/main.vel` and `math.vel`) and tensor shapes +
+matmul (`examples/playground/tensor_shapes.vel`). The example files under
+`examples/playground/` stay out of the top-level `examples/` native/Wasm
+parity test because the DOM example is Wasm-only and the types example uses
+an enum field that the C back end cannot declare yet. The bundle grew from
+about 124 KB to 152.3 KB (155,942 bytes), mostly the bundled stdlib source.
+
+**Playground IDE.** `docs/playground.html` and `docs/playground.js` keep the
+same two-column tool page, tokens, theme switch and scrollbars. A file tab
+strip adds, renames, deletes and selects project files; an Entry select picks
+the root file; the whole project saves in `localStorage`
+(`velith-playground-project-v1`) and Reset reloads the current preset.
+Ctrl/Cmd+Enter runs. Each compile error is a clickable item with file, line,
+column and plain message; clicking opens that file and selects the spot. The
+status line shows compile time, run time, line count and Wasm size. Limits:
+flat project names only (letters, digits, underscores and `.vel`; no folders
+or packages), the stdlib is a build-time snapshot, the compiler reports the
+first error per compile, and compilation runs on the main thread.
+
 ## D-0032: Fast Wasm field and list access for hot loops (v0.9)
 
 Date: 2026-12-21. Status: accepted. Code in `compiler/src/codegen_wasm.ts`;

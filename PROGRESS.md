@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.9.0).
+Last update: 2026-12-21 (v0.10.0).
 
 ## Current phase
 
@@ -19,8 +19,11 @@ compiles and runs Velith locally. v0.8 adds the Phase 2 developer tools:
 and optional `assert` messages. v0.9 starts Phase 5 with real maths and AI
 on CPU: the standard library `tensor` and `nn` modules, static and runtime
 shape checks, reverse-mode autodiff, an XOR training example, an eleventh
-training demo on the rail and a matmul benchmark. Next is the rest of Phase 2
-and Phase 5: more standard library, package manager, debugger, language
+training demo on the rail and a matmul benchmark. v0.10 turns the browser
+playground into a multi-file IDE: project files with add, rename, delete and
+Entry, CLI module rules, bundled `tensor`/`nn` stdlib sources, five generated
+presets, autosave, Ctrl/Cmd+Enter and clickable errors. Next is the rest of
+Phase 2 and Phase 5: more standard library, package manager, debugger, language
 server, and GPU back ends when hardware is available.
 
 ## Done
@@ -165,6 +168,32 @@ server, and GPU back ends when hardware is available.
   The playground loaded the rebuilt compiler bundle and ran its default
   example (`Hello from Velith!` / 3 lines); `import tensor` gives E0406 as
   documented for the browser shim; no console errors on either page.
+- v0.10.0: the browser playground is a multi-file IDE (D-0033; spec
+  `docs/spec/10-web-and-playground.md`). `compiler/src/modules.ts` accepts
+  virtual project and stdlib maps; `compiler/src/browser.ts` exposes
+  `compileProject(files, entry)` returning Wasm bytes or a diagnostics list
+  with file, line, column and plain message, plus `PRESETS`, and keeps
+  `compile(source)`. `import name` resolves project `name.vel` first, then
+  bundled `tensor` and `nn`; `import web` stays built in; cycles, missing
+  files and missing exports give E0406 with the same positions as the CLI.
+  `scripts/build_playground.mjs` reads all `stdlib/*.vel` and the playground
+  sources in `examples/playground/` at build time and injects them as virtual
+  modules; the five generated presets are XOR training, DOM panel, struct +
+  match + list, two-file module and tensor shapes + matmul. The bundle is
+  155,942 bytes (152.3 KB), up from about 124 KB.
+  `docs/playground.html` and `docs/playground.js` add a file tab strip, add,
+  rename, delete, Entry select, autosave in `localStorage`
+  (`velith-playground-project-v1`), Reset project, Ctrl/Cmd+Enter, clickable
+  errors that open the file and select the line and column, and a status line
+  with compile time, run time, line count and Wasm size. Same two-column tool
+  page, tokens, theme switch and custom scrollbars. Compiler tests: 2 new
+  virtual-project tests (179 total) pass; `check_demos.mjs` runs 468
+  assertions, including every preset with expected output and the cycle
+  E0406 case. New example sources are under `examples/playground/` to keep
+  them out of the top-level native/Wasm parity test. Checks: `npm test`
+  (179 pass), `npm run typecheck`, `npm run fmt:check`, `npm run lint`,
+  `npm run test:velith`, `node scripts/build_demos.mjs`,
+  `node scripts/check_demos.mjs` (468 assertions), `node scripts/lint_repo.mjs`.
 - v0.9.0: Phase 5 maths and AI on CPU (D-0031, D-0032; spec
   `docs/spec/11-tensors.md`). `stdlib/tensor.vel` gives a `Tensor` struct
   with a contiguous `List<Float>` buffer and `shape: List<Int>`, constructors

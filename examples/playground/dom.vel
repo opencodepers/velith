@@ -1,0 +1,14 @@
+import web
+
+fn main() {
+    let target = web::by_id("playground-live")
+    let name = "Velith"
+    web::set_text(target, "Hello from the DOM, {name}!")
+    web::set_attr(target, "data-ran", "yes")
+    let words: List<String> = ["Web", "DOM", "Wasm"]
+    var count = 0
+    for word in words {
+        count = count + 1
+    }
+    print("Set the text of #playground-live and counted {count} words.")
+}

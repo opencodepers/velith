@@ -29,18 +29,24 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
 const STDLIB_NAMES = new Set(["tensor", "nn"]);
 
-function stdlibNameForPath(absPath: string): string | null {
-  if (dirname(absPath) !== STDLIB_DIR) return null;
-  const base = basename(absPath);
-  if (!base.endsWith(".vel")) return null;
-  const name = base.slice(0, -4);
-  return STDLIB_NAMES.has(name) ? name : null;
+export interface ModuleLoadOptions {
+  /** Virtual project files keyed by file name, for example `main.vel`.
+   * When set, imports resolve in this map instead of the host filesystem. */
+  files?: Map<string, string>;
+  /** Virtual standard library modules keyed by module name, for example `tensor`. */
+  stdlib?: Map<string, string>;
 }
 
 interface ImportTarget {
   alias: string;
   pos: ImportDecl["pos"];
   module: LoadedModule;
+}
+
+/** Join a virtual project path without depending on the host working directory. */
+function virtualJoin(dir: string, rel: string): string {
+  if (dir === "." || dir === "" || dir === "/") return rel;
+  return `${dir.replace(/\/+$/, "")}/${rel}`;
 }
 
 interface LoadedModule {
@@ -67,9 +73,47 @@ class ModuleLoader {
   private counter = 0;
   private rootPath = "";
   private builtinWeb: LoadedModule | null = null;
+  private options: ModuleLoadOptions;
+
+  constructor(options: ModuleLoadOptions = {}) {
+    this.options = options;
+  }
+
+  private get virtual(): boolean {
+    return this.options.files !== undefined;
+  }
+
+  private virtualSource(path: string): string | undefined {
+    const files = this.options.files;
+    if (files) {
+      const local = files.get(path);
+      if (local !== undefined) return local;
+      if (path.startsWith("stdlib/") && path.endsWith(".vel")) {
+        return this.options.stdlib?.get(path.slice("stdlib/".length, -4));
+      }
+    }
+    return undefined;
+  }
+
+  private fileExists(path: string): boolean {
+    if (this.virtual) return this.virtualSource(path) !== undefined;
+    return existsSync(path);
+  }
+
+  private stdlibNameForPath(absPath: string): string | null {
+    const base = basename(absPath);
+    if (!base.endsWith(".vel")) return null;
+    const name = base.slice(0, -4);
+    if (this.virtual) {
+      if (dirname(absPath) !== "stdlib" && !absPath.startsWith("stdlib/")) return null;
+      return this.options.stdlib?.has(name) ? name : null;
+    }
+    if (dirname(absPath) !== STDLIB_DIR) return null;
+    return STDLIB_NAMES.has(name) ? name : null;
+  }
 
   loadRoot(file: string, source: string): Program {
-    const abs = resolve(file);
+    const abs = this.virtual ? file : resolve(file);
     this.rootPath = abs;
     const program = parseProgram(file, source);
     this.loadModule(program, abs, file, true);
@@ -83,7 +127,7 @@ class ModuleLoader {
     if (existing) return existing;
     if (this.loading.has(absPath)) this.cycleError(program, absPath);
 
-    const stdlibName = stdlibNameForPath(absPath);
+    const stdlibName = this.stdlibNameForPath(absPath);
     const prefix = isRoot ? "" : stdlibName !== null ? `__std_${stdlibName}__` : `__mod${++this.counter}__`;
     this.loading.set(absPath, this.stack.length);
     this.stack.push(absPath);
@@ -99,22 +143,28 @@ class ModuleLoader {
         imports.set(alias, { alias, pos: imp.pos, module: this.webModule() });
         continue;
       }
-      let targetPath = resolve(dirname(absPath), `${imp.module.name}.vel`);
-      if (!existsSync(targetPath)) {
-        const stdlibPath = resolve(STDLIB_DIR, `${imp.module.name}.vel`);
-        if (existsSync(stdlibPath)) targetPath = stdlibPath;
+      let targetPath = this.virtual
+        ? virtualJoin(dirname(absPath), `${imp.module.name}.vel`)
+        : resolve(dirname(absPath), `${imp.module.name}.vel`);
+      if (!this.fileExists(targetPath)) {
+        if (this.virtual) {
+          if (this.options.stdlib?.has(imp.module.name)) targetPath = `stdlib/${imp.module.name}.vel`;
+        } else {
+          const stdlibPath = resolve(STDLIB_DIR, `${imp.module.name}.vel`);
+          if (existsSync(stdlibPath)) targetPath = stdlibPath;
+        }
       }
       const cycleIdx = this.loading.get(targetPath);
       if (cycleIdx !== undefined) {
         const cycle = [...this.stack.slice(cycleIdx), targetPath].map((p) => basename(p)).join(" -> ");
         throw err("E0406", `circular import: ${cycle}`, imp.module.pos, imp.module.name.length, "remove one import from the cycle");
       }
-      if (!existsSync(targetPath)) {
+      if (!this.fileExists(targetPath)) {
         throw err("E0406", `cannot find module file \`${imp.module.name}.vel\``, imp.module.pos, imp.module.name.length, `looked next to \`${basename(displayFile)}\` and in stdlib/; create the file or fix the import name`);
       }
       let source: string;
       try {
-        source = readFileSync(targetPath, "utf8");
+        source = this.virtual ? (this.virtualSource(targetPath) ?? "") : readFileSync(targetPath, "utf8");
       } catch {
         throw err("E0406", `cannot read module file \`${targetPath}\``, imp.module.pos, imp.module.name.length);
       }
@@ -422,6 +472,6 @@ class ModuleLoader {
 }
 
 /** Parse a root file and all of its imports into one merged program. */
-export function loadProgram(file: string, source: string): Program {
-  return new ModuleLoader().loadRoot(file, source);
+export function loadProgram(file: string, source: string, options: ModuleLoadOptions = {}): Program {
+  return new ModuleLoader(options).loadRoot(file, source);
 }
