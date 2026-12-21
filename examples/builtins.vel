@@ -1,0 +1,19 @@
+// Built-in functions: len, str, int, float and assert.
+fn main() {
+    assert(1 + 1 == 2)
+    print(len("Velith"))
+    print(str(42))
+    print(str(true))
+    print(int(3.9))
+    print(int("-12"))
+    print(float(7) / 2.0)
+    print(float("2.5") * 2.0)
+    let count = int("3")
+    var total = 0.0
+    var i = 0
+    while i < count {
+        total = total + float(i)
+        i = i + 1
+    }
+    print(total)
+}

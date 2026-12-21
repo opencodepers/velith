@@ -1,0 +1,35 @@
+// Structs: a point and a rectangle built from points.
+struct Point {
+    x: Float,
+    y: Float,
+}
+
+struct Rect {
+    origin: Point,
+    width: Float,
+    height: Float,
+}
+
+fn make_point(x: Float, y: Float) -> Point {
+    return Point { x: x, y: y }
+}
+
+fn move(p: Point, dx: Float, dy: Float) -> Point {
+    return Point { x: p.x + dx, y: p.y + dy }
+}
+
+fn area(r: Rect) -> Float {
+    return r.width * r.height
+}
+
+fn main() {
+    var a = make_point(1.0, 2.0)
+    let b = move(a, 0.5, 0.25)
+    print(a.x)
+    print(b.y)
+    a.x = 10.0
+    print(a.x)
+    let r = Rect { origin: b, width: 2.0, height: 3.0 }
+    print(area(r))
+    print(r.origin.x)
+}

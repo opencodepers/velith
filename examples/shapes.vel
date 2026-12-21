@@ -1,0 +1,32 @@
+// Enums and match: shapes with a computed area.
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float),
+    Empty,
+}
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Shape::Circle(r) => 3.141592653589793 * r * r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Empty => 0.0,
+    }
+}
+
+fn describe(s: Shape) {
+    match s {
+        Shape::Circle(r) => print(r),
+        Shape::Rect(w, h) => print(w * h),
+        Shape::Empty => print("empty"),
+    }
+}
+
+fn main() {
+    let shapes = [Shape::Circle(1.0), Shape::Rect(2.0, 5.0), Shape::Empty]
+    var i = 0
+    while i < len(shapes) {
+        describe(shapes[i])
+        i = i + 1
+    }
+    print(area(Shape::Rect(3.0, 4.0)))
+}
