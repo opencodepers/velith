@@ -196,6 +196,27 @@ Phase 5: more standard library, package manager, debugger, language server,
   Reset restored the two preset files; Delete removed an added file. The
   home page still had 11 panels and calculator returned 16.5. No console
   errors or failed requests on the playground or home page.
+- Release v0.11.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.11.0
+  Assets: `velith-v0.11.0.tar.gz` (sha256 3a93b54c20f2d25d98b8e0abe8ea556c7846e055c88d94b266d366373bfc1341),
+  `velith-v0.11.0.zip` (sha256 efb20b0a5e53732e86eacf50daeb3371e111c9369a94aebac278e915bf14c0b9)
+  and `SHA256SUMS.txt`. PR #24 merged as `43dc9da`; tag `v0.11.0` is on
+  `43dc9da`. Pages build status `built` for `43dc9da`.
+  Live browser check on https://opencodepers.github.io/velith/app.html:
+  the tasks app rendered its three seed rows (done, open, open), added
+  "Live check v0.11" through the method-built row and function-value `fold`,
+  toggled row 2 from open to done and updated the count line, cleared the
+  list, and had no console errors. On the live home page all ten older panels
+  returned their expected results (calculator 16.5, interest 1628.89/628.89,
+  rock paper scissors result text, guess too high, text Velith/6/Shout,
+  collatz 27 in 111 steps, stats 1..5 sum 55, shapes circle area
+  28.2743338823081, alloc 50000 total 738890, ledger 1..5 total 15 odd); the
+  train panel reached iteration 200 / 200 with loss 6.758e-31 and predictions
+  0.000/1.000/1.000/0.000; no console errors. On the live playground the
+  five presets were listed, the XOR training preset ran with loss 0.765 to
+  6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
+  v0.11 project using a struct method, enum field, closure capture, `map`
+  and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
 - v0.11.0: struct methods, enum fields/lists and function values with
   closures (D-0034; spec `docs/spec/12-methods-and-functions.md`). Methods use
   `fn (p: Point) len() -> Float`, called as `p.len()`, with the receiver passed
