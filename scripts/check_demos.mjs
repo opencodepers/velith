@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Check the built demo modules with the same loader the pages use.
+// Check the built demo modules with the same loader the pages use,
+// and check the demo site HTML/CSS controls and design-system tokens.
 // Run from the repository root after scripts/build_demos.mjs: node scripts/check_demos.mjs
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import "../demos/velith.js";
@@ -86,18 +87,157 @@ function load(name) {
   check(describe(""), "Type some text first.", "text empty");
 }
 
-// The demo pages exist and load the right module.
-const pages = ["calculator", "interest", "rps", "guess", "text"];
+// collatz steps
+{
+  const { program, lines } = load("collatz");
+  check(lines.length, 1, "collatz main prints one line");
+  const collatz = (n) => program.readString(program.call("collatz", n));
+  check(collatz(1n), "1 reaches 1 in 0 steps.", "collatz 1");
+  check(collatz(6n), "6 reaches 1 in 8 steps.", "collatz 6");
+  check(collatz(27n), "27 reaches 1 in 111 steps.", "collatz 27");
+  check(collatz(0n), "Use a whole number from 1 or more.", "collatz below range");
+  check(collatz(10000001n), "Use a number up to 10000000.", "collatz above range");
+}
+
+// loader helpers
+{
+  const html = Velith.highlightVelith('fn calc(a: Float) -> String {\n    return "x" // note\n}');
+  assert.ok(html.includes('class="c-kw"'), "highlighter marks keywords");
+  assert.ok(html.includes('class="c-fn"'), "highlighter marks function names");
+  assert.ok(html.includes('class="c-str"'), "highlighter marks strings");
+  assert.ok(html.includes('class="c-cm"'), "highlighter marks comments");
+  checks += 4;
+  check(typeof Velith.boot, "function", "loader exposes boot");
+}
+
+// Each old demo URL is a redirect page to the new single-screen app.
+const pages = ["calculator", "interest", "rps", "guess", "text", "collatz"];
 for (const name of pages) {
   const html = readFileSync(join(root, "docs", `${name}.html`), "utf8");
   assert.ok(html.includes("Built in Velith."), `${name}.html says it is built in Velith`);
-  assert.ok(html.includes(`demos/${name}.wasm`), `${name}.html loads its wasm`);
-  assert.ok(html.includes(`demos/${name}.vel`), `${name}.html links to its .vel source`);
+  assert.ok(html.includes(`index.html#${name}`), `${name}.html redirects to index.html#${name}`);
+  assert.ok(html.includes('http-equiv="refresh"'), `${name}.html has a meta refresh`);
   checks += 3;
 }
+
+// Single-screen app: rail, panels, all controls, sources and tokens.
 const index = readFileSync(join(root, "docs", "index.html"), "utf8");
+const css = readFileSync(join(root, "docs", "style.css"), "utf8");
+const loader = readFileSync(join(root, "docs", "velith.js"), "utf8");
+
+check((index.match(/class="panel/g) || []).length, 6, "index has 6 demo panels");
+check((index.match(/data-demo="/g) || []).length, 12, "index has 6 rail buttons and 6 panels");
+check((index.match(/data-form/g) || []).length, 6, "index has 6 demo forms");
+check((index.match(/data-result/g) || []).length, 6, "index has 6 result outputs");
+check((index.match(/data-reset/g) || []).length, 6, "index has 6 Reset buttons");
+check((index.match(/data-copy/g) || []).length, 6, "index has 6 Copy buttons");
+check((index.match(/data-wasm-meta/g) || []).length, 6, "index has 6 wasm meta slots");
+check((index.match(/data-time/g) || []).length, 6, "index has 6 call time slots");
+check((index.match(/data-output/g) || []).length, 6, "index has 6 program hint slots");
+check((index.match(/data-source-text/g) || []).length, 6, "index has 6 source code blocks");
+check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 6, "results start with no demo numbers");
+check((index.match(/class="btn accent"/g) || []).length, 6, "each demo has one accent run button");
+
 for (const name of pages) {
-  assert.ok(index.includes(`${name}.html`), `index.html links to ${name}.html`);
+  assert.ok(index.includes(`data-demo="${name}"`), `rail/panel entry for ${name}`);
+  assert.ok(index.includes(`data-wasm="demos/${name}.wasm"`), `panel loads demos/${name}.wasm`);
+  assert.ok(index.includes(`data-source="demos/${name}.vel"`), `panel loads demos/${name}.vel`);
+  assert.ok(index.includes(`demos/${name}.vel">${name}.vel source</a>`), `panel links the ${name}.vel source`);
+  assert.ok(index.includes(`href="${name}.html">share this demo</a>`), `panel has a share link for ${name}`);
+  assert.ok(index.includes(`class="n" aria-hidden="true">0${pages.indexOf(name) + 1}</span>`), `rail numbers ${name}`);
+  checks += 6;
+  assert.ok(existsSync(join(root, "docs", "demos", `${name}.vel`)), `docs/demos/${name}.vel exists`);
+  checks++;
+}
+
+// Accessible controls: every visible input and select has an id, a label, and an error slot link.
+{
+  const controls = [...index.matchAll(/<(input|select)\b[^>]*>/g)].map((m) => m[0]);
+  let visible = 0;
+  for (const tag of controls) {
+    if (tag.includes('type="hidden"')) continue;
+    visible++;
+    const id = /id="([^"]+)"/.exec(tag);
+    assert.ok(id, `control has id: ${tag}`);
+    assert.ok(tag.includes("data-arg"), `control has data-arg: ${tag}`);
+    assert.ok(tag.includes("data-type="), `control has data-type: ${tag}`);
+    assert.ok(index.includes(`<label for="${id[1]}">`), `label for ${id[1]}`);
+    checks += 4;
+    if (tag.startsWith("<input")) {
+      assert.ok(tag.includes(`aria-describedby="${id[1]}-err"`), `error link for ${id[1]}`);
+      assert.ok(index.includes(`<span class="err" id="${id[1]}-err" data-err></span>`), `error slot for ${id[1]}`);
+      checks += 2;
+    }
+  }
+  check(visible, 10, "visible form controls count");
+  assert.ok(index.includes('data-type="Seed"'), "rps has a hidden Seed argument");
+  checks++;
+  assert.ok(index.includes('type="hidden" data-arg data-type="Seed"'), "Seed input is hidden and typed");
+  checks++;
+  assert.ok(index.includes("data-fn=\"calc\"") && index.includes("data-fn=\"play\"") && index.includes("data-fn=\"collatz\""), "forms carry their Velith function names");
+  checks++;
+  assert.ok(index.includes('aria-label="Switch to light theme"'), "theme switch has an aria label");
+  checks++;
+  assert.ok(index.includes('class="skip" href="#main"'), "skip link exists");
+  checks++;
+  assert.ok(index.includes('M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z'), "top bar carries the Velith mark");
+  checks++;
+  assert.ok(index.includes("Velith.boot()"), "index boots the loader");
+  checks++;
+  assert.ok(index.includes("velith-theme"), "index reads the saved theme");
+  checks++;
+  assert.ok(index.includes('href="design-system.html"'), "index links the design system");
+  checks++;
+}
+
+// Design system tokens and controls live in one place.
+for (const token of [
+  "--serif:\"Instrument Serif\"",
+  "--sans:\"Inter\"",
+  "--mono:\"IBM Plex Mono\"",
+  "--accent:#FF4B1F",
+  "--on-accent:#0A0A0B",
+  "--bg:#08080A",
+  "[data-theme=\"light\"]",
+  "--accent:#C43A10",
+  "cubic-bezier(.16,1,.3,1)",
+  "prefers-reduced-motion",
+]) {
+  assert.ok(css.includes(token), `style.css has design token ${token}`);
+  checks++;
+}
+assert.ok(css.includes("min-height:44px"), "controls have 44px touch targets");
+checks++;
+assert.ok(css.includes("scrollbar-color") && css.includes("::-webkit-scrollbar"), "custom scrollbars exist");
+checks++;
+
+for (const msg of ["Use a number, for example ", "Use a whole number, for example ", "Fix the marked field, then run again."]) {
+  assert.ok(loader.includes(msg), `loader has plain error text: ${msg}`);
+  checks++;
+}
+assert.ok(loader.includes("localStorage.setItem(\"velith-theme\""), "loader saves the theme in localStorage");
+checks++;
+assert.ok(loader.includes("performance.now"), "loader measures real call time");
+checks++;
+assert.ok(loader.includes("fix the marked") === false, "no placeholder copy");
+checks++;
+
+// The design reference is in the repo and is the real design system.
+const dsPath = join(root, "docs", "design-system.html");
+assert.ok(existsSync(dsPath), "docs/design-system.html exists");
+checks++;
+const ds = readFileSync(dsPath, "utf8");
+for (const needle of [
+  "velith-tokens.css",
+  "--accent:#FF4B1F",
+  "Instrument Serif",
+  "IBM Plex Mono",
+  "A 4 px grid",
+  "Say it straight.",
+  "Scrollbars",
+  "M5.6 4.5h6.6L16 15.1",
+]) {
+  assert.ok(ds.includes(needle), `design system contains ${needle}`);
   checks++;
 }
 

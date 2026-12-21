@@ -1,4 +1,4 @@
-/* Velith WebAssembly loader and small page binder.
+/* Velith WebAssembly loader and demo page binder.
  * One file, no dependencies, no build step.
  *
  * String ABI (v0.3): a Velith String is an i32 pointer into linear memory.
@@ -128,103 +128,416 @@
     return instantiate(bytes, onLine);
   }
 
-  function readArg(program, id, spec) {
-    var eq = spec.indexOf("=");
-    var type = spec;
-    var literal = null;
-    if (eq >= 0) {
-      type = spec.slice(0, eq);
-      literal = spec.slice(eq + 1);
-    }
-    if (type === "Seed") return BigInt(Date.now());
-    if (literal !== null) {
-      if (type === "Int") return BigInt(literal);
-      if (type === "Float") return Number(literal);
-      if (type === "String") return program.writeString(literal);
-      if (type === "Bool") return literal === "true" || literal === "1" ? 1 : 0;
-      throw new Error("Unknown argument type " + type);
-    }
-    var el = document.getElementById(id);
-    if (!el) throw new Error("Missing input " + id);
-    if (type === "Bool") return el.checked ? 1 : 0;
-    var raw = el.value;
-    if (type === "Int") {
-      if (!/^\s*[+-]?\d+\s*$/.test(raw)) throw new Error("Enter a whole number.");
-      var v = BigInt(raw.trim());
-      if (v < -(1n << 63n) || v > (1n << 63n) - 1n) throw new Error("Number is out of range.");
-      return v;
-    }
-    if (type === "Float") {
-      var s = String(raw).trim();
-      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) throw new Error("Enter a number.");
-      var f = Number(s);
-      if (!Number.isFinite(f)) throw new Error("Number is out of range.");
-      return f;
-    }
-    if (type === "String") return program.writeString(raw);
-    throw new Error("Unknown argument type " + type);
+  function escapeHtml(text) {
+    return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
-  async function start(opts) {
-    opts = opts || {};
-    var outEl = document.querySelector(opts.output || "[data-output]");
-    var resultEl = document.querySelector(opts.result || "[data-result]");
+  var KEYWORDS = {
+    fn: 1, let: 1, var: 1, if: 1, else: 1, while: 1, return: 1, break: 1,
+    continue: 1, true: 1, false: 1, match: 1, struct: 1, enum: 1, print: 1,
+  };
 
-    function showResult(text) {
-      if (resultEl) resultEl.textContent = text;
-    }
+  function highlightVelith(source) {
+    var lines = String(source).replace(/\r\n/g, "\n").split("\n");
+    return lines.map(function (line) {
+      var code = line;
+      var comment = "";
+      var inStr = false;
+      var esc = false;
+      for (var i = 0; i < line.length; i++) {
+        var ch = line[i];
+        if (inStr) {
+          if (esc) esc = false;
+          else if (ch === "\\") esc = true;
+          else if (ch === '"') inStr = false;
+        } else if (ch === '"') {
+          inStr = true;
+        } else if (ch === "/" && line[i + 1] === "/") {
+          code = line.slice(0, i);
+          comment = line.slice(i);
+          break;
+        }
+      }
+      var out = "";
+      var prevFn = false;
+      var re = /("(?:\\.|[^"\\])*")|(\b\d[\d_]*(?:\.\d[\d_]*)?\b)|([A-Za-z_][A-Za-z0-9_]*)|(\s+|.)/g;
+      var m;
+      while ((m = re.exec(code)) !== null) {
+        if (m[1]) {
+          out += '<span class="c-str">' + escapeHtml(m[1]) + "</span>";
+          prevFn = false;
+        } else if (m[2]) {
+          out += '<span class="c-num">' + escapeHtml(m[2]) + "</span>";
+          prevFn = false;
+        } else if (m[3]) {
+          var w = m[3];
+          if (w === "fn") {
+            out += '<span class="c-kw">' + escapeHtml(w) + "</span>";
+            prevFn = true;
+          } else if (KEYWORDS[w]) {
+            out += '<span class="c-kw">' + escapeHtml(w) + "</span>";
+            prevFn = false;
+          } else if (prevFn) {
+            out += '<span class="c-fn">' + escapeHtml(w) + "</span>";
+            prevFn = false;
+          } else {
+            out += escapeHtml(w);
+            prevFn = false;
+          }
+        } else {
+          out += escapeHtml(m[4]);
+        }
+      }
+      if (comment) out += '<span class="c-cm">' + escapeHtml(comment) + "</span>";
+      return out;
+    }).join("\n");
+  }
 
-    var program;
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " B";
+    return (bytes / 1024).toFixed(1) + " KB";
+  }
+
+  function plainError(err) {
+    var msg = err && err.message ? err.message : String(err);
+    if (/cannot convert/.test(msg)) return "That value cannot be converted. Check the number and try again.";
+    if (/unreachable/.test(msg)) return "The program stopped on an assertion.";
+    return "Runtime error: " + msg;
+  }
+
+  function legacyCopy(text) {
     try {
-      program = await load(opts.wasm, function (line) {
-        if (!outEl) return;
-        outEl.textContent = outEl.textContent ? outEl.textContent + "\n" + line : line;
-      });
-    } catch (err) {
-      if (outEl) outEl.textContent = "Could not load the demo: " + (err && err.message ? err.message : String(err));
-      return;
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(
+        function () { return true; },
+        function () { return legacyCopy(text); }
+      );
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  var booted = false;
+
+  async function boot() {
+    if (booted) return;
+    booted = true;
+
+    var docEl = document.documentElement;
+    var navBtns = Array.prototype.slice.call(document.querySelectorAll(".rail [data-demo]"));
+    var panels = Array.prototype.slice.call(document.querySelectorAll(".panel[data-demo]"));
+    var names = navBtns.map(function (b) { return b.getAttribute("data-demo"); });
+    var states = {};
+    var toastEl = document.getElementById("toast");
+    var toastTimer = null;
+
+    function toast(msg) {
+      if (!toastEl) return;
+      toastEl.textContent = msg;
+      toastEl.classList.add("on");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toastEl.classList.remove("on"); }, 1500);
     }
 
-    if (program.has("main")) {
+    function clearFieldError(st, el) {
+      var errId = el.getAttribute("aria-describedby");
+      if (errId) {
+        var errEl = st.panel.querySelector("#" + errId);
+        if (errEl) errEl.textContent = "";
+      }
+      el.removeAttribute("aria-invalid");
+      var field = el.closest(".field");
+      if (field) field.classList.remove("bad");
+    }
+
+    function setFieldError(st, el, msg) {
+      var errId = el.getAttribute("aria-describedby");
+      if (errId) {
+        var errEl = st.panel.querySelector("#" + errId);
+        if (errEl) errEl.textContent = msg;
+      }
+      el.setAttribute("aria-invalid", "true");
+      var field = el.closest(".field");
+      if (field) field.classList.add("bad");
+    }
+
+    function clearErrors(st) {
+      st.controls.forEach(function (el) { clearFieldError(st, el); });
+      st.result.classList.remove("is-error");
+    }
+
+    function fieldErrorText(type, el) {
+      var example = el.getAttribute("data-example") || "60";
+      if (type === "Int") return "Use a whole number, for example " + example + ".";
+      return "Use a number, for example " + example + ".";
+    }
+
+    function runForm(st, silent) {
+      clearErrors(st);
+      if (!st.program) return;
+      var args = [];
+      var bad = null;
+      for (var i = 0; i < st.controls.length; i++) {
+        var el = st.controls[i];
+        var type = el.getAttribute("data-type");
+        var raw = el.value;
+        if (type === "Seed") { args.push(BigInt(Date.now())); continue; }
+        if (type === "String") { args.push(st.program.writeString(raw)); continue; }
+        if (type === "Int") {
+          var s = String(raw).trim();
+          if (!/^[+-]?\d+$/.test(s)) {
+            setFieldError(st, el, fieldErrorText("Int", el));
+            bad = bad || el;
+            args.push(0n);
+            continue;
+          }
+          var v = BigInt(s);
+          if (v < -(1n << 63n) || v > (1n << 63n) - 1n) {
+            setFieldError(st, el, "That number is out of range. Use a smaller whole number.");
+            bad = bad || el;
+            args.push(0n);
+            continue;
+          }
+          args.push(v);
+          continue;
+        }
+        if (type === "Float") {
+          var fs = String(raw).trim();
+          if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(fs)) {
+            setFieldError(st, el, fieldErrorText("Float", el));
+            bad = bad || el;
+            args.push(0);
+            continue;
+          }
+          var f = Number(fs);
+          if (!Number.isFinite(f)) {
+            setFieldError(st, el, "That number is out of range. Use a smaller number.");
+            bad = bad || el;
+            args.push(0);
+            continue;
+          }
+          args.push(f);
+          continue;
+        }
+        if (type === "Bool") { args.push(el.checked ? 1 : 0); continue; }
+        args.push(0);
+      }
+      if (bad) {
+        if (!silent) {
+          st.result.textContent = "Fix the marked field, then run again.";
+          st.result.classList.add("is-error");
+          if (st.time) st.time.textContent = "";
+          bad.focus();
+        }
+        return;
+      }
+      var fnName = st.form.getAttribute("data-fn");
+      var ret = st.form.getAttribute("data-returns") || "String";
+      var started = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
       try {
-        program.run("main");
+        var value = st.program.call.apply(st.program, [fnName].concat(args));
+        var ended = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        var text;
+        if (ret === "String") text = st.program.readString(value);
+        else if (ret === "Int") text = String(value);
+        else if (ret === "Float") text = formatG(Number(value));
+        else if (ret === "Bool") text = value ? "true" : "false";
+        else text = String(value);
+        st.result.textContent = text;
+        st.result.classList.remove("is-error");
+        if (st.time) st.time.textContent = "call " + (ended - started).toFixed(2) + " ms";
       } catch (err) {
-        if (outEl) outEl.textContent += "\nRuntime error: " + (err && err.message ? err.message : String(err));
+        st.result.textContent = plainError(err);
+        st.result.classList.add("is-error");
+        if (st.time) st.time.textContent = "";
       }
     }
 
-    var buttons = document.querySelectorAll("[data-call]");
-    for (var i = 0; i < buttons.length; i++) {
-      buttons[i].addEventListener("click", function (event) {
-        event.preventDefault();
-        var btn = event.currentTarget;
-        var fn = btn.getAttribute("data-call");
-        var spec = (btn.getAttribute("data-args") || "").trim();
-        var args = [];
-        try {
-          if (spec.length > 0) {
-            var parts = spec.split(",");
-            for (var k = 0; k < parts.length; k++) {
-              var p = parts[k].trim();
-              var c = p.indexOf(":");
-              if (c < 0) throw new Error("Bad argument spec: " + p);
-              args.push(readArg(program, p.slice(0, c), p.slice(c + 1)));
-            }
+    function resetForm(st) {
+      st.controls.forEach(function (el) {
+        var type = el.getAttribute("data-type");
+        if (type === "Seed") return;
+        if (el.type === "checkbox" || el.type === "radio") el.checked = !!el._velInitialChecked;
+        else el.value = el._velInitial;
+      });
+      runForm(st, false);
+      var first = st.controls.filter(function (el) { return el.type !== "hidden"; })[0];
+      if (first) first.focus();
+    }
+
+    function copySource(st, btn) {
+      if (!st.source) {
+        toast("The source is not loaded yet.");
+        return;
+      }
+      copyText(st.source).then(function (ok) {
+        if (ok) {
+          toast("Copied " + st.name + ".vel");
+          if (btn) {
+            btn.textContent = "Copied";
+            setTimeout(function () { btn.textContent = "Copy"; }, 1400);
           }
-          var ret = btn.getAttribute("data-returns") || "String";
-          var value = program.call.apply(program, [fn].concat(args));
-          var text;
-          if (ret === "String") text = program.readString(value);
-          else if (ret === "Int") text = String(value);
-          else if (ret === "Float") text = formatG(Number(value));
-          else if (ret === "Bool") text = value ? "true" : "false";
-          else text = "";
-          showResult(text);
-        } catch (err) {
-          showResult("Error: " + (err && err.message ? err.message : String(err)));
+        } else {
+          toast("Could not copy. Select the code and press Ctrl C.");
         }
       });
     }
+
+    function bindState(st) {
+      st.controls.forEach(function (el) {
+        el._velInitial = el.value;
+        el._velInitialChecked = !!el.checked;
+        el.addEventListener("input", function () { clearFieldError(st, el); });
+        el.addEventListener("change", function () { clearFieldError(st, el); });
+      });
+      st.form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        runForm(st, false);
+      });
+      var resetBtn = st.panel.querySelector("[data-reset]");
+      if (resetBtn) resetBtn.addEventListener("click", function () { resetForm(st); });
+      var copyBtn = st.panel.querySelector("[data-copy]");
+      if (copyBtn) copyBtn.addEventListener("click", function () { copySource(st, copyBtn); });
+    }
+
+    function stateFor(name) {
+      if (states[name]) return states[name];
+      var panel = document.getElementById("panel-" + name);
+      var form = panel.querySelector("form[data-form]");
+      var st = {
+        name: name,
+        panel: panel,
+        form: form,
+        program: null,
+        source: "",
+        bytes: 0,
+        auto: false,
+        ready: null,
+        controls: Array.prototype.slice.call(form.querySelectorAll("[data-arg]")),
+        result: panel.querySelector("[data-result]"),
+        time: panel.querySelector("[data-time]"),
+        meta: panel.querySelector("[data-wasm-meta]"),
+        hint: panel.querySelector("[data-output]"),
+      };
+      states[name] = st;
+      bindState(st);
+      return st;
+    }
+
+    function loadState(st) {
+      if (st.ready) return st.ready;
+      st.ready = (async function () {
+        var codeEl = st.panel.querySelector("[data-source-text]");
+        try {
+          var res = await fetch(st.panel.getAttribute("data-source"));
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          st.source = await res.text();
+          if (codeEl) codeEl.innerHTML = highlightVelith(st.source);
+        } catch (err) {
+          if (codeEl) codeEl.textContent = "Could not load the source. Reload the page to try again.";
+        }
+        try {
+          var wres = await fetch(st.panel.getAttribute("data-wasm"));
+          if (!wres.ok) throw new Error("HTTP " + wres.status);
+          var buf = await wres.arrayBuffer();
+          st.bytes = buf.byteLength;
+          st.program = instantiate(buf, function (line) {
+            if (!st.hint) return;
+            st.hint.textContent = st.hint.textContent ? st.hint.textContent + "\n" + line : line;
+          });
+          if (st.meta) st.meta.textContent = st.name + ".wasm · " + formatSize(st.bytes);
+          if (st.program.has("main")) {
+            if (st.hint) st.hint.textContent = "";
+            st.program.run("main");
+          }
+        } catch (err) {
+          st.result.textContent = "This demo did not load. Reload the page to try again.";
+          st.result.classList.add("is-error");
+          if (st.meta) st.meta.textContent = "not loaded";
+        }
+      })();
+      return st.ready;
+    }
+
+    async function activate(name, updateHash) {
+      if (names.indexOf(name) < 0) name = names[0];
+      navBtns.forEach(function (b) {
+        if (b.getAttribute("data-demo") === name) b.setAttribute("aria-current", "true");
+        else b.removeAttribute("aria-current");
+      });
+      panels.forEach(function (p) {
+        p.classList.toggle("on", p.getAttribute("data-demo") === name);
+      });
+      if (updateHash && location.hash !== "#" + name) {
+        try { history.replaceState(null, "", "#" + name); } catch (e) { location.hash = name; }
+      }
+      var st = stateFor(name);
+      await loadState(st);
+      if (st.program && !st.auto) {
+        st.auto = true;
+        runForm(st, true);
+      }
+    }
+
+    // theme switch, saved in localStorage
+    var themeBtn = document.getElementById("themeBtn");
+    var themeTxt = document.getElementById("themeTxt");
+
+    function applyTheme(t) {
+      docEl.setAttribute("data-theme", t);
+      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : "Light";
+      if (themeBtn) themeBtn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    }
+
+    var savedTheme = null;
+    try { savedTheme = localStorage.getItem("velith-theme"); } catch (e) {}
+    applyTheme(savedTheme === "light" ? "light" : "dark");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", function () {
+        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        try { localStorage.setItem("velith-theme", next); } catch (e) {}
+        toast(next === "light" ? "Light theme on" : "Dark theme on");
+      });
+    }
+
+    navBtns.forEach(function (b) {
+      b.addEventListener("click", function () { activate(b.getAttribute("data-demo"), true); });
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      var t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      var n = parseInt(e.key, 10);
+      if (n >= 1 && n <= names.length) {
+        activate(names[n - 1], true);
+        var btn = navBtns[n - 1];
+        if (btn) btn.focus();
+      }
+    });
+
+    window.addEventListener("hashchange", function () {
+      var h = location.hash.slice(1);
+      activate(h || names[0], false);
+    });
+
+    await activate(location.hash.slice(1) || names[0], false);
   }
 
   root.Velith = {
@@ -233,6 +546,7 @@
     parseF64: parseF64,
     instantiate: instantiate,
     load: load,
-    start: start,
+    highlightVelith: highlightVelith,
+    boot: boot,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -1,0 +1,23 @@
+fn collatz(n: Int) -> String {
+    if n < 1 {
+        return "Use a whole number from 1 or more."
+    }
+    if n > 10000000 {
+        return "Use a number up to 10000000."
+    }
+    var x = n
+    var steps = 0
+    while x != 1 {
+        if x % 2 == 0 {
+            x = x / 2
+        } else {
+            x = x * 3 + 1
+        }
+        steps = steps + 1
+    }
+    return str(n) + " reaches 1 in " + str(steps) + " steps."
+}
+
+fn main() {
+    print("Enter a starting number. Collatz counts the steps to reach 1.")
+}
