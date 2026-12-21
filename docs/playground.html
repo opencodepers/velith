@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Playground · Velith</title>
-  <meta name="description" content="Write Velith in your browser, press Run, and compile and execute the program in the page. The compiler runs locally.">
+  <meta name="description" content="Write Velith projects in your browser, press Run, and compile and execute the program in the page. The compiler runs locally.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,37 +42,47 @@
   <main id="main" class="tool-page" tabindex="-1">
     <p class="kicker">Playground / Compile in the browser</p>
     <h1 class="display">Write Velith, <em>run it here.</em></h1>
-    <p class="lead">The compiler is TypeScript bundled for this page. Edit the program, press Run, and the Wasm module is built and executed here. Nothing is sent to a server.</p>
-    <p class="built">No install · <code>import web</code> works · <a href="index.html">back to demos</a> · <a href="app.html">tasks app</a></p>
+    <p class="lead">The compiler is TypeScript bundled for this page. Edit a project, press Run, and the Wasm module is built and executed here. Nothing is sent to a server.</p>
+    <p class="built">No install · multi-file projects · <code>import tensor</code>, <code>nn</code>, <code>web</code> · <a href="index.html">back to demos</a> · <a href="app.html">tasks app</a></p>
 
     <div class="tool-grid pg-grid">
       <section class="tool-card pg-editor-card" aria-labelledby="pg-ed-title">
         <div class="tool-head">
-          <span class="label" id="pg-ed-title">Source</span>
-          <span class="meta" id="pg-meta">example 1 of 4</span>
+          <span class="label" id="pg-ed-title">Project</span>
+          <span class="meta" id="pg-meta">Loading presets...</span>
         </div>
-        <div class="pg-examples" role="group" aria-label="Examples" id="pg-examples"></div>
-        <label class="sr-only" for="pg-source">Velith source code</label>
+        <div class="pg-examples" role="group" aria-label="Ready projects" id="pg-examples"></div>
+        <div class="pg-files" role="group" aria-label="Project files" id="pg-files"></div>
+        <div class="pg-filebar">
+          <label class="pg-filelabel" for="pg-entry">Entry</label>
+          <select id="pg-entry" class="pg-select" aria-label="Entry file"></select>
+          <label class="sr-only" for="pg-filename">File name for add or rename</label>
+          <input id="pg-filename" class="pg-input" type="text" placeholder="new_file.vel" autocomplete="off" spellcheck="false" aria-label="File name for add or rename">
+          <button id="pg-add" class="btn ghost pg-small" type="button">Add file</button>
+          <button id="pg-rename" class="btn ghost pg-small" type="button">Rename</button>
+          <button id="pg-delete" class="btn ghost pg-small" type="button">Delete</button>
+        </div>
+        <label class="sr-only" for="pg-source">Velith source code for the current file</label>
         <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="pg-status"></textarea>
         <div class="actions">
           <button id="pg-run" class="btn accent" type="button">Run</button>
-          <button id="pg-reset" class="btn ghost" type="button">Reset example</button>
-          <span class="meta pg-key">Ctrl + Enter</span>
+          <button id="pg-reset" class="btn ghost" type="button">Reset project</button>
+          <span class="meta pg-key">Ctrl / Cmd + Enter</span>
         </div>
       </section>
 
       <section class="tool-card pg-out-card" aria-labelledby="pg-out-title">
         <div class="tool-head">
           <span class="label" id="pg-out-title">Output</span>
-          <span class="meta" id="pg-status" aria-live="polite">Ready.</span>
+          <span class="meta" id="pg-status" role="status" aria-live="polite">Ready.</span>
         </div>
-        <pre id="pg-output" class="pg-output" tabindex="0"></pre>
-        <pre id="pg-error" class="pg-error" role="alert" hidden></pre>
+        <pre id="pg-output" class="pg-output" tabindex="0" aria-label="Program output"></pre>
+        <div id="pg-error" class="pg-error" role="alert" hidden></div>
         <div class="pg-live-wrap">
-          <span class="label">DOM demo target</span>
+          <span class="label">DOM target</span>
           <p id="playground-live" class="pg-live">No DOM program has run yet.</p>
         </div>
-        <p class="app-hint">A compile error shows its line, column and a caret under the source. Other imports fail with E0406; <code>import web</code> is built in.</p>
+        <p class="app-hint">Ready projects come from the repository examples. <code>import name</code> reads <code>name.vel</code> in this project first, then the bundled <code>tensor</code> and <code>nn</code>; <code>import web</code> uses the DOM. Errors show a file, line and column; click one to jump there. The project saves in this browser.</p>
       </section>
     </div>
 

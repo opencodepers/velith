@@ -69,6 +69,10 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Repo checks: `npm run fmt:check`, `npm run lint`, `npm run test:velith` and `scripts/lint_repo.mjs`; playground bundle and demos rebuilt (v0.8)
 - [x] Release v0.8.0
 - [x] Release v0.9.0
+- [x] Playground multi-file IDE: virtual project files with add, rename, delete and Entry, CLI module rules and E0406, clickable errors with file, line and column (v0.10)
+- [x] Playground bundles `stdlib/tensor.vel` and `stdlib/nn.vel` at build time; five ready projects generated from `examples/`; `import web` still works (v0.10)
+- [x] Playground autosave in `localStorage`, Reset, Ctrl/Cmd+Enter, compile/run status line, labels and focus rings (v0.10)
+- [x] Release v0.10.0
 
 ## Phase 2: Standard library, package manager, tooling
 

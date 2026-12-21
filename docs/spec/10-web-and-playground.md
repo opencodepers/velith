@@ -67,33 +67,72 @@ with `web::create`/`web::append`, toggles status with `web::set_attr` and
 structs (`Task`), an enum and `match` (`Status`), a list seed, `if`
 expressions and interpolation.
 
-## Browser playground (v0.7)
+## Browser playground (v0.10)
 
-`docs/playground.html` is a page in the same design system, linked from the
-top bar. It has a source editor, a Run button, four ready examples, a plain
-result area and an error area.
+`docs/playground.html` is a small multi-file IDE in the same design system,
+linked from the top bar. It keeps the two-column tool page, tokens, theme
+switch, focus rings, 44 px touch targets and custom scrollbars; there is no
+separate landing page.
 
 - **Local compile.** The compiler is written in TypeScript. A build script
   (`scripts/build_playground.mjs`, esbuild) bundles the parser, module
-  loader, type checker, IR builder and Wasm code generator into one small
-  cached file, `docs/playground-compiler.js`, exposed as
-  `VelithPlayground.compile(source)`. No source leaves the browser.
-- **Single-file scope.** The playground compiles one file. `import web` (and
-  `import web as alias`) works because it is a built-in module. Other imports
-  need files next to the source, so they give E0406 in the playground.
-- **Errors.** A compile error shows its code, message, line and column and
-  hint in plain words. A runtime trap shows a plain runtime error message.
-- **Run.** The playground instantiates the compiled Wasm bytes with
-  `Velith.instantiate` and the same DOM glue as the site. `print` lines go to
-  the result area. DOM changes from `import web` examples act on the page.
+  loader, type checker, IR builder and Wasm code generator into one cached
+  file, `docs/playground-compiler.js`, exposed as `VelithPlayground`. It
+  exports `compileProject(files, entry)` and `PRESETS`, and keeps
+  `compile(source)` for single-file callers. No source leaves the browser.
+- **Project files.** The page has a file tab strip and controls to add,
+  rename, delete and select `.vel` files, plus an Entry select for the root
+  file. File names are flat `identifier.vel` names (letters, digits and
+  underscores, starting with a letter); folders and packages are not in the
+  playground. The project autosaves in `localStorage` under
+  `velith-playground-project-v1`; Reset project reloads the current preset.
+- **Imports.** `import name` uses the same module rules as the CLI. It reads
+  `name.vel` from the project first, then the bundled standard library;
+  `import web` stays the built-in DOM module. Cycles, missing files and
+  missing exports give E0406 with the same plain messages and file, line and
+  column positions as the CLI.
+- **Bundled standard library.** At bundle build time the script reads every
+  `stdlib/*.vel` file and injects the sources as the virtual module
+  `virtual:velith-stdlib`. `import tensor` and `import nn` therefore work in
+  the page with no copy by hand. The bundled stdlib is a build-time snapshot:
+  rebuild the bundle after changing `stdlib/`.
+- **Ready projects.** At bundle build time the script reads the playground
+  sources from `examples/` and injects `PRESETS` (`virtual:velith-presets`).
+  Five presets are generated and cannot drift from the repository files:
+  XOR training (`examples/train_xor.vel`), DOM panel
+  (`examples/playground/dom.vel`), struct + match + list
+  (`examples/playground/types.vel`), two-file module
+  (`examples/playground/modules/main.vel` and `math.vel`), and tensor shapes
+  + matmul (`examples/playground/tensor_shapes.vel`).
+- **Errors.** `compileProject` returns a diagnostics list. Each diagnostic
+  has a code, file name, line, column, plain message, optional help and
+  formatted text. The page lists each error as a button; clicking one opens
+  that file in the editor and selects the line and column. A runtime trap
+  shows a plain runtime error message. The compiler stops at the first
+  failing stage, so one compile currently returns one diagnostic.
+- **Run and status.** Run (or Ctrl/Cmd+Enter) compiles the project, then
+  instantiates the Wasm with `Velith.instantiate` and the same DOM glue as
+  the site. `print` lines go to the output area; `import web` changes act on
+  the DOM target (`#playground-live`). The status line shows compile time, run
+  time, printed line count and Wasm bytes.
 
-## Design limits (v0.7)
+## Design limits (v0.10)
 
+- Playground projects are flat: file names are simple `identifier.vel` names;
+  folders, packages, a manifest and selective imports are not supported in
+  the page yet. Import resolution follows the CLI rules for the files in the
+  project and the bundled stdlib.
+- The bundled stdlib and presets are snapshots from bundle build time; the
+  browser does not read `stdlib/` or `examples/` at run time. Rebuild with
+  `node scripts/build_playground.mjs` after changing either.
+- `compileProject` reports the first compile error of a run. The error UI is
+  a list and handles more than one diagnostic, but the parser, loader and
+  checker stop at the first failure today.
+- Playground compilation runs on the page main thread; very large programs
+  can pause the page while they compile.
 - The DOM API is intentionally small: elements, text, attributes, values,
   events, clearing and logging. It has no CSS style setter, no query
   selector, no form submit helper and no fetch API yet.
 - There is no async event handler and no event object beyond the current
   target node. Handlers cannot capture variables (nested functions still do
   not capture, D-0026).
-- Playground compilation runs on the page main thread; very large programs
-  can pause the page while they compile.

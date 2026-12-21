@@ -1,0 +1,8 @@
+// Two-file project: main.vel imports math.vel.
+import math
+
+fn main() {
+    print("add(4, 5) = {math::add(4, 5)}")
+    print("square(6) = {math::square(6)}")
+    print("sum of squares = {math::add(math::square(3), math::square(4))}")
+}

@@ -1,0 +1,12 @@
+// Helper module for the two-file example.
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn square(n: Int) -> Int {
+    return n * n
+}
+
+fn main() {
+    print("Math helpers: add={add(1, 2)} square={square(3)}")
+}

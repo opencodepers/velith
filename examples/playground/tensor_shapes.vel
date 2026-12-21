@@ -1,0 +1,25 @@
+// Tensor shapes, reshape, transpose and matmul via the tensor module.
+import tensor
+
+fn main() {
+    let a = tensor::from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], [2, 3])
+    let b = tensor::from_list([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], [3, 2])
+    let c = tensor::matmul(a, b)
+    print("a shape: " + tensor::shape_text(tensor::shape(a)))
+    print("b shape: " + tensor::shape_text(tensor::shape(b)))
+    let t = tensor::transpose(a)
+    print("transpose shape: " + tensor::shape_text(tensor::shape(t)))
+    let r = tensor::reshape(a, [3, 2])
+    print("reshape shape: " + tensor::shape_text(tensor::shape(r)))
+    print("c shape: " + tensor::shape_text(tensor::shape(c)))
+    var values = ""
+    var i = 0
+    while i < 4 {
+        if i > 0 {
+            values = values + ", "
+        }
+        values = values + str(tensor::item(c, i))
+        i = i + 1
+    }
+    print("c values: " + values)
+}

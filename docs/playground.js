@@ -1,100 +1,402 @@
-// Velith playground page controller (v0.7).
-// Compiles the textarea with VelithPlayground.compile, then runs the Wasm
-// with the same Velith.instantiate loader the demos use.
+// Velith playground page controller (v0.10).
+// Multi-file project: compiles with VelithPlayground.compileProject, then
+// runs the Wasm with the same Velith.instantiate loader the demos use.
 (function () {
   "use strict";
 
-  var EXAMPLES = [
-    {
-      name: "Hello world",
-      source: 'fn main() {\n  let name = "Velith"\n  let count = 3\n  print("Hello from {name}!")\n  print("This program ran {count} lines in your browser.")\n}\n',
-    },
-    {
-      name: "FizzBuzz",
-      source: 'fn main() {\n  var n = 1\n  while n <= 15 {\n    if n % 15 == 0 {\n      print("FizzBuzz")\n    } else if n % 3 == 0 {\n      print("Fizz")\n    } else if n % 5 == 0 {\n      print("Buzz")\n    } else {\n      print("{n}")\n    }\n    n = n + 1\n  }\n}\n',
-    },
-    {
-      name: "Shapes match",
-      source: 'enum Shape {\n  Circle(Float),\n  Rect(Float, Float),\n}\n\nfn area(shape: Shape) -> Float {\n  return match shape {\n    Shape::Circle(r) => 3.14159 * r * r,\n    Shape::Rect(w, h) => w * h,\n  }\n}\n\nfn describe(shape: Shape) -> String {\n  return match shape {\n    Shape::Circle(r) => "Circle r={r}",\n    Shape::Rect(w, h) => "Rect {w} x {h}",\n  }\n}\n\nfn main() {\n  let shapes: List<Shape> = [Shape::Circle(2.0), Shape::Rect(3.0, 4.0)]\n  for s in shapes {\n    let label = describe(s)\n    let a = area(s)\n    print("{label} -> area {a}")\n  }\n}\n',
-    },
-    {
-      name: "DOM + list",
-      source: 'import web\n\nfn main() {\n  let target = web::by_id("playground-live")\n  let name = "Velith"\n  web::set_text(target, "Hello from the DOM, {name}!")\n  web::set_attr(target, "data-ran", "yes")\n  let words: List<String> = ["Web", "DOM", "Wasm"]\n  var count = 0\n  for word in words {\n    count = count + 1\n  }\n  print("Set the text of #playground-live and counted {count} words.")\n}\n',
-    },
-  ];
+  var STORAGE_KEY = "velith-playground-project-v1";
+  var api = window.VelithPlayground || {};
+  var PRESETS = Array.isArray(api.PRESETS) ? api.PRESETS : [];
+  var NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*\.vel$/;
 
+  var presetGroupEl = document.getElementById("pg-examples");
+  var filesEl = document.getElementById("pg-files");
+  var entryEl = document.getElementById("pg-entry");
+  var fileNameEl = document.getElementById("pg-filename");
+  var addEl = document.getElementById("pg-add");
+  var renameEl = document.getElementById("pg-rename");
+  var deleteEl = document.getElementById("pg-delete");
   var sourceEl = document.getElementById("pg-source");
   var metaEl = document.getElementById("pg-meta");
-  var examplesEl = document.getElementById("pg-examples");
   var runEl = document.getElementById("pg-run");
   var resetEl = document.getElementById("pg-reset");
   var outputEl = document.getElementById("pg-output");
   var errorEl = document.getElementById("pg-error");
   var statusEl = document.getElementById("pg-status");
 
-  var current = 0;
+  var state = {
+    presetId: PRESETS.length ? PRESETS[0].id : "",
+    entry: "main.vel",
+    active: "main.vel",
+    files: [{ name: "main.vel", source: "" }],
+    modified: false,
+  };
 
-  function selectExample(index, focusSource) {
-    current = index;
-    sourceEl.value = EXAMPLES[index].source;
-    metaEl.textContent = "example " + (index + 1) + " of " + EXAMPLES.length;
-    var buttons = examplesEl.querySelectorAll("button");
-    for (var i = 0; i < buttons.length; i++) {
-      buttons[i].setAttribute("aria-pressed", i === index ? "true" : "false");
+  function copyFiles(files) {
+    var out = [];
+    for (var i = 0; i < files.length; i++) out.push({ name: files[i].name, source: files[i].source });
+    return out;
+  }
+
+  function presetIndex(id) {
+    for (var i = 0; i < PRESETS.length; i++) {
+      if (PRESETS[i].id === id) return i;
     }
+    return -1;
+  }
+
+  function currentPreset() {
+    var i = presetIndex(state.presetId);
+    return i >= 0 ? PRESETS[i] : null;
+  }
+
+  function findFile(name) {
+    for (var i = 0; i < state.files.length; i++) {
+      if (state.files[i].name === name) return state.files[i];
+    }
+    return null;
+  }
+
+  function activeFile() {
+    var file = findFile(state.active);
+    return file || state.files[0];
+  }
+
+  function saveProject() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        v: 1,
+        presetId: state.presetId,
+        entry: state.entry,
+        active: state.active,
+        files: state.files,
+      }));
+    } catch (e) {
+      // Storage can be off or full; the editor still works for this visit.
+    }
+  }
+
+  function restoreProject() {
+    var raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEY);
+    } catch (e) {
+      return false;
+    }
+    if (!raw) return false;
+    var data;
+    try {
+      data = JSON.parse(raw);
+    } catch (e) {
+      return false;
+    }
+    if (!data || data.v !== 1 || !Array.isArray(data.files) || data.files.length === 0) return false;
+    var files = [];
+    var seen = {};
+    for (var i = 0; i < data.files.length; i++) {
+      var f = data.files[i];
+      if (!f || typeof f.name !== "string" || typeof f.source !== "string" || !NAME_RE.test(f.name) || seen[f.name]) return false;
+      seen[f.name] = true;
+      files.push({ name: f.name, source: f.source });
+    }
+    if (!seen[data.entry] || !seen[data.active]) return false;
+    state.presetId = presetIndex(data.presetId) >= 0 ? data.presetId : (PRESETS.length ? PRESETS[0].id : "");
+    state.entry = data.entry;
+    state.active = data.active;
+    state.files = files;
+    state.modified = Boolean(data.modified);
+    return true;
+  }
+
+  function setStatus(text) {
+    statusEl.textContent = text;
+  }
+
+  function clearOutput() {
     outputEl.textContent = "";
     errorEl.hidden = true;
     errorEl.textContent = "";
-    statusEl.textContent = "Ready. Press Run.";
+  }
+
+  function clearDomTarget() {
     var live = document.getElementById("playground-live");
     if (live) {
       live.textContent = "No DOM program has run yet.";
       live.removeAttribute("data-ran");
     }
-    if (focusSource) sourceEl.focus();
   }
 
-  function showError(text, status) {
+  function markModified() {
+    state.modified = true;
+    saveProject();
+    renderMeta();
+  }
+
+  function renderMeta() {
+    var preset = currentPreset();
+    var name = preset ? preset.name : "Custom project";
+    var count = state.files.length;
+    metaEl.textContent = name + " · " + count + " " + (count === 1 ? "file" : "files") + (state.modified ? " · edited" : "");
+  }
+
+  function renderPresets() {
+    presetGroupEl.textContent = "";
+    for (var i = 0; i < PRESETS.length; i++) {
+      (function (index) {
+        var preset = PRESETS[index];
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "pg-example";
+        b.textContent = preset.name;
+        b.title = preset.description || "";
+        b.setAttribute("aria-pressed", preset.id === state.presetId ? "true" : "false");
+        b.addEventListener("click", function () {
+          loadPreset(index, true);
+        });
+        presetGroupEl.appendChild(b);
+      })(i);
+    }
+  }
+
+  function renderFiles() {
+    filesEl.textContent = "";
+    for (var i = 0; i < state.files.length; i++) {
+      (function (file) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "pg-file";
+        b.setAttribute("data-file", file.name);
+        b.setAttribute("aria-pressed", file.name === state.active ? "true" : "false");
+        b.textContent = file.name;
+        if (file.name === state.entry) {
+          var tag = document.createElement("span");
+          tag.className = "pg-root";
+          tag.textContent = "entry";
+          b.appendChild(tag);
+          b.setAttribute("aria-label", file.name + " (entry file)");
+        }
+        b.addEventListener("click", function () {
+          selectFile(file.name, true);
+        });
+        filesEl.appendChild(b);
+      })(state.files[i]);
+    }
+
+    entryEl.textContent = "";
+    for (var j = 0; j < state.files.length; j++) {
+      var opt = document.createElement("option");
+      opt.value = state.files[j].name;
+      opt.textContent = state.files[j].name;
+      entryEl.appendChild(opt);
+    }
+    entryEl.value = state.entry;
+    sourceEl.value = activeFile().source;
+    deleteEl.disabled = state.files.length <= 1;
+    renderMeta();
+  }
+
+  function renderAll() {
+    renderPresets();
+    renderFiles();
+  }
+
+  function selectFile(name, focus) {
+    if (!findFile(name)) return;
+    state.active = name;
+    sourceEl.value = findFile(name).source;
+    renderFiles();
+    saveProject();
+    if (focus) sourceEl.focus();
+  }
+
+  function loadPreset(index, focus) {
+    var preset = PRESETS[index];
+    if (!preset) return;
+    state.presetId = preset.id;
+    state.entry = preset.entry;
+    state.active = preset.entry;
+    state.files = copyFiles(preset.files);
+    state.modified = false;
+    saveProject();
+    renderAll();
+    clearOutput();
+    clearDomTarget();
+    setStatus("Ready. Press Run.");
+    if (focus) sourceEl.focus();
+  }
+
+  function normalizeName(raw) {
+    var name = String(raw || "").trim();
+    if (name === "") return { error: "Type a file name, for example util.vel." };
+    if (name.indexOf(".") < 0) name = name + ".vel";
+    if (!NAME_RE.test(name)) return { error: "Use a name like util.vel: letters, digits and underscores, starting with a letter." };
+    return { name: name };
+  }
+
+  function addFile() {
+    var norm = normalizeName(fileNameEl.value);
+    if (norm.error) {
+      setStatus(norm.error);
+      return;
+    }
+    if (findFile(norm.name)) {
+      setStatus("A file named " + norm.name + " is already in this project.");
+      return;
+    }
+    state.files.push({ name: norm.name, source: "// " + norm.name + "\n" });
+    state.active = norm.name;
+    fileNameEl.value = "";
+    markModified();
+    renderFiles();
+    setStatus("Added " + norm.name + ". Entry is still " + state.entry + ".");
+    sourceEl.focus();
+  }
+
+  function renameFile() {
+    var oldName = state.active;
+    var norm = normalizeName(fileNameEl.value);
+    if (norm.error) {
+      setStatus(norm.error);
+      return;
+    }
+    var file = findFile(oldName);
+    if (!file) return;
+    if (norm.name === oldName) {
+      setStatus("That file already has this name.");
+      return;
+    }
+    if (findFile(norm.name)) {
+      setStatus("A file named " + norm.name + " is already in this project.");
+      return;
+    }
+    file.name = norm.name;
+    state.active = norm.name;
+    if (state.entry === oldName) state.entry = norm.name;
+    fileNameEl.value = "";
+    markModified();
+    renderFiles();
+    setStatus("Renamed " + oldName + " to " + norm.name + ".");
+    sourceEl.focus();
+  }
+
+  function deleteFile() {
+    if (state.files.length <= 1) {
+      setStatus("A project needs at least one file.");
+      return;
+    }
+    var index = -1;
+    for (var i = 0; i < state.files.length; i++) {
+      if (state.files[i].name === state.active) index = i;
+    }
+    if (index < 0) index = 0;
+    var removed = state.files[index].name;
+    state.files.splice(index, 1);
+    if (state.entry === removed) state.entry = state.files[0].name;
+    var next = state.files[Math.min(index, state.files.length - 1)];
+    state.active = next.name;
+    markModified();
+    renderFiles();
+    setStatus("Deleted " + removed + ". Current file is " + state.active + ".");
+    sourceEl.focus();
+  }
+
+  function showRuntimeError(text, status) {
     outputEl.textContent = "";
     errorEl.hidden = false;
-    errorEl.textContent = text;
-    statusEl.textContent = status;
+    errorEl.textContent = "";
+    var p = document.createElement("p");
+    p.className = "pg-error-plain";
+    p.textContent = text;
+    errorEl.appendChild(p);
+    setStatus(status);
+  }
+
+  function showDiagnostics(result, compileMs) {
+    var diagnostics = Array.isArray(result.diagnostics) ? result.diagnostics : [];
+    if (diagnostics.length === 0 && result.error) {
+      diagnostics = [{ code: result.code || "E0400", file: result.file || "", line: result.line || 1, col: result.col || 1, message: result.message || "", help: result.help, text: result.error }];
+    }
+    outputEl.textContent = "";
+    errorEl.hidden = false;
+    errorEl.textContent = "";
+    for (var i = 0; i < diagnostics.length; i++) {
+      (function (d) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "pg-error-item";
+        b.setAttribute("data-file", d.file || "");
+        b.setAttribute("data-line", String(d.line || 1));
+        b.setAttribute("data-col", String(d.col || 1));
+        var label = (d.file || "project") + ":" + (d.line || 1) + ":" + (d.col || 1) + " · " + (d.code || "E0400");
+        b.setAttribute("aria-label", "Go to " + (d.file || "project") + " line " + (d.line || 1) + ", column " + (d.col || 1) + ": " + (d.message || "compile error"));
+        var loc = document.createElement("span");
+        loc.className = "pg-error-loc";
+        loc.textContent = label;
+        var msg = document.createElement("span");
+        msg.className = "pg-error-msg";
+        msg.textContent = (d.message || "Compile error.") + (d.help ? " " + d.help : "");
+        b.appendChild(loc);
+        b.appendChild(msg);
+        b.addEventListener("click", function () { jumpTo(d); });
+        errorEl.appendChild(b);
+      })(diagnostics[i]);
+    }
+    var status = "Compile failed";
+    if (result.code) status += " (" + result.code + ")";
+    status += compileMs !== null ? " in " + compileMs + " ms." : ".";
+    setStatus(status);
+  }
+
+  function jumpTo(d) {
+    var file = d.file || "";
+    if (!findFile(file)) {
+      setStatus("This error is in " + (file || "the compiler") + " at line " + (d.line || 1) + ", column " + (d.col || 1) + ".");
+      return;
+    }
+    if (state.active !== file) selectFile(file, false);
+    var lines = sourceEl.value.split("\n");
+    var line = Math.max(1, Math.min(d.line || 1, lines.length));
+    var offset = 0;
+    for (var i = 0; i < line - 1; i++) offset += lines[i].length + 1;
+    var col = Math.max(1, Math.min(d.col || 1, (lines[line - 1] || "").length + 1));
+    var start = offset + col - 1;
+    sourceEl.focus();
+    sourceEl.setSelectionRange(start, Math.min(start + 1, sourceEl.value.length));
+    sourceEl.scrollTop = Math.max(0, (line - 4) * 21);
+    setStatus("At " + file + " line " + line + ", column " + col + ".");
   }
 
   function run() {
-    var source = sourceEl.value;
-    errorEl.hidden = true;
-    errorEl.textContent = "";
-    outputEl.textContent = "";
-    statusEl.textContent = "Compiling...";
-
-    if (!window.VelithPlayground || typeof window.VelithPlayground.compile !== "function") {
-      showError("The playground compiler did not load. Reload the page to try again.", "Compiler not loaded.");
+    if (!window.VelithPlayground || typeof window.VelithPlayground.compileProject !== "function") {
+      showRuntimeError("The playground compiler did not load. Reload the page to try again.", "Compiler not loaded.");
       return;
     }
     if (!window.Velith || typeof window.Velith.instantiate !== "function") {
-      showError("The WebAssembly loader did not load. Reload the page to try again.", "Loader not loaded.");
+      showRuntimeError("The WebAssembly loader did not load. Reload the page to try again.", "Loader not loaded.");
       return;
     }
 
-    var started = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    clearOutput();
+    setStatus("Compiling...");
+    var now = function () {
+      return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    };
+    var compileStart = now();
     var result;
     try {
-      result = window.VelithPlayground.compile(source);
+      result = window.VelithPlayground.compileProject(copyFiles(state.files), state.entry);
     } catch (e) {
-      showError("The compiler failed: " + (e && e.message ? e.message : String(e)), "Compiler failed.");
+      showRuntimeError("The compiler failed: " + (e && e.message ? e.message : String(e)), "Compiler failed.");
       return;
     }
+    var compileMs = Math.max(1, Math.round(now() - compileStart));
     if (!result || !result.ok) {
-      var detail = result && result.error ? result.error : "Compile failed without a diagnostic.";
-      var status = "Compile failed";
-      if (result && result.code) status += " (" + result.code + ")";
-      if (result && result.line) status += " at line " + result.line + ", column " + result.col;
-      showError(detail, status + ".");
+      showDiagnostics(result || {}, compileMs);
       return;
     }
 
     var lines = [];
+    var runStart = now();
     try {
       var program = window.Velith.instantiate(result.wasm, function (line) { lines.push(line); }, {
         document: document,
@@ -103,45 +405,71 @@
       program.run("main");
     } catch (e) {
       var msg = e && e.message ? e.message : String(e);
-      showError("Runtime error: " + msg + "\nThe program stopped before it finished.", "Runtime error.");
+      showRuntimeError("Runtime error: " + msg + "\nThe program stopped before it finished.", "Runtime error.");
       return;
     }
-
-    var ended = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-    var ms = Math.max(1, Math.round(ended - started));
+    var runMs = Math.max(1, Math.round(now() - runStart));
     outputEl.textContent = lines.length ? lines.join("\n") : "(The program finished and printed nothing.)";
-    statusEl.textContent = "Ran in " + ms + " ms · Wasm " + result.wasm.length + " B";
+    setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lines.length + " lines · Wasm " + result.wasm.length + " B");
+    saveProject();
   }
 
-  for (var i = 0; i < EXAMPLES.length; i++) {
-    (function (index) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "pg-example";
-      b.textContent = EXAMPLES[index].name;
-      b.setAttribute("aria-pressed", "false");
-      b.addEventListener("click", function () { selectExample(index, false); });
-      examplesEl.appendChild(b);
-    })(i);
-  }
-
+  presetGroupEl.textContent = "";
+  renderPresets();
+  entryEl.addEventListener("change", function () {
+    if (!findFile(entryEl.value)) return;
+    state.entry = entryEl.value;
+    markModified();
+    renderFiles();
+    setStatus("Entry file is " + state.entry + ".");
+    sourceEl.focus();
+  });
+  addEl.addEventListener("click", addFile);
+  renameEl.addEventListener("click", renameFile);
+  deleteEl.addEventListener("click", deleteFile);
   runEl.addEventListener("click", run);
-  resetEl.addEventListener("click", function () { selectExample(current, true); });
+  resetEl.addEventListener("click", function () {
+    var index = presetIndex(state.presetId);
+    loadPreset(index >= 0 ? index : 0, true);
+    setStatus("Reset to " + (currentPreset() ? currentPreset().name : "the first project") + ". Press Run.");
+  });
+  sourceEl.addEventListener("input", function () {
+    var file = activeFile();
+    if (!file) return;
+    file.source = sourceEl.value;
+    markModified();
+  });
   sourceEl.addEventListener("keydown", function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      e.preventDefault();
-      run();
-      return;
-    }
     if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       var start = sourceEl.selectionStart;
       var end = sourceEl.selectionEnd;
       sourceEl.value = sourceEl.value.slice(0, start) + "  " + sourceEl.value.slice(end);
       sourceEl.selectionStart = sourceEl.selectionEnd = start + 2;
+      var file = activeFile();
+      if (file) {
+        file.source = sourceEl.value;
+        markModified();
+      }
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      run();
     }
   });
 
   if (window.Velith && typeof window.Velith.initTheme === "function") window.Velith.initTheme();
-  selectExample(0, false);
+  if (!restoreProject()) {
+    if (PRESETS.length > 0) {
+      loadPreset(0, false);
+    } else {
+      renderAll();
+      setStatus("No presets were generated. Reload the page to try again.");
+    }
+  } else {
+    renderAll();
+    setStatus("Restored your saved project. Press Run.");
+  }
 })();

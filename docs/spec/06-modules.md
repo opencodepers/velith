@@ -69,7 +69,8 @@ Rules:
 WebAssembly builds. It has no `.vel` file and is always available. Its
 functions and the `Node` type are described in
 [10-web-and-playground.md](10-web-and-playground.md). The browser playground
-accepts `import web`; other imports need files and give E0406 there.
+accepts `import web`, resolves `import name` to project files first and then
+to the bundled `tensor` and `nn` standard library (v0.10).
 
 ## Visibility (planned, phase 2)
 

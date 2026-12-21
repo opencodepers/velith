@@ -260,9 +260,11 @@ The measured numbers are recorded in `PROGRESS.md`.
   dimension system. Shapes that depend on a function parameter, a branch or
   a loop are checked at run time.
 - `Tensor` is a standard library struct, not a primitive type. It works in
-  Velith programs compiled by the CLI and the test runner on both back ends.
-  The browser playground compiles one file and does not load file or standard
-  library imports; `import tensor` there gives E0406.
+  Velith programs compiled by the CLI, the test runner and the browser
+  playground. Since v0.10 the playground bundles `stdlib/tensor.vel` and
+  `stdlib/nn.vel` at build time, so `import tensor` and `import nn` work
+  there; the bundled stdlib is a build-time snapshot. Playground project
+  files are flat `identifier.vel` names.
 - The native C back end keeps its v0.5 memory limit (no heap freeing).
 - GPU back ends are blocked in this environment; training and the benchmark
   are CPU only.

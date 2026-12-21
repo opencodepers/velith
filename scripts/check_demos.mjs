@@ -303,10 +303,11 @@ function load(name) {
   function indexHasLink(html, href) { return html.includes(`href="${href}"`) || html.includes(`src="${href}"`); }
 }
 
-// Playground page and bundled compiler (v0.7).
+// Playground page and bundled compiler (v0.7, multi-file IDE in v0.10).
 {
   const pgHtml = readFileSync(join(root, "docs", "playground.html"), "utf8");
   const pgJs = readFileSync(join(root, "docs", "playground.js"), "utf8");
+  const pgCss = readFileSync(join(root, "docs", "style.css"), "utf8");
   const bundlePath = join(root, "docs", "playground-compiler.js");
   assert.ok(existsSync(bundlePath), "docs/playground-compiler.js exists");
   checks++;
@@ -316,9 +317,18 @@ function load(name) {
   checks++;
   for (const needle of [
     "id=\"pg-source\"",
+    "id=\"pg-files\"",
+    "id=\"pg-entry\"",
+    "id=\"pg-filename\"",
+    "id=\"pg-add\"",
+    "id=\"pg-rename\"",
+    "id=\"pg-delete\"",
     "id=\"pg-run\"",
+    "id=\"pg-reset\"",
+    "id=\"pg-examples\"",
     "id=\"pg-output\"",
     "id=\"pg-error\"",
+    "id=\"pg-status\"",
     "id=\"playground-live\"",
     "id=\"themeBtn\"",
     "playground-compiler.js",
@@ -327,13 +337,38 @@ function load(name) {
     "style.css",
     "velith-theme",
     "M5.6 4.5h6.6L16 15.1",
-    "import web",
+    "import tensor",
+    "role=\"group\" aria-label=\"Project files\"",
+    "aria-label=\"Entry file\"",
+    "aria-label=\"File name for add or rename\"",
+    "aria-label=\"Program output\"",
+    "role=\"status\"",
+    "Ctrl / Cmd + Enter",
+    "Reset project",
   ]) {
     assert.ok(pgHtml.includes(needle), `playground.html contains ${needle}`);
     checks++;
   }
-  for (const needle of ["VelithPlayground.compile", "Velith.instantiate", "Compile failed", "Runtime error", "var n = 1", "import web"]) {
-    assert.ok(pgJs.includes(needle), `playground.js contains ${needle}`);
+  for (const needle of [
+    "compileProject",
+    "PRESETS",
+    "localStorage",
+    "STORAGE_KEY",
+    "ctrlKey",
+    "metaKey",
+    "jumpTo",
+    "showDiagnostics",
+    "Compile ",
+    "Runtime error",
+    "Reset to ",
+    "Entry file is ",
+    "Add file",
+  ]) {
+    assert.ok(pgJs.includes(needle) || pgHtml.includes(needle), `playground has ${needle}`);
+    checks++;
+  }
+  for (const needle of [".pg-files", ".pg-filebar", ".pg-select", ".pg-input", ".pg-error-item", ".pg-error[hidden]", "focus-visible", "overflow-x:auto"]) {
+    assert.ok(pgCss.includes(needle), `playground styles include ${needle}`);
     checks++;
   }
   assert.ok(bundle.includes("VelithPlayground"), "bundle exposes VelithPlayground");
@@ -348,36 +383,72 @@ function load(name) {
   vm.runInContext(bundle, ctx, { filename: "playground-compiler.js" });
   assert.equal(typeof ctx.VelithPlayground.compile, "function", "bundle exposes compile()");
   checks++;
+  assert.equal(typeof ctx.VelithPlayground.compileProject, "function", "bundle exposes compileProject()");
+  checks++;
+  assert.ok(Array.isArray(ctx.VelithPlayground.PRESETS), "bundle exposes generated presets");
+  checks++;
 
-  const examples = [...pgJs.matchAll(/source: ('(?:[^'\\]|\\.|\n)*')/g)].map((m) => Function(`return ${m[1]}`)());
-  check(examples.length, 4, "playground has 4 built-in examples");
-  const expected = [
-    ["Hello from Velith!", "This program ran 3 lines in your browser."],
-    ["1", "2", "Fizz", "4", "Buzz", "Fizz", "7", "8", "Fizz", "Buzz", "11", "Fizz", "13", "14", "FizzBuzz"],
-    ["Circle r=2 -> area 12.56636", "Rect 3 x 4 -> area 12"],
-    ["Set the text of #playground-live and counted 3 words."],
-  ];
-  for (let i = 0; i < examples.length; i++) {
-    const res = ctx.VelithPlayground.compile(examples[i]);
-    assert.ok(res && res.ok, `playground example ${i + 1} compiles: ${res && res.error ? res.error : ""}`);
+  class FakeLive {
+    constructor() { this.textContent = ""; this.attrs = new Map(); }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+  }
+  function runPreset(preset) {
+    const res = ctx.VelithPlayground.compileProject(preset.files, preset.entry);
+    assert.ok(res && res.ok, `preset ${preset.id} compiles: ${res && res.error ? res.error : ""}`);
     checks++;
-    const live = new (class {
-      constructor() { this.textContent = ""; this.attrs = new Map(); }
-      setAttribute(k, v) { this.attrs.set(k, String(v)); }
-      getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
-    })();
+    const live = new FakeLive();
     const doc = { getElementById: (id) => (id === "playground-live" ? live : null), createElement: () => null };
     const lines = [];
     const program = Velith.instantiate(res.wasm, (line) => lines.push(line), { document: doc });
     program.run("main");
-    if (i === 3) {
-      check(live.textContent, "Hello from the DOM, Velith!", "playground DOM example updates #playground-live");
-      check(live.getAttribute("data-ran"), "yes", "playground DOM example sets an attribute");
-    }
-    check(lines.join("\n"), expected[i].join("\n"), `playground example ${i + 1} runs with expected output`);
+    return { lines, live, wasm: res.wasm };
   }
 
-  // Compile errors show plain words with line and column; unknown imports are E0406.
+  const presets = ctx.VelithPlayground.PRESETS;
+  check(presets.map((p) => p.id).join(","), "xor,dom,struct,modules,tensor", "playground has the five generated presets");
+  const presetExpected = {
+    xor: [
+      "epoch 0  loss 0.76540389830492",
+      "epoch 50  loss 0.0761812523389258",
+      "epoch 100  loss 4.25569181831929e-10",
+      "epoch 150  loss 2.5183332365962e-20",
+      "epoch 200  loss 6.75848033965902e-31",
+      "predictions for [0,0] [0,1] [1,0] [1,1]:",
+      "1.04947910163285e-15, 1, 1, 1.20072827056187e-15",
+    ],
+    dom: ["Set the text of #playground-live and counted 3 words."],
+    struct: ["Ada (lead): 20", "Grace (coder): 13", "Linus (tester): 9", "Team total: 42"],
+    modules: ["add(4, 5) = 9", "square(6) = 36", "sum of squares = 25"],
+    tensor: [
+      "a shape: [2, 3]",
+      "b shape: [3, 2]",
+      "transpose shape: [3, 2]",
+      "reshape shape: [3, 2]",
+      "c shape: [2, 2]",
+      "c values: 4, 5, 10, 11",
+    ],
+  };
+  for (const preset of presets) {
+    const run = runPreset(preset);
+    check(run.lines.join("\n"), presetExpected[preset.id].join("\n"), `preset ${preset.id} runs with expected output`);
+    if (preset.id === "xor") {
+      const losses = run.lines.filter((l) => l.startsWith("epoch ")).map((l) => Number(l.trim().split(/\s+/).pop()));
+      assert.ok(losses.length === 5 && losses[4] < losses[0], "XOR preset loss falls");
+      checks++;
+    }
+    if (preset.id === "dom") {
+      check(run.live.textContent, "Hello from the DOM, Velith!", "DOM preset updates #playground-live");
+      check(run.live.getAttribute("data-ran"), "yes", "DOM preset sets an attribute");
+    }
+    if (preset.id === "modules") {
+      check(preset.files.length, 2, "modules preset has two files");
+      assert.ok(preset.files.some((f) => f.name === "math.vel"), "modules preset includes math.vel");
+      checks++;
+    }
+  }
+
+  // compile() stays compatible for single-file callers and bundled stdlib imports.
   const badType = ctx.VelithPlayground.compile('fn main() {\n  let x: Int = "no"\n}');
   check(badType.ok, false, "playground rejects a type mismatch");
   check(badType.code, "E0301", "playground reports E0301");
@@ -385,13 +456,87 @@ function load(name) {
   check(badType.col, 16, "playground reports the error column");
   assert.ok(badType.error.includes("error[E0301]") && badType.error.includes("playground.vel:2:16"), "playground error names the line and column");
   checks++;
-  const badImport = ctx.VelithPlayground.compile("import fs\nfn main() {}\n");
-  check(badImport.code, "E0406", "playground rejects other imports with E0406");
-  check(badImport.line, 1, "playground E0406 has a line");
-  assert.ok(badImport.error.includes("error[E0406]"), "playground E0406 uses the standard error format");
+  assert.ok(Array.isArray(badType.diagnostics) && badType.diagnostics[0].file === "playground.vel", "playground error has a diagnostics list with a file");
   checks++;
-  const webOnly = ctx.VelithPlayground.compile('import web\nfn main() { web::log("hi") }\n');
-  check(webOnly.ok, true, "playground accepts import web");
+  const badImport = ctx.VelithPlayground.compile("import fs\nfn main() {}\n");
+  check(badImport.code, "E0406", "playground rejects a missing import with E0406");
+  check(badImport.line, 1, "playground E0406 has a line");
+  assert.ok(badImport.error.includes("error[E0406]") && badImport.error.includes("cannot find module file \`fs.vel\`"), "playground E0406 uses the standard error format");
+  checks++;
+  const webOnly = runPreset({
+    id: "web",
+    files: [{ name: "main.vel", source: 'import web\nfn main() { web::set_text(web::by_id("playground-live"), "web ok") }\n' }],
+    entry: "main.vel",
+  });
+  check(webOnly.live.textContent, "web ok", "playground accepts import web");
+  const tensorOnly = runPreset({
+    id: "tensor",
+    files: [{ name: "main.vel", source: "import tensor\nfn main() { print(tensor::shape_text(tensor::shape(tensor::zeros([2, 3])))) }\n" }],
+    entry: "main.vel",
+  });
+  check(tensorOnly.lines.join("\n"), "[2, 3]", "playground compiles import tensor from the bundled stdlib");
+  const nnOnly = runPreset({
+    id: "nn",
+    files: [
+      {
+        name: "main.vel",
+        source: "import tensor\nimport nn\nfn main() { let l = nn::linear(2, 1, 1)\n print(tensor::shape_text(tensor::shape(l.weight))) }\n",
+      },
+    ],
+    entry: "main.vel",
+  });
+  check(nnOnly.lines.join("\n"), "[3, 1]", "playground compiles import nn and tensor together");
+
+  // Multi-file rules match the CLI: local imports, cycles, missing files, missing exports.
+  const localProject = runPreset({
+    id: "local",
+    files: [
+      { name: "main.vel", source: "import lib\nfn main() { print(lib::double(21)) }\n" },
+      { name: "lib.vel", source: "fn double(n: Int) -> Int { return n * 2 }\n" },
+    ],
+    entry: "main.vel",
+  });
+  check(localProject.lines.join("\n"), "42", "playground compiles a local import from the project");
+  const cycle = ctx.VelithPlayground.compileProject(
+    [
+      { name: "main.vel", source: "import a\nfn main() { print(a::one()) }\n" },
+      { name: "a.vel", source: "import b\nfn one() -> Int { return b::two() }\n" },
+      { name: "b.vel", source: "import a\nfn two() -> Int { return 2 }\n" },
+    ],
+    "main.vel",
+  );
+  check(cycle.ok, false, "playground rejects an import cycle");
+  check(cycle.code, "E0406", "playground cycle is E0406");
+  assert.ok(cycle.error.includes("circular import: a.vel -> b.vel -> a.vel"), "playground cycle names the cycle path");
+  checks++;
+  check(cycle.diagnostics[0].file, "b.vel", "cycle diagnostic names the importing file");
+  check(cycle.diagnostics[0].line, 1, "cycle diagnostic has a line");
+  assert.ok(cycle.diagnostics[0].col > 0, "cycle diagnostic has a column");
+  checks++;
+  const missingExport = ctx.VelithPlayground.compileProject(
+    [
+      { name: "main.vel", source: "import lib\nfn main() { print(lib::missing()) }\n" },
+      { name: "lib.vel", source: "fn here() -> Int { return 1 }\n" },
+    ],
+    "main.vel",
+  );
+  check(missingExport.code, "E0406", "playground missing export is E0406");
+  assert.ok(missingExport.error.includes("has no export \`missing\`") && missingExport.diagnostics[0].file === "main.vel", "missing export names the file and export");
+  checks++;
+  const badLib = ctx.VelithPlayground.compileProject(
+    [
+      { name: "main.vel", source: "import lib\nfn main() { print(lib::ok()) }\n" },
+      { name: "lib.vel", source: 'fn ok() -> Int {\n  let x: Int = "no"\n  return x\n}\n' },
+    ],
+    "main.vel",
+  );
+  check(badLib.code, "E0301", "playground reports an error in another file");
+  check(badLib.diagnostics[0].file, "lib.vel", "error from an imported file names lib.vel");
+  check(badLib.diagnostics[0].line, 2, "error from an imported file has its line");
+  assert.ok(badLib.error.includes("lib.vel:2:16"), "error from an imported file shows file and position");
+  checks++;
+  const missingEntry = ctx.VelithPlayground.compileProject([{ name: "other.vel", source: "fn main() {}\n" }], "main.vel");
+  check(missingEntry.code, "E0406", "missing entry file gives E0406");
 }
 
 // Each old demo URL is a redirect page to the new single-screen app.

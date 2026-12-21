@@ -1,0 +1,43 @@
+// Structs, enum match and a list: score a small team.
+enum Role {
+    Coder,
+    Tester,
+    Lead,
+}
+
+struct Member {
+    name: String,
+    role: Role,
+    points: Int,
+}
+
+fn role_name(role: Role) -> String {
+    return match role {
+        Role::Coder => "coder",
+        Role::Tester => "tester",
+        Role::Lead => "lead",
+    }
+}
+
+fn bonus(role: Role) -> Int {
+    return match role {
+        Role::Coder => 5,
+        Role::Tester => 3,
+        Role::Lead => 10,
+    }
+}
+
+fn main() {
+    let team: List<Member> = [
+        Member { name: "Ada", role: Role::Lead, points: 10 },
+        Member { name: "Grace", role: Role::Coder, points: 8 },
+        Member { name: "Linus", role: Role::Tester, points: 6 },
+    ]
+    var total = 0
+    for member in team {
+        let score = member.points + bonus(member.role)
+        total = total + score
+        print("{member.name} ({role_name(member.role)}): {score}")
+    }
+    print("Team total: {total}")
+}

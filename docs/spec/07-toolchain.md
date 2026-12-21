@@ -24,14 +24,22 @@ source (.vel) + imported .vel files
        Wasm       -> .wasm binary
 ```
 
-### Browser compiler bundle (v0.7)
+### Browser compiler bundle (v0.7, updated v0.10)
 
 `compiler/src/browser.ts` is the browser entry: it parses, loads, checks and
-emits Wasm for one file. `scripts/build_playground.mjs` bundles it with
-esbuild into `docs/playground-compiler.js` (esbuild is a dev-only dependency;
-no Node built-ins are in the bundle; `node:fs` and `node:path` use small
-browser shims). The playground page calls `VelithPlayground.compile(source)`,
-which returns Wasm bytes or a diagnostic with code, message, line and column.
+emits Wasm for a multi-file project. `scripts/build_playground.mjs` bundles it
+with esbuild into `docs/playground-compiler.js` (esbuild is a dev-only
+dependency; no Node built-ins are in the bundle; `node:fs` and `node:path` use
+small browser shims). At build time the script reads every `stdlib/*.vel`
+file and the playground example sources from `examples/`, then injects them
+as virtual modules (`virtual:velith-stdlib`, `virtual:velith-presets`); no
+stdlib or preset text is copied by hand. The playground calls
+`VelithPlayground.compileProject(files, entry)`, which returns Wasm bytes or a
+diagnostics list with code, file, line, column, message, help and text;
+`VelithPlayground.compile(source)` remains for single-file callers. The
+bundle is 155,942 bytes (152.3 KB) in v0.10. The module loader accepts
+virtual project and stdlib maps so the browser uses the same import and E0406
+rules as the CLI; see [10-web-and-playground.md](10-web-and-playground.md).
 
 ### Front end
 

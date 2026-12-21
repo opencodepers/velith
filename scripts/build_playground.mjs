@@ -1,16 +1,80 @@
 #!/usr/bin/env node
 // Bundle the TypeScript compiler for the browser playground.
 // Run from the repository root: node scripts/build_playground.mjs
-// Output: docs/playground-compiler.js (IIFE, global VelithPlayground.compile).
+// Output: docs/playground-compiler.js (IIFE, global VelithPlayground).
+//
+// The bundle embeds the current stdlib/*.vel sources and ready projects built
+// from the repository examples at build time, so the playground never drifts
+// from the CLI and no source is copied by hand.
 
 import { createRequire } from "node:module";
-import { statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "compiler", "package.json"));
 const esbuild = require("esbuild");
+
+const stdlibDir = join(root, "stdlib");
+const stdlib = {};
+for (const file of readdirSync(stdlibDir).filter((f) => f.endsWith(".vel")).sort()) {
+  stdlib[file.slice(0, -4)] = readFileSync(join(stdlibDir, file), "utf8");
+}
+if (!stdlib.tensor || !stdlib.nn) {
+  console.error("build_playground: stdlib/tensor.vel and stdlib/nn.vel are required");
+  process.exit(1);
+}
+
+function repoFile(rel) {
+  return readFileSync(join(root, rel), "utf8");
+}
+
+const presets = [
+  {
+    id: "xor",
+    name: "XOR training",
+    description: "A 2-4-1 network learns XOR with tensor autodiff and nn. Loss falls as it trains.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/train_xor.vel") }],
+  },
+  {
+    id: "dom",
+    name: "DOM panel",
+    description: "Uses import web to set text and an attribute on the DOM target below the output.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/dom.vel") }],
+  },
+  {
+    id: "struct",
+    name: "Struct, match, list",
+    description: "A struct, an enum with match and a list of team members.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/types.vel") }],
+  },
+  {
+    id: "modules",
+    name: "Two-file module",
+    description: "main.vel imports math.vel from the same project, like the CLI.",
+    entry: "main.vel",
+    files: [
+      { name: "main.vel", source: repoFile("examples/playground/modules/main.vel") },
+      { name: "math.vel", source: repoFile("examples/playground/modules/math.vel") },
+    ],
+  },
+  {
+    id: "tensor",
+    name: "Tensor shapes + matmul",
+    description: "Tensor shapes, transpose, reshape and a 2x3 by 3x2 matmul from the bundled stdlib.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/tensor_shapes.vel") }],
+  },
+];
+
+const virtualModules = {
+  "virtual:velith-stdlib": `export const STDLIB_SOURCES = ${JSON.stringify(stdlib)};\n`,
+  "virtual:velith-presets": `export const PRESETS = ${JSON.stringify(presets)};\n`,
+};
 
 const outfile = join(root, "docs", "playground-compiler.js");
 await esbuild.build({
@@ -27,6 +91,17 @@ await esbuild.build({
   logLevel: "warning",
   plugins: [
     {
+      name: "velith-virtual-data",
+      setup(build) {
+        build.onResolve({ filter: /^virtual:velith-/ }, (args) => ({ path: args.path, namespace: "velith-data" }));
+        build.onLoad({ filter: /.*/, namespace: "velith-data" }, (args) => {
+          const contents = virtualModules[args.path];
+          if (contents === undefined) throw new Error(`unknown virtual module: ${args.path}`);
+          return { contents, loader: "js" };
+        });
+      },
+    },
+    {
       name: "velith-node-shims",
       setup(build) {
         build.onResolve({ filter: /^node:fs$/ }, () => ({ path: join(root, "compiler", "src", "browser_fs_shim.ts") }));
@@ -37,4 +112,6 @@ await esbuild.build({
   ],
 });
 const size = statSync(outfile).size;
-console.log(`built docs/playground-compiler.js (${size} bytes, gzip served by Pages)`);
+console.log(`built docs/playground-compiler.js (${size} bytes, ${(size / 1024).toFixed(1)} KB)`);
+console.log(`bundled stdlib: ${Object.keys(stdlib).join(", ")}`);
+console.log(`generated presets: ${presets.map((p) => p.id).join(", ")}`);
