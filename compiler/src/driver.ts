@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { parseProgram } from "./parser.ts";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.3.0";
 
 /** Lex, parse, type-check and lower to typed IR. Throws CompileError. */
 export function compileSource(file: string, source: string): IrModule {
@@ -120,11 +120,77 @@ export function buildWasm(file: string, source: string): Uint8Array {
   return generateWasm(compileSource(file, source));
 }
 
+export type PrintKind = "Int" | "Float" | "Bool" | "String";
+
+export interface WasmProgram {
+  instance: WebAssembly.Instance;
+  /** Read a Velith String from the module memory at an i32 pointer. */
+  readString(ptr: number): string;
+  /** Write a JS string into the module memory with __vel_alloc; returns the i32 pointer. */
+  writeString(text: string): number;
+}
+
+/** Parse an Int string with the same rules as the C back end (strtoll, range checked). */
+export function parseVelithI64(s: string): bigint {
+  const m = /^\s*([+-]?\d+)\s*$/.exec(s);
+  if (!m) throw new Error(`runtime error: cannot convert "${s}" to Int`);
+  const v = BigInt(m[1]!);
+  if (v < -(2n ** 63n) || v > 2n ** 63n - 1n) throw new Error(`runtime error: cannot convert "${s}" to Int`);
+  return v;
+}
+
+/** Parse a Float string in decimal or exponent form (range checked). */
+export function parseVelithF64(s: string): number {
+  const m = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*$/.exec(s);
+  if (!m) throw new Error(`runtime error: cannot convert "${s}" to Float`);
+  const v = Number(m[1]!);
+  if (!Number.isFinite(v)) throw new Error(`runtime error: cannot convert "${s}" to Float`);
+  return v;
+}
+
+/** Instantiate a Wasm module with the host imports the Velith Wasm ABI uses. */
+export function instantiateWasm(
+  bytes: Uint8Array,
+  onPrint: (kind: PrintKind, text: string) => void,
+): WasmProgram {
+  let instance: WebAssembly.Instance | null = null;
+  const memory = (): WebAssembly.Memory => instance!.exports.memory as WebAssembly.Memory;
+  const readString = (ptr: number): string => {
+    const buf = memory().buffer;
+    const len = new DataView(buf).getInt32(ptr, true);
+    return new TextDecoder().decode(new Uint8Array(buf, ptr + 4, len));
+  };
+  const writeString = (text: string): number => {
+    const encoded = new TextEncoder().encode(text);
+    const alloc = instance!.exports.__vel_alloc as (n: number) => number;
+    const ptr = alloc(encoded.length + 5);
+    const buf = memory().buffer;
+    new DataView(buf).setInt32(ptr, encoded.length, true);
+    new Uint8Array(buf).set(encoded, ptr + 4);
+    new Uint8Array(buf)[ptr + 4 + encoded.length] = 0;
+    return ptr;
+  };
+  const imports = {
+    env: {
+      print_i64: (v: bigint): void => onPrint("Int", v.toString()),
+      print_f64: (v: number): void => onPrint("Float", formatG(v)),
+      print_bool: (v: number): void => onPrint("Bool", v !== 0 ? "true" : "false"),
+      print_str: (ptr: number): void => onPrint("String", readString(ptr)),
+      str_f64: (v: number): number => writeString(formatG(v)),
+      parse_i64: (ptr: number): bigint => parseVelithI64(readString(ptr)),
+      parse_f64: (ptr: number): number => parseVelithF64(readString(ptr)),
+    },
+  };
+  const module = new WebAssembly.Module(bytes as unknown as BufferSource);
+  instance = new WebAssembly.Instance(module, imports);
+  return { instance, readString, writeString };
+}
+
 /** Build a Wasm module and run it with host print imports that write to a callback. */
 export function runWasm(
   file: string,
   source: string,
-  onPrint: (kind: "Int" | "Float" | "Bool", text: string) => void,
+  onPrint: (kind: PrintKind, text: string) => void,
 ): number | bigint | void {
   const bytes = buildWasm(file, source);
   return runWasmBytes(bytes, onPrint);
@@ -132,21 +198,10 @@ export function runWasm(
 
 export function runWasmBytes(
   bytes: Uint8Array,
-  onPrint: (kind: "Int" | "Float" | "Bool", text: string) => void,
+  onPrint: (kind: PrintKind, text: string) => void,
 ): number | bigint | void {
-  const module = new WebAssembly.Module(bytes as unknown as BufferSource);
-  const imports = {
-    env: {
-      print_i64: (v: bigint): void => onPrint("Int", v.toString()),
-      print_f64: (v: number): void => {
-        // Match the C back end: %.15g. JavaScript %g is not available, so format by hand.
-        onPrint("Float", formatG(v));
-      },
-      print_bool: (v: number): void => onPrint("Bool", v !== 0 ? "true" : "false"),
-    },
-  };
-  const instance = new WebAssembly.Instance(module, imports);
-  const main = instance.exports.main as ((...args: unknown[]) => number | bigint | void) | undefined;
+  const program = instantiateWasm(bytes, onPrint);
+  const main = program.instance.exports.main as ((...args: unknown[]) => number | bigint | void) | undefined;
   if (!main) throw new Error("internal error: Wasm module has no main export");
   return main();
 }

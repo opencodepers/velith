@@ -136,8 +136,4 @@ test("builtins: Wasm supports int(Float), float(Int) and assert(Bool)", () => {
   assert.throws(() => runVelithWasm("fn main() { assert(1 > 2); print(1) }"), /unreachable|RuntimeError/);
   assert.throws(() => runVelithWasm("fn main() { print(int(1.0e30)) }"), /unreachable|RuntimeError/);
   assert.throws(() => runVelithWasm("fn main() { print(int(0.0 / 0.0)) }"), /unreachable|RuntimeError/);
-  assert.equal(wasmErrorCode('fn main() { print(len("abc")) }'), "E0401");
-  assert.equal(wasmErrorCode('fn main() { print(str(1)) }'), "E0401");
-  assert.equal(wasmErrorCode('fn main() { print(int("42")) }'), "E0401");
-  assert.equal(wasmErrorCode('fn main() { print(float("1.5")) }'), "E0401");
 });
