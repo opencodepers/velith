@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compound interest · Velith demos</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+<header class="top">
+  <a class="brand" href="index.html"><span class="dot"></span>Velith</a>
+  <nav>
+    <a href="index.html">All demos</a>
+    <a href="https://github.com/opencodepers/velith">GitHub</a>
+  </nav>
+</header>
+
+<h1>Compound interest</h1>
+<p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/interest.vel">View the .vel source</a>.</p>
+<p class="intro" data-output></p>
+
+<section class="panel">
+  <div class="field">
+    <label for="principal">Starting amount</label>
+    <input id="principal" type="number" value="1000" step="any" inputmode="decimal">
+  </div>
+  <div class="field">
+    <label for="rate">Yearly rate in percent</label>
+    <input id="rate" type="number" value="5" step="any" inputmode="decimal">
+  </div>
+  <div class="field">
+    <label for="years">Years</label>
+    <input id="years" type="number" value="10" step="1" inputmode="numeric">
+  </div>
+  <button type="button" data-call="compound" data-args="principal:Float,rate:Float,years:Int" data-returns="String">Calculate</button>
+</section>
+
+<section class="result-panel">
+  <h2>Result</h2>
+  <pre class="result" data-result aria-live="polite">Press Calculate.</pre>
+</section>
+
+<footer>Output comes from the Velith function <code>compound</code> compiled to WebAssembly.</footer>
+</main>
+<script src="velith.js"></script>
+<script>Velith.start({ wasm: "demos/interest.wasm" });</script>
+</body>
+</html>

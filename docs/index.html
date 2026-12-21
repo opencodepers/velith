@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velith demos</title>
+<meta name="description" content="Real demos built in the Velith programming language and compiled to WebAssembly.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+<header class="top">
+  <a class="brand" href="index.html"><span class="dot"></span>Velith</a>
+  <nav>
+    <a href="https://github.com/opencodepers/velith">GitHub</a>
+    <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/01-overview.md">Language docs</a>
+  </nav>
+</header>
+
+<h1>Velith demos</h1>
+<p class="lead">Real programs written in Velith, compiled to WebAssembly, and run in your browser. Each page loads a <code>.wasm</code> module built by the Velith compiler. The page shows the text the program prints and calls the program's own functions.</p>
+
+<section class="cards">
+  <a class="card" href="calculator.html">
+    <h3>Calculator</h3>
+    <p>Add, subtract, multiply and divide two numbers.</p>
+    <span class="tagline">Open demo</span>
+  </a>
+  <a class="card" href="interest.html">
+    <h3>Compound interest</h3>
+    <p>See how savings grow over time with yearly compounding.</p>
+    <span class="tagline">Open demo</span>
+  </a>
+  <a class="card" href="rps.html">
+    <h3>Rock, paper, scissors</h3>
+    <p>Play against the computer. The rules live in Velith.</p>
+    <span class="tagline">Open demo</span>
+  </a>
+  <a class="card" href="guess.html">
+    <h3>Guess the number</h3>
+    <p>Find the secret number between 1 and 100.</p>
+    <span class="tagline">Open demo</span>
+  </a>
+  <a class="card" href="text.html">
+    <h3>Text tools</h3>
+    <p>Send text into a Velith function: it echoes the text and counts its UTF-8 bytes.</p>
+    <span class="tagline">Open demo</span>
+  </a>
+</section>
+
+<section class="panel">
+  <h2>How it works</h2>
+  <p class="muted">The Velith compiler turns each demo program into a WebAssembly module. A small single-file loader, <code>velith.js</code>, fetches the module, starts its <code>main</code> function, shows the printed text, and wires the page buttons to exported Velith functions. There is no framework and no build tool on the page side.</p>
+  <p class="muted">Sources: <a href="https://github.com/opencodepers/velith/tree/main/demos">demos/</a> on GitHub. The details of the Wasm interface are in <a href="https://github.com/opencodepers/velith/blob/main/demos/README.md">demos/README.md</a>.</p>
+</section>
+
+<footer>Velith is early software (v0.3.0). Built with the Velith compiler.</footer>
+</main>
+</body>
+</html>
