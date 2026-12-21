@@ -42,8 +42,8 @@ new back ends easy to add.
 
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
-| C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for the v0.1 core |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for `Int`, `Float`, `Bool`, `Unit`; `String` is planned (phase 3) |
+| C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins) |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for `Int`, `Float`, `Bool`, `Unit`, generic functions on those types, `int(Float)`, `float(Int)` and `assert`; `String`, `List`, structs, enums, `match` and string conversions are planned (phase 3) |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -58,7 +58,14 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
 - `print` calls host imports: `print_i64`, `print_f64`, `print_bool`. The
   host (browser or Node.js) supplies them.
 - `String` is not supported yet. Using a string with the Wasm target is an
-  error with code `E04xx`.
+  error with code E0401. The same error covers `List`, structs, enums,
+  `match`, `len`, `str`, `push`, and `int`/`float` on strings.
+- Generic functions are monomorphized before codegen. Instances on scalar
+  types work in Wasm; instantiated functions are not exported. Only
+  non-generic functions are exported.
+- `int(Float)` traps on NaN or a value out of the `Int` range, like the
+  native back end stops. `float(Int)` uses `f64.convert_i64_s`. `assert`
+  traps with `unreachable` when the condition is false.
 - Integer division by zero traps, as Wasm requires.
 
 ### C back end details (v0.1)

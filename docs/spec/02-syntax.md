@@ -1,6 +1,7 @@
 # 02. Syntax
 
-Status: the v0.1 core below is implemented in the compiler. Items marked
+Status: the syntax below is implemented in the compiler (v0.1 core plus
+structs, enums, `match`, lists and generic functions, v0.2). Items marked
 planned are not parsed yet.
 
 ## Lexical rules
@@ -10,10 +11,9 @@ planned are not parsed yet.
 - Block comments start with `/*` and end with `*/`. They do not nest.
 - Identifiers match `[A-Za-z_][A-Za-z0-9_]*`.
 - Style: `snake_case` for functions and variables, `PascalCase` for types.
-- Keywords (reserved): `fn`, `let`, `var`, `if`, `else`, `while`, `return`,
-  `break`, `continue`, `true`, `false`, `struct`, `enum`, `import`, `as`,
-  `pub`. The last six are reserved for planned features and are not parsed
-  yet.
+- Keywords: `fn`, `let`, `var`, `if`, `else`, `while`, `return`, `break`,
+  `continue`, `true`, `false`, `match`, `struct`, `enum`. `import`, `as` and
+  `pub` are reserved for planned features and are not parsed yet.
 - Integer literals are decimal digits. `_` may separate digits: `1_000_000`.
   Type: `Int`.
 - Float literals have a decimal point or an exponent: `1.5`, `2.0e3`,
@@ -31,11 +31,15 @@ planned are not parsed yet.
 This EBNF describes the v0.1 core. `NEWLINE` and `;` both end a statement.
 
 ```ebnf
-program     = { fn_decl } ;
-fn_decl     = "fn" IDENT "(" [ params ] ")" [ "->" type ] block ;
+program     = { fn_decl | struct_decl | enum_decl } ;
+fn_decl     = "fn" IDENT [ "<" IDENT { "," IDENT } [ "," ] ">" ]
+              "(" [ params ] ")" [ "->" type ] block ;
+struct_decl = "struct" IDENT "{" { IDENT ":" type } "}" ;
+enum_decl   = "enum" IDENT "{" { variant } "}" ;
+variant     = IDENT [ "(" [ type { "," type } [ "," ] ] ")" ] ;
 params      = param { "," param } [ "," ] ;
 param       = IDENT ":" type ;
-type        = "Int" | "Float" | "Bool" | "String" | "Unit" ;
+type        = IDENT [ "<" type { "," type } [ "," ] ">" ] ;
 
 block       = "{" { NEWLINE } { stmt { NEWLINE } } "}" ;
 
@@ -43,7 +47,7 @@ stmt        = let_stmt | var_stmt | assign_stmt | if_stmt | while_stmt
             | return_stmt | break_stmt | continue_stmt | expr_stmt ;
 let_stmt    = "let" IDENT [ ":" type ] "=" expr ;
 var_stmt    = "var" IDENT [ ":" type ] "=" expr ;
-assign_stmt = IDENT "=" expr ;
+assign_stmt = ( IDENT | IDENT "." IDENT ) "=" expr ;
 if_stmt     = "if" expr block { "else" "if" expr block } [ "else" block ] ;
 while_stmt  = "while" expr block ;
 return_stmt = "return" [ expr ] ;
@@ -59,16 +63,27 @@ comparison  = additive { ( "<" | "<=" | ">" | ">=" ) additive } ;
 additive    = multiplicative { ( "+" | "-" ) multiplicative } ;
 multiplicative = unary { ( "*" | "/" | "%" ) unary } ;
 unary       = ( "-" | "!" ) unary | postfix ;
-postfix     = primary { "(" [ args ] ")" } ;
+postfix     = primary { "(" [ args ] ")" | "." IDENT | "[" expr "]" } ;
 args        = expr { "," expr } [ "," ] ;
 primary     = INT | FLOAT | "true" | "false" | STRING | IDENT
-            | "(" expr ")" ;
+            | "(" expr ")"
+            | IDENT "::" IDENT [ "(" [ args ] ")" ]   (* enum variant *)
+            | IDENT "{" [ field_inits ] "}"            (* struct literal *)
+            | "[" [ args ] "]"                         (* list literal *)
+            | match_expr ;
+match_expr  = "match" expr "{" { pattern "=>" expr } "}" ;
+pattern     = IDENT "::" IDENT [ "(" [ IDENT { "," IDENT } ] ")" ] ;
+field_inits = IDENT ":" expr { "," IDENT ":" expr } [ "," ] ;
 ```
+
+In a condition of `if` or `while`, and in the scrutinee of `match`, an
+`IDENT {` starts the block, not a struct literal. Wrap a struct literal in
+parentheses there: `if (Point { x: 1.0, y: 2.0 }.x == 1.0) { ... }`.
 
 Notes:
 
-- Top-level items in v0.1 are `fn` declarations only. Function order does
-  not matter: a function can call one declared later in the file.
+- Top-level items are `fn`, `struct` and `enum` declarations. The order does
+  not matter: a function can call or use a type declared later in the file.
 - Parameter types are required. The return type is optional. If it is
   omitted, the compiler infers it from the `return` statements. A function
   with no `return` value has type `Unit`.
@@ -135,6 +150,128 @@ the nearest `while` loop. Both are errors outside a loop.
 gives `Unit`. A function with a non-`Unit` return type must return a value on
 every path. The compiler checks this.
 
+## Structs
+
+```vel
+struct Point {
+    x: Float,
+    y: Float,
+}
+
+fn main() {
+    var p = Point { x: 1.0, y: 2.0 }
+    p.x = p.x + 0.5
+    print(p.x)
+}
+```
+
+- A struct has one or more named fields. Field names are unique. Struct
+  names are unique among types and cannot be a built-in type name.
+- A struct literal gives every field exactly once, in any order, as
+  `Point { x: 1.0, y: 2.0 }`. Fields separate with commas (or newlines).
+- `p.x` reads a field. `p.x = v` changes a field of a `var` binding; it is
+  an error for a `let` binding or a parameter.
+- A struct value is copied on assignment, argument passing and return. A
+  change through one copy does not change another copy.
+- A struct can contain another struct, an enum or a `List`. A struct cannot
+  contain itself by value (error E0320); use `List<Node>` for recursive
+  types.
+- Structs cannot be compared with `==` or printed with `print` yet. Compare
+  fields instead.
+- Methods (`p.method()`) are planned.
+
+## Enums and `match`
+
+```vel
+enum Shape {
+    Circle(Float),
+    Rect(Float, Float),
+    Empty,
+}
+
+fn area(s: Shape) -> Float {
+    return match s {
+        Shape::Circle(r) => 3.141592653589793 * r * r,
+        Shape::Rect(w, h) => w * h,
+        Shape::Empty => 0.0,
+    }
+}
+```
+
+- An enum has one or more variants. A variant has zero or more positional
+  values, written `Name(Type, ...)`.
+- `Name::Variant` creates a value; `Name::Variant(a, b)` creates one with
+  payload values. `Name::Empty()` with empty parentheses is the same as
+  `Name::Empty`.
+- `match value { Pattern => result, ... }` is an expression. Every arm names
+  one variant: `Name::Variant` or `Name::Variant(x, y)`. Bindings are
+  immutable and exist only in the arm.
+- `match` must cover every variant of the enum exactly once (exhaustive
+  check, error E0322). `_` wildcards are planned.
+- All arms must have the same type. `match` arms are single expressions;
+  use a function call for a longer body.
+- The scrutinee must have a known enum type. If the type comes from a
+  function with an inferred return type, annotate the variable or declare
+  the return type of the function.
+- Enum values cannot be compared with `==` or printed with `print` yet. Use
+  `match`.
+
+## Lists
+
+```vel
+fn main() {
+    let xs = [1, 2, 3]
+    print(len(xs))     // 3
+    print(xs[0])       // 1
+    push(xs, 4)
+    print(xs[3])       // 4
+}
+```
+
+- `List<T>` is a growable list of values of type `T`. `[a, b, c]` is a list
+  literal. All elements must have the same type (`[1, 2.5]` becomes
+  `List<Float>` by the integer literal rule).
+- An empty literal `[]` needs a known type: an annotation, a parameter
+  type, or a declared return type.
+- `xs[i]` reads element `i` (an `Int`). The index is checked at run time:
+  a negative index or an index at or past `len(xs)` stops the program with
+  a runtime error.
+- `push(xs, value)` adds a value at the end. `len(xs)` gives the number of
+  elements. `len(s)` on a `String` gives the number of UTF-8 bytes.
+- A list is a shared handle: copies of a list see the same elements, and
+  `push` through one copy is seen through all copies. `let` stops rebinding
+  the variable, not `push`.
+- Lists are allocated on the heap and are not freed yet (see
+  [04-memory.md](04-memory.md)). Element assignment `xs[i] = v`, `pop` and
+  slices are planned.
+
+## Generic functions
+
+```vel
+fn first<T>(items: List<T>) -> T {
+    return items[0]
+}
+
+fn main() {
+    print(first([1, 2, 3]))      // 1
+    print(first(["a", "b"]))    // a
+}
+```
+
+- A function can declare type parameters after its name: `fn name<T, U>(...)`.
+- Type arguments are inferred from the argument types at each call. There
+  is no explicit type argument syntax yet. A type parameter that does not
+  appear in a parameter type cannot be inferred (error E0323).
+- Inside a generic function a type parameter is opaque: values of type `T`
+  can be stored, passed, put in a `List<T>`, indexed out of a `List<T>` and
+  returned. Operators, `print`, `str`, `int`, `float`, field access and
+  `match` on a bare `T` are compile errors. Use `len`, `push` and indexing on
+  `List<T>` values, or write a separate function per type.
+- Each call with new type arguments gets its own compiled copy of the
+  function (monomorphization). `id<Int>` works in the Wasm back end;
+  `first<...>` needs lists, which Wasm does not support yet.
+- Generic structs and generic enums are planned.
+
 ## Expressions
 
 - Integer literals: `42`, `1_000_000`.
@@ -180,17 +317,32 @@ Rules:
 
 | Call | Types | Result | Status |
 | --- | --- | --- | --- |
-| `print(value)` | `Int`, `Float`, `Bool`, `String` | `Unit` | Implemented |
-| `len(s)` | `String` | `Int` | Planned (phase 2) |
-| `str(x)` | any primitive | `String` | Planned (phase 2) |
-| `int(x)` | `Float`, `String` | `Int` | Planned (phase 2) |
-| `float(x)` | `Int`, `String` | `Float` | Planned (phase 2) |
+| `print(value)` | `Int`, `Float`, `Bool`, `String` | `Unit` | Implemented (native) |
+| `len(x)` | `String`, `List<T>` | `Int` | Implemented (native; `List` only for `len`) |
+| `str(x)` | `Int`, `Float`, `Bool`, `String` | `String` | Implemented (native) |
+| `int(x)` | `Float`, `String` | `Int` | Implemented (native; Float in Wasm) |
+| `float(x)` | `Int`, `String` | `Float` | Implemented (native; Int in Wasm) |
+| `push(list, value)` | `List<T>` and `T` | `Unit` | Implemented (native) |
+| `assert(cond)` | `Bool` | `Unit` | Implemented (native and Wasm) |
 | `input()` | none | `String` | Planned (phase 2) |
-| `assert(cond)` | `Bool` | `Unit` | Planned (phase 2) |
 
 `print` writes the value and a newline. `Float` prints with up to 15
 significant digits (the C format `%.15g`). `Bool` prints `true` or `false`.
-A built-in name cannot be used as a function name.
+
+- `len(s)` on a `String` counts UTF-8 bytes. `len(list)` counts elements.
+- `str(x)` formats a value the same way as `print`, without the newline.
+- `int(f)` truncates a `Float` toward zero. `int(s)` reads an `Int` from a
+  string, with an optional sign and optional spaces around it. A value out
+  of range, NaN, or a string that is not an integer stops the program with
+  a runtime error.
+- `float(i)` converts an `Int` to the nearest `Float`. `float(s)` reads a
+  `Float` from a string (decimal or exponent form). Bad input or a result
+  out of range stops the program with a runtime error.
+- `assert(cond)` does nothing when `cond` is `true`. When it is `false`,
+  the program prints `runtime error: assertion failed` to standard error
+  and exits with code 1 (in Wasm it traps).
+- `push(list, value)` adds one element at the end of the list.
+- A built-in name cannot be used as a function name or a variable name.
 
 ## Entry point
 

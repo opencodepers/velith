@@ -2,6 +2,125 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0020: The project repository is `opencodepers/velith`
+
+Date: 2026-12-21. Status: accepted, correction.
+
+The earlier work in this phase was pushed to the wrong GitHub account
+(`creagonlabs`, which belongs to another project). The project lives under
+the account `opencodepers` from now on: `github.com/opencodepers/velith`.
+No more work is pushed to `creagonlabs/velith`; the owner will remove it.
+The old v0.1.0 release stays only as history in the old repo; the full
+git history, including tag v0.1.0, is pushed to the new repo. All repo
+links in the docs point to `opencodepers/velith`. The name check in D-0001
+is kept as written; its `creagonlabs/velith` row records the check made at
+the time.
+
+## D-0019: Built-in functions
+
+Date: 2026-12-21. Status: accepted. Spec change in `docs/spec/02-syntax.md`.
+
+`len(xs)` on a `String` gives the number of UTF-8 bytes; on a `List<T>` it
+gives the element count. `str(x)` prints like `print` (floats use `%.15g`).
+`int(f)` truncates toward zero and is a runtime error for NaN or out-of-range
+values; `int(s)` accepts an optional sign and surrounding spaces. `float(i)`
+converts an `Int`; `float(s)` accepts decimal and exponent forms. A bad
+argument type is E0324. `assert(false)` prints `runtime error: assertion
+failed` and exits with code 1; in Wasm it traps with `unreachable`.
+`push(list, value)` appends and returns `Unit`. Reason: the spec lists these
+as planned built-ins, and these rules are simple and testable on both back ends.
+
+## D-0018: Lists have reference semantics; heap memory is not freed
+
+Date: 2026-12-21. Status: accepted, with a known limit.
+
+`List<T>` is a shared handle to heap memory. A copy of a list variable points
+to the same list, so `let xs` plus `push` is allowed. An out-of-range index
+stops the program with `runtime error: list index N is out of range (length M)`.
+The runtime does not free list memory yet; this is a known memory leak,
+documented in the spec and release notes. Reason: an allocator and a GC or
+reference counting design come in a later phase; the handle model will not
+change.
+
+## D-0017: Generics use monomorphization; bare `T` is opaque
+
+Date: 2026-12-21. Status: accepted. Spec change in `docs/spec/03-types.md`.
+
+Generic functions `fn name<T, U>(...)` are compiled by monomorphization.
+Type arguments are inferred from call arguments only; a type parameter that
+cannot be inferred is E0323. IR instance names are `fn$Type1$Type2`
+(C name prefix `vel_fn_g_`). Only scalar instantiations are exported to Wasm.
+A bare `T` value supports only storage, passing, returning and `List<T>`
+operations. Operators, printing, `str`/`int`/`float`, field access and `match`
+on a bare `T` are errors. Reason: monomorphization gives the same native code
+quality as hand-written code and keeps Wasm support for numbers and booleans.
+
+## D-0016: Enum representation and `match` rules
+
+Date: 2026-12-21. Status: accepted. Spec change in `docs/spec/03-types.md`.
+
+An enum is a tagged value. The C back end uses a struct with `tag` and a
+union `data.v_<Variant>._k`, plus helper functions `vel_make_<Enum>_<Variant>`.
+`match` is an expression with single-expression arms and must be exhaustive
+(E0322). A `Unit`-typed match emits `((void)0)`. The scrutinee must have a
+known enum type; an unresolved variable is E0322 with a hint. A field
+access error on an enum is E0321. Reason: a tagged value is easy to check
+and maps well to both C and a future Wasm layout.
+
+## D-0015: Structs have value semantics; struct literals need parens in conditions
+
+Date: 2026-12-21. Status: accepted. Spec change in `docs/spec/02-syntax.md`
+and `docs/spec/03-types.md`.
+
+A struct value is copied on assignment and on argument passing. The C back
+end uses `Vel_<Name>` with fields `f_<field>` and compound literals
+`((Vel_Name){ .f_x = ... })`. Field assignment is allowed only on a `var`
+binding; assignment to a field of a `let` binding or parameter is E0306.
+Recursive-by-value types are rejected with E0320; recursion through
+`List<T>` is allowed. A struct literal cannot be the condition of `if` or
+`while` or the scrutinee of `match` without parentheses, because `{` starts
+the block. Reason: value semantics are predictable and need no allocator;
+the parens rule keeps the grammar simple.
+
+## D-0014: New checker error codes E0320 to E0324
+
+Date: 2026-12-21. Status: accepted.
+
+E0320: struct error (for example a recursive type). E0321: enum error.
+E0322: `match` error (not exhaustive, scrutinee has no known enum type).
+E0323: types, generics or lists error (unknown type argument, missing type
+inference, list element type mismatch). E0324: built-in argument type error.
+Reason: each family of new errors gets its own stable code, as D-0005 asks.
+
+## D-0013: Wasm rejects String, List, structs, enums and match with E0401
+
+Date: 2026-12-21. Status: accepted.
+
+The Wasm back end still supports only `Int`, `Float`, `Bool` and `Unit`.
+It rejects `String`, `List<T>`, structs, enums, `match`, `len`, `str`, `push`
+and `int`/`float` on strings with E0401. Generic functions work in Wasm when
+instantiated with scalar types. `int(Float)` and `float(Int)` work in Wasm;
+`int(Float)` checks for NaN and out-of-range first. `assert` traps with
+`unreachable`. Exported names skip generic instances (names with `$`).
+Reason: linear memory for strings and lists comes in phase 3; the error is
+clear instead of emitting broken Wasm.
+
+## D-0012: v0.2 language extension
+
+Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`,
+`03-types.md`, `04-memory.md`, `07-toolchain.md`, `01-overview.md`.
+
+This release adds structs, enums, `match`, `List<T>`, generic functions
+(monomorphization) and the built-ins `len`, `str`, `int`, `float`, `assert`
+and `push`. The previous parser errors E0314/E0316 are now checker errors.
+`[1, 2.5]` and `[[1], [2.5]]` become `Float` lists by the existing
+integer-literal rule. `Shape::Empty()` is allowed as a unit enum value.
+A match arm type mismatch is E0301. `str(xs[0])` in a generic function that
+returns `T` is E0301 because `T` is opaque. `fn bad<T>(x: T)` is valid;
+`fn bad<T>()` cannot be instantiated and is E0323. Reason: structs, enums,
+lists and generics are the next step of the roadmap, and the spec must
+match the compiler.
+
 ## D-0011: CI workflow is ready but not pushed yet
 
 Date: 2026-12-21. Status: blocked, not a design choice.

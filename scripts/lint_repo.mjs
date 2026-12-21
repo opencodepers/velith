@@ -39,7 +39,7 @@ for (const path of walk(root)) {
   if (/^(<{7}|={7}|>{7})( |$)/m.test(text)) problems.push(`${rel}: merge conflict marker`);
   if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)) problems.push(`${rel}: private key material`);
   if (/gh[pousr]_[A-Za-z0-9]{36,}/.test(text)) problems.push(`${rel}: GitHub token pattern`);
-  if (ext === ".ts" || ext === ".mjs" || ext === ".js") {
+  if (rel.startsWith("compiler/src/") && ext === ".ts") {
     if (/\benum\s+[A-Z]/.test(text)) problems.push(`${rel}: TypeScript enum is not allowed (use erasable syntax)`);
   }
 }

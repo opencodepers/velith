@@ -71,7 +71,7 @@ Example entry:
 [[package]]
 name = "http"
 version = "1.2.3"
-source = "registry+https://github.com/creagonlabs/velith-registry"
+source = "registry+https://github.com/opencodepers/velith-registry"
 checksum = "sha256:..."
 dependencies = ["url 0.3.1", "tls 0.2.0"]
 ```
@@ -94,7 +94,7 @@ dependencies = ["url 0.3.1", "tls 0.2.0"]
 The registry is a static index plus content-addressed archives, hosted on
 GitHub:
 
-- **Index**: a public Git repository (`creagonlabs/velith-registry`) with one
+- **Index**: a public Git repository (`opencodepers/velith-registry`) with one
   small JSON file per package: name, description, licence, versions, each
   version's dependencies and archive checksum.
 - **Archives**: `.tar.gz` files named by their SHA-256 hash, stored as

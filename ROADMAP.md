@@ -8,7 +8,7 @@ state.
 | Phase | Topic | Exit test | Status |
 | --- | --- | --- | --- |
 | 0 | Spec, architecture, repo, CI | A written spec with example programs | Done (CI on remote runners unverified until the first run) |
-| 1 | Lexer, parser, type checker, first compiler | Test programs run | First compiler done (v0.1.0); structs, enums, lists and generics next |
+| 1 | Lexer, parser, type checker, first compiler | Test programs run | v0.2.0: structs, enums, lists, generics and built-ins done; modules and string features next |
 | 2 | Standard library, package manager, tooling | A real CLI app in Velith | Not started |
 | 3 | Web and desktop targets | One demo app runs on web, Linux and Windows | Not started |
 | 4 | Mobile targets | The same app runs on Android and iOS | Not started |
