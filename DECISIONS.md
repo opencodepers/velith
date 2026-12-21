@@ -2,6 +2,56 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0024: The demo site is one screen with a rail and live panels
+
+Date: 2026-12-21. Status: accepted. Replaces the page layout part of D-0022.
+
+`docs/index.html` is one screen, not a long stack of sections. A fixed left
+rail of numbered demos on desktop becomes a row of chips under the top bar
+on a phone. Picking a demo swaps the panel in place with no page load and
+updates the hash (`#calculator`, `#interest`, `#rps`, `#guess`, `#text`,
+`#collatz`). Keys `1` to `6` switch demos when focus is not in a field. The
+old demo pages remain as small redirect files to `index.html#<name>`, so
+old links and share links keep working.
+
+Each panel shows the running demo, the `.vel` source in the dark code block
+with Copy, and one line about what it shows. The loader binds `[data-arg]`
+form fields to a typed Velith function (`data-fn`, `data-returns`) and puts
+the returned String into `[data-result]`. Field errors use plain words and
+`aria-invalid`; Reset restores the starting values and reruns. Every number
+in a result, wasm size line or call time comes from the running program:
+the result from the Wasm call, the size from the fetched bytes, the time
+from `performance.now()`. Input defaults are only starting values.
+
+A sixth demo, `demos/collatz.vel`, counts Collatz steps and shows the real
+size and call time. It was added because the site needed one small maths
+demo that shows a real measured time; its input range is capped so the
+loop stays fast.
+
+Reason: the old site was a plain list of links. One screen with one job
+shows a visitor a working demo at once, and the source sits beside the
+result. The demo logic still lives in `.vel` files, not in hand-written
+page scripts (D-0022).
+
+## D-0023: The Velith design system is the source of the site look
+
+Date: 2026-12-21. Status: accepted.
+
+`docs/design-system.html` is the Velith design system 1.0 as a standalone
+page: tokens, type faces, mark, components, motion, scrollbar rules and
+voice. The README links it as the design reference. `docs/style.css` copies
+the token block and uses it as the only source of colour, type, spacing,
+radius and motion: Instrument Serif for headlines, Inter for body, IBM Plex
+Mono for labels and code, Ember `#FF4B1F` as the single accent (the light
+theme uses its token value `#C43A10`), dark by default with a light theme
+saved in `localStorage`. The code block stays dark in both themes, as the
+design system shows. Controls are at least 44 px tall on touch, focus uses
+the double ring, and every scroll area uses the custom scrollbar.
+
+Reason: one reference for tokens and parts keeps the site from drifting
+into a different look, and the same values can be reused by later Velith
+pages.
+
 ## D-0022: The demo site is static and built from Velith sources
 
 Date: 2026-12-21. Status: accepted.

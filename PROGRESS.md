@@ -1,12 +1,13 @@
 # Progress
 
-Last update: 2026-12-21 (v0.3.0).
+Last update: 2026-12-21 (v0.4.0).
 
 ## Current phase
 
-Phase 0: complete. Phase 1: first compiler works; v0.3 adds `String` in the
-Wasm back end, string concatenation, `to_string`, and a live demo site on
-GitHub Pages. Release v0.3.0. Phase 1 continues with modules, `if` as an
+Phase 0: complete. Phase 1: first compiler works. v0.3 added `String` in the
+Wasm back end and a live demo site. v0.4 rebuilds the demo site as one
+screen that follows the Velith design system, adds a sixth demo and moves
+the site to the v0.4.0 release. Phase 1 continues with modules, `if` as an
 expression, nested functions and string interpolation.
 
 ## Done
@@ -32,28 +33,48 @@ expression, nested functions and string interpolation.
 - `to_string` alias and `String + String` on the C back end too.
 - 108 tests pass locally with gcc (`npm test`, `npm run typecheck`,
   `node scripts/lint_repo.mjs` all pass).
-- Demo programs in `demos/`: calculator, compound interest, rock paper
-  scissors, guess the number, text tools. Single-file loader
-  `demos/velith.js`, no dependencies, no build step. `demos/README.md`.
-- Demo site in `docs/` (home page and five demo pages, one dark responsive
-  stylesheet with custom scrollbars). `scripts/build_demos.mjs` builds every
-  demo to `docs/demos/*.wasm`; `scripts/check_demos.mjs` loads each module
-  with the real loader and passes 49 assertions.
-- GitHub Pages enabled from `main` branch, folder `/docs` (API returned
-  201). Live site: https://opencodepers.github.io/velith/ (Pages build
-  status `built`; the live calculator page was run in a real browser and
-  returned `16`).
+- v0.4 design system: `docs/design-system.html` (Velith design system 1.0)
+  is in the repo and linked from the README as the design reference (D-0023).
+- v0.4 demo site (D-0024): `docs/index.html` is one screen with a fixed rail
+  of six numbered demos (chips on a phone) and six panels that swap in
+  place. Each panel shows the running demo, the `.vel` source in a dark code
+  block with Copy, one line about what it shows and a share link. Dark is
+  the default; the light theme switch in the top bar saves `velith-theme` in
+  `localStorage`. Skip link, visible focus rings, aria labels, 44 px touch
+  targets and custom scrollbars. Plain-word field errors, Reset, keyboard
+  submit, keys 1 to 6 to switch demos, hash routes and redirect pages for
+  the old demo URLs.
+- Sixth demo `demos/collatz.vel`: counts Collatz steps and shows the real
+  wasm size and call time. All six demos are in `demos/`; the site shows
+  live numbers only (result from the Wasm call, size from the fetched bytes,
+  time from `performance.now()`).
+- `scripts/build_demos.mjs` builds every `demos/*.vel` to
+  `docs/demos/<name>.wasm`, copies each `.vel` source to `docs/demos/` and
+  copies the loader to `docs/velith.js`. `scripts/check_demos.mjs` loads each
+  module with the real loader and checks the site controls, links, aria
+  wiring and design tokens: 205 assertions pass.
+- Browser check (Chromium on the local preview): all six demos auto-run and
+  answer correct results, field errors show plain words, Reset and Copy
+  work, Enter submits the guess, key 4 switches demos, the theme switch
+  survives a reload (light stays light, code block stays dark), and the
+  layout is right at 360 px (chips row, one column, no horizontal page
+  scroll) and 1440 px (fixed rail, two columns, no overflow). Controls
+  measure 44 px tall.
+- GitHub Pages enabled from `main` branch, folder `/docs`. Live site:
+  https://opencodepers.github.io/velith/
 - Examples: `hello.vel`, `fib.vel`, `factorial.vel`, `pi.vel`, `points.vel`,
   `shapes.vel`, `lists.vel`, `builtins.vel`.
 - CI workflow (ubuntu, macos, windows; gcc and clang; lint; gitleaks;
   dependency review) and `scripts/lint_repo.mjs`. BLOCKED: `.github/workflows/ci.yml`
   is in the working folder but not pushed, because the given token has no
   `workflow` scope. Until it is pushed, GitHub CI does not run.
-- v0.1.0 and v0.2.0 were tagged in the git history, which was moved to
-  `opencodepers/velith`. Release v0.3.0 is published with notes and a
-  `SHA256SUMS` asset: https://github.com/opencodepers/velith/releases/tag/v0.3.0
+- v0.1.0, v0.2.0 and v0.3.0 were tagged and released. Release v0.3.0 has
+  notes and a `SHA256SUMS` asset:
+  https://github.com/opencodepers/velith/releases/tag/v0.3.0
   Source archives v0.3.0: tar.gz sha256 052e11cf702803892afd69b1e9fb973ccbad409ff678fdc93e9de5b209461467,
   zip sha256 d7a49f7d013a96152f7b3f110d3c90d66868cbbf9ade9782802333e48157cb57.
+- Release v0.4.0: tag and release notes are published from this change; see
+  https://github.com/opencodepers/velith/releases/tag/v0.4.0
 
 ## Next steps (exact)
 

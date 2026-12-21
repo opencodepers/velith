@@ -38,6 +38,11 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Build and check scripts for the demos (`scripts/build_demos.mjs`, `scripts/check_demos.mjs`)
 - [x] Publish the demo site on GitHub Pages: https://opencodepers.github.io/velith/
 - [x] Release v0.3.0
+- [x] Design system in `docs/design-system.html`, linked from README as the design reference (v0.4)
+- [x] Single-screen demo site in `docs/index.html`: rail, six live panels, dark/light theme saved in localStorage, plain-word errors, Reset, Copy, keyboard, share links, custom scrollbars, 44 px targets (v0.4)
+- [x] Sixth demo: Collatz steps with real wasm size and call time (`demos/collatz.vel`)
+- [x] Extend `scripts/check_demos.mjs` for the collatz demo and the new site controls (205 assertions)
+- [x] Release v0.4.0
 - [ ] Confirm CI passes on Linux, macOS and Windows runners
 - [ ] Modules and `import`
 - [ ] `if` as an expression
@@ -79,6 +84,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Phase 6: UI
 
+- [x] Design system 1.0 for the repo (`docs/design-system.html`): tokens, type, mark, components, motion, scrollbars, voice
 - [ ] Shared primitives and design tokens
 - [ ] 50 components and 3 design systems
 - [ ] Scale to 1000+ components and 100+ design systems
