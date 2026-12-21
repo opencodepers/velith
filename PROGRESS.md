@@ -73,8 +73,12 @@ expression, nested functions and string interpolation.
   https://github.com/opencodepers/velith/releases/tag/v0.3.0
   Source archives v0.3.0: tar.gz sha256 052e11cf702803892afd69b1e9fb973ccbad409ff678fdc93e9de5b209461467,
   zip sha256 d7a49f7d013a96152f7b3f110d3c90d66868cbbf9ade9782802333e48157cb57.
-- Release v0.4.0: tag and release notes are published from this change; see
+- Release v0.4.0 is published with notes and a `SHA256SUMS` asset:
   https://github.com/opencodepers/velith/releases/tag/v0.4.0
+  Pages build `built` for `ed39941`; live index, collatz.wasm
+  (`application/wasm`), collatz.vel and design-system.html all return 200.
+  Source archives v0.4.0: tar.gz sha256 c51c1a7d3fa8dbc941f4e8af202e7ab0fea18a9e2495f73efd07ca47c39fc27a,
+  zip sha256 aa0fd6d0fcdfc2d7d9471ac8bf921d35406e86dd9d9a84bbe7bca609b953f554.
 
 ## Next steps (exact)
 
