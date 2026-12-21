@@ -139,6 +139,21 @@ tooling.
   assertions covering the app DOM flow and the bundled playground compiler.
   Typecheck, build/check demos and lint pass.
 
+- Release v0.7.0 is published with notes listing what moved and what is still
+  unsupported: https://github.com/opencodepers/velith/releases/tag/v0.7.0
+  Assets: `velith-v0.7.0.tar.gz` (sha256 4d424d8a49c223d6f738ea47b581f7f79afa4ead6884b175b587d61eb75372d1),
+  `velith-v0.7.0.zip` (sha256 7030d3298951938850fa7aed588e0a5b098c4f3e529861cbfaaf7c728e171fe6)
+  and `SHA256SUMS.txt`.
+  Pages build `built` for `837888d`; live browser check on
+  https://opencodepers.github.io/velith/ shows the tasks app loaded from
+  `tasks.wasm`: typing "Live check ✓" and pressing Add task added a row,
+  pressing a row toggle changed it from open to done and updated the count
+  line, with no console errors. The playground loaded the bundled compiler,
+  compiled and ran all four built-in examples locally (FizzBuzz, Shapes match
+  and DOM + list updated #playground-live with data-ran=yes), and showed a
+  type error as `playground.vel:2:16` with line 2, column 16, with no console
+  errors. The ten-panel demo site still loads with the new Tasks app and
+  Playground links in the top bar and rail footer.
 - Release v0.6.0 is published with notes listing what moved and what is still
   unsupported: https://github.com/opencodepers/velith/releases/tag/v0.6.0
   Assets: `velith-v0.6.0.tar.gz` (sha256 d316899a20038554b22ce57bc8d0bf54af65e12925a58c9a5cec313d7c2ae05c),
