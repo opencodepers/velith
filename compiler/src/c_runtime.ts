@@ -52,9 +52,13 @@ static void vel_print_str(const char* v) {
     puts(v);
 }
 
-static void vel_assert(bool c) {
+static void vel_assert(bool c, int64_t line, const char* msg) {
     if (!c) {
-        fputs("runtime error: assertion failed\\n", stderr);
+        if (msg) {
+            fprintf(stderr, "runtime error: assertion failed at line %" PRId64 ": %s\\n", line, msg);
+        } else {
+            fprintf(stderr, "runtime error: assertion failed at line %" PRId64 "\\n", line);
+        }
         exit(1);
     }
 }

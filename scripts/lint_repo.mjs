@@ -2,6 +2,7 @@
 // Repository lint: no trailing whitespace, no tabs in source, no conflict markers,
 // no private keys. Runs with plain Node, no dependencies.
 
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -49,4 +50,25 @@ if (problems.length > 0) {
   console.error(`\n${problems.length} problem(s) found.`);
   process.exit(1);
 }
-console.log("Repository lint passed.");
+
+// Project tools on the repository's own Velith files (v0.8).
+const checks = [
+  ["velith fmt --check", ["compiler/src/cli.ts", "fmt", "--check", "examples", "demos", "tests-project"]],
+  ["velith lint", ["compiler/src/cli.ts", "lint", "examples", "demos", "tests-project"]],
+  ["velith test", ["compiler/src/cli.ts", "test", "tests-project"]],
+];
+
+for (const [label, args] of checks) {
+  console.log(`\n== ${label} ==`);
+  const r = spawnSync(process.execPath, args, { stdio: "inherit" });
+  if (r.error) {
+    console.error(`Cannot run ${label}: ${r.error.message}`);
+    process.exit(1);
+  }
+  if (r.status !== 0) {
+    console.error(`${label} failed with exit code ${r.status}.`);
+    process.exit(1);
+  }
+}
+
+console.log("\nRepository lint passed.");

@@ -2,6 +2,88 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0030: Tests use `#[test]`; `assert` takes an optional message (v0.8)
+
+Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`
+and `docs/spec/07-toolchain.md`.
+
+Test syntax is a `#[test]` attribute on its own line above a top-level
+`fn`. The only parameters allowed are none and the function must not return
+a value (an explicit `Unit` is accepted); a wrong test signature is E0202.
+`#[test]` is the only attribute the parser accepts; any other `#[...]` or an
+attribute on a non-function is E0202. Tests live in the root file passed to
+`velith test`; imported modules are loaded normally. A test file does not
+need `main`: the test runner lowers the file with `allowNoMain`, then runs
+each test as the C entry point on native and as a fresh Wasm instance on the
+Wasm back end. `velith test` prints `PASS name (native + wasm)` or
+`FAIL name` with a `native:` and/or `wasm:` line, a summary line, and exits
+1 if any test fails; `--filter <text>` keeps tests whose name contains the
+text. Reason: an attribute keeps test functions ordinary functions that the
+existing module and type rules already understand, and it leaves room for
+future attributes.
+
+`assert` now takes one or two arguments: `assert(cond)` or
+`assert(cond, "message")` (E0303 for wrong arity, E0301 for a non-String
+message). On failure both back ends report the source line and the message:
+native `vel_assert` prints `runtime error: assertion failed at line N: msg`
+and exits 1; Wasm calls host import `assert_fail(ptr, line)` (linked only
+when `assert` is used), and the Node driver and `demos/velith.js` throw the
+same `runtime error: assertion failed at line N: msg` text. Reason: a test
+runner without a message and line is not useful, and keeping identical text
+on both targets lets one test check both outputs.
+
+## D-0029: Linter codes W0501 to W0507 and `--deny` (v0.8)
+
+Date: 2026-12-21. Status: accepted. Spec change in
+`docs/spec/07-toolchain.md`.
+
+`velith lint` parses one file at a time, never changes files, and prints
+warnings with a code, line, column, source line with caret and a help line.
+The warning codes are: W0501 unused import, W0502 unused local (`let`/`var`),
+W0503 unreachable code after `return`, `break` or `continue`, W0504 shadowed
+name (a declaration with a name already visible in an enclosing or the same
+scope), W0505 comparing a value with itself with `==` or `!=` (always true
+or always false), W0506 empty block, W0507 top-level function that is never
+called (warning only; `main` and `#[test]` functions are roots, and a
+function that only calls itself counts as uncalled). `--deny` makes every
+warning an error in the output and exits 1, for CI use; without it warnings
+exit 0. Reason: these are the likely bugs and noise that the parser and type
+checker do not report, they are cheap to check from the AST, and W05xx
+keeps lint codes separate from language error codes. Known limit: per-file
+linting cannot see calls from other files or from JavaScript, so exported
+functions in those cases still get W0507.
+
+## D-0028: Formatter canonical style (v0.8)
+
+Date: 2026-12-21. Status: accepted. Spec change in
+`docs/spec/07-toolchain.md`.
+
+`velith fmt` formats the whole grammar from the AST plus a separate comment
+scanner. The rules have no options: 4 spaces per level, LF newlines, no tabs,
+one final newline, no trailing spaces; imports at the top, one per line, no
+blank lines between them, one blank line after the group; one blank line
+between top-level items; K&R braces on the header line, `} else {` and
+`} else if ... {` on one line; empty blocks as `{` newline `}`; spaces
+around binary operators, `=`, `->` and `=>`; one space after `,` and `:`;
+no spaces inside `()`, `[]`, `<>`, or around `::` and `.`. Every multiline
+list, argument list, parameter list, struct, enum and match arm uses a
+trailing comma. Width target is 100 columns including indent: long function
+headers break one parameter per line; long calls, variants, lists and
+struct literals break after the opening bracket with one item per line and
+trailing commas; long binary chains break after the operator with one extra
+indent level because the parser allows continuation only after an operator;
+long `match` and `if` expression conditions break the same way; an `if`
+expression that fits stays on one line. Comments are never changed: a
+standalone comment stays with the next item or statement at that indent, a
+trailing comment stays on the previous line, and block comments keep their
+exact text; a comment inside an expression may move to the next statement or
+block boundary but is never lost. Formatting is idempotent (format twice,
+the second run changes nothing); `velith fmt --check` writes nothing, lists
+files that would change and exits 1. Reason: one deterministic style ends
+style arguments, a single formatter run on all repo `.vel` files proves the
+rules cover real programs, and the idempotence rule makes `--check` usable
+in CI.
+
 ## D-0027: Web DOM module, tasks app and browser playground (v0.7)
 
 Date: 2026-12-21. Status: accepted. Spec changes in

@@ -19,7 +19,8 @@ fn stress(n: Int) -> String {
         return "Use 200000 or less."
     }
     let total = work(n)
-    return "Allocated " + str(n) + " strings and lists in a loop.\nTotal length: " + str(total) + "\nMemory is freed and reused."
+    return "Allocated " + str(n) + " strings and lists in a loop.\nTotal length: " + str(total) +
+        "\nMemory is freed and reused."
 }
 
 fn main() {

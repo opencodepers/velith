@@ -1,0 +1,23 @@
+import math
+
+#[test]
+fn test_add() {
+    assert(math::add(2, 3) == 5, "2 + 3 = 5")
+}
+
+#[test]
+fn test_square() {
+    assert(math::square(4) == 16, "4 squared = 16")
+}
+
+#[test]
+fn test_is_even() {
+    assert(math::is_even(8), "8 is even")
+    assert(!math::is_even(7), "7 is odd")
+}
+
+#[test]
+fn test_negative_numbers() {
+    assert(math::add(-2, 2) == 0, "opposites add to zero")
+    assert(math::square(-3) == 9, "negative squared is positive")
+}

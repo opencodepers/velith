@@ -33,7 +33,8 @@ fn summarize(n: Int) -> String {
         text = text + str(x)
         first = false
     }
-    return "Squares of 1.." + str(n) + ": " + text + "\nCount: " + str(len(xs)) + "\nSum: " + str(sum(xs))
+    return "Squares of 1.." + str(n) + ": " + text + "\nCount: " + str(len(xs)) + "\nSum: " +
+        str(sum(xs))
 }
 
 fn main() {

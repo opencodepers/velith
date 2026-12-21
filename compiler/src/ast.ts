@@ -5,6 +5,8 @@ import type { Pos } from "./diagnostics.ts";
 export interface Node {
   pos: Pos;
   endCol?: number;
+  /** Source offset of the closing delimiter, when the node has one. */
+  endOffset?: number;
 }
 
 export interface Ident extends Node {
@@ -33,6 +35,7 @@ export interface StructDecl extends Node {
   kind: "struct";
   name: Ident;
   fields: FieldDecl[];
+  closeOffset?: number;
 }
 
 export interface FieldDecl extends Node {
@@ -44,6 +47,7 @@ export interface EnumDecl extends Node {
   kind: "enum";
   name: Ident;
   variants: VariantDecl[];
+  closeOffset?: number;
 }
 
 export interface VariantDecl extends Node {
@@ -58,6 +62,8 @@ export interface FnDecl extends Node {
   params: Param[];
   returnType: TypeExpr | null;
   body: Block;
+  /** True when the function has a `#[test]` attribute. */
+  test?: boolean;
 }
 
 export interface Param extends Node {
@@ -246,6 +252,7 @@ export interface MatchExpr extends Node {
   kind: "match";
   scrutinee: Expr;
   arms: MatchArm[];
+  closeOffset?: number;
 }
 
 export interface ListLit extends Node {

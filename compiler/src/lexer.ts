@@ -55,7 +55,8 @@ export type TokenKind =
   | "=>"
   | "["
   | "]"
-  | "->";
+  | "->"
+  | "#";
 
 export interface Token {
   kind: TokenKind;
@@ -302,7 +303,7 @@ export function tokenize(file: string, source: string): Token[] {
     }
 
     // One-character operators.
-    const oneKinds: TokenKind[] = ["+", "-", "*", "/", "%", "=", "<", ">", "!", "(", ")", "{", "}", ",", ":", ";", ".", "[", "]"];
+    const oneKinds: TokenKind[] = ["+", "-", "*", "/", "%", "=", "<", ">", "!", "(", ")", "{", "}", ",", ":", ";", ".", "[", "]", "#"];
     if (oneKinds.includes(ch as TokenKind)) {
       const l = line;
       const c = col;

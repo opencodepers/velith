@@ -9,7 +9,73 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Standard library, formatter, linter, test runner and package manager.
+- Standard library, package manager, debugger, language server and closures.
+
+## [0.8.0] - 2026-12-21
+
+Phase 2 developer tools are real: a deterministic formatter, a linter with
+seven rules, and a test runner that runs `#[test]` functions on both back
+ends. Early development; syntax can still change.
+
+### Added
+
+- `velith fmt [--check] [file|dir ...]` (D-0028, spec
+  `docs/spec/07-toolchain.md`): a whole-grammar AST formatter with a
+  separate comment scanner. 4-space indent, LF, imports grouped at the top,
+  one blank line between top-level items, K&R braces and `} else {`,
+  trailing commas in every multiline list/args/params/struct/enum/match,
+  width target 100 columns with containers breaking one item per line and
+  binary chains breaking after the operator. Comments keep their exact text
+  and stay with their item or line. Formatting is idempotent; `--check`
+  writes nothing, lists files that would change and exits 1. All 26 repo
+  `.vel` files in `examples/`, `demos/` and `tests-project/` are formatted.
+- `velith lint [--deny] [file|dir ...]` (D-0029): warnings with code, line,
+  column, caret, plain message and help line. Rules: W0501 unused import,
+  W0502 unused local, W0503 unreachable code after `return`/`break`/`continue`,
+  W0504 shadowed name, W0505 self-comparison (`==`/`!=`), W0506 empty block,
+  W0507 top-level function never called (warning only; `main` and tests are
+  roots). `--deny` prints `error[Wxxxx]` and exits 1 for CI.
+- `velith test [--filter <text>] [file|dir ...]` (D-0030): test functions
+  are top-level `fn`s marked with `#[test]` (no parameters, no return value;
+  E0202 otherwise). Test files need no `main`. Each test runs on the native
+  C back end and a fresh Wasm instance; output is
+  `PASS name (native + wasm)` or `FAIL name` with `native:` and `wasm:`
+  lines, a summary `tests: P passed, F failed (T total)`, and exit 1 when
+  any test fails. `--filter` selects tests by name substring.
+- `assert(cond, "message")` optional message on both back ends; failure
+  reports `runtime error: assertion failed at line N: message`. Native uses
+  `vel_assert(cond, line, message)`; Wasm calls host import
+  `assert_fail(ptr, line)` (linked only when `assert` is used), handled by
+  the Node driver and `demos/velith.js`.
+- Example test project in `tests-project/`: `math.vel` module and
+  `math_test.vel` with four passing `#[test]` functions.
+- Compiler tests: 20 new tests (165 total) in `compiler/tests/tools.test.ts`
+  cover formatter output, comment preservation, escaping, wrapping,
+  idempotence on every repo `.vel` file, `fmt --check`, each lint rule,
+  `--deny`, test discovery/signature errors, both back ends, failure message
+  and line, `--filter` and CLI exit codes.
+- Package scripts in `compiler/`: `npm run fmt:check`, `npm run lint`,
+  `npm run test:velith`. `scripts/lint_repo.mjs` now runs them on the repo's
+  own `.vel` files.
+
+### Changed
+
+- Rebuilt the playground compiler bundle (`docs/playground-compiler.js`)
+  with the parser and `assert` changes.
+- Rebuilt demos and copied the formatted `.vel` sources to `docs/demos/`;
+  all 376 demo assertions pass on both back ends.
+- Version is 0.8.0.
+
+### Notes
+
+- `velith test` needs a C compiler for the native run, as other native
+  commands do.
+- The linter works one file at a time: exported functions that are only
+  called from another file or from JavaScript can still get W0507.
+- `npm run lint` on the repo prints W0507 warnings for demo handler functions
+  and `tests-project/math.vel` helpers (exit 0); use `--deny` only where
+  those are not expected.
+- CI workflow is still not pushed (token has no `workflow` scope).
 
 ## [0.7.0] - 2026-12-21
 

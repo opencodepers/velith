@@ -1,6 +1,9 @@
 import web
 
-enum Status { Open, Done }
+enum Status {
+    Open,
+    Done,
+}
 
 struct Task {
     text: String,

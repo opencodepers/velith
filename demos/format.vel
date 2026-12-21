@@ -1,4 +1,7 @@
-enum Parity { Even, Odd }
+enum Parity {
+    Even,
+    Odd,
+}
 
 fn parity(n: Int) -> Parity {
     return if n % 2 == 0 { Parity::Even } else { Parity::Odd }

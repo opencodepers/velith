@@ -118,13 +118,34 @@ export class Parser {
       this.skipSeparators();
     }
     while (!this.check("eof")) {
+      let isTest = false;
+      let attrPos: Pos | null = null;
+      while (this.check("#")) {
+        const hash = this.advance();
+        attrPos = this.posOf(hash);
+        this.expect("[", "`[` after `#`");
+        const nameTok = this.peek();
+        if (nameTok.kind !== "ident" || nameTok.text !== "test") {
+          throw err("E0202", `unknown attribute \`${nameTok.text}\``, this.posOf(nameTok), Math.max(1, nameTok.text.length), "the only attribute is `#[test]`");
+        }
+        this.advance();
+        this.expect("]", "`]` to close the attribute");
+        isTest = true;
+        this.skipNewlines();
+      }
       const t = this.peek();
       if (t.kind === "fn") {
-        items.push(this.parseFn());
+        const fn = this.parseFn();
+        if (isTest) fn.test = true;
+        items.push(fn);
       } else if (t.kind === "struct") {
+        if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
         items.push(this.parseStruct());
       } else if (t.kind === "enum") {
+        if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
         items.push(this.parseEnum());
+      } else if (isTest) {
+        throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
       } else if (t.kind === "import") {
         throw err("E0203", "imports must come before other items", this.posOf(t), t.text.length, "move all `import` lines to the top of the file");
       } else if (t.kind === "as") {
@@ -183,8 +204,8 @@ export class Parser {
       const bad = this.peek();
       throw err("E0202", `expected \`,\` or a newline after the field, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
     }
-    this.expect("}", "`}` to close the struct fields");
-    return { kind: "struct", name, fields, pos: this.posOf(kw), endCol: name.endCol };
+    const close = this.expect("}", "`}` to close the struct fields");
+    return { kind: "struct", name, fields, pos: this.posOf(kw), endCol: name.endCol, closeOffset: close.offset };
   }
 
   private parseEnum(): EnumDecl {
@@ -232,8 +253,8 @@ export class Parser {
       const bad = this.peek();
       throw err("E0202", `expected \`,\` or a newline after the variant, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
     }
-    this.expect("}", "`}` to close the enum variants");
-    return { kind: "enum", name, variants, pos: this.posOf(kw), endCol: name.endCol };
+    const close = this.expect("}", "`}` to close the enum variants");
+    return { kind: "enum", name, variants, pos: this.posOf(kw), endCol: name.endCol, closeOffset: close.offset };
   }
 
   private parseFn(): FnDecl {
@@ -343,8 +364,8 @@ export class Parser {
       const bad = this.peek();
       throw err("E0202", `expected a newline or \`;\` after the statement, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
     }
-    this.expect("}", "`}` to close the block");
-    return { stmts, pos: this.posOf(open), endCol: open.endCol };
+    const close = this.expect("}", "`}` to close the block");
+    return { stmts, pos: this.posOf(open), endCol: open.endCol, endOffset: close.offset };
   }
 
   private parseStmt(): Stmt {
@@ -694,8 +715,8 @@ export class Parser {
       const bad = this.peek();
       throw err("E0202", `expected \`,\` or a newline after the match arm, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
     }
-    this.expect("}", "`}` to close the match");
-    return { kind: "match", scrutinee, arms, pos: this.posOf(kw) };
+    const close = this.expect("}", "`}` to close the match");
+    return { kind: "match", scrutinee, arms, pos: this.posOf(kw), closeOffset: close.offset };
   }
 
   private parseStructLit(nameTok: Token): Expr {

@@ -5,8 +5,8 @@ structs, enums, `match`, lists and generic functions, v0.2; String
 concatenation, `to_string` and the Wasm String target, v0.3; `for x in list`,
 Wasm lists/structs/enums/`match` and memory freeing, v0.5; modules/imports,
 `if` expressions, nested functions and string interpolation, v0.6; the
-built-in `web` module and its `Node` type, v0.7). Items marked planned are
-not parsed yet.
+built-in `web` module and its `Node` type, v0.7; the `#[test]` attribute and
+the optional `assert` message, v0.8). Items marked planned are not parsed yet.
 
 ## Lexical rules
 
@@ -39,7 +39,7 @@ This EBNF describes the v0.1 core. `NEWLINE` and `;` both end a statement.
 ```ebnf
 program     = { import_decl } { fn_decl | struct_decl | enum_decl } ;
 import_decl = "import" IDENT [ "as" IDENT ] ;
-fn_decl     = "fn" IDENT [ "<" IDENT { "," IDENT } [ "," ] ">" ]
+fn_decl     = [ "#" "[" "test" "]" ] "fn" IDENT [ "<" IDENT { "," IDENT } [ "," ] ">" ]
               "(" [ params ] ")" [ "->" type ] block ;
 struct_decl = "struct" IDENT "{" { IDENT ":" type } "}" ;
 enum_decl   = "enum" IDENT "{" { variant } "}" ;
@@ -94,13 +94,15 @@ Notes:
 
 - Top-level items are `fn`, `struct` and `enum` declarations. The order does
   not matter: a function can call or use a type declared later in the file.
+- `#[test]` before a top-level `fn` marks a test (v0.8). It is the only
+  attribute. A test function takes no parameters and returns no value; the
+  test runner uses the function as an entry point in the root file only.
 - Parameter types are required. The return type is optional. If it is
   omitted, the compiler infers it from the `return` statements. A function
   with no `return` value has type `Unit`.
 - There is no overloading. Two functions with the same name are an error.
-- Nested functions are planned (phase 2).
-- `if` is a statement in v0.1, not an expression. `if` expressions are
-  planned (phase 2).
+- Nested functions are implemented (v0.6). See "Nested functions" below.
+- `if` is both a statement and an expression (v0.6).
 - Conditions need no parentheses. Braces are always required.
 
 ## Statements
@@ -412,7 +414,7 @@ Rules:
 | `int(x)` | `Float`, `String` | `Int` | Implemented (native and Wasm) |
 | `float(x)` | `Int`, `String` | `Float` | Implemented (native and Wasm) |
 | `push(list, value)` | `List<T>` and `T` | `Unit` | Implemented (native and Wasm) |
-| `assert(cond)` | `Bool` | `Unit` | Implemented (native and Wasm) |
+| `assert(cond [, "message"])` | `Bool`, optional `String` | `Unit` | Implemented (native and Wasm) |
 | `input()` | none | `String` | Planned (phase 2) |
 
 `print` writes the value and a newline. `Float` prints with up to 15
@@ -430,8 +432,12 @@ significant digits (the C format `%.15g`). `Bool` prints `true` or `false`.
   `Float` from a string (decimal or exponent form). Bad input or a result
   out of range stops the program with a runtime error.
 - `assert(cond)` does nothing when `cond` is `true`. When it is `false`,
-  the program prints `runtime error: assertion failed` to standard error
-  and exits with code 1 (in Wasm it traps).
+  the program prints `runtime error: assertion failed at line N` to standard
+  error and exits with code 1 (in Wasm it traps with `unreachable`). The
+  optional second argument is a message string: `assert(x == 5, "x must be 5")`
+  adds `: x must be 5` after the line number. Wrong argument count gives
+  E0303; a non-String message gives E0301. Both back ends report the same
+  line number and message (v0.8).
 - `push(list, value)` adds one element at the end of the list.
 - A built-in name cannot be used as a function name or a variable name.
 
@@ -442,3 +448,5 @@ significant digits (the C format `%.15g`). `Bool` prints `true` or `false`.
   exit code.
 - A program without `main` is an error when the target is an executable.
   A library target (planned, phase 2) does not need `main`.
+- A test file run with `velith test` does not need `main`: each `#[test]`
+  function is compiled as an entry point on both back ends (v0.8).
