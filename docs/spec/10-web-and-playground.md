@@ -1,8 +1,9 @@
 # 10. Web DOM API, tasks app and browser playground
 
-Status: implemented in v0.7.0 (Wasm back end only). The C back end does not
-support the web DOM API yet; a program that uses `web` gives E0401 when built
-for native.
+Status: implemented in v0.7.0 (Wasm back end only); stateful `web::on`
+closure handlers and the budget app were added in v0.12 (spec 13). The C back
+end does not support the web DOM API yet; a program that uses `web` gives
+E0401 when built for native.
 
 ## The `web` module (implemented, v0.7)
 
@@ -23,7 +24,7 @@ real DOM and has no framework.
 | `get_attr` | `get_attr(node: Node, name: String) -> String` | Read one HTML attribute. A missing attribute gives `""`. |
 | `get_value` | `get_value(node: Node) -> String` | Read the value of an input, text area or select. |
 | `set_value` | `set_value(node: Node, text: String) -> Unit` | Set the value of an input, text area or select. |
-| `on` | `on(node: Node, event: String, handler_name: String) -> Unit` | Add a DOM event listener. The listener calls the exported top-level Velith function named `handler_name`. |
+| `on` | `on(node: Node, event: String, handler: String) -> Unit` or function value `fn() -> Unit` / `fn(Node) -> Unit` (v0.12) | Add a DOM event listener. A String names an exported top-level Velith function; a function value may be a capturing closure (see [13-apps-and-stdlib.md](13-apps-and-stdlib.md)). |
 | `clear_children` | `clear_children(node: Node) -> Unit` | Remove all child nodes. |
 | `log` | `log(text: String) -> Unit` | Write one line to the host log (`console.log` in the browser, or the `onLog` callback). |
 
@@ -41,11 +42,13 @@ Rules:
   reads them at call time. Returned strings (`get_attr`, `get_value`) are
   fresh Wasm strings allocated with `__vel_alloc`.
 - Event handler functions take no arguments or one `Node` argument. The host
-  passes the event's current target (the element that has the listener) as
-  the `Node` argument, and calls no-argument handlers with no arguments. A
-  handler name must name an exported top-level function of the root file.
-  Nested functions, generic instances and imported module functions are not
-  exported and cannot be handlers.
+  passes the event target (`ev.target` when present, else the bound element)
+  as the `Node` argument (v0.12), and calls no-argument handlers with no
+  arguments. A String handler name must name an exported top-level function
+  of the root file. A function value handler may be a nested capturing
+  closure created with `web::on`; the module exports `__vel_drop_closure`,
+  `__vel_call_closure0` and `__vel_call_closure1`, and the loader drops the
+  old closure when a node and event get a new handler.
 - `web::log` is separate from `print`. `print` writes to the console line
   callback used by demos; `web::log` writes to the host log callback.
 - Wasm imports used by `web` live in module `env` with names
@@ -59,7 +62,10 @@ Rules:
 ## DOM app on the site (v0.7)
 
 `demos/tasks.vel` is a small task list app compiled to `docs/demos/tasks.wasm`.
-`docs/app.html` is its page in the same design system. The page loads the
+`docs/app.html` is its page in the same design system. `demos/budget.vel`
+(v0.12) is the second app, a budget tracker compiled to
+`docs/demos/budget.wasm` with page `docs/budget.html`: capturing handlers
+share `List<Expense>` and filter cells, and the rail filters by category. The page loads the
 Wasm module with `docs/velith.js` and calls `main`. The Velith program binds
 the buttons with `web::on`, reads the `#task-input` value, appends task rows
 with `web::create`/`web::append`, toggles status with `web::set_attr` and
@@ -98,9 +104,10 @@ separate landing page.
   rebuild the bundle after changing `stdlib/`.
 - **Ready projects.** At bundle build time the script reads the playground
   sources from `examples/` and injects `PRESETS` (`virtual:velith-presets`).
-  Five presets are generated and cannot drift from the repository files:
+  Six presets are generated and cannot drift from the repository files:
   XOR training (`examples/train_xor.vel`), DOM panel
-  (`examples/playground/dom.vel`), struct + match + list
+  (`examples/playground/dom.vel`), stateful handler
+  (`examples/playground/state.vel`), struct + match + list
   (`examples/playground/types.vel`), two-file module
   (`examples/playground/modules/main.vel` and `math.vel`), and tensor shapes
   + matmul (`examples/playground/tensor_shapes.vel`).
@@ -133,6 +140,7 @@ separate landing page.
 - The DOM API is intentionally small: elements, text, attributes, values,
   events, clearing and logging. It has no CSS style setter, no query
   selector, no form submit helper and no fetch API yet.
-- There is no async event handler and no event object beyond the current
-  target node. Handlers cannot capture variables (nested functions still do
-  not capture, D-0026).
+- There is no async event handler and no event object beyond the target
+  node. Stateful handlers use a function value with shared list cells since
+  v0.12; there is still no mutable capture by reference, no event object
+  beyond the target node, and no fetch helper.

@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram } from "./modules.ts";
 
-export const VERSION = "0.10.0";
+export const VERSION = "0.12.0";
 
 /** Lex, parse, type-check and lower to typed IR. Throws CompileError. */
 export function compileSource(file: string, source: string, options: CheckOptions = {}): IrModule {
@@ -208,22 +208,194 @@ export function instantiateWasm(
     new Uint8Array(buf)[ptr + 4 + encoded.length] = 0;
     return ptr;
   };
-  const imports = {
-    env: {
-      print_i64: (v: bigint): void => onPrint("Int", v.toString()),
-      print_f64: (v: number): void => onPrint("Float", formatG(v)),
-      print_bool: (v: number): void => onPrint("Bool", v !== 0 ? "true" : "false"),
-      print_str: (ptr: number): void => onPrint("String", readString(ptr)),
-      str_f64: (v: number): number => writeString(formatG(v)),
-      parse_i64: (ptr: number): bigint => parseVelithI64(readString(ptr)),
-      parse_f64: (ptr: number): number => parseVelithF64(readString(ptr)),
-      assert_fail: (ptr: number, line: bigint): void => {
-        const msg = ptr ? readString(ptr) : "";
-        const where = `assertion failed at line ${line.toString()}${msg ? `: ${msg}` : ""}`;
-        throw new WebAssembly.RuntimeError(`unreachable: ${where}`);
-      },
-    },
+  const alloc = (n: number): number => (instance!.exports.__vel_alloc as (n: number) => number)(n);
+  const readBytes = (ptr: number): Uint8Array => {
+    const buf = memory().buffer;
+    const len = new DataView(buf).getInt32(ptr, true);
+    return new Uint8Array(buf, ptr + 4, len).slice();
   };
+  const byteIndexOf = (hay: Uint8Array, needle: Uint8Array): number => {
+    if (needle.length === 0) return 0;
+    outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+      return i;
+    }
+    return -1;
+  };
+  const utf8Len = (c: number): number => {
+    if (c < 0x80) return 1;
+    if ((c & 0xe0) === 0xc0) return 2;
+    if ((c & 0xf0) === 0xe0) return 3;
+    if ((c & 0xf8) === 0xf0) return 4;
+    return 1;
+  };
+  const buildStringList = (parts: string[]): number => {
+    const ptrs = parts.map((p) => writeString(p));
+    const n = ptrs.length;
+    const dataPtr = n > 0 ? alloc(n * 8) : 0;
+    const listPtr = alloc(24);
+    const dv = new DataView(memory().buffer);
+    dv.setBigInt64(listPtr, BigInt(n), true);
+    dv.setBigInt64(listPtr + 8, BigInt(n), true);
+    dv.setInt32(listPtr + 16, dataPtr, true);
+    for (let i = 0; i < n; i++) {
+      dv.setInt32(dataPtr + i * 8, ptrs[i]!, true);
+      dv.setInt32(dataPtr + i * 8 + 4, 0, true);
+    }
+    return listPtr;
+  };
+  const f64FromBits = (bits: bigint): number => {
+    const b = new ArrayBuffer(8);
+    const dv = new DataView(b);
+    dv.setBigInt64(0, bits, true);
+    return dv.getFloat64(0, true);
+  };
+  const retainPtr = (ptr: number): void => {
+    if (!ptr) return;
+    const dv = new DataView(memory().buffer);
+    const ref = dv.getInt32(ptr - 16, true);
+    if (ref !== -1) dv.setInt32(ptr - 16, ref + 1, true);
+  };
+  const compareUtf8 = (a: Uint8Array, b: Uint8Array): number => {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1;
+    return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+  };
+  const splitMix = (seed: bigint): number => {
+    const mask = (1n << 64n) - 1n;
+    let x = BigInt.asUintN(64, seed + 0x9e3779b97f4a7c15n);
+    x = BigInt.asUintN(64, (x ^ (x >> 30n)) * 0xbf58476d1ce4e5b9n);
+    x = BigInt.asUintN(64, (x ^ (x >> 27n)) * 0x94d049bb133111ebn);
+    x = BigInt.asUintN(64, x ^ (x >> 31n));
+    return Number((x >> 11n) & mask) / 9007199254740992;
+  };
+  const env: Record<string, (...args: never[]) => unknown> = {
+    print_i64: ((v: bigint): void => onPrint("Int", v.toString())) as never,
+    print_f64: ((v: number): void => onPrint("Float", formatG(v))) as never,
+    print_bool: ((v: number): void => onPrint("Bool", v !== 0 ? "true" : "false")) as never,
+    print_str: ((ptr: number): void => onPrint("String", readString(ptr))) as never,
+    str_f64: ((v: number): number => writeString(formatG(v))) as never,
+    parse_i64: ((ptr: number): bigint => parseVelithI64(readString(ptr))) as never,
+    parse_f64: ((ptr: number): number => parseVelithF64(readString(ptr))) as never,
+    assert_fail: ((ptr: number, line: bigint): void => {
+      const msg = ptr ? readString(ptr) : "";
+      const where = `assertion failed at line ${line.toString()}${msg ? `: ${msg}` : ""}`;
+      throw new WebAssembly.RuntimeError(`unreachable: ${where}`);
+    }) as never,
+    str_split: ((ptr: number, sepPtr: number): number => {
+      const s = readString(ptr);
+      const sep = readString(sepPtr);
+      if (s.length === 0) return buildStringList([]);
+      return buildStringList(sep.length === 0 ? Array.from(s) : s.split(sep));
+    }) as never,
+    str_join: ((listPtr: number, sepPtr: number): number => {
+      const dv = new DataView(memory().buffer);
+      const len = Number(dv.getBigInt64(listPtr, true));
+      const data = dv.getInt32(listPtr + 16, true);
+      const parts: string[] = [];
+      for (let i = 0; i < len; i++) parts.push(readString(new DataView(memory().buffer).getInt32(data + i * 8, true)));
+      return writeString(parts.join(readString(sepPtr)));
+    }) as never,
+    str_trim: ((ptr: number): number => writeString(readString(ptr).replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ""))) as never,
+    str_replace: ((ptr: number, fromPtr: number, toPtr: number): number => {
+      const s = readString(ptr);
+      const from = readString(fromPtr);
+      const to = readString(toPtr);
+      return writeString(from.length === 0 ? s : s.split(from).join(to));
+    }) as never,
+    str_contains: ((ptr: number, subPtr: number): number => (readString(ptr).includes(readString(subPtr)) ? 1 : 0)) as never,
+    str_index_of: ((ptr: number, subPtr: number): bigint => {
+      const hay = readBytes(ptr);
+      const needle = readBytes(subPtr);
+      return BigInt(byteIndexOf(hay, needle));
+    }) as never,
+    str_starts_with: ((ptr: number, prefixPtr: number): number => (readString(ptr).startsWith(readString(prefixPtr)) ? 1 : 0)) as never,
+    str_ends_with: ((ptr: number, suffixPtr: number): number => (readString(ptr).endsWith(readString(suffixPtr)) ? 1 : 0)) as never,
+    str_upper: ((ptr: number): number => writeString(readString(ptr).replace(/[a-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 32)))) as never,
+    str_lower: ((ptr: number): number => writeString(readString(ptr).replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)))) as never,
+    str_char_at: ((ptr: number, idx: bigint): number => {
+      const bytes = readBytes(ptr);
+      const i = Number(idx);
+      if (i < 0 || i >= bytes.length) return writeString("");
+      if ((bytes[i]! & 0xc0) === 0x80) return writeString("");
+      let len = utf8Len(bytes[i]!);
+      if (i + len > bytes.length) len = 1;
+      return writeString(new TextDecoder().decode(bytes.subarray(i, i + len)));
+    }) as never,
+    str_slice: ((ptr: number, start: bigint, end: bigint): number => {
+      const bytes = readBytes(ptr);
+      let s = Number(start);
+      let e = Number(end);
+      if (s < 0) s = 0;
+      if (e > bytes.length) e = bytes.length;
+      if (s >= e) return writeString("");
+      return writeString(new TextDecoder().decode(bytes.subarray(s, e)));
+    }) as never,
+    list_index_of: ((listPtr: number, valueBits: bigint, kind: number): bigint => {
+      const dv = new DataView(memory().buffer);
+      const len = Number(dv.getBigInt64(listPtr, true));
+      const data = dv.getInt32(listPtr + 16, true);
+      const vPtr = Number(valueBits & 0xffffffffn);
+      const vStr = kind === 3 ? readString(vPtr) : "";
+      for (let i = 0; i < len; i++) {
+        const addr = data + i * 8;
+        const d = new DataView(memory().buffer);
+        if (kind === 0) {
+          if (d.getBigInt64(addr, true) === valueBits) return BigInt(i);
+        } else if (kind === 1) {
+          if (d.getFloat64(addr, true) === f64FromBits(valueBits)) return BigInt(i);
+        } else if (kind === 2) {
+          if ((d.getInt32(addr, true) !== 0) === ((valueBits & 1n) !== 0n)) return BigInt(i);
+        } else if (readString(d.getInt32(addr, true)) === vStr) {
+          return BigInt(i);
+        }
+      }
+      return -1n;
+    }) as never,
+    list_sort: ((listPtr: number, kind: number): number => {
+      const dv = new DataView(memory().buffer);
+      const len = Number(dv.getBigInt64(listPtr, true));
+      const data = dv.getInt32(listPtr + 16, true);
+      const vals: { bits: bigint; ptr: number; num: number; bytes: Uint8Array }[] = [];
+      for (let i = 0; i < len; i++) {
+        const addr = data + i * 8;
+        if (kind === 0) {
+          vals.push({ bits: dv.getBigInt64(addr, true), ptr: 0, num: 0, bytes: new Uint8Array() });
+        } else if (kind === 1) {
+          vals.push({ bits: 0n, ptr: 0, num: dv.getFloat64(addr, true), bytes: new Uint8Array() });
+        } else {
+          const p = dv.getInt32(addr, true);
+          vals.push({ bits: 0n, ptr: p, num: 0, bytes: readBytes(p) });
+        }
+      }
+      vals.sort((a, b) => {
+        if (kind === 0) return a.bits < b.bits ? -1 : a.bits > b.bits ? 1 : 0;
+        if (kind === 1) return a.num < b.num ? -1 : a.num > b.num ? 1 : 0;
+        return compareUtf8(a.bytes, b.bytes);
+      });
+      const dataOut = len > 0 ? alloc(len * 8) : 0;
+      const listOut = alloc(24);
+      const out = new DataView(memory().buffer);
+      out.setBigInt64(listOut, BigInt(len), true);
+      out.setBigInt64(listOut + 8, BigInt(len), true);
+      out.setInt32(listOut + 16, dataOut, true);
+      for (let i = 0; i < len; i++) {
+        const v = vals[i]!;
+        if (kind === 0) out.setBigInt64(dataOut + i * 8, v.bits, true);
+        else if (kind === 1) out.setFloat64(dataOut + i * 8, v.num, true);
+        else {
+          retainPtr(v.ptr);
+          out.setInt32(dataOut + i * 8, v.ptr, true);
+          out.setInt32(dataOut + i * 8 + 4, 0, true);
+        }
+      }
+      return listOut;
+    }) as never,
+    pow_f64: ((a: number, b: number): number => Math.pow(a, b)) as never,
+    round_f64: ((x: number): number => (x < 0 ? -Math.floor(-x + 0.5) : Math.floor(x + 0.5))) as never,
+    random_f64: ((seed: bigint): number => splitMix(seed)) as never,
+  };
+  const imports = { env };
   const module = new WebAssembly.Module(bytes as unknown as BufferSource);
   instance = new WebAssembly.Instance(module, imports);
   return { instance, readString, writeString };

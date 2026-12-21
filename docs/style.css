@@ -287,6 +287,77 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .app-notes{margin:0 0 4px; padding-left:18px; display:flex; flex-direction:column; gap:10px; font-size:13.5px; line-height:1.55; color:var(--muted)}
 .app-notes code{color:var(--text)}
 
+/* Budget app (v0.12) */
+.budget-form{display:flex; flex-direction:column; gap:10px}
+.budget-fields{display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.7fr) minmax(0,.8fr) auto; gap:8px; align-items:end}
+.budget-field{display:flex; flex-direction:column; gap:6px; min-width:0}
+.budget-field label{font-size:12.5px; font-weight:500}
+.budget-field input,.budget-field select{
+  min-height:44px; width:100%; min-width:0; padding:10px 12px; background:var(--surface-2);
+  border:1px solid var(--line-strong); border-radius:var(--r-2); font-size:14px; color:var(--text);
+  transition:border-color var(--t-1), box-shadow var(--t-1);
+}
+.budget-field input:focus,.budget-field select:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
+.budget-field input[aria-invalid="true"]{border-color:var(--bad); box-shadow:0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent)}
+.budget-field-btn .btn{min-height:44px; white-space:nowrap}
+.budget-summary{
+  display:flex; align-items:baseline; flex-wrap:wrap; gap:10px; margin:0 0 12px; padding:14px 16px;
+  background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-3);
+}
+.budget-summary strong{font:400 30px/1 var(--serif); letter-spacing:-.01em}
+.budget-count{margin-left:auto; font:500 11px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--faint)}
+.expense-empty{margin:0 0 10px; font-size:13px; color:var(--faint)}
+.expense-empty:empty{display:none}
+.expense-list{
+  list-style:none; margin:0; padding:0 4px 0 0; display:flex; flex-direction:column; gap:8px;
+  max-height:340px; overflow-y:auto; scrollbar-color:var(--line-strong) transparent;
+}
+.expense-list::-webkit-scrollbar{width:10px}
+.expense-list::-webkit-scrollbar-track{background:transparent}
+.expense-list::-webkit-scrollbar-thumb{background:var(--line-strong); border:3px solid var(--surface); border-radius:999px}
+.expense-list::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+.expense-row{
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto auto; align-items:center; gap:10px;
+  padding:10px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-3);
+}
+.expense-label{font-size:14px; overflow-wrap:anywhere}
+.expense-tag{
+  font:500 10.5px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; padding:5px 8px;
+  border-radius:var(--r-full); border:1px solid var(--line-strong); color:var(--muted); white-space:nowrap;
+}
+.expense-tag[data-category="Food"],.cat-dot[data-category="Food"]{color:var(--ok); border-color:color-mix(in srgb, var(--ok) 55%, transparent)}
+.expense-tag[data-category="Home"],.cat-dot[data-category="Home"]{color:var(--info); border-color:color-mix(in srgb, var(--info) 55%, transparent)}
+.expense-tag[data-category="Travel"],.cat-dot[data-category="Travel"]{color:var(--warn); border-color:color-mix(in srgb, var(--warn) 55%, transparent)}
+.expense-tag[data-category="Other"],.cat-dot[data-category="Other"]{color:var(--muted); border-color:var(--line-strong)}
+.expense-amount{font:500 13.5px/1 var(--mono); white-space:nowrap}
+.expense-del{
+  min-height:40px; padding:0 12px; border-radius:var(--r-full); cursor:pointer;
+  font:500 11px/1 var(--mono); letter-spacing:.06em; text-transform:uppercase;
+  border:1px solid var(--line-strong); background:transparent; color:var(--muted);
+  transition:background var(--t-1), color var(--t-1), border-color var(--t-1), transform var(--t-1);
+}
+.expense-del:hover{border-color:var(--bad); color:var(--bad); background:color-mix(in srgb, var(--bad) 8%, transparent)}
+.expense-del:active{transform:scale(.97)}
+.budget-cats{list-style:none; margin:0 0 16px; padding:0; display:flex; flex-direction:column; gap:8px}
+.budget-cats li{
+  display:grid; grid-template-columns:10px minmax(0,1fr) auto; align-items:center; gap:10px;
+  padding:10px 12px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-3); font-size:13.5px;
+}
+.budget-cats strong{font:500 13px/1 var(--mono)}
+.cat-dot{width:8px; height:8px; border-radius:50%; border:1px solid currentColor; background:currentColor}
+@media (max-width:900px){
+  .budget-fields{grid-template-columns:1fr 1fr}
+  .budget-field-btn{grid-column:1 / -1}
+  .budget-field-btn .btn{width:100%}
+}
+@media (max-width:520px){
+  .budget-fields{grid-template-columns:1fr}
+  .expense-row{grid-template-columns:minmax(0,1fr) auto; row-gap:6px}
+  .expense-amount{grid-column:1}
+  .expense-del{grid-column:2; grid-row:2}
+  .expense-tag{grid-column:2; grid-row:1; justify-self:end}
+}
+
 /* Playground */
 .pg-grid{grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr)}
 .pg-examples{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px}

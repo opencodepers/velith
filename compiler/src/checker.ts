@@ -114,7 +114,14 @@ interface FnContext {
   loopDepth: number;
 }
 
-const BUILTINS = new Set(["print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold"]);
+const BUILTINS = new Set([
+  "print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold",
+  "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
+  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float",
+  "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
+  "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
+]);
+const LIST_SEARCH_TYPES = new Set(["Int", "Float", "Bool", "String"]);
 const PRIMITIVES = new Set(["Int", "Float", "Bool", "String", "Unit"]);
 
 export interface CheckOptions {
@@ -1154,6 +1161,38 @@ class Checker {
   private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
     const webOp = webOpFromCanonical(e.callee);
+    if (webOp === "on") {
+      const display = "web::on";
+      if (e.args.length !== 3) {
+        throw err("E0303", `\`${display}\` takes 3 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, "the signature is `web::on(node, event, handler)`");
+      }
+      const nodeArg = e.args[0]!;
+      const eventArg = e.args[1]!;
+      const handlerArg = e.args[2]!;
+      this.unify(NODE, this.checkExpr(nodeArg, NODE), nodeArg.pos, "argument 1 of `web::on` has type `Node`");
+      this.unify(STRING, this.checkExpr(eventArg, STRING), eventArg.pos, "argument 2 of `web::on` has type `String`");
+      const ht = this.checkExpr(handlerArg);
+      const hr = resolve(ht);
+      if (hr.kind === "String") {
+        this.webCalls.set(e, "on");
+        return UNIT;
+      }
+      if (hr.kind === "Fn") {
+        const paramsOk = hr.params.length === 0 || (hr.params.length === 1 && resolve(hr.params[0]!).kind === "Node");
+        const retKind = resolve(hr.ret).kind;
+        if (paramsOk && retKind === "Var") {
+          (resolve(hr.ret) as VarType).instance = UNIT;
+        }
+        if (paramsOk && (retKind === "Unit" || retKind === "Var")) {
+          this.webCalls.set(e, "on_closure");
+          return UNIT;
+        }
+        throw err("E0301", `a \`web::on\` handler function value must be \`fn() -> Unit\` or \`fn(Node) -> Unit\`, found \`${typeToString(ht)}\``, handlerArg.pos, undefined, "pass a closure with no result and no argument, or one Node argument");
+      }
+      this.unify(STRING, ht, handlerArg.pos, "argument 3 of `web::on` is a handler name or a function value of type `fn() -> Unit` or `fn(Node) -> Unit`");
+      this.webCalls.set(e, "on");
+      return UNIT;
+    }
     if (webOp !== null) {
       const spec = WEB_FUNCTIONS[webOp]!;
       const display = `web::${webOp}`;
@@ -1299,7 +1338,208 @@ class Checker {
       this.unify(ft, at, fnArg.pos, `\`fold\` needs a function \`fn(${typeToString(initT)}, ${typeToString(l.elem)}) -> ${typeToString(initT)}\``);
       return initT;
     }
+    if (name === "split" || name === "replace") {
+      this.expectArgs(e, name === "split" ? 2 : 3);
+      for (const a of e.args) this.unify(STRING, this.checkExpr(a, STRING), a.pos, `\`${name}\` needs \`String\` arguments`);
+      return name === "split" ? listType(STRING) : STRING;
+    }
+    if (name === "join") {
+      this.expectArgs(e, 2);
+      const listArg = e.args[0]!;
+      const sepArg = e.args[1]!;
+      this.unify(listType(STRING), this.checkExpr(listArg, listType(STRING)), listArg.pos, "`join` needs a `List<String>` as its first argument");
+      this.unify(STRING, this.checkExpr(sepArg, STRING), sepArg.pos, "the separator of `join` has type `String`");
+      return STRING;
+    }
+    if (name === "trim" || name === "upper" || name === "lower") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      this.unify(STRING, this.checkExpr(a, STRING), a.pos, `\`${name}\` needs a \`String\``);
+      return STRING;
+    }
+    if (name === "starts_with" || name === "ends_with") {
+      this.expectArgs(e, 2);
+      for (const a of e.args) this.unify(STRING, this.checkExpr(a, STRING), a.pos, `\`${name}\` needs \`String\` arguments`);
+      return BOOL;
+    }
+    if (name === "parse_int" || name === "parse_float") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      this.unify(STRING, this.checkExpr(a, STRING), a.pos, `\`${name}\` needs a \`String\``);
+      return name === "parse_int" ? INT : FLOAT;
+    }
+    if (name === "from_int" || name === "from_float") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      const want = name === "from_int" ? INT : FLOAT;
+      this.unify(want, this.checkExpr(a, want), a.pos, `\`${name}\` needs an \`${name === "from_int" ? "Int" : "Float"}\``);
+      return STRING;
+    }
+    if (name === "char_at") {
+      this.expectArgs(e, 2);
+      const s = e.args[0]!;
+      const i = e.args[1]!;
+      this.unify(STRING, this.checkExpr(s, STRING), s.pos, "`char_at` needs a `String` as its first argument");
+      this.unify(INT, this.checkExpr(i, INT), i.pos, "the index of `char_at` has type `Int`");
+      return STRING;
+    }
+    if (name === "contains" || name === "index_of") {
+      this.expectArgs(e, 2);
+      const a = e.args[0]!;
+      const b = e.args[1]!;
+      const at = this.checkExpr(a);
+      const ar = resolve(at);
+      if (ar.kind === "String") {
+        this.unify(STRING, this.checkExpr(b, STRING), b.pos, `the second argument of string \`${name}\` has type \`String\``);
+        return name === "contains" ? BOOL : INT;
+      }
+      if (ar.kind === "List") {
+        const vt = this.checkExpr(b, ar.elem);
+        this.unify(ar.elem, vt, b.pos, `the list contains \`${typeToString(ar.elem)}\``);
+        const elem = resolve(ar.elem);
+        if (elem.kind !== "Var" && elem.kind !== "IntLit" && !LIST_SEARCH_TYPES.has(elem.kind)) {
+          throw err("E0324", `list \`${name}\` supports Int, Float, Bool and String elements, found \`${typeToString(elem)}\``, a.pos, 1, "use `find` with a predicate for other element types");
+        }
+        return name === "contains" ? BOOL : INT;
+      }
+      throw err("E0324", `\`${name}\` needs a \`String\` or a \`List\` as its first argument, found \`${typeToString(at)}\``, a.pos, 1, `call it as \`${name}(text, part)\` or \`${name}(list, value)\``);
+    }
+    if (name === "slice") {
+      this.expectArgs(e, 3);
+      const a = e.args[0]!;
+      const start = e.args[1]!;
+      const end = e.args[2]!;
+      const at = this.checkExpr(a);
+      const ar = resolve(at);
+      if (ar.kind === "String") {
+        this.unify(INT, this.checkExpr(start, INT), start.pos, "the start of `slice` has type `Int`");
+        this.unify(INT, this.checkExpr(end, INT), end.pos, "the end of `slice` has type `Int`");
+        return STRING;
+      }
+      if (ar.kind === "List") {
+        this.unify(INT, this.checkExpr(start, INT), start.pos, "the start of `slice` has type `Int`");
+        this.unify(INT, this.checkExpr(end, INT), end.pos, "the end of `slice` has type `Int`");
+        return at;
+      }
+      throw err("E0324", `\`slice\` needs a \`String\` or a \`List\` as its first argument, found \`${typeToString(at)}\``, a.pos, 1, "call it as `slice(text, start, end)` or `slice(list, start, end)`");
+    }
+    if (name === "pop" || name === "reverse" || name === "sort") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      const lt = this.checkExpr(a);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`${name}\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, a.pos, 1, `call it as \`${name}(list)\``);
+      }
+      if (name === "pop") return l.elem;
+      if (name === "sort") {
+        const elem = resolve(l.elem);
+        if (elem.kind !== "Var" && elem.kind !== "IntLit" && !LIST_SEARCH_TYPES.has(elem.kind)) {
+          throw err("E0324", `\`sort\` supports Int, Float and String elements, found \`${typeToString(elem)}\``, a.pos, 1, "use `sort_by` with a comparator for other element types");
+        }
+      }
+      return lt;
+    }
+    if (name === "insert") {
+      this.expectArgs(e, 3);
+      const listArg = e.args[0]!;
+      const indexArg = e.args[1]!;
+      const valueArg = e.args[2]!;
+      const lt = this.checkExpr(listArg);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`insert\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, listArg.pos, 1, "call it as `insert(list, index, value)`");
+      }
+      this.unify(INT, this.checkExpr(indexArg, INT), indexArg.pos, "the index of `insert` has type `Int`");
+      const vt = this.checkExpr(valueArg, l.elem);
+      this.unify(l.elem, vt, valueArg.pos, `the list contains \`${typeToString(l.elem)}\``);
+      return UNIT;
+    }
+    if (name === "remove_at") {
+      this.expectArgs(e, 2);
+      const listArg = e.args[0]!;
+      const indexArg = e.args[1]!;
+      const lt = this.checkExpr(listArg);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`remove_at\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, listArg.pos, 1, "call it as `remove_at(list, index)`");
+      }
+      this.unify(INT, this.checkExpr(indexArg, INT), indexArg.pos, "the index of `remove_at` has type `Int`");
+      return l.elem;
+    }
+    if (name === "find") {
+      this.expectArgs(e, 2);
+      const listArg = e.args[0]!;
+      const fnArg = e.args[1]!;
+      const lt = this.checkExpr(listArg);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`find\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, listArg.pos, 1, "call it as `find(list, predicate)`");
+      }
+      const ft: Type = { kind: "Fn", params: [l.elem], ret: BOOL };
+      const at = this.checkExpr(fnArg, ft);
+      this.unify(ft, at, fnArg.pos, `\`find\` needs a function \`fn(${typeToString(l.elem)}) -> Bool\``);
+      return INT;
+    }
+    if (name === "sort_by") {
+      this.expectArgs(e, 2);
+      const listArg = e.args[0]!;
+      const fnArg = e.args[1]!;
+      const lt = this.checkExpr(listArg);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`sort_by\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, listArg.pos, 1, "call it as `sort_by(list, less)`");
+      }
+      const ft: Type = { kind: "Fn", params: [l.elem, l.elem], ret: BOOL };
+      const at = this.checkExpr(fnArg, ft);
+      this.unify(ft, at, fnArg.pos, `\`sort_by\` needs a comparator \`fn(${typeToString(l.elem)}, ${typeToString(l.elem)}) -> Bool\``);
+      return lt;
+    }
+    if (name === "abs") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      const at = this.checkExpr(a);
+      const r = resolve(at);
+      if (r.kind === "Int" || r.kind === "IntLit") return INT;
+      if (r.kind === "Float") return FLOAT;
+      throw err("E0301", `\`abs\` needs an \`Int\` or a \`Float\`, found \`${typeToString(at)}\``, a.pos, 1, "move the value out or convert it with `int`/`float` first");
+    }
+    if (name === "floor" || name === "ceil" || name === "round") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      this.unify(FLOAT, this.checkExpr(a, FLOAT), a.pos, `\`${name}\` needs a \`Float\``);
+      return FLOAT;
+    }
+    if (name === "min" || name === "max") {
+      this.expectArgs(e, 2);
+      const a = e.args[0]!;
+      const b = e.args[1]!;
+      const at = this.checkExpr(a);
+      const ar = resolve(at);
+      const want = ar.kind === "Float" ? FLOAT : ar.kind === "Int" || ar.kind === "IntLit" ? undefined : null;
+      if (want === null) {
+        throw err("E0301", `\`${name}\` needs two \`Int\` or two \`Float\` values, found \`${typeToString(at)}\``, a.pos, 1, "pass two numbers of the same type");
+      }
+      const bt = this.checkExpr(b, want ?? undefined);
+      const t = this.unify(at, bt, b.pos, `\`${name}\` needs both arguments to have the same numeric type`);
+      const r = resolve(t);
+      if (r.kind === "Float") return FLOAT;
+      if (r.kind === "Int" || r.kind === "IntLit") return INT;
+      throw err("E0301", `\`${name}\` needs two \`Int\` or two \`Float\` values, found \`${typeToString(t)}\``, b.pos, 1);
+    }
+    if (name === "pow" || name === "sqrt") {
+      this.expectArgs(e, name === "pow" ? 2 : 1);
+      for (const a of e.args) this.unify(FLOAT, this.checkExpr(a, FLOAT), a.pos, `\`${name}\` needs \`Float\` arguments`);
+      return FLOAT;
+    }
+    if (name === "random") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      this.unify(INT, this.checkExpr(a, INT), a.pos, "`random` needs an `Int` seed");
+      return FLOAT;
+    }
     // push(list, value)
+    if (name !== "push") throw new Error(`internal error: unhandled built-in ${name}`);
     this.expectArgs(e, 2);
     const listArg = e.args[0]!;
     const valueArg = e.args[1]!;

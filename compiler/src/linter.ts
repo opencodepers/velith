@@ -179,12 +179,21 @@ class LintWalker {
     const savedScopes = this.scopes;
     const savedTop = this.currentTopFn;
     if (!nested) this.currentTopFn = this.fnByDecl.get(fn) ?? null;
-    this.pushFnScope(fn);
+    const fnScope: Binding[] = [];
+    if (fn.receiver) fnScope.push({ name: fn.receiver.name.name, pos: fn.receiver.name.pos, used: false, reportUnused: false });
+    for (const p of fn.params) {
+      fnScope.push({ name: p.name.name, pos: p.name.pos, used: false, reportUnused: false });
+    }
+    // A nested function keeps the outer scopes visible so uses of captured
+    // locals count as uses (v0.12 capturing closures in event handlers).
+    if (nested) this.scopes.push(fnScope);
+    else this.scopes = [fnScope];
     this.nestedFnDepth = nested ? this.nestedFnDepth + 1 : 0;
     // Function body is a scope of its own for locals (parent holds parameters).
     this.visitBlock(fn.body, true);
     this.nestedFnDepth = nested ? this.nestedFnDepth - 1 : 0;
-    this.scopes = savedScopes;
+    if (nested) this.scopes.pop();
+    else this.scopes = savedScopes;
     this.currentTopFn = savedTop;
   }
 

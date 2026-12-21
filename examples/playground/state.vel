@@ -1,0 +1,19 @@
+import web
+
+fn main() {
+    let live = web::by_id("playground-live")
+    var items: List<String> = ["Write Velith"]
+    var clicks: List<Int> = []
+    fn on_click() {
+        insert(items, 0, "Item {from_int(len(items) + 1)}")
+        insert(clicks, 0, 1)
+        let recent = join(slice(items, 0, 3), ", ")
+        web::set_text(
+            live,
+            "Clicks: {from_int(len(clicks))} · {from_int(len(items))} items: {recent}",
+        )
+    }
+    web::on(live, "click", on_click)
+    web::set_text(live, "Clicks: 0 · 1 items: Write Velith")
+    print("Capturing handler bound. Click the DOM target to add items.")
+}

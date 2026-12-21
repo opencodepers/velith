@@ -17,7 +17,7 @@ fn sum(items: List<Int>) -> Int {
     return total
 }
 
-fn join(items: List<Int>) -> String {
+fn join_items(items: List<Int>) -> String {
     var text = ""
     var first = true
     for item in items {
@@ -33,7 +33,7 @@ fn join(items: List<Int>) -> String {
 fn main() {
     let xs = squares(6)
     print(len(xs))
-    print(join(xs))
+    print(join_items(xs))
     print(sum(xs))
     push(xs, 49)
     print(len(xs))

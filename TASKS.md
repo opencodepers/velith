@@ -80,6 +80,12 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Playground autosave in `localStorage`, Reset, Ctrl/Cmd+Enter, compile/run status line, labels and focus rings (v0.10)
 - [x] Release v0.10.0
 - [x] Release v0.11.0 (struct methods, enum fields/lists, function values and closures, `map`/`filter`/`fold`)
+- [x] Stateful `web::on` handlers: function values `fn() -> Unit` / `fn(Node) -> Unit`, capturing closures, shared `List<T>` state cells, loader listener replacement and closure drop, memory flat over 100,000 rebinds (v0.12)
+- [x] Standard library built-ins for strings, lists and math without imports, on C and Wasm, with clear E0301/E0303/E0316/E0324 errors (v0.12)
+- [x] Second real app: budget tracker `demos/budget.vel` -> `docs/budget.html` with add/delete, rail category filter, totals and per-category totals, empty and error states (v0.12)
+- [x] Playground preset `state` from `examples/playground/state.vel`; six generated presets; playground bundle rebuilt (v0.12)
+- [x] Formatter and linter updates for capturing handlers and state cells; all repo Velith files formatted (v0.12)
+- [x] Release v0.12.0
 
 ## Phase 2: Standard library, package manager, tooling
 

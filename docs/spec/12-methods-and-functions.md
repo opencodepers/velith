@@ -137,10 +137,10 @@ Capture rules (D-0034):
 - Function values are immutable references to a closure object. Copying a
   function value adds a reference to the same closure; it does not copy the
   closure. Each closure keeps one owned copy of each captured value.
-- A nested function that captures a value cannot be used in a context that
-  does not evaluate the closure (there is none in v0.11) and cannot be
-  captured by `web::on` handlers: handlers remain names of top-level functions
-  and cannot capture (D-0026, unchanged).
+- A nested function that captures a value can be passed as a function value,
+  including to `web::on` since v0.12 (see
+  [13-apps-and-stdlib.md](13-apps-and-stdlib.md)); in v0.11 `web::on` still
+  took only top-level function names.
 
 ## Built-ins that take a function
 
@@ -210,6 +210,6 @@ C back end:
   runtime representation cannot carry it.
 - No anonymous `fn(...) { ... }` expression syntax, no method values
   (`p.len` without call), no closure capture of mutable references, no
-  closure handlers for `web::on`, no generic function values and no cycle
-  collector in v0.11. These are reported as errors and are not silently
-  half-supported.
+  generic function values and no cycle collector. These are reported as
+  errors and are not silently half-supported. Stateful `web::on` closure
+  handlers are supported since v0.12 via shared list cells.

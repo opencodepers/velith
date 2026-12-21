@@ -2,6 +2,54 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0035: Stateful web handlers and the standard library (v0.12)
+
+Date: 2026-12-21. Status: accepted. Design in
+`docs/spec/13-apps-and-stdlib.md`; cross-references in `02-syntax.md`,
+`10-web-and-playground.md` and `README.md`.
+
+**Capturing closures in `web::on`.** `web::on(node, event, handler)` now
+takes either a `String` top-level handler name (unchanged) or a function value
+of type `fn() -> Unit` or `fn(Node) -> Unit`. This reuses the v0.11 closure
+machinery. A closure passed to `web::on` moves one owned reference into the
+loader's listener registry. The Wasm module exports `__vel_drop_closure`,
+`__vel_call_closure0` and `__vel_call_closure1`; the loader calls the right
+dispatcher and passes the event target (or the bound node). Replacing a
+listener for the same node and event drops the old closure, so a loop that
+rebinds a handler keeps memory flat. Handlers still must return `Unit`; wrong
+arity or result type is E0301/E0303.
+
+**State cell pattern.** Captured bindings stay read-only (E0318), so app state
+between clicks uses a shared `List<T>` created in `main` and captured by the
+closures. `push`, `insert`, `remove_at` and `pop` mutate the shared list, and
+all handlers see the same contents. Scalar captures remain copies. This is
+small, explicit and needs no new type or reference syntax. No cycle collector
+is added; live listeners hold their closure until replaced or until the page
+closes.
+
+**Built-in standard library functions.** The string, list and math depth is
+added as built-in functions without imports, like `len`, `push` and `map`,
+because the language has no module-level trait/overload system yet. Strings:
+`split`, `join`, `trim`, `replace`, `contains`, `index_of`, `starts_with`,
+`ends_with`, `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `slice`,
+`from_int`, `from_float`. Lists: `pop`, `insert`, `remove_at`, `index_of`,
+`contains`, `find`, `sort`, `sort_by`, `reverse`, `slice`. Math: `abs`, `floor`,
+`ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random`. `index_of`, `contains`
+and `slice` choose the String or List form from the first argument type.
+String indexes are UTF-8 byte offsets. `find` returns an index or `-1` because
+Velith has no `Option<T>` yet; `parse_int`/`parse_float` stop with a clear
+runtime error on bad input for the same reason. List `sort` is limited to
+Int/Float/String elements; `sort_by` takes a comparator function value and
+works for any element type. `random(seed)` is a pure deterministic mix, equal
+on C and Wasm.
+
+**Real app proof.** A second app, `demos/budget.vel`, builds a budget tracker
+page (`docs/budget.html`) with closures capturing a shared `List<Expense>`, a
+filter, totals, per-category totals and delete. The tasks app stays the
+simpler demo. No new rail panel is added; both apps are own pages sharing the
+design system and top navigation, and the budget page uses the rail
+component for its category filter buttons.
+
 ## D-0034: Struct methods, enum fields/lists and function values with captures (v0.11)
 
 Date: 2026-12-21. Status: accepted. Design in

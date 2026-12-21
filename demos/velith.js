@@ -92,6 +92,69 @@
       if (onLine) onLine(line);
     }
 
+    function allocBytes(n) {
+      return instance.exports.__vel_alloc(n);
+    }
+    function readBytes(ptr) {
+      var buf = memory().buffer;
+      var len = new DataView(buf).getInt32(ptr, true);
+      return new Uint8Array(buf, ptr + 4, len).slice();
+    }
+    function byteIndexOf(hay, needle) {
+      if (needle.length === 0) return 0;
+      outer: for (var i = 0; i + needle.length <= hay.length; i++) {
+        for (var j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+        return i;
+      }
+      return -1;
+    }
+    function utf8Len(c) {
+      if (c < 0x80) return 1;
+      if ((c & 0xe0) === 0xc0) return 2;
+      if ((c & 0xf0) === 0xe0) return 3;
+      if ((c & 0xf8) === 0xf0) return 4;
+      return 1;
+    }
+    function buildStringList(parts) {
+      var ptrs = parts.map(function (p) { return writeString(p); });
+      var n = ptrs.length;
+      var dataPtr = n > 0 ? allocBytes(n * 8) : 0;
+      var listPtr = allocBytes(24);
+      var dv = new DataView(memory().buffer);
+      dv.setBigInt64(listPtr, BigInt(n), true);
+      dv.setBigInt64(listPtr + 8, BigInt(n), true);
+      dv.setInt32(listPtr + 16, dataPtr, true);
+      for (var i = 0; i < n; i++) {
+        dv.setInt32(dataPtr + i * 8, ptrs[i], true);
+        dv.setInt32(dataPtr + i * 8 + 4, 0, true);
+      }
+      return listPtr;
+    }
+    function f64FromBits(bits) {
+      var dv = new DataView(new ArrayBuffer(8));
+      dv.setBigInt64(0, bits, true);
+      return dv.getFloat64(0, true);
+    }
+    function retainPtr(ptr) {
+      if (!ptr) return;
+      var dv = new DataView(memory().buffer);
+      var ref = dv.getInt32(ptr - 16, true);
+      if (ref !== -1) dv.setInt32(ptr - 16, ref + 1, true);
+    }
+    function compareUtf8(a, b) {
+      var n = Math.min(a.length, b.length);
+      for (var i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+      return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+    }
+    function splitMix(seed) {
+      var x = BigInt.asUintN(64, seed + BigInt("0x9e3779b97f4a7c15"));
+      x = BigInt.asUintN(64, (x ^ (x >> BigInt(30))) * BigInt("0xbf58476d1ce4e5b9"));
+      x = BigInt.asUintN(64, (x ^ (x >> BigInt(27))) * BigInt("0x94d049bb133111eb"));
+      x = BigInt.asUintN(64, x ^ (x >> BigInt(31)));
+      return Number(x >> BigInt(11)) / 9007199254740992;
+    }
+    var closureHandlers = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+
     var env = {
       print_i64: function (v) {
         emit(String(v));
@@ -113,6 +176,142 @@
       },
       parse_f64: function (ptr) {
         return parseF64(readString(ptr));
+      },
+      str_split: function (ptr, sepPtr) {
+        var s = readString(ptr);
+        var sep = readString(sepPtr);
+        if (s.length === 0) return buildStringList([]);
+        return buildStringList(sep.length === 0 ? Array.from(s) : s.split(sep));
+      },
+      str_join: function (listPtr, sepPtr) {
+        var dv = new DataView(memory().buffer);
+        var len = Number(dv.getBigInt64(listPtr, true));
+        var data = dv.getInt32(listPtr + 16, true);
+        var parts = [];
+        for (var i = 0; i < len; i++) {
+          parts.push(readString(new DataView(memory().buffer).getInt32(data + i * 8, true)));
+        }
+        return writeString(parts.join(readString(sepPtr)));
+      },
+      str_trim: function (ptr) {
+        return writeString(readString(ptr).replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ""));
+      },
+      str_replace: function (ptr, fromPtr, toPtr) {
+        var s = readString(ptr);
+        var from = readString(fromPtr);
+        var to = readString(toPtr);
+        return writeString(from.length === 0 ? s : s.split(from).join(to));
+      },
+      str_contains: function (ptr, subPtr) {
+        return readString(ptr).indexOf(readString(subPtr)) >= 0 ? 1 : 0;
+      },
+      str_index_of: function (ptr, subPtr) {
+        return BigInt(byteIndexOf(readBytes(ptr), readBytes(subPtr)));
+      },
+      str_starts_with: function (ptr, prefixPtr) {
+        return readString(ptr).indexOf(readString(prefixPtr)) === 0 ? 1 : 0;
+      },
+      str_ends_with: function (ptr, suffixPtr) {
+        var s = readString(ptr);
+        var suffix = readString(suffixPtr);
+        return suffix.length <= s.length && s.slice(s.length - suffix.length) === suffix ? 1 : 0;
+      },
+      str_upper: function (ptr) {
+        return writeString(readString(ptr).replace(/[a-z]/g, function (c) {
+          return String.fromCharCode(c.charCodeAt(0) - 32);
+        }));
+      },
+      str_lower: function (ptr) {
+        return writeString(readString(ptr).replace(/[A-Z]/g, function (c) {
+          return String.fromCharCode(c.charCodeAt(0) + 32);
+        }));
+      },
+      str_char_at: function (ptr, idx) {
+        var bytes = readBytes(ptr);
+        var i = Number(idx);
+        if (i < 0 || i >= bytes.length) return writeString("");
+        if ((bytes[i] & 0xc0) === 0x80) return writeString("");
+        var len = utf8Len(bytes[i]);
+        if (i + len > bytes.length) len = 1;
+        return writeString(new TextDecoder().decode(bytes.subarray(i, i + len)));
+      },
+      str_slice: function (ptr, start, end) {
+        var bytes = readBytes(ptr);
+        var s = Number(start);
+        var e = Number(end);
+        if (s < 0) s = 0;
+        if (e > bytes.length) e = bytes.length;
+        if (s >= e) return writeString("");
+        return writeString(new TextDecoder().decode(bytes.subarray(s, e)));
+      },
+      list_index_of: function (listPtr, valueBits, kind) {
+        var dv = new DataView(memory().buffer);
+        var len = Number(dv.getBigInt64(listPtr, true));
+        var data = dv.getInt32(listPtr + 16, true);
+        var vPtr = Number(valueBits & BigInt("0xffffffff"));
+        var vStr = kind === 3 ? readString(vPtr) : "";
+        for (var i = 0; i < len; i++) {
+          var addr = data + i * 8;
+          var d = new DataView(memory().buffer);
+          if (kind === 0) {
+            if (d.getBigInt64(addr, true) === valueBits) return BigInt(i);
+          } else if (kind === 1) {
+            if (d.getFloat64(addr, true) === f64FromBits(valueBits)) return BigInt(i);
+          } else if (kind === 2) {
+            if ((d.getInt32(addr, true) !== 0) === ((valueBits & BigInt(1)) !== BigInt(0))) return BigInt(i);
+          } else if (readString(d.getInt32(addr, true)) === vStr) {
+            return BigInt(i);
+          }
+        }
+        return BigInt(-1);
+      },
+      list_sort: function (listPtr, kind) {
+        var dv = new DataView(memory().buffer);
+        var len = Number(dv.getBigInt64(listPtr, true));
+        var data = dv.getInt32(listPtr + 16, true);
+        var vals = [];
+        for (var i = 0; i < len; i++) {
+          var addr = data + i * 8;
+          if (kind === 0) {
+            vals.push({ bits: dv.getBigInt64(addr, true), ptr: 0, num: 0, bytes: new Uint8Array() });
+          } else if (kind === 1) {
+            vals.push({ bits: BigInt(0), ptr: 0, num: dv.getFloat64(addr, true), bytes: new Uint8Array() });
+          } else {
+            var p = dv.getInt32(addr, true);
+            vals.push({ bits: BigInt(0), ptr: p, num: 0, bytes: readBytes(p) });
+          }
+        }
+        vals.sort(function (a, b) {
+          if (kind === 0) return a.bits < b.bits ? -1 : a.bits > b.bits ? 1 : 0;
+          if (kind === 1) return a.num < b.num ? -1 : a.num > b.num ? 1 : 0;
+          return compareUtf8(a.bytes, b.bytes);
+        });
+        var dataOut = len > 0 ? allocBytes(len * 8) : 0;
+        var listOut = allocBytes(24);
+        var out = new DataView(memory().buffer);
+        out.setBigInt64(listOut, BigInt(len), true);
+        out.setBigInt64(listOut + 8, BigInt(len), true);
+        out.setInt32(listOut + 16, dataOut, true);
+        for (var k = 0; k < len; k++) {
+          var v = vals[k];
+          if (kind === 0) out.setBigInt64(dataOut + k * 8, v.bits, true);
+          else if (kind === 1) out.setFloat64(dataOut + k * 8, v.num, true);
+          else {
+            retainPtr(v.ptr);
+            out.setInt32(dataOut + k * 8, v.ptr, true);
+            out.setInt32(dataOut + k * 8 + 4, 0, true);
+          }
+        }
+        return listOut;
+      },
+      pow_f64: function (a, b) {
+        return Math.pow(a, b);
+      },
+      round_f64: function (x) {
+        return x < 0 ? -Math.floor(-x + 0.5) : Math.floor(x + 0.5);
+      },
+      random_f64: function (seed) {
+        return splitMix(seed);
       },
       assert_fail: function (ptr, line) {
         var msg = ptr ? readString(ptr) : "";
@@ -180,6 +379,33 @@
           if (fn.length >= 1) fn(targetHandle);
           else fn();
         });
+      },
+      web_on_closure: function (nodeHandle, eventPtr, closurePtr, arity) {
+        var el = nodeFor(nodeHandle);
+        if (!el) return;
+        var eventName = readString(eventPtr);
+        var map = closureHandlers ? closureHandlers.get(el) : null;
+        if (closureHandlers && !map) {
+          map = Object.create(null);
+          closureHandlers.set(el, map);
+        }
+        var prev = map ? map[eventName] : null;
+        if (prev) {
+          if (typeof el.removeEventListener === "function") el.removeEventListener(eventName, prev.listener);
+          if (prev.closure && instance && typeof instance.exports.__vel_drop_closure === "function") {
+            instance.exports.__vel_drop_closure(prev.closure);
+          }
+        }
+        var handlerClosure = closurePtr;
+        var listener = function (ev) {
+          if (!instance) return;
+          var targetEl = (ev && ev.target) ? ev.target : ((ev && ev.currentTarget) ? ev.currentTarget : el);
+          var targetHandle = handleFor(targetEl);
+          if (arity >= 1) instance.exports.__vel_call_closure1(handlerClosure, targetHandle);
+          else instance.exports.__vel_call_closure0(handlerClosure);
+        };
+        el.addEventListener(eventName, listener);
+        if (map) map[eventName] = { listener: listener, closure: handlerClosure };
       },
       web_log: function (ptr) {
         var text = readString(ptr);

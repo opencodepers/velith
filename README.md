@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.11.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.12.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -24,12 +24,15 @@ from one codebase.
 > benchmark. v0.10 turns the browser playground into a small multi-file IDE:
 > project files with add, rename, delete and Entry, the same module rules as
 > the CLI, the real `tensor` and `nn` sources bundled inline, five ready
-> projects generated from the repository examples, autosave, Ctrl/Cmd+Enter
+> projects generated from the repository examples (six now), autosave, Ctrl/Cmd+Enter
 > and clickable errors that jump to the file and line. v0.11 adds struct
 > methods (`fn (p: Point) len() -> Float`, called as `p.len()`), enums as
 > struct fields and in lists, function values with explicit `fn(...) -> T`
 > types, closures that capture outer variables by value, and the `map`,
-> `filter` and `fold` built-ins. Syntax and features can change before v1.0.
+> `filter` and `fold` built-ins. v0.12 adds stateful `web::on` handlers
+> that take capturing closures, a deeper standard library of string, list
+> and math built-ins, and a second real app: a budget tracker in
+> `demos/budget.vel`. Syntax and features can change before v1.0.
 
 ## Live demos
 
@@ -44,19 +47,24 @@ the `tensor` and `nn` modules in Wasm and plays the loss and predictions live
 with Start, Stop and an iteration count. Each demo has a share link, and the theme switch in the top bar
 is saved in `localStorage`.
 
-Two more pages use the same design system:
+Three more pages use the same design system:
 
 - **Tasks app:** https://opencodepers.github.io/velith/app.html — a real
   interactive task list written in Velith (`demos/tasks.vel`) with `import
   web`, lists, structs, enum fields, a `Task.row()` method, `fold` with a
   function value, `match`, interpolation and DOM events.
+- **Budget app:** https://opencodepers.github.io/velith/budget.html — a budget
+  tracker written in Velith (`demos/budget.vel`) with `import web`,
+  capturing `web::on` handlers, shared list state cells, add and delete,
+  category filters in the rail, a total, per-category totals, and empty and
+  error states. State lives in Wasm memory for the page session.
 - **Playground:** https://opencodepers.github.io/velith/playground.html —
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
   `tensor` and `nn` sources, and built-in `web` with the same E0406 rules as
-  the CLI. Five ready projects are generated from the repository examples
-  (XOR training, DOM panel, struct + match + list, two-file module, tensor
-  shapes + matmul). The project autosaves in this browser; Ctrl/Cmd+Enter
+  the CLI. Six ready projects are generated from the repository examples
+  (XOR training, DOM panel, stateful handler, struct + match + list, two-file
+  module, tensor shapes + matmul). The project autosaves in this browser; Ctrl/Cmd+Enter
   runs; errors show file, line and column and jump to the spot. Compilation
   is local and nothing is sent to a server.
 
@@ -155,7 +163,7 @@ cd compiler && npm install && cd ..
 node scripts/build_playground.mjs
 ```
 
-## What works today (v0.11.0)
+## What works today (v0.12.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -178,18 +186,36 @@ node scripts/build_playground.mjs
   Closures capture outer variables by value; Wasm frees closures and their
   captured values with reference counting. `map(xs, f)`, `filter(xs, pred)`
   and `fold(xs, init, f)` work on `List<T>` on both back ends (v0.11).
+  `sort_by(xs, less)` takes a comparator function value and is stable.
+- Standard library built-ins (v0.12, no import): strings `split`, `join`,
+  `trim`, `replace`, `contains`, `index_of`, `starts_with`, `ends_with`,
+  `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `slice`,
+  `from_int`, `from_float`; lists `pop`, `insert`, `remove_at`, `index_of`,
+  `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice`; math `abs`,
+  `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random(seed)`.
+  `index_of`, `contains` and `slice` work on `String` and `List` by first
+  argument type. `sort` supports Int, Float and String elements; `sort_by`
+  works for any element type. `random(seed)` is pure and gives the same value
+  on C and Wasm.
 - Strings: literals, `+` concatenation, `==`/`!=`, `len`, `str`/`to_string`,
-  and interpolation (`"total: {x}"`) with `\{` and `\}` for literal braces.
+  the v0.12 string built-ins above, and interpolation (`"total: {x}"`) with
+  `\{` and `\}` for literal braces.
 - Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`,
-  `map`, `filter`, `fold`. `assert(cond)` and `assert(cond, "message")`
+  `map`, `filter`, `fold`, plus the v0.12 string, list and math built-ins. `assert(cond)` and `assert(cond, "message")`
   report the line and message on both back ends (v0.8).
 - Built-in `web` DOM module for Wasm (D-0027): `import web` gives `by_id`,
   `create`, `append`, `set_text`, `set_attr`, `get_attr`, `get_value`,
   `set_value`, `on`, `clear_children` and `log`. Handles are real `i64`
   integers mapped to DOM elements by the small `velith.js` loader; event
   handlers call exported Wasm functions by name with no argument or one
-  `Node` target. Wasm imports are `env.web_*` and only used ones are linked.
-  The C back end rejects `web` with E0401.
+  `Node` target, or a function value `fn() -> Unit` / `fn(Node) -> Unit`
+  (v0.12). Function values may capture outer locals; state between clicks
+  uses a shared `List<T>` cell changed with `push`, `insert`, `remove_at` or
+  `pop`. The loader calls the event target (`ev.target`, else the bound
+  node) and drops the old closure when the same node and event get a new
+  handler; 100,000 rebinds keep Wasm memory flat. Wasm imports are
+  `env.web_*` and only used ones are linked. The C back end rejects `web`
+  with E0401.
 - Tensors (`import tensor`, v0.9): `Tensor` is a struct with a contiguous
   `List<Float>` buffer and a `List<Int>` shape. Constructors `zeros`, `ones`,
   `filled`, `from_list`, `variable`; element-wise `+ - * /` and `add`,
@@ -216,7 +242,8 @@ node scripts/build_playground.mjs
   word. `--check` lists files that would change and exits 1. All repo
   `examples/`, `demos/` and `tests-project/` files are formatted.
 - Linter (`velith lint`, v0.8): warnings with a code, line, column, caret and
-  plain message for unused import (W0501), unused local (W0502), unreachable
+  plain message for unused import (W0501), unused local (W0502, a local
+  captured by a nested handler counts as used), unreachable
   code after `return`/`break`/`continue` (W0503), shadowed name (W0504),
   self-comparison (W0505), empty block (W0506) and a top-level function that
   is never called (W0507, warning only). `--deny` makes warnings errors and
@@ -229,6 +256,11 @@ node scripts/build_playground.mjs
 - Tasks app (`docs/app.html`, `demos/tasks.vel`): a complete interactive
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.
+- Budget app (`docs/budget.html`, `demos/budget.vel`, v0.12): a second real
+  app in Velith with a rail category filter, add and delete expenses,
+  total and per-category totals, invalid-amount and empty states, and
+  capturing handlers sharing state lists in Wasm memory. Built from
+  `budget.vel` to `budget.wasm` by `scripts/build_demos.mjs`.
 - Browser playground (`docs/playground.html`, v0.10): a local TypeScript
   compiler bundle (`docs/playground-compiler.js`, built by
   `scripts/build_playground.mjs` with esbuild) compiles a multi-file project
@@ -237,8 +269,9 @@ node scripts/build_playground.mjs
   `localStorage`; Ctrl/Cmd+Enter runs; errors list file, line, column and a
   plain message and clicking one jumps to the spot. `import tensor`,
   `import nn` and `import web` work, and `import name` resolves project files
-  with the CLI module rules. Five ready projects come from the repository
-  examples at build time. Bundle: 155,942 bytes (152.3 KB).
+  with the CLI module rules. Six ready projects come from the repository
+  examples at build time, including a stateful handler preset. Bundle:
+  196,258 bytes (191.7 KB).
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
 - WebAssembly back end: writes a `.wasm` binary directly. Supports numbers,
@@ -249,18 +282,19 @@ node scripts/build_playground.mjs
 - Demo site with eleven real demos on GitHub Pages, built as one screen with
 a fixed rail (chips on a phone), dark and light themes, real error
 messages, Reset, Copy, keyboard control and a share link per demo. The
-tasks app and playground are separate pages in the same style, linked from
-the top bar; the rail uses the same design system. The eleventh panel
-trains XOR with Wasm tensor autodiff and plays loss and predictions live.
+tasks app, budget app and playground are separate pages in the same style,
+linked from the top bar; the rail uses the same design system. The eleventh
+panel trains XOR with Wasm tensor autodiff and plays loss and predictions
+live. The budget page uses the same rail treatment for category filters.
 - Design system in `docs/design-system.html`: tokens, type, mark, components,
 motion, scrollbar rules and voice. The demo site uses those tokens as the
 only source of colour, type, spacing, radius and motion.
 
 Known limits: no anonymous `fn(...)` expression syntax (use nested named
 functions and top-level functions); methods are not first-class values;
-generic functions cannot be used as values (E0326); `web::on` handlers still
-cannot capture
-variables; imports are whole-file only with no `pub` visibility; the C back
+generic functions cannot be used as values (E0326); closures still have no
+anonymous `fn(...)` expression syntax; imports are whole-file only with no
+`pub` visibility; the C back
 end does not free heap memory yet and rejects the `web` module with E0401;
 reference cycles (including cycles through closures) in Wasm are not
 collected; the DOM API has no query selector, style setter, event object or
@@ -281,8 +315,8 @@ package manager, debugger, language server and `pub` visibility. See
 | --- | --- |
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
-| `demos/` | Velith demo sources (`tasks.vel` is the app), the single-file Wasm loader with DOM glue and a README |
-| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`) and the playground (`playground.html`) served by GitHub Pages |
+| `demos/` | Velith demo sources (`tasks.vel` and `budget.vel` are the apps), the single-file Wasm loader with DOM glue and a README |
+| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`) and the playground (`playground.html`) served by GitHub Pages |
 | `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/playground/` holds playground preset sources) |
 | `stdlib/` | Standard library Velith modules: `tensor.vel` and `nn.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
