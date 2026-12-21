@@ -1,0 +1,36 @@
+fn move_name(m: Int) -> String {
+    if m == 0 {
+        return "rock"
+    }
+    if m == 1 {
+        return "paper"
+    }
+    if m == 2 {
+        return "scissors"
+    }
+    return "nothing"
+}
+
+fn play(player: Int, seed: Int) -> String {
+    if player < 0 || player > 2 {
+        return "Pick rock, paper or scissors."
+    }
+    var s = seed
+    if s < 0 {
+        s = -s
+    }
+    let computer = s % 3
+    let you = move_name(player)
+    let cpu = move_name(computer)
+    if player == computer {
+        return "Draw! Both chose " + you + "."
+    }
+    if (player == 0 && computer == 2) || (player == 1 && computer == 0) || (player == 2 && computer == 1) {
+        return "You win! " + you + " beats " + cpu + "."
+    }
+    return "Computer wins. " + cpu + " beats " + you + "."
+}
+
+fn main() {
+    print("Pick rock, paper or scissors. The computer chooses at random.")
+}

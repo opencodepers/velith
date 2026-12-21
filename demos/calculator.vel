@@ -1,0 +1,22 @@
+fn calc(a: Float, op: Int, b: Float) -> String {
+    if op == 0 {
+        return str(a + b)
+    }
+    if op == 1 {
+        return str(a - b)
+    }
+    if op == 2 {
+        return str(a * b)
+    }
+    if op == 3 {
+        if b == 0.0 {
+            return "Cannot divide by zero"
+        }
+        return str(a / b)
+    }
+    return "Unknown operation"
+}
+
+fn main() {
+    print("Enter two numbers, pick an operation, then press Calculate.")
+}

@@ -1,0 +1,32 @@
+fn round2(x: Float) -> Float {
+    return float(int(x * 100.0 + 0.5)) / 100.0
+}
+
+fn compound(principal: Float, rate: Float, years: Int) -> String {
+    if principal < 0.0 {
+        return "Principal must be zero or more."
+    }
+    if rate < 0.0 {
+        return "Rate must be zero or more."
+    }
+    if years < 0 {
+        return "Years must be zero or more."
+    }
+    if years > 100 {
+        return "Use 100 years or less."
+    }
+    let growth = 1.0 + rate / 100.0
+    var factor = 1.0
+    var i = 0
+    while i < years {
+        factor = factor * growth
+        i = i + 1
+    }
+    let total = principal * factor
+    let earned = total - principal
+    return "Final amount: " + str(round2(total)) + "\nInterest earned: " + str(round2(earned))
+}
+
+fn main() {
+    print("Enter the starting amount, yearly rate in percent, and years.")
+}

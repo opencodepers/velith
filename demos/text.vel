@@ -1,0 +1,10 @@
+fn describe(text: String) -> String {
+    if len(text) == 0 {
+        return "Type some text first."
+    }
+    return "You said: " + text + "\nBytes: " + str(len(text)) + "\nShout: " + text + "!!!"
+}
+
+fn main() {
+    print("Type some text and press Run.")
+}
