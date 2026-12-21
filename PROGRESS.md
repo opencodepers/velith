@@ -159,6 +159,20 @@ library, package manager, debugger and language server.
   demo assertions pass; playground bundle rebuilt; 20 new tests (165 total);
   `npm run typecheck`, `fmt:check`, `lint`, `test:velith`, build/check demos
   and `scripts/lint_repo.mjs` pass.
+- Release v0.8.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.8.0
+  Assets: `velith-v0.8.0.tar.gz` (sha256 b1031a93dd811a3c057cc11ddc684ca5666d4845824f7d89dd291219d6f8b41f),
+  `velith-v0.8.0.zip` (sha256 5f3fa4baffeeeeeed4a1b1fbd15ac901c127c279177e7262885f406b837784e1)
+  and `SHA256SUMS.txt`. PR #17 merged as `3d3697b`; Pages build `built`
+  for `3d3697b`. Live browser check on
+  https://opencodepers.github.io/velith/: all ten demos ran from the rebuilt
+  Wasm/source files and returned the expected results (calculator 16.5,
+  interest 1628.89/628.89, rock paper scissors win, guess too high, text
+  Velith 6 bytes, collatz 27 in 111 steps, squares count 5 sum 55, circle
+  area 28.2743338823081, alloc 50000 total 738890, ledger 1..5 total 15 odd).
+  Playground at https://opencodepers.github.io/velith/playground.html loaded
+  the rebuilt compiler bundle and ran its default example (`Hello from
+  Velith!` / 3 lines), with no console errors in either tab.
 - Release v0.7.0 is published with notes listing what moved and what is still
   unsupported: https://github.com/opencodepers/velith/releases/tag/v0.7.0
   Assets: `velith-v0.7.0.tar.gz` (sha256 4d424d8a49c223d6f738ea47b581f7f79afa4ead6884b175b587d61eb75372d1),
