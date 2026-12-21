@@ -10,13 +10,13 @@ import { generateWasm } from "./codegen_wasm.ts";
 import { err } from "./diagnostics.ts";
 import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
-import { parseProgram } from "./parser.ts";
+import { loadProgram } from "./modules.ts";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
 /** Lex, parse, type-check and lower to typed IR. Throws CompileError. */
 export function compileSource(file: string, source: string): IrModule {
-  const program = parseProgram(file, source);
+  const program = loadProgram(file, source);
   const checked = checkProgram(program);
   return buildIr(checked);
 }

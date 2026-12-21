@@ -135,6 +135,7 @@
   var KEYWORDS = {
     fn: 1, let: 1, var: 1, if: 1, else: 1, while: 1, return: 1, break: 1,
     continue: 1, true: 1, false: 1, match: 1, struct: 1, enum: 1, print: 1,
+    import: 1, as: 1,
   };
 
   function highlightVelith(source) {

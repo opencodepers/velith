@@ -19,7 +19,14 @@ export interface TypeExpr extends Node {
 export type Item = FnDecl | StructDecl | EnumDecl;
 
 export interface Program {
+  imports: ImportDecl[];
   items: Item[];
+}
+
+export interface ImportDecl extends Node {
+  kind: "import";
+  module: Ident;
+  alias: Ident | null;
 }
 
 export interface StructDecl extends Node {
@@ -62,7 +69,7 @@ export interface Block extends Node {
   stmts: Stmt[];
 }
 
-export type Stmt = LetStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprStmt;
+export type Stmt = LetStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | NestedFnStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprStmt;
 
 export interface LetStmt extends Node {
   kind: "let" | "var";
@@ -102,6 +109,11 @@ export function isIfStmt(s: Stmt | Block): s is IfStmt {
   return (s as IfStmt).kind === "if" && "cond" in s;
 }
 
+export interface NestedFnStmt extends Node {
+  kind: "nested_fn";
+  decl: FnDecl;
+}
+
 export interface ReturnStmt extends Node {
   kind: "return";
   value: Expr | null;
@@ -134,7 +146,9 @@ export type Expr =
   | VariantExpr
   | MatchExpr
   | ListLit
-  | IndexExpr;
+  | IndexExpr
+  | IfExpr
+  | InterpExpr;
 
 export interface IntLit extends Node {
   kind: "int";
@@ -243,4 +257,16 @@ export interface IndexExpr extends Node {
   kind: "index";
   base: Expr;
   index: Expr;
+}
+
+export interface IfExpr extends Node {
+  kind: "if_expr";
+  cond: Expr;
+  thenExpr: Expr;
+  elseExpr: Expr;
+}
+
+export interface InterpExpr extends Node {
+  kind: "interp";
+  parts: (string | Expr)[];
 }

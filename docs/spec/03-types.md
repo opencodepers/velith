@@ -2,7 +2,8 @@
 
 Status: the type system below is implemented (v0.1 core plus structs, enums,
 lists, generic functions and the v0.2 built-ins; String concatenation and
-`to_string` in v0.3). Items marked planned are not built yet.
+`to_string` in v0.3; modules, `if` expressions, nested functions and string
+interpolation in v0.6). Items marked planned are not built yet.
 
 ## Principles
 
@@ -175,6 +176,29 @@ Rules:
   `float` needs `Int` or `String`; `push` needs a `List` and a value of its
   element type; `assert` needs `Bool` (E0324, E0301).
 
+## v0.6 type rules: `if` expressions, interpolation, nested functions and modules
+
+- **`if` expression.** The condition must be `Bool`. Both branches are checked
+  and unified to the same type; the result has that type. With an expected
+  type from the context (a `let` annotation or a return type), both branches
+  are checked against it. A mismatch between the branches is E0301; a
+  non-Bool condition is E0301; a missing `else` is E0202.
+- **String interpolation.** Each `{expr}` hole is checked as a normal
+  expression. Its type must be `Int`, `Float`, `Bool` or `String` (or an
+  integer literal that becomes one of them); any other type, including a
+  struct, enum, list or bare `Unit`, is E0324. A type parameter `T` cannot be
+  interpolated (E0324). The result is always `String`.
+- **Nested functions.** A nested `fn` has its own parameter and local scopes
+  and cannot capture variables of the enclosing function (E0318). Its own
+  signature is registered like a top-level function: parameters, result type,
+  generic inference and definite return work the same way. A nested function
+  may call itself, a sibling in the same block and any visible top-level
+  function.
+- **Modules.** Imported items are checked under internal unique names, so
+  their functions, structs and enums follow the same rules as local ones.
+  Types from a module are written `alias::Type`; they are nominal, not
+  structural. Missing files, missing exports and import cycles are E0406.
+
 ## Planned type features
 
 | Feature | Description | Phase |
@@ -204,5 +228,6 @@ error[E0301]: type mismatch
 ```
 
 The checker reports as many independent errors as it can in one run, so the
-user can fix several at once. It does not report errors that are caused by an
+user can fix several at once. v0.6 adds E0318 (nested function capture) and
+E0406 (module import error). It does not report errors that are caused by an
 earlier error in the same expression.

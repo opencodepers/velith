@@ -25,7 +25,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] C back end (native through clang or gcc)
 - [x] Wasm back end (Int, Float, Bool, Unit)
 - [x] Wasm back end: String, concat, len, str/to_string, int/float conversions (v0.3)
-- [x] Test runner and example programs (124 tests)
+- [x] Test runner and example programs (135 tests)
 - [x] Run test programs end to end (exit test)
 - [x] Release v0.1.0 (full history moved to `opencodepers/velith`)
 - [x] Structs: declaration, literal, field access
@@ -52,11 +52,13 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Extend `scripts/check_demos.mjs` to 9 panels and 14 visible controls (275 assertions)
 - [x] Release v0.5.0
 - [ ] Confirm CI passes on Linux, macOS and Windows runners
-- [ ] Modules and `import`
-- [ ] `if` as an expression
-- [ ] Nested functions
 - [x] String concatenation with `+`
-- [ ] String interpolation
+- [x] Modules and `import` (v0.6)
+- [x] `if` as an expression (v0.6)
+- [x] Nested functions with no captures and E0318 capture error (v0.6)
+- [x] String interpolation with `{expr}` and `\{`/`\}` escapes (v0.6)
+- [x] Multi-file demo on the rail: `ledger.vel` importing `format.vel` and `mathx.vel`; 10 panels, 15 visible controls, 296 demo assertions (v0.6)
+- [x] Release v0.6.0
 
 ## Phase 2: Standard library, package manager, tooling
 

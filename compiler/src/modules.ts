@@ -1,0 +1,384 @@
+// Module loader: resolves imports, detects cycles, and merges files into one checked program.
+// One file is one module. Imported top-level items get an internal prefix so names never clash.
+
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import type {
+  Block,
+  EnumDecl,
+  Expr,
+  FnDecl,
+  IfStmt,
+  ImportDecl,
+  Item,
+  Pattern,
+  Program,
+  Stmt,
+  StructDecl,
+  TypeExpr,
+} from "./ast.ts";
+import { err } from "./diagnostics.ts";
+import { parseProgram } from "./parser.ts";
+
+type ExportKind = "fn" | "struct" | "enum";
+
+interface ImportTarget {
+  alias: string;
+  pos: ImportDecl["pos"];
+  module: LoadedModule;
+}
+
+interface LoadedModule {
+  path: string;
+  prefix: string;
+  exports: Map<string, { canonical: string; kind: ExportKind }>;
+  items: Item[];
+}
+
+interface FileContext {
+  path: string;
+  prefix: string;
+  isRoot: boolean;
+  own: Map<string, { canonical: string; kind: ExportKind }>;
+  imports: Map<string, ImportTarget>;
+  localFns: Set<string>;
+}
+
+class ModuleLoader {
+  private cache = new Map<string, LoadedModule>();
+  private loading = new Map<string, number>(); // path -> index in stack
+  private stack: string[] = [];
+  private completed: LoadedModule[] = [];
+  private counter = 0;
+  private rootPath = "";
+
+  loadRoot(file: string, source: string): Program {
+    const abs = resolve(file);
+    this.rootPath = abs;
+    const program = parseProgram(file, source);
+    this.loadModule(program, abs, file, true);
+    const items: Item[] = [];
+    for (const m of this.completed) items.push(...m.items);
+    return { imports: [], items };
+  }
+
+  private loadModule(program: Program, absPath: string, displayFile: string, isRoot: boolean): LoadedModule {
+    const existing = this.cache.get(absPath);
+    if (existing) return existing;
+    if (this.loading.has(absPath)) this.cycleError(program, absPath);
+
+    const prefix = isRoot ? "" : `__mod${++this.counter}__`;
+    this.loading.set(absPath, this.stack.length);
+    this.stack.push(absPath);
+
+    // Resolve this file's imports first, recursively loading each target module.
+    const imports = new Map<string, ImportTarget>();
+    for (const imp of program.imports) {
+      const alias = imp.alias ? imp.alias.name : imp.module.name;
+      if (imports.has(alias)) {
+        throw err("E0406", `module alias \`${alias}\` is imported more than once`, imp.alias ? imp.alias.pos : imp.module.pos, alias.length, "give each import a different alias");
+      }
+      const targetPath = resolve(dirname(absPath), `${imp.module.name}.vel`);
+      const cycleIdx = this.loading.get(targetPath);
+      if (cycleIdx !== undefined) {
+        const cycle = [...this.stack.slice(cycleIdx), targetPath].map((p) => basename(p)).join(" -> ");
+        throw err("E0406", `circular import: ${cycle}`, imp.module.pos, imp.module.name.length, "remove one import from the cycle");
+      }
+      if (!existsSync(targetPath)) {
+        throw err("E0406", `cannot find module file \`${imp.module.name}.vel\``, imp.module.pos, imp.module.name.length, `looked next to \`${basename(displayFile)}\`; create the file or fix the import name`);
+      }
+      let source: string;
+      try {
+        source = readFileSync(targetPath, "utf8");
+      } catch {
+        throw err("E0406", `cannot read module file \`${targetPath}\``, imp.module.pos, imp.module.name.length);
+      }
+      const targetProgram = parseProgram(targetPath, source);
+      const targetModule = this.loadModule(targetProgram, targetPath, targetPath, false);
+      imports.set(alias, { alias, pos: imp.pos, module: targetModule });
+    }
+
+    // Build this module's export table (all top-level items are exported).
+    const own = new Map<string, { canonical: string; kind: ExportKind }>();
+    for (const item of program.items) {
+      const orig = item.name.name;
+      if (own.has(orig)) {
+        // The checker reports duplicate declarations with its own message.
+        continue;
+      }
+      const canonical = prefix + orig;
+      own.set(orig, { canonical, kind: item.kind });
+    }
+
+    const ctx: FileContext = { path: absPath, prefix, isRoot, own, imports, localFns: new Set() };
+
+    // Rewrite items: prefix imported module items and resolve all references.
+    const items: Item[] = [];
+    for (const item of program.items) {
+      if (item.kind === "fn") {
+        item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
+        this.rewriteFn(item, ctx);
+        items.push(item);
+      } else if (item.kind === "struct") {
+        item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
+        for (const f of item.fields) f.type = this.rewriteType(f.type, ctx);
+        items.push(item);
+      } else {
+        item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
+        for (const v of item.variants) {
+          v.fields = v.fields.map((t) => this.rewriteType(t, ctx));
+        }
+        items.push(item);
+      }
+    }
+
+    const loaded: LoadedModule = { path: absPath, prefix, exports: own, items };
+    this.cache.set(absPath, loaded);
+    this.loading.delete(absPath);
+    this.stack.pop();
+    this.completed.push(loaded);
+    return loaded;
+  }
+
+  private cycleError(program: Program, absPath: string): never {
+    const idx = this.loading.get(absPath) ?? 0;
+    const cycle = [...this.stack.slice(idx), absPath].map((p) => basename(p)).join(" -> ");
+    const pos = program.items[0]?.pos ?? program.imports[0]?.pos ?? { file: this.rootPath, line: 1, col: 1, offset: 0 };
+    throw err("E0406", `circular import: ${cycle}`, pos, 1, "remove one import from the cycle");
+  }
+
+  private resolveModuleExport(ctx: FileContext, aliasName: string, itemName: string, pos: ImportDecl["pos"]): { canonical: string; kind: ExportKind } {
+    const target = ctx.imports.get(aliasName);
+    if (!target) {
+      throw err("E0406", `unknown module alias \`${aliasName}\``, pos, aliasName.length, "add `import name` at the top of the file");
+    }
+    const exp = target.module.exports.get(itemName);
+    if (!exp) {
+      throw err("E0406", `module \`${aliasName}\` has no export \`${itemName}\``, pos, aliasName.length, `all top-level functions, structs and enums in that file are exported`);
+    }
+    return exp;
+  }
+
+  private resolveEnumName(enumName: string, pos: ImportDecl["pos"], ctx: FileContext): string {
+    if (enumName.includes("::")) {
+      const parts = enumName.split("::");
+      const aliasName = parts[0]!;
+      const local = parts.slice(1).join("::");
+      const exp = this.resolveModuleExport(ctx, aliasName, local, pos);
+      if (exp.kind !== "enum") {
+        throw err("E0406", `module \`${aliasName}\` export \`${local}\` is not an enum`, pos, aliasName.length);
+      }
+      return exp.canonical;
+    }
+    return ctx.own.get(enumName)?.canonical ?? enumName;
+  }
+
+  private rewriteType(te: TypeExpr, ctx: FileContext): TypeExpr {
+    let name = te.name;
+    if (name.includes("::")) {
+      const parts = name.split("::");
+      const aliasName = parts[0]!;
+      const local = parts.slice(1).join("::");
+      const exp = this.resolveModuleExport(ctx, aliasName, local, te.pos);
+      if (exp.kind === "fn") {
+        throw err("E0406", `module \`${aliasName}\` export \`${local}\` is a function, not a type`, te.pos, aliasName.length);
+      }
+      name = exp.canonical;
+    } else if (ctx.own.has(name)) {
+      const exp = ctx.own.get(name)!;
+      if (exp.kind !== "fn") name = exp.canonical;
+    }
+    return { ...te, name, args: te.args.map((a) => this.rewriteType(a, ctx)) };
+  }
+
+  private collectLocalFns(decl: FnDecl): Set<string> {
+    const names = new Set<string>();
+    const visitBlock = (b: Block): void => {
+      for (const s of b.stmts) {
+        if (s.kind === "nested_fn") {
+          names.add(s.decl.name.name);
+          visitBlock(s.decl.body);
+        } else {
+          visitStmtBlocks(s);
+        }
+      }
+    };
+    const visitStmtBlocks = (s: Stmt): void => {
+      if (s.kind === "if") {
+        visitBlock(s.then);
+        if (s.else) {
+          if ("stmts" in s.else) visitBlock(s.else);
+          else visitStmtBlocks(s.else);
+        }
+      } else if (s.kind === "while" || s.kind === "for") {
+        visitBlock(s.body);
+      }
+    };
+    visitBlock(decl.body);
+    return names;
+  }
+
+  private rewriteFn(fn: FnDecl, ctx: FileContext): void {
+    const localFns = this.collectLocalFns(fn);
+    const prev = ctx.localFns;
+    ctx.localFns = localFns;
+    for (const p of fn.params) p.type = this.rewriteType(p.type, ctx);
+    if (fn.returnType) fn.returnType = this.rewriteType(fn.returnType, ctx);
+    this.rewriteBlock(fn.body, ctx);
+    ctx.localFns = prev;
+  }
+
+  private rewriteBlock(block: Block, ctx: FileContext): void {
+    for (const stmt of block.stmts) this.rewriteStmt(stmt, ctx);
+  }
+
+  private rewriteStmt(s: Stmt, ctx: FileContext): void {
+    switch (s.kind) {
+      case "let":
+      case "var":
+        if (s.type) s.type = this.rewriteType(s.type, ctx);
+        s.init = this.rewriteExpr(s.init, ctx);
+        return;
+      case "assign":
+        s.target = this.rewriteExpr(s.target, ctx);
+        s.value = this.rewriteExpr(s.value, ctx);
+        return;
+      case "if":
+        this.rewriteIf(s, ctx);
+        return;
+      case "while":
+        s.cond = this.rewriteExpr(s.cond, ctx);
+        this.rewriteBlock(s.body, ctx);
+        return;
+      case "for":
+        s.iterable = this.rewriteExpr(s.iterable, ctx);
+        this.rewriteBlock(s.body, ctx);
+        return;
+      case "nested_fn":
+        // Keep the nested function's own name; turn off top-level renaming for its body.
+        for (const p of s.decl.params) p.type = this.rewriteType(p.type, ctx);
+        if (s.decl.returnType) s.decl.returnType = this.rewriteType(s.decl.returnType, ctx);
+        this.rewriteBlock(s.decl.body, ctx);
+        return;
+      case "return":
+        if (s.value) s.value = this.rewriteExpr(s.value, ctx);
+        return;
+      case "break":
+      case "continue":
+        return;
+      case "expr_stmt":
+        s.expr = this.rewriteExpr(s.expr, ctx);
+        return;
+    }
+  }
+
+  private rewriteIf(s: IfStmt, ctx: FileContext): void {
+    s.cond = this.rewriteExpr(s.cond, ctx);
+    this.rewriteBlock(s.then, ctx);
+    if (s.else) {
+      if ("stmts" in s.else) this.rewriteBlock(s.else, ctx);
+      else this.rewriteIf(s.else, ctx);
+    }
+  }
+
+  private rewritePattern(p: Pattern, ctx: FileContext): void {
+    p.enumName.name = this.resolveEnumName(p.enumName.name, p.enumName.pos, ctx);
+  }
+
+  private rewriteExpr(e: Expr, ctx: FileContext): Expr {
+    switch (e.kind) {
+      case "int":
+      case "float":
+      case "bool":
+      case "string":
+      case "ident":
+        return e;
+      case "call": {
+        if (!ctx.localFns.has(e.callee)) {
+          const own = ctx.own.get(e.callee);
+          if (own && own.kind === "fn") e.callee = own.canonical;
+        }
+        e.args = e.args.map((a) => this.rewriteExpr(a, ctx));
+        return e;
+      }
+      case "unary":
+        e.operand = this.rewriteExpr(e.operand, ctx);
+        return e;
+      case "binary":
+        e.left = this.rewriteExpr(e.left, ctx);
+        e.right = this.rewriteExpr(e.right, ctx);
+        return e;
+      case "struct_lit": {
+        let name = e.structName;
+        if (name.includes("::")) {
+          const parts = name.split("::");
+          const aliasName = parts[0]!;
+          const local = parts.slice(1).join("::");
+          const exp = this.resolveModuleExport(ctx, aliasName, local, e.namePos);
+          if (exp.kind !== "struct") {
+            throw err("E0406", `module \`${aliasName}\` export \`${local}\` is not a struct`, e.namePos, aliasName.length);
+          }
+          name = exp.canonical;
+        } else {
+          const own = ctx.own.get(name);
+          if (own && own.kind === "struct") name = own.canonical;
+        }
+        e.structName = name;
+        e.fields = e.fields.map((f) => ({ ...f, value: this.rewriteExpr(f.value, ctx) }));
+        return e;
+      }
+      case "field":
+        e.base = this.rewriteExpr(e.base, ctx);
+        return e;
+      case "variant": {
+        const enumName = e.enumName;
+        if (!enumName.includes("::") && ctx.imports.has(enumName)) {
+          // Parser shape for a qualified call `alias::fn(...)`.
+          const exp = this.resolveModuleExport(ctx, enumName, e.variant.name, e.enumPos);
+          if (exp.kind !== "fn") {
+            throw err("E0406", `module \`${enumName}\` export \`${e.variant.name}\` is not a function`, e.variant.pos, e.variant.name.length);
+          }
+          const call: Expr = {
+            kind: "call",
+            callee: exp.canonical,
+            args: e.args.map((a) => this.rewriteExpr(a, ctx)),
+            calleePos: e.enumPos,
+            calleeEndCol: e.variant.endCol,
+            pos: e.pos,
+          };
+          return call;
+        }
+        e.enumName = this.resolveEnumName(enumName, e.enumPos, ctx);
+        e.args = e.args.map((a) => this.rewriteExpr(a, ctx));
+        return e;
+      }
+      case "match":
+        e.scrutinee = this.rewriteExpr(e.scrutinee, ctx);
+        for (const arm of e.arms) {
+          this.rewritePattern(arm.pattern, ctx);
+          arm.body = this.rewriteExpr(arm.body, ctx);
+        }
+        return e;
+      case "list":
+        e.elems = e.elems.map((el) => this.rewriteExpr(el, ctx));
+        return e;
+      case "index":
+        e.base = this.rewriteExpr(e.base, ctx);
+        e.index = this.rewriteExpr(e.index, ctx);
+        return e;
+      case "if_expr":
+        e.cond = this.rewriteExpr(e.cond, ctx);
+        e.thenExpr = this.rewriteExpr(e.thenExpr, ctx);
+        e.elseExpr = this.rewriteExpr(e.elseExpr, ctx);
+        return e;
+      case "interp":
+        e.parts = e.parts.map((p) => (typeof p === "string" ? p : this.rewriteExpr(p, ctx)));
+        return e;
+    }
+  }
+}
+
+/** Parse a root file and all of its imports into one merged program. */
+export function loadProgram(file: string, source: string): Program {
+  return new ModuleLoader().loadRoot(file, source);
+}

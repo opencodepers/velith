@@ -135,6 +135,17 @@ function load(name) {
   check(stress(200001n), "Use 200000 or less.", "alloc above range");
 }
 
+// ledger report (multi-file demo: imports format.vel and mathx.vel)
+{
+  const { program, lines } = load("ledger");
+  check(lines.length, 1, "ledger main prints one line");
+  const report = (n) => program.readString(program.call("report", n));
+  check(report(3n), "Ledger 1..3\n  1: odd\n  2: even\n  3: odd\nTotal: 6\nEnds on 3 (odd)", "ledger 3");
+  check(report(4n), "Ledger 1..4\n  1: odd\n  2: even\n  3: odd\n  4: even\nTotal: 10\nEnds on 4 (even)", "ledger 4");
+  check(report(0n), "Use a whole number from 1 or more.", "ledger below range");
+  check(report(11n), "Use 10 or less.", "ledger above range");
+}
+
 // loader helpers
 {
   const html = Velith.highlightVelith('fn calc(a: Float) -> String {\n    return "x" // note\n}');
@@ -147,7 +158,7 @@ function load(name) {
 }
 
 // Each old demo URL is a redirect page to the new single-screen app.
-const pages = ["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc"];
+const pages = ["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc", "ledger"];
 for (const name of pages) {
   const html = readFileSync(join(root, "docs", `${name}.html`), "utf8");
   assert.ok(html.includes("Built in Velith."), `${name}.html says it is built in Velith`);
@@ -161,18 +172,18 @@ const index = readFileSync(join(root, "docs", "index.html"), "utf8");
 const css = readFileSync(join(root, "docs", "style.css"), "utf8");
 const loader = readFileSync(join(root, "docs", "velith.js"), "utf8");
 
-check((index.match(/class="panel/g) || []).length, 9, "index has 9 demo panels");
-check((index.match(/data-demo="/g) || []).length, 18, "index has 9 rail buttons and 9 panels");
-check((index.match(/data-form/g) || []).length, 9, "index has 9 demo forms");
-check((index.match(/data-result/g) || []).length, 9, "index has 9 result outputs");
-check((index.match(/data-reset/g) || []).length, 9, "index has 9 Reset buttons");
-check((index.match(/data-copy/g) || []).length, 9, "index has 9 Copy buttons");
-check((index.match(/data-wasm-meta/g) || []).length, 9, "index has 9 wasm meta slots");
-check((index.match(/data-time/g) || []).length, 9, "index has 9 call time slots");
-check((index.match(/data-output/g) || []).length, 9, "index has 9 program hint slots");
-check((index.match(/data-source-text/g) || []).length, 9, "index has 9 source code blocks");
-check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 9, "results start with no demo numbers");
-check((index.match(/class="btn accent"/g) || []).length, 9, "each demo has one accent run button");
+check((index.match(/class="panel/g) || []).length, 10, "index has 10 demo panels");
+check((index.match(/data-demo="/g) || []).length, 20, "index has 10 rail buttons and 10 panels");
+check((index.match(/data-form/g) || []).length, 10, "index has 10 demo forms");
+check((index.match(/data-result/g) || []).length, 10, "index has 10 result outputs");
+check((index.match(/data-reset/g) || []).length, 10, "index has 10 Reset buttons");
+check((index.match(/data-copy/g) || []).length, 10, "index has 10 Copy buttons");
+check((index.match(/data-wasm-meta/g) || []).length, 10, "index has 10 wasm meta slots");
+check((index.match(/data-time/g) || []).length, 10, "index has 10 call time slots");
+check((index.match(/data-output/g) || []).length, 10, "index has 10 program hint slots");
+check((index.match(/data-source-text/g) || []).length, 10, "index has 10 source code blocks");
+check((index.match(/data-result aria-live="polite">Run to see the output\.</g) || []).length, 10, "results start with no demo numbers");
+check((index.match(/class="btn accent"/g) || []).length, 10, "each demo has one accent run button");
 
 for (const name of pages) {
   assert.ok(index.includes(`data-demo="${name}"`), `rail/panel entry for ${name}`);
@@ -180,7 +191,7 @@ for (const name of pages) {
   assert.ok(index.includes(`data-source="demos/${name}.vel"`), `panel loads demos/${name}.vel`);
   assert.ok(index.includes(`demos/${name}.vel">${name}.vel source</a>`), `panel links the ${name}.vel source`);
   assert.ok(index.includes(`href="${name}.html">share this demo</a>`), `panel has a share link for ${name}`);
-  assert.ok(index.includes(`class="n" aria-hidden="true">0${pages.indexOf(name) + 1}</span>`), `rail numbers ${name}`);
+  assert.ok(index.includes(`class="n" aria-hidden="true">${String(pages.indexOf(name) + 1).padStart(2, "0")}</span>`), `rail numbers ${name}`);
   checks += 6;
   assert.ok(existsSync(join(root, "docs", "demos", `${name}.vel`)), `docs/demos/${name}.vel exists`);
   checks++;
@@ -205,7 +216,7 @@ for (const name of pages) {
       checks += 2;
     }
   }
-  check(visible, 14, "visible form controls count");
+  check(visible, 15, "visible form controls count");
   assert.ok(index.includes('data-type="Seed"'), "rps has a hidden Seed argument");
   checks++;
   assert.ok(index.includes('type="hidden" data-arg data-type="Seed"'), "Seed input is hidden and typed");

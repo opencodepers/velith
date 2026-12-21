@@ -1,17 +1,18 @@
 # Progress
 
-Last update: 2026-12-21 (v0.5.0).
+Last update: 2026-12-21 (v0.6.0).
 
 ## Current phase
 
-Phase 0: complete. Phase 1: first compiler works. v0.3 added `String` in the
+Phase 0: complete. Phase 1: complete in v0.6.0. v0.3 added `String` in the
 Wasm back end and a live demo site. v0.4 rebuilt the demo site as one screen
-that follows the Velith design system. v0.5 closes the Wasm feature gap:
+that follows the Velith design system. v0.5 closed the Wasm feature gap:
 lists, structs, enums, `match`, `for x in list`, a reference-counted
 free-list heap that frees strings and lists, a differential C/Wasm test over
-all examples, and three more demos on the same rail (nine total). Phase 1
-continues with modules, `if` as an expression, nested functions and string
-interpolation.
+all examples, and three more demos on the same rail (nine total). v0.6 adds
+modules/`import`, `if` expressions, nested functions without capture and
+string interpolation, with a three-file `ledger` demo on the same rail (ten
+demos total). Next is Phase 2: standard library and tooling.
 
 ## Done
 
@@ -102,6 +103,19 @@ interpolation.
   (`application/wasm`), collatz.vel and design-system.html all return 200.
   Source archives v0.4.0: tar.gz sha256 c51c1a7d3fa8dbc941f4e8af202e7ab0fea18a9e2495f73efd07ca47c39fc27a,
   zip sha256 aa0fd6d0fcdfc2d7d9471ac8bf921d35406e86dd9d9a84bbe7bca609b953f554.
+- v0.6.0: modules and `import` / `import name as alias` (whole-file namespace,
+  cycle detection E0406, missing file/export E0406, imported items prefixed
+  and hidden from Wasm exports); `if` expressions with both branches required
+  and unified, including `else if`; nested functions with sibling/self calls
+  and explicit E0318 on outer-variable capture; string interpolation with
+  `{expr}` holes, type checks (E0324), `\{`/`\}` escapes and E0202/E0203
+  diagnostics. Spec updated first (`docs/spec/02-syntax.md`, `03-types.md`,
+  `06-modules.md`, `07-toolchain.md`, D-0026). 11 new tests (135 total) cover
+  C and Wasm; differential tests for all examples stay green; typecheck,
+  build/check demos and lint pass. New multi-file demo `demos/ledger.vel`
+  imports `demos/format.vel` and `demos/mathx.vel`; site has 10 panels, 15
+  visible controls, 296 demo assertions, and `docs/ledger.html` redirects to
+  `#ledger` without a redesign.
 - Release v0.5.0 is published with notes listing what moved and what is still
   unsupported: https://github.com/opencodepers/velith/releases/tag/v0.5.0
   Assets: `velith-v0.5.0.tar.gz` (sha256 3fb9e629cb5be7f946f51cef438f210c450c219538fbcaadffdd74ac21606b91),
@@ -121,12 +135,10 @@ interpolation.
    are UNVERIFIED until then.)
 2. Enable secret scanning, push protection and Dependabot alerts in the new
    repo settings if the API allows it.
-3. Phase 1 next: modules and `import`, `if` as an expression, nested
-   functions, string interpolation. Spec change in `docs/spec/` + DECISIONS
-   first. Add tests for both back ends.
-4. Standard library and tooling: formatter, linter, test runner, package
-   manager.
-5. Phase 3 next: Wasm DOM API and browser playground. Optional: add freeing
+3. Standard library and tooling (Phase 2): formatter, linter, test runner,
+   package manager, method syntax, closures and function values, `pub`
+   visibility and selective imports.
+4. Phase 3 next: Wasm DOM API and browser playground. Optional: add freeing
    to the C back end and a cycle collector for Wasm reference cycles.
 
 ## Open questions

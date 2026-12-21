@@ -1,0 +1,23 @@
+enum Parity { Even, Odd }
+
+fn parity(n: Int) -> Parity {
+    return if n % 2 == 0 { Parity::Even } else { Parity::Odd }
+}
+
+fn tag(n: Int) -> String {
+    fn kind(p: Parity) -> String {
+        return match p {
+            Parity::Even => "even",
+            Parity::Odd => "odd",
+        }
+    }
+    return kind(parity(n))
+}
+
+fn row(n: Int) -> String {
+    return "{n}: {tag(n)}"
+}
+
+fn main() {
+    print("Format helpers for the ledger demo.")
+}

@@ -82,9 +82,7 @@ class IrBuilder {
         variants: info.variants.map((v) => ({ name: v.name, fields: v.fields.map((f) => this.irTypeFrom(f)) })),
       });
     }
-    for (const item of this.res.program.items) {
-      if (item.kind !== "fn") continue;
-      const sig = this.res.signatures.get(item.name.name)!;
+    for (const sig of this.res.signatures.values()) {
       if (sig.typeParams.length > 0) continue;
       this.functions.push(this.buildFunction(sig, sig.name, new Map()));
     }
@@ -115,7 +113,7 @@ class IrBuilder {
   // ---- statements ----
 
   block(b: Block, subst: Map<string, Type>): IrBlock {
-    return { stmts: b.stmts.map((s) => this.stmt(s, subst)) };
+    return { stmts: b.stmts.filter((s) => s.kind !== "nested_fn").map((s) => this.stmt(s, subst)) };
   }
 
   private ifStmt(s: IfStmt, subst: Map<string, Type>): IrStmt {
@@ -165,6 +163,8 @@ class IrBuilder {
         return { kind: "continue", pos: s.pos };
       case "expr_stmt":
         return { kind: "expr", expr: this.expr(s.expr, subst), pos: s.pos };
+      case "nested_fn":
+        throw new Error("internal error: nested function statement was not removed");
     }
   }
 
@@ -175,7 +175,7 @@ class IrBuilder {
   }
 
   private instantiateCall(e: Extract<Expr, { kind: "call" }>, args: IrExpr[], subst: Map<string, Type>): string {
-    const sig = this.res.signatures.get(e.callee)!;
+    const sig = this.res.callTargets.get(e)!;
     const map = new Map<string, Type>();
     for (let k = 0; k < sig.params.length; k++) {
       const actual = substitute(this.res.exprTypes.get(e.args[k]!)!, subst);
@@ -227,8 +227,8 @@ class IrBuilder {
           };
         }
         const args = e.args.map((a) => this.expr(a, subst));
-        const sig = this.res.signatures.get(e.callee)!;
-        const name = sig.typeParams.length > 0 ? this.instantiateCall(e, args, subst) : e.callee;
+        const sig = this.res.callTargets.get(e)!;
+        const name = sig.typeParams.length > 0 ? this.instantiateCall(e, args, subst) : sig.name;
         return { kind: "call", name, args, type: this.exprType(e, subst), pos: e.pos };
       }
       case "unary": {
@@ -284,6 +284,34 @@ class IrBuilder {
         if (elemType === null) throw new Error("internal error: index on a non-list");
         void isListType;
         return { kind: "index", base, index, baseType, elemType, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "if_expr": {
+        const cond = this.expr(e.cond, subst);
+        const thenExpr = this.expr(e.thenExpr, subst);
+        const elseExpr = this.expr(e.elseExpr, subst);
+        return { kind: "if_expr", cond, thenExpr, elseExpr, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "interp": {
+        const pieces: IrExpr[] = [];
+        for (const part of e.parts) {
+          if (typeof part === "string") {
+            pieces.push({ kind: "string", value: part, pos: e.pos });
+          } else {
+            const val = this.expr(part, subst);
+            if (exprType(val) === "String") {
+              pieces.push(val);
+            } else {
+              pieces.push({ kind: "builtin", name: "str", args: [val], argTypes: [exprType(val)], type: "String", pos: part.pos });
+            }
+          }
+        }
+        if (pieces.length === 0) return { kind: "string", value: "", pos: e.pos };
+        let acc = pieces[0]!;
+        for (let k = 1; k < pieces.length; k++) {
+          const right = pieces[k]!;
+          acc = { kind: "binary", op: "+", left: acc, right, type: "String", operandType: "String", pos: e.pos };
+        }
+        return acc;
       }
     }
   }

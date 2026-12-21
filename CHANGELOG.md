@@ -9,9 +9,78 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Modules and `import`, `if` as an expression, nested functions and string
-  interpolation.
 - Standard library, formatter, linter, test runner and package manager.
+
+## [0.6.0] - 2026-12-21
+
+Phase 1 is complete: modules, `if` expressions, nested functions and string
+interpolation, so a real multi-file Velith program can be written. Early
+development; syntax can still change.
+
+### Added
+
+- Modules and imports (D-0026): `import name` and `import name as alias`
+  load `name.vel` next to the importing file; all top-level functions,
+  structs and enums are exported. Qualified calls `m::fn(...)`, types and
+  struct literals `m::Point { ... }`, enum variants `m::Shape::Circle(...)`
+  and match patterns `m::Shape::Circle(r)` work in both back ends. The CLI
+  builds a multi-file project from the root file. Import cycles, missing
+  module files and missing exports report E0406 (cycles include the path).
+  Imported module functions are renamed internally and are not Wasm exports;
+  an imported module's `main` is not the entry point.
+- `if` expressions: `let x = if a { 1 } else { 2 }`, including `else if`
+  chains, with both branches required and unified to the same type. Lowered
+  to a C temporary plus `if`/`else` and to a result-typed Wasm `if` block.
+  Missing `else` is E0202; mismatched branches or non-Bool condition is E0301.
+- Nested functions declared inside a block: visible by name in that block,
+  may call themselves, sibling nested functions and top-level functions, and
+  compile as ordinary functions with unique internal names (`outer$inner`).
+  They do not capture outer variables; using an enclosing local or parameter
+  inside a nested function is E0318 with a hint to pass it as a parameter.
+  Capturing by value/reference and closures remain unsupported.
+- String interpolation: `"total: {x}"` with balanced `{expr}` holes,
+  expressions parsed as normal Velith expressions, types checked against
+  `str` (Int, Float, Bool, String), escaped braces `\{` and `\}`. Lowered
+  to string concatenation and `str(...)`, so C and Wasm match. Empty `{}` is
+  E0203, unclosed `{` is E0202, and a bad hole type is E0324.
+- Multi-file demo on the existing rail without a redesign: `ledger.vel`
+  imports `format.vel` and `mathx.vel`, uses nested functions, an `if`
+  expression, interpolation, enums and `match`; `docs/ledger.html` redirects
+  to `#ledger`. Rail now has 10 panels and 15 visible controls;
+  `scripts/check_demos.mjs` has 296 assertions.
+- 11 new compiler tests for both back ends (135 total): multi-file program,
+  circular import E0406, imported export hiding, both `if` expression
+  branches and errors, nested functions and E0318 capture errors, string
+  interpolation with escaping and error cases, and all four features in one
+  program.
+
+### Changed
+
+- `compiler/src/modules.ts` is the new module loader and AST rewriter;
+  `driver.ts` compiles the loaded program. `compiler/src/parser.ts` parses
+  `import`/`as`, qualified paths, `if` expressions, nested `fn` statements
+  and interpolation holes; the lexer accepts `\{` and `\}` escapes.
+- `checker.ts` resolves nested function scopes and records call targets;
+  `ir_builder.ts` builds all functions and lowers `if` expressions and
+  interpolation; C and Wasm back ends emit `if_expr`; Wasm also hides
+  module-prefixed exports.
+- Spec updated before code (`docs/spec/02-syntax.md`, `03-types.md`,
+  `06-modules.md`, `07-toolchain.md`), plus new D-0026 in `DECISIONS.md`.
+- Version bumped to 0.6.0; README, TASKS, PROGRESS and demo meta copy say
+  Phase 1 complete and ten demos. Demo site layout, tokens and design system
+  are unchanged.
+
+### Known limits
+
+- Nested functions cannot capture variables (E0318); closures and function
+  values are still planned for phase 2.
+- Imports are whole-file only; selective imports, `pub` visibility, folders
+  and packages are planned for phase 2.
+- Reference cycles in Wasm leak (no cycle collector yet).
+- The C backend still does not free list and string heap memory.
+- WebAssembly DOM API and a browser playground are not built yet.
+- macOS, Windows and clang builds are UNVERIFIED; CI workflow is still not
+  pushed because the token has no `workflow` scope.
 
 ## [0.5.0] - 2026-12-21
 
@@ -257,7 +326,8 @@ First release. Early development; the language core is experimental.
   end is planned for phase 7.
 - No prebuilt binaries: run the compiler from source with Node.js 24.
 
-[Unreleased]: https://github.com/opencodepers/velith/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/opencodepers/velith/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/opencodepers/velith/releases/tag/v0.6.0
 [0.5.0]: https://github.com/opencodepers/velith/releases/tag/v0.5.0
 [0.4.0]: https://github.com/opencodepers/velith/releases/tag/v0.4.0
 [0.3.0]: https://github.com/opencodepers/velith/releases/tag/v0.3.0

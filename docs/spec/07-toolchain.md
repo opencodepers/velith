@@ -14,7 +14,8 @@ The compiler is a bootstrap tool. Hot parts may later be rewritten in Velith
 ## Pipeline
 
 ```
-source (.vel)
+source (.vel) + imported .vel files
+  -> module loader resolves imports, rejects cycles, merges files
   -> lexer        tokens with line and column
   -> parser       AST
   -> type checker typed IR (all types resolved, no inference left)
@@ -29,6 +30,7 @@ source (.vel)
 | --- | --- | --- |
 | Lexer | `compiler/src/lexer.ts` | Turns text into tokens. Skips comments and spaces. Reports bad characters and unterminated strings or comments. |
 | Parser | `compiler/src/parser.ts` | Builds the AST from tokens. Reports syntax errors with a hint. |
+| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. |
 | Type checker | `compiler/src/checker.ts` | Infers and checks types. Builds the typed IR. Reports type errors. |
 
 ### Typed IR
@@ -42,8 +44,8 @@ new back ends easy to add.
 
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
-| C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5) |
+| C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins, `if` expressions, interpolation lowered to string concatenation, nested/module functions) |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6) |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -51,11 +53,12 @@ machine. This gives native code on Linux, Windows and macOS early, without
 writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
 7 for better speed, debug info and optimization control.
 
-### Wasm back end details (v0.5)
+### Wasm back end details (v0.5, updated v0.6)
 
 - Each Velith function becomes one Wasm function. Every non-generic
-  function is exported by its Velith name; generic instances are not
-  exported.
+  top-level function of the root file is exported by its Velith name.
+  Generic instances, nested functions (`outer$inner`) and imported module
+  functions (`__modN__name`) are not exported.
 - `Int` is `i64`, `Float` is `f64`, `Bool` is `i32`, `Unit` is no value,
   `String`, `List<T>`, structs and enums are `i32` payload pointers into
   linear memory.
@@ -83,6 +86,10 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
   and grows memory with `memory.grow` only when nothing fits. Freed blocks
   go back on the free list through `free_raw(ptr)`. `drop_string`, generated
   per-type drop functions and generated clone functions handle ownership.
+- An `if` expression compiles to a Wasm `if` with the branch result type (i64,
+  f64, i32 or void); string interpolation is lowered before codegen to
+  `String + String` concatenations and `str(...)` calls, so it needs no
+  special Wasm helper.
 - `for x in list_expr { ... }` evaluates the list once into hidden locals,
   loads each element into the loop binding and releases it each round;
   `continue` goes to the increment and `break` leaves the loop.
@@ -133,6 +140,8 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 | `velith run <file>` | Build for the host and run the program. | Implemented |
 | `velith build <file> -o <out>` | Build a native binary. | Implemented |
 | `velith build --target wasm <file> -o <out.wasm>` | Build a Wasm module. | Implemented |
+
+All commands take the root `.vel` file of a project. `import` resolves files next to the importing file, so `velith run app.vel` builds `app.vel` plus every module it imports.
 | `velith emit-c <file>` | Print the generated C to standard output. | Implemented |
 | `velith fmt` | Format source files. | Planned (phase 2) |
 | `velith lint` | Report style and likely bugs. | Planned (phase 2) |
