@@ -102,6 +102,16 @@ interpolation.
   (`application/wasm`), collatz.vel and design-system.html all return 200.
   Source archives v0.4.0: tar.gz sha256 c51c1a7d3fa8dbc941f4e8af202e7ab0fea18a9e2495f73efd07ca47c39fc27a,
   zip sha256 aa0fd6d0fcdfc2d7d9471ac8bf921d35406e86dd9d9a84bbe7bca609b953f554.
+- Release v0.5.0 is published with notes listing what moved and what is still
+  unsupported: https://github.com/opencodepers/velith/releases/tag/v0.5.0
+  Assets: `velith-v0.5.0.tar.gz` (sha256 3fb9e629cb5be7f946f51cef438f210c450c219538fbcaadffdd74ac21606b91),
+  `velith-v0.5.0.zip` (sha256 36582307446b80c867224213ddff34634aeaf40df3c948cd0436708f8611285f)
+  and `SHA256SUMS.txt`.
+  Pages build `built` for `87838a8`; live browser check on
+  https://opencodepers.github.io/velith/ shows nine panels, all six old demos
+  still answer correctly, and the new stats, shapes and alloc demos return
+  their expected results (alloc default 50000 iterations shows Total length
+  738890). `alloc.wasm` size 2.1 KB in the live panel.
 
 ## Next steps (exact)
 
