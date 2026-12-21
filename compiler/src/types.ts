@@ -1,4 +1,4 @@
-// Types and unification for the Velith v0.1 core.
+// Types and unification for Velith.
 
 import type { IntLit } from "./ast.ts";
 
@@ -37,6 +37,24 @@ export interface IntLitType {
 export interface ErrorType {
   kind: "Error";
 }
+export interface StructType {
+  kind: "Struct";
+  name: string;
+}
+export interface EnumType {
+  kind: "Enum";
+  name: string;
+}
+export interface ListType {
+  kind: "List";
+  elem: Type;
+}
+/** A type parameter of a generic function, for example `T`. */
+export interface ParamType {
+  kind: "Param";
+  name: string;
+  index: number;
+}
 
 export type Type =
   | IntType
@@ -47,7 +65,11 @@ export type Type =
   | FnType
   | VarType
   | IntLitType
-  | ErrorType;
+  | ErrorType
+  | StructType
+  | EnumType
+  | ListType
+  | ParamType;
 
 export const INT: IntType = { kind: "Int" };
 export const FLOAT: FloatType = { kind: "Float" };
@@ -66,6 +88,22 @@ export function resetTypeIds(): void {
   nextVarId = 1;
 }
 
+export function structType(name: string): StructType {
+  return { kind: "Struct", name };
+}
+
+export function enumType(name: string): EnumType {
+  return { kind: "Enum", name };
+}
+
+export function listType(elem: Type): ListType {
+  return { kind: "List", elem };
+}
+
+export function paramType(name: string, index: number): ParamType {
+  return { kind: "Param", name, index };
+}
+
 export function resolve(t: Type): Type {
   if (t.kind === "Var" && t.instance) {
     const r = resolve(t.instance);
@@ -73,6 +111,29 @@ export function resolve(t: Type): Type {
     return r;
   }
   return t;
+}
+
+/** Resolve a type fully: vars bound, and children resolved. Returns a new tree for compound types. */
+export function resolveFully(t: Type): Type {
+  const r = resolve(t);
+  switch (r.kind) {
+    case "Var":
+    case "Int":
+    case "Float":
+    case "Bool":
+    case "String":
+    case "Unit":
+    case "IntLit":
+    case "Error":
+    case "Struct":
+    case "Enum":
+    case "Param":
+      return r;
+    case "List":
+      return listType(resolveFully(r.elem));
+    case "Fn":
+      return { kind: "Fn", params: r.params.map(resolveFully), ret: resolveFully(r.ret) };
+  }
 }
 
 export function primType(name: Prim): Type {
@@ -92,8 +153,7 @@ export function primType(name: Prim): Type {
 
 /** Human-readable type name. IntLit is shown as Int because it is an integer literal. */
 export function typeToString(t: Type): string {
-  const r = resolve(t);
-  switch (r.kind) {
+  switch (t.kind) {
     case "Int":
     case "IntLit":
       return "Int";
@@ -109,12 +169,36 @@ export function typeToString(t: Type): string {
       return "?";
     case "Error":
       return "<error>";
+    case "Struct":
+    case "Enum":
+      return t.name;
+    case "Param":
+      return t.name;
+    case "List":
+      return `List<${typeToString(t.elem)}>`;
     case "Fn":
-      return `fn(${r.params.map(typeToString).join(", ")}) -> ${typeToString(r.ret)}`;
+      return `fn(${t.params.map(typeToString).join(", ")}) -> ${typeToString(t.ret)}`;
   }
 }
 
-/** Convert a fully resolved type to a primitive kind. Unresolved vars become Unit's caller's choice. */
+/** Replace type parameters with concrete types. Vars are resolved first. */
+export function substitute(t: Type, map: Map<string, Type>): Type {
+  const r = resolve(t);
+  switch (r.kind) {
+    case "Param": {
+      const sub = map.get(r.name);
+      return sub ? resolveFully(sub) : r;
+    }
+    case "List":
+      return listType(substitute(r.elem, map));
+    case "Fn":
+      return { kind: "Fn", params: r.params.map((p) => substitute(p, map)), ret: substitute(r.ret, map) };
+    default:
+      return r;
+  }
+}
+
+/** Convert a fully resolved type to a primitive kind, for contexts that only accept primitives. */
 export function concrete(t: Type, defaultPrim: Prim = "Int"): Prim {
   const r = resolve(t);
   switch (r.kind) {
@@ -130,7 +214,10 @@ export function concrete(t: Type, defaultPrim: Prim = "Int"): Prim {
     case "Unit":
       return "Unit";
     case "Var":
-      return defaultPrim;
+    case "Struct":
+    case "Enum":
+    case "List":
+    case "Param":
     case "Fn":
     case "Error":
       return defaultPrim;

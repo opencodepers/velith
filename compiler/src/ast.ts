@@ -11,18 +11,43 @@ export interface Ident extends Node {
   name: string;
 }
 
-export type PrimitiveName = "Int" | "Float" | "Bool" | "String" | "Unit";
-
 export interface TypeExpr extends Node {
-  name: PrimitiveName;
+  name: string;
+  args: TypeExpr[];
 }
 
+export type Item = FnDecl | StructDecl | EnumDecl;
+
 export interface Program {
-  items: FnDecl[];
+  items: Item[];
+}
+
+export interface StructDecl extends Node {
+  kind: "struct";
+  name: Ident;
+  fields: FieldDecl[];
+}
+
+export interface FieldDecl extends Node {
+  name: Ident;
+  type: TypeExpr;
+}
+
+export interface EnumDecl extends Node {
+  kind: "enum";
+  name: Ident;
+  variants: VariantDecl[];
+}
+
+export interface VariantDecl extends Node {
+  name: Ident;
+  fields: TypeExpr[];
 }
 
 export interface FnDecl extends Node {
+  kind: "fn";
   name: Ident;
+  typeParams: Ident[];
   params: Param[];
   returnType: TypeExpr | null;
   body: Block;
@@ -48,7 +73,8 @@ export interface LetStmt extends Node {
 
 export interface AssignStmt extends Node {
   kind: "assign";
-  name: Ident;
+  /** Either an IdentExpr or a FieldExpr whose base is an IdentExpr. */
+  target: Expr;
   value: Expr;
 }
 
@@ -87,7 +113,21 @@ export interface ExprStmt extends Node {
   expr: Expr;
 }
 
-export type Expr = IntLit | FloatLit | BoolLit | StringLit | IdentExpr | CallExpr | UnaryExpr | BinaryExpr;
+export type Expr =
+  | IntLit
+  | FloatLit
+  | BoolLit
+  | StringLit
+  | IdentExpr
+  | CallExpr
+  | UnaryExpr
+  | BinaryExpr
+  | StructLit
+  | FieldExpr
+  | VariantExpr
+  | MatchExpr
+  | ListLit
+  | IndexExpr;
 
 export interface IntLit extends Node {
   kind: "int";
@@ -140,4 +180,60 @@ export interface BinaryExpr extends Node {
   left: Expr;
   right: Expr;
   opPos: Pos;
+}
+
+export interface FieldInit {
+  name: Ident;
+  value: Expr;
+}
+
+export interface StructLit extends Node {
+  kind: "struct_lit";
+  structName: string;
+  namePos: Pos;
+  fields: FieldInit[];
+}
+
+export interface FieldExpr extends Node {
+  kind: "field";
+  base: Expr;
+  field: Ident;
+}
+
+export interface VariantExpr extends Node {
+  kind: "variant";
+  enumName: string;
+  enumPos: Pos;
+  variant: Ident;
+  args: Expr[];
+}
+
+export interface Pattern {
+  enumName: Ident;
+  variant: Ident;
+  bindings: Ident[];
+  pos: Pos;
+}
+
+export interface MatchArm {
+  pattern: Pattern;
+  body: Expr;
+  pos: Pos;
+}
+
+export interface MatchExpr extends Node {
+  kind: "match";
+  scrutinee: Expr;
+  arms: MatchArm[];
+}
+
+export interface ListLit extends Node {
+  kind: "list";
+  elems: Expr[];
+}
+
+export interface IndexExpr extends Node {
+  kind: "index";
+  base: Expr;
+  index: Expr;
 }

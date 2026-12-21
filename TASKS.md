@@ -5,7 +5,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 ## Phase 0: Spec, architecture, repo, CI
 
 - [x] Check the name Velith (registries, GitHub, company registers)
-- [x] Create `creagonlabs/velith` (public, MIT)
+- [x] Create `opencodepers/velith` (public, MIT); move off the wrong account `creagonlabs`
 - [x] Write `DECISIONS.md` and record the name check
 - [x] Write the spec in `docs/spec/`
 - [x] Community files: CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, ROADMAP
@@ -13,7 +13,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] CI: build and test on Linux, macOS, Windows; lint
 - [x] CI secret scan (gitleaks) and dependency review workflow
 - [!] Push `.github/workflows/ci.yml` to GitHub: BLOCKED because the given token has no `workflow` scope. The file is ready in the working folder. Fix: push it with a token that has `workflow` scope, or paste it in the GitHub web editor.
-- [x] Enable secret scanning, push protection and Dependabot alerts in repo settings (done through the API on 2026-12-21)
+- [ ] Enable secret scanning, push protection and Dependabot alerts in the `opencodepers/velith` repo settings
 - [x] First pull request
 
 ## Phase 1: Lexer, parser, type checker, first compiler
@@ -24,13 +24,16 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Typed IR
 - [x] C back end (native through clang or gcc)
 - [x] Wasm back end (Int, Float, Bool, Unit; no String yet)
-- [x] Test runner and example programs (70 tests)
+- [x] Test runner and example programs (101 tests)
 - [x] Run test programs end to end (exit test)
-- [x] Release v0.1.0
+- [x] Release v0.1.0 (full history moved to `opencodepers/velith`)
+- [x] Structs: declaration, literal, field access
+- [ ] Struct methods
+- [x] Enums and `match`
+- [x] Lists and generics (`List<T>`)
+- [x] Built-ins: `len`, `str`, `int`, `float`, `assert`, `push`
+- [x] Release v0.2.0
 - [ ] Confirm CI passes on Linux, macOS and Windows runners
-- [ ] Structs: declaration, literal, field access, methods
-- [ ] Enums and `match`
-- [ ] Lists and generics (`List<T>`)
 - [ ] Modules and `import`
 - [ ] `if` as an expression
 - [ ] Nested functions
@@ -39,7 +42,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Phase 2: Standard library, package manager, tooling
 
-- [ ] Built-ins: `len`, `str`, `int`, `float`, `input`, `assert`
+- [ ] Built-ins: `input`
 - [ ] Formatter (`velith fmt`)
 - [ ] Linter (`velith lint`)
 - [ ] Test runner (`velith test`)
@@ -52,6 +55,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 ## Phase 3: Web and desktop targets
 
 - [ ] Wasm with String (linear memory, allocator)
+- [ ] Wasm with lists, structs and enums
 - [ ] Wasm with the web DOM API and a browser playground
 - [ ] Desktop windowing (Linux, Windows)
 
@@ -84,5 +88,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 ## Blocked
 
+- `.github/workflows/ci.yml` push: the given token has no `workflow` scope.
+  Owner must add a token with `workflow` scope, or paste the file in the
+  GitHub web editor.
 - iOS builds: no Mac. UNVERIFIED.
 - GPU tests (CUDA, Metal, ROCm): no GPU. UNVERIFIED.

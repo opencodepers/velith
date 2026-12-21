@@ -8,7 +8,7 @@ is marked BLOCKED and the work moves on.
 
 ### Phase 0: Spec, architecture, repo, CI
 
-- Public repo `creagonlabs/velith` under the MIT licence.
+- Public repo `opencodepers/velith` under the MIT licence.
 - This specification with example programs.
 - Community files, issue and pull request templates.
 - CI: build and test on Linux, macOS and Windows; lint; secret and dependency

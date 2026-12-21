@@ -1,8 +1,10 @@
 # 04. Memory model
 
-Status: the v0.1 core has no user-visible heap allocation. Strings live in
-static memory. The rest of this file is the design for later phases and is
-marked planned.
+Status: v0.1 had no user-visible heap allocation. v0.2 adds `List<T>`, which
+allocates on the heap and is **not freed yet** (a known limit, see below).
+Strings live in static memory, and `str`, `int` and `float` allocate small
+buffers that are not freed yet. The automatic memory manager below is the
+design for later phases and is marked planned.
 
 ## Principles
 
@@ -24,8 +26,21 @@ marked planned.
 | `Bool` | 1 byte | copy |
 | `Unit` | no storage | copy |
 | `String` | pointer to static, immutable UTF-8 bytes plus length | copy of the reference; the bytes never change |
+| Struct | its fields, laid out in order | copy of every field |
+| Enum | a tag plus a union of the variant payloads | copy |
+| `List<T>` | handle (pointer) to a heap block: length, capacity, element size, data | copy of the handle; the data is shared |
+| A string made by `str` | heap buffer owned by the runtime | copy of the reference |
 
-- Primitive values have value semantics. Assignment copies the value.
+- Primitive values and structs have value semantics. Assignment copies the
+  value.
+- `List<T>` has reference semantics: copies share the elements. `push`
+  changes the shared list.
+- List indexing is bounds-checked at run time. A bad index stops the program
+  with a message and exit code 1.
+- **Known limit (v0.2):** list storage and string conversion buffers are not
+  freed. A long-running program that builds many lists will use more memory.
+  Reference counting with a cycle collector is planned (phase 2); until it
+  exists, list memory support is experimental.
 - A `String` is immutable. Two variables can refer to the same string. No
   code can change it, so sharing is safe.
 - v0.1 has no `null`. A function that may have no result will return

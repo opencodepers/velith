@@ -5,21 +5,26 @@ import { tokenize, type Token, type TokenKind } from "./lexer.ts";
 import type {
   BinaryOp,
   Block,
+  EnumDecl,
   Expr,
+  FieldDecl,
+  FieldInit,
   FnDecl,
   Ident,
   IfStmt,
+  Item,
+  MatchArm,
   Param,
-  PrimitiveName,
+  Pattern,
   Program,
   Stmt,
+  StructDecl,
   TypeExpr,
   UnaryOp,
+  VariantDecl,
 } from "./ast.ts";
 
-const PRIMITIVES: PrimitiveName[] = ["Int", "Float", "Bool", "String", "Unit"];
-
-const RESERVED_FUTURE: TokenKind[] = ["struct", "enum", "import", "as", "pub"];
+const RESERVED_FUTURE: TokenKind[] = ["import", "as", "pub"];
 
 function describe(kind: TokenKind, text: string): string {
   if (kind === "eof") return "end of file";
@@ -33,6 +38,8 @@ export class Parser {
   private tokens: Token[];
   private i = 0;
   private file: string;
+  /** True while parsing a condition or match scrutinee: `Name {` is not a struct literal there. */
+  private noStructLit = false;
 
   constructor(file: string, source: string) {
     this.file = file;
@@ -72,13 +79,6 @@ export class Parser {
     while (this.check("newline") || this.check(";")) this.advance();
   }
 
-  /** Skip newlines and return the next real token without consuming it. */
-  private peekPastNewlines(): Token {
-    let k = 0;
-    while (this.peek(k).kind === "newline") k += 1;
-    return this.peek(k);
-  }
-
   private expect(kind: TokenKind, what: string, help?: string): Token {
     const t = this.peek();
     if (t.kind === kind) return this.advance();
@@ -97,8 +97,8 @@ export class Parser {
       this.advance();
       return { name: t.text, pos: this.posOf(t), endCol: t.endCol };
     }
-    if (RESERVED_FUTURE.includes(t.kind)) {
-      throw err("E0202", `\`${t.text}\` is reserved for a planned feature and cannot be used here`, this.posOf(t), t.text.length, "rename it or see docs/spec/06-modules.md");
+    if (RESERVED_FUTURE.includes(t.kind) || t.kind === "match") {
+      throw err("E0202", `\`${t.text}\` is reserved for a planned feature and cannot be used here`, this.posOf(t), t.text.length, "rename it or see docs/spec/02-syntax.md");
     }
     throw err("E0201", `expected ${what}, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
   }
@@ -106,32 +106,133 @@ export class Parser {
   // ---- program and declarations ----
 
   parseProgram(): Program {
-    const items: FnDecl[] = [];
+    const items: Item[] = [];
     this.skipSeparators();
     while (!this.check("eof")) {
       const t = this.peek();
       if (t.kind === "fn") {
         items.push(this.parseFn());
+      } else if (t.kind === "struct") {
+        items.push(this.parseStruct());
+      } else if (t.kind === "enum") {
+        items.push(this.parseEnum());
       } else if (RESERVED_FUTURE.includes(t.kind)) {
-        throw err("E0203", `\`${t.text}\` declarations are planned and not supported yet`, this.posOf(t), t.text.length, "in v0.1 a file contains only `fn` declarations");
+        throw err("E0203", `\`${t.text}\` declarations are planned and not supported yet`, this.posOf(t), t.text.length, "in v0.1 a file contains only `fn`, `struct` and `enum` declarations");
       } else {
-        throw err("E0203", `only \`fn` + "` declarations are allowed at the top level", this.posOf(t), Math.max(1, t.text.length), "move statements into `fn main() { ... }`");
+        throw err("E0203", "only `fn`, `struct` and `enum` declarations are allowed at the top level", this.posOf(t), Math.max(1, t.text.length), "move statements into `fn main() { ... }`");
       }
-      // After a declaration: separators or eof.
       if (!this.check("eof") && !this.check("newline") && !this.check(";")) {
         const bad = this.peek();
-        throw err("E0202", `expected a newline after the function, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
+        throw err("E0202", `expected a newline after the declaration, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
       }
       this.skipSeparators();
     }
     return { items };
   }
 
+  private parseStruct(): StructDecl {
+    const kw = this.expect("struct", "`struct`");
+    const name = this.expectIdent("a struct name");
+    this.skipNewlines();
+    this.expect("{", "`{` to start the struct fields");
+    const fields: FieldDecl[] = [];
+    this.skipSeparators();
+    while (!this.check("}")) {
+      if (this.check("eof")) {
+        throw err("E0202", "unexpected end of file: the struct field list is not closed", name.pos, name.name.length, "add a `}` after the last field");
+      }
+      const fname = this.expectIdent("a field name");
+      this.expect(":", "`:` after the field name", `write fields as \`name: Type\``);
+      this.skipNewlines();
+      const ftype = this.parseType();
+      fields.push({ name: fname, type: ftype, pos: fname.pos });
+      if (this.check("}")) break;
+      if (this.check(",")) {
+        this.advance();
+        this.skipSeparators();
+        continue;
+      }
+      if (this.check("newline") || this.check(";")) {
+        this.skipSeparators();
+        continue;
+      }
+      const bad = this.peek();
+      throw err("E0202", `expected \`,\` or a newline after the field, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
+    }
+    this.expect("}", "`}` to close the struct fields");
+    return { kind: "struct", name, fields, pos: this.posOf(kw), endCol: name.endCol };
+  }
+
+  private parseEnum(): EnumDecl {
+    const kw = this.expect("enum", "`enum`");
+    const name = this.expectIdent("an enum name");
+    this.skipNewlines();
+    this.expect("{", "`{` to start the enum variants");
+    const variants: VariantDecl[] = [];
+    this.skipSeparators();
+    while (!this.check("}")) {
+      if (this.check("eof")) {
+        throw err("E0202", "unexpected end of file: the enum variant list is not closed", name.pos, name.name.length, "add a `}` after the last variant");
+      }
+      const vname = this.expectIdent("a variant name");
+      const fields: TypeExpr[] = [];
+      if (this.check("(")) {
+        this.advance();
+        this.skipNewlines();
+        if (!this.check(")")) {
+          for (;;) {
+            this.skipNewlines();
+            fields.push(this.parseType());
+            this.skipNewlines();
+            if (this.match(",")) {
+              this.skipNewlines();
+              if (this.check(")")) break;
+              continue;
+            }
+            break;
+          }
+        }
+        this.expect(")", "`)` to close the variant payload");
+      }
+      variants.push({ name: vname, fields, pos: vname.pos });
+      if (this.check("}")) break;
+      if (this.check(",")) {
+        this.advance();
+        this.skipSeparators();
+        continue;
+      }
+      if (this.check("newline") || this.check(";")) {
+        this.skipSeparators();
+        continue;
+      }
+      const bad = this.peek();
+      throw err("E0202", `expected \`,\` or a newline after the variant, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
+    }
+    this.expect("}", "`}` to close the enum variants");
+    return { kind: "enum", name, variants, pos: this.posOf(kw), endCol: name.endCol };
+  }
+
   private parseFn(): FnDecl {
     const fnTok = this.expect("fn", "`fn`");
     const name = this.expectIdent("a function name");
-    if (name.name === "print") {
-      throw err("E0316", "`print` is a built-in function and cannot be redefined", name.pos, name.name.length, "choose another function name");
+    const typeParams: Ident[] = [];
+    if (this.check("<")) {
+      this.advance();
+      this.skipNewlines();
+      if (!this.check(">")) {
+        for (;;) {
+          this.skipNewlines();
+          typeParams.push(this.expectIdent("a type parameter name"));
+          this.skipNewlines();
+          if (this.match(",")) {
+            this.skipNewlines();
+            if (this.check(">")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      this.expect(">", "`>` to close the type parameters");
     }
     this.expect("(", "`(` after the function name");
     const params: Param[] = [];
@@ -156,25 +257,40 @@ export class Parser {
     this.expect(")", "`)` to close the parameter list");
     let returnType: TypeExpr | null = null;
     if (this.match("->")) {
+      this.skipNewlines();
       returnType = this.parseType();
     }
     this.skipNewlines();
     const body = this.parseBlock();
-    return { name, params, returnType, body, pos: fnTok ? this.posOf(fnTok) : name.pos, endCol: body.endCol };
+    return { kind: "fn", name, typeParams, params, returnType, body, pos: this.posOf(fnTok), endCol: body.endCol };
   }
 
-  private parseType(): TypeExpr {
+  parseType(): TypeExpr {
     const t = this.peek();
-    if (t.kind === "ident" || RESERVED_FUTURE.includes(t.kind)) {
-      if (t.kind === "ident" && (PRIMITIVES as string[]).includes(t.text)) {
-        this.advance();
-        return { name: t.text as PrimitiveName, pos: this.posOf(t), endCol: t.endCol };
-      }
-      if (t.kind === "ident") {
-        throw err("E0314", `unknown type \`${t.text}\``, this.posOf(t), t.text.length, "v0.1 types are Int, Float, Bool, String and Unit");
-      }
+    if (t.kind !== "ident") {
+      throw err("E0201", `expected a type, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length), "types are `Int`, `Float`, `Bool`, `String`, `Unit`, a struct name, or `List<T>`");
     }
-    throw err("E0201", `expected a type, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length), "v0.1 types are Int, Float, Bool, String and Unit");
+    this.advance();
+    const args: TypeExpr[] = [];
+    if (this.check("<")) {
+      this.advance();
+      this.skipNewlines();
+      if (!this.check(">")) {
+        for (;;) {
+          this.skipNewlines();
+          args.push(this.parseType());
+          this.skipNewlines();
+          if (this.match(",")) {
+            this.skipNewlines();
+            if (this.check(">")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      this.expect(">", "`>` to close the type arguments");
+    }
+    return { name: t.text, args, pos: this.posOf(t), endCol: t.endCol };
   }
 
   // ---- blocks and statements ----
@@ -185,7 +301,7 @@ export class Parser {
     this.skipSeparators();
     while (!this.check("}")) {
       if (this.check("eof")) {
-        throw err("E0202", "unexpected end of file: this block is not closed", open ? this.posOf(open) : this.posOf(this.peek()), 1, "add a `}` to close the block");
+        throw err("E0202", "unexpected end of file: this block is not closed", this.posOf(open), 1, "add a `}` to close the block");
       }
       const stmt = this.parseStmt();
       stmts.push(stmt);
@@ -230,17 +346,28 @@ export class Parser {
       case "import":
       case "pub":
       case "as":
-        throw err("E0203", `\`${t.text}\` is reserved for a planned feature and not supported yet`, this.posOf(t), t.text.length, "see docs/spec/06-modules.md");
+        throw err("E0203", `\`${t.text}\` is reserved for a planned feature and not supported yet`, this.posOf(t), t.text.length, "see docs/spec/02-syntax.md");
       default:
         break;
     }
-    // Assignment: IDENT "=" expr (but not "==").
+    // Assignment: IDENT "=" expr, or IDENT "." IDENT "=" expr.
     if (t.kind === "ident" && this.peek(1).kind === "=") {
-      const name: Ident = { name: t.text, pos: this.posOf(t), endCol: t.endCol };
-      this.advance(); // ident
-      this.advance(); // =
+      const target: Expr = { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
+      this.advance();
+      this.advance();
       const value = this.parseExpr();
-      return { kind: "assign", name, value, pos: this.posOf(t) };
+      return { kind: "assign", target, value, pos: this.posOf(t) };
+    }
+    if (t.kind === "ident" && this.peek(1).kind === "." && this.peek(2).kind === "ident" && this.peek(3).kind === "=") {
+      const base: Expr = { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
+      this.advance();
+      this.advance();
+      const fieldTok = this.advance();
+      const field: Ident = { name: fieldTok.text, pos: this.posOf(fieldTok), endCol: fieldTok.endCol };
+      this.advance(); // '='
+      const target: Expr = { kind: "field", base, field, pos: this.posOf(t) };
+      const value = this.parseExpr();
+      return { kind: "assign", target, value, pos: this.posOf(t) };
     }
     const expr = this.parseExpr();
     return { kind: "expr_stmt", expr, pos: expr.pos };
@@ -251,6 +378,7 @@ export class Parser {
     const name = this.expectIdent("a variable name");
     let type: TypeExpr | null = null;
     if (this.match(":")) {
+      this.skipNewlines();
       type = this.parseType();
     }
     this.expect("=", `\`=\` and a value after \`${kw.text} ${name.name}\``, `write \`${kw.text} ${name.name} = <value>\``);
@@ -258,12 +386,21 @@ export class Parser {
     return { kind: kw.kind === "var" ? "var" : "let", name, type, init, pos: this.posOf(kw) };
   }
 
+  private parseCond(): Expr {
+    const saved = this.noStructLit;
+    this.noStructLit = true;
+    try {
+      return this.parseExpr();
+    } finally {
+      this.noStructLit = saved;
+    }
+  }
+
   private parseIf(): IfStmt {
     const kw = this.expect("if", "`if`");
-    const cond = this.parseExpr();
+    const cond = this.parseCond();
     this.skipNewlines();
     const then = this.parseBlock();
-    // `else` may be on the next line; if there is no `else`, do not consume newlines.
     let elseBranch: Block | IfStmt | null = null;
     const save = this.i;
     this.skipNewlines();
@@ -283,7 +420,7 @@ export class Parser {
 
   private parseWhile(): Stmt {
     const kw = this.expect("while", "`while`");
-    const cond = this.parseExpr();
+    const cond = this.parseCond();
     this.skipNewlines();
     const body = this.parseBlock();
     return { kind: "while", cond, body, pos: this.posOf(kw), endCol: body.endCol };
@@ -378,17 +515,76 @@ export class Parser {
 
   private parsePostfix(): Expr {
     let expr = this.parsePrimary();
-    while (this.check("(")) {
-      const open = this.advance();
-      if (expr.kind !== "ident") {
-        throw err("E0202", "only named functions can be called in v0.1", expr.pos, 1, "call a function by its name, for example `f(x)`");
+    for (;;) {
+      if (this.check("(")) {
+        this.advance();
+        if (expr.kind !== "ident") {
+          throw err("E0202", "only named functions can be called in v0.1", expr.pos, 1, "call a function by its name, for example `f(x)`");
+        }
+        const args: Expr[] = [];
+        const saved = this.noStructLit;
+        this.noStructLit = false;
+        try {
+          this.skipNewlines();
+          if (!this.check(")")) {
+            for (;;) {
+              this.skipNewlines();
+              args.push(this.parseExpr());
+              this.skipNewlines();
+              if (this.match(",")) {
+                this.skipNewlines();
+                if (this.check(")")) break;
+                continue;
+              }
+              break;
+            }
+          }
+        } finally {
+          this.noStructLit = saved;
+        }
+        this.expect(")", "`)` to close the argument list");
+        expr = { kind: "call", callee: expr.name, args, pos: expr.pos, calleePos: expr.pos, calleeEndCol: expr.endCol };
+        continue;
       }
-      const args: Expr[] = [];
+      if (this.check(".")) {
+        this.advance();
+        const field = this.expectIdent("a field name");
+        expr = { kind: "field", base: expr, field, pos: expr.pos };
+        continue;
+      }
+      if (this.check("[")) {
+        this.advance();
+        const saved = this.noStructLit;
+        this.noStructLit = false;
+        let index: Expr;
+        try {
+          this.skipNewlines();
+          index = this.parseExpr();
+          this.skipNewlines();
+        } finally {
+          this.noStructLit = saved;
+        }
+        this.expect("]", "`]` to close the index");
+        expr = { kind: "index", base: expr, index, pos: expr.pos };
+        continue;
+      }
+      break;
+    }
+    return expr;
+  }
+
+  private parsePattern(): Pattern {
+    const enumIdent = this.expectIdent("an enum name");
+    this.expect("::", "`::` after the enum name", "write a pattern as `Enum::Variant` or `Enum::Variant(x, y)`");
+    const variant = this.expectIdent("a variant name");
+    const bindings: Ident[] = [];
+    if (this.check("(")) {
+      this.advance();
       this.skipNewlines();
       if (!this.check(")")) {
         for (;;) {
           this.skipNewlines();
-          args.push(this.parseExpr());
+          bindings.push(this.expectIdent("a binding name"));
           this.skipNewlines();
           if (this.match(",")) {
             this.skipNewlines();
@@ -398,11 +594,75 @@ export class Parser {
           break;
         }
       }
-      this.expect(")", "`)` to close the argument list");
-      expr = { kind: "call", callee: expr.name, args, pos: expr.pos, calleePos: expr.pos, calleeEndCol: expr.endCol };
-      void open;
+      this.expect(")", "`)` to close the pattern bindings");
     }
-    return expr;
+    return { enumName: enumIdent, variant, bindings, pos: enumIdent.pos };
+  }
+
+  private parseMatch(): Expr {
+    const kw = this.expect("match", "`match`");
+    const scrutinee = this.parseCond();
+    this.skipNewlines();
+    this.expect("{", "`{` to start the match arms", "write `match value { Pattern => result, ... }`");
+    const arms: MatchArm[] = [];
+    this.skipSeparators();
+    while (!this.check("}")) {
+      if (this.check("eof")) {
+        throw err("E0202", "unexpected end of file: the match is not closed", this.posOf(kw), 5, "add a `}` after the last arm");
+      }
+      const pattern = this.parsePattern();
+      this.skipNewlines();
+      this.expect("=>", "`=>` after the pattern", "write an arm as `Enum::Variant => result`");
+      this.skipNewlines();
+      const body = this.parseExpr();
+      arms.push({ pattern, body, pos: pattern.pos });
+      this.skipNewlines();
+      if (this.check("}")) break;
+      if (this.check(",")) {
+        this.advance();
+        this.skipSeparators();
+        continue;
+      }
+      if (this.check(";") || this.check("newline")) {
+        this.skipSeparators();
+        continue;
+      }
+      const bad = this.peek();
+      throw err("E0202", `expected \`,\` or a newline after the match arm, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
+    }
+    this.expect("}", "`}` to close the match");
+    return { kind: "match", scrutinee, arms, pos: this.posOf(kw) };
+  }
+
+  private parseStructLit(nameTok: Token): Expr {
+    this.advance(); // '{'
+    const fields: FieldInit[] = [];
+    const savedFlag = this.noStructLit;
+    this.noStructLit = false;
+    try {
+      this.skipNewlines();
+      if (!this.check("}")) {
+        for (;;) {
+          this.skipNewlines();
+          const fname = this.expectIdent("a field name");
+          this.expect(":", "`:` after the field name", "write field values as `name: value`");
+          this.skipNewlines();
+          const value = this.parseExpr();
+          fields.push({ name: fname, value });
+          this.skipNewlines();
+          if (this.match(",")) {
+            this.skipNewlines();
+            if (this.check("}")) break;
+            continue;
+          }
+          break;
+        }
+      }
+    } finally {
+      this.noStructLit = savedFlag;
+    }
+    this.expect("}", "`}` to close the struct literal");
+    return { kind: "struct_lit", structName: nameTok.text, namePos: this.posOf(nameTok), fields, pos: this.posOf(nameTok) };
   }
 
   private parsePrimary(): Expr {
@@ -437,16 +697,84 @@ export class Parser {
       case "string":
         this.advance();
         return { kind: "string", value: t.str ?? "", pos: this.posOf(t), endCol: t.endCol };
-      case "ident":
+      case "ident": {
         this.advance();
+        if (this.check("::")) {
+          this.advance();
+          const variant = this.expectIdent("a variant name");
+          const args: Expr[] = [];
+          if (this.check("(")) {
+            this.advance();
+            const saved = this.noStructLit;
+            this.noStructLit = false;
+            try {
+              this.skipNewlines();
+              if (!this.check(")")) {
+                for (;;) {
+                  this.skipNewlines();
+                  args.push(this.parseExpr());
+                  this.skipNewlines();
+                  if (this.match(",")) {
+                    this.skipNewlines();
+                    if (this.check(")")) break;
+                    continue;
+                  }
+                  break;
+                }
+              }
+            } finally {
+              this.noStructLit = saved;
+            }
+            this.expect(")", "`)` to close the variant arguments");
+          }
+          return { kind: "variant", enumName: t.text, enumPos: this.posOf(t), variant, args, pos: this.posOf(t) };
+        }
+        if (this.check("{") && !this.noStructLit) {
+          return this.parseStructLit(t);
+        }
         return { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
+      }
+      case "match":
+        return this.parseMatch();
+      case "[": {
+        this.advance();
+        const elems: Expr[] = [];
+        const saved = this.noStructLit;
+        this.noStructLit = false;
+        try {
+          this.skipNewlines();
+          if (!this.check("]")) {
+            for (;;) {
+              this.skipNewlines();
+              elems.push(this.parseExpr());
+              this.skipNewlines();
+              if (this.match(",")) {
+                this.skipNewlines();
+                if (this.check("]")) break;
+                continue;
+              }
+              break;
+            }
+          }
+        } finally {
+          this.noStructLit = saved;
+        }
+        this.expect("]", "`]` to close the list literal");
+        return { kind: "list", elems, pos: this.posOf(t) };
+      }
       case "(": {
         this.advance();
-        this.skipNewlines();
-        const inner = this.parseExpr();
-        this.skipNewlines();
-        this.expect(")", "`)` to close the expression");
-        return inner;
+        const saved = this.noStructLit;
+        this.noStructLit = false;
+        try {
+          this.skipNewlines();
+          const inner = this.parseExpr();
+          this.skipNewlines();
+          this.expect(")", "`)` to close the expression");
+          return inner;
+        } finally {
+          this.noStructLit = saved;
+        }
       }
       default:
         throw err("E0202", `expected an expression, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));

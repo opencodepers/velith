@@ -1,0 +1,288 @@
+// IR builder: lowers the checked AST to typed IR, resolving generics by monomorphization.
+
+import type { Block, Expr, IfStmt, Stmt } from "./ast.ts";
+import type { CheckResult, FnSig } from "./checker.ts";
+import type { Pos } from "./diagnostics.ts";
+import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
+import { exprType, isListType, listElemType } from "./ir.ts";
+import { resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
+
+class IrBuilder {
+  res: CheckResult;
+  functions: IrFunction[] = [];
+  private instances = new Set<string>();
+
+  constructor(res: CheckResult) {
+    this.res = res;
+  }
+
+  // ---- types ----
+
+  irTypeFrom(t: Type): IrType {
+    const r = resolveFully(t);
+    switch (r.kind) {
+      case "Int":
+      case "IntLit":
+        return "Int";
+      case "Float":
+        return "Float";
+      case "Bool":
+        return "Bool";
+      case "String":
+        return "String";
+      case "Unit":
+        return "Unit";
+      case "Struct":
+      case "Enum":
+        return r.name;
+      case "List":
+        return `List<${this.irTypeFrom(r.elem)}>`;
+      case "Var":
+        return "Int";
+      default:
+        throw new Error(`internal error: cannot lower type ${typeToString(r)} to IR`);
+    }
+  }
+
+  irType(t: Type | undefined, subst: Map<string, Type>): IrType {
+    if (!t) throw new Error("internal error: missing type for expression");
+    return this.irTypeFrom(substitute(t, subst));
+  }
+
+  private typeKey(t: Type): string {
+    return typeToString(resolveFully(t));
+  }
+
+  private matchPattern(pattern: Type, actual: Type, out: Map<string, Type>): void {
+    const p = resolve(pattern);
+    const a = resolveFully(actual);
+    if (p.kind === "Param") {
+      out.set(p.name, a);
+      return;
+    }
+    if (p.kind === "List" && a.kind === "List") {
+      this.matchPattern(p.elem, a.elem, out);
+    }
+  }
+
+  // ---- module ----
+
+  build(): IrModule {
+    const structs: IrStruct[] = [];
+    for (const info of this.res.structs.values()) {
+      structs.push({
+        name: info.name,
+        fields: info.fields.map((f) => ({ name: f.name, type: this.irTypeFrom(f.type) })),
+      });
+    }
+    const enums: IrEnum[] = [];
+    for (const info of this.res.enums.values()) {
+      enums.push({
+        name: info.name,
+        variants: info.variants.map((v) => ({ name: v.name, fields: v.fields.map((f) => this.irTypeFrom(f)) })),
+      });
+    }
+    for (const item of this.res.program.items) {
+      if (item.kind !== "fn") continue;
+      const sig = this.res.signatures.get(item.name.name)!;
+      if (sig.typeParams.length > 0) continue;
+      this.functions.push(this.buildFunction(sig, sig.name, new Map()));
+    }
+    return { functions: this.functions, structs, enums };
+  }
+
+  private buildFunction(sig: FnSig, irName: string, subst: Map<string, Type>): IrFunction {
+    const params = sig.params.map((t, k) => ({ name: sig.paramNames[k]!, type: this.irType(t, subst) }));
+    const returnType = this.irType(sig.returnType, subst);
+    const body = this.block(sig.decl.body, subst);
+    return { name: irName, params, returnType, body, pos: sig.decl.name.pos };
+  }
+
+  /** Create (or reuse) a concrete copy of a generic function. Returns the IR function name. */
+  private instantiate(sig: FnSig, typeArgs: Type[], pos: Pos): string {
+    void pos;
+    const key = `${sig.name}$${typeArgs.map((t) => this.typeKey(t)).join("$")}`;
+    if (this.instances.has(key)) return key;
+    this.instances.add(key);
+    const subst = new Map<string, Type>();
+    sig.typeParams.forEach((tp, i) => subst.set(tp, resolveFully(typeArgs[i]!)));
+    const stub: IrFunction = { name: key, params: [], returnType: "Unit", body: { stmts: [] }, pos: sig.decl.name.pos };
+    this.functions.push(stub);
+    Object.assign(stub, this.buildFunction(sig, key, subst));
+    return key;
+  }
+
+  // ---- statements ----
+
+  block(b: Block, subst: Map<string, Type>): IrBlock {
+    return { stmts: b.stmts.map((s) => this.stmt(s, subst)) };
+  }
+
+  private ifStmt(s: IfStmt, subst: Map<string, Type>): IrStmt {
+    let elseBlock: IrBlock | null = null;
+    if (s.else) {
+      if ("stmts" in s.else) elseBlock = this.block(s.else, subst);
+      else elseBlock = { stmts: [this.ifStmt(s.else, subst)] };
+    }
+    return { kind: "if", cond: this.expr(s.cond, subst), then: this.block(s.then, subst), else: elseBlock, pos: s.pos };
+  }
+
+  private stmt(s: Stmt, subst: Map<string, Type>): IrStmt {
+    switch (s.kind) {
+      case "let":
+      case "var": {
+        const init = this.expr(s.init, subst);
+        return { kind: "let", name: s.name.name, mutable: s.kind === "var", type: exprType(init), init, pos: s.name.pos };
+      }
+      case "assign": {
+        const value = this.expr(s.value, subst);
+        const target = s.target;
+        if (target.kind === "field") {
+          const t = this.expr(target, subst);
+          return { kind: "field_assign", target: t, field: target.field.name, fieldType: exprType(t), value, pos: s.pos };
+        }
+        if (target.kind !== "ident") throw new Error("internal error: bad assignment target");
+        return { kind: "assign", name: target.name, type: exprType(value), value, pos: s.pos };
+      }
+      case "if":
+        return this.ifStmt(s, subst);
+      case "while":
+        return { kind: "while", cond: this.expr(s.cond, subst), body: this.block(s.body, subst), pos: s.pos };
+      case "return": {
+        if (!s.value) return { kind: "return", value: null, valueType: "Unit", pos: s.pos };
+        const value = this.expr(s.value, subst);
+        return { kind: "return", value, valueType: exprType(value), pos: s.pos };
+      }
+      case "break":
+        return { kind: "break", pos: s.pos };
+      case "continue":
+        return { kind: "continue", pos: s.pos };
+      case "expr_stmt":
+        return { kind: "expr", expr: this.expr(s.expr, subst), pos: s.pos };
+    }
+  }
+
+  // ---- expressions ----
+
+  private exprType(e: Expr, subst: Map<string, Type>): IrType {
+    return this.irType(this.res.exprTypes.get(e), subst);
+  }
+
+  private instantiateCall(e: Extract<Expr, { kind: "call" }>, args: IrExpr[], subst: Map<string, Type>): string {
+    const sig = this.res.signatures.get(e.callee)!;
+    const map = new Map<string, Type>();
+    for (let k = 0; k < sig.params.length; k++) {
+      const actual = substitute(this.res.exprTypes.get(e.args[k]!)!, subst);
+      this.matchPattern(sig.params[k]!, actual, map);
+    }
+    const typeArgs = sig.typeParams.map((tp) => {
+      const t = map.get(tp);
+      if (!t) throw new Error(`internal error: cannot infer type parameter ${tp} of ${sig.name}`);
+      return resolveFully(t);
+    });
+    void args;
+    return this.instantiate(sig, typeArgs, e.pos);
+  }
+
+  expr(e: Expr, subst: Map<string, Type>): IrExpr {
+    switch (e.kind) {
+      case "int":
+        if (this.res.floatLits.has(e)) return { kind: "float", value: Number(e.value), pos: e.pos };
+        return { kind: "int", value: e.value, pos: e.pos };
+      case "float":
+        return { kind: "float", value: e.value, pos: e.pos };
+      case "bool":
+        return { kind: "bool", value: e.value, pos: e.pos };
+      case "string":
+        return { kind: "string", value: e.value, pos: e.pos };
+      case "ident":
+        return { kind: "var", name: e.name, type: this.exprType(e, subst), pos: e.pos };
+      case "call": {
+        if (e.callee === "print") {
+          const arg = this.expr(e.args[0]!, subst);
+          return { kind: "print", arg, argType: exprType(arg), pos: e.pos };
+        }
+        if (e.callee === "push") {
+          const list = this.expr(e.args[0]!, subst);
+          const value = this.expr(e.args[1]!, subst);
+          const elemType = listElemType(exprType(list));
+          if (elemType === null) throw new Error("internal error: push on a non-list");
+          return { kind: "push", list, value, elemType, pos: e.pos };
+        }
+        if (e.callee === "len" || e.callee === "str" || e.callee === "int" || e.callee === "float" || e.callee === "assert") {
+          const args = e.args.map((a) => this.expr(a, subst));
+          return {
+            kind: "builtin",
+            name: e.callee,
+            args,
+            argTypes: args.map((a) => exprType(a)),
+            type: this.exprType(e, subst),
+            pos: e.pos,
+          };
+        }
+        const args = e.args.map((a) => this.expr(a, subst));
+        const sig = this.res.signatures.get(e.callee)!;
+        const name = sig.typeParams.length > 0 ? this.instantiateCall(e, args, subst) : e.callee;
+        return { kind: "call", name, args, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "unary": {
+        const operand = this.expr(e.operand, subst);
+        return { kind: "unary", op: e.op, operand, type: this.exprType(e, subst), operandType: exprType(operand), pos: e.pos };
+      }
+      case "binary": {
+        const left = this.expr(e.left, subst);
+        const right = this.expr(e.right, subst);
+        return { kind: "binary", op: e.op, left, right, type: this.exprType(e, subst), operandType: exprType(left), pos: e.pos };
+      }
+      case "struct_lit": {
+        const info = this.res.structs.get(e.structName)!;
+        const fields = e.fields.map((f) => {
+          const fd = info.fields.find((x) => x.name === f.name.name)!;
+          return { name: f.name.name, type: this.irType(fd.type, subst), value: this.expr(f.value, subst) };
+        });
+        return { kind: "struct_lit", name: e.structName, fields, type: e.structName, pos: e.pos };
+      }
+      case "field": {
+        const base = this.expr(e.base, subst);
+        return { kind: "field", base, field: e.field.name, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "variant": {
+        const info = this.res.enums.get(e.enumName)!;
+        const variantIndex = info.variants.findIndex((v) => v.name === e.variant.name);
+        const args = e.args.map((a) => this.expr(a, subst));
+        return { kind: "variant", enumName: e.enumName, variant: e.variant.name, variantIndex, args, type: e.enumName, pos: e.pos };
+      }
+      case "match": {
+        const scrutinee = this.expr(e.scrutinee, subst);
+        const scrutineeType = exprType(scrutinee);
+        const info = this.res.enums.get(scrutineeType)!;
+        const arms: IrMatchArm[] = e.arms.map((arm) => {
+          const vIndex = info.variants.findIndex((v) => v.name === arm.pattern.variant.name);
+          const v = info.variants[vIndex]!;
+          const bindings = arm.pattern.bindings.map((b, k) => ({ name: b.name, type: this.irType(v.fields[k]!, subst) }));
+          return { variant: v.name, variantIndex: vIndex, bindings, body: this.expr(arm.body, subst) };
+        });
+        return { kind: "match", scrutinee, scrutineeType, arms, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "list": {
+        const type = this.exprType(e, subst);
+        const elemType = listElemType(type);
+        if (elemType === null) throw new Error("internal error: list literal without a list type");
+        return { kind: "list", elems: e.elems.map((el) => this.expr(el, subst)), elemType, type, pos: e.pos };
+      }
+      case "index": {
+        const base = this.expr(e.base, subst);
+        const index = this.expr(e.index, subst);
+        const baseType = exprType(base);
+        const elemType = listElemType(baseType);
+        if (elemType === null) throw new Error("internal error: index on a non-list");
+        void isListType;
+        return { kind: "index", base, index, baseType, elemType, type: this.exprType(e, subst), pos: e.pos };
+      }
+    }
+  }
+}
+
+export function buildIr(res: CheckResult): IrModule {
+  return new IrBuilder(res).build();
+}

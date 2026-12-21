@@ -4,10 +4,12 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.1.0, Phase 1). The language core works:
+> Status: early development (v0.2.0, Phase 1). The language core works:
 > functions, `let`/`var`, `if`/`else`, `while`, `Int`, `Float`, `Bool`,
-> `String`, `Unit`, type inference, native builds and a Wasm back end for
-> numbers and booleans. Syntax and features can change before v1.0.
+> `String`, `Unit`, structs, enums with `match`, `List<T>`, generic
+> functions, the built-ins `len`, `str`, `int`, `float`, `assert` and `push`,
+> type inference, native builds and a Wasm back end for numbers and booleans.
+> Syntax and features can change before v1.0.
 
 ## Goals
 
@@ -56,27 +58,41 @@ node compiler/src/cli.ts build examples/fib.vel -o fib
 # Print the generated C
 node compiler/src/cli.ts emit-c examples/hello.vel
 
-# Build a WebAssembly module (Int, Float, Bool and Unit; no String yet)
+# Run a struct, enum, list or built-in example
+node compiler/src/cli.ts run examples/points.vel
+node compiler/src/cli.ts run examples/shapes.vel
+node compiler/src/cli.ts run examples/lists.vel
+node compiler/src/cli.ts run examples/builtins.vel
+
+# Build a WebAssembly module (Int, Float, Bool and Unit; no String, list,
+# struct or enum yet)
 node compiler/src/cli.ts build --target wasm examples/fib.vel -o fib.wasm
 
 # Run the compiler tests (no npm install needed)
 cd compiler
-node --test "tests/*.test.ts"
+npm test
 ```
 
-## What works today (v0.1.0)
+## What works today (v0.2.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Type checker with local inference: return types, `let` types, integer
   literals that become `Float` when a `Float` is expected.
+- Structs (value semantics), enums with `match` (exhaustive), `List<T>`
+  (shared handle, runtime bounds check), generic functions by
+  monomorphization.
+- Built-ins: `len`, `str`, `int`, `float`, `assert`, `push`.
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
-- WebAssembly back end: writes a `.wasm` binary directly.
-- `velith check`, `run`, `build`, `build --target wasm` and `emit-c`.
+- WebAssembly back end: writes a `.wasm` binary directly. Supports numbers
+  and booleans, generic scalar instances, `int`/`float` conversions and
+  `assert`. Other types return error E0401.
 
-Planned next: structs, enums, lists, generics, modules, the standard
-library, the formatter, the linter and the package manager. See
-[ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
+Known limits: list memory is not freed yet; Wasm does not support `String`,
+lists, structs or enums yet. Planned next: modules and `import`, `if` as an
+expression, string concatenation, the standard library, the formatter, the
+linter and the package manager. See [ROADMAP.md](ROADMAP.md) and
+[TASKS.md](TASKS.md).
 
 ## Repository layout
 

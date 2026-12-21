@@ -22,7 +22,7 @@ The compiler has zero runtime dependencies, so you can run it and run the
 tests without `npm install`:
 
 ```sh
-git clone https://github.com/creagonlabs/velith.git
+git clone https://github.com/opencodepers/velith.git
 cd velith/compiler
 
 # Run all compiler tests (uses the built-in node:test runner)

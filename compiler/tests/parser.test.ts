@@ -5,7 +5,9 @@ import { CompileError } from "../src/diagnostics.ts";
 import { parseProgram } from "../src/parser.ts";
 
 function firstFn(src: string): FnDecl {
-  return parseProgram("t.vel", src).items[0]!;
+  const item = parseProgram("t.vel", src).items[0]!;
+  if (item.kind !== "fn") throw new Error("expected a function");
+  return item;
 }
 
 function exprOf(src: string): Expr {
@@ -120,8 +122,7 @@ test("parser: errors", () => {
   assert.equal(parseCode("fn main( { }"), "E0201", "missing )");
   assert.equal(parseCode("fn main() { let x = }"), "E0202", "missing expression");
   assert.equal(parseCode("fn main() {\n  let x = 1\n"), "E0202", "unclosed block");
-  assert.equal(parseCode("fn main() -> Number { }"), "E0314", "unknown type");
-  assert.equal(parseCode("struct Point { x: Int }"), "E0203", "reserved keyword");
+  assert.equal(parseCode("import foo"), "E0203", "reserved keyword");
+  assert.equal(parseCode("fn main() -> { }"), "E0201", "missing type");
   assert.equal(parseCode("fn main() { let x = 1 print(x) }"), "E0202", "missing separator");
-  assert.equal(parseCode("fn print() { }"), "E0316", "builtin name");
 });

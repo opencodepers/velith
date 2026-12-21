@@ -25,6 +25,7 @@ export type TokenKind =
   | "import"
   | "as"
   | "pub"
+  | "match"
   | "+"
   | "-"
   | "*"
@@ -47,6 +48,11 @@ export type TokenKind =
   | ","
   | ":"
   | ";"
+  | "."
+  | "::"
+  | "=>"
+  | "["
+  | "]"
   | "->";
 
 export interface Token {
@@ -78,6 +84,7 @@ const KEYWORDS: Record<string, TokenKind> = {
   import: "import",
   as: "as",
   pub: "pub",
+  match: "match",
 };
 
 export function isKeywordKind(k: TokenKind): boolean {
@@ -273,7 +280,7 @@ export function tokenize(file: string, source: string): Token[] {
 
     // Two-character operators.
     const two = source.slice(i, i + 2);
-    const twoKinds: TokenKind[] = ["->", "==", "!=", "<=", ">=", "&&", "||"];
+    const twoKinds: TokenKind[] = ["->", "=>", "==", "!=", "<=", ">=", "&&", "||", "::"];
     if (twoKinds.includes(two as TokenKind)) {
       const l = line;
       const c = col;
@@ -285,7 +292,7 @@ export function tokenize(file: string, source: string): Token[] {
     }
 
     // One-character operators.
-    const oneKinds: TokenKind[] = ["+", "-", "*", "/", "%", "=", "<", ">", "!", "(", ")", "{", "}", ",", ":", ";"];
+    const oneKinds: TokenKind[] = ["+", "-", "*", "/", "%", "=", "<", ">", "!", "(", ")", "{", "}", ",", ":", ";", ".", "[", "]"];
     if (oneKinds.includes(ch as TokenKind)) {
       const l = line;
       const c = col;

@@ -8,6 +8,7 @@ import type {
   FnDecl,
   IfStmt,
   IntLit,
+  MatchArm,
   Program,
   Stmt,
   TypeExpr,
@@ -19,11 +20,15 @@ import {
   INT,
   STRING,
   UNIT,
-  concrete,
+  enumType,
   freshVar,
+  listType,
+  paramType,
   primType,
   resetTypeIds,
   resolve,
+  structType,
+  substitute,
   typeToString,
   type Type,
   type VarType,
@@ -31,6 +36,7 @@ import {
 
 export interface FnSig {
   name: string;
+  typeParams: string[];
   params: Type[];
   paramNames: string[];
   returnType: Type;
@@ -38,10 +44,22 @@ export interface FnSig {
   decl: FnDecl;
 }
 
+export interface StructInfo {
+  name: string;
+  fields: { name: string; type: Type; pos: Pos }[];
+}
+
+export interface EnumInfo {
+  name: string;
+  variants: { name: string; fields: Type[]; pos: Pos }[];
+}
+
 export interface CheckResult {
   program: Program;
   signatures: Map<string, FnSig>;
-  /** Declared type of every expression, before finalization. Use finalizeType first. */
+  structs: Map<string, StructInfo>;
+  enums: Map<string, EnumInfo>;
+  /** Declared type of every expression, before finalization. Use resolveFully first. */
   exprTypes: Map<Expr, Type>;
   /** Integer literals that must be emitted as Float. */
   floatLits: Set<IntLit>;
@@ -53,18 +71,28 @@ interface Binding {
 }
 
 type Constraint =
-  | { kind: "binary"; op: BinaryOp; operand: Type; pos: Pos; length?: number }
-  | { kind: "neg"; operand: Type; pos: Pos; length?: number }
+  | { kind: "binary"; op: BinaryOp; operand: Type; pos: Pos }
+  | { kind: "neg"; operand: Type; pos: Pos }
   | { kind: "print"; arg: Type; pos: Pos }
+  | { kind: "len"; arg: Type; pos: Pos }
+  | { kind: "str"; arg: Type; pos: Pos }
+  | { kind: "int"; arg: Type; pos: Pos }
+  | { kind: "float"; arg: Type; pos: Pos }
+  | { kind: "push"; list: Type; value: Type; pos: Pos }
   | { kind: "varUnit"; name: string; type: Type; pos: Pos }
-  | { kind: "returnPath"; sig: FnSig };
+  | { kind: "returnPath"; sig: FnSig }
+  | { kind: "fieldRead"; base: Type; field: string; result: Type; pos: Pos }
+  | { kind: "fieldAssign"; base: Type; field: string; result: Type; value: Type; pos: Pos }
+  | { kind: "indexRead"; base: Type; result: Type; pos: Pos }
+  | { kind: "callReturn"; result: Type; sig: FnSig; map: Map<string, Type>; pos: Pos };
 
 interface FnContext {
   sig: FnSig;
   loopDepth: number;
 }
 
-const BUILTINS = new Set(["print"]);
+const BUILTINS = new Set(["print", "len", "str", "int", "float", "assert", "push"]);
+const PRIMITIVES = new Set(["Int", "Float", "Bool", "String", "Unit"]);
 
 export function checkProgram(program: Program): CheckResult {
   const checker = new Checker(program);
@@ -74,6 +102,9 @@ export function checkProgram(program: Program): CheckResult {
 class Checker {
   private program: Program;
   private signatures = new Map<string, FnSig>();
+  private structs = new Map<string, StructInfo>();
+  private enums = new Map<string, EnumInfo>();
+  private typeNames = new Map<string, "struct" | "enum">();
   private exprTypes = new Map<Expr, Type>();
   private floatLits = new Set<IntLit>();
   private constraints: Constraint[] = [];
@@ -86,8 +117,54 @@ class Checker {
 
   run(): CheckResult {
     resetTypeIds();
-    // 1. Collect signatures.
-    for (const fn of this.program.items) {
+    // 1. Register type names.
+    for (const item of this.program.items) {
+      if (item.kind !== "struct" && item.kind !== "enum") continue;
+      const name = item.name.name;
+      const kind = item.kind;
+      if (PRIMITIVES.has(name) || name === "List") {
+        throw err(kind === "struct" ? "E0320" : "E0321", `\`${name}\` is a built-in type and cannot be redefined`, item.name.pos, name.length, "choose another name");
+      }
+      if (this.typeNames.has(name)) {
+        throw err(kind === "struct" ? "E0320" : "E0321", `type \`${name}\` is declared more than once`, item.name.pos, name.length, "struct and enum names must be unique in a file");
+      }
+      this.typeNames.set(name, kind);
+    }
+
+    // 2. Resolve struct and enum fields.
+    for (const item of this.program.items) {
+      if (item.kind === "struct") {
+        if (item.fields.length === 0) {
+          throw err("E0320", `struct \`${item.name.name}\` needs at least one field`, item.name.pos, item.name.name.length, "add fields, for example `x: Float`");
+        }
+        const info: StructInfo = { name: item.name.name, fields: [] };
+        for (const f of item.fields) {
+          if (info.fields.some((x) => x.name === f.name.name)) {
+            throw err("E0320", `field \`${f.name.name}\` is declared more than once in struct \`${item.name.name}\``, f.name.pos, f.name.name.length, "field names must be unique in a struct");
+          }
+          info.fields.push({ name: f.name.name, type: this.resolveTypeExpr(f.type, []), pos: f.name.pos });
+        }
+        this.structs.set(info.name, info);
+      } else if (item.kind === "enum") {
+        if (item.variants.length === 0) {
+          throw err("E0321", `enum \`${item.name.name}\` needs at least one variant`, item.name.pos, item.name.name.length, "add variants, for example `None`");
+        }
+        const info: EnumInfo = { name: item.name.name, variants: [] };
+        for (const v of item.variants) {
+          if (info.variants.some((x) => x.name === v.name.name)) {
+            throw err("E0321", `variant \`${v.name.name}\` is declared more than once in enum \`${item.name.name}\``, v.name.pos, v.name.name.length, "variant names must be unique in an enum");
+          }
+          info.variants.push({ name: v.name.name, fields: v.fields.map((ft) => this.resolveTypeExpr(ft, [])), pos: v.name.pos });
+        }
+        this.enums.set(info.name, info);
+      }
+    }
+    this.checkTypeCycles();
+
+    // 3. Collect function signatures.
+    for (const item of this.program.items) {
+      if (item.kind !== "fn") continue;
+      const fn = item;
       const name = fn.name.name;
       if (this.signatures.has(name)) {
         throw err("E0311", `function \`${name}\` is declared more than once`, fn.name.pos, name.length, "function names must be unique in a file");
@@ -95,13 +172,23 @@ class Checker {
       if (BUILTINS.has(name)) {
         throw err("E0316", `\`${name}\` is a built-in function and cannot be redefined`, fn.name.pos, name.length, "choose another function name");
       }
+      const typeParams: string[] = [];
+      for (const tp of fn.typeParams) {
+        if (typeParams.includes(tp.name)) {
+          throw err("E0323", `type parameter \`${tp.name}\` is declared more than once`, tp.pos, tp.name.length);
+        }
+        if (PRIMITIVES.has(tp.name) || tp.name === "List" || this.typeNames.has(tp.name)) {
+          throw err("E0323", `type parameter \`${tp.name}\` has the same name as a type`, tp.pos, tp.name.length, "use a name like `T`");
+        }
+        typeParams.push(tp.name);
+      }
       const params: Type[] = [];
       const paramNames: string[] = [];
       for (const p of fn.params) {
         if (paramNames.includes(p.name.name)) {
           throw err("E0315", `parameter \`${p.name.name}\` is declared more than once`, p.name.pos, p.name.name.length, "give each parameter a different name");
         }
-        const t = primType(p.type.name);
+        const t = this.resolveTypeExpr(p.type, typeParams);
         if (t.kind === "Unit") {
           throw err("E0301", `parameter \`${p.name.name}\` cannot have type \`Unit\``, p.type.pos, 4, "Unit means \"no value\"; remove the parameter");
         }
@@ -109,12 +196,14 @@ class Checker {
         paramNames.push(p.name.name);
       }
       const declaredReturn = fn.returnType !== null;
-      const returnType: Type = fn.returnType ? primType(fn.returnType.name) : freshVar();
-      this.signatures.set(name, { name, params, paramNames, returnType, declaredReturn, decl: fn });
+      const returnType: Type = fn.returnType ? this.resolveTypeExpr(fn.returnType, typeParams) : freshVar();
+      this.signatures.set(name, { name, typeParams, params, paramNames, returnType, declaredReturn, decl: fn });
     }
 
-    // 2. Check function bodies.
-    for (const fn of this.program.items) {
+    // 4. Check function bodies.
+    for (const item of this.program.items) {
+      if (item.kind !== "fn") continue;
+      const fn = item;
       const sig = this.signatures.get(fn.name.name)!;
       this.ctx = { sig, loopDepth: 0 };
       this.scopes = [new Map()];
@@ -126,30 +215,114 @@ class Checker {
       this.constraints.push({ kind: "returnPath", sig });
     }
 
-    // 3. Finalize: unresolved inferred return types become Unit.
+    // 5. Finalize: unresolved inferred return types become Unit.
     for (const sig of this.signatures.values()) {
       if (!sig.declaredReturn) {
         const r = resolve(sig.returnType);
-        if (r.kind === "Var") {
-          (r as VarType).instance = UNIT;
-        }
+        if (r.kind === "Var") (r as VarType).instance = UNIT;
       }
     }
 
-    // 4. Run deferred checks.
+    // 6. Run deferred checks.
     for (const c of this.constraints) {
       this.checkConstraint(c);
     }
 
-    // 5. Entry point checks.
+    // 7. Entry point checks.
     this.checkMain();
 
     return {
       program: this.program,
       signatures: this.signatures,
+      structs: this.structs,
+      enums: this.enums,
       exprTypes: this.exprTypes,
       floatLits: this.floatLits,
     };
+  }
+
+  // ---- type resolution ----
+
+  private resolveTypeExpr(te: TypeExpr, typeParams: string[]): Type {
+    const name = te.name;
+    const tpIndex = typeParams.indexOf(name);
+    if (tpIndex >= 0) {
+      if (te.args.length > 0) {
+        throw err("E0323", `type parameter \`${name}\` does not take type arguments`, te.pos, name.length);
+      }
+      return paramType(name, tpIndex);
+    }
+    if (PRIMITIVES.has(name)) {
+      if (te.args.length > 0) {
+        throw err("E0323", `type \`${name}\` does not take type arguments`, te.pos, name.length);
+      }
+      return primType(name as "Int" | "Float" | "Bool" | "String" | "Unit");
+    }
+    if (name === "List") {
+      if (te.args.length !== 1) {
+        throw err("E0323", "`List` needs one type argument", te.pos, 4, "write `List<Int>`, `List<String>` and so on");
+      }
+      return listType(this.resolveTypeExpr(te.args[0]!, typeParams));
+    }
+    if (te.args.length > 0) {
+      throw err("E0323", `type \`${name}\` does not take type arguments`, te.pos, name.length);
+    }
+    const kind = this.typeNames.get(name);
+    if (kind === "struct") return structType(name);
+    if (kind === "enum") return enumType(name);
+    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, and the structs and enums declared in this file");
+  }
+
+  private checkTypeCycles(): void {
+    const state = new Map<string, number>(); // 1 = visiting, 2 = done
+    const edges = (name: string): { type: Type; pos: Pos }[] => {
+      const st = this.structs.get(name);
+      if (st) return st.fields.map((f) => ({ type: f.type, pos: f.pos }));
+      const en = this.enums.get(name);
+      if (en) {
+        const out: { type: Type; pos: Pos }[] = [];
+        for (const v of en.variants) for (const ft of v.fields) out.push({ type: ft, pos: v.pos });
+        return out;
+      }
+      return [];
+    };
+    const visit = (name: string, startPos?: Pos): void => {
+      state.set(name, 1);
+      for (const e of edges(name)) {
+        const t = resolve(e.type);
+        if (t.kind === "Struct" || t.kind === "Enum") {
+          const next = t.name;
+          const s = state.get(next);
+          if (s === 1) {
+            throw err("E0320", `type \`${next}\` contains itself by value`, startPos ?? e.pos, next.length, `use \`List<${next}>\` to make a recursive type`);
+          }
+          if (s === undefined) visit(next, startPos ?? e.pos);
+        }
+      }
+      state.set(name, 2);
+    };
+    for (const name of this.typeNames.keys()) {
+      if (state.get(name) === undefined) visit(name);
+    }
+  }
+
+  private lookupField(structName: string, field: string): Type | null {
+    const info = this.structs.get(structName);
+    if (!info) return null;
+    const f = info.fields.find((x) => x.name === field);
+    return f ? f.type : null;
+  }
+
+  private fieldNames(structName: string): string {
+    const info = this.structs.get(structName);
+    if (!info) return "";
+    return info.fields.map((f) => `\`${f.name}\``).join(", ");
+  }
+
+  private variantNames(enumName: string): string {
+    const info = this.enums.get(enumName);
+    if (!info) return "";
+    return info.variants.map((v) => `\`${v.name}\``).join(", ");
   }
 
   // ---- scopes ----
@@ -166,12 +339,8 @@ class Checker {
     this.scopes[this.scopes.length - 1]!.set(name, binding);
   }
 
-  // ---- types ----
+  // ---- unification ----
 
-  /**
-   * Unify two types. `expected` is the left side. Returns the merged type.
-   * Throws E0301 on a mismatch.
-   */
   private unify(expected: Type, found: Type, pos: Pos, help?: string, length?: number): Type {
     const a = resolve(expected);
     const b = resolve(found);
@@ -196,24 +365,22 @@ class Checker {
       this.floatLits.add(a.expr);
       return FLOAT;
     }
+    if ((a.kind === "Struct" || a.kind === "Enum") && a.kind === b.kind && a.name === b.name) {
+      return a;
+    }
+    if (a.kind === "Param" && b.kind === "Param" && a.name === b.name && a.index === b.index) {
+      return a;
+    }
+    if (a.kind === "List" && b.kind === "List") {
+      const elem = this.unify(a.elem, b.elem, pos, help, length);
+      return listType(elem);
+    }
     if (a.kind === "Fn" && b.kind === "Fn" && a.params.length === b.params.length) {
-      for (let i = 0; i < a.params.length; i++) {
-        this.unify(a.params[i]!, b.params[i]!, pos, help, length);
-      }
+      for (let i = 0; i < a.params.length; i++) this.unify(a.params[i]!, b.params[i]!, pos, help, length);
       this.unify(a.ret, b.ret, pos, help, length);
       return a;
     }
-    throw err(
-      "E0301",
-      `type mismatch: expected \`${typeToString(a)}\`, found \`${typeToString(b)}\``,
-      pos,
-      length,
-      help,
-    );
-  }
-
-  private primOf(te: TypeExpr): Type {
-    return primType(te.name);
+    throw err("E0301", `type mismatch: expected \`${typeToString(a)}\`, found \`${typeToString(b)}\``, pos, length, help);
   }
 
   // ---- statements ----
@@ -224,15 +391,19 @@ class Checker {
     this.scopes.pop();
   }
 
+  private checkNoBuiltinName(name: string, pos: Pos, what: string): void {
+    if (BUILTINS.has(name)) {
+      throw err("E0316", `\`${name}\` is a built-in function and cannot be used as ${what}`, pos, name.length, "choose another name");
+    }
+  }
+
   private checkStmt(s: Stmt): void {
     switch (s.kind) {
       case "let":
       case "var": {
         const name = s.name.name;
-        if (BUILTINS.has(name)) {
-          throw err("E0316", `\`${name}\` is a built-in function and cannot be used as a variable name`, s.name.pos, name.length, "choose another name");
-        }
-        const annotated = s.type ? this.primOf(s.type) : null;
+        this.checkNoBuiltinName(name, s.name.pos, "a variable name");
+        const annotated = s.type ? this.resolveTypeExpr(s.type, this.ctx!.sig.typeParams) : null;
         if (annotated && annotated.kind === "Unit") {
           throw err("E0301", `variable \`${name}\` cannot have type \`Unit\``, s.type!.pos, 4, "Unit means \"no value\"; remove the annotation");
         }
@@ -242,13 +413,11 @@ class Checker {
           type = this.unify(annotated, initType, s.init.pos, `the annotation says \`${typeToString(annotated)}\`, but the value is \`${typeToString(initType)}\``);
         } else {
           type = initType;
-          if (resolve(type).kind === "Unit") {
+          const r = resolve(type);
+          if (r.kind === "Unit") {
             throw err("E0301", `variable \`${name}\` cannot have type \`Unit\``, s.name.pos, name.length, "Unit means \"no value\"; remove the binding or use the expression directly");
           }
-          if (resolve(type).kind === "IntLit") {
-            // An unannotated binding commits an integer literal to Int.
-            type = INT;
-          }
+          if (r.kind === "IntLit") type = INT;
           if (resolve(type).kind === "Var") {
             this.constraints.push({ kind: "varUnit", name, type, pos: s.name.pos });
           }
@@ -260,28 +429,34 @@ class Checker {
         return;
       }
       case "assign": {
-        const b = this.lookup(s.name.name);
+        const target = s.target;
+        if (target.kind === "field") {
+          this.checkFieldAssign(target, s.value);
+          return;
+        }
+        if (target.kind !== "ident") {
+          throw err("E0306", "this assignment target is not supported", s.pos, 1, "assign to a variable or to a field of a variable");
+        }
+        const b = this.lookup(target.name);
         if (!b) {
-          throw err("E0302", `cannot find variable \`${s.name.name}\``, s.name.pos, s.name.name.length, "declare it first with `let` or `var`");
+          throw err("E0302", `cannot find variable \`${target.name}\``, target.pos, target.name.length, "declare it first with `let` or `var`");
         }
         if (!b.mutable) {
-          throw err("E0306", `cannot assign to \`${s.name.name}\`, because it is a \`let\` binding`, s.name.pos, s.name.name.length, `change \`let ${s.name.name}\` to \`var ${s.name.name}\` to make it mutable`);
+          throw err("E0306", `cannot assign to \`${target.name}\`, because it is a \`let\` binding`, target.pos, target.name.length, `change \`let ${target.name}\` to \`var ${target.name}\` to make it mutable`);
         }
         const vt = this.checkExpr(s.value, b.type);
-        this.unify(b.type, vt, s.value.pos, `\`${s.name.name}\` has type \`${typeToString(b.type)}\``);
+        this.unify(b.type, vt, s.value.pos, `\`${target.name}\` has type \`${typeToString(b.type)}\``);
         return;
       }
-      case "if": {
+      case "if":
         this.checkIf(s);
         return;
-      }
-      case "while": {
+      case "while":
         this.checkCond(s.cond, "while");
         this.ctx!.loopDepth += 1;
         this.checkBlock(s.body);
         this.ctx!.loopDepth -= 1;
         return;
-      }
       case "return": {
         const ret = this.ctx!.sig.returnType;
         if (s.value === null) {
@@ -308,6 +483,41 @@ class Checker {
     }
   }
 
+  private checkFieldAssign(target: Extract<Expr, { kind: "field" }>, value: Expr): void {
+    if (target.base.kind !== "ident") {
+      throw err("E0306", "a field can only be assigned on a variable", target.pos, 1, "copy the value to a `var` first");
+    }
+    const baseName = target.base.name;
+    const b = this.lookup(baseName);
+    if (!b) {
+      throw err("E0302", `cannot find variable \`${baseName}\``, target.base.pos, baseName.length, "declare it first with `let` or `var`");
+    }
+    this.exprTypes.set(target.base, b.type);
+    if (!b.mutable) {
+      throw err("E0306", `cannot change a field of \`${baseName}\`, because \`${baseName}\` is a \`let\` binding`, target.base.pos, baseName.length, `change \`let ${baseName}\` to \`var ${baseName}\` to make it mutable; parameters are immutable too`);
+    }
+    const bt = resolve(b.type);
+    const fieldName = target.field.name;
+    if (bt.kind === "Struct") {
+      const ft = this.lookupField(bt.name, fieldName);
+      if (!ft) {
+        throw err("E0320", `struct \`${bt.name}\` has no field \`${fieldName}\``, target.field.pos, fieldName.length, `fields of \`${bt.name}\`: ${this.fieldNames(bt.name)}`);
+      }
+      const vt = this.checkExpr(value, ft);
+      this.unify(ft, vt, value.pos, `field \`${fieldName}\` has type \`${typeToString(ft)}\``);
+      this.exprTypes.set(target, ft);
+      return;
+    }
+    if (bt.kind === "Var") {
+      const vt = this.checkExpr(value);
+      const result = freshVar();
+      this.exprTypes.set(target, result);
+      this.constraints.push({ kind: "fieldAssign", base: b.type, field: fieldName, result, value: vt, pos: target.field.pos });
+      return;
+    }
+    throw err("E0320", `cannot assign to a field of \`${baseName}\`: \`${typeToString(bt)}\` is not a struct`, target.field.pos, fieldName.length, "field access works on structs only");
+  }
+
   private returnHelp(): string | undefined {
     return this.ctx?.sig.declaredReturn
       ? `function \`${this.ctx.sig.name}\` is declared to return \`${typeToString(this.ctx.sig.returnType)}\``
@@ -318,12 +528,8 @@ class Checker {
     this.checkCond(s.cond, "if");
     this.checkBlock(s.then);
     if (s.else) {
-      if ("stmts" in s.else) {
-        this.checkBlock(s.else);
-      } else {
-        // Nested `else if`: no new scope is needed around the nested statement.
-        this.checkIf(s.else);
-      }
+      if ("stmts" in s.else) this.checkBlock(s.else);
+      else this.checkIf(s.else);
     }
   }
 
@@ -362,7 +568,7 @@ class Checker {
         throw err("E0302", `cannot find value \`${e.name}\` in this scope`, e.pos, e.name.length, "declare it first with `let` or `var`");
       }
       case "call":
-        return this.checkCall(e, expected);
+        return this.checkCall(e);
       case "unary": {
         const operandType = this.checkExpr(e.operand, e.op === "-" ? (expected && resolve(expected).kind === "Float" ? FLOAT : undefined) : BOOL);
         if (e.op === "!") {
@@ -371,8 +577,7 @@ class Checker {
         }
         const r = resolve(operandType);
         if (r.kind === "IntLit") return r;
-        if (r.kind === "Int" || r.kind === "Float") return r;
-        if (r.kind === "Var") {
+        if (r.kind === "Int" || r.kind === "Float" || r.kind === "Var" || r.kind === "Param") {
           this.constraints.push({ kind: "neg", operand: operandType, pos: e.pos });
           return operandType;
         }
@@ -380,26 +585,241 @@ class Checker {
       }
       case "binary":
         return this.checkBinary(e, expected);
+      case "struct_lit":
+        return this.checkStructLit(e);
+      case "field":
+        return this.checkField(e);
+      case "variant":
+        return this.checkVariant(e);
+      case "match":
+        return this.checkMatch(e);
+      case "list":
+        return this.checkList(e, expected);
+      case "index":
+        return this.checkIndex(e);
     }
   }
 
-  private checkCall(e: Extract<Expr, { kind: "call" }>, expected: Type | undefined): Type {
-    void expected;
-    if (e.callee === "print") {
-      if (e.args.length !== 1) {
-        throw err(
-          "E0303",
-          e.args.length === 0 ? "`print` needs 1 argument, but none was given" : `\`print\` takes 1 argument, but ${e.args.length} were given`,
-          e.pos,
-          e.callee.length,
-          "call it as `print(value)`",
-        );
-      }
-      const arg = e.args[0]!;
-      const at = this.checkExpr(arg);
-      this.constraints.push({ kind: "print", arg: at, pos: arg.pos });
-      return UNIT;
+  private checkStructLit(e: Extract<Expr, { kind: "struct_lit" }>): Type {
+    const name = e.structName;
+    const kind = this.typeNames.get(name);
+    if (kind === undefined) {
+      throw err("E0320", `cannot find struct \`${name}\``, e.namePos, name.length, `declare it with \`struct ${name} { ... }\``);
     }
+    if (kind === "enum") {
+      throw err("E0320", `\`${name}\` is an enum, not a struct`, e.namePos, name.length, `create a value with \`${name}::Variant\``);
+    }
+    const info = this.structs.get(name)!;
+    const seen = new Set<string>();
+    const values = new Map<string, Expr>();
+    for (const f of e.fields) {
+      const fname = f.name.name;
+      if (seen.has(fname)) {
+        throw err("E0320", `field \`${fname}\` is given more than once`, f.name.pos, fname.length, "give each field one value");
+      }
+      seen.add(fname);
+      const ft = this.lookupField(name, fname);
+      if (ft === null) {
+        throw err("E0320", `struct \`${name}\` has no field \`${fname}\``, f.name.pos, fname.length, `fields of \`${name}\`: ${this.fieldNames(name)}`);
+      }
+      const vt = this.checkExpr(f.value, ft);
+      this.unify(ft, vt, f.value.pos, `field \`${fname}\` has type \`${typeToString(ft)}\``);
+      values.set(fname, f.value);
+    }
+    for (const f of info.fields) {
+      if (!seen.has(f.name)) {
+        throw err("E0320", `struct literal for \`${name}\` is missing field \`${f.name}\``, e.namePos, name.length, `add \`${f.name}: ...\`, or check the field name`);
+      }
+    }
+    return structType(name);
+  }
+
+  private checkField(e: Extract<Expr, { kind: "field" }>): Type {
+    const bt = this.checkExpr(e.base);
+    const b = resolve(bt);
+    const fname = e.field.name;
+    if (b.kind === "Struct") {
+      const ft = this.lookupField(b.name, fname);
+      if (ft === null) {
+        throw err("E0320", `struct \`${b.name}\` has no field \`${fname}\``, e.field.pos, fname.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
+      }
+      return ft;
+    }
+    if (b.kind === "Var") {
+      const result = freshVar();
+      this.constraints.push({ kind: "fieldRead", base: bt, field: fname, result, pos: e.field.pos });
+      return result;
+    }
+    if (b.kind === "Param") {
+      throw err("E0320", `cannot access a field on the type parameter \`${b.name}\``, e.field.pos, fname.length, "a generic function body cannot use fields of a type parameter");
+    }
+    throw err("E0320", `cannot access field \`${fname}\` on a value of type \`${typeToString(b)}\``, e.field.pos, fname.length, "field access works on structs only");
+  }
+
+  private checkVariant(e: Extract<Expr, { kind: "variant" }>): Type {
+    const name = e.enumName;
+    const kind = this.typeNames.get(name);
+    if (kind === undefined) {
+      throw err("E0321", `cannot find enum \`${name}\``, e.enumPos, name.length, `declare it with \`enum ${name} { ... }\``);
+    }
+    if (kind === "struct") {
+      throw err("E0321", `\`${name}\` is a struct, not an enum`, e.enumPos, name.length, `create a value with \`${name} { ... }\``);
+    }
+    const info = this.enums.get(name)!;
+    const v = info.variants.find((x) => x.name === e.variant.name);
+    if (!v) {
+      throw err("E0321", `enum \`${name}\` has no variant \`${e.variant.name}\``, e.variant.pos, e.variant.name.length, `variants of \`${name}\`: ${this.variantNames(name)}`);
+    }
+    if (e.args.length !== v.fields.length) {
+      const n = v.fields.length;
+      throw err(
+        "E0321",
+        `variant \`${name}::${v.name}\` takes ${n} ${n === 1 ? "value" : "values"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+        e.pos,
+        name.length,
+        n === 0 ? `write \`${name}::${v.name}\` without parentheses` : undefined,
+      );
+    }
+    for (let k = 0; k < e.args.length; k++) {
+      const arg = e.args[k]!;
+      const at = this.checkExpr(arg, v.fields[k]!);
+      this.unify(v.fields[k]!, at, arg.pos, `value ${k + 1} of \`${name}::${v.name}\` has type \`${typeToString(v.fields[k]!)}\``);
+    }
+    return enumType(name);
+  }
+
+  private checkMatch(e: Extract<Expr, { kind: "match" }>): Type {
+    const st = this.checkExpr(e.scrutinee);
+    const s = resolve(st);
+    if (s.kind === "Var") {
+      throw err("E0322", "cannot match on a value whose type is not known yet", e.scrutinee.pos, 1, "add a type annotation, or declare the return type of the function that makes the value");
+    }
+    if (s.kind === "Param") {
+      throw err("E0322", `cannot match on the type parameter \`${s.name}\``, e.scrutinee.pos, 1, "a generic function body cannot use `match` on a type parameter");
+    }
+    if (s.kind !== "Enum") {
+      throw err("E0322", `\`match\` needs an enum value, found \`${typeToString(s)}\``, e.scrutinee.pos, 1, "match works on enum values only");
+    }
+    const info = this.enums.get(s.name)!;
+    if (e.arms.length === 0) {
+      throw err("E0322", "`match` needs at least one arm", e.pos, 5);
+    }
+    const seen = new Set<string>();
+    const result = freshVar();
+    for (const arm of e.arms) {
+      this.checkArm(arm, s.name, info, seen, result);
+    }
+    const missing = info.variants.filter((v) => !seen.has(v.name));
+    if (missing.length > 0) {
+      const list = missing.map((v) => `\`${s.name}::${v.name}\``).join(", ");
+      throw err("E0322", `\`match\` does not cover ${list}`, e.pos, 5, `add ${missing.length === 1 ? "an arm" : "arms"} for ${list}`);
+    }
+    return result;
+  }
+
+  private checkArm(
+    arm: MatchArm,
+    enumName: string,
+    info: EnumInfo,
+    seen: Set<string>,
+    result: Type,
+  ): void {
+    const p = arm.pattern;
+    if (p.enumName.name !== enumName) {
+      const k = this.typeNames.get(p.enumName.name);
+      if (k === undefined) {
+        throw err("E0322", `cannot find enum \`${p.enumName.name}\``, p.enumName.pos, p.enumName.name.length);
+      }
+      throw err("E0322", `pattern \`${p.enumName.name}::${p.variant.name}\` does not match an enum of type \`${enumName}\``, p.pos, p.enumName.name.length, `use \`${enumName}::...\` here`);
+    }
+    const v = info.variants.find((x) => x.name === p.variant.name);
+    if (!v) {
+      throw err("E0322", `enum \`${enumName}\` has no variant \`${p.variant.name}\``, p.variant.pos, p.variant.name.length, `variants of \`${enumName}\`: ${this.variantNames(enumName)}`);
+    }
+    if (seen.has(v.name)) {
+      throw err("E0322", `variant \`${enumName}::${v.name}\` is already covered by an earlier arm`, p.pos, enumName.length);
+    }
+    seen.add(v.name);
+    if (p.bindings.length !== v.fields.length) {
+      const n = v.fields.length;
+      throw err(
+        "E0322",
+        `pattern \`${enumName}::${v.name}\` needs ${n} ${n === 1 ? "binding" : "bindings"}, but ${p.bindings.length} ${p.bindings.length === 1 ? "was" : "were"} given`,
+        p.pos,
+        enumName.length,
+        n === 0 ? `write \`${enumName}::${v.name}\` without parentheses` : `write \`${enumName}::${v.name}(${v.fields.map((_, k) => `x${k + 1}`).join(", ")})\``,
+      );
+    }
+    this.scopes.push(new Map());
+    for (let k = 0; k < p.bindings.length; k++) {
+      const b = p.bindings[k]!;
+      this.checkNoBuiltinName(b.name, b.pos, "a binding name");
+      if (p.bindings.slice(0, k).some((x) => x.name === b.name)) {
+        throw err("E0315", `binding \`${b.name}\` is given more than once`, b.pos, b.name.length, "give each binding a different name");
+      }
+      this.bind(b.name, { type: v.fields[k]!, mutable: false });
+    }
+    const bt = this.checkExpr(arm.body, resolve(result).kind === "Var" ? undefined : result);
+    this.scopes.pop();
+    this.unify(result, bt, arm.body.pos, "all arms of a `match` must have the same type");
+  }
+
+  private checkList(e: Extract<Expr, { kind: "list" }>, expected: Type | undefined): Type {
+    const exp = expected ? resolve(expected) : null;
+    if (exp && exp.kind === "List") {
+      const elemExpected = exp.elem;
+      let merged: Type = resolve(elemExpected);
+      for (let k = 0; k < e.elems.length; k++) {
+        const el = e.elems[k]!;
+        const et = this.checkExpr(el, merged.kind === "Var" || merged.kind === "IntLit" ? elemExpected : merged);
+        merged = this.unify(elemExpected, et, el.pos, "all list elements must have the same type");
+      }
+      return listType(merged);
+    }
+    if (e.elems.length === 0) {
+      throw err("E0323", "cannot infer the type of an empty list", e.pos, 2, "add a type annotation, for example `let xs: List<Int> = []`");
+    }
+    const first = e.elems[0]!;
+    let merged = this.checkExpr(first);
+    for (let k = 1; k < e.elems.length; k++) {
+      const el = e.elems[k]!;
+      const et = this.checkExpr(el);
+      merged = this.unify(merged, et, el.pos, "all list elements must have the same type");
+    }
+    return listType(merged);
+  }
+
+  private checkIndex(e: Extract<Expr, { kind: "index" }>): Type {
+    const bt = this.checkExpr(e.base);
+    const it = this.checkExpr(e.index, INT);
+    this.unify(INT, it, e.index.pos, `a list index must be \`Int\`, found \`${typeToString(it)}\``);
+    const b = resolve(bt);
+    if (b.kind === "List") return b.elem;
+    if (b.kind === "Var") {
+      const result = freshVar();
+      this.constraints.push({ kind: "indexRead", base: bt, result, pos: e.index.pos });
+      return result;
+    }
+    if (b.kind === "Param") {
+      throw err("E0323", `cannot index into a value of the type parameter \`${b.name}\``, e.base.pos, 1, "indexing works on `List` values only");
+    }
+    throw err("E0323", `only a \`List\` can be indexed, found \`${typeToString(b)}\``, e.base.pos, 1, "indexing works on `List` values only");
+  }
+
+  // ---- calls ----
+
+  private expectArgs(e: Extract<Expr, { kind: "call" }>, n: number): void {
+    if (e.args.length === n) return;
+    throw err(
+      "E0303",
+      e.args.length === 0 ? `\`${e.callee}\` needs ${n} ${n === 1 ? "argument" : "arguments"}, but none was given` : `\`${e.callee}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} were given`,
+      e.pos,
+      e.callee.length,
+    );
+  }
+
+  private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
+    if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
     const sig = this.signatures.get(e.callee);
     if (!sig) {
       const b = this.lookup(e.callee);
@@ -408,25 +828,85 @@ class Checker {
       }
       throw err("E0302", `cannot find function \`${e.callee}\``, e.calleePos, e.callee.length, `declare it with \`fn ${e.callee}(...) { ... }\``);
     }
-    const sigText = `${sig.name}(${sig.params.map(typeToString).join(", ")})`;
     if (e.args.length !== sig.params.length) {
       const n = sig.params.length;
-      throw err(
-        "E0303",
-        `function \`${sig.name}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
-        e.pos,
-        e.callee.length,
-        `the signature is \`${sigText}\``,
-      );
+      const sigText = `${sig.name}${sig.typeParams.length ? `<${sig.typeParams.join(", ")}>` : ""}(${sig.params.map(typeToString).join(", ")})`;
+      throw err("E0303", `function \`${sig.name}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, e.callee.length, `the signature is \`${sigText}\``);
+    }
+    if (sig.typeParams.length > 0) {
+      const map = new Map<string, Type>();
+      for (const tp of sig.typeParams) map.set(tp, freshVar());
+      for (let k = 0; k < e.args.length; k++) {
+        const arg = e.args[k]!;
+        const pt = substitute(sig.params[k]!, map);
+        const at = this.checkExpr(arg, pt);
+        this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${sig.name}\` has type \`${typeToString(pt)}\``);
+      }
+      for (const tp of sig.typeParams) {
+        const v = map.get(tp)!;
+        if (resolve(v).kind === "Var") {
+          throw err("E0323", `cannot infer type parameter \`${tp}\` of \`${sig.name}\``, e.calleePos, e.callee.length, `use \`${tp}\` in a parameter type so it can be inferred from the arguments`);
+        }
+      }
+      const result = freshVar();
+      this.constraints.push({ kind: "callReturn", result, sig, map, pos: e.pos });
+      return result;
     }
     for (let k = 0; k < e.args.length; k++) {
       const arg = e.args[k]!;
-      const paramType = sig.params[k]!;
-      const at = this.checkExpr(arg, paramType);
-      this.unify(paramType, at, arg.pos, `argument ${k + 1} of \`${sig.name}\` has type \`${typeToString(paramType)}\``);
+      const pt = sig.params[k]!;
+      const at = this.checkExpr(arg, pt);
+      this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${sig.name}\` has type \`${typeToString(pt)}\``);
     }
     return sig.returnType;
   }
+
+  private checkBuiltin(e: Extract<Expr, { kind: "call" }>): Type {
+    const name = e.callee;
+    if (name === "print") {
+      this.expectArgs(e, 1);
+      const arg = e.args[0]!;
+      const at = this.checkExpr(arg);
+      this.constraints.push({ kind: "print", arg: at, pos: arg.pos });
+      return UNIT;
+    }
+    if (name === "len" || name === "str" || name === "int" || name === "float") {
+      this.expectArgs(e, 1);
+      const arg = e.args[0]!;
+      const at = this.checkExpr(arg);
+      this.constraints.push({ kind: name, arg: at, pos: arg.pos });
+      return name === "len" || name === "int" ? INT : name === "float" ? FLOAT : STRING;
+    }
+    if (name === "assert") {
+      this.expectArgs(e, 1);
+      const arg = e.args[0]!;
+      const at = this.checkExpr(arg, BOOL);
+      this.unify(BOOL, at, arg.pos, `\`assert\` needs a \`Bool\`, found \`${typeToString(at)}\``);
+      return UNIT;
+    }
+    // push(list, value)
+    this.expectArgs(e, 2);
+    const listArg = e.args[0]!;
+    const valueArg = e.args[1]!;
+    const lt = this.checkExpr(listArg);
+    const l = resolve(lt);
+    if (l.kind === "List") {
+      const vt = this.checkExpr(valueArg, l.elem);
+      this.unify(l.elem, vt, valueArg.pos, `the list contains \`${typeToString(l.elem)}\``);
+      return UNIT;
+    }
+    if (l.kind === "Var") {
+      const vt = this.checkExpr(valueArg);
+      this.constraints.push({ kind: "push", list: lt, value: vt, pos: listArg.pos });
+      return UNIT;
+    }
+    if (l.kind === "Param") {
+      throw err("E0324", `\`push\` needs a \`List\` as its first argument, found the type parameter \`${l.name}\``, listArg.pos, 1, "a generic function body can only push to a value typed `List<T>`");
+    }
+    throw err("E0324", `\`push\` needs a \`List\` as its first argument, found \`${typeToString(l)}\``, listArg.pos, 1, "call it as `push(list, value)`");
+  }
+
+  // ---- binary operators ----
 
   private checkBinary(e: Extract<Expr, { kind: "binary" }>, expected: Type | undefined): Type {
     const op = e.op;
@@ -448,15 +928,15 @@ class Checker {
         this.unify(FLOAT, rt, e.right.pos);
       }
       const merged = this.unify(lt, rt, e.right.pos, `both sides of \`${op}\` must have the same type; the left side is \`${typeToString(lt)}\` and the right side is \`${typeToString(rt)}\``);
-      this.constraints.push({ kind: "binary", op, operand: merged, pos: e.opPos });
-      if (op === "%") {
-        // The result of % is Int after validation.
-        return INT;
+      const mr = resolve(merged);
+      if (mr.kind === "Param") {
+        throw err("E0307", `\`${op}\` is not available for the type parameter \`${mr.name}\``, e.opPos, op.length, "a generic function body cannot use operators on a type parameter");
       }
+      this.constraints.push({ kind: "binary", op, operand: merged, pos: e.opPos });
+      if (op === "%") return INT;
       return merged;
     }
 
-    // Comparisons and equality.
     const lt = this.checkExpr(e.left);
     const rt = this.checkExpr(e.right, lt);
     const merged = this.unify(lt, rt, e.right.pos, `both sides of \`${op}\` must have the same type; the left side is \`${typeToString(lt)}\` and the right side is \`${typeToString(rt)}\``);
@@ -473,6 +953,9 @@ class Checker {
         if (t.kind === "Error") return;
         const name = typeToString(t);
         const op = c.op;
+        if (t.kind === "Param") {
+          throw err("E0307", `\`${op}\` is not available for the type parameter \`${t.name}\``, c.pos, op.length, "a generic function body cannot use operators on a type parameter");
+        }
         if (op === "+" || op === "-" || op === "*" || op === "/") {
           if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit") return;
           const hint = op === "+" ? "`+` works on two Int values or two Float values; Int and Float do not mix" : `\`${op}\` works on two Int values or two Float values`;
@@ -488,19 +971,65 @@ class Checker {
         }
         if (op === "==" || op === "!=") {
           if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Bool" || t.kind === "String") return;
-          throw err("E0307", `\`${op}\` works on \`Int\`, \`Float\`, \`Bool\` and \`String\`, found \`${name}\``, c.pos, op.length);
+          throw err("E0307", `\`${op}\` works on \`Int\`, \`Float\`, \`Bool\` and \`String\`, found \`${name}\``, c.pos, op.length, "to compare structs or enums, compare their fields with `match` or field access");
         }
         return;
       }
       case "neg": {
         const t = resolve(c.operand);
+        if (t.kind === "Param") {
+          throw err("E0307", `unary \`-\` is not available for the type parameter \`${t.name}\``, c.pos, 1, "a generic function body cannot use operators on a type parameter");
+        }
         if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Var" || t.kind === "Error") return;
         throw err("E0307", `unary \`-\` is not defined for \`${typeToString(t)}\``, c.pos, 1, "unary `-` works on Int and Float");
       }
       case "print": {
         const t = resolve(c.arg);
+        if (t.kind === "Var" || t.kind === "Error") return;
+        if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Bool" || t.kind === "String") return;
+        const what = t.kind === "Param" ? `the type parameter \`${t.name}\`` : `\`${typeToString(t)}\``;
+        throw err("E0301", `\`print\` cannot print a value of type ${what}`, c.pos, undefined, "`print` accepts Int, Float, Bool and String");
+      }
+      case "len": {
+        const t = resolve(c.arg);
+        if (t.kind === "String" || t.kind === "List" || t.kind === "Var" || t.kind === "Error") return;
+        if (t.kind === "Param") {
+          throw err("E0324", `\`len\` needs a \`String\` or a \`List\`, found the type parameter \`${t.name}\``, c.pos, 3, "a generic function body can use `len` on `String` and on `List<T>`");
+        }
+        throw err("E0324", `\`len\` needs a \`String\` or a \`List\`, found \`${typeToString(t)}\``, c.pos, 3);
+      }
+      case "str": {
+        const t = resolve(c.arg);
         if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Bool" || t.kind === "String" || t.kind === "Var" || t.kind === "Error") return;
-        throw err("E0301", `\`print\` cannot print a value of type \`${typeToString(t)}\``, c.pos, t.kind === "Fn" ? 1 : undefined, "`print` accepts Int, Float, Bool and String");
+        if (t.kind === "Param") {
+          throw err("E0324", `\`str\` cannot convert the type parameter \`${t.name}\``, c.pos, 3, "a generic function body cannot use `str` on a type parameter");
+        }
+        throw err("E0324", `\`str\` works on \`Int\`, \`Float\`, \`Bool\` and \`String\`, found \`${typeToString(t)}\``, c.pos, 3);
+      }
+      case "int": {
+        const t = resolve(c.arg);
+        if (t.kind === "Float" || t.kind === "String" || t.kind === "Var" || t.kind === "Error") return;
+        if (t.kind === "Param") {
+          throw err("E0324", `\`int\` cannot convert the type parameter \`${t.name}\``, c.pos, 3, "a generic function body cannot use `int` on a type parameter");
+        }
+        throw err("E0324", `\`int\` takes a \`Float\` or a \`String\`, found \`${typeToString(t)}\``, c.pos, 3, "convert an Int with `float(x)` instead");
+      }
+      case "float": {
+        const t = resolve(c.arg);
+        if (t.kind === "Int" || t.kind === "IntLit" || t.kind === "String" || t.kind === "Var" || t.kind === "Error") return;
+        if (t.kind === "Param") {
+          throw err("E0324", `\`float\` cannot convert the type parameter \`${t.name}\``, c.pos, 5, "a generic function body cannot use `float` on a type parameter");
+        }
+        throw err("E0324", `\`float\` takes an \`Int\` or a \`String\`, found \`${typeToString(t)}\``, c.pos, 5, "convert a Float with `int(x)` instead");
+      }
+      case "push": {
+        const l = resolve(c.list);
+        if (l.kind === "List") {
+          this.unify(l.elem, c.value, c.pos, `the list contains \`${typeToString(l.elem)}\``);
+          return;
+        }
+        if (l.kind === "Var" || l.kind === "Error") return;
+        throw err("E0324", `\`push\` needs a \`List\` as its first argument, found \`${typeToString(l)}\``, c.pos, 1);
       }
       case "varUnit": {
         const t = resolve(c.type);
@@ -510,16 +1039,60 @@ class Checker {
         return;
       }
       case "returnPath": {
-        const r = concrete(c.sig.returnType, "Unit");
-        if (r !== "Unit" && !blockAlwaysReturns(c.sig.decl.body)) {
-          throw err(
-            "E0312",
-            `function \`${c.sig.name}\` can finish without returning a value of type \`${typeToString(c.sig.returnType)}\``,
-            c.sig.decl.name.pos,
-            c.sig.name.length,
-            "add a `return` on every path, or change the return type to `Unit`",
-          );
+        const r = resolve(c.sig.returnType);
+        if (r.kind !== "Unit" && r.kind !== "Error" && !blockAlwaysReturns(c.sig.decl.body)) {
+          throw err("E0312", `function \`${c.sig.name}\` can finish without returning a value of type \`${typeToString(c.sig.returnType)}\``, c.sig.decl.name.pos, c.sig.name.length, "add a `return` on every path, or change the return type to `Unit`");
         }
+        return;
+      }
+      case "fieldRead": {
+        const b = resolve(c.base);
+        if (b.kind === "Error" || b.kind === "Var") return;
+        if (b.kind === "Param") {
+          throw err("E0320", `cannot access field \`${c.field}\` on the type parameter \`${b.name}\``, c.pos, c.field.length, "a generic function body cannot use fields of a type parameter");
+        }
+        if (b.kind !== "Struct") {
+          throw err("E0320", `cannot access field \`${c.field}\` on a value of type \`${typeToString(b)}\``, c.pos, c.field.length, "field access works on structs only");
+        }
+        const ft = this.lookupField(b.name, c.field);
+        if (ft === null) {
+          throw err("E0320", `struct \`${b.name}\` has no field \`${c.field}\``, c.pos, c.field.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
+        }
+        this.unify(c.result, ft, c.pos);
+        return;
+      }
+      case "fieldAssign": {
+        const b = resolve(c.base);
+        if (b.kind === "Error" || b.kind === "Var") return;
+        if (b.kind === "Param") {
+          throw err("E0320", `cannot assign to a field on the type parameter \`${b.name}\``, c.pos, c.field.length, "a generic function body cannot use fields of a type parameter");
+        }
+        if (b.kind !== "Struct") {
+          throw err("E0320", `cannot assign to a field: \`${typeToString(b)}\` is not a struct`, c.pos, c.field.length, "field access works on structs only");
+        }
+        const ft = this.lookupField(b.name, c.field);
+        if (ft === null) {
+          throw err("E0320", `struct \`${b.name}\` has no field \`${c.field}\``, c.pos, c.field.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
+        }
+        this.unify(c.result, ft, c.pos);
+        this.unify(ft, c.value, c.pos, `field \`${c.field}\` has type \`${typeToString(ft)}\``);
+        return;
+      }
+      case "indexRead": {
+        const b = resolve(c.base);
+        if (b.kind === "Error" || b.kind === "Var") return;
+        if (b.kind === "Param") {
+          throw err("E0323", `cannot index into a value of the type parameter \`${b.name}\``, c.pos, 1, "indexing works on `List` values only");
+        }
+        if (b.kind !== "List") {
+          throw err("E0323", `only a \`List\` can be indexed, found \`${typeToString(b)}\``, c.pos, 1, "indexing works on `List` values only");
+        }
+        this.unify(c.result, b.elem, c.pos);
+        return;
+      }
+      case "callReturn": {
+        const rt = substitute(c.sig.returnType, c.map);
+        this.unify(c.result, rt, c.pos);
         return;
       }
     }
@@ -528,28 +1101,22 @@ class Checker {
   private checkMain(): void {
     const main = this.signatures.get("main");
     if (!main) {
-      throw err(
-        "E0317",
-        "this program has no `main` function",
-        { file: this.program.items[0]?.pos.file ?? this.currentFile, line: 1, col: 1, offset: 0 },
-        1,
-        "add `fn main() { ... }` as the entry point",
-      );
+      const first = this.program.items[0];
+      throw err("E0317", "this program has no `main` function", { file: first?.pos.file ?? "<input>", line: 1, col: 1, offset: 0 }, 1, "add `fn main() { ... }` as the entry point");
+    }
+    if (main.typeParams.length > 0) {
+      throw err("E0317", "`main` cannot have type parameters", main.decl.name.pos, 4, "write `fn main() { ... }`");
     }
     if (main.params.length !== 0) {
       throw err("E0317", "`main` must not take parameters", main.decl.name.pos, 4, "write `fn main() { ... }`");
     }
     const r = resolve(main.returnType);
-    if (r.kind === "Var") {
-      (r as VarType).instance = UNIT;
-    }
-    const ret = concrete(main.returnType, "Unit");
-    if (ret !== "Unit" && ret !== "Int") {
+    if (r.kind === "Var") (r as VarType).instance = UNIT;
+    const rr = resolve(main.returnType);
+    if (rr.kind !== "Unit" && rr.kind !== "Int") {
       throw err("E0317", `\`main\` must return \`Unit\` or \`Int\`, found \`${typeToString(main.returnType)}\``, main.decl.name.pos, 4, "remove the return type, or use `-> Int` for an exit code");
     }
   }
-
-  private currentFile = "<unknown>";
 }
 
 /** True when the block always leaves through a `return`. */
@@ -564,9 +1131,7 @@ function stmtAlwaysReturns(s: Stmt): boolean {
   if (s.kind === "return") return true;
   if (s.kind === "if") {
     if (!s.else) return false;
-    if ("stmts" in s.else) {
-      return blockAlwaysReturns(s.then) && blockAlwaysReturns(s.else);
-    }
+    if ("stmts" in s.else) return blockAlwaysReturns(s.then) && blockAlwaysReturns(s.else);
     return blockAlwaysReturns(s.then) && stmtAlwaysReturns(s.else);
   }
   return false;

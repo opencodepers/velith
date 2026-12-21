@@ -1,0 +1,27 @@
+// Lists and generic functions.
+fn first<T>(items: List<T>) -> T {
+    return items[0]
+}
+
+fn sum(items: List<Int>) -> Int {
+    var total = 0
+    var i = 0
+    while i < len(items) {
+        total = total + items[i]
+        i = i + 1
+    }
+    return total
+}
+
+fn main() {
+    let numbers = [3, 1, 4, 1, 5]
+    print(len(numbers))
+    print(sum(numbers))
+    push(numbers, 9)
+    print(sum(numbers))
+    print(first(numbers))
+    print(first(["alpha", "beta"]))
+    print(first([1.5, 2.5]))
+    let none: List<Int> = []
+    print(len(none))
+}

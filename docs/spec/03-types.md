@@ -1,7 +1,8 @@
 # 03. Types
 
-Status: the v0.1 core type system below is implemented. Planned features are
-marked with their phase.
+Status: the type system below is implemented (v0.1 core plus structs, enums,
+lists, generic functions and the v0.2 built-ins). Items marked planned are
+not built yet.
 
 ## Principles
 
@@ -126,14 +127,57 @@ fn bad(n: Int) -> Int {
 }                          // error: missing return on some paths
 ```
 
+## Compound types (implemented, v0.2)
+
+| Type | Meaning | Notes |
+| --- | --- | --- |
+| `struct Point { x: Float, y: Float }` | named fields | value type: copied on assignment and calls |
+| `enum Shape { Circle(Float), Rect(Float, Float), Empty }` | tagged values | matched exhaustively with `match` |
+| `List<T>` | growable list of `T` | shared handle; index checked at run time |
+| `T` in `fn f<T>(...)` | type parameter of a generic function | inferred from arguments; monomorphized |
+
+Rules:
+
+- An annotation (`let`, parameter, return type) is checked against the
+  inferred type; a mismatch is error E0301.
+- Struct values have value semantics; lists have reference semantics
+  (copies share the same elements).
+- `==` and `!=` work on `Int`, `Float`, `Bool` and `String` only. Structs,
+  enums and lists cannot be compared yet.
+- `print` accepts `Int`, `Float`, `Bool` and `String` only.
+- Struct and enum names share one namespace with each other. They cannot
+  reuse a built-in type name or `List`.
+- A struct or enum cannot contain itself by value (error E0320). Recursive
+  types through `List` are allowed, for example `struct Node { children:
+  List<Node> }`.
+- Inside a generic function a type parameter `T` is opaque. Only storing,
+  passing, returning, `T` inside `List<T>`, `len`, `push` and indexing a
+  `List<T>` are allowed on values that involve `T`. Operators, `print`,
+  `str`, `int`, `float`, field access and `match` on a bare `T` are compile
+  errors (E0307, E0301, E0324, E0320, E0322).
+- Generic functions are monomorphized: each set of concrete type arguments
+  gives one compiled copy. Type arguments come only from inference on the
+  arguments; a type parameter that does not appear in a parameter type
+  cannot be inferred (error E0323).
+- An empty list literal `[]` needs a known element type from the expected
+  type. All elements of a list must have the same type; the integer literal
+  rule still applies (`[1, 2.5]` is `List<Float>`).
+- A `match` scrutinee must have a known enum type at that point. A type
+  variable not resolved yet (from a function with an inferred return type)
+  is error E0322; annotate the binding or declare the return type.
+- A `match` must list every variant exactly once. All arms must have the
+  same type; the `match` result has that type.
+- Built-in checks: `len` needs `String` or `List`; `str` needs `Int`,
+  `Float`, `Bool` or `String`; `int` needs `Float` or `String`; `float`
+  needs `Int` or `String`; `push` needs a `List` and a value of its element
+  type; `assert` needs `Bool` (E0324, E0301).
+
 ## Planned type features
 
 | Feature | Description | Phase |
 | --- | --- | --- |
-| Structs | `struct Point { x: Float, y: Float }`, construction `Point { x: 1.0, y: 2.0 }`, field access `p.x` | 2 |
-| Enums | `enum Shape { Circle(Float), Rect(Float, Float) }`, `match` with exhaustiveness checks | 2 |
-| Generic types and functions | `fn first<T>(items: List<T>) -> Option<T>` | 2 |
-| `List<T>` | growable list, bounds-checked indexing | 2 |
+| Generic structs and enums | `struct Box<T> { value: T }` | 2 |
+| Explicit type arguments | `first::<Int>(xs)` | 2 |
 | `Option<T>` | `Some(value)` or `None`; replaces null | 2 |
 | `Result<T, E>` | `Ok(value)` or `Err(error)`; the `?` operator propagates errors | 2 |
 | Traits (interfaces) | `trait Show { fn show(self) -> String }`; checked at compile time, no runtime lookup unless asked | 2 |

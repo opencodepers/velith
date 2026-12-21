@@ -11,7 +11,7 @@ Do not open a public issue for a security problem.
 
 Report it privately through GitHub Security Advisories:
 
-1. Open https://github.com/creagonlabs/velith/security/advisories/new
+1. Open https://github.com/opencodepers/velith/security/advisories/new
 2. Describe the problem as clearly as you can.
 3. Send the report.
 
