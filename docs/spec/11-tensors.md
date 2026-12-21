@@ -233,7 +233,7 @@ fn main() {
 - `examples/train_xor.vel` trains the 2-4-1 XOR network in the CLI and prints
   the loss falling and the final predictions.
 - `demos/train.vel` is the same tiny XOR training run as a Wasm demo source.
-  It exports `train_report(steps: Int, lr: Float, seed: Int) -> String`,
+  It exports `train_report(steps: Int, lr: Float) -> String` with fixed seeds 11 and 12,
   which returns one line per checkpoint with the epoch, the MSE loss and the
   four predictions for `x = [0,0], [0,1], [1,0], [1,1]`. The page runs this
   real Wasm function, parses the result and plays the checkpoints with a

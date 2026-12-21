@@ -151,8 +151,8 @@ function load(name) {
 {
   const { program, lines } = load("train");
   check(lines.length, 1, "train main prints one line");
-  const report = (steps, lr, seed) => program.readString(program.call("train_report", steps, lr, seed));
-  const full = report(200n, 0.5, 11n);
+  const report = (steps, lr) => program.readString(program.call("train_report", steps, lr));
+  const full = report(200n, 0.5);
   const rows = full.split("\n").map((row) => row.split("|"));
   assert.ok(rows.length >= 20, "train report has checkpoints");
   checks++;
@@ -166,8 +166,8 @@ function load(name) {
   checks++;
   assert.ok(Number(last[2]) < 0.05 && Number(last[3]) > 0.95 && Number(last[4]) > 0.95 && Number(last[5]) < 0.05, "train learns XOR predictions");
   checks++;
-  check(report(0n, 0.5, 11n), "Use steps from 1 to 2000.", "train rejects zero steps");
-  check(report(10n, -1.0, 11n), "Use a learning rate above 0 and up to 2.", "train rejects negative learning rate");
+  check(report(0n, 0.5), "Use steps from 1 to 2000.", "train rejects zero steps");
+  check(report(10n, -1.0), "Use a learning rate above 0 and up to 2.", "train rejects negative learning rate");
 }
 
 // loader helpers
