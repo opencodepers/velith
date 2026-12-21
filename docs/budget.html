@@ -122,7 +122,7 @@
             <li><code>web::storage_set</code> saves the list as JSON with <code>std/json</code> after every add, delete and reset. <code>web::storage_get</code> loads it on start.</li>
             <li>Local handler functions capture those cells by value and change them with <code>push</code>, <code>insert</code>, <code>remove_at</code> and <code>pop</code>.</li>
             <li><code>web::on(node, "click", handler)</code> takes a function value, so each button, reset and the list container get a capturing closure.</li>
-            <li>When storage is not available or full, the status line shows the error instead of hiding it.</li>
+            <li>When storage is not available or full, the status line shows the error instead of hiding it. Since v0.15, <code>parse_float</code> handles bad amounts, <code>json::parse(text)?</code> reports invalid stored JSON, and blocked storage errors travel through a <code>Result</code> wrapper.</li>
           </ul>
           <p class="app-hint">Reload the page to load the saved expenses again. Reset removes the saved list and returns to the empty state.</p>
         </aside>

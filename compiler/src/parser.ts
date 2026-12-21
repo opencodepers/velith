@@ -26,6 +26,9 @@ import type {
 
 const RESERVED_FUTURE: TokenKind[] = ["pub"];
 
+/** Short constructor names accepted without the enum name (v0.15). */
+const VARIANT_CONSTRUCTORS: Record<string, string> = { Ok: "Result", Err: "Result", Some: "Option", None: "Option" };
+
 function describe(kind: TokenKind, text: string): string {
   if (kind === "eof") return "end of file";
   if (kind === "newline") return "end of line";
@@ -669,7 +672,19 @@ export class Parser {
           this.noStructLit = saved;
         }
         this.expect(")", "`)` to close the argument list");
-        expr = { kind: "call", callee: expr.name, args, pos: expr.pos, calleePos: expr.pos, calleeEndCol: expr.endCol };
+        const ctorEnum = expr.kind === "ident" ? VARIANT_CONSTRUCTORS[expr.name] : undefined;
+        if (ctorEnum) {
+          expr = {
+            kind: "variant",
+            enumName: ctorEnum,
+            enumPos: expr.pos,
+            variant: { name: expr.name, pos: expr.pos, endCol: expr.endCol },
+            args,
+            pos: expr.pos,
+          };
+        } else {
+          expr = { kind: "call", callee: expr.name, args, pos: expr.pos, calleePos: expr.pos, calleeEndCol: expr.endCol };
+        }
         continue;
       }
       if (this.check(".")) {
@@ -705,6 +720,11 @@ export class Parser {
         expr = { kind: "field", base: expr, field, pos: expr.pos };
         continue;
       }
+      if (this.check("?")) {
+        const q = this.advance();
+        expr = { kind: "try", expr, pos: this.posOf(q) };
+        continue;
+      }
       if (this.check("[")) {
         this.advance();
         const saved = this.noStructLit;
@@ -728,17 +748,23 @@ export class Parser {
 
   private parsePattern(): Pattern {
     const first = this.expectIdent("an enum name");
-    const tokens: Token[] = [this.tokens[this.i - 1]!];
-    this.expect("::", "`::` after the enum name", "write a pattern as `Enum::Variant` or `Enum::Variant(x, y)`");
-    let next = this.expectIdent("a variant name");
-    const names = [first.name, next.name];
-    while (this.check("::")) {
-      this.advance();
-      next = this.expectIdent("a variant name");
-      names.push(next.name);
+    let variant: Ident = first;
+    let enumIdent: Ident;
+    const shortEnum = VARIANT_CONSTRUCTORS[first.name];
+    if (this.check("::") || !shortEnum) {
+      this.expect("::", "`::` after the enum name", "write a pattern as `Enum::Variant` or `Enum::Variant(x, y)`; `Ok`, `Err`, `Some` and `None` also work without `Result::` or `Option::`");
+      let next = this.expectIdent("a variant name");
+      const names = [first.name, next.name];
+      while (this.check("::")) {
+        this.advance();
+        next = this.expectIdent("a variant name");
+        names.push(next.name);
+      }
+      variant = next;
+      enumIdent = { name: names.slice(0, -1).join("::"), pos: first.pos, endCol: first.endCol };
+    } else {
+      enumIdent = { name: shortEnum, pos: first.pos, endCol: first.endCol };
     }
-    const variant = next;
-    const enumIdent: Ident = { name: names.slice(0, -1).join("::"), pos: first.pos, endCol: first.endCol };
     const bindings: Ident[] = [];
     if (this.check("(")) {
       this.advance();
@@ -1050,6 +1076,16 @@ export class Parser {
         }
         if (this.check("{") && !this.noStructLit) {
           return this.parseStructLit(t);
+        }
+        if (t.text === "None") {
+          return {
+            kind: "variant",
+            enumName: "Option",
+            enumPos: this.posOf(t),
+            variant: { name: "None", pos: this.posOf(t), endCol: t.endCol },
+            args: [],
+            pos: this.posOf(t),
+          };
         }
         return { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
       }

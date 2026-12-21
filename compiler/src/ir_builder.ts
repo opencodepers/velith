@@ -6,12 +6,12 @@ import type { Pos } from "./diagnostics.ts";
 import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
 import { TENSOR_PREFIX } from "./tensor.ts";
 import { exprType, isListType, listElemType, parseFnType } from "./ir.ts";
-import { resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
+import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
 const BUILTIN_CALLS = new Set([
   "len", "str", "to_string", "int", "float", "assert",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
-  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float", "from_codepoint",
+  "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
   "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
 ]);
@@ -20,6 +20,10 @@ class IrBuilder {
   res: CheckResult;
   functions: IrFunction[] = [];
   private instances = new Set<string>();
+  private extraEnums: IrEnum[] = [];
+  private enumNames = new Map<string, string>();
+  private enumShapes = new Map<string, { base: string; variants: { name: string; fields: Type[] }[] }>();
+  private freshBind = 0;
 
   constructor(res: CheckResult) {
     this.res = res;
@@ -44,8 +48,9 @@ class IrBuilder {
       case "Node":
         return "Int";
       case "Struct":
-      case "Enum":
         return r.name;
+      case "Enum":
+        return this.enumIrName(r);
       case "List":
         return `List<${this.irTypeFrom(r.elem)}>`;
       case "Fn":
@@ -64,6 +69,41 @@ class IrBuilder {
 
   private typeKey(t: Type): string {
     return typeToString(resolveFully(t));
+  }
+
+  private mangleType(t: Type): string {
+    const r = resolveFully(t);
+    if (r.kind === "List") return `List_${this.mangleType(r.elem)}`;
+    if (r.kind === "Enum" && r.args.length > 0) return `${r.name}_${r.args.map((a) => this.mangleType(a)).join("_")}`;
+    if (r.kind === "Enum" || r.kind === "Struct") return r.name.replace(/[^A-Za-z0-9]/g, "_");
+    if (r.kind === "Fn") return `Fn_${r.params.map((p) => this.mangleType(p)).join("_")}_${this.mangleType(r.ret)}`;
+    return typeToString(r).replace(/[^A-Za-z0-9]/g, "_");
+  }
+
+  /** IR enum name for an enum type; Result<T, E> and Option<T> become concrete enum declarations. */
+  private enumIrName(r: Extract<Type, { kind: "Enum" }>): string {
+    if (r.args.length === 0) return r.name;
+    const key = this.typeKey(r);
+    const existing = this.enumNames.get(key);
+    if (existing) return existing;
+    const name = `${r.name}__${r.args.map((a) => this.mangleType(a)).join("__")}`;
+    this.enumNames.set(key, name);
+    const base = this.res.enums.get(r.name);
+    if (!base || !base.typeParams) throw new Error(`internal error: cannot specialize enum ${r.name}`);
+    const map = new Map<string, Type>();
+    base.typeParams.forEach((tp, i) => map.set(tp, r.args[i] ?? freshVar()));
+    const variants = base.variants.map((v) => ({ name: v.name, fields: v.fields.map((f) => substitute(f, map)) }));
+    this.enumShapes.set(name, { base: r.name, variants });
+    this.extraEnums.push({ name, variants: variants.map((v) => ({ name: v.name, fields: v.fields.map((f) => this.irTypeFrom(f)) })) });
+    return name;
+  }
+
+  private enumShape(irName: IrType): { base: string; variants: { name: string; fields: Type[] }[] } {
+    const shaped = this.enumShapes.get(irName);
+    if (shaped) return shaped;
+    const info = this.res.enums.get(irName);
+    if (!info) throw new Error(`internal error: unknown enum ${irName}`);
+    return { base: info.name, variants: info.variants.map((v) => ({ name: v.name, fields: v.fields })) };
   }
 
   private matchPattern(pattern: Type, actual: Type, out: Map<string, Type>): void {
@@ -94,6 +134,7 @@ class IrBuilder {
     }
     const enums: IrEnum[] = [];
     for (const info of this.res.enums.values()) {
+      if (info.typeParams && info.typeParams.length > 0) continue;
       enums.push({
         name: info.name,
         variants: info.variants.map((v) => ({ name: v.name, fields: v.fields.map((f) => this.irTypeFrom(f)) })),
@@ -103,7 +144,7 @@ class IrBuilder {
       if (sig.typeParams.length > 0) continue;
       this.functions.push(this.buildFunction(sig, sig.name, new Map()));
     }
-    return { functions: this.functions, structs, enums };
+    return { functions: this.functions, structs, enums: [...enums, ...this.extraEnums] };
   }
 
   private buildFunction(sig: FnSig, irName: string, subst: Map<string, Type>): IrFunction {
@@ -219,6 +260,72 @@ class IrBuilder {
     return { kind: "closure", fnName: sig.name, fnType, captures, type: fnType, pos };
   }
 
+  private concatExpr(left: IrExpr, right: IrExpr, pos: Pos): IrExpr {
+    return { kind: "binary", op: "+", left, right, type: "String", operandType: "String", pos };
+  }
+
+  /** Lower `value.unwrap()` and `value.expect(message)` to a match with a panic arm. */
+  private unwrapExpr(e: Extract<Expr, { kind: "method_call" }>, baseType: Extract<Type, { kind: "Enum" }>, subst: Map<string, Type>): IrExpr {
+    const base = this.expr(e.base, subst);
+    const resultType = this.exprType(e, subst);
+    const method = e.method.name;
+    const where = ` at ${e.method.pos.file}:${e.method.pos.line}`;
+    const isOption = baseType.name === "Option";
+    const bindName = `__unwrap_${this.freshBind++}`;
+    const okVar: IrExpr = { kind: "var", name: bindName, type: resultType, pos: e.pos };
+    let panicMsg: IrExpr;
+    if (method === "unwrap") {
+      if (isOption) {
+        panicMsg = { kind: "string", value: `called unwrap on Option::None${where}`, pos: e.pos };
+      } else {
+        const errType = this.irTypeFrom(baseType.args[1] ?? freshVar());
+        if (errType === "String") {
+          const payload: IrExpr = { kind: "var", name: bindName, type: "String", pos: e.pos };
+          panicMsg = this.concatExpr(
+            this.concatExpr({ kind: "string", value: "called unwrap on Result::Err: ", pos: e.pos }, payload, e.pos),
+            { kind: "string", value: where, pos: e.pos },
+            e.pos,
+          );
+        } else {
+          panicMsg = { kind: "string", value: `called unwrap on Result::Err${where}`, pos: e.pos };
+        }
+      }
+    } else {
+      const raw = this.expr(e.args[0]!, subst);
+      if (isOption) {
+        panicMsg = this.concatExpr(raw, { kind: "string", value: where, pos: e.pos }, e.pos);
+      } else {
+        const errType = this.irTypeFrom(baseType.args[1] ?? freshVar());
+        if (errType === "String") {
+          const payload: IrExpr = { kind: "var", name: bindName, type: "String", pos: e.pos };
+          const withMsg = this.concatExpr(raw, { kind: "string", value: ": ", pos: e.pos }, e.pos);
+          panicMsg = this.concatExpr(
+            this.concatExpr(withMsg, payload, e.pos),
+            { kind: "string", value: where, pos: e.pos },
+            e.pos,
+          );
+        } else {
+          panicMsg = this.concatExpr(raw, { kind: "string", value: where, pos: e.pos }, e.pos);
+        }
+      }
+    }
+    const panicExpr: IrExpr = { kind: "builtin", name: "panic", args: [panicMsg], argTypes: ["String"], type: resultType, pos: e.method.pos };
+    const okVariant = isOption ? "Some" : "Ok";
+    const errVariant = isOption ? "None" : "Err";
+    const errType = isOption ? "String" : this.irTypeFrom(baseType.args[1] ?? freshVar());
+    return {
+      kind: "match",
+      scrutinee: base,
+      scrutineeType: exprType(base),
+      arms: [
+        { variant: okVariant, variantIndex: 0, bindings: [{ name: bindName, type: resultType }], body: okVar },
+        { variant: errVariant, variantIndex: 1, bindings: isOption ? [] : [{ name: bindName, type: errType }], body: panicExpr },
+      ],
+      type: resultType,
+      pos: e.pos,
+    };
+  }
+
   expr(e: Expr, subst: Map<string, Type>): IrExpr {
     switch (e.kind) {
       case "int":
@@ -236,6 +343,10 @@ class IrBuilder {
         return { kind: "var", name: e.name, type: this.exprType(e, subst), pos: e.pos };
       }
       case "method_call": {
+        const baseType = resolve(this.res.exprTypes.get(e.base)!);
+        if (baseType.kind === "Enum" && (baseType.name === "Result" || baseType.name === "Option")) {
+          return this.unwrapExpr(e, baseType, subst);
+        }
         const sig = this.res.methodCalls.get(e)!;
         const base = this.expr(e.base, subst);
         const args = e.args.map((a) => this.expr(a, subst));
@@ -340,15 +451,16 @@ class IrBuilder {
         return { kind: "field", base, field: e.field.name, type: this.exprType(e, subst), pos: e.pos };
       }
       case "variant": {
-        const info = this.res.enums.get(e.enumName)!;
+        const enumT = this.exprType(e, subst);
+        const info = this.enumShape(enumT);
         const variantIndex = info.variants.findIndex((v) => v.name === e.variant.name);
         const args = e.args.map((a) => this.expr(a, subst));
-        return { kind: "variant", enumName: e.enumName, variant: e.variant.name, variantIndex, args, type: e.enumName, pos: e.pos };
+        return { kind: "variant", enumName: enumT, variant: e.variant.name, variantIndex, args, type: enumT, pos: e.pos };
       }
       case "match": {
         const scrutinee = this.expr(e.scrutinee, subst);
         const scrutineeType = exprType(scrutinee);
-        const info = this.res.enums.get(scrutineeType)!;
+        const info = this.enumShape(scrutineeType);
         const arms: IrMatchArm[] = e.arms.map((arm) => {
           const vIndex = info.variants.findIndex((v) => v.name === arm.pattern.variant.name);
           const v = info.variants[vIndex]!;
@@ -356,6 +468,13 @@ class IrBuilder {
           return { variant: v.name, variantIndex: vIndex, bindings, body: this.expr(arm.body, subst) };
         });
         return { kind: "match", scrutinee, scrutineeType, arms, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "try": {
+        const inner = this.expr(e.expr, subst);
+        const argType = exprType(inner);
+        const baseT = resolve(this.res.exprTypes.get(e.expr)!);
+        if (baseT.kind !== "Enum" || (baseT.name !== "Result" && baseT.name !== "Option")) throw new Error("internal error: try on a non-result value");
+        return { kind: "try", expr: inner, enumName: argType, enumKind: baseT.name === "Result" ? "result" : "option", type: this.exprType(e, subst), pos: e.pos };
       }
       case "list": {
         const type = this.exprType(e, subst);

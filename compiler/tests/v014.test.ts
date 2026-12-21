@@ -275,13 +275,9 @@ import std::json as json
 
 fn run() {
   let prefix = "cap-"
-  fn on_done(status: Int, body: String) {
-    if status == 200 {
-      let data = json::parse(body)
-      print(prefix + from_float(json::as_number(json::get(data, "temp"))))
-    } else {
-      print(prefix + "http:" + from_int(status) + " " + body)
-    }
+  fn on_done(body: String) {
+    let data = json::parse(body).unwrap()
+    print(prefix + from_float(json::as_number(json::get(data, "temp"))))
   }
   fn on_error(msg: String) {
     print(prefix + "err:" + msg)
@@ -308,9 +304,9 @@ fn main() {
   await waitFor(() => lines.length >= 4, 2000, "four fetch callbacks");
   assert.deepEqual([...lines].sort(), [
     "cap-5.6",
+    "cap-err:HTTP 500: nope",
     "cap-err:fetch failed: offline",
     "cap-err:request timed out after 25 ms",
-    "cap-http:500 nope",
   ]);
   assert.ok(recorded.includes(10000), `three-argument fetch should use the 10000 ms default timeout, got ${recorded.join(",")}`);
   assert.ok(recorded.includes(500), "explicit timeout should be passed to the loader");
@@ -321,8 +317,8 @@ test("v0.14 fetch keeps memory flat and drops callback closures after each callb
 
 fn fire(n: Int) {
   let prefix = "captured-prefix-"
-  fn on_done(status: Int, body: String) {
-    print(prefix + from_int(status) + ":" + body)
+  fn on_done(body: String) {
+    print(prefix + body)
   }
   fn on_error(msg: String) {
     print(prefix + msg)
@@ -354,7 +350,7 @@ fn main() {
   }
   const after = memory.buffer.byteLength;
   assert.equal(lines.length, 2700);
-  assert.ok(lines[0]!.startsWith("captured-prefix-200:ok"));
+  assert.equal(lines[0], "captured-prefix-ok");
   assert.equal(after, warm, `memory grew from ${warm} to ${after} bytes over 2500 fetches`);
   assert.ok(after <= 1024 * 1024, `heap should stay small, got ${after} bytes`);
 });
@@ -481,7 +477,7 @@ test("v0.14 checker rejects bad storage, fetch and timer calls with clear diagno
   assert.equal(errorCode(`import web\nfn main() { web::storage_remove(1) }\n`), "E0301");
   assert.equal(errorCode(`import web\nfn main() { web::storage_get() }\n`), "E0303");
   assert.equal(errorCode(`import web\nfn ok(s: Int, b: String) {}\nfn er(m: String) {}\nfn main() { web::fetch(1, ok, er) }\n`), "E0301");
-  assert.equal(errorCode(`import web\nfn f(s: String) {}\nfn main() { web::fetch("u", f, f) }\n`), "E0301");
+  assert.equal(errorCode(`import web\nfn f(s: Int) {}\nfn main() { web::fetch("u", f, f) }\n`), "E0301");
   assert.equal(errorCode(`import web\nfn f(s: Int, b: String) {}\nfn main() { web::fetch("u", f, f) }\n`), "E0301");
   assert.equal(errorCode(`import web\nfn main() { web::fetch("u") }\n`), "E0303");
   assert.equal(errorCode(`import web\nfn f(s: Int, b: String) -> Int { return s }\nfn er(m: String) {}\nfn main() { web::fetch("u", f, er) }\n`), "E0301");
@@ -492,9 +488,9 @@ test("v0.14 checker rejects bad storage, fetch and timer calls with clear diagno
   assert.equal(errorCode(`import web\nfn f() {}\nfn main() { web::set_timeout(10, f, 1) }\n`), "E0303");
   assert.equal(errorCode(`import web\nfn main() { web::clear_timeout("x") }\n`), "E0301");
   assert.equal(errorCode(`import web\nfn main() { web::clear_interval("x") }\n`), "E0301");
-  const msg = errorMessage(`import web\nfn f(s: String) {}\nfn main() { web::fetch("u", f, f) }\n`);
+  const msg = errorMessage(`import web\nfn f(s: Int) {}\nfn main() { web::fetch("u", f, f) }\n`);
   assert.match(msg, /on_done/);
-  assert.match(msg, /fn\(Int, String\) -> Unit/);
+  assert.match(msg, /fn\(String\) -> Unit/);
   const timerMsg = errorMessage(`import web\nfn f(x: Int) {}\nfn main() { web::set_timeout(10, f) }\n`);
   assert.match(timerMsg, /timer/);
   assert.match(timerMsg, /fn\(\) -> Unit/);
@@ -513,8 +509,8 @@ test("v0.14 formatter and linter handle storage, fetch and timer calls", () => {
 
 fn main() {
     let value = web::storage_get("k")
-    fn on_done(status: Int, body: String) {
-        print(from_int(status) + body + value)
+    fn on_done(body: String) {
+        print(body + value)
     }
     fn on_error(msg: String) {
         print(msg)

@@ -53,6 +53,20 @@ fn show_error(city: String, message: String) {
     set_active_city(city)
 }
 
+fn parse_error(result: Result<json::Json, String>) -> String {
+    return match result {
+        Result::Ok(doc) => "",
+        Result::Err(err) => err,
+    }
+}
+
+fn parse_value(result: Result<json::Json, String>) -> json::Json {
+    return match result {
+        Result::Ok(doc) => doc,
+        Result::Err(err) => json::null_value,
+    }
+}
+
 fn load_city(city: String, seq: List<Int>, current: List<String>) {
     let token = seq[0] + 1
     remove_at(seq, 0)
@@ -60,18 +74,20 @@ fn load_city(city: String, seq: List<Int>, current: List<String>) {
     remove_at(current, 0)
     insert(current, 0, city)
     show_loading(city)
-    fn on_done(status: Int, body: String) {
+    fn on_done(body: String) {
         if seq[0] != token {
             return
         }
-        if status != 200 {
+        let parsed = json::parse(body)
+        let parseErr = parse_error(parsed)
+        if len(parseErr) > 0 {
             show_error(
                 city,
-                "The weather service answered HTTP {from_int(status)}. Press Retry to try again.",
+                "Could not read weather data for {city}: {parseErr}. Press Retry to try again.",
             )
             return
         }
-        let doc = json::parse(body)
+        let doc = parse_value(parsed)
         let now = json::get(doc, "current")
         let temp = json::as_number(json::get(now, "temperature_2m"))
         let humidity = json::as_number(json::get(now, "relative_humidity_2m"))

@@ -47,9 +47,13 @@ folder's manifest entry, and `import helper` finds `src/helper.vel` next to it.
 ## How it uses the standard library
 
 - `std/io`: `read_file`, `write_file`, `file_exists`, `args`, `env`, `print`
-  and `eprintln` (errors go to stderr and exit 1).
-- `std/json`: `parse` and `serialize` for the item list, plus `get`, `set`,
-  `get_index`, `set_index`, `array_push` and `length` to edit items.
+  and `eprintln`. v0.15: `read_file` and `write_file` return `Result`; `?`
+  passes file and JSON failures to the command handlers, which print a clear
+  `todo: cannot load ...` / `todo: cannot save ...` message to stderr and
+  exit 1. `parse_int_or` reads ids.
+- `std/json`: `parse` (returns `Result<Json, String>`), `serialize` for the
+  item list, plus `get`, `set`, `get_index`, `set_index`, `array_push` and
+  `length` to edit items.
 
 Data file shape:
 
@@ -57,8 +61,9 @@ Data file shape:
 [{"title":"Buy milk","done":false}]
 ```
 
-A missing or empty file starts as an empty list. Bad JSON stops with a clear
-`invalid JSON:` error that names the reason and byte position.
+A missing or empty file starts as an empty list. Invalid JSON prints
+`todo: cannot load `<path>`: <reason> at byte N` and exits 1, without
+changing the file.
 
 ## Transcript
 

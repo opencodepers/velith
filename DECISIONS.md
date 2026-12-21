@@ -2,6 +2,78 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0038: Error handling with Result, Option, `?` and panic (v0.15)
+
+Date: 2026-12-21. Status: accepted. Design in
+`docs/spec/16-error-handling.md`; cross-references in `02-syntax.md`,
+`03-types.md`, `07-toolchain.md`, `13-apps-and-stdlib.md`,
+`14-cli-packages-and-native-stdlib.md`,
+`15-browser-storage-fetch-timers.md` and `README.md`.
+
+**Built-in generic enums.** `Result<T, E>` (`Ok`, `Err`) and `Option<T>`
+(`Some`, `None`) are built-in enums with payloads. They reuse the existing
+enum machinery: the checker gives them `EnumType.args`, and the IR builder
+monomorphizes each concrete argument list into a normal `IrEnum` named
+`Result__Int__String`, `Option__Int`, and so on. They work as return types,
+fields, list elements and `match` values, and the short forms `Ok`, `Err`,
+`Some` and bare `None` parse to qualified variants so formatter output is
+canonical and diagnostics name the full variant. Generic user enums stay
+out of scope for now; only these two built-ins carry type arguments.
+
+**`?` operator.** `expr?` on `Result<T, E>` unwraps to `T` on `Ok` and
+returns `Err(e)` early; on `Option<T>` it unwraps to `T` on `Some` and
+returns `None` early. It requires the enclosing function to return the same
+enum kind: `Result<U, E>` for a Result operand (the success type `U` may
+differ, which is needed by stdlib helpers such as `parse_escape`), and
+`Option<U>` for an Option operand. A different return type is E0327 with a
+help line suggesting the return type or `match`/`.unwrap()`; a Result error
+type mismatch is E0301 with a help line naming both error types. Non-Result/
+Option operands are E0327. `main` cannot return Result/Option, so the help
+for `?` in `main` suggests handling the value or moving the code into a
+function with the matching return type.
+
+**unwrap, expect and panic.** Both enums get `unwrap()` and `expect(message)`.
+They lower in the IR builder to a normal `match` whose failure arm calls the
+new `panic(String)` built-in, so codegen only needs one new operation per
+back end. The panic message includes the file and line of the method call
+(`at file:line`); Result payloads of type `String` are included. `panic` fits
+any expected type. Native code calls `vel_panic`, which prints `panic: <msg>`
+to stderr and exits 1. Wasm imports `env.panic(i32) -> ()`, then emits
+`unreachable`; the loader reads the message, logs `panic: <msg>` with
+`console.error` and throws an `Error`, so pages catch it into their error
+state instead of dying as a bare trap. The Node driver throws a
+`WebAssembly.RuntimeError("panic: <msg>")`.
+
+**Honest standard library.** Breaking changes, documented in CHANGELOG with a
+migration note: `parse_int(s) -> Result<Int, String>`, `parse_float(s) ->
+Result<Float, String>`; old behavior only as `parse_int_or(s, default)` and
+`parse_float_or(s, default)`. Native error text is `invalid integer: <s>` /
+`invalid float: <s>`; Wasm uses literal `invalid integer` / `invalid float`
+through new `parse_i64_ok` / `parse_f64_ok` host imports that report whether
+the existing parse imports accept the text. `std/io read_file ->
+Result<String, String>` (`Err` text `io::read_file: <reason>`) and
+`write_file -> Result<Bool, String>` (`Ok(true)`, `Err` text
+`io::write_file: <reason>`; `Bool` avoids a Unit enum payload). `append_file`
+and the other io calls keep their signatures. `std/json parse ->
+Result<Json, String>` with the existing reason and byte position; get/set/
+as_* still assert on misuse because changing those to Result is a larger
+API change and missing keys already return `Json::Null`. `web::fetch` changes
+`on_done` to `fn(String) -> Unit` with the body only; non-2xx responses go to
+`on_error("HTTP <status>: <body>")`, keeping network and timeout errors as
+before. The loader calls `__vel_call_closure1s` for both callbacks; the old
+`__vel_call_closure2is` export stays emitted for compatibility but is unused
+by fetch.
+
+**Real code and teaching.** `examples/todo` uses `Result`/`?` for file reads,
+writes and JSON, `parse_int_or` for ids, and reports invalid JSON, missing
+ids and save failures with exit 1. `demos/budget.vel` uses `parse_float` for
+bad amounts, `Result`/`?` for stored JSON and a `Result` wrapper for blocked
+storage; `demos/weather.vel` handles JSON and fetch errors; a new playground
+preset `errors` shows `?` end to end; `docs/errors.html` teaches five small
+examples with real Wasm outputs. Limits: `?` cannot escape a `Unit` function
+(use `match` or a helper), `main` returns `Unit` or `Int`, Result/Option
+cannot use `==`, and `Unit` is not an enum payload.
+
 ## D-0037: Browser storage, fetch, timers and the live weather page (v0.14)
 
 Date: 2026-12-21. Status: accepted. Design in

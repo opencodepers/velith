@@ -1,0 +1,32 @@
+// Result, `?` and match in one small program (v0.15).
+fn parse_age(text: String) -> Result<Int, String> {
+    let value = parse_int(text)?
+    if value < 0 {
+        return Result::Err("age must be zero or more")
+    }
+    if value > 150 {
+        return Result::Err("age is too large: " + from_int(value))
+    }
+    return Result::Ok(value)
+}
+
+fn describe(name: String, age: String) -> Result<String, String> {
+    let years = parse_age(age)?
+    return Result::Ok(name + " is " + from_int(years))
+}
+
+fn report(label: String, result: Result<String, String>) {
+    match result {
+        Result::Ok(text) => print(label + " ok: " + text),
+        Result::Err(err) => print(label + " error: " + err),
+    }
+}
+
+fn main() {
+    report("valid", describe("Ada", "36"))
+    report("bad text", describe("Ada", "thirty"))
+    report("negative", describe("Ada", "-3"))
+    print("fallback: " + from_int(parse_int_or("not a number", 0)))
+    let answer = parse_int("42").expect("42 is an integer")
+    print("answer: " + from_int(answer))
+}

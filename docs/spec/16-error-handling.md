@@ -1,0 +1,163 @@
+# 16. Error handling: Result, Option, `?` and panic (v0.15)
+
+Status: **implemented in v0.15** (D-0038). Works on both the C and Wasm back
+ends. This chapter is the reference for the error types, the `?` operator,
+`unwrap`/`expect`/`panic`, and the fallible standard library calls.
+
+## Result and Option
+
+`Result<T, E>` and `Option<T>` are built-in generic enums. They can be used
+anywhere an enum is usable: return types, parameters, struct fields, list
+elements, local annotations and `match` scrutinees.
+
+| Type | Variants | Short form | Qualified form |
+| --- | --- | --- | --- |
+| `Result<T, E>` | `Ok(value: T)`, `Err(error: E)` | `Ok(3)`, `Err("bad")` | `Result::Ok(3)`, `Result::Err("bad")` |
+| `Option<T>` | `Some(value: T)`, `None` | `Some(3)`, `None` | `Option::Some(3)`, `Option::None` |
+
+- Construction infers the payload type from context, and a declared type
+  (`let r: Result<Int, String> = ...`) fixes both type arguments.
+- Patterns in `match` accept the short and qualified forms. `match` must
+  still cover both variants (E0322 otherwise).
+- Both types are monomorphized per concrete argument list: `Result<Int,
+  String>` becomes `Result__Int__String`, `Option<Int>` becomes `Option__Int`.
+  Struct fields, list elements and function signatures all use the same
+  specialized type. Generic user enums are not added in v0.15.
+- `Result` and `Option` values have reference-counted payloads like other
+  enums on Wasm; payloads are dropped when the value is dropped.
+
+## The `?` operator
+
+`expr?` is postfix and has the highest precedence. Its operand must be a
+`Result<T, E>` or an `Option<T>` (otherwise E0327 with a suggestion).
+
+- On `Result<T, E>`: in a function whose declared return type is
+  `Result<U, E>`, `?` evaluates to `T` on `Ok` and returns `Err(e)` early on
+  `Err`. The success payload type may differ (`T` need not equal `U`); the
+  error type must match, otherwise E0301 with a help line naming both error
+  types.
+- On `Option<T>`: in a function whose declared return type is
+  `Option<U>`, `?` evaluates to `T` on `Some` and returns `None` early on
+  `None`.
+- If the enclosing function returns another type (including `Unit`, an
+  undeclared/inferred return type, or the opposite enum), the error is E0327:
+  `` `?` on `Result<Int, String>` cannot return from function `f`, which
+  returns `Unit` ``. The help line suggests changing the return type to
+  `Result<..., E>` / `Option<...>` or handling the value with `match` or
+  `.unwrap()`. Inside `main`, which cannot return `Result`/`Option`, the help
+  suggests handling the value or moving the code into a function that returns
+  the matching type.
+- Codegen returns the error/None value early through the enclosing function's
+  return type, so a `Result<Int, String>` error can leave a function that
+  returns `Result<String, String>`.
+
+## unwrap, expect and panic
+
+Both `Result` and `Option` have two methods:
+
+| Call | Returns | Failure |
+| --- | --- | --- |
+| `value.unwrap()` | `T` for `Ok`/`Some` | Stops with a panic message. |
+| `value.expect(message)` | `T` for `Ok`/`Some` | Stops with `message` plus details. |
+
+Failure messages include the file and line of the method call:
+
+- Option `unwrap`: `called unwrap on Option::None at file.vel:LINE`
+- Option `expect("msg")`: `msg at file.vel:LINE`
+- Result `unwrap`: `called unwrap on Result::Err: <payload> at file.vel:LINE`
+  when the error type is `String`, otherwise `called unwrap on Result::Err at
+  file.vel:LINE`
+- Result `expect("msg")`: `msg: <payload> at file.vel:LINE` when the error
+  type is `String`, otherwise `msg at file.vel:LINE`
+
+`panic(message: String)` is a built-in with type `String -> Never` in effect:
+it fits any expected type and stops the program immediately. The argument
+must be a `String` (E0301 otherwise) and exactly one argument is required
+(E0303 otherwise).
+
+- **Native (C):** the runtime helper `vel_panic` prints `panic: <message>` to
+  standard error and exits with code 1.
+- **Wasm:** codegen imports `env.panic(i32) -> ()` and emits `unreachable`
+  after the call. The loader (`demos/velith.js` / `docs/velith.js`) reads the
+  message, logs `panic: <message>` with `console.error`, and throws
+  `new Error("panic: <message>")`. A page that catches it shows its error
+  state (the playground and site panels catch run errors and display the
+  message with an error style); the driver's own Wasm runner throws a
+  `WebAssembly.RuntimeError` with the same message. It is not a silent trap.
+- `unwrap` and `expect` are lowered in the IR builder to an ordinary `match`
+  with a `panic` arm, so both back ends share one implementation.
+
+## Fallible standard library calls
+
+The old "stop the program" versions are replaced by `Result` returns. The
+old behavior remains only under clearly named forms.
+
+| Call | v0.15 signature | Notes |
+| --- | --- | --- |
+| `parse_int(s)` | `Result<Int, String>` | `Ok` holds the parsed integer. Native error text is `invalid integer: <s>`; Wasm error text is `invalid integer`. |
+| `parse_float(s)` | `Result<Float, String>` | Native error text is `invalid float: <s>`; Wasm error text is `invalid float`. |
+| `parse_int_or(s, default)` | `Int` | Returns `default` when `s` is not an integer. |
+| `parse_float_or(s, default)` | `Float` | Returns `default` when `s` is not a float. |
+| `io::read_file(path)` | `Result<String, String>` | Native only. `Err` text is `io::read_file: <reason>` (missing/unreadable file no longer stops the program). |
+| `io::write_file(path, text)` | `Result<Bool, String>` | Native only. `Ok(true)` on success; `Err` text is `io::write_file: <reason>`. `Bool` is used because `Unit` cannot be an enum payload. |
+| `json::parse(text)` | `Result<Json, String>` | Both back ends. `Err` holds `<reason> at byte N`; callers no longer stop on invalid JSON. |
+| `web::fetch(url, on_done, on_error [, timeout_ms])` | `Unit` | `on_done(body: String) -> Unit` for 2xx bodies; `on_error(message: String) -> Unit` for network errors, timeouts and non-2xx HTTP responses. |
+
+Wasm host support: `parse_i64_ok` and `parse_f64_ok` imports report whether
+the existing `parse_i64`/`parse_f64` imports accept the text. The loader
+implements both and `panic`. `append_file`, `file_exists`, `remove_file`,
+`make_dir`, `list_dir`, `args`, `env`, `read_line`, `print` and `eprintln`
+keep their existing signatures.
+
+## fetch error path (v0.15 change from v0.14)
+
+`web::fetch` changes the `on_done` callback from `fn(Int, String) -> Unit`
+to `fn(String) -> Unit` and moves non-2xx HTTP responses to `on_error`:
+
+- 2xx response: `on_done(body)` receives the response text.
+- Non-2xx response: `on_error("HTTP <status>: <body>")` (or `"HTTP <status>"`
+  when the body is empty).
+- Network failure: `on_error("fetch failed: <reason>")`.
+- Timeout: `on_error("request timed out after <N> ms")`.
+
+The loader calls `__vel_call_closure1s` for both callbacks; the generated
+`__vel_call_closure2is` export is still emitted for compatibility but the
+loader no longer uses it for fetch. `std/io` error paths and todo/budget/
+weather code are updated in the same release.
+
+## Real code updated in v0.15
+
+- `examples/todo/src/main.vel`: `load_items` and `save_items` return
+  `Result`; `?` propagates read, write and JSON parse failures. The CLI
+  prints `todo: cannot load ...` / `todo: cannot save ...` and exits 1 for
+  invalid JSON, unreadable files and failed writes. `parse_id` uses
+  `parse_int_or`.
+- `demos/budget.vel`: `parse_float` handles bad amounts; `load_expenses`
+  returns `Result<Bool, String>` and uses `json::parse(text)?`; invalid stored
+  JSON shows `Saved data could not be read: ...`; `save_expenses` wraps
+  `web::storage_set` errors so blocked or full storage shows `Not saved: ...`
+  while the app keeps working in memory.
+- `demos/weather.vel`: `on_done(body)` parses JSON as a `Result` and reports
+  parse errors; `on_error` shows network, timeout and HTTP errors.
+- `examples/playground/errors.vel` and the `errors` preset show `Result`,
+  `?`, `parse_int_or`, `match` and `expect` end to end in the playground.
+- `docs/errors.html` teaches the feature in five small examples with real
+  outputs from the Wasm build.
+
+## Tests and limits
+
+- `compiler/tests/v015.test.ts` covers construction in fields/lists/match,
+  `?` propagation for Result and Option, diagnostics (E0327/E0301/E0320/
+  E0303), unwrap/expect/panic failures on native and Wasm (including console
+  and page error state), parse Result and `_or` forms, io failure paths, todo
+  invalid JSON/missing id/save failure, formatter/linter and updated demos.
+- Formatter prints `expr?` without extra parentheses (parenthesizes under
+  tighter contexts as needed) and canonicalizes short constructors/patterns
+  to qualified forms. The linter handles `try` expressions and the new
+  built-ins without false unused warnings.
+- Limits: `?` cannot be used inside a function whose return type is `Unit`
+  (including callbacks such as `web::on` handlers and fetch callbacks); use
+  `match` or a helper function that returns `Result`/`Option`. `main` must
+  return `Unit` or `Int`. `Result`/`Option` values cannot be compared with
+  `==` yet. Payload types must be storable enum fields (all value types and
+  heap values supported by enums; `Unit` is not a payload type).

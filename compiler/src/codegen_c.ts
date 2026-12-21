@@ -3,7 +3,7 @@
 import { C_RUNTIME } from "./c_runtime.ts";
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-import { exprType, isFnType, listElemType, parseFnType } from "./ir.ts";
+import { exprType, isFnType, isListType, listElemType, parseFnType } from "./ir.ts";
 
 function cType(t: IrType): string {
   switch (t) {
@@ -61,6 +61,15 @@ function escapeC(s: string): string {
     else out += ch;
   }
   return out + '"';
+}
+
+function cZero(t: IrType): string {
+  if (t === "Int") return "0";
+  if (t === "Float") return "0.0";
+  if (t === "Bool") return "false";
+  if (t === "String" || isFnType(t) || isListType(t)) return "NULL";
+  if (t === "Unit") return "((void)0)";
+  return `(Vel_${t}){0}`;
 }
 
 function cFloat(v: number): string {
@@ -372,7 +381,7 @@ class CFunction {
   extendedBuiltin(e: Extract<IrExpr, { kind: "builtin" }>): string | null {
     const name = e.name;
     const args = e.args;
-    if (name === "split" || name === "replace" || name === "join" || name === "trim" || name === "upper" || name === "lower" || name === "contains" || name === "index_of" || name === "starts_with" || name === "ends_with" || name === "parse_int" || name === "parse_float" || name === "from_int" || name === "from_float" || name === "from_codepoint" || name === "char_at" || name === "slice") {
+    if (name === "split" || name === "replace" || name === "join" || name === "trim" || name === "upper" || name === "lower" || name === "contains" || name === "index_of" || name === "starts_with" || name === "ends_with" || name === "from_int" || name === "from_float" || name === "from_codepoint" || name === "char_at" || name === "slice") {
       const first = exprType(args[0]!);
       if (name === "split") return `vel_str_split(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
       if (name === "join") return `vel_str_join(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
@@ -382,8 +391,6 @@ class CFunction {
       if (name === "replace") return `vel_str_replace(${this.expr(args[0]!)}, ${this.expr(args[1]!)}, ${this.expr(args[2]!)})`;
       if (name === "starts_with") return `vel_str_starts_with(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
       if (name === "ends_with") return `vel_str_ends_with(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-      if (name === "parse_int") return `vel_str_to_i64(${this.expr(args[0]!)})`;
-      if (name === "parse_float") return `vel_str_to_f64(${this.expr(args[0]!)})`;
       if (name === "from_int") return `vel_str_i64(${this.expr(args[0]!)})`;
       if (name === "from_float") return `vel_str_f64(${this.expr(args[0]!)})`;
       if (name === "from_codepoint") return `vel_from_codepoint(${this.expr(args[0]!)})`;
@@ -533,6 +540,34 @@ class CFunction {
       const msg = e.args[1] ? this.expr(e.args[1]) : "NULL";
       return `vel_assert(${cond}, INT64_C(${e.pos.line}), ${msg})`;
     }
+    if (e.name === "panic") {
+      const msg = this.expr(e.args[0]!);
+      this.emit(`vel_panic(${msg});`);
+      if (e.type === "Unit") return "((void)0)";
+      const t = this.temp();
+      this.emit(`${cType(e.type)} ${t} = ${cZero(e.type)};`);
+      return t;
+    }
+    if (e.name === "parse_int" || e.name === "parse_float") {
+      const isInt = e.name === "parse_int";
+      const s = this.temp();
+      this.emit(`const char* ${s} = ${this.expr(e.args[0]!)};`);
+      const out = this.temp();
+      this.emit(`${isInt ? "int64_t" : "double"} ${out} = 0;`);
+      const msg = this.temp();
+      this.emit(`const char* ${msg} = vel_str_concat("invalid ${isInt ? "integer" : "float"}: ", ${s});`);
+      const res = this.temp();
+      this.emit(`${cType(e.type)} ${res};`);
+      const ok = isInt ? `vel_try_parse_i64(${s}, &${out})` : `vel_try_parse_f64(${s}, &${out})`;
+      this.emit(`if (${ok}) { ${res} = vel_make_${e.type}_Ok(${out}); } else { ${res} = vel_make_${e.type}_Err(${msg}); }`);
+      return res;
+    }
+    if (e.name === "parse_int_or" || e.name === "parse_float_or") {
+      const isInt = e.name === "parse_int_or";
+      const s = this.expr(e.args[0]!);
+      const d = this.expr(e.args[1]!);
+      return isInt ? `vel_parse_i64_or(${s}, ${d})` : `vel_parse_f64_or(${s}, ${d})`;
+    }
     const a = this.expr(e.args[0]!);
     const at = e.argTypes[0];
     switch (e.name) {
@@ -641,6 +676,21 @@ class CFunction {
       }
       case "match":
         return this.match(e);
+      case "try": {
+        const t = this.temp();
+        this.emit(`${cType(e.enumName)} ${t} = ${this.expr(e.expr)};`);
+        this.emit(`if (${t}.tag == 1) {`);
+        this.indent++;
+        const retName = cType(this.fn.returnType).replace(/^Vel_/, "");
+        if (e.enumKind === "result") {
+          this.emit(`return vel_make_${retName}_Err(${t}.data.v_Err._0);`);
+        } else {
+          this.emit(`return vel_make_${retName}_None();`);
+        }
+        this.indent--;
+        this.emit("}");
+        return e.enumKind === "result" ? `${t}.data.v_Ok._0` : `${t}.data.v_Some._0`;
+      }
       case "if_expr":
         return this.ifExpr(e);
       case "list": {
@@ -672,11 +722,24 @@ class CFunction {
       case "io": {
         const a = e.args.map((x) => this.expr(x));
         switch (e.op) {
-          case "read_file":
-            return `vel_io_read_file(${a[0]})`;
-          case "write_file":
-            this.emit(`vel_io_write_file(${a[0]}, ${a[1]}, 0);`);
-            return "((void)0)";
+          case "read_file": {
+            const out = this.temp();
+            const err = this.temp();
+            const res = this.temp();
+            this.emit(`const char* ${out} = NULL;`);
+            this.emit(`const char* ${err} = NULL;`);
+            this.emit(`${cType(e.type)} ${res};`);
+            this.emit(`if (vel_io_try_read_file(${a[0]}, &${out}, &${err})) { ${res} = vel_make_${e.type}_Ok(${out}); } else { ${res} = vel_make_${e.type}_Err(${err}); }`);
+            return res;
+          }
+          case "write_file": {
+            const err = this.temp();
+            const res = this.temp();
+            this.emit(`const char* ${err} = NULL;`);
+            this.emit(`${cType(e.type)} ${res};`);
+            this.emit(`if (vel_io_try_write_file(${a[0]}, ${a[1]}, 0, &${err})) { ${res} = vel_make_${e.type}_Ok(true); } else { ${res} = vel_make_${e.type}_Err(${err}); }`);
+            return res;
+          }
           case "append_file":
             this.emit(`vel_io_write_file(${a[0]}, ${a[1]}, 1);`);
             return "((void)0)";
@@ -766,6 +829,9 @@ function rejectWebProgram(mod: IrModule): void {
     switch (e.kind) {
       case "web":
         fail(e.pos);
+        return;
+      case "try":
+        visitExpr(e.expr);
         return;
       case "int":
       case "float":

@@ -557,6 +557,9 @@ class ModuleLoader {
       case "interp":
         e.parts = e.parts.map((p) => (typeof p === "string" ? p : this.rewriteExpr(p, ctx)));
         return e;
+      case "try":
+        e.expr = this.rewriteExpr(e.expr, ctx);
+        return e;
     }
   }
 }

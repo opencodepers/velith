@@ -130,6 +130,17 @@ static int64_t vel_str_to_i64(const char* s) {
     return (int64_t)v;
 }
 
+static bool vel_try_parse_i64(const char* s, int64_t* out) {
+    errno = 0;
+    char* end = NULL;
+    long long v = strtoll(s, &end, 10);
+    if (end == s) return false;
+    while (*end == ' ' || *end == '\\t' || *end == '\\n' || *end == '\\r') end++;
+    if (*end != '\\0' || errno == ERANGE) return false;
+    *out = (int64_t)v;
+    return true;
+}
+
 static double vel_str_to_f64(const char* s) {
     errno = 0;
     char* end = NULL;
@@ -144,6 +155,32 @@ static double vel_str_to_f64(const char* s) {
         vel_parse_fail("Float", s);
     }
     return v;
+}
+
+static bool vel_try_parse_f64(const char* s, double* out) {
+    errno = 0;
+    char* end = NULL;
+    double v = strtod(s, &end);
+    if (end == s) return false;
+    while (*end == ' ' || *end == '\\t' || *end == '\\n' || *end == '\\r') end++;
+    if (*end != '\\0' || errno == ERANGE || !isfinite(v)) return false;
+    *out = v;
+    return true;
+}
+
+static int64_t vel_parse_i64_or(const char* s, int64_t fallback) {
+    int64_t v = 0;
+    return vel_try_parse_i64(s, &v) ? v : fallback;
+}
+
+static double vel_parse_f64_or(const char* s, double fallback) {
+    double v = 0.0;
+    return vel_try_parse_f64(s, &v) ? v : fallback;
+}
+
+static void vel_panic(const char* msg) {
+    fprintf(stderr, "panic: %s\\n", msg);
+    exit(1);
 }
 
 /* Lists: a handle is shared between copies (reference semantics). Memory is not freed yet. */
@@ -610,6 +647,39 @@ static const char* vel_io_read_file(const char* path) {
     return buf;
 }
 
+static bool vel_io_try_read_file(const char* path, const char** out, const char** err) {
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        *err = vel_str_concat("io::read_file: ", strerror(errno));
+        return false;
+    }
+    size_t cap = 4096;
+    size_t len = 0;
+    char* buf = (char*)malloc(cap);
+    if (!buf) vel_oom();
+    for (;;) {
+        if (len + 1 >= cap) {
+            cap *= 2;
+            buf = (char*)realloc(buf, cap);
+            if (!buf) vel_oom();
+        }
+        size_t n = fread(buf + len, 1, cap - len - 1, f);
+        len += n;
+        if (n == 0) break;
+    }
+    if (ferror(f)) {
+        int saved = errno ? errno : EIO;
+        fclose(f);
+        free(buf);
+        *err = vel_str_concat("io::read_file: ", strerror(saved));
+        return false;
+    }
+    fclose(f);
+    buf[len] = '\\0';
+    *out = buf;
+    return true;
+}
+
 static void vel_io_write_file(const char* path, const char* text, int append) {
     FILE* f = fopen(path, append ? "ab" : "wb");
     if (!f) vel_io_fail("write_file", path);
@@ -621,6 +691,27 @@ static void vel_io_write_file(const char* path, const char* text, int append) {
         vel_io_fail("write_file", path);
     }
     if (fclose(f) != 0) vel_io_fail("write_file", path);
+}
+
+static bool vel_io_try_write_file(const char* path, const char* text, int append, const char** err) {
+    FILE* f = fopen(path, append ? "ab" : "wb");
+    if (!f) {
+        *err = vel_str_concat("io::write_file: ", strerror(errno));
+        return false;
+    }
+    size_t n = strlen(text);
+    if (n > 0 && fwrite(text, 1, n, f) != n) {
+        int saved = errno ? errno : EIO;
+        fclose(f);
+        *err = vel_str_concat("io::write_file: ", strerror(saved));
+        return false;
+    }
+    if (fclose(f) != 0) {
+        *err = vel_str_concat("io::write_file: ", strerror(errno));
+        return false;
+    }
+    *err = NULL;
+    return true;
 }
 
 static bool vel_io_file_exists(const char* path) {

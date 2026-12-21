@@ -1331,6 +1331,11 @@ function rejectUnsupported(mod: IrModule): void {
         ensure(e.type, e.pos);
         for (const a of e.args) checkExpr(a);
         return;
+      case "try":
+        ensure(e.enumName, e.pos);
+        ensure(e.type, e.pos);
+        checkExpr(e.expr);
+        return;
       case "match":
         ensure(e.scrutineeType, e.pos);
         ensure(e.type, e.pos);
@@ -2167,13 +2172,59 @@ class WasmFunction {
       return true;
     }
     if (name === "parse_int" || name === "parse_float") {
-      const a = strArg(0);
-      this.getLocal(a);
-      this.callImport(name === "parse_int" ? "parse_i64" : "parse_f64");
-      const rt: IrType = name === "parse_int" ? "Int" : "Float";
-      const res = this.declareTemp(rt);
+      const isInt = name === "parse_int";
+      const s = strArg(0);
+      this.getLocal(s);
+      this.callImport(isInt ? "parse_i64_ok" : "parse_f64_ok");
+      const ok = this.declareTemp("Bool");
+      this.setLocal(ok);
+      const enumName = e.type;
+      this.op(0x41);
+      this.w.sleb(BigInt(enumSize(this.mod, enumName)), 32);
+      this.callHelper("alloc");
+      const box = this.declareTemp(enumName);
+      this.setLocal(box);
+      this.getLocal(box);
+      this.getLocal(ok);
+      this.op(0x45); // eqz: 0 = Ok, 1 = Err
+      this.w.store32(0);
+      this.getLocal(ok);
+      this.ifVoid();
+      this.getLocal(box);
+      this.i32(SLOT);
+      this.op(0x6a);
+      this.getLocal(s);
+      this.callImport(isInt ? "parse_i64" : "parse_f64");
+      if (isInt) this.w.store64(0);
+      else this.w.storeF64(0);
+      this.elseOp();
+      this.getLocal(box);
+      this.i32(SLOT);
+      this.op(0x6a);
+      this.i32(this.ctx.literalPtr(isInt ? "invalid integer" : "invalid float"));
+      this.w.store32(0);
+      this.end();
+      dropStr(s);
+      this.getLocal(box);
+      return true;
+    }
+    if (name === "parse_int_or" || name === "parse_float_or") {
+      const isInt = name === "parse_int_or";
+      const s = strArg(0);
+      this.getLocal(s);
+      this.callImport(isInt ? "parse_i64_ok" : "parse_f64_ok");
+      const ok = this.declareTemp("Bool");
+      this.setLocal(ok);
+      this.getLocal(ok);
+      this.ifResult(isInt ? I64 : F64);
+      this.getLocal(s);
+      this.callImport(isInt ? "parse_i64" : "parse_f64");
+      this.elseOp();
+      this.expr(args[1]!);
+      this.end();
+      const res = this.declareTemp(isInt ? "Int" : "Float");
       this.setLocal(res);
-      dropStr(a);
+      dropStr(s);
       this.getLocal(res);
       return true;
     }
@@ -2668,6 +2719,15 @@ class WasmFunction {
   }
 
   builtin(e: Extract<IrExpr, { kind: "builtin" }>): void {
+    if (e.name === "panic") {
+      this.expr(e.args[0]!);
+      const s = this.declareTemp("String");
+      this.setLocal(s);
+      this.getLocal(s);
+      this.callImport("panic");
+      this.op(0x00); // unreachable after reporting
+      return;
+    }
     if (this.extendedBuiltin(e)) return;
     const at = e.argTypes[0];
     if (e.name === "assert") {
@@ -3135,6 +3195,41 @@ class WasmFunction {
       case "match":
         this.match(e);
         return;
+      case "try": {
+        this.expr(e.expr);
+        const scrut = this.declareTemp(e.enumName);
+        this.setLocal(scrut);
+        // tag 1 is Err or None: return the operand value unchanged.
+        this.getLocal(scrut);
+        this.w.load32(0);
+        this.i32(1);
+        this.op(0x46);
+        this.ifVoid();
+        this.releaseAllScopes();
+        this.getLocal(scrut);
+        this.op(0x0f);
+        this.end();
+        if (this.isHeap(e.type)) {
+          this.getLocal(scrut);
+          this.w.load32(SLOT);
+          this.cloneTop(e.type);
+        } else if (e.type === "Int") {
+          this.getLocal(scrut);
+          this.w.load64(SLOT);
+        } else if (e.type === "Float") {
+          this.getLocal(scrut);
+          this.w.loadF64(SLOT);
+        } else {
+          this.getLocal(scrut);
+          this.w.load32(SLOT);
+        }
+        const res = this.declareTemp(e.type);
+        this.setLocal(res);
+        this.getLocal(scrut);
+        this.dropTop(e.enumName);
+        this.getLocal(res);
+        return;
+      }
       case "if_expr": {
         this.expr(e.cond);
         const bt = e.type === "Int" ? I64 : e.type === "Float" ? F64 : e.type === "Unit" ? 0x40 : I32;
@@ -3502,6 +3597,9 @@ export function generateWasm(mod: IrModule): Uint8Array {
   let usesStrF64 = false;
   let usesParseI64 = false;
   let usesParseF64 = false;
+  let usesParseI64Ok = false;
+  let usesParseF64Ok = false;
+  let usesPanic = false;
   let usesAssertFail = false;
   const extraImports = new Set<string>();
   const webOps = new Set<string>();
@@ -3629,8 +3727,17 @@ export function generateWasm(mod: IrModule): Uint8Array {
         if (e.name === "str" && e.argTypes[0] === "Float") usesStrF64 = true;
         if (e.name === "int" && e.argTypes[0] === "String") usesParseI64 = true;
         if (e.name === "float" && e.argTypes[0] === "String") usesParseF64 = true;
-        if (e.name === "parse_int") usesParseI64 = true;
-        if (e.name === "parse_float") usesParseF64 = true;
+        if (e.name === "parse_int" || e.name === "parse_int_or") {
+          usesParseI64 = true;
+          usesParseI64Ok = true;
+          addLiteral("invalid integer");
+        }
+        if (e.name === "parse_float" || e.name === "parse_float_or") {
+          usesParseF64 = true;
+          usesParseF64Ok = true;
+          addLiteral("invalid float");
+        }
+        if (e.name === "panic") usesPanic = true;
         if (e.name === "from_float") usesStrF64 = true;
         if (e.name === "assert") usesAssertFail = true;
         const host = HOST_BUILTIN_IMPORTS[e.name];
@@ -3668,6 +3775,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
       case "variant":
         visitType(e.type);
         for (const a of e.args) scanExpr(a);
+        return;
+      case "try":
+        visitType(e.enumName);
+        visitType(e.type);
+        scanExpr(e.expr);
         return;
       case "match":
         visitType(e.scrutineeType);
@@ -3787,6 +3899,9 @@ export function generateWasm(mod: IrModule): Uint8Array {
   if (usesStrF64) addImport("str_f64", [F64], [I32]);
   if (usesParseI64) addImport("parse_i64", [I32], [I64]);
   if (usesParseF64) addImport("parse_f64", [I32], [F64]);
+  if (usesParseI64Ok) addImport("parse_i64_ok", [I32], [I32]);
+  if (usesParseF64Ok) addImport("parse_f64_ok", [I32], [I32]);
+  if (usesPanic) addImport("panic", [I32], []);
   if (usesAssertFail) addImport("assert_fail", [I32, I64], []);
   for (const name of extraImports) {
     const sig = EXTRA_IMPORT_SIGS[name]!;

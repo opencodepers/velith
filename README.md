@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.14.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.15.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -40,6 +40,11 @@ from one codebase.
 > access: `web::storage_*`, `web::fetch` with callbacks and a timeout,
 > `set_timeout`/`set_interval` with cancel, a budget app that saves expenses
 > in browser storage, and a live weather page that reads Open-Meteo JSON.
+> v0.15 adds proper error handling: `Result<T, E>` and `Option<T>` as
+> built-in generic enums, the `?` operator, `unwrap`/`expect`/`panic` on both
+> back ends, and honest fallible `parse_int`/`parse_float`, `std/io`,
+> `std/json` and `web::fetch` APIs; todo, budget and weather use them, and
+> `docs/errors.html` teaches the feature in five examples.
 > Syntax and features can change before v1.0.
 
 ## Live demos
@@ -79,13 +84,19 @@ More pages use the same design system:
   the `examples/todo/` project, its `velith.toml`, the `std/io` and
   `std/json` calls, and the recorded terminal transcript with commands and
   output.
+- **Error handling guide:** https://opencodepers.github.io/velith/errors.html —
+  five small examples with real outputs: `Result` and `match`, `?` error
+  propagation, `Option` for missing values, `unwrap`/`expect`/`panic`, and
+  fallible `std/json` / `parse_int_or` calls. The playground preset **Result
+  and ? end to end** runs the same ideas in your browser.
 - **Playground:** https://opencodepers.github.io/velith/playground.html —
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
   `tensor`, `nn` and `json` sources, and built-in `web` with the same E0406 rules as
-  the CLI. Eight ready projects are generated from the repository examples
+  the CLI. Nine ready projects are generated from the repository examples
   (XOR training, DOM panel, stateful handler, struct + match + list, two-file
-  module, tensor shapes + matmul, JSON parse + edit, storage + fetch + timer).
+  module, tensor shapes + matmul, JSON parse + edit, storage + fetch + timer,
+  Result and `?` end to end).
   Output from async fetch and timer callbacks appears as it arrives. The
   project autosaves in this browser; Ctrl/Cmd+Enter runs; errors show file,
   line and column and jump to the spot. Compilation is local; only programs
@@ -236,7 +247,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.14.0)
+## What works today (v0.15.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -252,19 +263,29 @@ title, then done items. Ids are 1-based and move down after `remove`.
   package's entry and `import helper` searches its entry folder. Broken,
   missing or cyclic manifests give E0407 with the manifest location. A
   registry and lockfile are still planned.
-- `std/io` (v0.13, native C back end and native CLI only): `read_file`,
-  `write_file`, `append_file`, `file_exists`, `remove_file`, `make_dir`,
-  `list_dir`, `args`, `env`, `read_line`, `print` and `eprintln`. `print`
-  writes to stdout and `eprintln` to stderr, both without an added newline.
-  `import std::io`, `import std/io` and `import io` all work. Wasm builds
-  reject it with E0401.
-- `std/json` (v0.13, C and Wasm): `stdlib/json.vel` is pure Velith with an
-  `enum Json` for null, bool, number, string, array and object. Functions:
-  `parse`, `serialize`, `get`, `set`, `get_index`, `set_index`, `array_push`,
-  `length`, `null_value`, `boolean`, `number`, `integer`, `string`,
-  `object`, `array`, `as_string`, `as_bool`, `as_number`, `as_int`. Invalid
-  JSON stops with an `invalid JSON:` runtime error that names the reason and
-  byte position; wrong typed get/set has a clear error too.
+- Error handling (v0.15): `Result<T, E>` (`Ok`, `Err`) and `Option<T>`
+  (`Some`, `None`) built-in enums with payloads, usable in return types,
+  struct fields, list elements and `match`; `expr?` propagates `Err`/`None`
+  in matching return types with E0327/E0301 suggestions otherwise;
+  `unwrap()` and `expect(message)` report the file and line on failure;
+  `panic(message)` stops with `panic: <message>` and exit 1 on native, and in
+  Wasm logs through the console and throws into the page error state.
+  Formatter, linter and tests support them; `docs/spec/16-error-handling.md`
+  is the reference and `docs/errors.html` teaches five examples.
+- `std/io` (v0.13, native C back end and native CLI only; v0.15 Result
+  returns): `read_file -> Result<String, String>`, `write_file ->
+  Result<Bool, String>`, `append_file`, `file_exists`, `remove_file`,
+  `make_dir`, `list_dir`, `args`, `env`, `read_line`, `print` and `eprintln`.
+  `print` writes to stdout and `eprintln` to stderr, both without an added
+  newline. `import std::io`, `import std/io` and `import io` all work. Wasm
+  builds reject it with E0401.
+- `std/json` (v0.13, C and Wasm; v0.15 `parse` Result): `stdlib/json.vel` is
+  pure Velith with an `enum Json` for null, bool, number, string, array and
+  object. Functions: `parse -> Result<Json, String>` (error text is `<reason>
+  at byte N`), `serialize`, `get`, `set`, `get_index`, `set_index`,
+  `array_push`, `length`, `null_value`, `boolean`, `number`, `integer`,
+  `string`, `object`, `array`, `as_string`, `as_bool`, `as_number`, `as_int`.
+  Wrong typed get/set has a clear runtime error.
 - Type checker with local inference: return types, `let` types, integer
   literals that become `Float` when a `Float` is expected.
 - `if` used as an expression (`let x = if a { 1 } else { 2 }`) with both
@@ -284,8 +305,9 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `sort_by(xs, less)` takes a comparator function value and is stable.
 - Standard library built-ins (v0.12, no import): strings `split`, `join`,
   `trim`, `replace`, `contains`, `index_of`, `starts_with`, `ends_with`,
-  `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `slice`,
-  `from_int`, `from_float`, `from_codepoint`; lists `pop`, `insert`, `remove_at`, `index_of`,
+  `upper`, `lower`, `parse_int`, `parse_float`, `parse_int_or`,
+  `parse_float_or`, `char_at`, `slice`, `from_int`, `from_float`,
+  `from_codepoint`; lists `pop`, `insert`, `remove_at`, `index_of`,
   `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice`; math `abs`,
   `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random(seed)`.
   `index_of`, `contains` and `slice` work on `String` and `List` by first
@@ -296,8 +318,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   the v0.12 string built-ins above, and interpolation (`"total: {x}"`) with
   `\{` and `\}` for literal braces.
 - Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`,
-  `map`, `filter`, `fold`, plus the v0.12 string, list and math built-ins. `assert(cond)` and `assert(cond, "message")`
-  report the line and message on both back ends (v0.8).
+  `map`, `filter`, `fold`, `panic`, plus the v0.12 string, list and math
+  built-ins. `parse_int(s)` and `parse_float(s)` return `Result` since v0.15;
+  `parse_int_or(s, default)` and `parse_float_or(s, default)` keep the old
+  non-failing behavior. `assert(cond)` and `assert(cond, "message")` report
+  the line and message on both back ends (v0.8).
 - Built-in `web` DOM module for Wasm (D-0027): `import web` gives `by_id`,
   `create`, `append`, `set_text`, `set_attr`, `get_attr`, `get_value`,
   `set_value`, `on`, `clear_children` and `log`. Handles are real `i64`
@@ -312,12 +337,14 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `env.web_*` and only used ones are linked. v0.14 adds browser storage
   (`web::storage_available`, `storage_get`, `storage_set`, `storage_remove`,
   `storage_clear`), network `web::fetch(url, on_done, on_error[, timeout_ms])`
-  with `fn(Int, String) -> Unit` / `fn(String) -> Unit` callbacks and a
-  default 10000 ms timeout, and timers (`set_timeout`, `set_interval`,
-  `clear_timeout`, `clear_interval`). Fetch callbacks and timer callbacks
-  keep their captures alive until they run and are dropped afterwards; JSON
-  from `fetch` goes straight into `std/json`. The C back end rejects `web`
-  with E0401.
+  with a default 10000 ms timeout, and timers (`set_timeout`, `set_interval`,
+  `clear_timeout`, `clear_interval`). v0.15: `on_done(body: String) -> Unit`
+  receives 2xx bodies and `on_error(message: String) -> Unit` handles
+  network errors, timeouts and non-2xx HTTP responses (`HTTP <status>:
+  <body>`). Fetch callbacks and timer callbacks keep their captures alive
+  until they run and are dropped afterwards; JSON from `fetch` goes into
+  `std/json` (`parse` returns `Result`). The C back end rejects `web` with
+  E0401.
 - Tensors (`import tensor`, v0.9): `Tensor` is a struct with a contiguous
   `List<Float>` buffer and a `List<Int>` shape. Constructors `zeros`, `ones`,
   `filled`, `from_list`, `variable`; element-wise `+ - * /` and `add`,
@@ -359,22 +386,29 @@ title, then done items. Ids are 1-based and move down after `remove`.
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.
 - Budget app (`docs/budget.html`, `demos/budget.vel`, v0.12; browser storage
-  v0.14): a real app in Velith with a rail category filter, add and delete
-  expenses, total and per-category totals, invalid-amount and empty states,
-  and capturing handlers sharing state lists in Wasm memory. Expenses are
-  saved as JSON in browser storage (`velith-budget-expenses-v1`) and loaded
-  on start; Reset removes the key and returns to the empty state; unavailable
-  or full storage shows a clear status message. Built from `budget.vel` to
-  `budget.wasm` by `scripts/build_demos.mjs`.
-- Live weather (`docs/weather.html`, `demos/weather.vel`, v0.14): fetches
-  current weather JSON from the keyless Open-Meteo public API with
-  `web::fetch`, parses it with `std/json`, and shows temperature, humidity
-  and wind for Berlin, Tokyo or New York with loading, error and Retry
-  states. Built by `scripts/build_demos.mjs` from `weather.vel`.
-- Todo CLI (`examples/todo/`, v0.13): a real command-line app with a
-  `velith.toml` manifest, JSON file storage, `add`, `list` with `all`/`open`/
-  `done` filters, `done`, `remove`, `clear` and `help`. Open items come first
-  and are sorted by title; ids are 1-based. See
+  v0.14; error handling v0.15): a real app in Velith with a rail category
+  filter, add and delete expenses, total and per-category totals,
+  invalid-amount and empty states, and capturing handlers sharing state
+  lists in Wasm memory. Expenses are saved as JSON in browser storage
+  (`velith-budget-expenses-v1`) and loaded on start; Reset removes the key
+  and returns to the empty state; unavailable or full storage shows a clear
+  status message. v0.15 uses `parse_float` for amounts, `Result`/`?` for
+  stored JSON (invalid data shows `Saved data could not be read: ...`) and a
+  `Result` wrapper for blocked storage (`Not saved: ...`). Built from
+  `budget.vel` to `budget.wasm` by `scripts/build_demos.mjs`.
+- Live weather (`docs/weather.html`, `demos/weather.vel`, v0.14; error
+  handling v0.15): fetches current weather JSON from the keyless Open-Meteo
+  public API with `web::fetch`, parses it with `std/json` and shows
+  temperature, humidity and wind for Berlin, Tokyo or New York with loading,
+  error and Retry states. v0.15 uses `on_done(body)` and reports network,
+  timeout, HTTP (`HTTP <status>: <body>`) and JSON parse errors through the
+  error state. Built by `scripts/build_demos.mjs` from `weather.vel`.
+- Todo CLI (`examples/todo/`, v0.13; v0.15 error handling): a real
+  command-line app with a `velith.toml` manifest, JSON file storage, `add`,
+  `list` with `all`/`open`/`done` filters, `done`, `remove`, `clear` and
+  `help`. Open items come first and are sorted by title; ids are 1-based.
+  `Result`/`?` handle file reads, writes and JSON, and invalid JSON, missing
+  ids and save failures print clear messages and exit 1. See
   `examples/todo/transcript.txt`, `examples/todo/README.md` and
   `docs/todo.html`.
 - Browser playground (`docs/playground.html`, v0.10): a local TypeScript
@@ -385,11 +419,12 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `localStorage`; Ctrl/Cmd+Enter runs; errors list file, line, column and a
   plain message and clicking one jumps to the spot. `import tensor`,
   `import nn` and `import web` work, and `import name` resolves project files
-  with the CLI module rules. Eight ready projects come from the repository
+  with the CLI module rules. Nine ready projects come from the repository
   examples at build time, including a stateful handler preset, a JSON parse +
-  edit preset and a storage + fetch + timer preset; output from async
+  edit preset, a storage + fetch + timer preset and a `Result`/`?` end-to-end
+  preset; output from async
   callbacks appears as it arrives. Bundle:
-  223,979 bytes (218.7 KB).
+  235,620 bytes (230.1 KB).
 - Native `from_codepoint(Int) -> String` built-in (v0.13) on C and Wasm;
   used by `std/json` for `\u` escapes, including surrogate pairs.
 - Typed IR shared by the back ends.

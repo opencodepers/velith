@@ -33,6 +33,7 @@ import {
   structType,
   substitute,
   typeToString,
+  type EnumType,
   type Type,
   type VarType,
 } from "./types.ts";
@@ -59,8 +60,12 @@ export interface StructInfo {
 
 export interface EnumInfo {
   name: string;
+  /** Type parameters of a built-in generic enum (Result<T, E>, Option<T>). */
+  typeParams?: string[];
   variants: { name: string; fields: Type[]; pos: Pos }[];
 }
+
+const BUILTIN_POS: Pos = { file: "<builtin>", line: 0, col: 0, offset: 0 };
 
 export interface CheckResult {
   program: Program;
@@ -120,7 +125,7 @@ interface FnContext {
 const BUILTINS = new Set([
   "print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
-  "parse_int", "parse_float", "char_at", "slice", "from_int", "from_float", "from_codepoint",
+  "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
   "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
 ]);
@@ -171,12 +176,31 @@ class Checker {
 
   run(): CheckResult {
     resetTypeIds();
+    // Built-in generic enums (v0.15): Result<T, E> and Option<T>.
+    this.typeNames.set("Result", "enum");
+    this.enums.set("Result", {
+      name: "Result",
+      typeParams: ["T", "E"],
+      variants: [
+        { name: "Ok", fields: [paramType("T", 0)], pos: BUILTIN_POS },
+        { name: "Err", fields: [paramType("E", 1)], pos: BUILTIN_POS },
+      ],
+    });
+    this.typeNames.set("Option", "enum");
+    this.enums.set("Option", {
+      name: "Option",
+      typeParams: ["T"],
+      variants: [
+        { name: "Some", fields: [paramType("T", 0)], pos: BUILTIN_POS },
+        { name: "None", fields: [], pos: BUILTIN_POS },
+      ],
+    });
     // 1. Register type names.
     for (const item of this.program.items) {
       if (item.kind !== "struct" && item.kind !== "enum") continue;
       const name = item.name.name;
       const kind = item.kind;
-      if (PRIMITIVES.has(name) || name === "List") {
+      if (PRIMITIVES.has(name) || name === "List" || name === "Result" || name === "Option") {
         throw err(kind === "struct" ? "E0320" : "E0321", `\`${name}\` is a built-in type and cannot be redefined`, item.name.pos, name.length, "choose another name");
       }
       if (this.typeNames.has(name)) {
@@ -431,6 +455,13 @@ class Checker {
       }
       return listType(this.resolveTypeExpr(te.args[0]!, typeParams));
     }
+    if (name === "Result" || name === "Option") {
+      const arity = name === "Result" ? 2 : 1;
+      if (te.args.length !== arity) {
+        throw err("E0323", `\`${name}\` needs ${arity} type argument${arity === 1 ? "" : "s"}`, te.pos, name.length, name === "Result" ? "write `Result<Int, String>`" : "write `Option<Int>`");
+      }
+      return enumType(name, te.args.map((a) => this.resolveTypeExpr(a, typeParams)));
+    }
     if (te.args.length > 0) {
       throw err("E0323", `type \`${name}\` does not take type arguments`, te.pos, name.length);
     }
@@ -566,8 +597,14 @@ class Checker {
       this.floatLits.add(a.expr);
       return FLOAT;
     }
-    if ((a.kind === "Struct" || a.kind === "Enum") && a.kind === b.kind && a.name === b.name) {
-      return a;
+    if (a.kind === "Struct" && b.kind === "Struct" && a.name === b.name) return a;
+    if (a.kind === "Enum" && b.kind === "Enum" && a.name === b.name) {
+      if (a.args.length === 0) return a;
+      if (a.args.length !== b.args.length) {
+        throw err("E0301", `type mismatch: expected \`${typeToString(a)}\`, found \`${typeToString(b)}\``, pos, length, help);
+      }
+      const args = a.args.map((x, i) => this.unify(x, b.args[i]!, pos, help, length));
+      return enumType(a.name, args);
     }
     if (a.kind === "Param" && b.kind === "Param" && a.name === b.name && a.index === b.index) {
       return a;
@@ -833,7 +870,7 @@ class Checker {
         throw err("E0302", `cannot find value \`${e.name}\` in this scope`, e.pos, e.name.length, "declare it first with `let` or `var`");
       }
       case "call":
-        return this.checkCall(e);
+        return this.checkCall(e, expected);
       case "method_call":
         return this.checkMethodCall(e);
       case "unary": {
@@ -857,9 +894,11 @@ class Checker {
       case "field":
         return this.checkField(e);
       case "variant":
-        return this.checkVariant(e);
+        return this.checkVariant(e, expected);
       case "match":
         return this.checkMatch(e);
+      case "try":
+        return this.checkTry(e);
       case "list":
         return this.checkList(e, expected);
       case "index":
@@ -954,7 +993,7 @@ class Checker {
     throw err("E0320", `cannot access field \`${fname}\` on a value of type \`${typeToString(b)}\``, e.field.pos, fname.length, "field access works on structs only");
   }
 
-  private checkVariant(e: Extract<Expr, { kind: "variant" }>): Type {
+  private checkVariant(e: Extract<Expr, { kind: "variant" }>, expected?: Type): Type {
     const name = e.enumName;
     const kind = this.typeNames.get(name);
     if (kind === undefined) {
@@ -963,8 +1002,8 @@ class Checker {
     if (kind === "struct") {
       throw err("E0321", `\`${name}\` is a struct, not an enum`, e.enumPos, name.length, `create a value with \`${name} { ... }\``);
     }
-    const info = this.enums.get(name)!;
-    const v = info.variants.find((x) => x.name === e.variant.name);
+    const base = this.enums.get(name)!;
+    const v = base.variants.find((x) => x.name === e.variant.name);
     if (!v) {
       throw err("E0321", `enum \`${name}\` has no variant \`${e.variant.name}\``, e.variant.pos, e.variant.name.length, `variants of \`${name}\`: ${this.variantNames(name)}`);
     }
@@ -978,12 +1017,33 @@ class Checker {
         n === 0 ? `write \`${name}::${v.name}\` without parentheses` : undefined,
       );
     }
+    const typeParams = base.typeParams ?? [];
+    const typeArgs = typeParams.map(() => freshVar() as Type);
+    const result = enumType(name, typeArgs);
+    if (expected !== undefined) {
+      this.unify(expected, result, e.pos, `the expected type is \`${typeToString(resolve(expected))}\``, name.length);
+    }
+    const map = new Map<string, Type>();
+    typeParams.forEach((tp, i) => map.set(tp, typeArgs[i]!));
     for (let k = 0; k < e.args.length; k++) {
       const arg = e.args[k]!;
-      const at = this.checkExpr(arg, v.fields[k]!);
-      this.unify(v.fields[k]!, at, arg.pos, `value ${k + 1} of \`${name}::${v.name}\` has type \`${typeToString(v.fields[k]!)}\``);
+      const fieldT = substitute(v.fields[k]!, map);
+      const at = this.checkExpr(arg, fieldT);
+      this.unify(fieldT, at, arg.pos, `value ${k + 1} of \`${name}::${v.name}\` has type \`${typeToString(fieldT)}\``);
     }
-    return enumType(name);
+    return result;
+  }
+
+  /** Resolve the variant field types of an enum value type (including Result<T, E> and Option<T>). */
+  private specializeEnum(t: EnumType): EnumInfo {
+    const base = this.enums.get(t.name)!;
+    if (!base.typeParams || base.typeParams.length === 0) return base;
+    const map = new Map<string, Type>();
+    base.typeParams.forEach((tp, i) => map.set(tp, t.args[i] ?? freshVar()));
+    return {
+      name: t.name,
+      variants: base.variants.map((v) => ({ name: v.name, fields: v.fields.map((f) => substitute(f, map)), pos: v.pos })),
+    };
   }
 
   private checkMatch(e: Extract<Expr, { kind: "match" }>): Type {
@@ -998,7 +1058,7 @@ class Checker {
     if (s.kind !== "Enum") {
       throw err("E0322", `\`match\` needs an enum value, found \`${typeToString(s)}\``, e.scrutinee.pos, 1, "match works on enum values only");
     }
-    const info = this.enums.get(s.name)!;
+    const info = this.specializeEnum(s);
     if (e.arms.length === 0) {
       throw err("E0322", "`match` needs at least one arm", e.pos, 5);
     }
@@ -1009,10 +1069,42 @@ class Checker {
     }
     const missing = info.variants.filter((v) => !seen.has(v.name));
     if (missing.length > 0) {
-      const list = missing.map((v) => `\`${s.name}::${v.name}\``).join(", ");
+      const display = typeToString(s);
+      const list = missing.map((v) => `\`${display}::${v.name}\``).join(", ");
       throw err("E0322", `\`match\` does not cover ${list}`, e.pos, 5, `add ${missing.length === 1 ? "an arm" : "arms"} for ${list}`);
     }
     return result;
+  }
+
+  private checkTry(e: Extract<Expr, { kind: "try" }>): Type {
+    const operand = resolve(this.checkExpr(e.expr));
+    if (operand.kind !== "Enum" || (operand.name !== "Result" && operand.name !== "Option") || operand.args.length === 0) {
+      throw err("E0327", "`?` needs a `Result<T, E>` or an `Option<T>` value", e.pos, 1, operand.kind === "Var" ? "add a type annotation so the type of the value is known" : "handle other values with `match` or `if`");
+    }
+    const sig = this.ctx!.sig;
+    const ret = resolve(sig.returnType);
+    const opDisplay = typeToString(operand);
+    const wantReturn = operand.name === "Result" ? `Result<..., ${typeToString(operand.args[1]!)}>` : "Option<...>";
+    if (ret.kind !== "Enum" || ret.name !== operand.name || ret.args.length === 0) {
+      const retText = typeToString(sig.returnType);
+      let help: string;
+      if (ret.kind === "Var" && !sig.declaredReturn) {
+        help = sig.name === "main"
+          ? `handle the error with \`match\` or \`.unwrap()\`, or move this code into a function that returns \`-> ${wantReturn}\``
+          : `declare the return type of \`${sig.name}\` as \`-> ${wantReturn}\`, or handle the error with \`match\``;
+      } else if (operand.name === "Result" && ret.kind === "Enum" && ret.name === "Option") {
+        help = `change the return type of \`${sig.name}\` to \`${wantReturn}\`, or handle the error with \`match\` or \`.unwrap()\``;
+      } else if (operand.name === "Option" && ret.kind === "Enum" && ret.name === "Result") {
+        help = `handle the Option with \`match\` or \`.unwrap()\`, or change the return type of \`${sig.name}\` to \`${wantReturn}\``;
+      } else {
+        help = `change the return type of \`${sig.name}\` to \`${wantReturn}\`, or handle the error with \`match\``;
+      }
+      throw err("E0327", `\`?\` on \`${opDisplay}\` cannot return from function \`${sig.name}\`, which returns \`${retText}\``, e.pos, 1, help);
+    }
+    if (operand.name === "Result") {
+      this.unify(ret.args[1]!, operand.args[1]!, e.pos, `\`?\` returns the error from \`${opDisplay}\`; the error type must match the return type \`${typeToString(ret)}\``, 1);
+    }
+    return resolve(operand.args[0] ?? freshVar());
   }
 
   private checkArm(
@@ -1125,6 +1217,22 @@ class Checker {
     const bt = this.checkExpr(e.base);
     const b = resolve(bt);
     const mname = e.method.name;
+    if (b.kind === "Enum" && (b.name === "Result" || b.name === "Option")) {
+      const display = typeToString(b);
+      if (mname === "unwrap" || mname === "expect") {
+        const want = mname === "unwrap" ? 0 : 1;
+        if (e.args.length !== want) {
+          throw err("E0303", `method \`${display}.${mname}\` takes ${want} ${want === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length, mname === "unwrap" ? "call `value.unwrap()` with no arguments" : "call `value.expect(\"message\")` with one String message");
+        }
+        if (mname === "expect") {
+          const arg = e.args[0]!;
+          const at = this.checkExpr(arg, STRING);
+          this.unify(STRING, at, arg.pos, "the message of `expect` has type `String`");
+        }
+        return b.args[0] ?? freshVar();
+      }
+      throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, "use `unwrap()`, `expect(message)`, or `match` on Result and Option values");
+    }
     if (b.kind === "Var") {
       throw err("E0320", `cannot call method \`${mname}\` because the receiver type is not known yet`, e.method.pos, mname.length, "add a type annotation to the variable");
     }
@@ -1185,8 +1293,8 @@ class Checker {
     throw err("E0301", `the ${label} callback of \`${display}\` must be \`${wanted}\`, found \`${typeToString(t)}\``, arg.pos, undefined, `the expected type is \`${wanted}\``);
   }
 
-  private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
-    if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
+  private checkCall(e: Extract<Expr, { kind: "call" }>, expected?: Type): Type {
+    if (BUILTINS.has(e.callee)) return this.checkBuiltin(e, expected);
     const webOp = webOpFromCanonical(e.callee);
     if (webOp === "on") {
       const display = "web::on";
@@ -1227,7 +1335,7 @@ class Checker {
       }
       const urlArg = e.args[0]!;
       this.unify(STRING, this.checkExpr(urlArg, STRING), urlArg.pos, "argument 1 of `web::fetch` has type `String`");
-      this.checkWebCallback(e.args[1]!, ["Int", "String"], display, "on_done");
+      this.checkWebCallback(e.args[1]!, ["String"], display, "on_done");
       this.checkWebCallback(e.args[2]!, ["String"], display, "on_error");
       if (e.args.length === 4) {
         const msArg = e.args[3]!;
@@ -1294,8 +1402,15 @@ class Checker {
           `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
         );
       }
-      const ioType = (name: string): Type =>
-        name === "String" ? STRING : name === "Int" ? INT : name === "Bool" ? BOOL : name === "Unit" ? UNIT : listType(STRING);
+      const ioType = (name: string): Type => {
+        if (name === "String") return STRING;
+        if (name === "Int") return INT;
+        if (name === "Bool") return BOOL;
+        if (name === "Unit") return UNIT;
+        if (name === "Result<String, String>") return enumType("Result", [STRING, STRING]);
+        if (name === "Result<Bool, String>") return enumType("Result", [BOOL, STRING]);
+        return listType(STRING);
+      };
       for (let k = 0; k < e.args.length; k++) {
         const arg = e.args[k]!;
         const ptText = spec.params[k]!;
@@ -1366,8 +1481,24 @@ class Checker {
     return sig.returnType;
   }
 
-  private checkBuiltin(e: Extract<Expr, { kind: "call" }>): Type {
+  private checkBuiltin(e: Extract<Expr, { kind: "call" }>, expected?: Type): Type {
     const name = e.callee;
+    if (name === "panic") {
+      this.expectArgs(e, 1);
+      const arg = e.args[0]!;
+      const at = this.checkExpr(arg, STRING);
+      this.unify(STRING, at, arg.pos, "the message of `panic` needs a `String`");
+      return expected ?? freshVar();
+    }
+    if (name === "parse_int_or" || name === "parse_float_or") {
+      this.expectArgs(e, 2);
+      const s = e.args[0]!;
+      const d = e.args[1]!;
+      this.unify(STRING, this.checkExpr(s, STRING), s.pos, `\`${name}\` needs a \`String\` as its first argument`);
+      const want = name === "parse_int_or" ? INT : FLOAT;
+      this.unify(want, this.checkExpr(d, want), d.pos, `the fallback of \`${name}\` has type \`${name === "parse_int_or" ? "Int" : "Float"}\``);
+      return want;
+    }
     if (name === "print") {
       this.expectArgs(e, 1);
       const arg = e.args[0]!;
@@ -1456,7 +1587,7 @@ class Checker {
       this.expectArgs(e, 1);
       const a = e.args[0]!;
       this.unify(STRING, this.checkExpr(a, STRING), a.pos, `\`${name}\` needs a \`String\``);
-      return name === "parse_int" ? INT : FLOAT;
+      return enumType("Result", [name === "parse_int" ? INT : FLOAT, STRING]);
     }
     if (name === "from_int" || name === "from_float") {
       this.expectArgs(e, 1);

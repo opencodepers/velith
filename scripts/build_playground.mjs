@@ -90,6 +90,13 @@ const presets = [
     entry: "main.vel",
     files: [{ name: "main.vel", source: repoFile("examples/playground/live.vel") }],
   },
+  {
+    id: "errors",
+    name: "Result and ? end to end",
+    description: "Uses Result, the ? operator, parse_int_or, match and expect to report good and bad input.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/errors.vel") }],
+  },
 ];
 
 const virtualModules = {

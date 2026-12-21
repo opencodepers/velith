@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.14.0";
+export const VERSION = "0.15.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -282,6 +282,26 @@ export function instantiateWasm(
     str_f64: ((v: number): number => writeString(formatG(v))) as never,
     parse_i64: ((ptr: number): bigint => parseVelithI64(readString(ptr))) as never,
     parse_f64: ((ptr: number): number => parseVelithF64(readString(ptr))) as never,
+    parse_i64_ok: ((ptr: number): number => {
+      try {
+        parseVelithI64(readString(ptr));
+        return 1;
+      } catch {
+        return 0;
+      }
+    }) as never,
+    parse_f64_ok: ((ptr: number): number => {
+      try {
+        parseVelithF64(readString(ptr));
+        return 1;
+      } catch {
+        return 0;
+      }
+    }) as never,
+    panic: ((ptr: number): void => {
+      const msg = ptr ? readString(ptr) : "";
+      throw new WebAssembly.RuntimeError(`panic: ${msg}`);
+    }) as never,
     assert_fail: ((ptr: number, line: bigint): void => {
       const msg = ptr ? readString(ptr) : "";
       const where = `assertion failed at line ${line.toString()}${msg ? `: ${msg}` : ""}`;

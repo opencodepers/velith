@@ -440,6 +440,9 @@ Rules:
 | `pop`, `insert`, `remove_at`, `index_of`, `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | element, `Unit`, `Int`, `Bool` or list results | Implemented (v0.12) |
 | `abs`, `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | numeric results (`random(seed)` is pure) | Implemented (v0.12) |
 | `from_codepoint(n)` | `Int` | `String` | One UTF-8 character for a Unicode code point, or `""` for an invalid code point (v0.13) |
+| `parse_int_or(s, default)` | `String`, `Int` | `Int` | Parsed integer, or `default` when `s` is not an integer (v0.15) |
+| `parse_float_or(s, default)` | `String`, `Float` | `Float` | Parsed float, or `default` when `s` is not a float (v0.15) |
+| `panic(message)` | `String` | Never | Stops the program with `panic: <message>`; exit code 1 on native, console and page error state in Wasm (v0.15) |
 | `input()` | none | `String` | Planned (phase 2) |
 
 `print` writes the value and a newline. `Float` prints with up to 15

@@ -1,7 +1,7 @@
 import std::json as json
 
 fn main() {
-    let doc = json::parse("\{\"name\":\"Ada\",\"tags\":[\"math\",\"code\"],\"active\":true\}")
+    let doc = json::parse("\{\"name\":\"Ada\",\"tags\":[\"math\",\"code\"],\"active\":true\}").unwrap()
     let edited = json::set(doc, "name", json::string("Grace"))
     let edited2 = json::set(edited, "count", json::integer(2))
     let tags = json::get(edited2, "tags")

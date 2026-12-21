@@ -190,12 +190,12 @@ test("v0.13 std/io works on native and gives E0401 on Wasm", () => {
 
 fn main() {
     io::make_dir("${data.replace(/\\/g, "\\\\")}/nested")
-    io::write_file("${note.replace(/\\/g, "\\\\")}", "hello")
+    io::write_file("${note.replace(/\\/g, "\\\\")}", "hello").unwrap()
     io::append_file("${note.replace(/\\/g, "\\\\")}", " world")
-    print(io::read_file("${note.replace(/\\/g, "\\\\")}"))
+    print(io::read_file("${note.replace(/\\/g, "\\\\")}").unwrap())
     print(io::file_exists("${note.replace(/\\/g, "\\\\")}"))
-    io::write_file("${data.replace(/\\/g, "\\\\")}/b.txt", "B")
-    io::write_file("${data.replace(/\\/g, "\\\\")}/a.txt", "A")
+    io::write_file("${data.replace(/\\/g, "\\\\")}/b.txt", "B").unwrap()
+    io::write_file("${data.replace(/\\/g, "\\\\")}/a.txt", "A").unwrap()
     print(join(io::list_dir("${data.replace(/\\/g, "\\\\")}"), ","))
     io::remove_file("${note.replace(/\\/g, "\\\\")}")
     print(io::file_exists("${note.replace(/\\/g, "\\\\")}"))
@@ -220,14 +220,17 @@ fn main() {
     );
     assert.equal(r.stderr, "stderr line\n");
 
-    // Missing file gives a clear runtime error.
-    writeFileSync(join(dir, "bad.vel"), 'import std::io\nfn main() { print(io::read_file("nope.txt")) }\n');
+    // Missing file returns Err instead of stopping the program.
+    writeFileSync(
+      join(dir, "bad.vel"),
+      'import std::io\nfn main() { let r = io::read_file("nope.txt")\n let text = match r { Ok(t) => t, Err(e) => "ERR:" + e }\n print(text) }\n',
+    );
     const bad = runCli(["run", "bad.vel"], dir);
-    assert.equal(bad.status, 1);
-    assert.match(bad.stderr, /runtime error: io::read_file: .*"nope\.txt"/);
+    assert.equal(bad.status, 0, bad.stderr);
+    assert.match(bad.stdout, /^ERR:io::read_file: /);
 
     // io is native only; Wasm reports E0401 at the call site.
-    const wasmSrc = 'import std::io\nfn main() { print(io::read_file("x")) }\n';
+    const wasmSrc = 'import std::io\nfn main() { print(io::read_file("x").unwrap()) }\n';
     const wasmErr = cleanJsonError(wasmSrc);
     assert.equal(wasmErr.diag.code, "E0401");
     assert.match(wasmErr.message, /`io` module works only in native builds/);
@@ -260,7 +263,7 @@ test("v0.13 std/json parse, serialize, get and set work on C and Wasm", () => {
   const source = `import std::json as json
 
 fn main() {
-    let doc = json::parse(${velString(jsonDoc)})
+    let doc = json::parse(${velString(jsonDoc)}).unwrap()
     print(json::as_string(json::get(doc, "name")))
     print(from_int(json::as_int(json::get(doc, "age"))))
     print(json::as_bool(json::get(doc, "ok")))
@@ -279,8 +282,8 @@ fn main() {
     let item = json::set(json::get_index(added, 0), "k", json::null_value())
     print(json::serialize(json::set_index(added, 0, item)))
     print(json::serialize(json::get(doc, "missing")))
-    print(json::serialize(json::parse("[]")))
-    print(json::serialize(json::parse(${velString('{"a":[1,true,false,null,"x"]}')})))
+    print(json::serialize(json::parse("[]").unwrap()))
+    print(json::serialize(json::parse(${velString('{"a":[1,true,false,null,"x"]}')}).unwrap()))
 }
 `;
   const expected = [
@@ -321,15 +324,15 @@ fn main() {
     ['"\\ud800"', /high surrogate must be followed by a low surrogate/],
   ];
   for (const [text, pattern] of badInputs) {
-    const prog = `import std::json as json\nfn main() { let x = json::parse(${velString(text)}) }\n`;
+    const prog = `import std::json as json\nfn main() { let r = json::parse(${velString(text)})\n let msg = match r { Ok(doc) => "OK", Err(e) => "invalid JSON: " + e }\n print(msg) }\n`;
     const nativeBad = runVelith(prog, "bad.vel");
-    assert.notEqual(nativeBad.status, 0, `native should reject ${text}`);
-    assert.match(nativeBad.stderr, /invalid JSON:/);
-    assert.match(nativeBad.stderr, pattern);
-    assert.throws(() => runVelithWasm(prog, "bad.vel"), (e: unknown) => {
-      const msg = e instanceof Error ? e.message : String(e);
-      return /invalid JSON:/.test(msg) && pattern.test(msg);
-    });
+    assert.equal(nativeBad.status, 0, `native should report Err for ${text}: ${nativeBad.stderr}`);
+    assert.match(nativeBad.stdout, /invalid JSON:/);
+    assert.match(nativeBad.stdout, pattern);
+    const wasmBad = runVelithWasm(prog, "bad.vel");
+    const wasmText = wasmBad.output.join("\n");
+    assert.match(wasmText, /invalid JSON:/);
+    assert.match(wasmText, pattern);
   }
 
   // Wrong typed get/set has clear messages on both back ends.
@@ -425,7 +428,7 @@ fn main() {
 
 #[test]
 fn json_round_trip() {
-    let doc = json::parse(${velString('{"a":1}')})
+    let doc = json::parse(${velString('{"a":1}')}).unwrap()
     assert(json::as_int(json::get(doc, "a")) == 1)
     assert(json::serialize(json::set(doc, "b", json::boolean(true))) == ${velString('{"a":1,"b":true}')})
 }

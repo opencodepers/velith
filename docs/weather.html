@@ -93,8 +93,8 @@
           </div>
           <ul class="app-notes">
             <li><code>web::fetch(url, on_done, on_error, 8000)</code> sends a GET request and moves both callback closures to the loader.</li>
-            <li><code>on_done(status, body)</code> checks the HTTP status and parses the body with <code>std/json</code>: <code>current.temperature_2m</code>, relative humidity and wind speed.</li>
-            <li><code>on_error(message)</code> shows network and timeout errors. Retry calls the fetch again for the current city.</li>
+            <li><code>on_done(body)</code> receives the body of a 2xx answer and parses it with <code>std/json</code> into a <code>Result</code>: <code>current.temperature_2m</code>, relative humidity and wind speed.</li>
+            <li><code>on_error(message)</code> handles network, timeout and non-2xx HTTP errors (for example <code>HTTP 500: server error</code>). Retry calls the fetch again for the current city.</li>
             <li>A shared request token ignores late answers after a newer city is chosen.</li>
             <li>Callbacks keep their captured city and token alive until the answer arrives, then the loader drops both closures.</li>
           </ul>

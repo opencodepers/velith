@@ -95,7 +95,7 @@ to `end`, clamps both ends to `[0, len(s)]`, and returns `""` when `start >= end
 | `starts_with(s, prefix)` | `Bool` | Prefix test. |
 | `ends_with(s, suffix)` | `Bool` | Suffix test. |
 | `upper(s)`, `lower(s)` | `String` | ASCII letters change case; other bytes stay as they are. |
-| `parse_int(s)`, `parse_float(s)` | `Int`, `Float` | Same as `int(s)` and `float(s)`: a bad value stops the program with a clear runtime error. |
+| `parse_int(s)`, `parse_float(s)` | `Result<Int, String>`, `Result<Float, String>` | v0.15: bad input returns `Err` instead of stopping (see chapter 16). The old fallback forms are `parse_int_or(s, default)` and `parse_float_or(s, default)`. |
 | `char_at(s, i)` | `String` | One UTF-8 character at byte offset `i`, or `""`. |
 | `slice(s, start, end)` | `String` | Byte slice `[start, end)`. |
 | `from_int(x)`, `from_float(x)` | `String` | Format like `str(x)`. |

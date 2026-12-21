@@ -530,7 +530,7 @@ function load(name) {
     pending[3].resolve({ status: 500, text: async () => "server error" });
     await settle();
     check(we["weather-panel"].getAttribute("data-state"), "error", "weather shows an error for HTTP 500");
-    check(we["weather-error"].textContent, "The weather service answered HTTP 500. Press Retry to try again.", "weather reports the HTTP status");
+    check(we["weather-error"].textContent, "Could not load Berlin: HTTP 500: server error. Press Retry to try again.", "weather reports the HTTP status");
 
     // Retry succeeds.
     we["weather-retry"].dispatch("click");
@@ -762,7 +762,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live", "playground has the eight generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors", "playground has the nine generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -796,6 +796,13 @@ function load(name) {
       "remove: []",
       "Berlin 5.6 °C",
       "timer fired",
+    ],
+    errors: [
+      "valid ok: Ada is 36",
+      "bad text error: invalid integer",
+      "negative error: age must be zero or more",
+      "fallback: 0",
+      "answer: 42",
     ],
   };
   for (const preset of presets) {
@@ -1106,6 +1113,44 @@ for (const needle of [
   const budgets = readFileSync(join(root, "docs", "playground.html"), "utf8");
   assert.ok(!budgets.includes("six generated presets"), "playground copy does not say six presets");
   checks++;
+
+  // v0.15 teaching page and new APIs.
+  const errorsHtml = readFileSync(join(root, "docs", "errors.html"), "utf8");
+  assert.ok(existsSync(join(root, "docs", "errors.html")), "docs/errors.html exists");
+  checks++;
+  for (const needle of [
+    "Result&lt;T, E&gt;",
+    "Option&lt;T&gt;",
+    "fn half(n: Int) -&gt; Result&lt;Int, String&gt;",
+    "7 -&gt; error: odd number",
+    "error: must be positive",
+    "even: 5",
+    "panic: need a number: bad input at errors.vel:3",
+    "json error: trailing comma in array at byte 3",
+    "fallback: 0",
+    "parse_int_or",
+    "style.css",
+    "Velith.initTheme()",
+  ]) {
+    assert.ok(errorsHtml.includes(needle), `errors.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(errorsHtml.includes('href="index.html"') && errorsHtml.includes('href="playground.html"') && errorsHtml.includes('href="weather.html"'), "errors page links home, playground and weather");
+  checks++;
+  const indexHtmlErrors = readFileSync(join(root, "docs", "index.html"), "utf8");
+  assert.ok(indexHtmlErrors.includes('href="errors.html"'), "index links the error handling guide");
+  checks++;
+  assert.ok(budgets.includes('href="errors.html"'), "playground links the error handling guide");
+  checks++;
+  assert.ok(loader.includes("parse_i64_ok") && loader.includes("parse_f64_ok") && loader.includes("panic:"), "loader has v0.15 parse and panic glue");
+  checks++;
+  assert.ok(loader.includes("res.status < 200 || res.status >= 300") && loader.includes('finishError("HTTP "'), "loader maps non-2xx to HTTP errors");
+  checks++;
+  const specErrors = readFileSync(join(root, "docs", "spec", "16-error-handling.md"), "utf8");
+  for (const needle of ["Result and Option", "The `?` operator", "unwrap, expect and panic", "Fallible standard library calls", "fetch error path"]) {
+    assert.ok(specErrors.includes(needle), `spec chapter 16 has ${needle}`);
+    checks++;
+  }
 }
 
 console.log(`demo checks passed (${checks} assertions).`);

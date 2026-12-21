@@ -7,15 +7,11 @@ fn main() {
     print("save: [" + web::storage_set("playground-live", "hello") + "]")
     print("load: " + web::storage_get("playground-live"))
     print("remove: [" + web::storage_remove("playground-live") + "]")
-    fn on_done(status: Int, body: String) {
-        if status == 200 {
-            let data = json::parse(body)
-            let now = json::get(data, "current")
-            let temp = json::as_number(json::get(now, "temperature_2m"))
-            print("Berlin " + from_float(round(temp * 10.0) / 10.0) + " °C")
-        } else {
-            print("HTTP " + from_int(status))
-        }
+    fn on_done(body: String) {
+        let data = json::parse(body).expect("weather JSON")
+        let now = json::get(data, "current")
+        let temp = json::as_number(json::get(now, "temperature_2m"))
+        print("Berlin " + from_float(round(temp * 10.0) / 10.0) + " °C")
     }
     fn on_error(msg: String) {
         print("fetch error: " + msg)

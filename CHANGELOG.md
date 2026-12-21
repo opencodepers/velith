@@ -12,6 +12,95 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Registry packages, lockfile, debugger, language server, `pub` visibility
   and more standard library modules.
 
+## [0.15.0] - 2026-12-21
+
+Proper error handling on C and Wasm: `Result<T, E>` and `Option<T>` as
+built-in generic enums, the `?` operator, `unwrap`/`expect`/`panic`, honest
+fallible standard library calls, updated apps and a teaching page.
+
+### Added
+
+- `Result<T, E>` (`Ok(value)`, `Err(error)`) and `Option<T>` (`Some(value)`,
+  `None`) as built-in generic enums with payloads (D-0038, spec
+  `docs/spec/16-error-handling.md`). They work in return types, parameters,
+  struct fields, list elements and `match`; short `Ok`/`Err`/`Some`/`None`
+  forms and qualified `Result::...` / `Option::...` forms both construct and
+  pattern-match. Concrete types are monomorphized (`Result__Int__String`,
+  `Option__Int`).
+- `expr?` postfix operator: propagates `Err` from a `Result<T, E>` when the
+  function returns `Result<U, E>` (the success type may change) and `None`
+  from an `Option<T>` when the function returns `Option<U>`. Mismatched
+  return types give E0327 with a suggestion naming the matching return type
+  or `match`/`.unwrap()`; a Result error-type mismatch gives E0301 with a
+  help line naming both error types; non-Result/Option operands give E0327.
+- `unwrap()` and `expect(message)` on `Result` and `Option`, with failure
+  messages that include the file and line of the call and the error payload
+  for `String` errors.
+- `panic(message: String)` built-in: `panic: <message>` on stderr with exit
+  code 1 on native builds; in Wasm the loader logs `panic: <message>` with
+  `console.error` and throws an error that pages catch into their error
+  state (not a silent trap). New Wasm import `env.panic(i32) -> ()`.
+- `parse_int_or(s, default)` and `parse_float_or(s, default)` keep the old
+  non-failing parse behavior under a clear name.
+- New Wasm host imports `parse_i64_ok` and `parse_f64_ok` for the Result
+  parse forms; loader glue added in `demos/velith.js` and `docs/velith.js`.
+- Teaching page `docs/errors.html`: five small examples with real outputs
+  from the Wasm build (`Result` and `match`, `?`, `Option`, `expect`/panic,
+  honest stdlib results), linked from the home page and playground.
+- Playground preset `errors` from `examples/playground/errors.vel` showing
+  `Result`, `?`, `parse_int_or`, `match` and `expect` end to end. Nine
+  generated presets; bundle rebuilt at 235,620 bytes (230.1 KB).
+- Real code updated: `examples/todo` uses `Result`/`?` for file reads,
+  writes and JSON, `parse_int_or` for ids, and reports invalid JSON, missing
+  ids and save failures with exit 1; `demos/budget.vel` handles bad amounts
+  with `parse_float`, invalid stored JSON with `json::parse(text)?` and
+  blocked storage through a `Result` wrapper; `demos/weather.vel` handles
+  JSON parse errors and fetch errors with `on_done(body)` / `on_error(msg)`.
+- `compiler/tests/v015.test.ts`: 10 new tests (224 total) cover Result/Option
+  in fields/lists/match, `?` success/error/None on C and Wasm, diagnostics,
+  unwrap/expect/panic failures on both back ends (Wasm console and page error
+  state), parse Result and `_or`, io failure paths, todo error paths,
+  formatter/linter and updated demos/preset.
+- `scripts/check_demos.mjs` covers the nine presets (including `errors`),
+  the updated weather error text and the new teaching page: 714 assertions.
+
+### Changed (breaking)
+
+- **Migration note:** `parse_int(s)` and `parse_float(s)` now return
+  `Result<Int, String>` and `Result<Float, String>` instead of stopping the
+  program. Replace `parse_int(s)` with `parse_int_or(s, default)` where the
+  old fallback behavior is wanted, or handle the `Result` with `match`, `?`,
+  `unwrap` or `expect`. Native error text is `invalid integer: <s>` /
+  `invalid float: <s>`; Wasm uses `invalid integer` / `invalid float`.
+- **Migration note:** `std/io read_file(path)` now returns `Result<String,
+  String>` and `write_file(path, text)` returns `Result<Bool, String>`
+  (`Ok(true)` on success). `Err` text is `io::read_file: <reason>` /
+  `io::write_file: <reason>`. Use `?`, `match`, `unwrap` or `expect` instead
+  of relying on a runtime stop; `append_file` and the other io calls are
+  unchanged.
+- **Migration note:** `std/json parse(text)` now returns `Result<Json,
+  String>`; `Err` holds `<reason> at byte N`. Replace `let doc =
+  json::parse(text)` with `json::parse(text)?` (inside a function returning
+  `Result`), `.unwrap()`, `.expect(...)` or a `match`. `serialize`, `get`,
+  `set`, `get_index`, `set_index`, `array_push`, `length`, the constructors
+  and the `as_*` reads keep their signatures and clear runtime errors on
+  misuse.
+- **Migration note:** `web::fetch(url, on_done, on_error[, timeout_ms])`
+  changes `on_done` from `fn(Int, String) -> Unit` to `fn(String) -> Unit`
+  and sends non-2xx HTTP responses to `on_error` as `HTTP <status>: <body>`
+  (or `HTTP <status>` when the body is empty). Change `fn on_done(status:
+  Int, body: String)` to `fn on_done(body: String)` and handle HTTP errors in
+  `on_error`. Network errors (`fetch failed: ...`) and timeouts (`request
+  timed out after N ms`) are unchanged. `std/io` error paths, todo, budget,
+  weather and playground presets are updated.
+- `docs/weather.html` notes describe the new `on_done(body)` and HTTP error
+  behavior; `examples/todo/README.md` describes the new error messages;
+  `docs/spec/13`, `14`, `15` are updated for the new signatures.
+- Formatter and linter support `?` (`try` expressions), `Result`/`Option`
+  constructors and the new built-ins; formatter output is idempotent and
+  canonicalizes short variants to qualified forms.
+- Version 0.15.0 in `compiler/package.json`, lockfile and CLI.
+
 ## [0.14.0] - 2026-12-21
 
 Browser apps can save data, call a public API and use timers. The budget

@@ -67,27 +67,27 @@ test("wasm: for loop with break and continue matches the native backend", () => 
 
 test("wasm: structs and enums with lists, nested fields and string updates", () => {
   const r = runVelithWasm(`struct Node { value: String, children: List<Node> }
-enum Result { Ok(Int), Err(String), Nothing }
-struct Holder { name: String, result: Result }
-fn describe(r: Result) -> String {
+enum Outcome { Good(Int), Bad(String), Nothing }
+struct Holder { name: String, result: Outcome }
+fn describe(r: Outcome) -> String {
     return match r {
-        Result::Ok(n) => "ok " + str(n),
-        Result::Err(msg) => "err " + msg,
-        Result::Nothing => "nothing",
+        Outcome::Good(n) => "ok " + str(n),
+        Outcome::Bad(msg) => "err " + msg,
+        Outcome::Nothing => "nothing",
     }
 }
 fn main() {
     let leaf = Node { value: "leaf", children: [] }
     let root = Node { value: "root", children: [leaf] }
     print(root.children[0].value)
-    var h = Holder { name: "first", result: Result::Ok(1) }
+    var h = Holder { name: "first", result: Outcome::Good(1) }
     print(h.name)
     print(describe(h.result))
     h.name = "second"
-    h.result = Result::Err("bad")
+    h.result = Outcome::Bad("bad")
     print(h.name)
     print(describe(h.result))
-    h.result = Result::Nothing
+    h.result = Outcome::Nothing
     print(describe(h.result))
     let names = ["a", "b"]
     h.name = names[1]

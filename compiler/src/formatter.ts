@@ -262,6 +262,11 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
       if (base === null || idx === null) return null;
       return parenthesize(`${base}[${idx}]`, parentPrec > 8);
     }
+    case "try": {
+      const inner = flatExpr(e.expr, 8, "none", noStructLit);
+      if (inner === null) return null;
+      return parenthesize(`${inner}?`, parentPrec > 8);
+    }
     case "struct_lit": {
       const fields: string[] = [];
       for (const f of e.fields) {
@@ -631,6 +636,11 @@ class Formatter {
         const base = this.formatExprLines(e.base, level, firstPrefixLen, 8, "none", noStructLit);
         const idx = flatExpr(e.index, 0, "none", false) ?? "";
         base[base.length - 1] += `[${idx}]`;
+        return base;
+      }
+      case "try": {
+        const base = this.formatExprLines(e.expr, level, firstPrefixLen, 8, "none", noStructLit);
+        base[base.length - 1] += "?";
         return base;
       }
       case "unary": {

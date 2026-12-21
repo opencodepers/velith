@@ -35,19 +35,51 @@ fn item_done(item: json::Json) -> Bool {
     return json::as_bool(json::get(item, "done"))
 }
 
-fn load_items(path: String) -> json::Json {
+fn load_items(path: String) -> Result<json::Json, String> {
     if !io::file_exists(path) {
-        return json::array
+        return Result::Ok(json::array)
     }
-    let text = trim(io::read_file(path))
+    let text = trim(io::read_file(path)?)
     if len(text) == 0 {
-        return json::array
+        return Result::Ok(json::array)
     }
-    return json::parse(text)
+    let items = json::parse(text)?
+    return Result::Ok(items)
 }
 
-fn save_items(path: String, items: json::Json) {
-    io::write_file(path, json::serialize(items) + "\n")
+fn save_items(path: String, items: json::Json) -> Result<Bool, String> {
+    let ok = io::write_file(path, json::serialize(items) + "\n")?
+    return Result::Ok(ok)
+}
+
+fn save_error(result: Result<Bool, String>, path: String) -> String {
+    return match result {
+        Result::Ok(ok) => "",
+        Result::Err(err) => "todo: cannot save `" + path + "`: " + err,
+    }
+}
+
+fn try_save(path: String, items: json::Json) -> Bool {
+    let msg = save_error(save_items(path, items), path)
+    if len(msg) > 0 {
+        io::eprintln(msg)
+        return false
+    }
+    return true
+}
+
+fn load_error(result: Result<json::Json, String>, path: String) -> String {
+    return match result {
+        Result::Ok(items) => "",
+        Result::Err(err) => "todo: cannot load `" + path + "`: " + err,
+    }
+}
+
+fn load_value(result: Result<json::Json, String>) -> json::Json {
+    return match result {
+        Result::Ok(items) => items,
+        Result::Err(err) => json::array,
+    }
 }
 
 fn join_rest(parts: List<String>, start: Int) -> String {
@@ -200,7 +232,7 @@ fn parse_id(text: String) -> Int {
     if !is_number(text) {
         return -1
     }
-    let value = int(text)
+    let value = parse_int_or(text, -1)
     if value <= 0 {
         return -1
     }
@@ -217,7 +249,13 @@ fn run(parts: List<String>, path: String) -> Int {
         io::print(help_text())
         return 0
     }
-    let items = load_items(path)
+    let loaded = load_items(path)
+    let loadErr = load_error(loaded, path)
+    if len(loadErr) > 0 {
+        io::eprintln(loadErr)
+        return 1
+    }
+    let items = load_value(loaded)
     if cmd == "list" {
         var view = "all"
         if len(parts) > 1 {
@@ -237,7 +275,9 @@ fn run(parts: List<String>, path: String) -> Int {
             return 1
         }
         let next = json::array_push(items, make_item(title))
-        save_items(path, next)
+        if !try_save(path, next) {
+            return 1
+        }
         print("Added: {title}")
         return 0
     }
@@ -259,7 +299,9 @@ fn run(parts: List<String>, path: String) -> Int {
         }
         let changed = json::set(item, "done", json::boolean(true))
         let next = json::set_index(items, id - 1, changed)
-        save_items(path, next)
+        if !try_save(path, next) {
+            return 1
+        }
         print("Done: {title}")
         return 0
     }
@@ -275,13 +317,17 @@ fn run(parts: List<String>, path: String) -> Int {
         }
         let title = item_title(json::get_index(items, id - 1))
         let next = remove_at_index(items, id - 1)
-        save_items(path, next)
+        if !try_save(path, next) {
+            return 1
+        }
         print("Removed: {title}")
         return 0
     }
     if cmd == "clear" {
         let count = json::length(items)
-        save_items(path, json::array)
+        if !try_save(path, json::array) {
+            return 1
+        }
         if count == 1 {
             print("Cleared 1 item.")
         } else {
