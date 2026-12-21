@@ -230,6 +230,28 @@ and GPU back ends when hardware is available.
   6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
   v0.11 project using a struct method, enum field, closure capture, `map`
   and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
+- Release v0.13.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.13.0
+  Assets: `velith-v0.13.0.tar.gz` (sha256 3cda53c0fb5c46bc0644b8fd6f2504c647e25257b6cf9ccadcf0fb1a604f71ca),
+  `velith-v0.13.0.zip` (sha256 98bdd44afd42b702f66374fadbb4f349dfb73d5f9fd996b9f6056e29566edb5c)
+  and `SHA256SUMS.txt`. PR #28 merged as `d955f44`; tag `v0.13.0` is on
+  `d955f44`. Pages build status `built` for `d955f44`.
+  Live checks from outside: `todo.html` 200 (8,650 bytes) with title `Todo
+  CLI walkthrough · Velith`, the `examples/todo/` intro, manifest,
+  commands and full recorded transcript including `Cleared 3 items.` and
+  `[]`; the top bar links Demos, Tasks app, Budget app and Playground and
+  the console was empty (fonts loaded 200). `index.html`, `app.html`,
+  `budget.html`, `playground.html`, `demos/budget.wasm` (10,020 bytes),
+  `velith.js` (36,751 bytes), `style.css` (23,517 bytes) and
+  `playground-compiler.js` (218,283 bytes) all returned 200. On the live
+  playground seven presets were listed; the new JSON parse + edit preset
+  compiled (compile 35 ms, run 3 ms, 2 lines, Wasm 25,023 B) and printed
+  `["math","code","json"]` and
+  `{"name":"Grace","tags":["math","code"],"active":true,"count":2}` with an
+  empty error panel and no console or network errors. Local checks before
+  release: 203 tests pass (197 existing + 6 new v0.13), 594 demo assertions,
+  typecheck, fmt check (41 files) and repository lint pass; the v0.12 web
+  apps and presets still pass.
 - Release v0.12.0 is published with notes, commands, checks and limits:
   https://github.com/opencodepers/velith/releases/tag/v0.12.0
   Assets: `velith-v0.12.0.tar.gz` (sha256 6d66417a511b9e062694149e8bf01771610141648e5efd4006f1a29c99da2c79),
