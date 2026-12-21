@@ -34,20 +34,17 @@ fn report_line(
         str(values[3])
 }
 
-fn train_report(steps: Int, lr: Float, seed: Int) -> String {
+fn train_report(steps: Int, lr: Float) -> String {
     if steps < 1 || steps > 2000 {
         return "Use steps from 1 to 2000."
     }
     if lr <= 0.0 || lr > 2.0 {
         return "Use a learning rate above 0 and up to 2."
     }
-    if seed < 1 || seed > 999999 {
-        return "Use a seed from 1 to 999999."
-    }
     let xs = tensor::from_list([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0], [4, 2])
     let ys = tensor::from_list([0.0, 1.0, 1.0, 0.0], [4, 1])
-    let l1 = nn::linear(2, 4, seed)
-    let l2 = nn::linear(4, 1, seed + 1)
+    let l1 = nn::linear(2, 4, 11)
+    let l2 = nn::linear(4, 1, 12)
     var w1 = l1.weight
     var w2 = l2.weight
     var stride = steps / 40
