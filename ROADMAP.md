@@ -8,9 +8,9 @@ state.
 | Phase | Topic | Exit test | Status |
 | --- | --- | --- | --- |
 | 0 | Spec, architecture, repo, CI | A written spec with example programs | Done (CI on remote runners unverified until the first run) |
-| 1 | Lexer, parser, type checker, first compiler | Test programs run | v0.2.0: structs, enums, lists, generics and built-ins done; modules and string features next |
+| 1 | Lexer, parser, type checker, first compiler | Test programs run | v0.3.0: structs, enums, lists, generics, built-ins, Wasm String and a live demo site; modules and `if` expression next |
 | 2 | Standard library, package manager, tooling | A real CLI app in Velith | Not started |
-| 3 | Web and desktop targets | One demo app runs on web, Linux and Windows | Not started |
+| 3 | Web and desktop targets | One demo app runs on web, Linux and Windows | Web demo site live on GitHub Pages (Wasm String); lists/structs/enums, DOM API and desktop next |
 | 4 | Mobile targets | The same app runs on Android and iOS | Not started |
 | 5 | Maths and AI | A small model trains correctly on CPU and GPU | Not started |
 | 6 | UI | 50 excellent components and 3 design systems; then 1000+ and 100+ | Not started |

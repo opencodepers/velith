@@ -2,6 +2,57 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0022: The demo site is static and built from Velith sources
+
+Date: 2026-12-21. Status: accepted.
+
+The demo programs are Velith source files in `demos/*.vel`. The page logic
+is in those programs, not in hand-written HTML or JavaScript. A build script
+(`scripts/build_demos.mjs`) compiles every demo with the Velith Wasm back end
+to `docs/demos/<name>.wasm` and copies the loader. The site is served by
+GitHub Pages from the `main` branch, folder `/docs`. `docs/demos/*.wasm` is
+committed (an exception in `.gitignore`) because Pages serves it as a static
+file.
+
+There is one JavaScript file, `demos/velith.js`, copied to `docs/velith.js`.
+It has no dependencies and no build step. It fetches the module, supplies
+the host imports, calls `main`, shows printed lines in `[data-output]`, and
+binds buttons with `data-call`, `data-args` and `data-returns` attributes.
+Argument types are `Int`, `Float`, `String`, `Bool`, `Seed` (current time
+as an `Int`) and fixed values like `Int=0`. The pages share one dark,
+responsive stylesheet, `docs/style.css`.
+
+Reason: a visitor can use the demos with no install, and every piece of
+demo logic can be read as Velith source. A check script
+(`scripts/check_demos.mjs`) loads the built modules with the same loader
+and checks the results; the pages were also run in a real browser.
+
+## D-0021: Wasm String representation, allocator and host imports
+
+Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/04-memory.md`
+and `docs/spec/07-toolchain.md` (plus `01-overview.md`, `02-syntax.md`,
+`03-types.md`).
+
+A `String` in Wasm is an `i32` pointer into linear memory. At the pointer:
+a 4-byte little-endian byte length, then the UTF-8 bytes, then a zero byte.
+String literals are placed in a data segment at the low end of memory. The
+rest of memory is a bump allocator. The module exports `memory` and
+`__vel_alloc(size: i32) -> i32`; the allocator rounds up to 4 bytes, grows
+memory with `memory.grow` when needed and never frees (known limit).
+
+`str(Int)`, `str(Bool)`, `String + String` and `String ==`/`!=` are pure
+Wasm helper functions. Float formatting, float parsing and integer parsing
+use host imports in module `env`: `str_f64(f64) -> i32`,
+`parse_i64(ptr) -> i64` and `parse_f64(ptr) -> f64`. Printing uses
+`print_str(ptr)` in addition to the existing numeric print imports. Imports
+are emitted only when the program uses them, so a program with no prints
+and no host conversions still needs no imports at all.
+
+Reason: a length-prefixed pointer is simple for both the compiler and a
+JavaScript host to read and write, and needs no multi-value returns. Using
+the host for float formatting keeps `%.15g` identical to the C back end.
+`List`, structs, enums and `match` stay unsupported in Wasm and give E0401.
+
 ## D-0020: The project repository is `opencodepers/velith`
 
 Date: 2026-12-21. Status: accepted, correction.

@@ -9,9 +9,60 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Modules and `import`, `if` as an expression, nested functions, string
-  concatenation and interpolation.
+- Modules and `import`, `if` as an expression, nested functions and string
+  interpolation.
 - Standard library, formatter, linter, test runner and package manager.
+
+## [0.3.0] - 2026-12-21
+
+Web target and demo site. Early development; syntax can still change.
+
+### Added
+
+- `String` in the Wasm back end: an `i32` pointer to a 4-byte little-endian
+  length, UTF-8 bytes and a zero byte in linear memory. The module exports
+  `memory` and `__vel_alloc(size)`; string literals live in a data segment
+  and a bump allocator grows memory on demand.
+- String operations in Wasm: `String + String` concatenation, byte-wise
+  `==` and `!=`, `len(String)`, `str`/`to_string`, `int(String)` and
+  `float(String)`, and printing a `String` through `print_str`.
+- `to_string(x)` as an alias of `str(x)` on both back ends.
+- `String + String` concatenation in the type checker and the C back end.
+- Host imports for the Wasm String ABI, emitted only when used:
+  `print_str`, `str_f64`, `parse_i64` and `parse_f64`.
+- `instantiateWasm` in the compiler driver; the Node test runner and the
+  demo loader implement the same host imports.
+- Five demo programs in Velith (`demos/calculator.vel`,
+  `interest.vel`, `rps.vel`, `guess.vel`, `text.vel`), a single-file
+  JavaScript loader `demos/velith.js`, and `demos/README.md`.
+- Demo site in `docs/` with a home page and five demo pages, one dark
+  responsive stylesheet with custom scrollbars, compiled `.wasm` files in
+  `docs/demos/`, and `scripts/build_demos.mjs` to rebuild them.
+- Live site on GitHub Pages: https://opencodepers.github.io/velith/
+- `scripts/check_demos.mjs` to load and check every demo module with the
+  real loader.
+- 7 new Wasm String tests (108 tests in total), including a native vs Wasm
+  String cross-check.
+- Spec updated for the Wasm String ABI, string concatenation and `to_string`;
+  decisions D-0021 and D-0022 in `DECISIONS.md`.
+
+### Changed
+
+- `String` is no longer rejected by the Wasm back end. Lists, structs,
+  enums, `match` and `push` still give error E0401.
+- Parser/checker error expectations for `"a" + "b"` changed: it is now
+  valid. `"a" - "b"` is still E0307.
+
+### Known limits
+
+- String results, conversion buffers and list storage are not freed yet
+  (D-0018, D-0021). In Wasm, linear memory grows and never shrinks.
+- Lists, structs, enums and `match` are not supported by the Wasm back end
+  yet (phase 3).
+- Float formatting/parsing and integer parsing in Wasm use host imports, so
+  a host must supply them when those features are used.
+- macOS, Windows and clang builds are UNVERIFIED. The CI workflow is still
+  not pushed because the token has no `workflow` scope.
 
 ## [0.2.0] - 2026-12-21
 
@@ -100,6 +151,7 @@ First release. Early development; the language core is experimental.
   end is planned for phase 7.
 - No prebuilt binaries: run the compiler from source with Node.js 24.
 
-[Unreleased]: https://github.com/opencodepers/velith/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/opencodepers/velith/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/opencodepers/velith/releases/tag/v0.3.0
 [0.2.0]: https://github.com/opencodepers/velith/releases/tag/v0.2.0
 [0.1.0]: https://github.com/opencodepers/velith/releases/tag/v0.1.0
