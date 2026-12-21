@@ -11,6 +11,53 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 - Standard library, formatter, linter, test runner and package manager.
 
+## [0.7.0] - 2026-12-21
+
+Wasm programs can now drive the real web page through a built-in `web` DOM
+module, a complete Velith app runs on the site, and a browser playground
+compiles and runs Velith locally. Early development; syntax can still change.
+
+### Added
+
+- Built-in `web` module for the Wasm back end (D-0027, spec
+  `docs/spec/10-web-and-playground.md`): `import web` / `import web as alias`
+  links DOM functions as `env.web_*` imports. Functions: `by_id`, `create`,
+  `append`, `set_text`, `set_attr`, `get_attr`, `get_value`, `set_value`,
+  `on`, `clear_children`, `log`. `Node` is an opaque primitive type carried as
+  an `i64` handle; the loader maps handles to real elements and handle `0`
+  means no element.
+- `demos/velith.js` DOM glue (no framework, documented ABI): handle table,
+  string crossing for attributes and input values, and event listeners that
+  call exported top-level Wasm handler functions by name with no argument or
+  the target `Node`. `Velith.instantiate(bytes, onLine, { document, onLog })`
+  accepts a document and log callback; `Velith.initTheme()` serves tool pages.
+- Interactive tasks app in Velith: `demos/tasks.vel` (struct `Task`, enum
+  `Status`, `match`, list seed, interpolation, `if`, DOM events) built to
+  `docs/demos/tasks.wasm`, with a same-style page at `docs/app.html`.
+- Browser playground at `docs/playground.html`: `scripts/build_playground.mjs`
+  bundles the TypeScript compiler with esbuild into
+  `docs/playground-compiler.js` (exposed as `VelithPlayground.compile`),
+  with browser shims for `node:fs`/`node:path`. The page has a source editor,
+  Run button, four ready examples, plain output and compile errors with code,
+  line, column and caret. `import web` works; other imports give E0406.
+- `docs/index.html` links to the tasks app and playground from the top bar
+  and rail footer. The one-screen rail, design tokens, theme switch and
+  scrollbars are unchanged; the new pages reuse the same tokens and styles.
+- Tests: new `compiler/tests/web.test.ts` covers DOM calls, UTF-8 strings,
+  input values, attributes, element creation, event dispatch by name (0-arg
+  and `Node` target), clear, missing handles, import aliases, type/arity
+  errors, used-import linking and native E0401 (145 tests total).
+  `scripts/check_demos.mjs` now covers the tasks app DOM interactions and the
+  bundled playground compiler (376 assertions).
+
+### Notes
+
+- The C/native back end rejects programs that use `web` with E0401.
+- Playground compilation is single-file; file imports give E0406.
+- DOM API limits: no query selector, style setter, event object beyond the
+  current target, fetch or async handlers; handlers cannot capture variables.
+- CI workflow is still not pushed (token has no `workflow` scope).
+
 ## [0.6.0] - 2026-12-21
 
 Phase 1 is complete: modules, `if` expressions, nested functions and string

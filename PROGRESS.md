@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.6.0).
+Last update: 2026-12-21 (v0.7.0).
 
 ## Current phase
 
@@ -12,7 +12,10 @@ free-list heap that frees strings and lists, a differential C/Wasm test over
 all examples, and three more demos on the same rail (nine total). v0.6 adds
 modules/`import`, `if` expressions, nested functions without capture and
 string interpolation, with a three-file `ledger` demo on the same rail (ten
-demos total). Next is Phase 2: standard library and tooling.
+demos total). v0.7 adds the built-in `web` DOM module for Wasm, an
+interactive tasks app written in Velith, and a browser playground that
+compiles and runs Velith locally. Next is Phase 2: standard library and
+tooling.
 
 ## Done
 
@@ -116,6 +119,26 @@ demos total). Next is Phase 2: standard library and tooling.
   imports `demos/format.vel` and `demos/mathx.vel`; site has 10 panels, 15
   visible controls, 296 demo assertions, and `docs/ledger.html` redirects to
   `#ledger` without a redesign.
+- v0.7.0: built-in `web` DOM module for Wasm (D-0027, spec
+  `docs/spec/10-web-and-playground.md`): `import web` gives `by_id`, `create`,
+  `append`, `set_text`, `set_attr`, `get_attr`, `get_value`, `set_value`,
+  `on`, `clear_children`, `log`; `Node` is an opaque primitive carried as an
+  `i64` handle, linked as `env.web_*` imports only when used. `demos/velith.js`
+  maps handles to real elements, crosses UTF-8 strings, and dispatches events
+  to exported Wasm handlers by name (no argument or one target `Node`). The C
+  back end rejects `web` with E0401. New interactive tasks app
+  `demos/tasks.vel` + `docs/app.html` uses structs, an enum with `match`, a
+  list, `if`, interpolation and DOM events. New browser playground
+  `docs/playground.html` uses `docs/playground-compiler.js` (esbuild bundle of
+  the TypeScript compiler from `scripts/build_playground.mjs`, local compile,
+  shims for `node:fs`/`node:path`), four examples, plain errors with code,
+  line and column; other imports E0406. Site top bar and rail footer link the
+  two pages; the ten-panel rail, tokens, theme switch and scrollbars are
+  unchanged. 10 new tests (145 total) cover the web module, strings, event
+  dispatch, aliases, type/arity errors and E0401; `check_demos.mjs` has 376
+  assertions covering the app DOM flow and the bundled playground compiler.
+  Typecheck, build/check demos and lint pass.
+
 - Release v0.6.0 is published with notes listing what moved and what is still
   unsupported: https://github.com/opencodepers/velith/releases/tag/v0.6.0
   Assets: `velith-v0.6.0.tar.gz` (sha256 d316899a20038554b22ce57bc8d0bf54af65e12925a58c9a5cec313d7c2ae05c),
@@ -148,8 +171,9 @@ demos total). Next is Phase 2: standard library and tooling.
 3. Standard library and tooling (Phase 2): formatter, linter, test runner,
    package manager, method syntax, closures and function values, `pub`
    visibility and selective imports.
-4. Phase 3 next: Wasm DOM API and browser playground. Optional: add freeing
-   to the C back end and a cycle collector for Wasm reference cycles.
+4. Phase 3 remaining: optional cycle collector for Wasm reference cycles,
+   C back end freeing and a C implementation of the `web` API; optional
+   desktop targets after that.
 
 ## Open questions
 

@@ -25,7 +25,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] C back end (native through clang or gcc)
 - [x] Wasm back end (Int, Float, Bool, Unit)
 - [x] Wasm back end: String, concat, len, str/to_string, int/float conversions (v0.3)
-- [x] Test runner and example programs (135 tests)
+- [x] Test runner and example programs (145 tests)
 - [x] Run test programs end to end (exit test)
 - [x] Release v0.1.0 (full history moved to `opencodepers/velith`)
 - [x] Structs: declaration, literal, field access
@@ -59,6 +59,10 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] String interpolation with `{expr}` and `\{`/`\}` escapes (v0.6)
 - [x] Multi-file demo on the rail: `ledger.vel` importing `format.vel` and `mathx.vel`; 10 panels, 15 visible controls, 296 demo assertions (v0.6)
 - [x] Release v0.6.0
+- [x] Built-in `web` DOM module for Wasm (`by_id`, `create`, `append`, `set_text`, `set_attr`, `get_attr`, `get_value`, `set_value`, `on`, `clear_children`, `log`), real `i64` handles, event handler dispatch by name and `env.web_*` imports; native E0401 (v0.7)
+- [x] Interactive tasks app in Velith (`demos/tasks.vel`, `docs/app.html`) using lists, structs, `match`, interpolation and the DOM API, with DOM interaction checks in `scripts/check_demos.mjs` (v0.7)
+- [x] Browser playground (`docs/playground.html`) with a locally bundled TypeScript compiler, four examples, plain errors with line and column, and `import web`; other imports E0406 (v0.7)
+- [x] Release v0.7.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -77,7 +81,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Wasm with String (linear memory, v0.3)
 - [x] Wasm with lists, structs and enums, `match` and `for` (v0.5)
 - [x] Wasm memory freeing: reference counting and free-list allocator (v0.5; C back end still leaks, cycles leak)
-- [ ] Wasm with the web DOM API and a browser playground
+- [x] Wasm with the web DOM API and a browser playground (v0.7)
 - [ ] Desktop windowing (Linux, Windows)
 
 ## Phase 4: Mobile targets
@@ -105,7 +109,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 - [ ] Benchmarks against C, Rust, Go, Python, TypeScript
 - [ ] Direct LLVM IR back end
-- [ ] Docs site (GitHub Pages) and playground
+- [x] Docs site (GitHub Pages) and playground
 - [ ] Improve the weakest area
 
 ## Blocked

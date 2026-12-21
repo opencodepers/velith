@@ -1,0 +1,83 @@
+import web
+
+enum Status { Open, Done }
+
+struct Task {
+    text: String,
+    status: Status,
+}
+
+fn status_text(status: Status) -> String {
+    return match status {
+        Status::Open => "open",
+        Status::Done => "done",
+    }
+}
+
+fn next_status(status: Status) -> Status {
+    return match status {
+        Status::Open => Status::Done,
+        Status::Done => Status::Open,
+    }
+}
+
+fn make_row(task: Task) -> Node {
+    let li = web::create("li")
+    web::set_attr(li, "class", "task-row")
+    let toggle = web::create("button")
+    web::set_attr(toggle, "class", "task-toggle")
+    web::set_attr(toggle, "type", "button")
+    web::set_attr(toggle, "aria-label", "Toggle task status")
+    web::set_attr(toggle, "data-status", status_text(task.status))
+    web::set_text(toggle, status_text(task.status))
+    web::on(toggle, "click", "toggle_task")
+    let label = web::create("span")
+    web::set_attr(label, "class", "task-label")
+    web::set_text(label, task.text)
+    web::append(li, toggle)
+    web::append(li, label)
+    return li
+}
+
+fn add_task() {
+    let input = web::by_id("task-input")
+    let text = web::get_value(input)
+    if len(text) == 0 {
+        web::set_attr(input, "placeholder", "Type a task first")
+        web::set_text(web::by_id("task-count"), "Type a task, then press Add task.")
+        return
+    }
+    let task = Task { text: text, status: Status::Open }
+    web::append(web::by_id("task-list"), make_row(task))
+    web::set_value(input, "")
+    web::set_text(web::by_id("task-count"), "Added: {text}")
+}
+
+fn toggle_task(target: Node) {
+    let old = web::get_attr(target, "data-status")
+    let status = if old == "done" { Status::Done } else { Status::Open }
+    let next = next_status(status)
+    web::set_attr(target, "data-status", status_text(next))
+    web::set_text(target, status_text(next))
+    web::set_text(web::by_id("task-count"), "Task is now {status_text(next)}.")
+}
+
+fn clear_tasks() {
+    web::clear_children(web::by_id("task-list"))
+    web::set_text(web::by_id("task-count"), "List cleared. Add a task to start again.")
+}
+
+fn main() {
+    let seed: List<Task> = [
+        Task { text: "Try the playground", status: Status::Done },
+        Task { text: "Read the web module spec", status: Status::Open },
+        Task { text: "Build a Velith web app", status: Status::Open },
+    ]
+    let list = web::by_id("task-list")
+    for task in seed {
+        web::append(list, make_row(task))
+    }
+    web::set_text(web::by_id("task-count"), "3 sample tasks ready.")
+    web::on(web::by_id("add-task"), "click", "add_task")
+    web::on(web::by_id("clear-tasks"), "click", "clear_tasks")
+}

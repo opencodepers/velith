@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram } from "./modules.ts";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 /** Lex, parse, type-check and lower to typed IR. Throws CompileError. */
 export function compileSource(file: string, source: string): IrModule {

@@ -63,6 +63,14 @@ Rules:
 - Selective imports (`import m::{a, b}`), `import path::*`, folders, packages
   and `std::` are still planned.
 
+## Built-in `web` module (implemented, v0.7)
+
+`import web` (or `import web as alias`) imports the built-in DOM module for
+WebAssembly builds. It has no `.vel` file and is always available. Its
+functions and the `Node` type are described in
+[10-web-and-playground.md](10-web-and-playground.md). The browser playground
+accepts `import web`; other imports need files and give E0406 there.
+
 ## Visibility (planned, phase 2)
 
 - Items are private to their module by default.
@@ -115,6 +123,7 @@ arrive, and stays available without an import for small programs.
 | --- | --- |
 | Single file, no imports | Implemented (v0.1 core) |
 | `import name` / `import name as alias` | Implemented (v0.6, D-0026) |
+| Built-in `web` module (Wasm DOM API) | Implemented (v0.7, D-0027) |
 | Cycles and missing modules | Implemented (E0406) |
 | `pub` visibility | Planned (phase 2) |
 | Selective imports, folders and packages | Planned (phase 2) |

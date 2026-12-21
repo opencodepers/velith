@@ -69,7 +69,8 @@ export type IrExpr =
   | { kind: "index"; base: IrExpr; index: IrExpr; baseType: IrType; elemType: IrType; type: IrType; pos: Pos }
   | { kind: "if_expr"; cond: IrExpr; thenExpr: IrExpr; elseExpr: IrExpr; type: IrType; pos: Pos }
   | { kind: "push"; list: IrExpr; value: IrExpr; elemType: IrType; pos: Pos }
-  | { kind: "builtin"; name: BuiltinName; args: IrExpr[]; argTypes: IrType[]; type: IrType; pos: Pos };
+  | { kind: "builtin"; name: BuiltinName; args: IrExpr[]; argTypes: IrType[]; type: IrType; pos: Pos }
+  | { kind: "web"; op: string; args: IrExpr[]; type: IrType; pos: Pos };
 
 export interface IrMatchArm {
   variant: string;
@@ -114,6 +115,7 @@ export function exprType(e: IrExpr): IrType {
     case "index":
     case "if_expr":
     case "builtin":
+    case "web":
       return e.type;
     case "push":
       return "Unit";

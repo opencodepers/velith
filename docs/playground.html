@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Playground · Velith</title>
+  <meta name="description" content="Write Velith in your browser, press Run, and compile and execute the program in the page. The compiler runs locally.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the playground</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>playground</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Playground / Compile in the browser</p>
+    <h1 class="display">Write Velith, <em>run it here.</em></h1>
+    <p class="lead">The compiler is TypeScript bundled for this page. Edit the program, press Run, and the Wasm module is built and executed here. Nothing is sent to a server.</p>
+    <p class="built">No install · <code>import web</code> works · <a href="index.html">back to demos</a> · <a href="app.html">tasks app</a></p>
+
+    <div class="tool-grid pg-grid">
+      <section class="tool-card pg-editor-card" aria-labelledby="pg-ed-title">
+        <div class="tool-head">
+          <span class="label" id="pg-ed-title">Source</span>
+          <span class="meta" id="pg-meta">example 1 of 4</span>
+        </div>
+        <div class="pg-examples" role="group" aria-label="Examples" id="pg-examples"></div>
+        <label class="sr-only" for="pg-source">Velith source code</label>
+        <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="pg-status"></textarea>
+        <div class="actions">
+          <button id="pg-run" class="btn accent" type="button">Run</button>
+          <button id="pg-reset" class="btn ghost" type="button">Reset example</button>
+          <span class="meta pg-key">Ctrl + Enter</span>
+        </div>
+      </section>
+
+      <section class="tool-card pg-out-card" aria-labelledby="pg-out-title">
+        <div class="tool-head">
+          <span class="label" id="pg-out-title">Output</span>
+          <span class="meta" id="pg-status" aria-live="polite">Ready.</span>
+        </div>
+        <pre id="pg-output" class="pg-output" tabindex="0"></pre>
+        <pre id="pg-error" class="pg-error" role="alert" hidden></pre>
+        <div class="pg-live-wrap">
+          <span class="label">DOM demo target</span>
+          <p id="playground-live" class="pg-live">No DOM program has run yet.</p>
+        </div>
+        <p class="app-hint">A compile error shows its line, column and a caret under the source. Other imports fail with E0406; <code>import web</code> is built in.</p>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <span>velith playground · prose that runs</span>
+      <span><a href="app.html">Tasks app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="velith.js"></script>
+  <script src="playground-compiler.js"></script>
+  <script src="playground.js"></script>
+</body>
+</html>

@@ -2,6 +2,65 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0027: Web DOM module, tasks app and browser playground (v0.7)
+
+Date: 2026-12-21. Status: accepted. Spec changes in
+`docs/spec/10-web-and-playground.md`, `01-overview.md`, `06-modules.md`,
+`02-syntax.md` and `07-toolchain.md`.
+
+**Built-in `web` module.** `import web` resolves to a built-in module, not a
+`.vel` file. It exports `Node` and these functions: `by_id`, `create`,
+`append`, `set_text`, `set_attr`, `get_attr`, `get_value`, `set_value`, `on`,
+`clear_children` and `log`. `Node` is an opaque built-in type represented as
+an `i64` handle in Wasm; the JS host maps handles to real DOM elements in a
+handle table, with handle `0` as "no element". Strings cross the boundary as
+normal Velith String pointers; getter functions return fresh Wasm strings.
+This is small enough to document in one page and real enough for an app, and
+keeps generated code to plain Wasm imports in module `env` named `web_*`.
+The C back end does not implement the DOM; a program that uses `web` gets
+E0401 for native builds. `web` is a Wasm target module, like the DOM itself.
+
+**Event handlers.** `web::on(node, event, handler_name)` stores the handler
+name string. The JS glue looks up the exported top-level Wasm function with
+that name and calls it. A handler may take no arguments or one `Node`
+argument; the glue passes the element that was given to `web::on` (the event
+current target). This avoids closures and event objects while still making
+it possible to write several list-item handlers by inspecting attributes on
+the target node. Imported module functions, nested functions and generic
+instances are not Wasm exports, so they cannot be event handlers.
+
+**JS glue.** The existing dependency-free loader `demos/velith.js` (copied to
+`docs/velith.js`) gets the DOM imports and a handle table. It accepts an
+optional `{ document, onLog }` third argument to `Velith.instantiate` so the
+same loader works in the browser and with a small fake DOM in Node tests.
+There is no framework and no separate generated runtime file.
+
+**Tasks app.** `demos/tasks.vel` is a complete task list app on its own route
+`docs/app.html` in the existing design system. It uses a `Task` struct, a
+`Status` enum with `match`, a `List<Task>` of seed tasks, `if` expressions,
+interpolation and the DOM API. The DOM holds the task rows; Velith handlers
+add rows, toggle status on a row's button and clear the list. This keeps the
+app state in the page without adding mutable globals to the language. The
+existing ten-panel rail is unchanged; the app is linked from the top bar and
+rail footer.
+
+**Browser playground.** `docs/playground.html` is a route in the same design
+system, linked from the top bar. It compiles one file in the browser using
+the real TypeScript compiler bundle (`docs/playground-compiler.js`), built by
+`scripts/build_playground.mjs` with esbuild (a dev-only dependency). The
+bundle includes the parser, module loader, checker, IR builder and Wasm code
+generator. `import web` works; other imports need files and give E0406. The
+compiler runs locally with no server. Errors show the diagnostic code,
+message, line and column and hint in plain words. The playground runs the
+Wasm bytes with `Velith.instantiate` and the same DOM glue.
+
+Reason: a DOM module linked as Wasm imports makes web apps real without a
+new backend; an opaque handle type keeps the type checker honest; the same
+loader for app and playground avoids duplicate runtimes; compiling locally
+with the existing TypeScript compiler keeps one source of truth for language
+rules. Costs: the playground bundle is cached static JS, single-file only,
+and the DOM API is intentionally small.
+
 ## D-0026: Modules, `if` expressions, nested functions and string interpolation (v0.6)
 
 Date: 2026-12-21. Status: accepted. Spec changes in `docs/spec/02-syntax.md`,

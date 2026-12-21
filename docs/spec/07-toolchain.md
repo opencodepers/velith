@@ -24,13 +24,22 @@ source (.vel) + imported .vel files
        Wasm       -> .wasm binary
 ```
 
+### Browser compiler bundle (v0.7)
+
+`compiler/src/browser.ts` is the browser entry: it parses, loads, checks and
+emits Wasm for one file. `scripts/build_playground.mjs` bundles it with
+esbuild into `docs/playground-compiler.js` (esbuild is a dev-only dependency;
+no Node built-ins are in the bundle; `node:fs` and `node:path` use small
+browser shims). The playground page calls `VelithPlayground.compile(source)`,
+which returns Wasm bytes or a diagnostic with code, message, line and column.
+
 ### Front end
 
 | Stage | File | Job |
 | --- | --- | --- |
 | Lexer | `compiler/src/lexer.ts` | Turns text into tokens. Skips comments and spaces. Reports bad characters and unterminated strings or comments. |
 | Parser | `compiler/src/parser.ts` | Builds the AST from tokens. Reports syntax errors with a hint. |
-| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. |
+| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. `import web` resolves to the built-in DOM module (v0.7). |
 | Type checker | `compiler/src/checker.ts` | Infers and checks types. Builds the typed IR. Reports type errors. |
 
 ### Typed IR

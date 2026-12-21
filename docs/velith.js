@@ -41,9 +41,29 @@
     return v;
   }
 
-  function instantiate(bytes, onLine) {
+  function instantiate(bytes, onLine, options) {
     var instance = null;
     var lines = [];
+    var opts = options || {};
+    var doc = opts.document || (typeof document !== "undefined" ? document : null);
+    var onLog = typeof opts.onLog === "function" ? opts.onLog : null;
+
+    // DOM handle table (v0.7): a Velith Node is an i64 handle; this table maps
+    // it to the real element. Handle 0 means "no element".
+    var nodes = new Map();
+    var nextHandle = 1n;
+    function handleFor(el) {
+      if (!el) return 0n;
+      if (el.__velHandle && nodes.get(el.__velHandle) === el) return el.__velHandle;
+      var h = nextHandle++;
+      nodes.set(h, el);
+      try { el.__velHandle = h; } catch (e) {}
+      return h;
+    }
+    function nodeFor(h) {
+      if (typeof h === "bigint") return nodes.get(h) || null;
+      return nodes.get(BigInt(h)) || null;
+    }
 
     function memory() {
       return instance.exports.memory;
@@ -93,6 +113,73 @@
       },
       parse_f64: function (ptr) {
         return parseF64(readString(ptr));
+      },
+
+      // Built-in `web` DOM module (v0.7). See docs/spec/10-web-and-playground.md.
+      web_by_id: function (ptr) {
+        if (!doc) return 0n;
+        return handleFor(doc.getElementById(readString(ptr)));
+      },
+      web_create: function (ptr) {
+        if (!doc) return 0n;
+        return handleFor(doc.createElement(readString(ptr)));
+      },
+      web_append: function (parentHandle, childHandle) {
+        var parent = nodeFor(parentHandle);
+        var child = nodeFor(childHandle);
+        if (parent && child) parent.appendChild(child);
+      },
+      web_set_text: function (nodeHandle, ptr) {
+        var el = nodeFor(nodeHandle);
+        if (el) el.textContent = readString(ptr);
+      },
+      web_set_attr: function (nodeHandle, namePtr, valuePtr) {
+        var el = nodeFor(nodeHandle);
+        if (el) el.setAttribute(readString(namePtr), readString(valuePtr));
+      },
+      web_get_attr: function (nodeHandle, namePtr) {
+        var el = nodeFor(nodeHandle);
+        var name = readString(namePtr);
+        var value = el ? el.getAttribute(name) : "";
+        return writeString(value == null ? "" : String(value));
+      },
+      web_get_value: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        var value = el && el.value != null ? String(el.value) : "";
+        return writeString(value);
+      },
+      web_set_value: function (nodeHandle, ptr) {
+        var el = nodeFor(nodeHandle);
+        if (el) el.value = readString(ptr);
+      },
+      web_clear_children: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        if (!el) return;
+        while (el.firstChild) el.removeChild(el.firstChild);
+      },
+      web_on: function (nodeHandle, eventPtr, handlerPtr) {
+        var el = nodeFor(nodeHandle);
+        if (!el) return;
+        var eventName = readString(eventPtr);
+        var handlerName = readString(handlerPtr);
+        el.addEventListener(eventName, function (ev) {
+          var fn = instance && instance.exports[handlerName];
+          if (typeof fn !== "function") {
+            if (typeof console !== "undefined" && console.error) {
+              console.error("Velith web: event handler " + handlerName + " is not an exported function");
+            }
+            return;
+          }
+          var targetEl = (ev && ev.currentTarget) ? ev.currentTarget : el;
+          var targetHandle = handleFor(targetEl);
+          if (fn.length >= 1) fn(targetHandle);
+          else fn();
+        });
+      },
+      web_log: function (ptr) {
+        var text = readString(ptr);
+        if (onLog) onLog(text);
+        else if (typeof console !== "undefined" && console.log) console.log(text);
       },
     };
 
@@ -231,6 +318,28 @@
       );
     }
     return Promise.resolve(legacyCopy(text));
+  }
+
+  /** Bind the dark/light theme switch on tool pages that do not call boot(). */
+  function initTheme() {
+    var docEl = document.documentElement;
+    var themeBtn = document.getElementById("themeBtn");
+    var themeTxt = document.getElementById("themeTxt");
+    function applyTheme(t) {
+      docEl.setAttribute("data-theme", t);
+      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : "Light";
+      if (themeBtn) themeBtn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    }
+    var savedTheme = null;
+    try { savedTheme = localStorage.getItem("velith-theme"); } catch (e) {}
+    applyTheme(savedTheme === "light" ? "light" : "dark");
+    if (themeBtn) {
+      themeBtn.addEventListener("click", function () {
+        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        try { localStorage.setItem("velith-theme", next); } catch (e) {}
+      });
+    }
   }
 
   var booted = false;
@@ -548,6 +657,7 @@
     instantiate: instantiate,
     load: load,
     highlightVelith: highlightVelith,
+    initTheme: initTheme,
     boot: boot,
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

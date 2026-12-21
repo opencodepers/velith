@@ -19,8 +19,9 @@ import type {
 } from "./ast.ts";
 import { err } from "./diagnostics.ts";
 import { parseProgram } from "./parser.ts";
+import { WEB_FUNCTIONS, webExportName } from "./web.ts";
 
-type ExportKind = "fn" | "struct" | "enum";
+type ExportKind = "fn" | "struct" | "enum" | "type";
 
 interface ImportTarget {
   alias: string;
@@ -51,6 +52,7 @@ class ModuleLoader {
   private completed: LoadedModule[] = [];
   private counter = 0;
   private rootPath = "";
+  private builtinWeb: LoadedModule | null = null;
 
   loadRoot(file: string, source: string): Program {
     const abs = resolve(file);
@@ -77,6 +79,10 @@ class ModuleLoader {
       const alias = imp.alias ? imp.alias.name : imp.module.name;
       if (imports.has(alias)) {
         throw err("E0406", `module alias \`${alias}\` is imported more than once`, imp.alias ? imp.alias.pos : imp.module.pos, alias.length, "give each import a different alias");
+      }
+      if (imp.module.name === "web") {
+        imports.set(alias, { alias, pos: imp.pos, module: this.webModule() });
+        continue;
       }
       const targetPath = resolve(dirname(absPath), `${imp.module.name}.vel`);
       const cycleIdx = this.loading.get(targetPath);
@@ -140,6 +146,17 @@ class ModuleLoader {
     return loaded;
   }
 
+  private webModule(): LoadedModule {
+    if (this.builtinWeb) return this.builtinWeb;
+    const exports = new Map<string, { canonical: string; kind: ExportKind }>();
+    exports.set("Node", { canonical: "__web__Node", kind: "type" });
+    for (const op of Object.keys(WEB_FUNCTIONS)) {
+      exports.set(op, { canonical: webExportName(op), kind: "fn" });
+    }
+    this.builtinWeb = { path: "<builtin:web>", prefix: "__web__", exports, items: [] };
+    return this.builtinWeb;
+  }
+
   private cycleError(program: Program, absPath: string): never {
     const idx = this.loading.get(absPath) ?? 0;
     const cycle = [...this.stack.slice(idx), absPath].map((p) => basename(p)).join(" -> ");
@@ -187,6 +204,13 @@ class ModuleLoader {
     } else if (ctx.own.has(name)) {
       const exp = ctx.own.get(name)!;
       if (exp.kind !== "fn") name = exp.canonical;
+    } else if (name === "Node") {
+      for (const target of ctx.imports.values()) {
+        if (target.module.path === "<builtin:web>") {
+          name = "__web__Node";
+          break;
+        }
+      }
     }
     return { ...te, name, args: te.args.map((a) => this.rewriteType(a, ctx)) };
   }

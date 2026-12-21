@@ -4,15 +4,17 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.6.0, Phase 1 complete). The language core
+> Status: early development (v0.7.0, Phase 1 complete). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
 > structs, enums with `match`, `List<T>`, generic functions, modules and
 > `import`/`as`, string interpolation, the built-ins `len`, `str`,
 > `to_string`, `int`, `float`, `assert` and `push`, type inference, native
 > builds and a Wasm back end for numbers, booleans, text, lists, structs,
-> enums and `match`, with memory freeing. Syntax and features can change
-> before v1.0.
+> enums and `match`, with memory freeing. v0.7 adds the built-in `web` DOM
+> module for Wasm, a real task list app written in Velith, and a browser
+> playground that compiles and runs Velith in the page. Syntax and features
+> can change before v1.0.
 
 ## Live demos
 
@@ -24,6 +26,16 @@ One screen, ten demos: pick one in the left rail (or with keys 1 to 9 and
 the source. The tenth demo, `ledger.vel`, is built from three Velith files
 with imports. Each demo has a share link, and the theme switch in the top bar
 is saved in `localStorage`.
+
+Two more pages use the same design system:
+
+- **Tasks app:** https://opencodepers.github.io/velith/app.html — a real
+  interactive task list written in Velith (`demos/tasks.vel`) with `import
+  web`, lists, structs, `match`, interpolation and DOM events.
+- **Playground:** https://opencodepers.github.io/velith/playground.html —
+  edit Velith source in the browser and press Run. The TypeScript compiler
+  is bundled for the page, so compilation is local and nothing is sent to a
+  server. It has four ready examples and plain errors with line and column.
 
 The demo sources are in [`demos/`](demos/) and the site is in [`docs/`](docs/).
 The design reference is [`docs/design-system.html`](docs/design-system.html):
@@ -95,9 +107,13 @@ npm test
 # Rebuild the demo site modules and check them
 node scripts/build_demos.mjs
 node scripts/check_demos.mjs
+
+# Rebuild the browser playground compiler bundle (needs esbuild)
+cd compiler && npm install && cd ..
+node scripts/build_playground.mjs
 ```
 
-## What works today (v0.6.0)
+## What works today (v0.7.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -116,6 +132,21 @@ node scripts/check_demos.mjs
 - Strings: literals, `+` concatenation, `==`/`!=`, `len`, `str`/`to_string`,
   and interpolation (`"total: {x}"`) with `\{` and `\}` for literal braces.
 - Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`.
+- Built-in `web` DOM module for Wasm (D-0027): `import web` gives `by_id`,
+  `create`, `append`, `set_text`, `set_attr`, `get_attr`, `get_value`,
+  `set_value`, `on`, `clear_children` and `log`. Handles are real `i64`
+  integers mapped to DOM elements by the small `velith.js` loader; event
+  handlers call exported Wasm functions by name with no argument or one
+  `Node` target. Wasm imports are `env.web_*` and only used ones are linked.
+  The C back end rejects `web` with E0401.
+- Tasks app (`docs/app.html`, `demos/tasks.vel`): a complete interactive
+  list app written in Velith with structs, an enum, `match`, a list,
+  interpolation, `if` and the DOM API. It runs from real Wasm on the site.
+- Browser playground (`docs/playground.html`): a local TypeScript compiler
+  bundle (`docs/playground-compiler.js`, built by `scripts/build_playground.mjs`
+  with esbuild) compiles source in the page and runs it with the same
+  loader. Four examples, plain compile errors with line and column, and
+  `import web` works; other imports give E0406.
 - Typed IR shared by the back ends.
 - C99 back end: built with `clang` (LLVM) or `gcc` into a native binary.
 - WebAssembly back end: writes a `.wasm` binary directly. Supports numbers,
@@ -125,17 +156,21 @@ node scripts/check_demos.mjs
   structs/enums at scope end.
 - Demo site with ten real demos on GitHub Pages, built as one screen with
 a fixed rail (chips on a phone), dark and light themes, real error
-messages, Reset, Copy, keyboard control and a share link per demo.
+messages, Reset, Copy, keyboard control and a share link per demo. The
+tasks app and playground are separate pages in the same style, linked from
+the top bar; the ten-panel rail is unchanged.
 - Design system in `docs/design-system.html`: tokens, type, mark, components,
 motion, scrollbar rules and voice. The demo site uses those tokens as the
 only source of colour, type, spacing, radius and motion.
 
 Known limits: nested functions cannot capture variables (E0318); closures
 and function values are not built; imports are whole-file only with no `pub`
-visibility; the C back end does not free heap memory yet; reference cycles
-in Wasm are not collected; WebAssembly DOM APIs and a browser playground are
-not built yet. Planned next: the standard library, formatter, linter, test
-runner and package manager. See [ROADMAP.md](ROADMAP.md)
+visibility; the C back end does not free heap memory yet and rejects the
+`web` module with E0401; reference cycles in Wasm are not collected; the DOM
+API has no query selector, style setter, event object or fetch helper, and
+handlers cannot capture variables; the playground compiles one file, so
+other imports give E0406. Planned next: the standard library, formatter,
+linter, test runner and package manager. See [ROADMAP.md](ROADMAP.md)
 and [TASKS.md](TASKS.md).
 
 ## Repository layout
@@ -144,10 +179,10 @@ and [TASKS.md](TASKS.md).
 | --- | --- |
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
-| `demos/` | Velith demo sources, the single-file Wasm loader and a README |
-| `docs/` | Spec in `docs/spec/`, the design system in `docs/design-system.html` and the static demo site served by GitHub Pages |
+| `demos/` | Velith demo sources (`tasks.vel` is the app), the single-file Wasm loader with DOM glue and a README |
+| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`) and the playground (`playground.html`) served by GitHub Pages |
 | `examples/` | Runnable example programs |
-| `scripts/` | Repository lint, demo build and demo check scripts |
+| `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build |
 | `.github/workflows/` | CI: tests on Linux, macOS and Windows, lint, secret scan, dependency review |
 | `PROGRESS.md` | What is done and what comes next |
 | `TASKS.md` | Open tasks, grouped by phase |

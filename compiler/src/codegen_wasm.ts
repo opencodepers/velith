@@ -19,6 +19,7 @@
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
 import { exprType, listElemType } from "./ir.ts";
+import { WEB_FUNCTION_ORDER, WEB_FUNCTIONS, webImportName } from "./web.ts";
 
 const I32 = 0x7f;
 const I64 = 0x7e;
@@ -1107,6 +1108,10 @@ function rejectUnsupported(mod: IrModule): void {
         checkExpr(e.list);
         checkExpr(e.value);
         return;
+      case "web":
+        ensure(e.type, e.pos);
+        for (const a of e.args) checkExpr(a);
+        return;
     }
   };
   const checkBlock = (b: IrBlock): void => {
@@ -2073,6 +2078,33 @@ class WasmFunction {
         }
         return;
       }
+      case "web": {
+        const argTemps: { idx: number; type: IrType }[] = [];
+        for (const a of e.args) {
+          const at = exprType(a);
+          this.expr(a);
+          const t = this.declareTemp(at);
+          this.setLocal(t);
+          argTemps.push({ idx: t, type: at });
+        }
+        for (const a of argTemps) this.getLocal(a.idx);
+        this.op(0x10);
+        this.w.uleb(this.ctx.importIndex(webImportName(e.op)));
+        let resT: number | null = null;
+        if (e.type !== "Unit") {
+          resT = this.declareTemp(e.type);
+          this.setLocal(resT);
+        }
+        for (let k = argTemps.length - 1; k >= 0; k--) {
+          const a = argTemps[k]!;
+          if (this.isHeap(a.type)) {
+            this.getLocal(a.idx);
+            this.dropTop(a.type);
+          }
+        }
+        if (resT !== null) this.getLocal(resT);
+        return;
+      }
       case "push": {
         const listType = exprType(e.list);
         this.expr(e.list);
@@ -2196,6 +2228,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   let usesStrF64 = false;
   let usesParseI64 = false;
   let usesParseF64 = false;
+  const webOps = new Set<string>();
   const literalPointers = new Map<string, number>();
   const literalBytes: { ptr: number; bytes: number[] }[] = [];
   let dataOffset = 16;
@@ -2281,6 +2314,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
         visitType(e.type);
         for (const t of e.argTypes) visitType(t);
         e.args.forEach(scanExpr);
+        return;
+      case "web":
+        webOps.add(e.op);
+        visitType(e.type);
+        for (const a of e.args) scanExpr(a);
         return;
       case "struct_lit":
         visitType(e.type);
@@ -2414,6 +2452,14 @@ export function generateWasm(mod: IrModule): Uint8Array {
   if (usesStrF64) addImport("str_f64", [F64], [I32]);
   if (usesParseI64) addImport("parse_i64", [I32], [I64]);
   if (usesParseF64) addImport("parse_f64", [I32], [F64]);
+  for (const op of WEB_FUNCTION_ORDER) {
+    if (!webOps.has(op)) continue;
+    const spec = WEB_FUNCTIONS[op]!;
+    const val = (t: string): number => (t === "String" ? I32 : t === "Node" ? I64 : 0);
+    const params = spec.params.map(val);
+    const results = spec.ret === "Unit" ? [] : [val(spec.ret)];
+    addImport(webImportName(op), params, results);
+  }
 
   // Runtime helper types.
   const helperBase = importDefs.length;

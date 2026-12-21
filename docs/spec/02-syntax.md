@@ -4,8 +4,9 @@ Status: the syntax below is implemented in the compiler (v0.1 core plus
 structs, enums, `match`, lists and generic functions, v0.2; String
 concatenation, `to_string` and the Wasm String target, v0.3; `for x in list`,
 Wasm lists/structs/enums/`match` and memory freeing, v0.5; modules/imports,
-`if` expressions, nested functions and string interpolation, v0.6). Items
-marked planned are not parsed yet.
+`if` expressions, nested functions and string interpolation, v0.6; the
+built-in `web` module and its `Node` type, v0.7). Items marked planned are
+not parsed yet.
 
 ## Lexical rules
 

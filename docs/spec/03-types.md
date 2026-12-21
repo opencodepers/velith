@@ -23,6 +23,7 @@ interpolation in v0.6). Items marked planned are not built yet.
 | `Bool` | `true` or `false` | |
 | `String` | immutable UTF-8 text | no null value; an empty string is `""` |
 | `Unit` | the type with one value | written `Unit`; the result of `print` and of functions with no return value |
+| `Node` | opaque web DOM element handle | v0.7; only values from the built-in `web` module; represented as an `i64` handle in Wasm |
 
 Integer overflow wraps. It does not trap. This matches the machine
 instruction and keeps `Int` fast. Checked arithmetic (`+%`, `checked_add`)
