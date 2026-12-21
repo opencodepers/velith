@@ -1,41 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rock, paper, scissors · Velith demos</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rock paper scissors · Velith demos</title>
+  <meta http-equiv="refresh" content="0; url=index.html#rps">
+  <link rel="canonical" href="index.html#rps">
+  <script>location.replace("index.html#rps");</script>
 </head>
 <body>
-<main class="page">
-<header class="top">
-  <a class="brand" href="index.html"><span class="dot"></span>Velith</a>
-  <nav>
-    <a href="index.html">All demos</a>
-    <a href="https://github.com/opencodepers/velith">GitHub</a>
-  </nav>
-</header>
-
-<h1>Rock, paper, scissors</h1>
-<p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/rps.vel">View the .vel source</a>.</p>
-<p class="intro" data-output></p>
-
-<section class="panel">
-  <div class="buttons">
-    <button type="button" data-call="play" data-args="player:Int=0,seed:Seed" data-returns="String">Rock</button>
-    <button type="button" data-call="play" data-args="player:Int=1,seed:Seed" data-returns="String">Paper</button>
-    <button type="button" data-call="play" data-args="player:Int=2,seed:Seed" data-returns="String">Scissors</button>
-  </div>
-</section>
-
-<section class="result-panel">
-  <h2>Result</h2>
-  <pre class="result" data-result aria-live="polite">Pick a move.</pre>
-</section>
-
-<footer>The game rules and names are in the Velith function <code>play</code>. The page only passes a number for your move and the current time as a seed.</footer>
-</main>
-<script src="velith.js"></script>
-<script>Velith.start({ wasm: "demos/rps.wasm" });</script>
+  <p>Built in Velith. <a href="index.html#rps">Open the rock paper scissors demo</a>.</p>
 </body>
 </html>

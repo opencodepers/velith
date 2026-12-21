@@ -1,54 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Calculator · Velith demos</title>
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculator · Velith demos</title>
+  <meta http-equiv="refresh" content="0; url=index.html#calculator">
+  <link rel="canonical" href="index.html#calculator">
+  <script>location.replace("index.html#calculator");</script>
 </head>
 <body>
-<main class="page">
-<header class="top">
-  <a class="brand" href="index.html"><span class="dot"></span>Velith</a>
-  <nav>
-    <a href="index.html">All demos</a>
-    <a href="https://github.com/opencodepers/velith">GitHub</a>
-  </nav>
-</header>
-
-<h1>Calculator</h1>
-<p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/calculator.vel">View the .vel source</a>.</p>
-<p class="intro" data-output></p>
-
-<section class="panel">
-  <div class="field">
-    <label for="a">First number</label>
-    <input id="a" type="number" value="12.5" step="any" inputmode="decimal">
-  </div>
-  <div class="field">
-    <label for="op">Operation</label>
-    <select id="op">
-      <option value="0">Add (+)</option>
-      <option value="1">Subtract (-)</option>
-      <option value="2">Multiply (*)</option>
-      <option value="3">Divide (/)</option>
-    </select>
-  </div>
-  <div class="field">
-    <label for="b">Second number</label>
-    <input id="b" type="number" value="3.5" step="any" inputmode="decimal">
-  </div>
-  <button type="button" data-call="calc" data-args="a:Float,op:Int,b:Float" data-returns="String">Calculate</button>
-</section>
-
-<section class="result-panel">
-  <h2>Result</h2>
-  <pre class="result" data-result aria-live="polite">Press Calculate.</pre>
-</section>
-
-<footer>Output comes from the Velith function <code>calc</code> compiled to WebAssembly.</footer>
-</main>
-<script src="velith.js"></script>
-<script>Velith.start({ wasm: "demos/calculator.wasm" });</script>
+  <p>Built in Velith. <a href="index.html#calculator">Open the calculator demo</a>.</p>
 </body>
 </html>

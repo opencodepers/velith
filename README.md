@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.3.0, Phase 1). The language core works:
+> Status: early development (v0.4.0, Phase 1). The language core works:
 > functions, `let`/`var`, `if`/`else`, `while`, `Int`, `Float`, `Bool`,
 > `String`, `Unit`, structs, enums with `match`, `List<T>`, generic
 > functions, the built-ins `len`, `str`, `to_string`, `int`, `float`,
@@ -13,10 +13,18 @@ from one codebase.
 
 ## Live demos
 
-Real demos written in Velith, compiled to WebAssembly and run in your
+Six real demos written in Velith, compiled to WebAssembly and run in your
 browser: **https://opencodepers.github.io/velith/**
 
+One screen, six demos: pick one in the left rail (or with keys 1 to 6), run
+it in place, read the `.vel` source beside it and copy the source. Each demo
+has a share link, and the theme switch in the top bar is saved in
+`localStorage`.
+
 The demo sources are in [`demos/`](demos/) and the site is in [`docs/`](docs/).
+The design reference is [`docs/design-system.html`](docs/design-system.html):
+the tokens, type faces, mark, components, motion and scrollbar rules that
+the site follows.
 See [demos/README.md](demos/README.md) to build and run it yourself.
 
 ## Goals
@@ -85,7 +93,7 @@ node scripts/build_demos.mjs
 node scripts/check_demos.mjs
 ```
 
-## What works today (v0.3.0)
+## What works today (v0.4.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Type checker with local inference: return types, `let` types, integer
@@ -101,7 +109,12 @@ node scripts/check_demos.mjs
   booleans, `String`, generic scalar and String instances, string
   concatenation, `int`/`float` conversions and `assert`. Lists, structs,
   enums and `match` return error E0401.
-- Demo site with five real demos on GitHub Pages.
+- Demo site with six real demos on GitHub Pages, built as one screen with
+a fixed rail (chips on a phone), dark and light themes, real error
+messages, Reset, Copy, keyboard control and a share link per demo.
+- Design system in `docs/design-system.html`: tokens, type, mark, components,
+motion, scrollbar rules and voice. The demo site uses those tokens as the
+only source of colour, type, spacing, radius and motion.
 
 Known limits: list and string heap memory is not freed yet; Wasm does not
 support lists, structs or enums yet. Planned next: modules and `import`,
@@ -116,7 +129,7 @@ and [TASKS.md](TASKS.md).
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, CLI |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources, the single-file Wasm loader and a README |
-| `docs/` | Spec in `docs/spec/` and the static demo site served by GitHub Pages |
+| `docs/` | Spec in `docs/spec/`, the design system in `docs/design-system.html` and the static demo site served by GitHub Pages |
 | `examples/` | Runnable example programs |
 | `scripts/` | Repository lint, demo build and demo check scripts |
 | `.github/workflows/` | CI: tests on Linux, macOS and Windows, lint, secret scan, dependency review |
@@ -127,6 +140,7 @@ and [TASKS.md](TASKS.md).
 
 ## Documentation
 
+- [Design system](docs/design-system.html)
 - [Specification index](docs/spec/README.md)
 - [Language overview](docs/spec/01-overview.md)
 - [Roadmap](ROADMAP.md)

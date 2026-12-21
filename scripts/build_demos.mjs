@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Build every demos/*.vel to docs/demos/<name>.wasm and copy the loader to docs/velith.js.
+// Build every demos/*.vel to docs/demos/<name>.wasm, copy each .vel source to docs/demos/,
+// and copy the loader to docs/velith.js.
 // Run from the repository root: node scripts/build_demos.mjs
 
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -33,7 +34,8 @@ for (const file of files) {
   }
   const out = join(outDir, `${name}.wasm`);
   writeFileSync(out, bytes);
-  console.log(`built docs/demos/${name}.wasm (${bytes.length} bytes)`);
+  copyFileSync(join(demosDir, file), join(outDir, file));
+  console.log(`built docs/demos/${name}.wasm (${bytes.length} bytes) + copied ${name}.vel`);
 }
 
 copyFileSync(join(demosDir, "velith.js"), join(root, "docs", "velith.js"));
