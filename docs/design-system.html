@@ -1,0 +1,920 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velith Design System</title>
+<meta name="description" content="The Velith design system: colour, type, space, motion, components and voice. Sharp, fast, quiet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ------------------------------------------------------------------
+   Velith design system 1.0
+   Dark is the default. Light is a full second theme, same tokens.
+------------------------------------------------------------------- */
+:root{
+  --serif:"Instrument Serif",Georgia,"Times New Roman",serif;
+  --sans:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+
+  --ease:cubic-bezier(.16,1,.3,1);
+  --ease-move:cubic-bezier(.65,0,.35,1);
+  --ease-soft:cubic-bezier(.4,0,.2,1);
+  --t-1:120ms; --t-2:220ms; --t-3:320ms; --t-4:600ms;
+
+  --r-1:2px; --r-2:6px; --r-3:10px; --r-4:16px; --r-5:24px; --r-full:999px;
+
+  --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--s-6:32px;--s-7:48px;--s-8:64px;--s-9:96px;
+
+  --accent:#FF4B1F; --on-accent:#0A0A0B;
+  --ok:#2FBF71; --warn:#E0A030; --bad:#FF5C5C; --info:#5B8CFF;
+}
+:root,[data-theme="dark"]{
+  --bg:#08080A; --surface:#0E0E11; --surface-2:#15151A; --surface-3:#1D1D24;
+  --line:#26262E; --line-strong:#3C3C47;
+  --text:#F2EFE7; --muted:#9C9A93; --faint:#6C6A66;
+  --dot:rgba(242,239,231,.055);
+  --glass:rgba(8,8,10,.78);
+  --shadow-2:0 14px 34px -14px rgba(0,0,0,.8);
+  --shadow-3:0 34px 80px -24px rgba(0,0,0,.9);
+  --ring:0 0 0 2px #08080A, 0 0 0 4px #F2EFE7;
+}
+[data-theme="light"]{
+  --bg:#F4F1EA; --surface:#FBFAF6; --surface-2:#EFEBE2; --surface-3:#E6E1D5;
+  --line:#DDD8CC; --line-strong:#BDB6A6;
+  --text:#141417; --muted:#5E5C57; --faint:#8A8780;
+  --dot:rgba(20,20,23,.08);
+  --glass:rgba(244,241,234,.82);
+  --accent:#C43A10; --on-accent:#FFFDF8;
+  --shadow-2:0 14px 34px -14px rgba(20,20,23,.2);
+  --shadow-3:0 34px 80px -24px rgba(20,20,23,.28);
+  --ring:0 0 0 2px #F4F1EA, 0 0 0 4px #141417;
+}
+
+*{box-sizing:border-box}
+html{scrollbar-color:var(--line-strong) transparent}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font:400 15px/1.6 var(--sans); letter-spacing:-.005em;
+  -webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size:26px 26px;
+  transition:background-color var(--t-3) var(--ease-soft), color var(--t-3) var(--ease-soft);
+}
+::selection{background:var(--accent); color:var(--on-accent)}
+button,input,textarea{font:inherit; color:inherit}
+a{color:inherit}
+:focus-visible{outline:none; box-shadow:var(--ring); border-radius:4px}
+
+/* every scrollbar gets the same treatment */
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--line-strong);border:3px solid var(--bg);border-radius:999px}
+*::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+
+.skip{position:absolute;left:-999px;top:8px;background:var(--text);color:var(--bg);padding:8px 12px;border-radius:var(--r-2);z-index:50}
+.skip:focus{left:12px}
+
+/* top bar */
+.top{
+  position:sticky; top:0; z-index:20;
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+  padding:12px clamp(16px,3vw,28px);
+  border-bottom:1px solid var(--line);
+  background:var(--glass); backdrop-filter:saturate(160%) blur(18px);
+}
+.brand{display:flex; align-items:center; gap:12px; min-width:0}
+.brand svg{width:26px;height:26px;color:var(--text);flex:none}
+.brand b{font:600 16px/1 var(--sans); letter-spacing:-.02em}
+.brand small{
+  font:500 10.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase;
+  color:var(--faint); padding-left:12px; border-left:1px solid var(--line); white-space:nowrap;
+}
+.top-right{display:flex; align-items:center; gap:8px}
+.pill-btn{
+  display:inline-flex; align-items:center; gap:8px; height:34px; padding:0 12px;
+  background:transparent; border:1px solid var(--line-strong); border-radius:var(--r-full);
+  font-size:12.5px; font-weight:500; cursor:pointer;
+  transition:background var(--t-1), border-color var(--t-1), transform var(--t-1);
+}
+.pill-btn:hover{background:var(--surface-2)}
+.pill-btn:active{transform:scale(.97)}
+.pill-btn .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+
+/* shell */
+.shell{
+  display:grid; grid-template-columns:236px minmax(0,1fr);
+  max-width:1360px; margin:0 auto; min-height:calc(100vh - 59px);
+}
+.rail{
+  position:sticky; top:59px; align-self:start;
+  height:calc(100vh - 59px); overflow:auto;
+  padding:30px 16px 24px; border-right:1px solid var(--line);
+}
+.rail nav{display:flex; flex-direction:column; gap:2px}
+.rail button{
+  display:flex; align-items:baseline; gap:14px; width:100%;
+  padding:9px 10px; text-align:left; background:none; border:0; border-radius:var(--r-3);
+  color:var(--muted); font-size:14px; cursor:pointer;
+  transition:background var(--t-1) var(--ease-soft), color var(--t-1) var(--ease-soft);
+}
+.rail button .n{font:500 10.5px/1 var(--mono); letter-spacing:.08em; color:var(--faint); width:18px; flex:none}
+.rail button:hover{color:var(--text); background:var(--surface)}
+.rail button[aria-current="true"]{color:var(--text); background:var(--surface-2)}
+.rail button[aria-current="true"] .n{color:var(--accent)}
+.rail-foot{margin-top:28px; padding:16px 10px 0; border-top:1px solid var(--line); font-size:12px; line-height:1.55; color:var(--faint)}
+.rail-foot kbd{font:500 10.5px/1 var(--mono); border:1px solid var(--line-strong); border-radius:4px; padding:2px 5px; color:var(--muted)}
+
+main{padding:46px clamp(20px,4.2vw,60px) 110px; min-width:0}
+.panel{display:none}
+.panel.on{display:block; animation:rise var(--t-4) var(--ease) both}
+@keyframes rise{from{opacity:0; transform:translateY(12px)}to{opacity:1; transform:none}}
+
+/* type */
+.kicker{
+  margin:0 0 16px; font:500 11px/1 var(--mono); letter-spacing:.16em; text-transform:uppercase; color:var(--accent);
+}
+.display{
+  margin:0 0 20px; font:400 clamp(42px,6.4vw,80px)/.96 var(--serif);
+  letter-spacing:-.018em; text-wrap:balance;
+}
+.display em{font-style:italic; color:var(--accent)}
+.lead{margin:0 0 34px; max-width:62ch; font-size:18px; line-height:1.55; color:var(--muted)}
+h2.sec{
+  display:flex; align-items:center; gap:12px;
+  margin:44px 0 16px; padding-top:18px; border-top:1px solid var(--line);
+  font:500 11px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--muted);
+}
+h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
+.note{margin:10px 0 0; font-size:13px; color:var(--faint); max-width:66ch}
+
+/* grids + cards */
+.g2{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
+.g3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px}
+.g4{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px}
+.card{
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4);
+  padding:22px 24px;
+}
+.card h3{margin:0 0 6px; font:600 15px/1.3 var(--sans); letter-spacing:-.01em}
+.card p{margin:0; font-size:13.5px; line-height:1.55; color:var(--muted)}
+.card .idx{font:500 10.5px/1 var(--mono); letter-spacing:.12em; color:var(--accent); display:block; margin-bottom:14px}
+
+/* mark */
+.mark-stage{
+  display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap;
+  padding:30px 30px; border-radius:var(--r-4);
+  background:
+    linear-gradient(var(--surface),var(--surface)) padding-box,
+    repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 40px) border-box;
+  border:1px solid var(--line);
+}
+.mark-big{display:flex; align-items:center; gap:18px}
+.mark-big svg{width:72px; height:72px}
+.mark-big .word{font:600 40px/1 var(--sans); letter-spacing:-.045em}
+.mark-sizes{display:flex; align-items:flex-end; gap:22px; color:var(--muted)}
+.mark-sizes svg{display:block}
+
+/* swatches */
+.swatches{display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); gap:10px}
+.swatch{
+  position:relative; display:flex; flex-direction:column; justify-content:space-between;
+  height:116px; padding:12px 13px; border-radius:var(--r-3); border:1px solid var(--line);
+  text-align:left; cursor:pointer; background:none; overflow:hidden;
+  transition:transform var(--t-1) var(--ease), border-color var(--t-1);
+}
+.swatch:hover{transform:translateY(-3px); border-color:var(--line-strong)}
+.swatch .nm{font:500 12px/1 var(--mono); letter-spacing:.02em; color:var(--sw-text)}
+.swatch .hx{font:400 11px/1 var(--mono); color:var(--sw-text); opacity:.72}
+.swatch.wide{grid-column:span 2}
+.role-table{width:100%; border-collapse:collapse; margin-top:4px}
+.role-table th,.role-table td{padding:9px 10px; text-align:left; border-bottom:1px solid var(--line); font-size:13px}
+.role-table th{font:500 10.5px/1 var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--faint)}
+.role-table td:first-child{font-family:var(--mono); font-size:12px; color:var(--accent)}
+.role-table td{color:var(--muted)}
+.role-table tr:last-child td{border-bottom:0}
+.contrast{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px}
+.chip{
+  display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:var(--r-full);
+  border:1px solid var(--line); font:500 11px/1 var(--mono); color:var(--muted);
+}
+.chip b{color:var(--text); font-weight:500}
+
+/* type specimens */
+.spec{padding:20px 0; border-bottom:1px solid var(--line)}
+.spec:first-of-type{border-top:1px solid var(--line)}
+.spec-row{display:flex; align-items:baseline; justify-content:space-between; gap:20px; margin-bottom:10px}
+.spec-row .tag{font:500 10.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--faint); white-space:nowrap}
+.spec .sample{margin:0; color:var(--text)}
+.s-display{font:400 clamp(38px,5.6vw,68px)/1 var(--serif); letter-spacing:-.02em}
+.s-h1{font:600 clamp(30px,4vw,44px)/1.04 var(--sans); letter-spacing:-.04em}
+.s-h2{font:600 26px/1.12 var(--sans); letter-spacing:-.03em}
+.s-lead{font:400 19px/1.5 var(--sans); color:var(--muted)}
+.s-body{font:400 16px/1.6 var(--sans)}
+.s-small{font:400 13.5px/1.5 var(--sans); color:var(--muted)}
+.s-label{font:500 11px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--muted)}
+.s-code{font:400 14px/1.7 var(--mono)}
+.tester{
+  display:flex; flex-direction:column; gap:10px; padding:22px 24px; margin-bottom:6px;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4);
+}
+.tester label{font:500 10.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--faint)}
+.tester input{
+  width:100%; background:transparent; border:0; border-bottom:1px solid var(--line-strong);
+  padding:6px 0 10px; font:400 clamp(26px,3.6vw,40px)/1.1 var(--serif); letter-spacing:-.015em; color:var(--text);
+}
+.tester input:focus{outline:none; border-bottom-color:var(--accent)}
+
+/* space + shape */
+.space-row{display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap; padding:22px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4)}
+.space-bar{display:flex; flex-direction:column; align-items:center; gap:8px}
+.space-bar i{display:block; background:var(--accent); border-radius:2px; opacity:.9}
+.space-bar span{font:400 10.5px/1 var(--mono); color:var(--faint)}
+.radii{display:flex; gap:12px; flex-wrap:wrap}
+.radii div{
+  width:78px; height:64px; display:flex; align-items:flex-end; padding:8px;
+  background:var(--surface-2); border:1px solid var(--line-strong);
+  font:400 10.5px/1 var(--mono); color:var(--faint);
+}
+.gridviz{display:grid; grid-template-columns:repeat(12,1fr); gap:6px; padding:22px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4)}
+.gridviz i{height:44px; background:var(--surface-3); border-radius:3px}
+.gridviz i:nth-child(3n+1){background:var(--accent); opacity:.75}
+.elev{display:grid; grid-template-columns:repeat(3,1fr); gap:14px}
+.elev div{padding:18px; border-radius:var(--r-3); background:var(--surface); border:1px solid var(--line); font:400 11px/1.5 var(--mono); color:var(--faint)}
+.elev div:nth-child(2){box-shadow:var(--shadow-2); border-color:transparent}
+.elev div:nth-child(3){box-shadow:var(--shadow-3); border-color:transparent}
+.scrolldemo{
+  height:118px; overflow:auto; padding:16px 18px; margin-top:0;
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4);
+  font-size:13.5px; color:var(--muted);
+}
+.scrolldemo p{margin:0 0 12px}
+
+/* motion */
+.ease-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:14px}
+.ease-card{padding:18px 18px 22px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4)}
+.ease-card h4{margin:0 0 2px; font:500 12px/1.4 var(--mono); letter-spacing:.04em}
+.ease-card small{display:block; font:400 10.5px/1.4 var(--mono); color:var(--faint); margin-bottom:8px}
+.ease-card svg{display:block; width:100%; height:96px; overflow:visible}
+.ease-card .rail-line{stroke:var(--line); stroke-width:1}
+.ease-card .curve{fill:none; stroke:var(--text); stroke-width:1.5; stroke-linecap:round}
+.ease-card .runner{fill:var(--accent)}
+.run-btn{
+  margin-top:12px; padding:6px 11px; border-radius:var(--r-full);
+  border:1px solid var(--line-strong); background:transparent; cursor:pointer;
+  font:500 11px/1 var(--mono); color:var(--muted);
+}
+.run-btn:hover{color:var(--text); border-color:var(--muted)}
+
+/* components */
+.specimen{padding:26px; background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4)}
+.specimen + .specimen{margin-top:14px}
+.specimen > .label{font:500 10.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--faint); margin:0 0 16px}
+.row{display:flex; flex-wrap:wrap; align-items:center; gap:10px}
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  height:42px; padding:0 20px; border-radius:var(--r-2); cursor:pointer;
+  font:500 14px/1 var(--sans); border:1px solid transparent; background:var(--text); color:var(--bg);
+  transition:transform var(--t-1) var(--ease), background var(--t-1), box-shadow var(--t-2);
+}
+.btn:hover{transform:translateY(-1px); box-shadow:var(--shadow-2)}
+.btn:active{transform:scale(.98)}
+.btn.sec{background:transparent; color:var(--text); border-color:var(--line-strong)}
+.btn.sec:hover{background:var(--surface-2)}
+.btn.ghost{background:transparent; color:var(--muted)}
+.btn.ghost:hover{color:var(--text)}
+.btn.danger{background:transparent; color:var(--bad); border-color:var(--bad)}
+.btn.accent{background:var(--accent); color:var(--on-accent); border-color:transparent}
+.btn[disabled]{opacity:.38; cursor:not-allowed; transform:none; box-shadow:none}
+.field{display:flex; flex-direction:column; gap:7px; max-width:320px}
+.field label{font-size:12.5px; font-weight:500}
+.field input, .field textarea{
+  padding:11px 13px; background:var(--surface-2); border:1px solid var(--line-strong); border-radius:var(--r-2);
+  font-size:14px; transition:border-color var(--t-1), box-shadow var(--t-1);
+}
+.field input:focus, .field textarea:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
+.field .help{font-size:12px; color:var(--faint)}
+.field .err{font-size:12px; color:var(--bad)}
+.field.bad input{border-color:var(--bad)}
+.switch{display:inline-flex; align-items:center; gap:10px; cursor:pointer; font-size:13.5px; color:var(--muted); user-select:none}
+.switch input{position:absolute; opacity:0; pointer-events:none}
+.switch .track{width:42px; height:24px; border-radius:999px; background:var(--surface-3); border:1px solid var(--line-strong); position:relative; transition:background var(--t-2) var(--ease-soft)}
+.switch .track::after{content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--muted); transition:transform var(--t-2) var(--ease), background var(--t-2)}
+.switch input:checked + .track{background:var(--accent); border-color:var(--accent)}
+.switch input:checked + .track::after{transform:translateX(18px); background:var(--on-accent)}
+.switch input:focus-visible + .track{box-shadow:var(--ring)}
+.seg{display:inline-flex; padding:3px; border:1px solid var(--line-strong); border-radius:var(--r-full); background:var(--surface-2); position:relative}
+.seg button{position:relative; z-index:1; border:0; background:none; padding:7px 15px; border-radius:var(--r-full); font:500 12.5px/1 var(--sans); color:var(--muted); cursor:pointer; transition:color var(--t-2)}
+.seg button[aria-pressed="true"]{color:var(--bg)}
+.seg .thumb{position:absolute; top:3px; bottom:3px; left:3px; border-radius:var(--r-full); background:var(--text); transition:transform var(--t-3) var(--ease), width var(--t-3) var(--ease)}
+.badge{display:inline-flex; align-items:center; gap:7px; padding:5px 10px 5px 8px; border-radius:var(--r-full); font:500 11.5px/1 var(--mono); letter-spacing:.02em; border:1px solid}
+.badge i{width:6px; height:6px; border-radius:50%; background:currentColor; display:block}
+.badge.live{color:var(--ok); border-color:color-mix(in srgb, var(--ok) 45%, transparent); background:color-mix(in srgb, var(--ok) 10%, transparent)}
+.badge.new{color:var(--info); border-color:color-mix(in srgb, var(--info) 45%, transparent); background:color-mix(in srgb, var(--info) 10%, transparent)}
+.badge.fail{color:var(--bad); border-color:color-mix(in srgb, var(--bad) 45%, transparent); background:color-mix(in srgb, var(--bad) 10%, transparent)}
+.badge.warn{color:var(--warn); border-color:color-mix(in srgb, var(--warn) 45%, transparent); background:color-mix(in srgb, var(--warn) 10%, transparent)}
+.demo-card{
+  padding:20px 22px; border:1px solid var(--line); border-radius:var(--r-3); background:var(--surface-2);
+  max-width:360px; transition:transform var(--t-2) var(--ease), border-color var(--t-2), box-shadow var(--t-2);
+}
+.demo-card:hover{transform:translateY(-3px); border-color:var(--line-strong); box-shadow:var(--shadow-2)}
+.demo-card .top{display:flex; justify-content:space-between; align-items:center; margin-bottom:18px}
+.demo-card h4{margin:0 0 4px; font:600 17px/1.25 var(--sans); letter-spacing:-.02em}
+.demo-card p{margin:0; font-size:13px; color:var(--muted)}
+.demo-card .meta{margin-top:16px; padding-top:12px; border-top:1px solid var(--line); display:flex; justify-content:space-between; font:400 11px/1 var(--mono); color:var(--faint)}
+.alert{
+  display:flex; gap:12px; padding:14px 16px; border-radius:var(--r-2);
+  border:1px solid color-mix(in srgb, var(--bad) 40%, var(--line));
+  background:color-mix(in srgb, var(--bad) 8%, var(--surface));
+  font-size:13.5px;
+}
+.alert .bar{width:3px; border-radius:2px; background:var(--bad); flex:none}
+.alert b{display:block; color:var(--text); font-weight:600; margin-bottom:2px}
+.alert span{color:var(--muted)}
+.code{
+  position:relative; background:#0A0A0D; color:#E9E6DE; border:1px solid #24242C;
+  border-radius:var(--r-3); overflow:hidden; font-family:var(--mono); font-size:13px; line-height:1.7;
+  box-shadow:var(--shadow-2);
+}
+.code .bar{display:flex; align-items:center; justify-content:space-between; padding:9px 12px 9px 16px; border-bottom:1px solid #1D1D24; color:#7C7A74; font-size:11px}
+.code pre{margin:0; padding:16px 18px; overflow:auto; max-height:320px}
+.code .copy{border:1px solid #2C2C36; background:transparent; color:#A7A49C; border-radius:var(--r-2); padding:4px 9px; font:500 10.5px/1.4 var(--mono); cursor:pointer}
+.code .copy:hover{color:#fff; border-color:#4A4A57}
+.c-kw{color:#FF7A55} .c-fn{color:#F2EFE7} .c-str{color:#9AD9B5} .c-cm{color:#5F5F67} .c-num{color:#C9B6FF}
+
+/* voice */
+.do-dont{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+.do-dont > div{padding:20px 22px; border-radius:var(--r-4); border:1px solid var(--line); background:var(--surface)}
+.do-dont h4{margin:0 0 10px; font:500 10.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase}
+.do-dont > div:first-child h4{color:var(--ok)}
+.do-dont > div:last-child h4{color:var(--bad)}
+.do-dont p{margin:0 0 8px; font-size:13.5px; color:var(--muted); line-height:1.55}
+.do-dont p:last-child{margin-bottom:0}
+.voice-line{padding:22px 0; border-top:1px solid var(--line); display:grid; grid-template-columns:120px 1fr; gap:18px; align-items:baseline}
+.voice-line dt{font:500 10.5px/1.5 var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--faint)}
+.voice-line dd{margin:0; font-size:15.5px}
+.tagline{
+  margin-top:26px; padding:38px 30px; border-radius:var(--r-4); border:1px solid var(--line);
+  background:var(--surface); text-align:center;
+  font:400 clamp(30px,4.4vw,52px)/1.05 var(--serif); letter-spacing:-.015em;
+}
+.tagline em{font-style:italic; color:var(--accent)}
+
+/* footer */
+.foot{margin-top:56px; padding-top:18px; border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; font:400 11px/1.6 var(--mono); color:var(--faint)}
+
+/* toast */
+.toast{
+  position:fixed; left:50%; bottom:26px; transform:translate(-50%, 16px);
+  padding:10px 16px; border-radius:var(--r-full); background:var(--text); color:var(--bg);
+  font:500 12.5px/1 var(--mono); opacity:0; pointer-events:none; z-index:60;
+  transition:opacity var(--t-2), transform var(--t-3) var(--ease);
+}
+.toast.on{opacity:1; transform:translate(-50%, 0)}
+
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .rail{position:sticky; top:59px; height:auto; z-index:15; border-right:0; border-bottom:1px solid var(--line);
+    background:var(--glass); backdrop-filter:blur(16px); padding:10px 14px; overflow-x:auto; overflow-y:hidden}
+  .rail nav{flex-direction:row; gap:4px}
+  .rail button{white-space:nowrap; padding:8px 12px}
+  .rail-foot{display:none}
+  main{padding-top:30px}
+  .g2,.g3,.g4,.ease-grid,.do-dont{grid-template-columns:1fr}
+  .swatch.wide{grid-column:span 1}
+  .top small{display:none}
+  .voice-line{grid-template-columns:1fr; gap:4px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important; transition-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/><circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/></svg>
+    <b>velith</b>
+    <small>design system 1.0</small>
+  </div>
+  <div class="top-right">
+    <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch theme">
+      <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    </button>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="rail" aria-label="Sections">
+    <nav id="nav">
+      <button data-p="found" aria-current="true"><span class="n">01</span>Foundations</button>
+      <button data-p="colour"><span class="n">02</span>Colour</button>
+      <button data-p="type"><span class="n">03</span>Type</button>
+      <button data-p="space"><span class="n">04</span>Space &amp; shape</button>
+      <button data-p="motion"><span class="n">05</span>Motion</button>
+      <button data-p="comp"><span class="n">06</span>Components</button>
+      <button data-p="voice"><span class="n">07</span>Voice</button>
+      <button data-p="tokens"><span class="n">08</span>Tokens</button>
+    </nav>
+    <div class="rail-foot">
+      Press <kbd>1</kbd> to <kbd>8</kbd> to jump.<br>
+      Click any colour value to copy it.
+    </div>
+  </aside>
+
+  <main id="main">
+
+    <!-- 01 FOUNDATIONS -->
+    <section class="panel on" id="p-found">
+      <p class="kicker">01 / Foundations</p>
+      <h1 class="display">Write it like prose.<br><em>Run it like a shot.</em></h1>
+      <p class="lead">Velith is a programming language for apps, websites, AI and maths. The look follows the job: sharp type, a fast layout, one warm colour, nothing leftover.</p>
+
+      <div class="g4">
+        <div class="card"><span class="idx">01</span><h3>Sharp</h3><p>Clean edges, tight corners, hard rules. Nothing floats for decoration.</p></div>
+        <div class="card"><span class="idx">02</span><h3>Fast</h3><p>One screen, one job. No long scroll to reach the point.</p></div>
+        <div class="card"><span class="idx">03</span><h3>Readable</h3><p>Plain words. Big type where it matters. Code that looks like what it does.</p></div>
+        <div class="card"><span class="idx">04</span><h3>Quiet</h3><p>Dark, warm paper, a single ember. Colour means something.</p></div>
+      </div>
+
+      <h2 class="sec">The mark</h2>
+      <div class="mark-stage">
+        <div class="mark-big">
+          <svg viewBox="0 0 32 32" aria-label="Velith mark"><path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/><circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/></svg>
+          <span class="word">velith</span>
+        </div>
+        <div class="mark-sizes" aria-hidden="true">
+          <svg width="48" height="48" viewBox="0 0 32 32"><path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/><circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/></svg>
+          <svg width="32" height="32" viewBox="0 0 32 32"><path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/><circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/></svg>
+          <svg width="20" height="20" viewBox="0 0 32 32"><path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/><circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/></svg>
+          <svg width="14" height="14" viewBox="0 0 32 32"><path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/><circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/></svg>
+        </div>
+      </div>
+      <p class="note">A solid V cut flat at the top, with one ember dot after it, like the end of a sentence. Clear space: half the height of the V. Smallest size: 14 px. One colour plus the dot. Never stretch, outline, rotate or gradient it.</p>
+
+      <div class="foot"><span>velith design system</span><span>dark default · light optional</span></div>
+    </section>
+
+    <!-- 02 COLOUR -->
+    <section class="panel" id="p-colour">
+      <p class="kicker">02 / Colour</p>
+      <h1 class="display">Warm ink. <em>One ember.</em></h1>
+      <p class="lead">Charcoal and warm paper carry everything. Ember is for the one thing you should look at, and for the mark. Status colours are for meaning only.</p>
+
+      <h2 class="sec">Core</h2>
+      <div class="swatches">
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#08080A" data-hex="#08080A"><span class="nm">bg</span><span class="hx">#08080A</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#0E0E11" data-hex="#0E0E11"><span class="nm">surface</span><span class="hx">#0E0E11</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#15151A" data-hex="#15151A"><span class="nm">surface-2</span><span class="hx">#15151A</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#1D1D24" data-hex="#1D1D24"><span class="nm">surface-3</span><span class="hx">#1D1D24</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#26262E" data-hex="#26262E"><span class="nm">line</span><span class="hx">#26262E</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#3C3C47" data-hex="#3C3C47"><span class="nm">line-strong</span><span class="hx">#3C3C47</span></button>
+        <button class="swatch" style="--sw-text:#141417;background:#F2EFE7" data-hex="#F2EFE7"><span class="nm">text</span><span class="hx">#F2EFE7</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#9C9A93" data-hex="#9C9A93"><span class="nm">muted</span><span class="hx">#9C9A93</span></button>
+        <button class="swatch" style="--sw-text:#F2EFE7;background:#6C6A66" data-hex="#6C6A66"><span class="nm">faint</span><span class="hx">#6C6A66</span></button>
+        <button class="swatch wide" style="--sw-text:#0A0A0B;background:#FF4B1F" data-hex="#FF4B1F"><span class="nm">ember · accent</span><span class="hx">#FF4B1F</span></button>
+      </div>
+
+      <h2 class="sec">Status · meaning only</h2>
+      <div class="swatches">
+        <button class="swatch" style="--sw-text:#0A0A0B;background:#2FBF71" data-hex="#2FBF71"><span class="nm">success</span><span class="hx">#2FBF71</span></button>
+        <button class="swatch" style="--sw-text:#0A0A0B;background:#E0A030" data-hex="#E0A030"><span class="nm">warning</span><span class="hx">#E0A030</span></button>
+        <button class="swatch" style="--sw-text:#0A0A0B;background:#FF5C5C" data-hex="#FF5C5C"><span class="nm">danger</span><span class="hx">#FF5C5C</span></button>
+        <button class="swatch" style="--sw-text:#0A0A0B;background:#5B8CFF" data-hex="#5B8CFF"><span class="nm">info</span><span class="hx">#5B8CFF</span></button>
+      </div>
+
+      <h2 class="sec">Rules</h2>
+      <div class="g2">
+        <div class="card">
+          <h3>How ember is used</h3>
+          <p>One ember per view: the mark dot, one key figure, the active state in the rail. Never as body text, never behind text, never in a gradient.</p>
+        </div>
+        <div class="card">
+          <h3>Light theme</h3>
+          <p>Paper <b>#F4F1EA</b> replaces charcoal, ink replaces paper, ember deepens to <b>#C43A10</b> so it still reads on paper. Same roles, same names.</p>
+        </div>
+      </div>
+      <div class="contrast">
+        <span class="chip"><b>text / bg</b> ~16.9:1 AAA</span>
+        <span class="chip"><b>muted / bg</b> ~7.2:1 AAA</span>
+        <span class="chip"><b>on-accent / accent</b> ~5.9:1 AA</span>
+        <span class="chip"><b>faint / bg</b> ~4.1:1 AA large</span>
+      </div>
+
+      <div class="foot"><span>velith design system</span><span>click a swatch to copy</span></div>
+    </section>
+
+    <!-- 03 TYPE -->
+    <section class="panel" id="p-type">
+      <p class="kicker">03 / Type</p>
+      <h1 class="display">Serif for the idea.<br><em>Grotesk for the work.</em></h1>
+      <p class="lead">Instrument Serif carries headlines and numbers only. Inter carries every word you read. IBM Plex Mono carries labels, code and data.</p>
+
+      <div class="tester">
+        <label for="testerInput">Type tester</label>
+        <input id="testerInput" value="Type here to try the display face" spellcheck="false">
+      </div>
+
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Display · Instrument Serif · 400 · clamp 42–80 / .96 / −1.8%</span></div>
+        <p class="sample s-display">Read like a sentence.</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Heading 1 · Inter · 600 · 30–44 / 1.04 / −4%</span></div>
+        <p class="sample s-h1">Built to disappear</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Heading 2 · Inter · 600 · 26 / 1.12 / −3%</span></div>
+        <p class="sample s-h2">A small language with big reach</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Lead · Inter · 400 · 19 / 1.5</span></div>
+        <p class="sample s-lead">One file in, native code and a web module out. No setup, no package list.</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Body · Inter · 400 · 16 / 1.6</span></div>
+        <p class="sample s-body">Velith reads like prose and compiles to native code or WebAssembly. The compiler is small, the errors are plain, and the tools fit in one folder.</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Small · Inter · 400 · 13.5 / 1.5</span></div>
+        <p class="sample s-small">Used for helper text, captions and table cells.</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Label · IBM Plex Mono · 500 · 11 / 1 / +14% uppercase</span></div>
+        <p class="sample s-label">Specimen 03 · section label</p>
+      </div>
+      <div class="spec">
+        <div class="spec-row"><span class="tag">Code · IBM Plex Mono · 400 · 14 / 1.7</span></div>
+        <p class="sample s-code">let total = fib(10) + fib(10)</p>
+      </div>
+      <p class="note">Two weights per view at most. Lines of body text run 55 to 75 characters. Big type gets tighter tracking, never looser.</p>
+
+      <div class="foot"><span>velith design system</span><span>3 faces · 2 weights per view</span></div>
+    </section>
+
+    <!-- 04 SPACE & SHAPE -->
+    <section class="panel" id="p-space">
+      <p class="kicker">04 / Space &amp; shape</p>
+      <h1 class="display">A 4 px grid, <em>nothing loose.</em></h1>
+      <p class="lead">Every gap is a multiple of 4 px. Corners are small because the language is sharp. Depth comes from tone first, then from one soft shadow.</p>
+
+      <h2 class="sec">Spacing</h2>
+      <div class="space-row">
+        <div class="space-bar"><i style="width:8px;height:4px"></i><span>s1 · 4</span></div>
+        <div class="space-bar"><i style="width:12px;height:8px"></i><span>s2 · 8</span></div>
+        <div class="space-bar"><i style="width:16px;height:12px"></i><span>s3 · 12</span></div>
+        <div class="space-bar"><i style="width:20px;height:16px"></i><span>s4 · 16</span></div>
+        <div class="space-bar"><i style="width:24px;height:24px"></i><span>s5 · 24</span></div>
+        <div class="space-bar"><i style="width:28px;height:32px"></i><span>s6 · 32</span></div>
+        <div class="space-bar"><i style="width:32px;height:48px"></i><span>s7 · 48</span></div>
+        <div class="space-bar"><i style="width:36px;height:64px"></i><span>s8 · 64</span></div>
+        <div class="space-bar"><i style="width:40px;height:96px"></i><span>s9 · 96</span></div>
+      </div>
+
+      <h2 class="sec">Radius</h2>
+      <div class="radii">
+        <div style="border-radius:2px">2 · tag</div>
+        <div style="border-radius:6px">6 · control</div>
+        <div style="border-radius:10px">10 · card</div>
+        <div style="border-radius:16px">16 · panel</div>
+        <div style="border-radius:24px">24 · sheet</div>
+        <div style="border-radius:999px">full · pill</div>
+      </div>
+
+      <h2 class="sec">Layout</h2>
+      <div class="gridviz" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <p class="note">12 columns, 1360 px max, 20 to 60 px side padding. Breakpoints at 700, 900 and 1200. Mobile first. Controls are 42 px tall, bigger than the 44 px touch target once padded.</p>
+
+      <h2 class="sec">Depth</h2>
+      <div class="elev">
+        <div>level 1<br>hairline only</div>
+        <div>level 2<br>hover · menus</div>
+        <div>level 3<br>sheets · palette</div>
+      </div>
+
+      <h2 class="sec">Scrollbars</h2>
+      <div class="scrolldemo" tabindex="0">
+        <p>Every scroll area in a Velith page uses the same slim scrollbar: 10 px track, line-strong thumb, 3 px of page colour as a gap, brighter on hover.</p>
+        <p>The page itself, code blocks, sheets and long lists all share it. In Firefox the same two colours are set with scrollbar-color.</p>
+        <p>Scroll inside this box to see it. This is on purpose: no default grey system bar anywhere.</p>
+        <p>End.</p>
+      </div>
+
+      <div class="foot"><span>velith design system</span><span>4 px grid</span></div>
+    </section>
+
+    <!-- 05 MOTION -->
+    <section class="panel" id="p-motion">
+      <p class="kicker">05 / Motion</p>
+      <h1 class="display">Quick out. <em>Soft stop.</em></h1>
+      <p class="lead">Motion shows where things come from and where they went. It never bounces, never waits, never plays for show.</p>
+
+      <div class="ease-grid">
+        <div class="ease-card">
+          <h4>ease · default</h4><small>cubic-bezier(.16, 1, .3, 1)</small>
+          <svg viewBox="0 0 100 80" aria-hidden="true"><line class="rail-line" x1="0" y1="74" x2="100" y2="74"/><path class="curve" d="M0 74 C16 6 30 0 100 0"/><circle class="runner" cx="0" cy="74" r="4"/></svg>
+          <button class="run-btn" data-ease="cubic-bezier(.16,1,.3,1)" type="button">Run · 320 ms</button>
+        </div>
+        <div class="ease-card">
+          <h4>move · on screen</h4><small>cubic-bezier(.65, 0, .35, 1)</small>
+          <svg viewBox="0 0 100 80" aria-hidden="true"><line class="rail-line" x1="0" y1="74" x2="100" y2="74"/><path class="curve" d="M0 74 C65 74 35 0 100 0"/><circle class="runner" cx="0" cy="74" r="4"/></svg>
+          <button class="run-btn" data-ease="cubic-bezier(.65,0,.35,1)" type="button">Run · 320 ms</button>
+        </div>
+        <div class="ease-card">
+          <h4>soft · colour, opacity</h4><small>cubic-bezier(.4, 0, .2, 1)</small>
+          <svg viewBox="0 0 100 80" aria-hidden="true"><line class="rail-line" x1="0" y1="74" x2="100" y2="74"/><path class="curve" d="M0 74 C40 74 20 0 100 0"/><circle class="runner" cx="0" cy="74" r="4"/></svg>
+          <button class="run-btn" data-ease="cubic-bezier(.4,0,.2,1)" type="button">Run · 320 ms</button>
+        </div>
+      </div>
+
+      <h2 class="sec">Durations</h2>
+      <table class="role-table">
+        <tr><th>Step</th><th>Time</th><th>Use</th></tr>
+        <tr><td>--t-1</td><td>120 ms</td><td>hover, press, focus</td></tr>
+        <tr><td>--t-2</td><td>220 ms</td><td>menus, tooltips, toggles</td></tr>
+        <tr><td>--t-3</td><td>320 ms</td><td>cards, panels, theme change</td></tr>
+        <tr><td>--t-4</td><td>600 ms</td><td>page and section reveals</td></tr>
+      </table>
+      <p class="note">Animate transform and opacity. One featured move per screen. Under <code>prefers-reduced-motion</code> everything drops to near zero and stays usable.</p>
+
+      <div class="foot"><span>velith design system</span><span>3 curves · 4 steps</span></div>
+    </section>
+
+    <!-- 06 COMPONENTS -->
+    <section class="panel" id="p-comp">
+      <p class="kicker">06 / Components</p>
+      <h1 class="display">Few parts. <em>Fully done.</em></h1>
+      <p class="lead">Every part you get. States are designed: hover, focus, pressed, disabled. Try them right here.</p>
+
+      <div class="specimen">
+        <p class="label">Buttons</p>
+        <div class="row">
+          <button class="btn accent" type="button">Run demo</button>
+          <button class="btn" type="button">Primary</button>
+          <button class="btn sec" type="button">Secondary</button>
+          <button class="btn ghost" type="button">Ghost</button>
+          <button class="btn danger" type="button">Delete</button>
+          <button class="btn sec" type="button" disabled>Disabled</button>
+        </div>
+      </div>
+
+      <div class="specimen">
+        <p class="label">Fields</p>
+        <div class="row" style="align-items:flex-start">
+          <div class="field">
+            <label for="f1">Your name</label>
+            <input id="f1" placeholder="Ada Lovelace">
+            <span class="help">Shown on the leaderboard.</span>
+          </div>
+          <div class="field bad">
+            <label for="f2">Speed limit</label>
+            <input id="f2" value="fast" aria-invalid="true">
+            <span class="err">Use a number, for example 60.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="specimen">
+        <p class="label">Controls</p>
+        <div class="row" style="gap:26px">
+          <label class="switch"><input type="checkbox" checked><span class="track"></span>Live reload</label>
+          <div class="seg" id="seg" role="group" aria-label="View">
+            <span class="thumb" aria-hidden="true"></span>
+            <button type="button" aria-pressed="true">Play</button>
+            <button type="button" aria-pressed="false">Code</button>
+            <button type="button" aria-pressed="false">Docs</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="specimen">
+        <p class="label">Badges</p>
+        <div class="row">
+          <span class="badge live"><i></i>Live</span>
+          <span class="badge new"><i></i>New</span>
+          <span class="badge warn"><i></i>Building</span>
+          <span class="badge fail"><i></i>Failed</span>
+        </div>
+      </div>
+
+      <div class="specimen">
+        <p class="label">Card &amp; alert</p>
+        <div class="row" style="align-items:flex-start;gap:18px">
+          <div class="demo-card">
+            <div class="top"><span class="badge new"><i></i>Wasm</span><span style="font:400 11px/1 var(--mono);color:var(--faint)">2 KB</span></div>
+            <h4>Fibonacci</h4>
+            <p>Recursion, lists and match, compiled to WebAssembly and run in the page.</p>
+            <div class="meta"><span>examples/fib.vel</span><span>Run</span></div>
+          </div>
+          <div class="alert" role="alert" style="flex:1;min-width:240px">
+            <span class="bar" aria-hidden="true"></span>
+            <div><b>Build stopped on line 6</b><span>E0322: this match is missing the case Number. Add it to go on.</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="specimen">
+        <p class="label">Code</p>
+        <div class="code">
+          <div class="bar"><span>fib.vel</span><button class="copy" type="button" data-copy="code1">Copy</button></div>
+          <pre id="code1"><span class="c-cm"># fib.vel · compile with: velith build fib.vel</span>
+<span class="c-kw">fn</span> <span class="c-fn">fib</span>(n: Int) -&gt; Int {
+    <span class="c-kw">if</span> n &lt; <span class="c-num">2</span> { <span class="c-kw">return</span> n }
+    <span class="c-kw">return</span> fib(n - <span class="c-num">1</span>) + fib(n - <span class="c-num">2</span>)
+}
+
+<span class="c-kw">fn</span> <span class="c-fn">main</span>() {
+    <span class="c-kw">let</span> total = fib(<span class="c-num">10</span>)
+    assert(total == <span class="c-num">55</span>)
+    print(<span class="c-str">"fib(10) = "</span> + str(total))
+}</pre>
+        </div>
+      </div>
+
+      <p class="note">Buttons are 42 px tall, radius 6. Primary is the ink fill, one per view; ember is the action colour for a demo. Focus always shows the double ring: page colour, then text colour.</p>
+
+      <div class="foot"><span>velith design system</span><span>every state shown</span></div>
+    </section>
+
+    <!-- 07 VOICE -->
+    <section class="panel" id="p-voice">
+      <p class="kicker">07 / Voice</p>
+      <h1 class="display">Say it straight. <em>Then stop.</em></h1>
+      <p class="lead">Velith talks like a good engineer at the next desk: short, exact, friendly. No hype, no apology, no exclamation marks.</p>
+
+      <div class="do-dont">
+        <div>
+          <h4>Do</h4>
+          <p>Use verbs on buttons: Run, Build, Copy, Send.</p>
+          <p>Give the real number: “55 in 0.4 ms”, “3 KB”.</p>
+          <p>Say what happens next in one line.</p>
+          <p>Use “you” and “we”. Read it out loud.</p>
+        </div>
+        <div>
+          <h4>Don't</h4>
+          <p>Don't open with “Welcome to the future of code”.</p>
+          <p>Don't say seamless, blazing, revolutionary, supercharged.</p>
+          <p>Don't add emoji to headings or buttons.</p>
+          <p>Don't blame the reader: “invalid input” becomes “Use a number, for example 60.”</p>
+        </div>
+      </div>
+
+      <dl style="margin:26px 0 0">
+        <div class="voice-line"><dt>Tagline</dt><dd>Prose that runs.</dd></div>
+        <div class="voice-line"><dt>Error</dt><dd>Line 6: this match is missing the case Number. Add it to go on.</dd></div>
+        <div class="voice-line"><dt>Success</dt><dd>Built. fib.wasm is 2 KB. Open the demo to run it.</dd></div>
+        <div class="voice-line"><dt>Empty</dt><dd>No demos here yet. Copy any example, or write your own.</dd></div>
+      </dl>
+
+      <div class="tagline">Prose that <em>runs.</em></div>
+
+      <div class="foot"><span>velith design system</span><span>short · exact · friendly</span></div>
+    </section>
+
+    <!-- 08 TOKENS -->
+    <section class="panel" id="p-tokens">
+      <p class="kicker">08 / Tokens</p>
+      <h1 class="display">One block of CSS. <em>Copy and go.</em></h1>
+      <p class="lead">These are the exact values the system uses. Paste them at the top of any Velith page and every part below works.</p>
+
+      <div class="code">
+        <div class="bar"><span>velith-tokens.css</span><button class="copy" type="button" data-copy="tokens">Copy</button></div>
+        <pre id="tokens">:root{
+  --serif:"Instrument Serif",Georgia,serif;
+  --sans:"Inter",ui-sans-serif,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+
+  --ease:cubic-bezier(.16,1,.3,1);
+  --ease-move:cubic-bezier(.65,0,.35,1);
+  --ease-soft:cubic-bezier(.4,0,.2,1);
+  --t-1:120ms; --t-2:220ms; --t-3:320ms; --t-4:600ms;
+
+  --r-1:2px; --r-2:6px; --r-3:10px; --r-4:16px; --r-5:24px; --r-full:999px;
+  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px;
+  --s-6:32px; --s-7:48px; --s-8:64px; --s-9:96px;
+
+  --ok:#2FBF71; --warn:#E0A030; --bad:#FF5C5C; --info:#5B8CFF;
+}
+[data-theme="dark"]{
+  --bg:#08080A; --surface:#0E0E11; --surface-2:#15151A; --surface-3:#1D1D24;
+  --line:#26262E; --line-strong:#3C3C47;
+  --text:#F2EFE7; --muted:#9C9A93; --faint:#6C6A66;
+  --accent:#FF4B1F; --on-accent:#0A0A0B;
+  --dot:rgba(242,239,231,.055); --glass:rgba(8,8,10,.78);
+  --shadow-2:0 14px 34px -14px rgba(0,0,0,.8);
+  --shadow-3:0 34px 80px -24px rgba(0,0,0,.9);
+}
+[data-theme="light"]{
+  --bg:#F4F1EA; --surface:#FBFAF6; --surface-2:#EFEBE2; --surface-3:#E6E1D5;
+  --line:#DDD8CC; --line-strong:#BDB6A6;
+  --text:#141417; --muted:#5E5C57; --faint:#8A8780;
+  --accent:#C43A10; --on-accent:#FFFDF8;
+  --dot:rgba(20,20,23,.08); --glass:rgba(244,241,234,.82);
+  --shadow-2:0 14px 34px -14px rgba(20,20,23,.2);
+  --shadow-3:0 34px 80px -24px rgba(20,20,23,.28);
+}</pre>
+      </div>
+
+      <p class="note">Dark is the default. Put <code>data-theme="dark"</code> or <code>data-theme="light"</code> on the html element. For the demo site, set the theme from one small switch in the top bar and remember it in localStorage.</p>
+
+      <div class="foot"><span>velith design system 1.0</span><span>open coders</span></div>
+    </section>
+
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  var panels=[].slice.call(document.querySelectorAll('.panel'));
+  var navBtns=[].slice.call(document.querySelectorAll('#nav button'));
+
+  function show(name,push){
+    if(!document.getElementById('p-'+name)) name='found';
+    panels.forEach(function(p){p.classList.toggle('on',p.id==='p-'+name)});
+    navBtns.forEach(function(b){b.setAttribute('aria-current',b.dataset.p===name?'true':'false')});
+    if(push) history.replaceState(null,'','#'+name);
+    window.scrollTo({top:0,behavior:'auto'});
+  }
+  navBtns.forEach(function(b){b.addEventListener('click',function(){show(b.dataset.p,true)})});
+  show((location.hash||'#found').slice(1),false);
+  window.addEventListener('hashchange',function(){show(location.hash.slice(1),false)});
+  document.addEventListener('keydown',function(e){
+    if(e.target.matches('input,textarea')) return;
+    var n=parseInt(e.key,10);
+    if(n>=1&&n<=navBtns.length) show(navBtns[n-1].dataset.p,true);
+  });
+
+  // theme
+  var tb=document.getElementById('themeBtn'), tt=document.getElementById('themeTxt');
+  var saved=null; try{saved=localStorage.getItem('velith-ds-theme')}catch(e){}
+  function setTheme(t){
+    root.setAttribute('data-theme',t); tt.textContent=t==='dark'?'Dark':'Light'; try{localStorage.setItem('velith-ds-theme',t)}catch(e){}
+  }
+  if(saved) setTheme(saved);
+  tb.addEventListener('click',function(){setTheme(root.getAttribute('data-theme')==='dark'?'light':'dark')});
+
+  // toast + copy
+  var toast=document.getElementById('toast'), tmr;
+  function say(msg){
+    toast.textContent=msg; toast.classList.add('on');
+    clearTimeout(tmr); tmr=setTimeout(function(){toast.classList.remove('on')},1400);
+  }
+  function copy(text,msg){
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){say(msg)},function(){say('Could not copy. Select it and press Ctrl C.')});
+    }else{
+      var ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select();
+      try{document.execCommand('copy'); say(msg)}catch(e){say('Could not copy. Select it and press Ctrl C.')}
+      ta.remove();
+    }
+  }
+  [].slice.call(document.querySelectorAll('.swatch')).forEach(function(s){
+    s.addEventListener('click',function(){copy(s.dataset.hex,'Copied '+s.dataset.hex)});
+  });
+  [].slice.call(document.querySelectorAll('.code .copy')).forEach(function(b){
+    b.addEventListener('click',function(){
+      var el=document.getElementById(b.dataset.copy);
+      copy(el.innerText,'Copied to clipboard'); b.textContent='Copied'; setTimeout(function(){b.textContent='Copy'},1400);
+    });
+  });
+
+  // segmented control
+  var seg=document.getElementById('seg');
+  if(seg){
+    var btns=[].slice.call(seg.querySelectorAll('button')), thumb=seg.querySelector('.thumb');
+    function move(el){
+      btns.forEach(function(b){b.setAttribute('aria-pressed',b===el?'true':'false')});
+      thumb.style.width=el.offsetWidth+'px';
+      thumb.style.transform='translateX('+(el.offsetLeft-3)+'px)';
+    }
+    btns.forEach(function(b){b.addEventListener('click',function(){move(b)})});
+    requestAnimationFrame(function(){move(seg.querySelector('[aria-pressed="true"]'))});
+    window.addEventListener('resize',function(){move(seg.querySelector('[aria-pressed="true"]'))});
+  }
+
+  // motion runners
+  [].slice.call(document.querySelectorAll('.run-btn')).forEach(function(b){
+    b.addEventListener('click',function(){
+      var card=b.closest('.ease-card'), dot=card.querySelector('.runner'), svg=card.querySelector('svg');
+      var w=svg.clientWidth||svg.viewBox.baseVal.width||100;
+      var X=w-4, Y=4;
+      dot.style.transition='none';
+      dot.setAttribute('cx',4); dot.setAttribute('cy',74);
+      void dot.getBoundingClientRect();
+      dot.style.transition='transform 320ms '+b.dataset.ease;
+      dot.style.transformOrigin='0 0';
+      dot.style.transform='translate('+(X-4)+'px,'+(Y-74)+'px)';
+    });
+  });
+})();
+</script>
+</body>
+</html>
