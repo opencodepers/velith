@@ -29,7 +29,13 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Run test programs end to end (exit test)
 - [x] Release v0.1.0 (full history moved to `opencodepers/velith`)
 - [x] Structs: declaration, literal, field access
-- [ ] Struct methods
+- [x] Struct methods `fn (p: Point) len() -> Float`, called as `p.len()`, work on lists, fields and match results, in modules and on imported structs, with clear errors (v0.11)
+- [x] Enums as struct fields and enums in lists on both back ends, with `match p.status` and payload reference counting (v0.11)
+- [x] Function types and function values: pass, return, lists, struct fields; closures capture outer variables by value; E0318 on captured assignment (v0.11)
+- [x] Built-ins `map`, `filter` and `fold` over `List<T>` on both back ends (v0.11)
+- [x] Wasm reference-counted closures with per-target environment drop; memory reuse test (v0.11)
+- [x] Formatter and linter support for methods, function types and `method_call`; W0507 counts function values as calls (v0.11)
+- [x] Rewrite `demos/tasks.vel` with a `Task.row()` method and `fold` with a function value; rebuild demo; update `docs/app.html` notes (v0.11)
 - [x] Enums and `match`
 - [x] Lists and generics (`List<T>`)
 - [x] Built-ins: `len`, `str`, `to_string`, `int`, `float`, `assert`, `push`
@@ -73,6 +79,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Playground bundles `stdlib/tensor.vel` and `stdlib/nn.vel` at build time; five ready projects generated from `examples/`; `import web` still works (v0.10)
 - [x] Playground autosave in `localStorage`, Reset, Ctrl/Cmd+Enter, compile/run status line, labels and focus rings (v0.10)
 - [x] Release v0.10.0
+- [x] Release v0.11.0 (struct methods, enum fields/lists, function values and closures, `map`/`filter`/`fold`)
 
 ## Phase 2: Standard library, package manager, tooling
 

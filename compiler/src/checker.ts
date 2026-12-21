@@ -10,6 +10,7 @@ import type {
   IfStmt,
   IntLit,
   MatchArm,
+  Param,
   Program,
   Stmt,
   TypeExpr,
@@ -45,6 +46,9 @@ export interface FnSig {
   returnType: Type;
   declaredReturn: boolean;
   decl: FnDecl;
+  nested: boolean;
+  captures: { name: string; type: Type }[];
+  localNames: Set<string>;
 }
 
 export interface StructInfo {
@@ -68,6 +72,12 @@ export interface CheckResult {
   floatLits: Set<IntLit>;
   /** Resolved callee signature for every user function call. */
   callTargets: Map<Expr, FnSig>;
+  /** Resolved method for every method call expression. */
+  methodCalls: Map<Expr, FnSig>;
+  /** Function signature for every function name used as a value. */
+  fnRefs: Map<Expr, FnSig>;
+  /** Function type of the callee for calls through a function value variable. */
+  valueCalls: Map<Expr, Type>;
   /** Built-in web DOM operation for each web call expression. */
   webCalls: Map<Expr, string>;
   /** Static tensor shape for expressions whose shape is known. */
@@ -104,7 +114,7 @@ interface FnContext {
   loopDepth: number;
 }
 
-const BUILTINS = new Set(["print", "len", "str", "to_string", "int", "float", "assert", "push"]);
+const BUILTINS = new Set(["print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold"]);
 const PRIMITIVES = new Set(["Int", "Float", "Bool", "String", "Unit"]);
 
 export interface CheckOptions {
@@ -130,7 +140,12 @@ class Checker {
   private captureScopes: Map<string, Binding>[] | null = null;
   private fnScopes: Map<string, FnSig>[] = [];
   private blockFns = new WeakMap<Block, Map<string, FnSig>>();
+  private methods = new Map<string, Map<string, FnSig>>();
   private callTargets = new Map<Expr, FnSig>();
+  private methodCalls = new Map<Expr, FnSig>();
+  private fnRefs = new Map<Expr, FnSig>();
+  private valueCalls = new Map<Expr, Type>();
+  private exprOwners = new Map<Expr, FnSig>();
   private webCalls = new Map<Expr, string>();
   private tensorShapes = new Map<Expr, number[]>();
   private tensorBinary = new Map<Expr, string>();
@@ -193,6 +208,29 @@ class Checker {
     for (const item of this.program.items) {
       if (item.kind !== "fn") continue;
       const fn = item;
+      if (fn.receiver) {
+        const orig = fn.name.name;
+        const recvType = resolve(this.resolveTypeExpr(fn.receiver.type, []));
+        if (recvType.kind !== "Struct") {
+          throw err("E0320", `method receiver must be a struct, found \`${typeToString(recvType)}\``, fn.receiver.type.pos, fn.receiver.type.name.length, "write `fn (p: Point) len() -> Float`");
+        }
+        if (fn.typeParams.length > 0) {
+          throw err("E0323", `method \`${recvType.name}.${orig}\` cannot declare type parameters`, fn.name.pos, orig.length, "methods cannot be generic yet; use a top-level generic function instead");
+        }
+        const name = `${recvType.name}$${orig}`;
+        if (this.signatures.has(name) || this.methods.get(recvType.name)?.has(orig)) {
+          throw err("E0311", `method \`${orig}\` is declared more than once on struct \`${recvType.name}\``, fn.name.pos, orig.length, "method names must be unique on a struct");
+        }
+        fn.name.name = name;
+        const sig = this.registerSignature(fn, name, fn.receiver);
+        let table = this.methods.get(recvType.name);
+        if (!table) {
+          table = new Map();
+          this.methods.set(recvType.name, table);
+        }
+        table.set(orig, sig);
+        continue;
+      }
       const name = fn.name.name;
       if (this.signatures.has(name)) {
         throw err("E0311", `function \`${name}\` is declared more than once`, fn.name.pos, name.length, "function names must be unique in a file");
@@ -200,7 +238,7 @@ class Checker {
       if (BUILTINS.has(name)) {
         throw err("E0316", `\`${name}\` is a built-in function and cannot be redefined`, fn.name.pos, name.length, "choose another function name");
       }
-      this.registerSignature(fn, name);
+      this.registerSignature(fn, name, null);
     }
     for (const item of this.program.items) {
       if (item.kind !== "fn") continue;
@@ -216,7 +254,7 @@ class Checker {
       this.scopes = [new Map()];
       this.captureScopes = null;
       this.fnScopes = [];
-      for (let k = 0; k < fn.params.length; k++) {
+      for (let k = 0; k < sig.paramNames.length; k++) {
         this.scopes[0]!.set(sig.paramNames[k]!, { type: sig.params[k]!, mutable: false });
       }
       this.checkBlock(fn.body);
@@ -236,6 +274,7 @@ class Checker {
     for (const c of this.constraints) {
       this.checkConstraint(c);
     }
+    this.propagateCaptures();
 
     // 7. Entry point checks. Test files may have no `main`.
     if (!this.allowNoMain || this.signatures.has("main")) this.checkMain();
@@ -248,13 +287,16 @@ class Checker {
       exprTypes: this.exprTypes,
       floatLits: this.floatLits,
       callTargets: this.callTargets,
+      methodCalls: this.methodCalls,
+      fnRefs: this.fnRefs,
+      valueCalls: this.valueCalls,
       webCalls: this.webCalls,
       tensorShapes: this.tensorShapes,
       tensorBinary: this.tensorBinary,
     };
   }
 
-  private registerSignature(fn: FnDecl, name: string): FnSig {
+  private registerSignature(fn: FnDecl, name: string, receiver: Param | null): FnSig {
     const typeParams: string[] = [];
     for (const tp of fn.typeParams) {
       if (typeParams.includes(tp.name)) {
@@ -267,6 +309,11 @@ class Checker {
     }
     const params: Type[] = [];
     const paramNames: string[] = [];
+    if (receiver) {
+      const rt = this.resolveTypeExpr(receiver.type, typeParams);
+      params.push(rt);
+      paramNames.push(receiver.name.name);
+    }
     for (const p of fn.params) {
       if (paramNames.includes(p.name.name)) {
         throw err("E0315", `parameter \`${p.name.name}\` is declared more than once`, p.name.pos, p.name.name.length, "give each parameter a different name");
@@ -280,7 +327,7 @@ class Checker {
     }
     const declaredReturn = fn.returnType !== null;
     const returnType: Type = fn.returnType ? this.resolveTypeExpr(fn.returnType, typeParams) : freshVar();
-    const sig: FnSig = { name, typeParams, params, paramNames, returnType, declaredReturn, decl: fn };
+    const sig: FnSig = { name, typeParams, params, paramNames, returnType, declaredReturn, decl: fn, nested: false, captures: [], localNames: new Set(paramNames) };
     this.signatures.set(name, sig);
     return sig;
   }
@@ -290,6 +337,9 @@ class Checker {
     for (const stmt of block.stmts) {
       if (stmt.kind !== "nested_fn") continue;
       const decl = stmt.decl;
+      if (decl.receiver) {
+        throw err("E0320", "a method must be declared at the top level", decl.receiver.pos, decl.receiver.name.name.length, "move the method out of the block, next to the struct");
+      }
       const orig = decl.name.name;
       if (map.has(orig)) {
         throw err("E0311", `function \`${orig}\` is declared more than once in this block`, decl.name.pos, orig.length, "nested function names must be unique in a block");
@@ -304,7 +354,8 @@ class Checker {
         throw err("E0316", `\`${orig}\` is a built-in function and cannot be redefined`, decl.name.pos, orig.length, "choose another function name");
       }
       decl.name.name = mangled;
-      const sig = this.registerSignature(decl, mangled);
+      const sig = this.registerSignature(decl, mangled, null);
+      sig.nested = true;
       map.set(orig, sig);
     }
     this.blockFns.set(block, map);
@@ -333,6 +384,16 @@ class Checker {
 
   private resolveTypeExpr(te: TypeExpr, typeParams: string[]): Type {
     const name = te.name;
+    if (name === "fn") {
+      if (!te.fnReturn) {
+        throw err("E0323", "function type needs a return type", te.pos, 2, "write `fn(Int) -> Int`; use `Unit` for no result");
+      }
+      return {
+        kind: "Fn",
+        params: te.args.map((a) => this.resolveTypeExpr(a, typeParams)),
+        ret: this.resolveTypeExpr(te.fnReturn, typeParams),
+      };
+    }
     if (name === "__web__Node") {
       if (te.args.length > 0) {
         throw err("E0323", "type `Node` does not take type arguments", te.pos, 4);
@@ -364,7 +425,7 @@ class Checker {
     const kind = this.typeNames.get(name);
     if (kind === "struct") return structType(name);
     if (kind === "enum") return enumType(name);
-    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, and the structs and enums declared in this file");
+    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, fn(T) -> R, and the structs and enums declared in this file");
   }
 
   private checkTypeCycles(): void {
@@ -431,6 +492,40 @@ class Checker {
 
   private bind(name: string, binding: Binding): void {
     this.scopes[this.scopes.length - 1]!.set(name, binding);
+    if (this.ctx) this.ctx.sig.localNames.add(name);
+  }
+
+  /** Find an outer binding visible to a nested function, and record the capture. */
+  private lookupCapture(name: string): Binding | null {
+    if (!this.captureScopes || !this.ctx) return null;
+    for (let i = this.captureScopes.length - 1; i >= 0; i--) {
+      const b = this.captureScopes[i]!.get(name);
+      if (b) {
+        const sig = this.ctx.sig;
+        if (sig.nested && !sig.captures.some((c) => c.name === name)) {
+          sig.captures.push({ name, type: b.type });
+        }
+        return b;
+      }
+    }
+    return null;
+  }
+
+  private propagateCaptures(): void {
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const refs: [Expr, FnSig][] = [...this.fnRefs.entries(), ...this.callTargets.entries()];
+      for (const [expr, target] of refs) {
+        const owner = this.exprOwners.get(expr);
+        if (!owner || !owner.nested || owner === target) continue;
+        for (const cap of target.captures) {
+          if (owner.localNames.has(cap.name) || owner.captures.some((c) => c.name === cap.name)) continue;
+          owner.captures.push({ name: cap.name, type: cap.type });
+          changed = true;
+        }
+      }
+    }
   }
 
   // ---- unification ----
@@ -487,13 +582,10 @@ class Checker {
     this.scopes.pop();
   }
 
-  private reportCapture(name: string, pos: Pos): void {
-    if (!this.captureScopes) return;
-    for (let i = this.captureScopes.length - 1; i >= 0; i--) {
-      if (this.captureScopes[i]!.has(name)) {
-        const display = this.ctx?.sig.name.split("$").pop() ?? name;
-        throw err("E0318", `nested function \`${display}\` cannot capture \`${name}\` from an enclosing scope`, pos, name.length, "pass the value as a parameter; nested functions do not capture variables");
-      }
+  private capturedWrite(name: string, pos: Pos): void {
+    const cap = this.lookupCapture(name);
+    if (cap) {
+      throw err("E0318", `captured variable \`${name}\` is read-only inside a nested function`, pos, name.length, "captures are copies made when the closure is created; change the outer variable instead");
     }
   }
 
@@ -527,9 +619,6 @@ class Checker {
           if (resolve(type).kind === "Var") {
             this.constraints.push({ kind: "varUnit", name, type, pos: s.name.pos });
           }
-          if (resolve(type).kind === "Fn") {
-            throw err("E0301", `variable \`${name}\` cannot have a function type`, s.name.pos, name.length, "call the function directly instead");
-          }
         }
         this.bind(name, {
           type,
@@ -550,7 +639,7 @@ class Checker {
         }
         const b = this.lookup(target.name);
         if (!b) {
-          this.reportCapture(target.name, target.pos);
+          this.capturedWrite(target.name, target.pos);
           throw err("E0302", `cannot find variable \`${target.name}\``, target.pos, target.name.length, "declare it first with `let` or `var`");
         }
         if (!b.mutable) {
@@ -617,6 +706,8 @@ class Checker {
           this.scopes[0]!.set(sig.paramNames[k]!, { type: sig.params[k]!, mutable: false });
         }
         this.ctx = { sig, loopDepth: 0 };
+        // Capture lookup sees the outer function's local scopes, including scopes
+        // that are themselves captures of this nested function.
         this.checkBlock(s.decl.body);
         this.ctx = savedCtx;
         this.scopes = savedScopes;
@@ -637,6 +728,7 @@ class Checker {
     const baseName = target.base.name;
     const b = this.lookup(baseName);
     if (!b) {
+      this.capturedWrite(baseName, target.base.pos);
       throw err("E0302", `cannot find variable \`${baseName}\``, target.base.pos, baseName.length, "declare it first with `let` or `var`");
     }
     this.exprTypes.set(target.base, b.type);
@@ -709,20 +801,29 @@ class Checker {
           if (b.staticShape) this.tensorShapes.set(e, b.staticShape);
           return b.type;
         }
-        if (this.signatures.has(e.name)) {
-          throw err("E0304", `function \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it with arguments, for example \`${e.name}(...)\``);
+        const cap = this.lookupCapture(e.name);
+        if (cap) {
+          if (cap.staticShape) this.tensorShapes.set(e, cap.staticShape);
+          return cap.type;
+        }
+        const sig = this.lookupFn(e.name) ?? this.signatures.get(e.name);
+        if (sig) {
+          if (sig.typeParams.length > 0) {
+            throw err("E0326", `generic function \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, "call it with concrete arguments, or store the result of a call");
+          }
+          this.fnRefs.set(e, sig);
+          if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+          return { kind: "Fn", params: sig.params.slice(), ret: sig.returnType };
         }
         if (BUILTINS.has(e.name)) {
           throw err("E0304", `built-in \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it, for example \`${e.name}(x)\``);
-        }
-        this.reportCapture(e.name, e.pos);
-        if (this.lookupFn(e.name)) {
-          throw err("E0304", `function \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it with arguments, for example \`${e.name}(...)\``);
         }
         throw err("E0302", `cannot find value \`${e.name}\` in this scope`, e.pos, e.name.length, "declare it first with `let` or `var`");
       }
       case "call":
         return this.checkCall(e);
+      case "method_call":
+        return this.checkMethodCall(e);
       case "unary": {
         const operandType = this.checkExpr(e.operand, e.op === "-" ? (expected && resolve(expected).kind === "Float" ? FLOAT : undefined) : BOOL);
         if (e.op === "!") {
@@ -823,6 +924,9 @@ class Checker {
     if (b.kind === "Struct") {
       const ft = this.lookupField(b.name, fname);
       if (ft === null) {
+        if (this.methods.get(b.name)?.has(fname)) {
+          throw err("E0320", `\`${fname}\` is a method of struct \`${b.name}\`, not a field`, e.field.pos, fname.length, `call it with parentheses: value.${fname}(...)`);
+        }
         throw err("E0320", `struct \`${b.name}\` has no field \`${fname}\``, e.field.pos, fname.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
       }
       return ft;
@@ -1000,6 +1104,53 @@ class Checker {
     );
   }
 
+  private methodNames(structName: string): string {
+    const table = this.methods.get(structName);
+    return table ? [...table.keys()].map((m) => `\`${m}\``).join(", ") : "";
+  }
+
+  private checkMethodCall(e: Extract<Expr, { kind: "method_call" }>): Type {
+    const bt = this.checkExpr(e.base);
+    const b = resolve(bt);
+    const mname = e.method.name;
+    if (b.kind === "Var") {
+      throw err("E0320", `cannot call method \`${mname}\` because the receiver type is not known yet`, e.method.pos, mname.length, "add a type annotation to the variable");
+    }
+    if (b.kind === "Param") {
+      throw err("E0320", `cannot call method \`${mname}\` on the type parameter \`${b.name}\``, e.method.pos, mname.length, "a generic function body cannot call methods on a type parameter");
+    }
+    if (b.kind !== "Struct") {
+      throw err("E0320", `cannot call method \`${mname}\` on a value of type \`${typeToString(bt)}\``, e.method.pos, mname.length, "methods work on structs only");
+    }
+    const sig = this.methods.get(b.name)?.get(mname);
+    if (!sig) {
+      const hint = `methods of \`${b.name}\`: ${this.methodNames(b.name) || "none"}`;
+      if (this.lookupField(b.name, mname) !== null) {
+        throw err("E0320", `struct \`${b.name}\` has no method \`${mname}\``, e.method.pos, mname.length, `\`${mname}\` is a field; use value.${mname} without parentheses`);
+      }
+      throw err("E0320", `struct \`${b.name}\` has no method \`${mname}\``, e.method.pos, mname.length, hint);
+    }
+    this.methodCalls.set(e, sig);
+    if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+    const expected = sig.params.length - 1;
+    if (e.args.length !== expected) {
+      throw err(
+        "E0303",
+        `method \`${b.name}.${mname}\` takes ${expected} ${expected === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+        e.pos,
+        mname.length,
+        `the signature is \`${mname}(${sig.params.slice(1).map(typeToString).join(", ")}) -> ${typeToString(sig.returnType)}\``,
+      );
+    }
+    for (let k = 0; k < e.args.length; k++) {
+      const arg = e.args[k]!;
+      const pt = sig.params[k + 1]!;
+      const at = this.checkExpr(arg, pt);
+      this.unify(pt, at, arg.pos, `argument ${k + 1} of method \`${mname}\` has type \`${typeToString(pt)}\``);
+    }
+    return sig.returnType;
+  }
+
   private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
     const webOp = webOpFromCanonical(e.callee);
@@ -1028,14 +1179,30 @@ class Checker {
     }
     const sig = this.lookupFn(e.callee) ?? this.signatures.get(e.callee);
     if (!sig) {
-      this.reportCapture(e.callee, e.calleePos);
-      const b = this.lookup(e.callee);
+      const b = this.lookup(e.callee) ?? this.lookupCapture(e.callee);
       if (b) {
-        throw err("E0304", `\`${e.callee}\` is not a function`, e.calleePos, e.callee.length, `only named functions can be called; \`${e.callee}\` is a variable of type \`${typeToString(b.type)}\``);
+        const ft = resolve(b.type);
+        if (ft.kind !== "Fn") {
+          throw err("E0304", `\`${e.callee}\` is not a function`, e.calleePos, e.callee.length, `\`${e.callee}\` is a variable of type \`${typeToString(b.type)}\``);
+        }
+        if (e.args.length !== ft.params.length) {
+          const n = ft.params.length;
+          throw err("E0303", `function value \`${e.callee}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, e.callee.length, `the type is \`${typeToString(ft)}\``);
+        }
+        this.valueCalls.set(e, b.type);
+        if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+        for (let k = 0; k < e.args.length; k++) {
+          const arg = e.args[k]!;
+          const pt = ft.params[k]!;
+          const at = this.checkExpr(arg, pt);
+          this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${e.callee}\` has type \`${typeToString(pt)}\``);
+        }
+        return ft.ret;
       }
       throw err("E0302", `cannot find function \`${e.callee}\``, e.calleePos, e.callee.length, `declare it with \`fn ${e.callee}(...) { ... }\``);
     }
     this.callTargets.set(e, sig);
+    if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
     if (e.args.length !== sig.params.length) {
       const n = sig.params.length;
       const sigText = `${sig.name}${sig.typeParams.length ? `<${sig.typeParams.join(", ")}>` : ""}(${sig.params.map(typeToString).join(", ")})`;
@@ -1100,6 +1267,37 @@ class Checker {
         this.unify(STRING, mt, msg.pos, `the \`assert\` message needs a \`String\`, found \`${typeToString(mt)}\``);
       }
       return UNIT;
+    }
+    if (name === "map" || name === "filter") {
+      this.expectArgs(e, 2);
+      const listArg = e.args[0]!;
+      const fnArg = e.args[1]!;
+      const lt = this.checkExpr(listArg);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`${name}\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, listArg.pos, 1, `call it as \`${name}(list, function)\``);
+      }
+      const out = name === "map" ? freshVar() : BOOL;
+      const ft: Type = { kind: "Fn", params: [l.elem], ret: out };
+      const at = this.checkExpr(fnArg, ft);
+      this.unify(ft, at, fnArg.pos, name === "map" ? `\`map\` needs a function from \`${typeToString(l.elem)}\` to a result type` : `\`filter\` needs a function \`fn(${typeToString(l.elem)}) -> Bool\``);
+      return name === "map" ? listType(out) : listType(l.elem);
+    }
+    if (name === "fold") {
+      this.expectArgs(e, 3);
+      const listArg = e.args[0]!;
+      const initArg = e.args[1]!;
+      const fnArg = e.args[2]!;
+      const lt = this.checkExpr(listArg);
+      const l = resolve(lt);
+      if (l.kind !== "List") {
+        throw err("E0324", `\`fold\` needs a \`List\` as its first argument, found \`${typeToString(lt)}\``, listArg.pos, 1, "call it as `fold(list, initial, function)`");
+      }
+      const initT = this.checkExpr(initArg);
+      const ft: Type = { kind: "Fn", params: [initT, l.elem], ret: initT };
+      const at = this.checkExpr(fnArg, ft);
+      this.unify(ft, at, fnArg.pos, `\`fold\` needs a function \`fn(${typeToString(initT)}, ${typeToString(l.elem)}) -> ${typeToString(initT)}\``);
+      return initT;
     }
     // push(list, value)
     this.expectArgs(e, 2);

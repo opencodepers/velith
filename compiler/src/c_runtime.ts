@@ -189,4 +189,20 @@ static void* vel_list_at(Vel_List h, int64_t i) {
 static int64_t vel_list_len(Vel_List h) {
     return h->len;
 }
+
+typedef struct Vel_Closure {
+    void* fn;
+    unsigned char env[];
+} Vel_Closure;
+typedef Vel_Closure* Vel_Fn;
+
+static Vel_Fn vel_closure_new(void* fn, size_t env_size) {
+    Vel_Closure* c = (Vel_Closure*)malloc(sizeof(Vel_Closure) + env_size);
+    if (!c) {
+        vel_oom();
+    }
+    c->fn = fn;
+    memset(c->env, 0, env_size);
+    return c;
+}
 `;

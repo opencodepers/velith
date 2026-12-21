@@ -71,8 +71,8 @@
         </div>
         <ul class="app-notes">
           <li><code>web::by_id</code> finds the input, buttons, list and count line.</li>
-          <li>Each seed <code>Task</code> is a struct with a <code>Status</code> enum. <code>match</code> turns the status into text.</li>
-          <li><code>web::on</code> binds clicks to <code>add_task</code>, <code>toggle_task</code> and <code>clear_tasks</code>.</li>
+          <li>Each <code>Task</code> is a struct with a <code>Status</code> enum. The <code>row()</code> method builds one list item, and <code>match</code> turns the status into text.</li>
+          <li><code>fold(seed, list, attach_row)</code> appends every sample row through a function value; <code>web::on</code> binds clicks to <code>add_task</code>, <code>toggle_task</code> and <code>clear_tasks</code>.</li>
           <li>Handles are integers. <code>velith.js</code> maps each handle to the real element.</li>
         </ul>
         <p class="app-hint">Type a task and press <strong>Add task</strong>. Press a row button to switch it between open and done.</p>

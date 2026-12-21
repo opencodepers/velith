@@ -34,9 +34,11 @@ is planned (phase 2).
 A function type is written `fn(Int, String) -> Bool`. A function with no
 result has type `fn(Int) -> Unit`.
 
-Functions are values in the type system, but v0.1 has no function values or
-closures yet. Function types are used in diagnostics and in the typed IR.
-First-class functions and closures are planned (phase 2).
+Function types are value types in v0.11: a function value can be stored in a
+`let`/`var`, passed, returned and kept in lists, struct fields and enum
+payloads. Values come from top-level and nested named functions; nested
+functions capture outer variables by value. See
+[12-methods-and-functions.md](12-methods-and-functions.md).
 
 ## Inference
 
@@ -154,7 +156,7 @@ Rules:
   reuse a built-in type name or `List`.
 - A struct or enum cannot contain itself by value (error E0320). Recursive
   types through `List` are allowed, for example `struct Node { children:
-  List<Node> }`.
+  List<Node> }`. An enum is an ordinary field and list element type (v0.11).
 - Inside a generic function a type parameter `T` is opaque. Only storing,
   passing, returning, `T` inside `List<T>`, `len`, `push` and indexing a
   `List<T>` are allowed on values that involve `T`. Operators, `print`,
@@ -175,7 +177,25 @@ Rules:
 - Built-in checks: `len` needs `String` or `List`; `str` and `to_string`
   need `Int`, `Float`, `Bool` or `String`; `int` needs `Float` or `String`;
   `float` needs `Int` or `String`; `push` needs a `List` and a value of its
-  element type; `assert` needs `Bool` (E0324, E0301).
+  element type; `assert` needs `Bool`; `map`, `filter` and `fold` need a
+  `List` first and a function of the right type (E0324, E0301).
+
+## v0.11 type rules: methods and function values
+
+- **Methods.** `fn (p: Point) len() -> Float` declares a method on `Point`.
+  `p.len()` requires `p` to have the struct type and passes it as the first
+  argument. Non-struct receiver or unknown method is E0320, wrong argument
+  count E0303, wrong argument type E0301. Methods have no type parameters
+  (E0323) and are not values.
+- **Function values.** A value of type `fn(T, ...) -> R` can be called with
+  arguments matching `T, ...` and gives `R`. Wrong argument count is E0303,
+  wrong argument type E0301, calling a non-function value E0304. Printing a
+  function value is E0301; `str` of one is E0324; comparing them is E0307.
+- **Captures.** A nested function captures every outer local it reads by
+  value at closure creation; captures are transitive. Captured bindings are
+  read-only (E0318). Recursive nested functions may capture values. Generic
+  functions as values are E0326; built-ins and methods as values are
+  E0304/E0320.
 
 ## v0.6 type rules: `if` expressions, interpolation, nested functions and modules
 
@@ -189,12 +209,13 @@ Rules:
   integer literal that becomes one of them); any other type, including a
   struct, enum, list or bare `Unit`, is E0324. A type parameter `T` cannot be
   interpolated (E0324). The result is always `String`.
-- **Nested functions.** A nested `fn` has its own parameter and local scopes
-  and cannot capture variables of the enclosing function (E0318). Its own
-  signature is registered like a top-level function: parameters, result type,
-  generic inference and definite return work the same way. A nested function
-  may call itself, a sibling in the same block and any visible top-level
-  function.
+- **Nested functions and closures (v0.11).** A nested `fn` has its own
+  parameter and local scopes; reading an outer local or parameter captures it
+  by value, and the captured binding is read-only (assigning gives E0318).
+  Its own signature is registered like a top-level function: parameters,
+  result type, generic inference and definite return work the same way. A
+  nested function may call itself, a sibling in the same block and any
+  visible top-level function.
 - **Modules.** Imported items are checked under internal unique names, so
   their functions, structs and enums follow the same rules as local ones.
   Types from a module are written `alias::Type`; they are nominal, not
@@ -209,7 +230,7 @@ Rules:
 | `Option<T>` | `Some(value)` or `None`; replaces null | 2 |
 | `Result<T, E>` | `Ok(value)` or `Err(error)`; the `?` operator propagates errors | 2 |
 | Traits (interfaces) | `trait Show { fn show(self) -> String }`; checked at compile time, no runtime lookup unless asked | 2 |
-| Closures | function values that capture local variables | 2 |
+| Anonymous function expressions | `fn(x) { ... }` syntax; v0.11 uses named nested functions | 2 |
 | Type aliases | `type Meters = Float` | 2 |
 | Tensors | `Tensor<Shape, DType>` with shape checks at compile time where possible, at run time otherwise | 5 |
 | Effect and async types | `async fn f() -> Int` has type `fn() -> Task<Int>` | 2 |

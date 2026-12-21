@@ -176,6 +176,7 @@ class ModuleLoader {
     // Build this module's export table (all top-level items are exported).
     const own = new Map<string, { canonical: string; kind: ExportKind }>();
     for (const item of program.items) {
+      if (item.kind === "fn" && item.receiver) continue;
       const orig = item.name.name;
       if (own.has(orig)) {
         // The checker reports duplicate declarations with its own message.
@@ -191,7 +192,7 @@ class ModuleLoader {
     const items: Item[] = [];
     for (const item of program.items) {
       if (item.kind === "fn") {
-        item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
+        if (!item.receiver) item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
         this.rewriteFn(item, ctx);
         items.push(item);
       } else if (item.kind === "struct") {
@@ -260,6 +261,13 @@ class ModuleLoader {
   }
 
   private rewriteType(te: TypeExpr, ctx: FileContext): TypeExpr {
+    if (te.name === "fn") {
+      return {
+        ...te,
+        args: te.args.map((a) => this.rewriteType(a, ctx)),
+        fnReturn: te.fnReturn ? this.rewriteType(te.fnReturn, ctx) : te.fnReturn,
+      };
+    }
     let name = te.name;
     if (name.includes("::")) {
       const parts = name.split("::");
@@ -315,6 +323,9 @@ class ModuleLoader {
     const localFns = this.collectLocalFns(fn);
     const prev = ctx.localFns;
     ctx.localFns = localFns;
+    if (fn.receiver) {
+      fn.receiver.type = this.rewriteType(fn.receiver.type, ctx);
+    }
     for (const p of fn.params) p.type = this.rewriteType(p.type, ctx);
     if (fn.returnType) fn.returnType = this.rewriteType(fn.returnType, ctx);
     this.rewriteBlock(fn.body, ctx);
@@ -391,6 +402,11 @@ class ModuleLoader {
           const own = ctx.own.get(e.callee);
           if (own && own.kind === "fn") e.callee = own.canonical;
         }
+        e.args = e.args.map((a) => this.rewriteExpr(a, ctx));
+        return e;
+      }
+      case "method_call": {
+        e.base = this.rewriteExpr(e.base, ctx);
         e.args = e.args.map((a) => this.rewriteExpr(a, ctx));
         return e;
       }

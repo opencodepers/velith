@@ -107,6 +107,7 @@ class LintWalker {
     // Register top-level functions first so call order does not matter.
     for (const item of program.items) {
       if (item.kind !== "fn") continue;
+      if (item.receiver) continue;
       const info: FnInfo = { decl: item, name: item.name.name, calledByOther: false };
       this.topFns.push(info);
       this.fnByDecl.set(item, info);
@@ -143,6 +144,11 @@ class LintWalker {
   }
 
   private visitType(t: TypeExpr): void {
+    if (t.name === "fn") {
+      for (const a of t.args) this.visitType(a);
+      if (t.fnReturn) this.visitType(t.fnReturn);
+      return;
+    }
     this.markImport(t.name);
     for (const a of t.args) this.visitType(a);
   }
@@ -157,6 +163,7 @@ class LintWalker {
 
   private pushFnScope(fn: FnDecl): void {
     const scope: Binding[] = [];
+    if (fn.receiver) scope.push({ name: fn.receiver.name.name, pos: fn.receiver.name.pos, used: false, reportUnused: false });
     for (const p of fn.params) {
       scope.push({ name: p.name.name, pos: p.name.pos, used: false, reportUnused: false });
     }
@@ -165,6 +172,7 @@ class LintWalker {
 
   private visitFn(fn: FnDecl, nested: boolean): void {
     for (const tp of fn.typeParams) void tp;
+    if (fn.receiver) this.visitType(fn.receiver.type);
     for (const p of fn.params) this.visitType(p.type);
     if (fn.returnType) this.visitType(fn.returnType);
 
@@ -297,20 +305,31 @@ class LintWalker {
       case "bool":
       case "string":
         return;
-      case "ident":
+      case "ident": {
+        const local = this.lookup(e.name);
         this.useIdent(e.name);
+        if (!local && e.name !== this.currentTopFn?.name) {
+          const target = this.topFns.find((f) => f.name === e.name);
+          if (target) target.calledByOther = true;
+        }
         return;
+      }
       case "interp":
         for (const part of e.parts) if (typeof part !== "string") this.visitExpr(part);
         return;
       case "call": {
         if (e.callee.includes("::")) this.markImport(e.callee);
-        else if (e.callee !== "print" && e.callee !== "len" && e.callee !== "str" && e.callee !== "to_string" && e.callee !== "int" && e.callee !== "float" && e.callee !== "assert" && e.callee !== "push") {
-          if (this.currentTopFn && e.callee !== this.currentTopFn.name) {
+        else if (e.callee !== "print" && e.callee !== "len" && e.callee !== "str" && e.callee !== "to_string" && e.callee !== "int" && e.callee !== "float" && e.callee !== "assert" && e.callee !== "push" && e.callee !== "map" && e.callee !== "filter" && e.callee !== "fold") {
+          if (e.callee !== this.currentTopFn?.name) {
             const target = this.topFns.find((f) => f.name === e.callee);
             if (target) target.calledByOther = true;
           }
         }
+        for (const a of e.args) this.visitExpr(a);
+        return;
+      }
+      case "method_call": {
+        this.visitExpr(e.base);
         for (const a of e.args) this.visitExpr(a);
         return;
       }

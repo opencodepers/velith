@@ -3,8 +3,10 @@
 Status: v0.1 had no user-visible heap allocation. v0.2 adds `List<T>`, which
 allocates on the heap. v0.5 adds reference-counted ownership and a free-list
 allocator in the WebAssembly back end, so Wasm strings, lists and heap
-structs/enums are freed at scope end and their blocks are reused. The C back
-end still does not free heap memory (known limit). The automatic manager
+structs/enums are freed at scope end and their blocks are reused. v0.11 adds
+reference-counted closures and function-value fields to the same Wasm heap;
+enums are also ordinary struct fields and list elements. The C back end still
+does not free heap memory (known limit). The automatic manager
 below is the long-term design and is marked planned where not yet built.
 
 ## Principles
@@ -31,6 +33,7 @@ below is the long-term design and is marked planned where not yet built.
 | Enum | a tag plus a union of the variant payloads | copy |
 | `List<T>` | handle (pointer) to a heap block: length, capacity, element size, data | copy of the handle; the data is shared |
 | A string made by `str` | heap buffer owned by the runtime | copy of the reference |
+| Function value `fn(...) -> T` | Wasm: reference-counted closure block (table index, env-drop index, captured slots); C: `Vel_Closure` (function pointer plus environment copy) | copy of the reference (Wasm retains; C copies the pointer) |
 
 - Primitive values and structs have value semantics. Assignment copies the
   value.
@@ -48,7 +51,10 @@ below is the long-term design and is marked planned where not yet built.
   copy; Strings and Lists retain (shared handles). `__vel_alloc` is a
   best-fit free-list allocator that splits blocks and grows linear memory
   with `memory.grow` only when nothing fits. A loop that allocates strings
-  and lists 100000 times stays at 65536 bytes of Wasm memory.
+  and lists 100000 times stays at 65536 bytes of Wasm memory. Closures use
+  the same header: copying a function value retains the closure; dropping it
+  releases each captured heap value through a per-target drop function and
+  frees the block when the count reaches zero (v0.11).
 - **Known limit (v0.5):** reference cycles (for example a struct that holds
   a list that holds that struct) are not freed in Wasm; a cycle collector
   is planned. The C back end still does not free list, string or heap

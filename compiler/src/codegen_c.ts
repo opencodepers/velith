@@ -3,7 +3,7 @@
 import { C_RUNTIME } from "./c_runtime.ts";
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-import { exprType } from "./ir.ts";
+import { exprType, isFnType, parseFnType } from "./ir.ts";
 
 function cType(t: IrType): string {
   switch (t) {
@@ -18,8 +18,26 @@ function cType(t: IrType): string {
     case "Unit":
       return "void";
     default:
+      if (isFnType(t)) return "Vel_Fn";
       return t.startsWith("List<") ? "Vel_List" : `Vel_${t}`;
   }
+}
+
+function cId(name: string): string {
+  return name.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+function envName(fnName: string): string {
+  return `Vel_Env_${cId(fnName)}`;
+}
+
+function wrapName(fnName: string): string {
+  return `vel_wrap_${cId(fnName)}`;
+}
+
+function closureFnPtrType(fnType: IrType): string {
+  const { params, ret } = parseFnType(fnType);
+  return `${cType(ret)} (*)(void*${params.map((p) => `, ${cType(p)}`).join("")})`;
 }
 
 /** C name of a Velith function. Generic instantiations get their own prefix. */
@@ -55,14 +73,16 @@ function cFloat(v: number): string {
 
 class CFunction {
   fn: IrFunction;
+  mod: IrModule;
   lines: string[] = [];
   indent = 0;
   temps = 0;
   nameCounts = new Map<string, number>();
   scopes: Map<string, string>[] = [];
 
-  constructor(fn: IrFunction) {
+  constructor(fn: IrFunction, mod: IrModule) {
     this.fn = fn;
+    this.mod = mod;
   }
 
   emit(line: string): void {
@@ -273,6 +293,82 @@ class CFunction {
     return res ?? "((void)0)";
   }
 
+  callClosure(fnVar: string, fnType: IrType, args: { t: string; type: IrType }[]): string {
+    const { ret } = parseFnType(fnType);
+    const ptr = closureFnPtrType(fnType);
+    const call = `((${ptr})${fnVar}->fn)(${fnVar}->env${args.map((a) => `, ${a.t}`).join("")})`;
+    if (ret === "Unit") {
+      this.emit(`${call};`);
+      return "((void)0)";
+    }
+    const res = this.temp();
+    this.emit(`${cType(ret)} ${res} = ${call};`);
+    return res;
+  }
+
+  fnBuiltin(e: Extract<IrExpr, { kind: "map" | "filter" | "fold" }>): string {
+    const list = this.temp();
+    this.emit(`Vel_List ${list} = ${this.expr(e.list)};`);
+    let initVal: string | null = null;
+    if (e.kind === "fold") {
+      const acc = this.temp();
+      initVal = acc;
+      const v = this.expr(e.init);
+      this.emit(`${cType(e.accType)} ${acc} = ${v};`);
+    }
+    const fnv = this.temp();
+    const fv = this.expr(e.fn);
+    this.emit(`Vel_Fn ${fnv} = ${fv};`);
+    if (e.kind === "map") {
+      const out = this.temp();
+      this.emit(`Vel_List ${out} = vel_list_new((int64_t)sizeof(${cType(e.outType)}));`);
+      const i = this.temp();
+      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+      this.indent++;
+      const item = this.temp();
+      this.emit(`${cType(e.elemType)} ${item} = *(((${cType(e.elemType)}*)vel_list_at(${list}, ${i})));`);
+      const res = this.callClosure(fnv, e.fnType, [{ t: item, type: e.elemType }]);
+      const pushItem = this.temp();
+      this.emit(`${cType(e.outType)} ${pushItem} = ${res};`);
+      this.emit(`vel_list_push(${out}, &${pushItem});`);
+      this.indent--;
+      this.emit("}");
+      return out;
+    }
+    if (e.kind === "filter") {
+      const out = this.temp();
+      this.emit(`Vel_List ${out} = vel_list_new((int64_t)sizeof(${cType(e.elemType)}));`);
+      const i = this.temp();
+      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+      this.indent++;
+      const item = this.temp();
+      this.emit(`${cType(e.elemType)} ${item} = *(((${cType(e.elemType)}*)vel_list_at(${list}, ${i})));`);
+      const keep = this.callClosure(fnv, e.fnType, [{ t: item, type: e.elemType }]);
+      this.emit(`if (${keep}) {`);
+      this.indent++;
+      this.emit(`vel_list_push(${out}, &${item});`);
+      this.indent--;
+      this.emit("}");
+      this.indent--;
+      this.emit("}");
+      return out;
+    }
+    const acc = initVal!;
+    const i = this.temp();
+    this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+    this.indent++;
+    const item = this.temp();
+    this.emit(`${cType(e.elemType)} ${item} = *(((${cType(e.elemType)}*)vel_list_at(${list}, ${i})));`);
+    const next = this.callClosure(fnv, e.fnType, [
+      { t: acc, type: e.accType },
+      { t: item, type: e.elemType },
+    ]);
+    this.emit(`${acc} = ${next};`);
+    this.indent--;
+    this.emit("}");
+    return acc;
+  }
+
   builtin(e: Extract<IrExpr, { kind: "builtin" }>): string {
     if (e.name === "assert") {
       const cond = this.expr(e.args[0]!);
@@ -293,6 +389,8 @@ class CFunction {
         return at === "Float" ? `vel_f64_to_i64(${a})` : `vel_str_to_i64(${a})`;
       case "float":
         return at === "Int" ? `((double)(${a}))` : `vel_str_to_f64(${a})`;
+      default:
+        throw new Error(`internal error: unknown builtin ${e.name}`);
     }
   }
 
@@ -312,6 +410,45 @@ class CFunction {
         const args = e.args.map((a) => this.expr(a));
         return `${cFnName(e.name)}(${args.join(", ")})`;
       }
+      case "closure": {
+        const temps: { t: string; name: string }[] = [];
+        for (const cap of e.captures) {
+          const v = this.expr(cap.value);
+          const t = this.temp();
+          this.emit(`${cType(cap.type)} ${t} = ${v};`);
+          temps.push({ t, name: cap.name });
+        }
+        const target = this.mod.functions.find((f) => f.name === e.fnName);
+        const captured = (target?.captures?.length ?? 0) > 0;
+        const fnPtr = captured ? cFnName(e.fnName) : wrapName(e.fnName);
+        const envSize = e.captures.length === 0 ? "0" : `sizeof(${envName(e.fnName)})`;
+        const cl = this.temp();
+        this.emit(`Vel_Fn ${cl} = vel_closure_new((void*)${fnPtr}, ${envSize});`);
+        if (e.captures.length > 0) {
+          for (const item of temps) {
+            this.emit(`((${envName(e.fnName)}*)${cl}->env)->c_${item.name} = ${item.t};`);
+          }
+        }
+        return cl;
+      }
+      case "call_fn": {
+        const callee = this.temp();
+        const cv = this.expr(e.callee);
+        this.emit(`Vel_Fn ${callee} = ${cv};`);
+        const argTemps: { t: string; type: IrType }[] = [];
+        for (const a of e.args) {
+          const at = exprType(a);
+          const v = this.expr(a);
+          const t = this.temp();
+          this.emit(`${cType(at)} ${t} = ${v};`);
+          argTemps.push({ t, type: at });
+        }
+        return this.callClosure(callee, e.fnType, argTemps);
+      }
+      case "map":
+      case "filter":
+      case "fold":
+        return this.fnBuiltin(e);
       case "print": {
         const arg = this.expr(e.arg);
         switch (e.argType) {
@@ -381,8 +518,49 @@ class CFunction {
 }
 
 function signature(fn: IrFunction): string {
-  const params = fn.params.length === 0 ? "void" : fn.params.map((p) => cType(p.type)).join(", ");
+  const parts: string[] = [];
+  if ((fn.captures?.length ?? 0) > 0) parts.push("void*");
+  for (const p of fn.params) parts.push(cType(p.type));
+  const params = parts.length === 0 ? "void" : parts.join(", ");
   return `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${params})`;
+}
+
+interface DeclNode {
+  name: string;
+  kind: "struct" | "enum";
+  deps: string[];
+}
+
+/** Order type declarations so every field/payload type is complete before use. */
+function orderDecls(mod: IrModule): DeclNode[] {
+  const nodes = new Map<string, DeclNode>();
+  for (const st of mod.structs) {
+    nodes.set(st.name, {
+      name: st.name,
+      kind: "struct",
+      deps: st.fields.map((f) => f.type).filter((t) => mod.structs.some((s) => s.name === t) || mod.enums.some((e) => e.name === t)),
+    });
+  }
+  for (const en of mod.enums) {
+    nodes.set(en.name, {
+      name: en.name,
+      kind: "enum",
+      deps: en.variants.flatMap((v) => v.fields).filter((t) => mod.structs.some((s) => s.name === t) || mod.enums.some((e) => e.name === t)),
+    });
+  }
+  const out: DeclNode[] = [];
+  const done = new Set<string>();
+  const visit = (n: DeclNode): void => {
+    if (done.has(n.name)) return;
+    done.add(n.name);
+    for (const d of n.deps) {
+      const dn = nodes.get(d);
+      if (dn) visit(dn);
+    }
+    out.push(n);
+  };
+  for (const n of nodes.values()) visit(n);
+  return out;
 }
 
 function rejectWebProgram(mod: IrModule): void {
@@ -402,6 +580,23 @@ function rejectWebProgram(mod: IrModule): void {
         return;
       case "call":
         for (const a of e.args) visitExpr(a);
+        return;
+      case "closure":
+        for (const c of e.captures) visitExpr(c.value);
+        return;
+      case "call_fn":
+        visitExpr(e.callee);
+        for (const a of e.args) visitExpr(a);
+        return;
+      case "map":
+      case "filter":
+        visitExpr(e.list);
+        visitExpr(e.fn);
+        return;
+      case "fold":
+        visitExpr(e.list);
+        visitExpr(e.init);
+        visitExpr(e.fn);
         return;
       case "list":
         for (const a of e.elems) visitExpr(a);
@@ -491,23 +686,29 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   out.push("/* Generated by the Velith compiler. Do not edit. */");
   out.push(C_RUNTIME.trimEnd());
   out.push("");
-  for (const st of mod.structs) {
-    const fields = st.fields.map((f) => `${cType(f.type)} f_${f.name};`).join(" ");
-    out.push(`typedef struct Vel_${st.name} { ${fields} } Vel_${st.name};`);
+  const decls = orderDecls(mod);
+  for (const d of decls) {
+    if (d.kind === "struct") {
+      const st = mod.structs.find((s) => s.name === d.name)!;
+      const fields = st.fields.map((f) => `${cType(f.type)} f_${f.name};`).join(" ");
+      out.push(`typedef struct Vel_${st.name} { ${fields} } Vel_${st.name};`);
+    } else {
+      const en = mod.enums.find((e) => e.name === d.name)!;
+      const hasPayload = en.variants.some((v) => v.fields.length > 0);
+      if (!hasPayload) {
+        out.push(`typedef struct Vel_${en.name} { int64_t tag; } Vel_${en.name};`);
+      } else {
+        out.push(`typedef struct Vel_${en.name} { int64_t tag; union {`);
+        for (const v of en.variants) {
+          if (v.fields.length === 0) continue;
+          const fields = v.fields.map((t, k) => `${cType(t)} _${k};`).join(" ");
+          out.push(`    struct { ${fields} } v_${v.name};`);
+        }
+        out.push(`} data; } Vel_${en.name};`);
+      }
+    }
   }
   for (const en of mod.enums) {
-    const hasPayload = en.variants.some((v) => v.fields.length > 0);
-    if (!hasPayload) {
-      out.push(`typedef struct Vel_${en.name} { int64_t tag; } Vel_${en.name};`);
-    } else {
-      out.push(`typedef struct Vel_${en.name} { int64_t tag; union {`);
-      for (const v of en.variants) {
-        if (v.fields.length === 0) continue;
-        const fields = v.fields.map((t, k) => `${cType(t)} _${k};`).join(" ");
-        out.push(`    struct { ${fields} } v_${v.name};`);
-      }
-      out.push(`} data; } Vel_${en.name};`);
-    }
     for (let k = 0; k < en.variants.length; k++) {
       const v = en.variants[k]!;
       const params = v.fields.length === 0 ? "void" : v.fields.map((t, i) => `${cType(t)} p${i}`).join(", ");
@@ -519,13 +720,38 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
       out.push(`}`);
     }
   }
+  for (const fn of mod.functions) {
+    if ((fn.captures?.length ?? 0) === 0) continue;
+    const fields = fn.captures!.map((c) => `${cType(c.type)} c_${c.name};`).join(" ");
+    out.push(`typedef struct ${envName(fn.name)} { ${fields} } ${envName(fn.name)};`);
+  }
   out.push("");
   for (const fn of mod.functions) out.push(`${signature(fn)};`);
+  for (const fn of mod.functions) {
+    if ((fn.captures?.length ?? 0) > 0) continue;
+    const parts = ["void* vel_env", ...fn.params.map((p) => `${cType(p.type)} v_${p.name}`)];
+    out.push(`static ${cType(fn.returnType)} ${wrapName(fn.name)}(${parts.join(", ")}) {`);
+    out.push("    (void)vel_env;");
+    const args = fn.params.map((p) => `v_${p.name}`).join(", ");
+    if (fn.returnType === "Unit") out.push(`    ${cFnName(fn.name)}(${args});`);
+    else out.push(`    return ${cFnName(fn.name)}(${args});`);
+    out.push("}");
+  }
   out.push("");
   for (const fn of mod.functions) {
-    const f = new CFunction(fn);
+    const f = new CFunction(fn, mod);
     f.pushScope();
-    const paramDecls = fn.params.map((p) => `${cType(p.type)} ${f.bind(p.name)}`);
+    const paramDecls: string[] = [];
+    if ((fn.captures?.length ?? 0) > 0) paramDecls.push("void* vel_env");
+    for (const p of fn.params) {
+      paramDecls.push(`${cType(p.type)} ${f.bind(p.name)}`);
+    }
+    if (fn.captures && fn.captures.length > 0) {
+      for (const cap of fn.captures) {
+        const cname = f.bind(cap.name);
+        f.emit(`${cType(cap.type)} ${cname} = ((${envName(fn.name)}*)vel_env)->c_${cap.name};`);
+      }
+    }
     const header = `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
     out.push(`${header} {`);
     f.block(fn.body);

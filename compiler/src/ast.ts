@@ -16,6 +16,8 @@ export interface Ident extends Node {
 export interface TypeExpr extends Node {
   name: string;
   args: TypeExpr[];
+  /** Return type when name is `fn` (function type). */
+  fnReturn?: TypeExpr | null;
 }
 
 export type Item = FnDecl | StructDecl | EnumDecl;
@@ -58,6 +60,8 @@ export interface VariantDecl extends Node {
 export interface FnDecl extends Node {
   kind: "fn";
   name: Ident;
+  /** Receiver of a struct method: `fn (p: Point) len() ...`. */
+  receiver?: Param | null;
   typeParams: Ident[];
   params: Param[];
   returnType: TypeExpr | null;
@@ -145,6 +149,7 @@ export type Expr =
   | StringLit
   | IdentExpr
   | CallExpr
+  | MethodCallExpr
   | UnaryExpr
   | BinaryExpr
   | StructLit
@@ -189,6 +194,13 @@ export interface CallExpr extends Node {
   args: Expr[];
   calleePos: Pos;
   calleeEndCol?: number;
+}
+
+export interface MethodCallExpr extends Node {
+  kind: "method_call";
+  base: Expr;
+  method: Ident;
+  args: Expr[];
 }
 
 export type UnaryOp = "-" | "!";

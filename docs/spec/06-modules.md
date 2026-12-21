@@ -116,7 +116,8 @@ arrive, and stays available without an import for small programs.
   `.veli` interface file (planned) so that unchanged modules are not checked
   again.
 - Name mangling for the C back end: `vel_<module>_<name>` for functions in
-  modules, `vel_<name>` for the single-file v0.1 core.
+  modules, `vel_<name>` for the single-file v0.1 core. Methods are top-level
+  functions in their module and are exported with it (v0.11).
 
 ## Status
 
@@ -124,6 +125,7 @@ arrive, and stays available without an import for small programs.
 | --- | --- |
 | Single file, no imports | Implemented (v0.1 core) |
 | `import name` / `import name as alias` | Implemented (v0.6, D-0026) |
+| Struct methods exported with their module, imported structs as receivers | Implemented (v0.11, D-0034) |
 | Built-in `web` module (Wasm DOM API) | Implemented (v0.7, D-0027) |
 | Cycles and missing modules | Implemented (E0406) |
 | `pub` visibility | Planned (phase 2) |

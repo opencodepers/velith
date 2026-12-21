@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.10.0).
+Last update: 2026-12-21 (v0.11.0).
 
 ## Current phase
 
@@ -22,9 +22,13 @@ shape checks, reverse-mode autodiff, an XOR training example, an eleventh
 training demo on the rail and a matmul benchmark. v0.10 turns the browser
 playground into a multi-file IDE: project files with add, rename, delete and
 Entry, CLI module rules, bundled `tensor`/`nn` stdlib sources, five generated
-presets, autosave, Ctrl/Cmd+Enter and clickable errors. Next is the rest of
-Phase 2 and Phase 5: more standard library, package manager, debugger, language
-server, and GPU back ends when hardware is available.
+presets, autosave, Ctrl/Cmd+Enter and clickable errors. v0.11 closes language
+gaps: struct methods, enums as struct fields and list elements, function
+values with capture-by-value closures, recursive capturing closures, and the
+`map`/`filter`/`fold` built-ins on both back ends; the tasks demo uses a
+method and `fold` with a function value. Next is the rest of Phase 2 and
+Phase 5: more standard library, package manager, debugger, language server,
+`pub` visibility, and GPU back ends when hardware is available.
 
 ## Done
 
@@ -192,6 +196,36 @@ server, and GPU back ends when hardware is available.
   Reset restored the two preset files; Delete removed an added file. The
   home page still had 11 panels and calculator returned 16.5. No console
   errors or failed requests on the playground or home page.
+- v0.11.0: struct methods, enum fields/lists and function values with
+  closures (D-0034; spec `docs/spec/12-methods-and-functions.md`). Methods use
+  `fn (p: Point) len() -> Float`, called as `p.len()`, with the receiver passed
+  by value; they work on variables, fields, list elements, call and `match`
+  results, in modules and on imported structs, with clear E0320/E0303/E0301
+  errors. Enums are ordinary struct field and list element types on both back
+  ends; the C back end declares enums before structs and returns enum values
+  by value. Function types `fn(T, ...) -> R` and values from top-level and
+  nested named functions pass, return, live in lists/struct fields/enum
+  payloads and call like named functions. Nested functions capture outer
+  variables by value at closure creation (captured bindings are read-only,
+  E0318 on assignment; captures are transitive); recursive capturing closures
+  work on both back ends. Wasm closures are reference-counted heap blocks with
+  a call table, per-target environment-drop table and captured slots; copying
+  retains, dropping releases captures and the block; the memory test keeps
+  closure, enum payload and function-field allocation flat over 100000 loop
+  iterations. C uses `Vel_Closure` and generated environment structs and
+  still does not free heap memory. Built-ins `map`, `filter` and `fold` work
+  on `List<T>` on both back ends. Formatter and linter handle methods,
+  function types and method calls; W0507 counts function values as calls.
+  `demos/tasks.vel` now uses a `Task.row()` method and
+  `fold(seed, list, attach_row)`; demos and playground bundle (173,308 bytes,
+  169.2 KB) are rebuilt. Compiler tests: 10 new v0.11 tests (189 total) cover
+  both back ends, modules, memory reuse, recursive capturing closures,
+  formatter/linter and clear errors; the v0.6 capture test was updated.
+  Checks: `npm test` (189 pass), `npm run typecheck`, `npm run fmt:check`
+  (36 files), `npm run lint` (19 known W0507 warnings in demos/tests-project),
+  `npm run test:velith` (4 pass), `node scripts/build_demos.mjs`,
+  `node scripts/check_demos.mjs` (468 assertions),
+  `node scripts/lint_repo.mjs`.
 - v0.10.0: the browser playground is a multi-file IDE (D-0033; spec
   `docs/spec/10-web-and-playground.md`). `compiler/src/modules.ts` accepts
   virtual project and stdlib maps; `compiler/src/browser.ts` exposes
@@ -339,8 +373,7 @@ server, and GPU back ends when hardware is available.
 2. Enable secret scanning, push protection and Dependabot alerts in the new
    repo settings if the API allows it.
 3. Rest of Phase 2: standard library, package manager, debugger, language
-   server, method syntax, closures and function values, `pub` visibility
-   and selective imports.
+   server, `pub` visibility and selective imports.
 4. Phase 3 remaining: optional cycle collector for Wasm reference cycles,
    C back end freeing and a C implementation of the `web` API; optional
    desktop targets after that.
