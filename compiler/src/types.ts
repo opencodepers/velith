@@ -2,7 +2,7 @@
 
 import type { IntLit } from "./ast.ts";
 
-export type Prim = "Int" | "Float" | "Bool" | "String" | "Unit";
+export type Prim = "Int" | "Float" | "Bool" | "String" | "Unit" | "Node";
 
 export interface IntType {
   kind: "Int";
@@ -18,6 +18,9 @@ export interface StringType {
 }
 export interface UnitType {
   kind: "Unit";
+}
+export interface NodeType {
+  kind: "Node";
 }
 export interface FnType {
   kind: "Fn";
@@ -62,6 +65,7 @@ export type Type =
   | BoolType
   | StringType
   | UnitType
+  | NodeType
   | FnType
   | VarType
   | IntLitType
@@ -76,6 +80,7 @@ export const FLOAT: FloatType = { kind: "Float" };
 export const BOOL: BoolType = { kind: "Bool" };
 export const STRING: StringType = { kind: "String" };
 export const UNIT: UnitType = { kind: "Unit" };
+export const NODE: NodeType = { kind: "Node" };
 export const ERROR: ErrorType = { kind: "Error" };
 
 let nextVarId = 1;
@@ -123,6 +128,7 @@ export function resolveFully(t: Type): Type {
     case "Bool":
     case "String":
     case "Unit":
+    case "Node":
     case "IntLit":
     case "Error":
     case "Struct":
@@ -148,6 +154,8 @@ export function primType(name: Prim): Type {
       return STRING;
     case "Unit":
       return UNIT;
+    case "Node":
+      return NODE;
   }
 }
 
@@ -165,6 +173,8 @@ export function typeToString(t: Type): string {
       return "String";
     case "Unit":
       return "Unit";
+    case "Node":
+      return "Node";
     case "Var":
       return "?";
     case "Error":
@@ -213,6 +223,8 @@ export function concrete(t: Type, defaultPrim: Prim = "Int"): Prim {
       return "String";
     case "Unit":
       return "Unit";
+    case "Node":
+      return defaultPrim;
     case "Var":
     case "Struct":
     case "Enum":

@@ -1,0 +1,44 @@
+// Metadata for the built-in `web` DOM module (v0.7).
+// Shared by the module loader, checker, IR builder and Wasm code generator.
+// This file is pure: no Node.js imports, so the browser playground can use it.
+
+export type WebType = "String" | "Node" | "Unit";
+
+export interface WebSpec {
+  params: WebType[];
+  ret: WebType;
+}
+
+/** Every function of the `web` module, keyed by its short name. */
+export const WEB_FUNCTIONS: Record<string, WebSpec> = {
+  by_id: { params: ["String"], ret: "Node" },
+  create: { params: ["String"], ret: "Node" },
+  append: { params: ["Node", "Node"], ret: "Unit" },
+  set_text: { params: ["Node", "String"], ret: "Unit" },
+  set_attr: { params: ["Node", "String", "String"], ret: "Unit" },
+  get_attr: { params: ["Node", "String"], ret: "String" },
+  get_value: { params: ["Node"], ret: "String" },
+  set_value: { params: ["Node", "String"], ret: "Unit" },
+  on: { params: ["Node", "String", "String"], ret: "Unit" },
+  clear_children: { params: ["Node"], ret: "Unit" },
+  log: { params: ["String"], ret: "Unit" },
+};
+
+export const WEB_FUNCTION_ORDER = Object.keys(WEB_FUNCTIONS);
+
+/** Internal call name after `import web` rewriting. */
+export function webExportName(op: string): string {
+  return `__web__${op}`;
+}
+
+/** Wasm host import name in module `env`. */
+export function webImportName(op: string): string {
+  return `web_${op}`;
+}
+
+/** Return the short op name for an internal `__web__*` call, or null. */
+export function webOpFromCanonical(name: string): string | null {
+  if (!name.startsWith("__web__")) return null;
+  const op = name.slice("__web__".length);
+  return Object.prototype.hasOwnProperty.call(WEB_FUNCTIONS, op) ? op : null;
+}

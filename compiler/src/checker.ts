@@ -18,6 +18,7 @@ import {
   ERROR,
   FLOAT,
   INT,
+  NODE,
   STRING,
   UNIT,
   enumType,
@@ -33,6 +34,7 @@ import {
   type Type,
   type VarType,
 } from "./types.ts";
+import { WEB_FUNCTIONS, webOpFromCanonical } from "./web.ts";
 
 export interface FnSig {
   name: string;
@@ -65,6 +67,8 @@ export interface CheckResult {
   floatLits: Set<IntLit>;
   /** Resolved callee signature for every user function call. */
   callTargets: Map<Expr, FnSig>;
+  /** Built-in web DOM operation for each web call expression. */
+  webCalls: Map<Expr, string>;
 }
 
 interface Binding {
@@ -115,6 +119,7 @@ class Checker {
   private fnScopes: Map<string, FnSig>[] = [];
   private blockFns = new WeakMap<Block, Map<string, FnSig>>();
   private callTargets = new Map<Expr, FnSig>();
+  private webCalls = new Map<Expr, string>();
   private ctx: FnContext | null = null;
 
   constructor(program: Program) {
@@ -226,6 +231,7 @@ class Checker {
       exprTypes: this.exprTypes,
       floatLits: this.floatLits,
       callTargets: this.callTargets,
+      webCalls: this.webCalls,
     };
   }
 
@@ -308,6 +314,12 @@ class Checker {
 
   private resolveTypeExpr(te: TypeExpr, typeParams: string[]): Type {
     const name = te.name;
+    if (name === "__web__Node") {
+      if (te.args.length > 0) {
+        throw err("E0323", "type `Node` does not take type arguments", te.pos, 4);
+      }
+      return NODE;
+    }
     const tpIndex = typeParams.indexOf(name);
     if (tpIndex >= 0) {
       if (te.args.length > 0) {
@@ -319,7 +331,7 @@ class Checker {
       if (te.args.length > 0) {
         throw err("E0323", `type \`${name}\` does not take type arguments`, te.pos, name.length);
       }
-      return primType(name as "Int" | "Float" | "Bool" | "String" | "Unit");
+      return primType(name as "Int" | "Float" | "Bool" | "String" | "Unit" | "Node");
     }
     if (name === "List") {
       if (te.args.length !== 1) {
@@ -961,6 +973,30 @@ class Checker {
 
   private checkCall(e: Extract<Expr, { kind: "call" }>): Type {
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e);
+    const webOp = webOpFromCanonical(e.callee);
+    if (webOp !== null) {
+      const spec = WEB_FUNCTIONS[webOp]!;
+      const display = `web::${webOp}`;
+      if (e.args.length !== spec.params.length) {
+        const n = spec.params.length;
+        throw err(
+          "E0303",
+          `\`${display}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+          e.pos,
+          display.length,
+          `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
+        );
+      }
+      for (let k = 0; k < e.args.length; k++) {
+        const arg = e.args[k]!;
+        const ptText = spec.params[k]!;
+        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : UNIT;
+        const at = this.checkExpr(arg, pt);
+        this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
+      }
+      this.webCalls.set(e, webOp);
+      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : UNIT;
+    }
     const sig = this.lookupFn(e.callee) ?? this.signatures.get(e.callee);
     if (!sig) {
       this.reportCapture(e.callee, e.calleePos);

@@ -4,6 +4,7 @@
 // Run from the repository root after scripts/build_demos.mjs: node scripts/check_demos.mjs
 
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -155,6 +156,219 @@ function load(name) {
   assert.ok(html.includes('class="c-cm"'), "highlighter marks comments");
   checks += 4;
   check(typeof Velith.boot, "function", "loader exposes boot");
+}
+
+// Web DOM module + interactive tasks app (v0.7).
+{
+  class FakeElement {
+    constructor(tag) {
+      this.tagName = tag;
+      this.textContent = "";
+      this.value = "";
+      this.attrs = new Map();
+      this.children = [];
+      this.firstChild = null;
+      this.listeners = new Map();
+    }
+    setAttribute(name, value) { this.attrs.set(name, String(value)); }
+    getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
+    appendChild(child) {
+      this.children.push(child);
+      this.firstChild = this.children[0] || null;
+      return child;
+    }
+    removeChild(child) {
+      const i = this.children.indexOf(child);
+      if (i >= 0) this.children.splice(i, 1);
+      this.firstChild = this.children[0] || null;
+      return child;
+    }
+    addEventListener(name, fn) { this.listeners.set(name, fn); }
+    dispatch(name) {
+      const fn = this.listeners.get(name);
+      if (fn) fn({ currentTarget: this, target: this });
+    }
+  }
+  const elements = {
+    "task-input": new FakeElement("input"),
+    "add-task": new FakeElement("button"),
+    "clear-tasks": new FakeElement("button"),
+    "task-list": new FakeElement("ul"),
+    "task-count": new FakeElement("span"),
+  };
+  const doc = {
+    getElementById: (id) => elements[id] || null,
+    createElement: (tag) => new FakeElement(tag),
+  };
+  const bytes = readFileSync(join(root, "docs", "demos", "tasks.wasm"));
+  const loader = readFileSync(join(root, "docs", "velith.js"), "utf8");
+  const logs = [];
+  const errors = [];
+  const oldError = console.error;
+  console.error = (...args) => errors.push(args.join(" "));
+  let app;
+  try {
+    app = Velith.instantiate(bytes, (line) => logs.push(line), { document: doc });
+    assert.ok(app.has("main"), "tasks: no main export");
+    app.run("main");
+    check(elements["task-list"].children.length, 3, "tasks app renders 3 seed tasks");
+    check(elements["task-list"].children[0].children[1].textContent, "Try the playground", "tasks app renders seed text");
+    check(elements["task-list"].children[0].children[0].textContent, "done", "tasks app uses match for done status");
+    check(elements["task-list"].children[1].children[0].textContent, "open", "tasks app uses match for open status");
+    check(elements["task-count"].textContent, "3 sample tasks ready.", "tasks app sets the count line");
+
+    // click a row toggle: the Wasm handler receives its Node target
+    elements["task-list"].children[1].children[0].dispatch("click");
+    check(elements["task-list"].children[1].children[0].textContent, "done", "tasks app toggles open to done");
+    check(elements["task-list"].children[1].children[0].getAttribute("data-status"), "done", "tasks app updates data-status");
+    check(elements["task-count"].textContent, "Task is now done.", "tasks app updates the count line on toggle");
+    elements["task-list"].children[1].children[0].dispatch("click");
+    check(elements["task-list"].children[1].children[0].textContent, "open", "tasks app toggles done back to open");
+
+    // type into the input and add a task
+    elements["task-input"].value = "Ship v0.7.0 ✓";
+    elements["add-task"].dispatch("click");
+    check(elements["task-list"].children.length, 4, "tasks app adds a row from the input value");
+    check(elements["task-list"].children[3].children[1].textContent, "Ship v0.7.0 ✓", "tasks app copies UTF-8 input text");
+    check(elements["task-input"].value, "", "tasks app clears the input after add");
+    check(elements["task-count"].textContent, "Added: Ship v0.7.0 ✓", "tasks app confirms the added task");
+
+    // an empty input does not add a row
+    elements["add-task"].dispatch("click");
+    check(elements["task-list"].children.length, 4, "tasks app ignores an empty input");
+    check(elements["task-count"].textContent, "Type a task, then press Add task.", "tasks app shows a plain hint for empty input");
+
+    // Clear list removes every child
+    elements["clear-tasks"].dispatch("click");
+    check(elements["task-list"].children.length, 0, "tasks app clears the list");
+    check(elements["task-count"].textContent, "List cleared. Add a task to start again.", "tasks app confirms clear");
+    check(logs.length, 0, "tasks app prints nothing extra");
+    check(errors.length, 0, "tasks app logs no console errors");
+  } finally {
+    console.error = oldError;
+  }
+  assert.ok(loader.includes("web_by_id") && loader.includes("web_on") && loader.includes("web_get_value"), "loader has the web DOM glue");
+  checks++;
+  assert.ok(loader.includes("handleFor") && loader.includes("nodeFor"), "loader maps i64 handles to elements");
+  checks++;
+  assert.ok(existsSync(join(root, "docs", "demos", "tasks.vel")), "docs/demos/tasks.vel exists");
+  checks++;
+
+  // App page
+  const appHtml = readFileSync(join(root, "docs", "app.html"), "utf8");
+  for (const needle of [
+    "id=\"task-input\"",
+    "id=\"task-list\"",
+    "id=\"add-task\"",
+    "id=\"clear-tasks\"",
+    "id=\"task-count\"",
+    "demos/tasks.wasm",
+    "velith.js",
+    "style.css",
+    "Velith.initTheme()",
+    "velith-theme",
+    "tasks.vel source",
+    "M5.6 4.5h6.6L16 15.1",
+  ]) {
+    assert.ok(appHtml.includes(needle), `app.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(appHtml.includes("Velith.instantiate(bytes, null, { document: document })"), "app page passes the real document to the loader");
+  checks++;
+  assert.ok(indexHasLink(appHtml, "style.css"), "app page uses the same stylesheet");
+  checks++;
+  function indexHasLink(html, href) { return html.includes(`href="${href}"`) || html.includes(`src="${href}"`); }
+}
+
+// Playground page and bundled compiler (v0.7).
+{
+  const pgHtml = readFileSync(join(root, "docs", "playground.html"), "utf8");
+  const pgJs = readFileSync(join(root, "docs", "playground.js"), "utf8");
+  const bundlePath = join(root, "docs", "playground-compiler.js");
+  assert.ok(existsSync(bundlePath), "docs/playground-compiler.js exists");
+  checks++;
+  const bundle = readFileSync(bundlePath, "utf8");
+  const size = Buffer.byteLength(bundle, "utf8");
+  assert.ok(size > 40000 && size < 260000, `playground compiler bundle stays small (${size} bytes)`);
+  checks++;
+  for (const needle of [
+    "id=\"pg-source\"",
+    "id=\"pg-run\"",
+    "id=\"pg-output\"",
+    "id=\"pg-error\"",
+    "id=\"playground-live\"",
+    "id=\"themeBtn\"",
+    "playground-compiler.js",
+    "playground.js",
+    "velith.js",
+    "style.css",
+    "velith-theme",
+    "M5.6 4.5h6.6L16 15.1",
+    "import web",
+  ]) {
+    assert.ok(pgHtml.includes(needle), `playground.html contains ${needle}`);
+    checks++;
+  }
+  for (const needle of ["VelithPlayground.compile", "Velith.instantiate", "Compile failed", "Runtime error", "var n = 1", "import web"]) {
+    assert.ok(pgJs.includes(needle), `playground.js contains ${needle}`);
+    checks++;
+  }
+  assert.ok(bundle.includes("VelithPlayground"), "bundle exposes VelithPlayground");
+  checks++;
+  assert.ok(!bundle.includes("node:fs\"") || bundle.includes("file imports are not available"), "bundle does not require node:fs at runtime");
+  checks++;
+
+  // Run the bundled compiler in a browser-like VM context.
+  const ctx = { console, TextEncoder, TextDecoder, WebAssembly, Uint8Array, DataView, Map, Set, BigInt, Math, Number, String, Array, Object, Error, TypeError, RangeError, JSON };
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(bundle, ctx, { filename: "playground-compiler.js" });
+  assert.equal(typeof ctx.VelithPlayground.compile, "function", "bundle exposes compile()");
+  checks++;
+
+  const examples = [...pgJs.matchAll(/source: ('(?:[^'\\]|\\.|\n)*')/g)].map((m) => Function(`return ${m[1]}`)());
+  check(examples.length, 4, "playground has 4 built-in examples");
+  const expected = [
+    ["Hello from Velith!", "This program ran 3 lines in your browser."],
+    ["1", "2", "Fizz", "4", "Buzz", "Fizz", "7", "8", "Fizz", "Buzz", "11", "Fizz", "13", "14", "FizzBuzz"],
+    ["Circle r=2 -> area 12.56636", "Rect 3 x 4 -> area 12"],
+    ["Set the text of #playground-live and counted 3 words."],
+  ];
+  for (let i = 0; i < examples.length; i++) {
+    const res = ctx.VelithPlayground.compile(examples[i]);
+    assert.ok(res && res.ok, `playground example ${i + 1} compiles: ${res && res.error ? res.error : ""}`);
+    checks++;
+    const live = new (class {
+      constructor() { this.textContent = ""; this.attrs = new Map(); }
+      setAttribute(k, v) { this.attrs.set(k, String(v)); }
+      getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    })();
+    const doc = { getElementById: (id) => (id === "playground-live" ? live : null), createElement: () => null };
+    const lines = [];
+    const program = Velith.instantiate(res.wasm, (line) => lines.push(line), { document: doc });
+    program.run("main");
+    if (i === 3) {
+      check(live.textContent, "Hello from the DOM, Velith!", "playground DOM example updates #playground-live");
+      check(live.getAttribute("data-ran"), "yes", "playground DOM example sets an attribute");
+    }
+    check(lines.join("\n"), expected[i].join("\n"), `playground example ${i + 1} runs with expected output`);
+  }
+
+  // Compile errors show plain words with line and column; unknown imports are E0406.
+  const badType = ctx.VelithPlayground.compile('fn main() {\n  let x: Int = "no"\n}');
+  check(badType.ok, false, "playground rejects a type mismatch");
+  check(badType.code, "E0301", "playground reports E0301");
+  check(badType.line, 2, "playground reports the error line");
+  check(badType.col, 16, "playground reports the error column");
+  assert.ok(badType.error.includes("error[E0301]") && badType.error.includes("playground.vel:2:16"), "playground error names the line and column");
+  checks++;
+  const badImport = ctx.VelithPlayground.compile("import fs\nfn main() {}\n");
+  check(badImport.code, "E0406", "playground rejects other imports with E0406");
+  check(badImport.line, 1, "playground E0406 has a line");
+  assert.ok(badImport.error.includes("error[E0406]"), "playground E0406 uses the standard error format");
+  checks++;
+  const webOnly = ctx.VelithPlayground.compile('import web\nfn main() { web::log("hi") }\n');
+  check(webOnly.ok, true, "playground accepts import web");
 }
 
 // Each old demo URL is a redirect page to the new single-screen app.

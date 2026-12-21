@@ -44,6 +44,30 @@ use plain words ("Use a number, for example 60.") and mark the field with
 The theme switch in the top bar saves `dark` or `light` in `localStorage`
 under `velith-theme`.
 
+## Tasks app and playground (v0.7)
+
+`demos/tasks.vel` is a complete task list app written in Velith. It imports
+the built-in `web` module, keeps its rows in the page DOM, and uses a
+`Task` struct, a `Status` enum with `match`, a list seed, `if` and string
+interpolation. Its page is `docs/app.html`; `scripts/build_demos.mjs` builds
+it to `docs/demos/tasks.wasm` like the other demos. `scripts/check_demos.mjs`
+drives it with a small fake DOM: seed rows, status toggle, typed input add,
+empty-input hint and Clear list.
+
+`docs/playground.html` compiles and runs Velith in the browser. Build its
+local compiler bundle with:
+
+```sh
+cd compiler && npm install && cd ..
+node scripts/build_playground.mjs
+```
+
+That writes `docs/playground-compiler.js` (a small minified IIFE exposing
+`VelithPlayground.compile(source)`), with browser shims for `node:fs` and
+`node:path`. `docs/playground.js` edits the source, shows formatted compile
+errors with line and column, and runs the Wasm with `Velith.instantiate`.
+`import web` works in the playground; other imports give E0406.
+
 ## Build and run
 
 From the repository root:
@@ -74,9 +98,12 @@ checks the site controls, links and design tokens.
 ## How a page uses Velith
 
 `demos/velith.js` (copied to `docs/velith.js` by the build script) is the
-only JavaScript file. It fetches the `.wasm` module and the `.vel` source,
-creates the host imports the Wasm ABI needs, calls `main` and puts the
-printed lines into `[data-output]`, then binds each panel form:
+shared loader for the site, the app and the playground. It fetches the
+`.wasm` module and the `.vel` source, creates the host imports the Wasm ABI
+needs, calls `main` and puts the printed lines into `[data-output]`, then
+binds each panel form. `Velith.instantiate(bytes, onLine, options)` also
+accepts `{ document, onLog }` for the DOM module and tool pages use
+`Velith.initTheme()`:
 
 ```html
 <form data-form data-fn="calc" data-returns="String">
@@ -115,6 +142,16 @@ This is the interface between a Velith `.wasm` module and the loader:
   `print_i64`, `print_f64`, `print_bool`, `print_str(ptr)`,
   `str_f64(f64) -> i32`, `parse_i64(ptr) -> i64` and
   `parse_f64(ptr) -> f64`.
+- DOM imports in module `env` (v0.7, only when the program uses them):
+  `web_by_id(ptr) -> i64`, `web_create(ptr) -> i64`,
+  `web_append(parent: i64, child: i64)`, `web_set_text(node: i64, ptr)`,
+  `web_set_attr(node: i64, name: i64, value: i64)`,
+  `web_get_attr(node: i64, name: i64) -> i32`,
+  `web_get_value(node: i64) -> i32`, `web_set_value(node: i64, ptr)`,
+  `web_on(node: i64, event: i64, handler: i64)`,
+  `web_clear_children(node: i64)` and `web_log(ptr)`. A `Node` value is an
+  `i64` handle into the loader table; handle `0` means no element. Returned
+  strings are fresh Wasm strings made with `__vel_alloc`.
 - `List<T>`, structs, enums, `match`, `for`, `push` and `len(List)` work in
   Wasm. Reference cycles leak (known limit); the C back end still does not
   free heap memory.

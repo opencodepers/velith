@@ -32,6 +32,8 @@ class IrBuilder {
         return "String";
       case "Unit":
         return "Unit";
+      case "Node":
+        return "Int";
       case "Struct":
       case "Enum":
         return r.name;
@@ -227,6 +229,10 @@ class IrBuilder {
           };
         }
         const args = e.args.map((a) => this.expr(a, subst));
+        const webOp = this.res.webCalls.get(e);
+        if (webOp !== undefined) {
+          return { kind: "web", op: webOp, args, type: this.exprType(e, subst), pos: e.pos };
+        }
         const sig = this.res.callTargets.get(e)!;
         const name = sig.typeParams.length > 0 ? this.instantiateCall(e, args, subst) : sig.name;
         return { kind: "call", name, args, type: this.exprType(e, subst), pos: e.pos };
