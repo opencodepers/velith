@@ -2144,6 +2144,7 @@ class Checker {
         if (name === "Unit") return UNIT;
         if (name === "Result<String, String>") return enumType("Result", [STRING, STRING]);
         if (name === "Result<Bool, String>") return enumType("Result", [BOOL, STRING]);
+        if (name === "Result<Int, String>") return enumType("Result", [INT, STRING]);
         return listType(STRING);
       };
       for (let k = 0; k < e.args.length; k++) {

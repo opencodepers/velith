@@ -7,6 +7,23 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-22
+
+### Added
+- Per-session CSRF tokens in `std/auth`: `generate_token`, `generate_csrf_token` (32 random bytes, 43-char base64url), `verify_csrf_token` (constant-time), `create_guest_session`, `lookup_session_index`, `session_csrf`, `rotate_session`. `Session` carries `csrf`; guest sessions have an empty username. `std/http` adds `escape_html` (only `& < > " '`) and `csrf_field(name, token)`.
+- `std/io`: native `lock_file(path, timeout_ms) -> Result<Int, String>` using `flock(LOCK_EX|LOCK_NB)` with 10 ms polling and `unlock_file(fd)`. Errors: `io::lock_file: locked by another process: <path>` (timeout 0) and `io::lock_file: timed out after <N> ms waiting for <path>`; kernel releases locks on process death; Wasm gives the generic E0401 io error.
+- Account lifecycle in the chat server: `GET /account`, `POST /account/password` (current password required, rehash, all other sessions destroyed, current CSRF token rotated), `POST /account/logout-all`, `POST /account/delete` (password required; removes account, sessions, memberships and its messages from room history, stated in the UI). Usernames are 3–20 chars of `a-z 0-9 _ -`; signup returns the same `200 Signup received` page for a free or taken name, runs PBKDF2 on both paths, does not log in and sends no cookie.
+- Durable shared sessions in `<data>/sessions.json` (v2 schema: id, username, csrf, timestamps) written atomically under `sessions.json.lock`; `users.json` v2 keeps accounts and memberships under `users.json.lock`. Legacy v0.46 sessions migrate on start. Every session operation reloads under the lock, so a restart keeps logins and two chat processes on one data directory agree on sessions. Lock timeout is 2000 ms; on failure the server fails closed (guest view + log, `403` on CSRF-checked POSTs + log, `503` on session creation, `/healthz` `sessions: -1`) and recovers after release.
+
+### Changed
+- Every server-rendered chat form carries a hidden CSRF token; every state-changing POST (`/signup`, `/login`, `/logout`, `/account/password`, `/account/logout-all`, `/account/delete`) requires it. Missing, repeated, wrong or cross-session tokens get `403` with `chat: csrf rejected on <route>: ...` and no state change; login rotates the session and token. SameSite=Lax stays a second layer.
+- All rendered usernames, room names, messages, CSRF fields and details are HTML-escaped through `http::escape_html`; legacy script-tag usernames render escaped.
+- `docs/auth.html` rewritten for v0.47; `docs/chat.html`, `docs/deploy.html`, spec chapter 23 rewritten and chapter 22 updated (mirrors synced).
+- Version 0.47.0; `compiler/tests/v047.test.ts` added.
+
+### Tests
+- `scripts/test_auth.mjs` 203 checks (CSRF missing/wrong/cross-session/post-login rotation, XSS signup rejection and escaped rendering, lifecycle, lock API and lock-held behavior, restart, two-process sessions, 6 concurrent logins, lockout); `test_persist` 42 checks; `test_ws` 51 checks (flaky origin log wait fixed); `test_http` 99 assertions with `escape_html`/`csrf_field`.
+
 ## [0.46.0] - 2026-12-22
 
 ### Added

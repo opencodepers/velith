@@ -71,9 +71,9 @@
   </header>
 
   <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">App / Built in Velith · v0.46.0</p>
+    <p class="kicker">App / Built in Velith · v0.47.0</p>
     <h1 class="display">Accounts, <em>then chat.</em></h1>
-    <p class="lead">The chat server is now an account-backed app: one native binary serves the chat UI, signup and login pages, logout and the WebSocket endpoint. Accounts, PBKDF2 password records and hashed session tokens live in <code>users.json</code>; a signed-in browser sends its HttpOnly cookie on page requests and on the WebSocket handshake. This page runs <code>chat.wasm</code> as a <b>read-only guest</b>: the login cookie belongs to the server origin (port 8787), so this Wasm client on another origin can read rooms and history but cannot post. Open <code>http://127.0.0.1:8787/</code> for signup, login and posting.</p>
+    <p class="lead">The chat server is an account-backed app: one native binary serves the chat UI, signup and login pages, the account page, logout and the WebSocket endpoint. Accounts and memberships live in <code>users.json</code>; sessions and per-session CSRF tokens live in <code>sessions.json</code> under a file lock, so a restart keeps everyone signed in and a second process on the same data directory agrees on logins and logouts. Every state-changing form carries a hidden CSRF token (SameSite=Lax is only a second layer), and rendered names, messages and rooms are HTML-escaped. This page runs <code>chat.wasm</code> as a <b>read-only guest</b>: the login cookie belongs to the server origin (port 8787), so this Wasm client on another origin can read rooms and history but cannot post. Open <code>http://127.0.0.1:8787/</code> for signup, login, <code>/account</code> and posting.</p>
     <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">chat.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="auth.html">Accounts and auth</a> · <a href="ws.html">WebSockets docs</a> · <a href="playground.html">open the playground</a></p>
 
     <div class="tool-grid chat-layout">
@@ -84,7 +84,7 @@
         </div>
         <div id="chat-rooms" class="chat-rooms" role="group" aria-label="Chat rooms"></div>
         <button id="chat-reconnect" class="btn ghost" type="button">Reconnect</button>
-        <p class="app-hint">This page has no name field any more: names come from accounts. Guests read rooms and the last 200 messages per room, stored in <code>chat-state.json</code> under <code>--data &lt;dir&gt;</code> (default <code>.velith-chat</code>); accounts, sessions and room memberships live in <code>users.json</code>. History, accounts and sessions survive a restart. To post, open the server's own UI at <code>http://127.0.0.1:8787/</code> and sign up or log in. A slow client is dropped after 64 queued frames or 256 KiB.</p>
+        <p class="app-hint">This page has no name field any more: names come from accounts (3–20 chars, lowercase <code>a-z 0-9 _ -</code>). Guests read rooms and the last 200 messages per room, stored in <code>chat-state.json</code> under <code>--data &lt;dir&gt;</code> (default <code>.velith-chat</code>); accounts and room memberships live in <code>users.json</code>; sessions and CSRF tokens live in <code>sessions.json</code> behind a file lock. History, accounts and sessions survive a restart. Signup returns the same generic page for a free or taken name and does not log you in; then log in. On <code>/account</code> you can change your password (proving the current one and logging out other sessions), log out everywhere, or delete the account. Deleting removes the account, sessions, memberships and its messages from room history. To post, open the server's own UI at <code>http://127.0.0.1:8787/</code>. A slow client is dropped after 64 queued frames or 256 KiB.</p>
       </aside>
 
       <section class="tool-card chat-main" aria-labelledby="chat-title">
@@ -99,7 +99,7 @@
           <input id="chat-input" class="chat-input-field" type="text" placeholder="Guest read only: open 127.0.0.1:8787 to sign up or log in" autocomplete="off" maxlength="2000" aria-label="Message">
           <button id="chat-send" class="btn accent" type="button">Send</button>
         </div>
-        <p class="app-hint">Press Enter or Send. As a guest the server answers posting with <code>log in to post</code>. Sign up or log in on the server UI at <code>http://127.0.0.1:8787/</code>; two signed-in tabs there see each message arrive live under their account names, and room membership is saved with the account. Names cannot be changed from the client.</p>
+        <p class="app-hint">Press Enter or Send. As a guest the server answers posting with <code>log in to post</code>. Sign up on the server UI at <code>http://127.0.0.1:8787/signup</code> (same page for free or taken names), then log in at <code>/login</code>; two signed-in tabs there see each message arrive live under their account names, and room membership is saved with the account. Names cannot be changed from the client. Messages, room names and usernames render as text, never as HTML.</p>
       </section>
     </div>
 
@@ -110,10 +110,10 @@
       </div>
       <p class="app-hint" style="margin-top:0">This page needs the local server: it is served from GitHub Pages, which cannot run the WebSocket server, so the socket cannot connect here. In the terminal, from the repository root, run these two commands and open the local URL in two tabs:</p>
       <pre class="chat-commands"><code>velith run examples/chat-server/main.vel
-# open http://127.0.0.1:8787/ and use /signup or /login
+# open http://127.0.0.1:8787/signup, then /login (and /account)
 python3 -m http.server 3000 --directory docs
 # open http://localhost:3000/chat.html for this guest reader</code></pre>
-      <p class="app-hint">The server listens on <code>http://127.0.0.1:8787/</code> (WebSocket <code>ws://127.0.0.1:8787/ws</code>), serves the account UI and signup/login pages from the same binary, and accepts <code>POST /signup</code>, <code>POST /login</code> and <code>POST /logout</code>. Accounts, PBKDF2 password records, hashed session tokens and memberships are stored in <code>.velith-chat/users.json</code>; rooms and the last 200 messages per room in <code>.velith-chat/chat-state.json</code> (change the directory with <code>--data &lt;dir&gt;</code>). Both survive a restart, sessions included. <code>GET /healthz</code> returns JSON status with <code>connections</code>, <code>accounts</code> and <code>sessions</code>. Before exposing this publicly, read <a href="auth.html">what is NOT protected</a>.</p>
+      <p class="app-hint">The server listens on <code>http://127.0.0.1:8787/</code> (WebSocket <code>ws://127.0.0.1:8787/ws</code>), serves the chat UI, signup/login pages and account page from the same binary, and accepts <code>POST /signup</code>, <code>POST /login</code>, <code>POST /logout</code>, <code>POST /account/password</code>, <code>POST /account/logout-all</code> and <code>POST /account/delete</code>. Every one of those POSTs needs the session's hidden CSRF token; a missing or wrong token gets <code>403</code> and a logged reason. Accounts and memberships are in <code>.velith-chat/users.json</code>; sessions and CSRF tokens in <code>.velith-chat/sessions.json</code> (guarded by <code>sessions.json.lock</code>); rooms and the last 200 messages per room in <code>.velith-chat/chat-state.json</code> (change the directory with <code>--data &lt;dir&gt;</code>). All survive a restart, sessions included. <code>GET /healthz</code> returns JSON status with <code>connections</code>, <code>accounts</code> and <code>sessions</code>. Before exposing this publicly, read <a href="auth.html">what is NOT protected</a>.</p>
       <img class="chat-shot" src="assets/chat-accounts.png" alt="The account-backed Velith chat UI in a real browser: signed in as browseruser, #lobby selected, with a posted message by browseruser." loading="lazy">
       <p class="app-hint">Screenshot: the server's own account UI in a real Chromium browser through the preview proxy, signed in with the HttpOnly session cookie and connected over WebSocket. The message appears under the account name <code>browseruser</code>.</p>
     </section>

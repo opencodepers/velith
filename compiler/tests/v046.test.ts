@@ -130,20 +130,18 @@ test("v0.46 accounts, cookies, forms, auth, chat accounts and release wiring", (
     "style.css",
     "What is NOT protected",
     "SameSite=Lax",
-    "No CSRF token story beyond",
     "No email verification",
     "No password reset",
     "No 2FA",
-    "No multi-process session sharing",
-    "in memory and per process",
+    "Rate limiting is in memory and per process",
     "No HTTPS enforcement beyond the flag",
-    "Before this faces the open internet",
+    "Before the open internet",
     "pbkdf2-sha256$",
     "210000",
     "Max-Age=604800",
     "HttpOnly",
     "Retry-After: 900",
-    "107 checks",
+    "203 checks",
     "users.json",
     "docs/spec/23-auth.md",
     "deploy/nginx/velith-chat.conf",
@@ -171,29 +169,29 @@ test("v0.46 accounts, cookies, forms, auth, chat accounts and release wiring", (
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.46.0");
+  assert.equal(pkg.version, "0.47.0");
   assert.equal(pkg.scripts["test:auth"], "node ../scripts/test_auth.mjs");
   assert.ok(pkg.scripts.test.includes("test_auth.mjs"), "npm test includes test_auth.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.46.0"'), "driver VERSION is 0.46.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.46.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.46.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.46.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.47.0"'), "driver VERSION is 0.47.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.47.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.47.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.47.0"));
   const authTest = read("scripts/test_auth.mjs");
   for (const needle of ["test:auth", "E0401", "pbkdf2-sha256$210000", "Retry-After", "unknown algorithm", "200:200", "SIGKILL", "rehashed for olduser", "X-Forwarded-Proto"]) {
     assert.ok(authTest.includes(needle), `test_auth.mjs contains ${needle}`);
   }
 
   // History, spec and mirror.
-  assert.ok(read("CHANGELOG.md").includes("## [0.46.0] - 2026-12-22"), "CHANGELOG has 0.46.0");
+  assert.ok(read("CHANGELOG.md").includes("## [0.47.0] - 2026-12-22"), "CHANGELOG has 0.47.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.45.0] - 2026-12-22"), "CHANGELOG keeps 0.45.0");
-  assert.ok(read("README.md").includes("v0.46.0"), "README is v0.46.0");
+  assert.ok(read("README.md").includes("v0.47.0"), "README is v0.47.0");
   assert.ok(read("TASKS.md").includes("v0.46.0 accounts, so people can use an app"), "TASKS records v0.46 work");
   assert.ok(read("TASKS.md").includes("Release v0.46.0"), "TASKS records Release v0.46.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.46.0)"), "PROGRESS is v0.46.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.47.0)"), "PROGRESS is v0.47.0");
   assert.ok(read("PROGRESS.md").includes("v0.46.0: accounts, so people can use an app"), "PROGRESS records v0.46 work");
   assert.ok(read("DECISIONS.md").includes("## D-0070:"), "DECISIONS records D-0070");
   const spec = read("docs/spec/23-auth.md");
-  for (const needle of ["Cookies in `std/http`", "Forms in `std/http`", "Passwords in `std/auth`", "Sessions in `std/auth`", "Login rate limit", "Account-backed chat server", "What is not protected", "SameSite=Lax", "no per-form CSRF token", "210000", "107"]) {
+  for (const needle of ["Cookies in `std/http`", "Forms in `std/http`", "CSRF tokens in `std/auth` and `std/http`", "HTML escaping in `std/http`", "Passwords in `std/auth`", "Sessions in `std/auth`", "File locking in `std/io`", "Durable chat sessions", "Account lifecycle", "Login rate limit", "What this still does NOT protect", "SameSite=Lax", "210000", "203"]) {
     assert.ok(spec.includes(needle), `spec chapter 23 contains ${needle}`);
   }
   assert.equal(read("docs/spec/23-auth.md"), read("docs/docs/spec/23-auth.md"), "spec chapter 23 mirror matches");
@@ -201,11 +199,11 @@ test("v0.46 accounts, cookies, forms, auth, chat accounts and release wiring", (
   assert.equal(read("docs/spec/README.md"), read("docs/docs/spec/README.md"), "spec README mirror matches");
   assert.ok(read("docs/spec/README.md").includes("23-auth.md"), "spec README lists chapter 23");
   const spec22 = read("docs/spec/22-production-server.md");
-  for (const needle of ["Accounts, sessions and cookies in the chat server (v0.46)", "users.json", "X-Forwarded-For $remote_addr", "107 checks"]) {
+  for (const needle of ["Accounts, sessions and cookies in the chat server (v0.46, hardened in v0.47)", "users.json", "X-Forwarded-For $remote_addr", "203 checks"]) {
     assert.ok(spec22.includes(needle), `spec chapter 22 contains ${needle}`);
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.46.0"), "built-data version is 0.46.0");
-  assert.ok(read("docs/start.html").includes("v0.46.0"), "start page is v0.46.0");
-  assert.ok(authPage.includes("v0.46.0"), "auth page is v0.46.0");
+  assert.ok(builtData.includes("0.47.0"), "built-data version is 0.47.0");
+  assert.ok(read("docs/start.html").includes("v0.47.0"), "start page is v0.47.0");
+  assert.ok(authPage.includes("v0.47.0"), "auth page is v0.47.0");
 });

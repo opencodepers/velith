@@ -87,14 +87,33 @@ function killHard(server) {
   });
 }
 
-async function signupCookie(port, username, password = "correct-horse-1") {
-  const res = await fetch(`http://127.0.0.1:${port}/signup`, {
+async function formWithCsrf(port, urlPath, cookie = "") {
+  const res = await fetch(`http://127.0.0.1:${port}${urlPath}`, { headers: cookie ? { cookie } : {} });
+  const html = await res.text();
+  const match = html.match(/name="csrf_token" value="([^"]+)"/);
+  if (!match) throw new Error(`no csrf token on ${urlPath}`);
+  const set = res.headers.getSetCookie();
+  return { csrf: match[1], cookie: set.length ? set[0].split(";")[0] : cookie };
+}
+
+async function signupCookie(port, username, password = "correct-horse-1", ip = "198.51.100.10") {
+  const base = `http://127.0.0.1:${port}`;
+  const signup = await formWithCsrf(port, "/signup");
+  const created = await fetch(base + "/signup", {
     method: "POST",
     redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": ip, cookie: signup.cookie },
+    body: `csrf_token=${encodeURIComponent(signup.csrf)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
   });
-  if (res.status !== 303) throw new Error(`signup failed with ${res.status}: ${await res.text()}`);
+  if (created.status !== 200) throw new Error(`signup failed with ${created.status}: ${await created.text()}`);
+  const login = await formWithCsrf(port, "/login");
+  const res = await fetch(base + "/login", {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": ip, cookie: login.cookie },
+    body: `csrf_token=${encodeURIComponent(login.csrf)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+  });
+  if (res.status !== 303) throw new Error(`login failed with ${res.status}: ${await res.text()}`);
   return res.headers.getSetCookie()[0].split(";")[0];
 }
 
@@ -287,6 +306,7 @@ const dir = mkdtempSync(path.join(tmpdir(), "velith-persist-"));
 const dataDir = path.join(dir, "chat-data");
 const statePath = path.join(dataDir, "chat-state.json");
 const usersPath = path.join(dataDir, "users.json");
+const sessionsPath = path.join(dataDir, "sessions.json");
 const servers = [];
 try {
   const exe = path.join(dir, "chat-server");
@@ -344,7 +364,8 @@ try {
   await killHard(first);
   check(existsSync(statePath), "chat-state.json exists after SIGKILL");
   check(existsSync(usersPath), "users.json exists after SIGKILL");
-  check(!existsSync(statePath + ".tmp") && !existsSync(usersPath + ".tmp"), "no temporary file is left behind");
+  check(existsSync(sessionsPath), "sessions.json exists after SIGKILL");
+  check(!existsSync(statePath + ".tmp") && !existsSync(usersPath + ".tmp") && !existsSync(sessionsPath + ".tmp"), "no temporary file is left behind");
   const saved = JSON.parse(readFileSync(statePath, "utf8"));
   check(saved.rooms.includes("persist") && saved.rooms.includes("ops") && saved.rooms.includes("bulk"), "saved file has rooms");
   check(saved.names.includes("alice"), "saved file has the account name");
@@ -360,10 +381,13 @@ try {
   check(!JSON.stringify(users).includes("correct-horse-1"), "users.json has no plaintext password");
   const hashParts = users.users[0].hash.split("$");
   check(hashParts.length === 4 && hashParts[2].length === 32 && hashParts[3].length === 64, "saved password record has fixed hex salt and hash lengths");
-  check(users.sessions.length >= 1, "users.json stores sessions");
+  check(!("sessions" in users), "users.json no longer stores sessions");
+  const sessions = JSON.parse(readFileSync(sessionsPath, "utf8"));
+  check(sessions.sessions.length >= 1, "sessions.json stores sessions");
   const expectedId = createHash("sha256").update(token).digest("hex");
-  check(users.sessions.some((s) => s.id === expectedId && s.username === "alice"), "session is stored as SHA-256 of the token");
-  check(!JSON.stringify(users).includes(token), "raw session token is not written to users.json");
+  check(sessions.sessions.some((s) => s.id === expectedId && s.username === "alice"), "session is stored as SHA-256 of the token");
+  check(!JSON.stringify(sessions).includes(token), "raw session token is not written to sessions.json");
+  check(sessions.sessions.every((s) => typeof s.csrf === "string" && s.csrf.length === 43), "sessions.json stores a per-session CSRF token");
   check(
     ["persist", "ops", "bulk"].every((room) => users.memberships.some((m) => m.username === "alice" && m.room === room)),
     "users.json stores per-room memberships",
@@ -405,7 +429,7 @@ try {
   await closeWs(alice2);
   const totalMs = Date.now() - killedAt;
   console.log(
-    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 1 account, ${users.sessions.length} session(s), ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
+    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 1 account, ${sessions.sessions.length} session(s), ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
   );
 } finally {
   for (const server of servers) await killHard(server);

@@ -90,7 +90,7 @@ function killHard(server) {
   });
 }
 
-async function postForm(base, urlPath, body, ip = "198.51.100.10", cookie = "") {
+async function postRaw(base, urlPath, body, ip = "198.51.100.10", cookie = "", extra = {}) {
   return fetch(base + urlPath, {
     method: "POST",
     redirect: "manual",
@@ -98,9 +98,54 @@ async function postForm(base, urlPath, body, ip = "198.51.100.10", cookie = "") 
       "content-type": "application/x-www-form-urlencoded",
       "x-forwarded-for": ip,
       ...(cookie ? { cookie } : {}),
+      ...extra,
     },
     body,
   });
+}
+
+async function getForm(base, urlPath, ip = "198.51.100.10", cookie = "", extra = {}) {
+  const res = await fetch(base + urlPath, {
+    redirect: "manual",
+    headers: { "x-forwarded-for": ip, ...(cookie ? { cookie } : {}), ...extra },
+  });
+  const html = await res.text();
+  const match = html.match(/name="csrf_token" value="([^"]+)"/);
+  const set = res.headers.getSetCookie();
+  return {
+    status: res.status,
+    html,
+    csrf: match ? match[1] : "",
+    cookie: set.length ? set[0].split(";")[0] : cookie,
+    res,
+  };
+}
+
+function formBody(csrf, fields) {
+  const rest = Object.entries(fields).map(([k, v]) => encodeURIComponent(k) + "=" + encodeURIComponent(v)).join("&");
+  return "csrf_token=" + encodeURIComponent(csrf) + (rest ? "&" + rest : "");
+}
+
+async function signupUser(base, username, password, ip = "198.51.100.10") {
+  const form = await getForm(base, "/signup", ip);
+  const body = formBody(form.csrf, { username, password });
+  const res = await postRaw(base, "/signup", body, ip, form.cookie);
+  return { res, html: await res.text(), form };
+}
+
+async function loginUser(base, username, password, ip = "198.51.100.10", extra = {}) {
+  const form = await getForm(base, "/login", ip, "", extra);
+  const body = formBody(form.csrf, { username, password });
+  const res = await postRaw(base, "/login", body, ip, form.cookie, extra);
+  return { res, html: await res.text(), form };
+}
+
+async function signupAndLogin(base, username, password, ip = "198.51.100.10") {
+  const created = await signupUser(base, username, password, ip);
+  if (created.res.status !== 200) throw new Error("signup failed: " + created.res.status + " " + created.html.slice(0, 200));
+  const login = await loginUser(base, username, password, ip);
+  if (login.res.status !== 303) throw new Error("login failed: " + login.res.status + " " + login.html.slice(0, 200));
+  return sessionCookieOf(login.res);
 }
 
 function sessionCookieOf(res) {
@@ -441,6 +486,22 @@ fn main() {
     }
     line("guesses", from_int(guesses) + ":" + from_int(blocked))
     line("sessions_after_guessing", from_int(len(store.entries)))
+    let csrf_alice = auth::session_csrf(store, token, t0 + 2000)
+    let guest_token = unwrap_ok(auth::create_guest_session(store, t0))
+    let csrf_guest = auth::session_csrf(store, guest_token, t0)
+    line("csrf_len", from_int(len(csrf_alice)))
+    line("guest_lookup_empty", fb(len(auth::lookup_session(store, guest_token, t0 + 500)) == 0))
+    line("csrf_token_chars_ok", fb(len(csrf_alice) == 43 && csrf_alice != token))
+    line("csrf_ok", fb(auth::verify_csrf_token(csrf_alice, csrf_alice)))
+    line("csrf_wrong", fb(auth::verify_csrf_token(csrf_alice, csrf_guest)))
+    line("csrf_empty", fb(auth::verify_csrf_token(csrf_alice, "")))
+    line("csrf_short", fb(auth::verify_csrf_token(csrf_alice, slice(csrf_alice, 0, 42))))
+    line("csrf_sessions_diff", fb(csrf_alice != csrf_guest))
+    let rotated = unwrap_ok(auth::rotate_session(store, guest_token, "alice", t0 + 3000))
+    line("rotate_old_session", check_lookup(store, guest_token, t0 + 3500))
+    line("rotate_new_session", check_lookup(store, rotated, t0 + 3500))
+    line("rotate_old_csrf", fb(auth::verify_csrf_token(auth::session_csrf(store, rotated, t0 + 3500), csrf_guest)))
+    line("rotate_new_csrf_len", from_int(len(auth::session_csrf(store, rotated, t0 + 3500))))
 
     let hour = 3600000
     let day = 86400000
@@ -560,6 +621,10 @@ try {
   check(p.token_len === "43" && p.token_chars_ok === "true" && p.session_id_len === "64", "session token is 43 base64url chars; only its SHA-256 is the id");
   check(p.lookup_valid === "alice" && p.lookup_unknown === "none", "session token lookup works and unknown tokens fail");
   check(p.guesses === "200:200" && p.sessions_after_guessing === "1", "200 guessed tokens are all rejected");
+  check(p.csrf_len === "43" && p.csrf_token_chars_ok === "true" && p.guest_lookup_empty === "true", "CSRF token is 43 chars and guest form sessions are anonymous");
+  check(p.csrf_ok === "true" && p.csrf_wrong === "false" && p.csrf_empty === "false" && p.csrf_short === "false", "CSRF compare accepts only the exact session token (constant-time helper)");
+  check(p.csrf_sessions_diff === "true", "two sessions get different CSRF tokens");
+  check(p.rotate_old_session === "none" && p.rotate_new_session === "alice" && p.rotate_old_csrf === "false" && p.rotate_new_csrf_len === "43", "rotate_session destroys the old session and replaces its CSRF token");
   check(p.sliding_at_20h === "bob" && p.sliding_at_43h === "bob", "sliding idle lifetime keeps an active session alive");
   check(p.idle_expired_at_67h === "none", "sliding idle lifetime expires after 24 h idle");
   check(p.absolute_active_at_160h === "carol" && p.absolute_expired_at_7d === "none", "absolute lifetime expires at 7 days despite recent activity");
@@ -593,81 +658,227 @@ try {
   const exe = path.join(dir, "chat-server");
   const build = spawnSync(process.execPath, [cli, "build", "examples/chat-server/main.vel", "-o", exe], { cwd: root, encoding: "utf8" });
   check(build.status === 0 && existsSync(exe), "chat server compiles: " + (build.stderr || ""));
+  const lockVel = path.join(dir, "lock_probe.vel");
+  const lockExe = path.join(dir, "lock_probe");
+  writeFileSync(
+    lockVel,
+    [
+      "import std::io as io",
+      "import std::time as t",
+      "fn main() {",
+      '    let path = io::env("LOCK_PATH")',
+      '    let timeout = parse_int(io::env("LOCK_TIMEOUT")).unwrap_or(100)',
+      '    let hold = parse_int(io::env("LOCK_HOLD")).unwrap_or(0)',
+      "    let locked = io::lock_file(path, timeout)",
+      "    if locked.is_err() {",
+      "        let e = match locked { Result::Ok(_) => \"\", Result::Err(e) => e }",
+      '        print("err=" + e)',
+      "        return",
+      "    }",
+      "    let fd = locked.unwrap_or(-1)",
+      '    print("locked=1")',
+      "    if hold > 0 { t::sleep_ms(hold) }",
+      "    io::unlock_file(fd)",
+      '    print("unlocked=1")',
+      "}",
+    ].join("\n"),
+    "utf8",
+  );
+  const lockBuild = spawnSync(process.execPath, [cli, "build", lockVel, "-o", lockExe], { cwd: root, encoding: "utf8" });
+  check(lockBuild.status === 0 && existsSync(lockExe), "std/io lock probe compiles: " + (lockBuild.stderr || ""));
+
   const dataDir = path.join(dir, "chat-data");
+  const usersPath = path.join(dataDir, "users.json");
+  const sessionsPath = path.join(dataDir, "sessions.json");
+  function accountCount() {
+    if (!existsSync(usersPath)) return 0;
+    try {
+      return JSON.parse(readFileSync(usersPath, "utf8")).users.length;
+    } catch {
+      return -1;
+    }
+  }
+  function runLock(lockPath, timeoutMs) {
+    return spawnSync(lockExe, [], {
+      env: { ...process.env, LOCK_PATH: lockPath, LOCK_TIMEOUT: String(timeoutMs), LOCK_HOLD: "0" },
+      encoding: "utf8",
+      timeout: 5000,
+    });
+  }
+  function startLockHolder(lockPath, timeoutMs, holdMs) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(lockExe, [], {
+        env: { ...process.env, LOCK_PATH: lockPath, LOCK_TIMEOUT: String(timeoutMs), LOCK_HOLD: String(holdMs) },
+      });
+      let out = "";
+      let err = "";
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("lock holder did not start: " + out + err));
+      }, 4000);
+      child.stdout.on("data", (d) => {
+        out += d.toString();
+        if (out.includes("locked=1")) {
+          clearTimeout(timer);
+          resolve({
+            child,
+            getOut: () => out,
+            done: () =>
+              new Promise((done) => {
+                if (child.exitCode !== null || child.signalCode !== null) return done(out);
+                child.once("exit", () => done(out));
+              }),
+          });
+        }
+      });
+      child.stderr.on("data", (d) => (err += d.toString()));
+      child.once("exit", () => {
+        clearTimeout(timer);
+        if (!out.includes("locked=1")) reject(new Error("lock holder exited: " + out + err));
+      });
+    });
+  }
+
+  // std/io lock: held lock makes a second caller fail with a clear reason.
+  const ioLockPath = path.join(dir, "io-lock-test.lock");
+  const holder = await startLockHolder(ioLockPath, 500, 900);
+  const heldZero = runLock(ioLockPath, 0);
+  const heldWait = runLock(ioLockPath, 120);
+  await holder.done();
+  const afterRelease = runLock(ioLockPath, 500);
+  check(heldZero.status === 0 && /err=io::lock_file: locked by another process/.test(heldZero.stdout), "io::lock_file with timeout 0 reports the held lock immediately: " + heldZero.stdout.trim());
+  check(heldWait.status === 0 && /err=io::lock_file: timed out after 120 ms waiting for/.test(heldWait.stdout), "io::lock_file waiting 120 ms times out with a clear message: " + heldWait.stdout.trim());
+  check(afterRelease.status === 0 && afterRelease.stdout.includes("locked=1") && afterRelease.stdout.includes("unlocked=1"), "io::lock_file succeeds after the holder unlocks");
+  console.log(`io lock: held -> ${heldWait.stdout.trim()}; after release -> locked and unlocked`);
+
   const port = await freePort();
   const first = await startChat(exe, ["--port", String(port), "--data", dataDir], port);
   servers.push(first);
   const base = `http://127.0.0.1:${port}`;
   const clientIp = "198.51.100.10";
 
+  // Pages and CSRF fields.
   const guestPage = await fetch(base + "/").then((r) => r.text());
   check(guestPage.includes("Reading as guest (read only)") && guestPage.includes('href="/login"') && guestPage.includes('href="/signup"'), "guest page shows read-only state, login and signup links");
+  check(guestPage.includes("per-session CSRF token") && guestPage.includes("SameSite=Lax is a second layer"), "chat page says CSRF token is not the same thing as SameSite");
   check(!guestPage.includes('id="name"'), "chat UI has no anonymous name input");
   check(guestPage.includes("Signed in as") === false, "guest page has no signed-in bar");
-  const signupPage = await fetch(base + "/signup");
-  const signupHtml = await signupPage.text();
-  check(signupPage.status === 200 && (signupPage.headers.get("content-type") || "").includes("text/html"), "GET /signup serves HTML");
-  check(signupHtml.includes('action="/signup"') && signupHtml.includes("chat-state.json") && signupHtml.includes("users.json"), "signup page mentions forms and storage files");
-  const loginPage = await fetch(base + "/login");
-  check(loginPage.status === 200 && (await loginPage.text()).includes('action="/login"'), "GET /login serves the login form");
 
-  const malformed = await postForm(base, "/signup", "username=a%ZZ&password=long-enough-1", clientIp);
+  const signupForm = await getForm(base, "/signup", clientIp);
+  check(signupForm.status === 200 && (signupForm.res.headers.get("content-type") || "").includes("text/html"), "GET /signup serves HTML");
+  check(/^velith_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/.test(signupForm.res.headers.getSetCookie()[0] || ""), "GET /signup starts an anonymous form session cookie");
+  check(signupForm.csrf.length === 43 && signupForm.html.includes('name="csrf_token" value="' + signupForm.csrf + '"'), "signup form has a 43-char hidden CSRF field from the session");
+  check(signupForm.html.includes('action="/signup"') && signupForm.html.includes("chat-state.json") && signupForm.html.includes("users.json") && signupForm.html.includes("sessions.json"), "signup page names storage files");
+  check(signupForm.html.includes("3 to 20 characters") && signupForm.html.includes('maxlength="20"'), "signup page states the tightened 3-20 username rule");
+  check(signupForm.html.includes("SameSite=Lax is a second layer, not the same thing as the token"), "signup page plainly separates CSRF tokens from SameSite");
+  const loginForm = await getForm(base, "/login", clientIp);
+  check(loginForm.status === 200 && loginForm.html.includes('action="/login"') && loginForm.csrf.length === 43, "GET /login serves the login form with a hidden CSRF field");
+  check(loginForm.html.includes("SameSite=Lax is a second layer, not the same thing as the token"), "login page plainly separates CSRF tokens from SameSite");
+  check(loginForm.cookie !== signupForm.cookie && loginForm.csrf !== signupForm.csrf, "separate form sessions get separate session cookies and CSRF tokens");
+
+  // CSRF: missing token, wrong token, and token from another session all get 403 with a logged reason and no state change.
+  const missingCsrf = await postRaw(base, "/signup", "username=alice&password=correct-horse-1", clientIp, signupForm.cookie);
+  check(missingCsrf.status === 403 && (await missingCsrf.text()).includes("Security token missing or invalid"), "signup POST without CSRF token gets 403");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on signup: missing token"), "missing CSRF log");
+  check(true, "missing CSRF token logs the reason");
+  check(accountCount() === 0, "missing CSRF token creates no account (no state change)");
+
+  const wrongToken = "A".repeat(43);
+  const badCsrf = await postRaw(base, "/signup", formBody(wrongToken, { username: "alice", password: "correct-horse-1" }), clientIp, signupForm.cookie);
+  check(badCsrf.status === 403, "signup POST with a wrong CSRF token gets 403");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on signup: token mismatch"), "wrong CSRF log");
+  check(true, "wrong CSRF token logs the reason");
+  check(accountCount() === 0, "wrong CSRF token creates no account");
+
+  const crossCsrf = await postRaw(base, "/signup", formBody(loginForm.csrf, { username: "alice", password: "correct-horse-1" }), clientIp, signupForm.cookie);
+  check(crossCsrf.status === 403, "signup POST with another session's CSRF token gets 403");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on signup: token mismatch"), "cross-session CSRF log");
+  check(accountCount() === 0, "token from another session creates no account");
+
+  const missingLoginCsrf = await postRaw(base, "/login", "username=alice&password=correct-horse-1", clientIp, loginForm.cookie);
+  check(missingLoginCsrf.status === 403, "login POST without CSRF token gets 403");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on login: missing token"), "login missing CSRF log");
+  check(true, "missing CSRF on login logs the reason");
+
+  // Signup validation.
+  const malformed = await postRaw(base, "/signup", "csrf_token=" + signupForm.csrf + "&username=a%ZZ&password=long-enough-1", clientIp, signupForm.cookie);
   const malformedText = await malformed.text();
   check(malformed.status === 400 && malformedText.includes("bad percent escape"), "malformed form gets 400 with a clear reason");
-  await waitFor(() => first.getStdout().includes("chat: malformed form on signup: form: bad percent escape"), "malformed form logs the reason");
-  check(true, "malformed form reason is logged");
-
-  const dupField = await postForm(base, "/signup", "username=alice&username=bob&password=long-enough-1", clientIp);
+  await waitFor(() => first.getStdout().includes("chat: malformed form on signup: form: bad percent escape"), "malformed form log");
+  const dupField = await postRaw(base, "/signup", "csrf_token=" + encodeURIComponent(signupForm.csrf) + "&username=alice&username=bob&password=long-enough-1", clientIp, signupForm.cookie);
   check(dupField.status === 400 && (await dupField.text()).includes("exactly one username"), "repeated username field is rejected with 400");
-  const badName = await postForm(base, "/signup", "username=AB&password=long-enough-1", clientIp);
+  const badName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "AB", password: "long-enough-1" }), clientIp, signupForm.cookie);
   check(badName.status === 400 && (await badName.text()).includes("lowercase a-z"), "invalid username is rejected with 400");
-  const shortPw = await postForm(base, "/signup", "username=shortpw&password=123", clientIp);
+  const longName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "a".repeat(21), password: "long-enough-1" }), clientIp, signupForm.cookie);
+  check(longName.status === 400 && (await longName.text()).includes("3 to 20 characters"), "21-char username is rejected with 400");
+  const spaceName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "bad name", password: "long-enough-1" }), clientIp, signupForm.cookie);
+  check(spaceName.status === 400, "username with a space is rejected");
+  const shortPw = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "shortpw", password: "123" }), clientIp, signupForm.cookie);
   check(shortPw.status === 400 && (await shortPw.text()).includes("8 to 128"), "short password is rejected with 400");
 
-  const signupAlice = await postForm(base, "/signup", "username=alice&password=correct-horse-1", clientIp);
-  check(signupAlice.status === 303 && signupAlice.headers.get("location") === "/", "signup redirects 303 to /");
-  const aliceCookie = sessionCookieOf(signupAlice);
-  check(/^velith_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/.test(aliceCookie.header), "signup Set-Cookie has token, Path, Max-Age, HttpOnly, SameSite=Lax and no Secure on plain HTTP");
-  const aliceToken = aliceCookie.pair.slice("velith_session=".length);
-  check(!JSON.stringify(await fetch(base + "/").then((r) => r.text())).includes(aliceToken), "raw token is not exposed on the guest page");
-  await waitFor(() => first.getStdout().includes("chat: signup created account alice"), "signup logs account creation (no password)");
-  const usersAfterSignup = JSON.parse(readFileSync(path.join(dataDir, "users.json"), "utf8"));
+  // XSS attempt as a username: rejected by the charset, echoed escaped, raw tag absent.
+  const xssName = "<script>alert(1)</script>";
+  const xssSignup = await signupUser(base, xssName, "xss-password-1", clientIp);
+  check(xssSignup.res.status === 400, "signup with <script>alert(1)</script> username is rejected by the charset");
+  check(xssSignup.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "rejected username is echoed HTML-escaped");
+  check(!xssSignup.html.includes("<script>alert(1)</script>"), "raw <script> tag never appears in the signup page");
+  await waitFor(() => first.getStdout().includes("chat: signup rejected: invalid username"), "invalid username log");
+  check(accountCount() === 0, "rejected signup creates no account");
+
+  // Signup answers the same for a free or taken name; no auto-login.
+  const signupAlice = await signupUser(base, "alice", "correct-horse-1", clientIp);
+  check(signupAlice.res.status === 200 && signupAlice.html.includes("Signup received") && signupAlice.html.includes("If that username is free, the account was created"), "new signup returns the generic 200 page");
+  check(signupAlice.res.headers.getSetCookie().length === 0, "signup does not log in or set a session cookie");
+  await waitFor(() => first.getStdout().includes("chat: signup created account alice"), "signup created log");
+  const usersAfterSignup = JSON.parse(readFileSync(usersPath, "utf8"));
   check(usersAfterSignup.users.length === 1 && usersAfterSignup.users[0].username === "alice", "users.json stores alice");
   check(usersAfterSignup.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "users.json hash names algorithm and iterations");
   check(!JSON.stringify(usersAfterSignup).includes("correct-horse-1"), "users.json has no plaintext password");
-  const aliceSessionId = createHash("sha256").update(aliceToken).digest("hex");
-  check(usersAfterSignup.sessions.some((s) => s.id === aliceSessionId), "users.json stores SHA-256 of session token");
-  check(!JSON.stringify(usersAfterSignup).includes(aliceToken), "users.json does not store the raw session token");
-  check(!existsSync(path.join(dataDir, "users.json.tmp")), "no users.json.tmp left after atomic write");
+  const aliceHashBefore = usersAfterSignup.users[0].hash;
+  const aliceCreatedBefore = usersAfterSignup.users[0].created_at;
+  check(!("sessions" in usersAfterSignup), "users.json no longer stores sessions");
+  const dupAlice = await signupUser(base, "alice", "another-pass-1", clientIp);
+  check(dupAlice.res.status === signupAlice.res.status && dupAlice.res.status === 200, "taken name gets the same 200 status as a new name");
+  check(dupAlice.html === signupAlice.html, "taken name gets the exact same response body as a new name (no account listing)");
+  check(dupAlice.res.headers.getSetCookie().length === 0, "taken name sets no cookie");
+  const usersAfterDup = JSON.parse(readFileSync(usersPath, "utf8"));
+  check(usersAfterDup.users.length === 1 && usersAfterDup.users[0].hash === aliceHashBefore && usersAfterDup.users[0].created_at === aliceCreatedBefore, "taken signup changes no account state");
+  check(!existsSync(usersPath + ".tmp") && !existsSync(sessionsPath + ".tmp"), "no temporary file is left after account and session saves");
 
-  const dupAlice = await postForm(base, "/signup", "username=alice&password=another-pass-1", clientIp);
-  check(dupAlice.status === 409 && (await dupAlice.text()).includes("Username already taken"), "duplicate signup returns 409");
+  // Login, CSRF rotation, proxy Secure cookie.
+  const wrongLogin = await loginUser(base, "alice", "wrong-password", clientIp);
+  check(wrongLogin.res.status === 401 && wrongLogin.html.includes("Wrong username or password.") && wrongLogin.html.includes('name="csrf_token"'), "wrong password returns 401 form with a fresh CSRF field");
+  const loginAlice = await loginUser(base, "alice", "correct-horse-1", clientIp);
+  check(loginAlice.res.status === 303 && loginAlice.res.headers.get("location") === "/", "correct password login redirects 303");
+  const aliceCookie1 = sessionCookieOf(loginAlice.res);
+  check(/^velith_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/.test(aliceCookie1.header), "login Set-Cookie has token, Path, Max-Age, HttpOnly, SameSite=Lax and no Secure on plain HTTP");
+  const aliceToken1 = aliceCookie1.pair.slice("velith_session=".length);
+  check(!loginAlice.html.includes(aliceToken1), "raw token is not in the login response body");
 
-  const signedInPage = await fetch(base + "/", { headers: { cookie: aliceCookie.pair } }).then((r) => r.text());
-  check(signedInPage.includes("Signed in as <b>alice</b>") && signedInPage.includes("Log out"), "session cookie is read server-side and renders signed-in bar");
-  const loggedInLogin = await fetch(base + "/login", { redirect: "manual", headers: { cookie: aliceCookie.pair } });
+  const oldGuestReplay = await postRaw(base, "/login", formBody(loginAlice.form.csrf, { username: "alice", password: "correct-horse-1" }), clientIp, loginAlice.form.cookie);
+  check(oldGuestReplay.status === 403, "pre-login CSRF token is rejected after login rotation");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on login: no session"), "rotated CSRF log");
+  check(true, "reusing the pre-login session logs no session on CSRF check");
+  const aliceHomeForm = await getForm(base, "/", clientIp, aliceCookie1.pair);
+  check(aliceHomeForm.csrf.length === 43 && aliceHomeForm.csrf !== loginAlice.form.csrf, "login gives the account session a fresh CSRF token");
+  check(aliceHomeForm.html.includes("Signed in as <b>alice</b>") && aliceHomeForm.html.includes('href="/account"'), "session cookie is read server-side and renders signed-in bar with Account link");
+  check(aliceHomeForm.html.includes('action="/logout"') && aliceHomeForm.html.includes('name="csrf_token" value="' + aliceHomeForm.csrf + '"'), "logout form carries the hidden CSRF field");
+  const crossLogout = await postRaw(base, "/logout", formBody(loginForm.csrf, {}), clientIp, aliceCookie1.pair);
+  check(crossLogout.status === 403, "logout with another session's CSRF token gets 403");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on logout: token mismatch"), "logout CSRF log");
+  check((await fetch(base + "/", { headers: { cookie: aliceCookie1.pair } }).then((r) => r.text())).includes("Signed in as <b>alice</b>"), "failed CSRF logout leaves the session valid");
+  const loggedInLogin = await fetch(base + "/login", { redirect: "manual", headers: { cookie: aliceCookie1.pair } });
   check(loggedInLogin.status === 303 && loggedInLogin.headers.get("location") === "/", "GET /login redirects when already signed in");
+  const proxyLogin = await loginUser(base, "alice", "correct-horse-1", clientIp, { "x-forwarded-proto": "https" });
+  const aliceCookie2 = sessionCookieOf(proxyLogin.res);
+  check(proxyLogin.res.status === 303 && /; Secure; SameSite=Lax$/.test(aliceCookie2.header), "trusted loopback proxy with X-Forwarded-Proto https gets a Secure session cookie");
+  check(aliceCookie2.pair !== aliceCookie1.pair, "each login creates a fresh session token");
 
-  const wrongLogin = await postForm(base, "/login", "username=alice&password=wrong-password", clientIp);
-  check(wrongLogin.status === 401 && (await wrongLogin.text()).includes("Wrong username or password."), "wrong password returns 401 with generic message");
-  const loginAlice = await postForm(base, "/login", "username=alice&password=correct-horse-1", clientIp);
-  check(loginAlice.status === 303 && loginAlice.headers.get("location") === "/", "correct password login redirects 303");
-  const aliceLoginCookie = sessionCookieOf(loginAlice);
-  check(/^velith_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/.test(aliceLoginCookie.header), "login Set-Cookie has session attributes");
-  check(aliceLoginCookie.pair !== aliceCookie.pair, "each login creates a fresh session token");
-  const aliceCookieAfterLogin = aliceLoginCookie;
-  const proxyLogin = await fetch(base + "/login", {
-    method: "POST",
-    redirect: "manual",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      "x-forwarded-for": clientIp,
-      "x-forwarded-proto": "https",
-    },
-    body: "username=alice&password=correct-horse-1",
-  });
-  const proxyCookie = sessionCookieOf(proxyLogin);
-  check(proxyLogin.status === 303 && /; Secure; SameSite=Lax$/.test(proxyCookie.header), "trusted loopback proxy with X-Forwarded-Proto https gets a Secure session cookie");
+  const sessionsAfterLogin = JSON.parse(readFileSync(sessionsPath, "utf8"));
+  const aliceSessionId = createHash("sha256").update(aliceToken1).digest("hex");
+  check(sessionsAfterLogin.sessions.some((s) => s.id === aliceSessionId && s.username === "alice"), "sessions.json stores SHA-256 of session token");
+  check(!JSON.stringify(sessionsAfterLogin).includes(aliceToken1), "sessions.json does not store the raw session token");
+  check(sessionsAfterLogin.sessions.every((s) => typeof s.csrf === "string" && s.csrf.length === 43), "sessions.json stores CSRF tokens");
 
   // WebSocket: guest can read but cannot post.
   const guestWs = await openWs(port);
@@ -680,12 +891,12 @@ try {
   sendJson(guestWs, { type: "message", text: "guest should fail" });
   await waitFor(() => guestWs.got.find((m) => m.type === "error" && m.message === "log in to post"), "guest post refused");
   check(true, "guest post is refused with log in to post");
-  const healthAfterGuest = await fetch(base + "/healthz").then((r) => r.json());
-  check(healthAfterGuest.accounts === 1 && healthAfterGuest.sessions >= 2, "/healthz reports accounts and sessions");
   await closeWs(guestWs);
+  check((await fetch(base + "/healthz").then((r) => r.json())).sessions >= 2, "/healthz reports session count");
 
-  // Alice WebSocket with the session cookie in the handshake.
-  const aliceWs = await openWs(port, aliceCookieAfterLogin.pair);
+  // Alice WebSocket (cookie2): join a room whose name has a script tag and post script-tag text.
+  const xssRoom = '"><script>alert(1)</script>';
+  const aliceWs = await openWs(port, aliceCookie2.pair);
   const aliceStart = aliceWs.got.length;
   await joinRoom(aliceWs, "members", "alice");
   const aliceJoin = aliceWs.got.slice(aliceStart);
@@ -696,10 +907,20 @@ try {
   await waitFor(() => aliceWs.got.find((m) => m.type === "message" && m.text === "hello from alice account"), "alice posts after join");
   const aliceMsg = aliceWs.got.find((m) => m.type === "message" && m.text === "hello from alice account");
   check(aliceMsg.from === "alice" && aliceMsg.room === "members", "message sender comes from the account");
+  await joinRoom(aliceWs, xssRoom, "alice");
+  aliceWs.got.length = 0;
+  sendJson(aliceWs, { type: "message", text: xssName });
+  await waitFor(() => aliceWs.got.find((m) => m.type === "message" && m.text === xssName), "xss text posted");
+  const accountXssPage = await fetch(base + "/account", { headers: { cookie: aliceCookie1.pair } }).then((r) => r.text());
+  check(accountXssPage.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "account page renders message and room name HTML-escaped");
+  check(!accountXssPage.includes("<script>alert(1)</script>"), "account page never contains the raw script tag");
+  check(accountXssPage.includes("Password changed") === false && accountXssPage.includes("Change password"), "account page has the password change form");
+  check(accountXssPage.includes("Log out everywhere") && accountXssPage.includes("Delete account"), "account page lists logout-everywhere and delete controls");
+  check(accountXssPage.includes("removes your messages from the room history"), "delete UI states that messages are removed");
 
-  // Bob signs up, logs in through a cookie handshake, joins and posts.
-  const signupBob = await postForm(base, "/signup", "username=bob&password=bobby-password-2", "198.51.100.20");
-  const bobCookie = sessionCookieOf(signupBob);
+  // Bob signs up, logs in, joins and posts.
+  await joinRoom(aliceWs, "members", "alice");
+  const bobCookie = await signupAndLogin(base, "bob", "bobby-password-2", "198.51.100.20");
   const bobWs = await openWs(port, bobCookie.pair);
   const bobStart = bobWs.got.length;
   await joinRoom(bobWs, "members", "bob");
@@ -710,8 +931,6 @@ try {
   aliceWs.got.length = 0;
   sendJson(bobWs, { type: "message", text: "hello from bob" });
   await waitFor(() => aliceWs.got.find((m) => m.type === "message" && m.text === "hello from bob" && m.from === "bob"), "alice receives bob message");
-
-  // Guest can read the new history but still cannot post.
   const guestWs2 = await openWs(port);
   const guestHist2 = await joinRoom(guestWs2, "members", "guest");
   check(guestHist2.messages.some((x) => x.from === "alice") && guestHist2.messages.some((x) => x.from === "bob"), "guest reads messages from accounts");
@@ -719,56 +938,122 @@ try {
   await waitFor(() => guestWs2.got.find((m) => m.type === "error" && m.message === "log in to post"), "guest read-only post refused");
   check(!guestHist2.messages.some((x) => x.text === "guest still cannot post"), "guest message is not stored");
   await closeWs(guestWs2);
-
-  const usersAfterMembers = JSON.parse(readFileSync(path.join(dataDir, "users.json"), "utf8"));
-  check(
-    usersAfterMembers.memberships.some((m) => m.username === "alice" && m.room === "members") &&
-      usersAfterMembers.memberships.some((m) => m.username === "bob" && m.room === "members"),
-    "per-room memberships saved for alice and bob",
-  );
+  const usersAfterMembers = JSON.parse(readFileSync(usersPath, "utf8"));
+  check(usersAfterMembers.memberships.some((m) => m.username === "alice" && m.room === "members") && usersAfterMembers.memberships.some((m) => m.username === "bob" && m.room === "members"), "per-room memberships saved for alice and bob");
   check(!usersAfterMembers.memberships.some((m) => m.username === "guest"), "guests never get a stored membership");
 
-  // Logout revokes the session, including for an already open WebSocket.
-  const logoutRes = await postForm(base, "/logout", "", clientIp, aliceCookieAfterLogin.pair);
-  check(logoutRes.status === 303 && logoutRes.headers.get("location") === "/", "logout redirects 303 to /");
-  const logoutCookie = logoutRes.headers.getSetCookie()[0];
-  check(/^velith_session=; Path=\/; Max-Age=0; HttpOnly; SameSite=Lax$/.test(logoutCookie), "logout clears the cookie with Max-Age=0 and same attributes");
-  const afterLogoutPage = await fetch(base + "/", { headers: { cookie: aliceCookieAfterLogin.pair } }).then((r) => r.text());
-  check(afterLogoutPage.includes("Reading as guest (read only)") && !afterLogoutPage.includes("Signed in as"), "old cookie is rejected after logout");
-  aliceWs.got.length = 0;
-  sendJson(aliceWs, { type: "message", text: "after logout" });
-  await waitFor(() => aliceWs.got.find((m) => m.type === "error" && m.message === "log in to post"), "open WebSocket loses posting after logout");
-  check(true, "logout revokes posting on an already open WebSocket");
-  const oldWsAfterLogout = await openWs(port, aliceCookieAfterLogin.pair);
-  await waitFor(() => oldWsAfterLogout.got.find((m) => m.type === "account" && m.authenticated === false), "old cookie is guest on new WebSocket handshake");
-  check(true, "old session cookie is treated as guest on a new handshake");
-  await closeWs(oldWsAfterLogout);
-  await closeWs(aliceWs);
+  // Account lifecycle: change password (prove current, revoke other sessions), logout everywhere, delete account.
+  const lifeCookie1 = await signupAndLogin(base, "lifeuser", "life-password-1", "198.51.100.30");
+  const lifeCookie2 = await signupAndLogin(base, "lifeuser", "life-password-1", "198.51.100.31");
+  const lifePage = await getForm(base, "/account", "198.51.100.30", lifeCookie1.pair);
+  check(lifePage.status === 200 && lifePage.html.includes("Account: lifeuser") && lifePage.csrf.length === 43, "GET /account serves the account page with CSRF field");
+  const badCsrfPw = await postRaw(base, "/account/password", formBody("B".repeat(43), { current_password: "life-password-1", new_password: "life-password-2", confirm_password: "life-password-2" }), "198.51.100.30", lifeCookie1.pair);
+  check(badCsrfPw.status === 403, "password change with wrong CSRF token gets 403");
+  await waitFor(() => first.getStdout().includes("chat: csrf rejected on password change: token mismatch"), "password CSRF log");
+  const wrongCurrent = await postRaw(base, "/account/password", formBody(lifePage.csrf, { current_password: "not-my-password", new_password: "life-password-2", confirm_password: "life-password-2" }), "198.51.100.30", lifeCookie1.pair);
+  check(wrongCurrent.status === 403 && (await wrongCurrent.text()).includes("Current password is wrong."), "password change rejects a wrong current password with 403");
+  await waitFor(() => first.getStdout().includes("chat: password change rejected: wrong current password user=lifeuser"), "wrong current password log");
+  const lifeLoginAfterFail = await loginUser(base, "lifeuser", "life-password-1", "198.51.100.32");
+  check(lifeLoginAfterFail.res.status === 303, "old password still works after a rejected change");
+  const lifeCookie3 = sessionCookieOf(lifeLoginAfterFail.res);
+  const mismatchPw = await postRaw(base, "/account/password", formBody(lifePage.csrf, { current_password: "life-password-1", new_password: "life-password-2", confirm_password: "life-password-3" }), "198.51.100.30", lifeCookie1.pair);
+  check(mismatchPw.status === 400 && (await mismatchPw.text()).includes("do not match"), "new password confirmation mismatch gets 400");
+  const changePw = await postRaw(base, "/account/password", formBody(lifePage.csrf, { current_password: "life-password-1", new_password: "life-password-2", confirm_password: "life-password-2" }), "198.51.100.30", lifeCookie1.pair);
+  const changePwHtml = await changePw.text();
+  check(changePw.status === 200 && changePwHtml.includes("Password changed. Other sessions were logged out."), "password change succeeds with proof of current password");
+  await waitFor(() => first.getStdout().includes("chat: password changed user=lifeuser other_sessions_revoked=2"), "password change revokes other sessions log");
+  check(true, "password change revokes the other two sessions");
+  check((await fetch(base + "/", { headers: { cookie: lifeCookie1.pair } }).then((r) => r.text())).includes("Signed in as <b>lifeuser</b>"), "current session stays signed in after password change");
+  check((await fetch(base + "/", { headers: { cookie: lifeCookie2.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "second session is logged out after password change");
+  check((await fetch(base + "/", { headers: { cookie: lifeCookie3.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "third session is logged out after password change");
+  const oldPwLogin = await loginUser(base, "lifeuser", "life-password-1", "198.51.100.33");
+  check(oldPwLogin.res.status === 401, "old password no longer logs in after change");
+  const newPwLogin = await loginUser(base, "lifeuser", "life-password-2", "198.51.100.33");
+  check(newPwLogin.res.status === 303, "new password logs in after change");
+  const lifeUsers = JSON.parse(readFileSync(usersPath, "utf8"));
+  const lifeAccount = lifeUsers.users.find((u) => u.username === "lifeuser");
+  check(lifeAccount.hash.startsWith("pbkdf2-sha256$210000$") && lifeAccount.hash !== aliceHashBefore, "new password is hashed with the current algorithm and fresh salt");
+  check(!JSON.stringify(lifeUsers).includes("life-password-2"), "users.json never stores the new plaintext password");
 
-  // Restart with accounts, sessions and history: a fresh login cookie survives SIGKILL.
-  const aliceRelogin = await postForm(base, "/login", "username=alice&password=correct-horse-1", clientIp);
-  const keepCookie = sessionCookieOf(aliceRelogin);
+  const allPage = await getForm(base, "/account", "198.51.100.30", lifeCookie1.pair);
+  const logoutAll = await postRaw(base, "/account/logout-all", formBody(allPage.csrf, {}), "198.51.100.30", lifeCookie1.pair);
+  check(logoutAll.status === 303 && logoutAll.headers.get("location") === "/" && /^velith_session=; Path=\/; Max-Age=0;/.test(logoutAll.headers.getSetCookie()[0] || ""), "logout everywhere redirects and clears the cookie");
+  await waitFor(() => first.getStdout().includes("chat: logout everywhere user=lifeuser sessions_removed=2"), "logout everywhere log");
+  check((await fetch(base + "/", { headers: { cookie: newPwLogin.res.headers.getSetCookie()[0].split(";")[0] } }).then((r) => r.text())).includes("Reading as guest (read only)"), "logout everywhere ends the other live session too");
+
+  // Delete account removes account, sessions, memberships and messages.
+  const delCookie1 = await signupAndLogin(base, "deluser", "delete-password-1", "198.51.100.40");
+  const delCookie2 = await signupAndLogin(base, "deluser", "delete-password-1", "198.51.100.41");
+  const delWs = await openWs(port, delCookie1.pair);
+  await joinRoom(delWs, "delroom", "deluser");
+  delWs.got.length = 0;
+  sendJson(delWs, { type: "message", text: "delete me please" });
+  await waitFor(() => delWs.got.find((m) => m.type === "message" && m.text === "delete me please"), "delete test message");
+  await closeWs(delWs);
+  const delPage = await getForm(base, "/account", "198.51.100.40", delCookie1.pair);
+  check(delPage.html.includes("Deleting removes your account, all sessions, room memberships, and removes your messages from the room history."), "account delete UI says exactly what is removed");
+  const delWrong = await postRaw(base, "/account/delete", formBody(delPage.csrf, { password: "wrong-password" }), "198.51.100.40", delCookie1.pair);
+  check(delWrong.status === 403 && (await delWrong.text()).includes("Account not deleted"), "delete account with wrong password gets 403 and no deletion");
+  check(JSON.parse(readFileSync(usersPath, "utf8")).users.some((u) => u.username === "deluser"), "account still exists after wrong delete password");
+  const delNoCsrf = await postRaw(base, "/account/delete", "password=delete-password-1", "198.51.100.40", delCookie1.pair);
+  check(delNoCsrf.status === 403, "delete account without CSRF gets 403");
+  const delOk = await postRaw(base, "/account/delete", formBody(delPage.csrf, { password: "delete-password-1" }), "198.51.100.40", delCookie1.pair);
+  check(delOk.status === 303 && /^velith_session=; Path=\/; Max-Age=0;/.test(delOk.headers.getSetCookie()[0] || ""), "delete account redirects and clears cookie");
+  await waitFor(() => first.getStdout().includes("chat: account deleted user=deluser sessions_removed=2 messages_removed=1"), "account delete log");
+  const usersAfterDelete = JSON.parse(readFileSync(usersPath, "utf8"));
+  check(!usersAfterDelete.users.some((u) => u.username === "deluser"), "deleted account is removed from users.json");
+  check(!usersAfterDelete.memberships.some((m) => m.username === "deluser"), "deleted account memberships are removed");
+  const sessionsAfterDelete = JSON.parse(readFileSync(sessionsPath, "utf8"));
+  check(!sessionsAfterDelete.sessions.some((s) => s.username === "deluser"), "deleted account sessions are removed from sessions.json");
+  const chatSavedAfterDelete = JSON.parse(readFileSync(path.join(dataDir, "chat-state.json"), "utf8"));
+  check(!chatSavedAfterDelete.history.some((m) => m.from === "deluser" || m.text === "delete me please"), "deleted account messages are removed from saved history");
+  check((await fetch(base + "/", { headers: { cookie: delCookie2.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "second session of deleted account is logged out");
+  const delLogin = await loginUser(base, "deluser", "delete-password-1", "198.51.100.42");
+  check(delLogin.res.status === 401, "deleted account can no longer log in");
+
+  // Normal logout on one extra session; main bob session stays for restart.
+  const bobExtra = await loginUser(base, "bob", "bobby-password-2", "198.51.100.21");
+  const bobExtraCookie = sessionCookieOf(bobExtra.res);
+  const bobRootForm = await getForm(base, "/", "198.51.100.21", bobExtraCookie.pair);
+  const bobLogout = await postRaw(base, "/logout", formBody(bobRootForm.csrf, {}), "198.51.100.21", bobExtraCookie.pair);
+  check(bobLogout.status === 303 && bobLogout.headers.get("location") === "/" && /^velith_session=; Path=\/; Max-Age=0; HttpOnly; SameSite=Lax$/.test(bobLogout.headers.getSetCookie()[0] || ""), "logout redirects 303 and clears cookie with Max-Age=0");
+  await waitFor(() => first.getStdout().includes("chat: logout user=bob"), "logout log");
+  check((await fetch(base + "/", { headers: { cookie: bobExtraCookie.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "old cookie is rejected after logout");
+  const oldWsAfterLogout = await openWs(port, bobExtraCookie.pair);
+  await waitFor(() => oldWsAfterLogout.got.find((m) => m.type === "account" && m.authenticated === false), "logged-out cookie is guest on WS handshake");
+  check(true, "logged-out session is guest on a new WebSocket handshake");
+  await closeWs(oldWsAfterLogout);
+
+  // Account for the two-process session test.
+  const crossCookie1 = await signupAndLogin(base, "crossuser", "cross-password-1", "198.51.100.50");
+  check(crossCookie1.pair.startsWith("velith_session="), "crossuser account created and logged in");
+
+  // Restart with accounts, sessions and history: sessions.json survives SIGKILL.
+  const aliceRelogin = await loginUser(base, "alice", "correct-horse-1", clientIp);
+  const keepCookie = sessionCookieOf(aliceRelogin.res);
   const keepWs = await openWs(port, keepCookie.pair);
   await joinRoom(keepWs, "keep", "alice");
   keepWs.got.length = 0;
   sendJson(keepWs, { type: "message", text: "kept across restart" });
   await waitFor(() => keepWs.got.find((m) => m.type === "message" && m.text === "kept across restart"), "keep message");
-  const bobCookieKeep = bobCookie.pair;
   const killedAt = Date.now();
   await closeWs(keepWs);
+  await closeWs(aliceWs);
   await closeWs(bobWs);
   await killHard(first);
+  const accountsBeforeRestart = JSON.parse(readFileSync(usersPath, "utf8")).users.length;
+  const sessionsBeforeRestart = JSON.parse(readFileSync(sessionsPath, "utf8")).sessions.length;
   const port2 = await freePort();
   const restartAt = Date.now();
   const second = await startChat(exe, ["--port", String(port2), "--data", dataDir], port2);
   servers.push(second);
   const restartLoadedMs = Date.now() - restartAt;
   await waitFor(() => second.getStdout().includes("loaded"), "restart logs loaded state");
-  check(second.getStdout().includes("2 accounts") && second.getStdout().includes("sessions"), "restart logs accounts and sessions loaded");
+  check(second.getStdout().includes(accountsBeforeRestart + " accounts") && second.getStdout().includes(sessionsBeforeRestart + " sessions"), "restart logs accounts and sessions loaded from sessions.json: expected " + accountsBeforeRestart + "/" + sessionsBeforeRestart + " got " + second.getStdout());
   const base2 = `http://127.0.0.1:${port2}`;
   const pageAfterRestart = await fetch(base2 + "/", { headers: { cookie: keepCookie.pair } }).then((r) => r.text());
   check(pageAfterRestart.includes("Signed in as <b>alice</b>"), "session cookie still works after restart");
-  const bobPageAfterRestart = await fetch(base2 + "/", { headers: { cookie: bobCookieKeep } }).then((r) => r.text());
+  const bobPageAfterRestart = await fetch(base2 + "/", { headers: { cookie: bobCookie.pair } }).then((r) => r.text());
   check(bobPageAfterRestart.includes("Signed in as <b>bob</b>"), "multiple sessions survive restart");
   const aliceRestartWs = await openWs(port2, keepCookie.pair);
   const keepHistory = await joinRoom(aliceRestartWs, "keep", "alice");
@@ -779,70 +1064,163 @@ try {
   await waitFor(() => aliceRestartWs.got.find((m) => m.type === "message" && m.text === "posted after restart"), "posting after restart");
   check(true, "posting works after restart with restored account, session and membership");
   const restartHz = await fetch(base2 + "/healthz").then((r) => r.json());
-  check(restartHz.accounts === 2 && restartHz.sessions >= 2, "restarted /healthz counts accounts and sessions");
+  check(restartHz.accounts === accountsBeforeRestart && restartHz.sessions === sessionsBeforeRestart, "restarted /healthz counts accounts and sessions");
   await closeWs(aliceRestartWs);
   console.log(
     `restart with accounts: loaded in ${restartLoadedMs} ms; kill-to-verified ${Date.now() - killedAt} ms; accounts=${restartHz.accounts} sessions=${restartHz.sessions}`,
   );
 
+  // ---- 4. Two processes on one data directory share sessions.json ----
+  const port3 = await freePort();
+  const third = await startChat(exe, ["--port", String(port3), "--data", dataDir], port3);
+  servers.push(third);
+  const base3 = `http://127.0.0.1:${port3}`;
+  check(third.getStdout().includes(sessionsBeforeRestart + " sessions"), "second process loads the same sessions.json");
+  const crossLogin = await loginUser(base2, "crossuser", "cross-password-1", "198.51.100.51");
+  const crossCookie = sessionCookieOf(crossLogin.res);
+  check((await fetch(base2 + "/", { headers: { cookie: crossCookie.pair } }).then((r) => r.text())).includes("Signed in as <b>crossuser</b>"), "session created on process A works on process A");
+  check((await fetch(base3 + "/", { headers: { cookie: crossCookie.pair } }).then((r) => r.text())).includes("Signed in as <b>crossuser</b>"), "session created on process A is accepted by process B");
+  const crossWsB = await openWs(port3, crossCookie.pair);
+  await joinRoom(crossWsB, "shared", "crossuser");
+  check(crossWsB.got.some((m) => m.type === "account" && m.username === "crossuser" && m.authenticated === true), "WebSocket handshake on process B accepts the session from process A");
+  await closeWs(crossWsB);
+  const formOnB = await getForm(base3, "/", "198.51.100.51", crossCookie.pair);
+  const logoutOnB = await postRaw(base3, "/logout", formBody(formOnB.csrf, {}), "198.51.100.51", crossCookie.pair);
+  check(logoutOnB.status === 303, "logout on process B succeeds");
+  check((await fetch(base3 + "/", { headers: { cookie: crossCookie.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "session is gone on process B after logout");
+  check((await fetch(base2 + "/", { headers: { cookie: crossCookie.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "logout on process B is seen by process A");
+  await waitFor(() => third.getStdout().includes("chat: logout user=crossuser"), "logout on B log");
+  check(true, "logout on B is logged");
+
+  // Concurrent logins across both processes must not corrupt sessions.json.
+  const concurrent = 6;
+  const loginStarts = [];
+  for (let i = 0; i < concurrent; i++) {
+    const target = i % 2 === 0 ? base2 : base3;
+    loginStarts.push(loginUser(target, "crossuser", "cross-password-1", "198.51.100." + (60 + i)));
+  }
+  const concurrentResults = await Promise.all(loginStarts);
+  check(concurrentResults.every((r) => r.res.status === 303), `all ${concurrent} concurrent logins across two processes return 303`);
+  const concurrentCookies = concurrentResults.map((r) => sessionCookieOf(r.res));
+  let validOnBoth = 0;
+  for (const c of concurrentCookies) {
+    const a = await fetch(base2 + "/", { headers: { cookie: c.pair } }).then((r) => r.text());
+    const b = await fetch(base3 + "/", { headers: { cookie: c.pair } }).then((r) => r.text());
+    if (a.includes("Signed in as <b>crossuser</b>") && b.includes("Signed in as <b>crossuser</b>")) validOnBoth++;
+  }
+  check(validOnBoth === concurrent, `all ${concurrent} concurrent login cookies work on both processes`);
+  const sessionsAfterConcurrent = JSON.parse(readFileSync(sessionsPath, "utf8"));
+  const crossSessions = sessionsAfterConcurrent.sessions.filter((s) => s.username === "crossuser");
+  check(crossSessions.length === concurrent + 1, `sessions.json holds all ${concurrent} concurrent sessions plus the earlier crossCookie1 session (got ${crossSessions.length})`);
+  check(!existsSync(sessionsPath + ".tmp"), "concurrent logins leave no sessions.json.tmp");
+  const healthA = await fetch(base2 + "/healthz").then((r) => r.json());
+  const healthB = await fetch(base3 + "/healthz").then((r) => r.json());
+  check(healthA.sessions === healthB.sessions && healthA.sessions >= concurrent, `both processes report the same session count (${healthA.sessions}/${healthB.sessions})`);
+  console.log(`two-process sessions: created on A accepted by B; logout on B seen by A; ${concurrent} concurrent logins -> ${crossSessions.length} sessions, both healthz ${healthA.sessions}/${healthB.sessions}`);
+
+  // Lock held longer than the 2 s lock timeout: requests fail closed and recover after release.
+  const sessionsLockPath = sessionsPath + ".lock";
+  const preLockLogin = await getForm(base2, "/login", "198.51.100.70");
+  const preLockBob = await getForm(base2, "/", "198.51.100.71", bobCookie.pair);
+  check(preLockLogin.csrf.length === 43 && preLockBob.csrf.length === 43, "pre-lock guest and account forms have CSRF tokens");
+  const hold1 = await startLockHolder(sessionsLockPath, 500, 2300);
+  const lockHoldStart = Date.now();
+  const lockedHome = await fetch(base2 + "/", { headers: { cookie: bobCookie.pair } }).then((r) => r.text());
+  const lockWaitMs = Date.now() - lockHoldStart;
+  check(lockedHome.includes("Reading as guest (read only)"), "signed-in page with the session lock held fails closed to guest");
+  await waitFor(() => second.getStdout().includes("chat: session lookup failed: session store lock: io::lock_file: timed out after 2000 ms"), "lock held lookup log");
+  check(lockWaitMs >= 1900, `session lookup waits about 2000 ms for the lock then fails closed (waited ${lockWaitMs} ms)`);
+  await hold1.done();
+  const recovered = await fetch(base2 + "/", { headers: { cookie: bobCookie.pair } }).then((r) => r.text());
+  check(recovered.includes("Signed in as <b>bob</b>"), "after the lock is released the session works again");
+
+  const sessionsBeforeLockedLogin = JSON.parse(readFileSync(sessionsPath, "utf8")).sessions.length;
+  const hold2 = await startLockHolder(sessionsLockPath, 500, 2300);
+  const lockedLogin = await postRaw(base2, "/login", formBody(preLockLogin.csrf, { username: "alice", password: "correct-horse-1" }), "198.51.100.70", preLockLogin.cookie);
+  check(lockedLogin.status === 403, "login POST with the session lock held gets 403 (CSRF check fails closed): got " + lockedLogin.status);
+  await waitFor(() => second.getStdout().includes("chat: csrf rejected on login: no session"), "lock held csrf log");
+  await waitFor(() => second.getStdout().includes("chat: session read failed: session store lock: io::lock_file: timed out after 2000 ms"), "lock held csrf lock log");
+  await hold2.done();
+  const sessionsAfterLockedLogin = JSON.parse(readFileSync(sessionsPath, "utf8"));
+  check(sessionsAfterLockedLogin.sessions.length === sessionsBeforeLockedLogin, "no session was created while the lock was held");
+
+  const hold3 = await startLockHolder(sessionsLockPath, 500, 2300);
+  const lockedLogout = await postRaw(base2, "/logout", formBody(preLockBob.csrf, {}), "198.51.100.71", bobCookie.pair);
+  check(lockedLogout.status === 403, "logout POST with the session lock held gets 403 and does not log out");
+  await hold3.done();
+  const bobStillIn = await fetch(base2 + "/", { headers: { cookie: bobCookie.pair } }).then((r) => r.text());
+  check(bobStillIn.includes("Signed in as <b>bob</b>"), "failed logout under lock leaves the session valid after release");
+  console.log(`lock held: GET / waited ${lockWaitMs} ms -> guest with log; login POST -> 403 with log; logout POST -> 403; after release -> signed in again`);
+
   // Lockout over real HTTP (last for this server: the IP and username stay locked 15 min).
   const lockIp = "198.51.100.99";
   const otherIp = "198.51.100.97";
-  const signupLock = await postForm(base2, "/signup", "username=lockuser&password=lock-password-9", "198.51.100.98");
-  check(signupLock.status === 303, "lockout test account created");
+  const signupLock = await signupUser(base2, "lockuser", "lock-password-9", "198.51.100.98");
+  check(signupLock.res.status === 200, "lockout test account created");
   const lockStatuses = [];
   for (let i = 1; i <= 5; i++) {
-    const res = await postForm(base2, "/login", "username=lockuser&password=wrong-password", lockIp);
-    lockStatuses.push(res.status);
-    if (i < 5) check(res.status === 401, `lockout attempt ${i} returns 401`);
-    else check(res.status === 429, "fifth failed login returns 429");
+    const r = await loginUser(base2, "lockuser", "wrong-password", lockIp);
+    lockStatuses.push(r.res.status);
+    if (i < 5) check(r.res.status === 401, `lockout attempt ${i} returns 401`);
+    else check(r.res.status === 429, "fifth failed login returns 429");
   }
-  const fifth = await postForm(base2, "/login", "username=lockuser&password=wrong-password", lockIp);
-  check(fifth.status === 429 && fifth.headers.get("retry-after") === "900", "5th failure lockout sends Retry-After 900 seconds");
-  const fifthBody = await fifth.text();
-  check(fifthBody.includes("Too many failed logins") && fifthBody.includes("900 seconds"), "lockout page states the retry window");
-  const correctDuringLock = await postForm(base2, "/login", "username=lockuser&password=lock-password-9", lockIp);
-  check(correctDuringLock.status === 429, "correct password is refused while the IP is locked");
-  const correctOtherIp = await postForm(base2, "/login", "username=lockuser&password=lock-password-9", otherIp);
-  check(correctOtherIp.status === 429, "per-username lockout blocks a correct login from another IP");
-  const otherUserLockedIp = await postForm(base2, "/login", "username=otheruser&password=whatever-1", lockIp);
-  check(otherUserLockedIp.status === 429, "per-IP lockout blocks another username from the locked IP");
-  const otherUserOtherIp = await postForm(base2, "/login", "username=otheruser&password=whatever-1", "198.51.100.96");
-  check(otherUserOtherIp.status === 401, "other IP and other username are not locked");
+  const fifth = await loginUser(base2, "lockuser", "wrong-password", lockIp);
+  check(fifth.res.status === 429 && fifth.res.headers.get("retry-after") === "900", "5th failure lockout sends Retry-After 900 seconds");
+  check(fifth.html.includes("Too many failed logins") && fifth.html.includes("900 seconds"), "lockout page states the retry window");
+  const correctDuringLock = await loginUser(base2, "lockuser", "lock-password-9", lockIp);
+  check(correctDuringLock.res.status === 429, "correct password is refused while the IP is locked");
+  const correctOtherIp = await loginUser(base2, "lockuser", "lock-password-9", otherIp);
+  check(correctOtherIp.res.status === 429, "per-username lockout blocks a correct login from another IP");
+  const otherUserLockedIp = await loginUser(base2, "otheruser", "whatever-1", lockIp);
+  check(otherUserLockedIp.res.status === 429, "per-IP lockout blocks another username from the locked IP");
+  const otherUserOtherIp = await loginUser(base2, "otheruser", "whatever-1", "198.51.100.96");
+  check(otherUserOtherIp.res.status === 401, "other IP and other username are not locked");
   await waitFor(() => second.getStdout().includes("chat: login locked ip=" + lockIp), "lockout logs the locked IP");
   check(second.getStdout().includes("retry_after=900s"), "lockout log records the 900 s retry window");
   console.log(`http lockout: statuses ${lockStatuses.join(",")}; Retry-After 900; correct password still 429 during lock; other IP/username still 401`);
 
-  // Rehash-on-login: seed users.json with a 1000-iteration record, then log in.
+  // Rehash-on-login and legacy (pre-charset) username escaping: seed users.json without sessions.json.
   const seedDir = path.join(dir, "seed-data");
   const salt = randomBytes(16);
   const legacyHash = pbkdf2Sync("legacy-password-7", salt, 1000, 32, "sha256");
   const legacyRecord = `pbkdf2-sha256$1000$${salt.toString("hex")}$${legacyHash.toString("hex")}`;
-  writeFileSync(
-    path.join(dir, "seed-users.json"),
-    JSON.stringify({ version: 1, users: [{ username: "olduser", hash: legacyRecord, created_at: 1000 }], sessions: [], memberships: [] }),
-    "utf8",
-  );
-  // create data directory then move seed file in
   const fs = await import("node:fs");
   fs.mkdirSync(seedDir, { recursive: true });
-  fs.copyFileSync(path.join(dir, "seed-users.json"), path.join(seedDir, "users.json"));
+  writeFileSync(
+    path.join(seedDir, "users.json"),
+    JSON.stringify({
+      version: 1,
+      users: [
+        { username: "olduser", hash: legacyRecord, created_at: 1000 },
+        { username: xssName, hash: legacyRecord, created_at: 1000 },
+      ],
+      sessions: [],
+      memberships: [],
+    }),
+    "utf8",
+  );
   const seedPort = await freePort();
   const seedServer = await startChat(exe, ["--port", String(seedPort), "--data", seedDir], seedPort);
   servers.push(seedServer);
   const seedBase = `http://127.0.0.1:${seedPort}`;
   const rehashStart = Date.now();
-  const oldLogin = await postForm(seedBase, "/login", "username=olduser&password=legacy-password-7", "198.51.100.55");
+  const oldLogin = await loginUser(seedBase, "olduser", "legacy-password-7", "198.51.100.55");
   const rehashMs = Date.now() - rehashStart;
-  check(oldLogin.status === 303, "legacy low-iteration account logs in");
+  check(oldLogin.res.status === 303, "legacy low-iteration account logs in");
   const seededUsers = JSON.parse(readFileSync(path.join(seedDir, "users.json"), "utf8"));
   check(seededUsers.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "login rehashes the low-iteration record to 210000");
-  check(!existsSync(path.join(seedDir, "users.json.tmp")), "rehash save is atomic (no .tmp left)");
+  check(!existsSync(path.join(seedDir, "users.json.tmp")) && !existsSync(path.join(seedDir, "sessions.json.tmp")), "rehash and session saves are atomic (no .tmp left)");
   await waitFor(() => seedServer.getStdout().includes("chat: password record rehashed for olduser"), "rehash is logged");
   check(true, "rehash-on-login is logged");
-  const secondLogin = await postForm(seedBase, "/login", "username=olduser&password=legacy-password-7", "198.51.100.55");
-  check(secondLogin.status === 303, "account still logs in with the new hash");
-  console.log(`rehash-on-login: legacy record login took ${rehashMs} ms and stored hash now starts with pbkdf2-sha256$210000$`);
+  const secondLogin = await loginUser(seedBase, "olduser", "legacy-password-7", "198.51.100.55");
+  check(secondLogin.res.status === 303, "account still logs in with the new hash");
+  const legacyXss = await loginUser(seedBase, xssName, "legacy-password-7", "198.51.100.56");
+  check(legacyXss.res.status === 303, "seeded legacy account with a script-tag name can log in");
+  const legacyCookie = sessionCookieOf(legacyXss.res);
+  const legacyHome = await fetch(seedBase + "/", { headers: { cookie: legacyCookie.pair } }).then((r) => r.text());
+  check(legacyHome.includes("Signed in as <b>&lt;script&gt;alert(1)&lt;/script&gt;</b>"), "legacy username with a script tag is rendered HTML-escaped in the account bar");
+  check(!legacyHome.includes("<script>alert(1)</script>"), "legacy script-tag username never appears raw on the chat page");
+  console.log(`rehash-on-login: legacy record login took ${rehashMs} ms and stored hash now starts with pbkdf2-sha256$210000$; legacy <script> username rendered escaped`);
 
   console.log(`auth tests passed: ${checks} checks`);
 } finally {

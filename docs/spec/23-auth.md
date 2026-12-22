@@ -1,11 +1,12 @@
-# 23. Accounts, cookies, forms and auth (v0.46.0)
+# 23. Accounts, CSRF, escaping and auth (v0.47.0)
 
-Status: **Implemented** in v0.46.0 (D-0070). This chapter describes the
-building blocks added so a Velith server can remember who someone is:
-`Cookie`/`Set-Cookie` and urlencoded forms in `std/http`, password hashing,
-sessions and login rate limits in `std/auth`, and the account-backed chat
-server in `examples/chat-server/main.vel`. It also states plainly what is not
-protected.
+Status: **Implemented** in v0.46.0 (D-0070), hardened in v0.47.0 (D-0071).
+This chapter describes the building blocks that let a Velith server remember
+who someone is and change account state safely: cookies, urlencoded forms,
+CSRF tokens and HTML escaping in `std/http`, password hashing, sessions,
+CSRF helpers and login rate limits in `std/auth`, file locking in `std/io`,
+and the account-backed chat server in `examples/chat-server/main.vel`. It also
+states plainly what is not protected.
 
 ## Cookies in `std/http`
 
@@ -28,7 +29,7 @@ protected.
   and the response serializer emits one header line per value. `Response`
   itself did not change shape.
 - The HTTP server status text table includes `301`, `302`, `303`, `401`,
-  `409` and `429` for form and auth responses.
+  `403`, `409` and `429` for form and auth responses.
 
 ## Forms in `std/http`
 
@@ -47,6 +48,49 @@ protected.
 - `request.form(max_bytes)` first requires `content-type` to be
   `application/x-www-form-urlencoded` (parameters such as `charset` are
   allowed) and returns a clear error otherwise.
+
+## CSRF tokens in `std/auth` and `std/http`
+
+- `generate_csrf_token() -> Result<String, String>` creates 32 bytes (256
+  bits) from `crypto::random_bytes`, encoded as unpadded base64url (43
+  characters). `generate_token()` is the same generator used for session
+  tokens.
+- `verify_csrf_token(expected, supplied) -> Bool` compares two tokens with
+  `crypto::constant_time_eq`. A missing, empty or different token is false.
+- `csrf_field(name, token) -> String` in `std/http` renders
+  `<input type="hidden" name="<escaped name>" value="<escaped token>">`. The
+  chat server uses `name = "csrf_token"` on every server-rendered form.
+- Every session, including a guest session, carries a `csrf` field. A guest
+  session (`create_guest_session`) lets the server render `/signup` and
+  `/login` forms with a CSRF token before the visitor is signed in. The guest
+  cookie is the same `velith_session` cookie; a guest has no username and
+  cannot post.
+- `session_csrf(store, token, now_ms) -> String` returns the CSRF token for
+  a live session or `""`. `rotate_session(store, old_token, username,
+  now_ms) -> Result<String, String>` destroys the old session (guest or
+  signed-in) and creates a fresh session token and fresh CSRF token on login.
+- `SameSite=Lax` stays as a second, independent layer. It is not a CSRF token
+  and the pages say so: SameSite limits cross-site cookie sending in modern
+  browsers, while the token proves the submitting page came from this server.
+- In the chat server `require_csrf` validates every state-changing POST with
+  a read-only session lookup (no save, no state change on failure). A
+  mismatch gets `403 Forbidden` with a plain page and a log line
+  `chat: csrf rejected on <route>: <reason>` where reason is one of
+  `missing token`, `repeated token`, `no session`, `token mismatch`. Checked
+  routes: `/signup`, `/login`, `/logout`, `/account/password`,
+  `/account/logout-all`, `/account/delete`.
+
+## HTML escaping in `std/http`
+
+- `escape_html(text) -> String` replaces exactly `& < > " '` with `&amp;`,
+  `&lt;`, `&gt;`, `&quot;`, `&#39;` (ampersand first), and leaves every
+  other byte unchanged. It is correct for element text and for quoted
+  attribute values.
+- The chat server's `html_escape` delegates to `http::escape_html` and is
+  applied to every rendered username, room name, message, CSRF field and
+  user-supplied error/detail string. A username such as
+  `<script>alert(1)</script>` cannot pass signup (charset), and legacy
+  usernames already on disk still render as escaped text.
 
 ## Passwords in `std/auth`
 
@@ -67,18 +111,11 @@ protected.
 - `needs_rehash` is true only when `ok` is true and the record's iteration
   count is below `default_iterations()`. Login code can then hash with the
   new default and replace the record.
-- Native PBKDF2 fast path: `crypto::pbkdf2_hmac_sha256_native(password_bytes,
-  salt_bytes, iterations, length) -> Result<List<Int>, String>` is a C
-  implementation of SHA-256/HMAC/PBKDF2 in the runtime. It validates
-  iterations 1..10000000 and length 0..1024 and matches the pure Velith
-  implementation and RFC vectors. The pure `pbkdf2_hmac_sha256` stays and is
-  tested on Wasm.
+- Native PBKDF2 fast path: `crypto::pbkdf2_hmac_sha256_native(...)`. The pure
+  `pbkdf2_hmac_sha256` stays and is tested on Wasm.
 - Wasm: `import std::auth` compiles, but calling password hashing reaches
-  `crypto::random_bytes` and fails the Wasm build with **E0401**:
-  "the `crypto::random_bytes` function (std/auth password hashing starts
-  with random salt bytes here) works only in native builds", with the note
-  that std/auth password hashing needs OS randomness and the native PBKDF2
-  path.
+  `crypto::random_bytes` and fails the Wasm build with **E0401**; std/auth
+  password hashing needs OS randomness and the native PBKDF2 path.
 
 ## Sessions in `std/auth`
 
@@ -86,8 +123,8 @@ protected.
   32 bytes (256 bits) from `crypto::random_bytes`, encoded as unpadded
   base64url: 43 characters. The raw token is returned to the caller and never
   stored; the store keeps `session_id(token)`, the 64-hex-character SHA-256
-  of the token, as `Session.id`. Sessions also carry `username`, `created_at`,
-  `last_seen` and `expires_at`.
+  of the token, as `Session.id`. Sessions also carry `username`, `csrf`,
+  `created_at`, `last_seen` and `expires_at`.
 - `new_session_store(idle_seconds, absolute_seconds)` sets the lifetimes;
   `default_session_store()` uses **24 hours** idle (`idle_ms = 86400000`)
   sliding and **7 days** absolute (`absolute_ms = 604800000`) from creation.
@@ -95,186 +132,139 @@ protected.
   `docs/auth.html` and in the chat cookie `Max-Age=604800`.
 - `lookup_session(store, token, now_ms)` removes expired entries and returns
   the username for a live token or `""`. Idle expiry is sliding: a live lookup
-  updates `last_seen`; absolute expiry is never extended. `create_session`
-  caps the store at 1000 entries and drops expired sessions first;
-  `cleanup_sessions` returns the number removed. `destroy_session` deletes one
-  token; `destroy_user_sessions` deletes all tokens for a username.
+  updates `last_seen`; absolute expiry is never extended. `lookup_session_index`
+  returns the index of a live session or `-1`. `create_session` caps the store
+  at 1000 entries and drops expired sessions first; `cleanup_sessions` returns
+  the number removed. `destroy_session` deletes one token;
+  `destroy_user_sessions` deletes all tokens for a username and returns how
+  many were removed.
 
-## Login rate limit and lockout in `std/auth`
+## File locking in `std/io`
 
-- `new_rate_limiter(max_failures, window_ms, lockout_ms)` and
-  `default_rate_limiter()`: **5 failures** in a **15-minute window** then a
-  **15-minute lockout** (900000 ms). The limiter is in-memory.
-- `rate_check(limiter, ip, username, now_ms)` checks both keys and returns
-  `RateDecision { allowed, locked, retry_after_ms, failures_left }`.
-  `rate_failure` records a failure and locks the key when the window count
-  reaches `max_failures`; the fifth failure returns `allowed: false, locked:
-  true, retry_after_ms: 900000, failures_left: 0`. `rate_success` clears the
-  username counter and keeps the IP counter.
-- Each key is stored as `ip:<ip>` and `user:<username>` in the limiter's
-  entries; expired windows and lockouts are cleaned up on use. A locked IP
-  refuses other usernames and a locked username refuses other IPs; unrelated
-  IP/username pairs are unaffected.
+- `lock_file(path, timeout_ms) -> Result<Int, String>` opens the path
+  (creating it if needed) and takes an exclusive `flock(LOCK_EX | LOCK_NB)`
+  on Linux, polling every 10 ms until `timeout_ms`. It returns the locked
+  file descriptor, or an error string:
+  - `io::lock_file: timed out after <N> ms waiting for <path>` when the lock
+    stays held past the timeout (with `timeout_ms = 0` the same shape reports
+    `locked by another process: <path>`);
+  - an `open`/`flock` error for other failures.
+- `unlock_file(fd) -> Result<Int, String>` releases the lock and closes the
+  descriptor. Locks are advisory and process-scoped; they work across two
+  separate processes and are released by the kernel if a process dies.
+- `lock_file`/`unlock_file` are native-only builtins; Wasm gives the generic
+  E0401 io error. The C runtime wraps `flock` and builds the error string
+  without raw allocation.
 
-## Request peer address and proxy headers
+## Durable chat sessions (`<data>/sessions.json`)
 
-- New native builtin `net::peer_addr(fd) -> Result<String, String>` wraps
-  `getpeername` + `inet_ntop`. `Request.remote_addr` is filled from the TCP
-  peer by the plain (`streams[idx]`) and HTTPS (`conns[idx].fd`) servers;
-  `parse_request` sets it to `""`.
-- The chat server's `client_ip` trusts the first `X-Forwarded-For` value only
-  when `remote_addr` is loopback (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`);
-  otherwise it returns the peer address. `deploy/nginx/velith-chat.conf`
-  overwrites `X-Forwarded-For` with `$remote_addr` (not append) so a public
-  client cannot choose its rate-limit key.
-- The chat server marks its session cookie `Secure` when it runs over TLS
-  (`--cert/--key`), or when a loopback proxy sends `X-Forwarded-Proto: https`.
-  Nginx sends `X-Forwarded-Proto $scheme`.
+- `users.json` v2 holds only `accounts` and `memberships` (plus schema
+  version). `sessions.json` v2 holds `sessions`: for each session the SHA-256
+  id, `username` (`""` for a guest), `csrf`, `created_at`, `last_seen` and
+  `expires_at`. Legacy v0.46 sessions found in `users.json` migrate on start
+  with a fresh CSRF token; `users.json` is rewritten without the old session
+  data.
+- Every session read, create, rotate and destroy takes
+  `sessions.json.lock` (timeout 2000 ms), reloads the file, changes it, writes
+  a temp file and renames it, then unlocks. Account/membership writes take
+  `users.json.lock` the same way. Writes are atomic; a crash leaves either the
+  old or the new complete file. Two chat processes on the same `--data`
+  directory therefore agree on sessions and accounts.
+- Fail closed when the lock is held: a failed session read falls back to guest
+  (signed-in pages lose their name, posting stops) and logs
+  `chat: sessions lock failed ...`; a CSRF-checked POST gets `403` with a log
+  line; session creation needed by signup/login gets `503`; `/healthz`
+  reports `sessions: -1` while the lock cannot be taken. It recovers on the
+  next request after release.
+- Chat history and live connections are still owned by one process; do not
+  point two servers at one data directory for chat history. `sessions.json`
+  and `users.json` are shared safely, `chat-state.json` is not.
 
-## Account-backed chat server
+## Account lifecycle in the chat server
 
-`examples/chat-server/main.vel` is one native binary serving:
+- **Usernames:** 3–20 characters, lowercase `a-z`, `0-9`, `_`, `-` only.
+- **Signup:** `GET /signup` renders a form with a hidden CSRF field; `POST
+  /signup` validates CSRF and returns the same generic `200 Signup received`
+  page for a free or already-taken name (the taken path runs the same PBKDF2
+  work and writes nothing). Signup does not log the visitor in and sends no
+  session cookie; the visitor then logs in.
+- **Login:** `POST /login` validates CSRF, checks the password (dummy PBKDF2
+  for unknown names, rehash when needed), rotates the guest session into a
+  fresh signed-in session token + CSRF token, and redirects `303` to `/`.
+- **Account page:** `GET /account` shows the username, rooms, recent messages
+  (escaped), and forms with hidden CSRF fields for:
+  - change password (`POST /account/password`): requires the current password,
+    hashes the new one, and destroys every other session for the user (the
+    current session stays signed in with a rotated CSRF token);
+  - log out everywhere (`POST /account/logout-all`): destroys all sessions
+    for the user and clears the cookie;
+  - delete account (`POST /account/delete`): requires the password, removes
+    the account, all its sessions and memberships, and **removes its messages
+    from room history** (the page states this before the button), then saves
+    `chat-state.json` and clears the cookie.
+- **Logout:** `POST /logout` validates CSRF, destroys the session and clears
+  the cookie with `Max-Age=0`.
+- **Login rate limit:** `new_rate_limiter(max_failures, window_ms,
+  lockout_ms)` and `default_rate_limiter()`: **5 failures** in a **15-minute
+  window** then a **15-minute lockout**. The limiter is in memory per process
+  and resets on restart. HTTP lockout is `429` with `Retry-After: 900`; the
+  log records `chat: login locked ...`. The server trusts the first
+  `X-Forwarded-For` value only from a loopback peer.
 
-- `GET /`: chat UI. Server-rendered account bar shows `Signed in as <name>`
-  with a `Log out` POST button, or `Reading as guest (read only)` with login
-  and signup links. Account names are HTML-escaped.
-- `GET /signup` and `GET /login`: HTML forms served with the default
-  `text/html` content type.
-- `POST /signup`: accepts urlencoded `username` and `password`, requires
-  exactly one field of each. Usernames are 3–24 characters of lowercase
-  `a-z`, `0-9`, `_` or `-` (normalized lowercased); passwords are 8–128
-  characters. Duplicate usernames return `409 Username already taken`.
-  Malformed forms return `400` with the reason text and log
-  `chat: malformed form on signup: <reason>`. Success hashes the password with
-  `std/auth`, creates a session, saves `users.json` atomically, logs
-  `chat: signup created account <name>` (never the password), and returns
-  `303 /` with
-  `Set-Cookie: velith_session=<43 chars>; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax`
-  (plus `; Secure` when HTTPS/trusted proxy).
-- `POST /login`: accepts only exactly one `username` and `password`. A locked
-  IP or username returns `429` with `Retry-After: 900` and a page saying how
-  many seconds remain, logging `chat: login locked ip=<ip> user=<name>
-  retry_after=<n>s`. Unknown usernames run a dummy PBKDF2 verification against
-  a fixed valid 210000-iteration record; wrong password and unknown username
-  both return the same generic `401 Wrong username or password.`. A correct
-  password for a low-iteration record rehashes it to the current default and
-  saves, logging `chat: password record rehashed for <name>`. Success clears
-  the username counter, keeps the IP counter, creates a fresh session token
-  (every login gets a new token), saves and returns `303 /` with the same
-  cookie.
-- `POST /logout`: destroys the session for the presented token, saves, logs,
-  returns `303 /` with `Set-Cookie: velith_session=; Path=/; Max-Age=0;
-  HttpOnly; SameSite=Lax` (plus `; Secure` when applicable). Other sessions
-  for the same account stay valid.
-- `/healthz`: JSON includes `status`, `connections`, `rooms`, `messages`,
-  `persisted`, `accounts` and `sessions`.
+## WebSocket handshake
 
-### Storage and restart
+The upgrade captures headers; the chat server reads the session cookie during
+the handshake and sends an `account` frame after `welcome`. Signed-in joins
+use the account name and save membership; posting requires a signed-in member
+of the room. Guests join as read-only `guest`, can read history and live
+messages, and get `log in to post`. `{"type":"name"}` returns an error.
+Sessions are revalidated on every message, so logout, expiry or password
+change revokes posting on an open socket.
 
-- `<data>/users.json` (`--data <dir>` or `VELITH_CHAT_DATA`, default
-  `.velith-chat`) holds `{ version: 1, users: [{ username, hash, created_at }],
-  sessions: [{ id, username, created_at, last_seen, expires_at }],
-  memberships: [{ username, room }] }`. It never contains plaintext passwords
-  or raw session tokens; `hash` is the PBKDF2 record and `id` is the SHA-256
-  of the token. Written to `users.json.tmp` then renamed with
-  `io::rename_file`; no `.tmp` is left behind.
-- `<data>/chat-state.json` continues to hold rooms, names and the last 200
-  messages per room, written atomically the same way.
-- On start both files load; expired sessions are removed and counted in the
-  log line; a missing file starts empty. A restart keeps accounts, live
-  sessions and history. The server logs counts, not secrets.
-- One process owns the data directory. Two processes do not share sessions,
-  memberships or rate limits and would overwrite each other's files.
+## What this still does NOT protect
 
-### WebSocket behaviour
-
-- The WebSocket upgrade captures the request headers on `WsPeer`; the chat
-  server reads `conn.cookie("velith_session")`/`conn.header(...)` in the
-  handshake. After `welcome` it sends
-  `{"type":"account","username":"<name>","authenticated":true|false}`.
-- Guests (no valid session) join as read-only `"guest"`, can read room
-  history and live messages, and get `{"type":"error","message":"log in to
-  post"}` when they send a message. No guest name is stored.
-- Signed-in users join with the account name; joining records a
-  `(username, room)` membership in `users.json` and sending a message requires
-  membership. `{"type":"name","name":...}` is refused with
-  `names come from your account; choose a username at signup`.
-- Every incoming message revalidates the session; logout or expiry revokes
-  posting on an already-open socket. Origin checking from v0.45 remains on
-  before the `101`. The old anonymous quick-try with a chosen guest name was
-  dropped because it would weaken the link between names and accounts.
-
-## Tests and measurements
-
-- `scripts/test_auth.mjs` (`npm run test:auth`, in `npm test`): **107
-  checks**. Module probe: PBKDF2 vectors (1, 2, 4096 iterations), record
-  format, wrong password, tampered hash, changed iterations, unknown
-  algorithm/format/salt/iterations, rehash flag, timing short vs long wrong
-  password (30 ms vs 30 ms in the captured run), 43-character token and
-  64-hex session id, 200/200 guessed tokens rejected, sliding 20 h/43 h/67 h,
-  absolute 160 h/7 days, per-IP and per-username lockout, expiry at 1 ms
-  before/at 15 minutes, fresh count after expiry, username reset and IP kept
-  after success. Wasm E0401 is checked for `crypto::random_bytes` and the
-  std/auth reason. HTTP + raw WebSocket flow (Node 24's global WebSocket does
-  not forward a custom Cookie header, so the test performs the handshake):
-  guest page, signup/login pages, malformed forms (400 + logged reason),
-  repeated username, bad username/password, signup with Set-Cookie attributes,
-  `users.json` content (PBKDF2 record, SHA-256 session id, no plaintext, no
-  `.tmp`), duplicate signup 409, signed-in bar, wrong password 401, login,
-  Secure cookie via trusted loopback `X-Forwarded-Proto: https`, guest
-  WebSocket read-only, account WebSocket handshake with Cookie, posting,
-  membership, two users, logout clearing the cookie and revoking an open
-  socket, old cookie treated as guest, restart after `SIGKILL` keeping
-  accounts/sessions/memberships/history, posting after restart, `/healthz`
-  counts, HTTP lockout `401,401,401,401,429` with `Retry-After: 900` and
-  correct password refused during lock, and rehash-on-login from a seeded
-  1000-iteration record. Captured numbers: default hash 133 ms (156 ms in an
-  earlier run); restart restored 2 accounts and 4 sessions, loaded in 2 ms,
-  kill-to-verified 72 ms (91 ms in an earlier run); rehash login 133 ms.
-- `scripts/test_http.mjs`: **99 assertions** with 32 requests, including a
-  compiled Velith probe for cookies, Set-Cookie, malformed cookie/form input
-  and a real browser-format cookie round trip.
-- `scripts/test_ws.mjs`: **51 checks** with account cookies in the raw
-  handshake, guest read-only, rename refusal, Origin and slow-client cases.
-- `scripts/test_persist.mjs`: **39 checks** with accounts, sessions and
-  memberships across `SIGKILL`; captured: load 3 ms, kill-to-verified 218 ms,
-  restored 1 account, 1 session, 5 rooms and 202 messages with the 200 cap.
-- Browser: a real Chromium page submitted signup, got the HttpOnly cookie,
-  was redirected to `/`, saw the server-rendered `Signed in as browseruser`,
-  observed `document.cookie === ""`, and opened the WebSocket with the cookie
-  so a posted message appeared under `browseruser`.
-
-## What is not protected (and why)
-
-- **CSRF:** no per-form CSRF token. `SameSite=Lax` stops cookies on cross-site
-  POST and all state changes are POST, but same-site sibling subdomains,
-  older clients or future GET side effects need real tokens. Form POSTs do
-  not check `Origin`/`Referer`.
-- **Identity lifecycle:** no email verification, no password reset, no
-  account recovery, no 2FA, no password change, no account deletion, no
-  logout-all button, no roles/moderators/bans, no audit log.
-- **HTTPS:** no enforcement beyond the `--cert/--key` flag (and trusted proxy
-  headers): plain HTTP sets no `Secure` cookie, sends no HSTS and does not
-  redirect. Use nginx/certbot or another TLS terminator that redirects port 80
-  to 443.
-- **Sessions:** no multi-process sharing or external store; one process owns
-  one `users.json`. A restart keeps sessions; a crash before the atomic rename
-  leaves the previous file intact. A stolen cookie works until logout, idle
-  expiry or the 7-day absolute expiry. `HttpOnly` blocks JavaScript reads but
-  not same-origin XSS making requests as the user. `users.json` holds SHA-256
-  session ids, not raw tokens, so the file alone does not give usable cookies,
-  but it exposes active session identifiers and password hashes.
-- **Rate limiting:** in memory and per process; restarts clear locks and
-  counters; distributed attacks across many IPs are not stopped; a known
-  username can be locked out by an attacker for 15 minutes; each login attempt
-  costs a ~130 ms PBKDF2 on the single-threaded server; no per-user message
-  rate limit or spam filter. Per-IP keys depend on a trustworthy proxy header.
+- **Email, recovery, 2FA:** no email verification, no password reset or
+  recovery, no second factor, no account recovery if a password is lost.
+- **Authorization and moderation:** no roles, no admin, no room ownership or
+  bans, no report/moderation tools; any signed-in user can read all rooms.
+- **Message removal on delete:** deleting an account removes its messages from
+  room history, but other users may already have copied or screenshotted them.
+  Other users' messages are never deleted.
 - **Password hashing:** PBKDF2-HMAC-SHA256 210000 iterations is standard but
   not memory-hard (Argon2id/scrypt resist GPUs better). A stolen `users.json`
   allows offline guessing; weak or reused passwords fall first.
-- **Enumeration:** signup returns 409 for existing usernames; login timing is
-  equalized with a dummy hash and generic 401, but signup still reveals
-  whether a name exists.
-- **Deployment:** the chat server still binds `0.0.0.0`; keep port 8787
-  behind a firewall and nginx. nginx/systemd/Docker remain unverified in this
-  environment. CI push remains blocked by token workflow scope.
+- **Enumeration:** signup answers the same for free and taken names and login
+  uses a dummy hash, but login timing is still approximate and the login
+  lockout reveals that an IP/username pair was targeted. There is no
+  email-based enumeration because there is no email.
+- **CSRF coverage:** tokens cover every form the chat server renders. JSON or
+  WebSocket frames are not form POSTs; the WebSocket handshake relies on
+  SameSite cookie rules and Origin checks, not on CSRF tokens.
+- **Lock failures:** while `sessions.json.lock` is held by another process,
+  the server fails closed (guest view, `403` on POSTs, `503` on session
+  creation) until the lock is released; there is no queue or retry beyond the
+  2 s lock timeout.
+- **Chat history across processes:** only accounts and sessions are shared;
+  rooms, live sockets and history are per process and not locked.
+- **Rate limiting:** in memory per process, resets on restart, and not shared
+  between two processes.
+- **Deployment:** the chat server binds `0.0.0.0`; keep port 8787 behind a
+  firewall and nginx, set `--data` permissions (700 directory, 600 files), and
+  use a real TLS certificate. nginx/systemd/Docker remain unverified in this
+  environment.
+
+## Tests
+
+- `npm --prefix compiler run test:auth` (203 checks): password vectors,
+  tampered records, rehash, session tokens, CSRF tokens, lock-file API (held
+  timeout and release), CSRF missing/wrong/cross-session/post-login rotation,
+  signup charset and equal free/taken answers, XSS username rejection and
+  escaped rendering, lifecycle (change password revokes others, logout
+  everywhere, delete removes account/sessions/memberships/messages), restart
+  with accounts/sessions, two-process shared sessions (accepted, logout
+  visible, 6 concurrent logins), lock-held fail-closed behavior and recovery,
+  HTTP lockout, legacy record migration and escaped legacy username.
+- `test:persist` (42 checks) checks restart persistence including
+  `sessions.json`; `test:http` (99 assertions) checks `escape_html` and
+  `csrf_field` in its probe; `test:ws` (51 checks) checks WebSocket Origin,
+  cookies and slow-client handling.

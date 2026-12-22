@@ -325,16 +325,35 @@ function asJson(list) {
   return list.filter((x) => x && typeof x === "object" && !Buffer.isBuffer(x));
 }
 
+async function formWithCsrf(port, urlPath, cookie = "") {
+  const res = await fetch(`http://127.0.0.1:${port}${urlPath}`, { headers: cookie ? { cookie } : {} });
+  const html = await res.text();
+  const match = html.match(/name="csrf_token" value="([^"]+)"/);
+  if (!match) throw new Error(`no csrf token on ${urlPath}`);
+  const set = res.headers.getSetCookie();
+  return { csrf: match[1], cookie: set.length ? set[0].split(";")[0] : cookie };
+}
+
 async function signupCookie(port, username, password = "correct-horse-1") {
-  const res = await fetch(`http://127.0.0.1:${port}/signup`, {
+  const base = `http://127.0.0.1:${port}`;
+  const signup = await formWithCsrf(port, "/signup");
+  const created = await fetch(base + "/signup", {
     method: "POST",
     redirect: "manual",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: signup.cookie },
+    body: `csrf_token=${encodeURIComponent(signup.csrf)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
   });
-  if (res.status !== 303) throw new Error(`signup ${username} failed with ${res.status}: ${await res.text()}`);
+  if (created.status !== 200) throw new Error(`signup ${username} failed with ${created.status}: ${await created.text()}`);
+  const login = await formWithCsrf(port, "/login");
+  const res = await fetch(base + "/login", {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: login.cookie },
+    body: `csrf_token=${encodeURIComponent(login.csrf)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+  });
+  if (res.status !== 303) throw new Error(`login ${username} failed with ${res.status}: ${await res.text()}`);
   const setCookie = res.headers.getSetCookie();
-  if (!setCookie.length) throw new Error(`signup ${username} set no cookie`);
+  if (!setCookie.length) throw new Error(`login ${username} set no cookie`);
   return setCookie[0].split(";")[0];
 }
 
@@ -738,7 +757,8 @@ try {
     check(refused.head.startsWith("HTTP/1.1 403"), "mismatched Origin is refused with 403 before 101");
     check(!refused.head.includes("101 Switching Protocols"), "refused Origin gets no 101");
     refused.sock.destroy();
-    check(server.getStdout().includes("ws upgrade refused /ws (origin not allowed"), "server logs the refused Origin");
+    await waitFor(() => server.getStdout().includes("ws upgrade refused /ws (origin not allowed"), "server logs the refused Origin");
+    check(true, "server logs the refused Origin");
     const sameHost = await rawConnect(port, "/ws", "Origin: http://127.0.0.1:3000\r\n");
     check(sameHost.head.startsWith("HTTP/1.1 101"), "same-host Origin is allowed");
     sameHost.ws.send(OP_CLOSE, Buffer.from([0x03, 0xe8]));

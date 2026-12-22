@@ -1,20 +1,36 @@
-// chat-server: an account-backed multi-user chat in Velith (v0.46).
+// chat-server: an account-backed multi-user chat in Velith (v0.47).
 //
 // One binary serves:
 //   GET  /            chat UI (signed-in bar or guest links)
-//   GET  /signup      signup form;  POST /signup creates an account and logs in
+//   GET  /signup      signup form;  POST /signup creates an account (no auto-login)
 //   GET  /login       login form;   POST /login logs in (rate limited)
 //   POST /logout      destroys the session and clears the cookie
+//   GET  /account     account page: change password, log out everywhere, delete
+//   POST /account/password      prove current password, rehash, revoke other sessions
+//   POST /account/logout-all    destroy every session for this account
+//   POST /account/delete        confirm password; removes account, sessions,
+//                               memberships and this account's room messages
 //   GET  /healthz     JSON status, connection count, accounts, sessions
 //   GET  /health      plain "ok"
 //   WS   /ws          WebSocket endpoint (session cookie read at the handshake)
 //
+// Every state-changing POST needs the session's CSRF token (hidden field
+// csrf_token, compared in constant time, 403 + log on mismatch). Logout,
+// signup, login and account forms all carry it. SameSite=Lax is a second layer.
+// Usernames are 3-20 chars: a-z, 0-9, _ or -. Rendered usernames, messages
+// and room names are HTML-escaped with std/http::escape_html. Signup answers
+// the same way for a free or taken name.
+//
 // State lives in <data> (default .velith-chat, flag --data, env VELITH_CHAT_DATA):
 //   chat-state.json  rooms, the last 200 messages per room, legacy names
-//   users.json       accounts (PBKDF2-HMAC-SHA256 records), sessions (SHA-256
-//                    token ids only), room memberships
-// Both files are written atomically (.tmp + rename) and loaded on start, so
-// accounts, sessions and history survive a restart. Sessions use std/auth
+//   users.json       accounts (PBKDF2-HMAC-SHA256 records), room memberships
+//   sessions.json    sessions (SHA-256 token ids, per-session CSRF token)
+// All three are written atomically (.tmp + rename). users.json is guarded by
+// users.json.lock; sessions.json is guarded by sessions.json.lock (flock), and
+// every session read/change reloads it under the lock, so two server processes
+// on one data directory share logins and logouts. If the lock is held longer
+// than 2 s, session operations fail closed (guest view / 403 / 503) and log.
+// Accounts, memberships and history survive a restart; sessions use std/auth
 // defaults: 24 h sliding idle lifetime, 7 day absolute lifetime. Login rate
 // limits are in memory, per process: 5 failures in 15 minutes lock that IP and
 // username for 15 minutes.
@@ -33,8 +49,9 @@
 //                     {"type":"pong"}
 //                     {"type":"error","message"}
 //
-// Limits: single process; no password reset, email verification, 2FA or CSRF
-// token beyond SameSite=Lax; see docs/auth.html and docs/spec/23-auth.md.
+// Limits: accounts/sessions work across two processes, but chat history is
+// still one poll loop per process; no password reset, email verification,
+// roles or 2FA; see docs/auth.html and docs/spec/23-auth.md.
 import std::http as http
 import std::io as io
 import std::json as json
@@ -76,6 +93,7 @@ struct ChatState {
     persist: Bool,
     state_path: List<String>,
     users_path: List<String>,
+    sessions_path: List<String>,
     accounts: List<Account>,
     memberships: List<RoomMembership>,
     sessions: auth::SessionStore,
@@ -179,24 +197,21 @@ fn json_bool_field(value: json::Json, key: String) -> Bool {
 
 // ---- HTML helpers and pages ----
 fn html_escape(text: String) -> String {
-    var out = replace(text, "&", "&amp;")
-    out = replace(out, "<", "&lt;")
-    out = replace(out, ">", "&gt;")
-    out = replace(out, "\"", "&quot;")
-    out = replace(out, "'", "&#39;")
-    return out
+    return http::escape_html(text)
 }
 
-fn account_bar(account: String) -> String {
+fn account_bar(account: String, csrf: String) -> String {
     if len(account) == 0 {
         return "<span class=\"who\">Reading as guest (read only)</span><a href=\"/login\">Log in</a><a href=\"/signup\">Sign up</a>"
     }
     return "<span class=\"who\">Signed in as <b>" + html_escape(account) +
-        "</b></span><form method=\"post\" action=\"/logout\"><button class=\"ghost small\" type=\"submit\">Log out</button></form>"
+        "</b></span><a href=\"/account\">Account</a><form method=\"post\" action=\"/logout\">" +
+        http::csrf_field("csrf_token", csrf) +
+        "<button class=\"ghost small\" type=\"submit\">Log out</button></form>"
 }
 
-fn ui_page(account: String) -> String {
-    return replace(ui_template(), "@@ACCOUNT@@", account_bar(account))
+fn ui_page(account: String, csrf: String) -> String {
+    return replace(ui_template(), "@@ACCOUNT@@", account_bar(account, csrf))
 }
 
 fn render_auth(template: String, message: String) -> String {
@@ -411,9 +426,14 @@ fn room_has_member(state: ChatState, username: String, room: String) -> Bool {
     return membership_index(state, username, room) >= 0
 }
 
-fn save_accounts(state: ChatState) {
+fn lock_users(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.users_path[0] + ".lock", 2000)
+}
+
+fn write_accounts(state: ChatState) -> Result<Bool, String> {
     if !state.persist {
-        return
+        return Result::Ok(true)
     }
     io::make_dir(state.data_dir)
     var users = json::array
@@ -425,18 +445,6 @@ fn save_accounts(state: ChatState) {
         users = json::array_push(users, full)
         i = i + 1
     }
-    var sessions = json::array
-    i = 0
-    while i < len(state.sessions.entries) {
-        let s = state.sessions.entries[i]
-        let item = json::set(json::object, "id", json::string(s.id))
-        let with_user = json::set(item, "username", json::string(s.username))
-        let with_created = json::set(with_user, "created_at", json::integer(s.created_at))
-        let with_seen = json::set(with_created, "last_seen", json::integer(s.last_seen))
-        let full = json::set(with_seen, "expires_at", json::integer(s.expires_at))
-        sessions = json::array_push(sessions, full)
-        i = i + 1
-    }
     var memberships = json::array
     i = 0
     while i < len(state.memberships) {
@@ -445,10 +453,9 @@ fn save_accounts(state: ChatState) {
         memberships = json::array_push(memberships, full)
         i = i + 1
     }
-    let doc = json::set(json::object, "version", json::integer(1))
+    let doc = json::set(json::object, "version", json::integer(2))
     let with_users = json::set(doc, "users", users)
-    let with_sessions = json::set(with_users, "sessions", sessions)
-    let full_doc = json::set(with_sessions, "memberships", memberships)
+    let full_doc = json::set(with_users, "memberships", memberships)
     let text = json::serialize(full_doc) + "\n"
     let path = state.users_path[0]
     let tmp_path = path + ".tmp"
@@ -458,8 +465,7 @@ fn save_accounts(state: ChatState) {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
-        print("chat server: account save failed: " + message)
-        return
+        return Result::Err(message)
     }
     let moved = io::rename_file(tmp_path, path)
     if moved.is_err() {
@@ -467,8 +473,103 @@ fn save_accounts(state: ChatState) {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
-        print("chat server: account rename failed: " + message)
+        return Result::Err(message)
     }
+    return Result::Ok(true)
+}
+
+fn refresh_accounts(state: ChatState) -> Bool {
+    if !state.persist {
+        return true
+    }
+    let path = state.users_path[0]
+    if !io::file_exists(path) {
+        while len(state.accounts) > 0 {
+            remove_at(state.accounts, len(state.accounts) - 1)
+        }
+        while len(state.memberships) > 0 {
+            remove_at(state.memberships, len(state.memberships) - 1)
+        }
+        return true
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let message = match read {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: account load failed: " + message)
+        return false
+    }
+    let text = match read {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    let parsed = json::parse_text(text)
+    if parsed.is_err() {
+        print("chat server: users.json is not valid JSON")
+        return false
+    }
+    let value = match parsed {
+        Result::Ok(v) => v,
+        Result::Err(_) => json::null_value,
+    }
+    var accounts: List<Account> = []
+    var memberships: List<RoomMembership> = []
+    let users = json_items(value, "users")
+    var i = 0
+    while i < len(users) {
+        let username = json_string_field(users[i], "username")
+        let stored = json_string_field(users[i], "hash")
+        let created = json_int_field(users[i], "created_at")
+        var duplicate = false
+        var j = 0
+        while j < len(accounts) {
+            if accounts[j].username == username {
+                duplicate = true
+            }
+            j = j + 1
+        }
+        if len(username) > 0 && len(stored) > 0 && !duplicate {
+            push(accounts, Account { username: username, stored_hash: stored, created_at: created })
+        }
+        i = i + 1
+    }
+    let saved_members = json_items(value, "memberships")
+    i = 0
+    while i < len(saved_members) {
+        let username = json_string_field(saved_members[i], "username")
+        let room = json_string_field(saved_members[i], "room")
+        var duplicate = false
+        var j = 0
+        while j < len(memberships) {
+            if memberships[j].username == username && memberships[j].room == room {
+                duplicate = true
+            }
+            j = j + 1
+        }
+        if len(username) > 0 && len(room) > 0 && !duplicate {
+            push(memberships, RoomMembership { username: username, room: room })
+        }
+        i = i + 1
+    }
+    while len(state.accounts) > 0 {
+        remove_at(state.accounts, len(state.accounts) - 1)
+    }
+    var ai = 0
+    while ai < len(accounts) {
+        push(state.accounts, accounts[ai])
+        ai = ai + 1
+    }
+    while len(state.memberships) > 0 {
+        remove_at(state.memberships, len(state.memberships) - 1)
+    }
+    var mi = 0
+    while mi < len(memberships) {
+        push(state.memberships, memberships[mi])
+        mi = mi + 1
+    }
+    return true
 }
 
 fn load_accounts(state: ChatState) {
@@ -480,14 +581,131 @@ fn load_accounts(state: ChatState) {
         print("chat server: no accounts file at " + path + " (starting with no accounts)")
         return
     }
+    if !refresh_accounts(state) {
+        return
+    }
+    // v0.46 stored sessions inside users.json. If sessions.json is absent,
+    // carry those sessions over to the new file (with a fresh CSRF token).
+    if !io::file_exists(state.sessions_path[0]) {
+        let read = io::read_file(path)
+        if read.is_ok() {
+            let text = read.unwrap_or("")
+            let parsed = json::parse_text(text)
+            if parsed.is_ok() {
+                let value = parsed.unwrap_or(json::null_value)
+                let legacy = json_items(value, "sessions")
+                var i = 0
+                while i < len(legacy) {
+                    let id = json_string_field(legacy[i], "id")
+                    let username = json_string_field(legacy[i], "username")
+                    let csrf = json_string_field(legacy[i], "csrf")
+                    let created = json_int_field(legacy[i], "created_at")
+                    let last_seen = json_int_field(legacy[i], "last_seen")
+                    let expires = json_int_field(legacy[i], "expires_at")
+                    var token_csrf = csrf
+                    if len(token_csrf) == 0 {
+                        token_csrf = auth::generate_csrf_token.unwrap_or("")
+                    }
+                    if len(id) > 0 && len(username) > 0 && account_index(state, username) >= 0 {
+                        push(
+                            state.sessions.entries,
+                            auth::Session {
+                                id: id,
+                                username: username,
+                                csrf: token_csrf,
+                                created_at: created,
+                                last_seen: last_seen,
+                                expires_at: expires,
+                            },
+                        )
+                    }
+                    i = i + 1
+                }
+            }
+        }
+    }
+}
+
+// ---- session file: <data>/sessions.json shared under sessions.lock ----
+struct SessionView {
+    username: String,
+    csrf: String,
+}
+
+struct SessionCreated {
+    token: String,
+    csrf: String,
+}
+
+struct FormContext {
+    token: String,
+    csrf: String,
+    cookie_header: String,
+}
+
+fn sessions_lock(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.sessions_path[0] + ".lock", 2000)
+}
+
+fn sessions_json(store: auth::SessionStore) -> String {
+    var arr = json::array
+    var i = 0
+    while i < len(store.entries) {
+        let s = store.entries[i]
+        let item = json::set(json::object, "id", json::string(s.id))
+        let with_user = json::set(item, "username", json::string(s.username))
+        let with_csrf = json::set(with_user, "csrf", json::string(s.csrf))
+        let with_created = json::set(with_csrf, "created_at", json::integer(s.created_at))
+        let with_seen = json::set(with_created, "last_seen", json::integer(s.last_seen))
+        let full = json::set(with_seen, "expires_at", json::integer(s.expires_at))
+        arr = json::array_push(arr, full)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(2))
+    let full_doc = json::set(doc, "sessions", arr)
+    return json::serialize(full_doc) + "\n"
+}
+
+fn save_sessions_unlocked(state: ChatState, store: auth::SessionStore) -> Result<Bool, String> {
+    if !state.persist {
+        return Result::Ok(true)
+    }
+    io::make_dir(state.data_dir)
+    let path = state.sessions_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, sessions_json(store))
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    return Result::Ok(true)
+}
+
+fn read_sessions_unlocked(state: ChatState) -> Result<auth::SessionStore, String> {
+    let store = auth::default_session_store
+    let path = state.sessions_path[0]
+    if !io::file_exists(path) {
+        return Result::Ok(store)
+    }
     let read = io::read_file(path)
     if read.is_err() {
         let message = match read {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
-        print("chat server: account load failed: " + message)
-        return
+        return Result::Err(message)
     }
     let text = match read {
         Result::Ok(value) => value,
@@ -495,41 +713,28 @@ fn load_accounts(state: ChatState) {
     }
     let parsed = json::parse_text(text)
     if parsed.is_err() {
-        print("chat server: users.json is not valid JSON; starting with no accounts")
-        return
+        return Result::Err("sessions.json is not valid JSON")
     }
     let value = match parsed {
         Result::Ok(v) => v,
         Result::Err(_) => json::null_value,
     }
-    let users = json_items(value, "users")
+    let rows = json_items(value, "sessions")
     var i = 0
-    while i < len(users) {
-        let username = json_string_field(users[i], "username")
-        let stored = json_string_field(users[i], "hash")
-        let created = json_int_field(users[i], "created_at")
-        if len(username) > 0 && len(stored) > 0 && account_index(state, username) < 0 {
+    while i < len(rows) {
+        let id = json_string_field(rows[i], "id")
+        let username = json_string_field(rows[i], "username")
+        let csrf = json_string_field(rows[i], "csrf")
+        let created = json_int_field(rows[i], "created_at")
+        let last_seen = json_int_field(rows[i], "last_seen")
+        let expires = json_int_field(rows[i], "expires_at")
+        if len(id) > 0 && len(csrf) > 0 {
             push(
-                state.accounts,
-                Account { username: username, stored_hash: stored, created_at: created },
-            )
-        }
-        i = i + 1
-    }
-    let sessions = json_items(value, "sessions")
-    i = 0
-    while i < len(sessions) {
-        let id = json_string_field(sessions[i], "id")
-        let username = json_string_field(sessions[i], "username")
-        let created = json_int_field(sessions[i], "created_at")
-        let last_seen = json_int_field(sessions[i], "last_seen")
-        let expires = json_int_field(sessions[i], "expires_at")
-        if len(id) > 0 && len(username) > 0 && account_index(state, username) >= 0 {
-            push(
-                state.sessions.entries,
+                store.entries,
                 auth::Session {
                     id: id,
                     username: username,
+                    csrf: csrf,
                     created_at: created,
                     last_seen: last_seen,
                     expires_at: expires,
@@ -538,43 +743,428 @@ fn load_accounts(state: ChatState) {
         }
         i = i + 1
     }
-    let removed = auth::cleanup_sessions(state.sessions, time::now_ms)
-    let saved_members = json_items(value, "memberships")
-    i = 0
-    while i < len(saved_members) {
-        let username = json_string_field(saved_members[i], "username")
-        let room = json_string_field(saved_members[i], "room")
-        if len(username) > 0 && len(room) > 0 && membership_index(state, username, room) < 0 {
-            push(state.memberships, RoomMembership { username: username, room: room })
-        }
-        i = i + 1
+    return Result::Ok(store)
+}
+
+fn locked_sessions_error(state: ChatState, action: String, error: String) {
+    print("chat: " + action + " failed: session store lock: " + error)
+}
+
+fn store_peek(state: ChatState, token: String) -> SessionView {
+    let none = SessionView { username: "", csrf: "" }
+    if len(token) == 0 {
+        return none
     }
+    if !state.persist {
+        let now = time::now_ms
+        let idx = auth::lookup_session_index(state.sessions, token, now)
+        if idx < 0 {
+            return none
+        }
+        return SessionView {
+            username: state.sessions.entries[idx].username,
+            csrf: state.sessions.entries[idx].csrf,
+        }
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "session read", error)
+        return none
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "session read", error)
+        io::unlock_file(fd)
+        return none
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let idx = auth::lookup_session_index(store, token, time::now_ms)
+    io::unlock_file(fd)
+    if idx < 0 {
+        return none
+    }
+    return SessionView { username: store.entries[idx].username, csrf: store.entries[idx].csrf }
+}
+
+fn store_lookup(state: ChatState, token: String) -> SessionView {
+    let none = SessionView { username: "", csrf: "" }
+    if len(token) == 0 {
+        return none
+    }
+    if !state.persist {
+        return store_peek(state, token)
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "session lookup", error)
+        return none
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "session lookup", error)
+        io::unlock_file(fd)
+        return none
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let idx = auth::lookup_session_index(store, token, time::now_ms)
+    var view = none
+    if idx >= 0 {
+        view = SessionView { username: store.entries[idx].username, csrf: store.entries[idx].csrf }
+        let saved = save_sessions_unlocked(state, store)
+        if saved.is_err() {
+            let error = match saved {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            print("chat: session save failed: " + error)
+        }
+    }
+    io::unlock_file(fd)
+    return view
+}
+
+fn store_create_session(
+    state: ChatState,
+    username: String,
+    guest: Bool,
+) -> Result<SessionCreated, String> {
+    if !state.persist {
+        let now = time::now_ms
+        let created = if guest {
+            auth::create_guest_session(state.sessions, now)
+        } else {
+            auth::create_session(state.sessions, username, now)
+        }
+        let token = created?
+        let csrf = auth::session_csrf(state.sessions, token, now)
+        return Result::Ok(SessionCreated { token: token, csrf: csrf })
+    }
+    let fd = sessions_lock(state)?
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let now = time::now_ms
+    let created = if guest {
+        auth::create_guest_session(store, now)
+    } else {
+        auth::create_session(store, username, now)
+    }
+    if created.is_err() {
+        let error = match created {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    let token = created.unwrap_or("")
+    let csrf = auth::session_csrf(store, token, now)
+    let saved = save_sessions_unlocked(state, store)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        let error = match saved {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    return Result::Ok(SessionCreated { token: token, csrf: csrf })
+}
+
+fn store_rotate_session(
+    state: ChatState,
+    old_token: String,
+    username: String,
+) -> Result<SessionCreated, String> {
+    if !state.persist {
+        let now = time::now_ms
+        let token = auth::rotate_session(state.sessions, old_token, username, now)?
+        let csrf = auth::session_csrf(state.sessions, token, now)
+        return Result::Ok(SessionCreated { token: token, csrf: csrf })
+    }
+    let fd = sessions_lock(state)?
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let now = time::now_ms
+    let created = auth::rotate_session(store, old_token, username, now)
+    if created.is_err() {
+        let error = match created {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    let token = created.unwrap_or("")
+    let csrf = auth::session_csrf(store, token, now)
+    let saved = save_sessions_unlocked(state, store)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        let error = match saved {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    return Result::Ok(SessionCreated { token: token, csrf: csrf })
+}
+
+fn store_destroy_session(state: ChatState, token: String) -> Bool {
+    if len(token) == 0 {
+        return false
+    }
+    if !state.persist {
+        return auth::destroy_session(state.sessions, token)
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "logout", error)
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "logout", error)
+        io::unlock_file(fd)
+        return false
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let removed = auth::destroy_session(store, token)
+    if removed {
+        let saved = save_sessions_unlocked(state, store)
+        if saved.is_err() {
+            let error = match saved {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            print("chat: session save failed: " + error)
+        }
+    }
+    io::unlock_file(fd)
+    return removed
+}
+
+/// Remove every session for username, except keep_token when non-empty.
+/// Returns the number removed, or -1 when the lock or file failed.
+fn store_destroy_user_sessions(state: ChatState, username: String, keep_token: String) -> Int {
+    if !state.persist {
+        var removed = 0
+        let keep_id = if len(keep_token) > 0 { auth::session_id(keep_token) } else { "" }
+        var i = 0
+        while i < len(state.sessions.entries) {
+            if state.sessions.entries[i].username == username &&
+                state.sessions.entries[i].id != keep_id {
+                remove_at(state.sessions.entries, i)
+                removed = removed + 1
+            } else {
+                i = i + 1
+            }
+        }
+        return removed
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "logout everywhere", error)
+        return -1
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "logout everywhere", error)
+        io::unlock_file(fd)
+        return -1
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let keep_id = if len(keep_token) > 0 { auth::session_id(keep_token) } else { "" }
+    var removed = 0
+    var i = 0
+    while i < len(store.entries) {
+        if store.entries[i].username == username && store.entries[i].id != keep_id {
+            remove_at(store.entries, i)
+            removed = removed + 1
+        } else {
+            i = i + 1
+        }
+    }
+    if removed > 0 {
+        let saved = save_sessions_unlocked(state, store)
+        if saved.is_err() {
+            let error = match saved {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            locked_sessions_error(state, "logout everywhere", error)
+            io::unlock_file(fd)
+            return -1
+        }
+    }
+    io::unlock_file(fd)
+    return removed
+}
+
+fn store_session_count(state: ChatState) -> Int {
+    if !state.persist {
+        return len(state.sessions.entries)
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "session count", error)
+        return -1
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "session count", error)
+        io::unlock_file(fd)
+        return -1
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let count = len(store.entries)
+    io::unlock_file(fd)
+    return count
+}
+
+fn init_sessions(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    io::make_dir(state.data_dir)
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "startup", error)
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    var store = auth::default_session_store
+    if io::file_exists(state.sessions_path[0]) {
+        let read = read_sessions_unlocked(state)
+        if read.is_err() {
+            let error = match read {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            print("chat server: session load failed: " + error + " (starting with no sessions)")
+        } else {
+            store = read.unwrap_or(auth::default_session_store)
+        }
+    } else {
+        store = state.sessions
+    }
+    let removed = auth::cleanup_sessions(store, time::now_ms)
+    let saved = save_sessions_unlocked(state, store)
+    if saved.is_err() {
+        let error = match saved {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat server: session save failed: " + error)
+    }
+    io::unlock_file(fd)
     print(
         "chat server: loaded " + from_int(len(state.accounts)) + " accounts, " +
-            from_int(len(state.sessions.entries)) +
+            from_int(len(store.entries)) +
             " sessions and " +
             from_int(len(state.memberships)) +
             " room memberships from " +
-            path +
+            state.data_dir +
             " (" +
             from_int(removed) +
             " expired sessions removed)",
     )
+    // Drop the legacy sessions key from users.json after migration.
+    save_accounts(state)
+}
+
+fn save_accounts(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    let saved = write_accounts(state)
+    if saved.is_err() {
+        let message = match saved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: account save failed: " + message)
+    }
 }
 
 fn healthz_json(state: ChatState) -> json::Json {
+    let ignored = refresh_accounts(state)
     let obj = json::set(json::object, "status", json::string("ok"))
     let with_conn = json::set(obj, "connections", json::integer(len(state.conns)))
     let with_rooms = json::set(with_conn, "rooms", json::integer(len(state.rooms)))
     let with_msgs = json::set(with_rooms, "messages", json::integer(len(state.history)))
     let with_persisted = json::set(with_msgs, "persisted", json::boolean(state.persist))
     let with_accounts = json::set(with_persisted, "accounts", json::integer(len(state.accounts)))
-    return json::set(with_accounts, "sessions", json::integer(len(state.sessions.entries)))
+    let count = store_session_count(state)
+    return json::set(with_accounts, "sessions", json::integer(count))
 }
 
 // ---- request helpers ----
 fn valid_username(name: String) -> Bool {
-    if len(name) < 3 || len(name) > 24 {
+    if len(name) < 3 || len(name) > 20 {
         return false
     }
     var i = 0
@@ -652,12 +1242,14 @@ fn redirect_response(location: String, cookie_header: String) -> http::Response 
     return resp
 }
 
-fn current_account(request: http::Request, state: ChatState) -> String {
+fn current_session(request: http::Request, state: ChatState) -> SessionView {
     let token = request.cookie("velith_session")
-    if len(token) == 0 {
-        return ""
-    }
-    return auth::lookup_session(state.sessions, token, time::now_ms)
+    let ignored = refresh_accounts(state)
+    return store_lookup(state, token)
+}
+
+fn current_account(request: http::Request, state: ChatState) -> String {
+    return current_session(request, state).username
 }
 
 fn form_or_error(
@@ -682,10 +1274,163 @@ fn form_or_error(
     return Result::Ok(form)
 }
 
+fn form_context(request: http::Request, state: ChatState) -> Result<FormContext, String> {
+    let existing = request.cookie("velith_session")
+    if len(existing) > 0 {
+        let view = store_lookup(state, existing)
+        if len(view.csrf) > 0 {
+            return Result::Ok(FormContext { token: existing, csrf: view.csrf, cookie_header: "" })
+        }
+    }
+    let created = store_create_session(state, "", true)?
+    let cookie = session_cookie_header(state, request, created.token, session_max_age())
+    return Result::Ok(
+        FormContext { token: created.token, csrf: created.csrf, cookie_header: cookie },
+    )
+}
+
+fn form_page(
+    request: http::Request,
+    state: ChatState,
+    template: String,
+    message: String,
+    status: Int,
+) -> http::Response {
+    let ctx_res = form_context(request, state)
+    if ctx_res.is_err() {
+        let error = match ctx_res {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: form session failed: " + error)
+        return message_response(500, "Server error", "The server could not start a form session.")
+    }
+    let ctx = match ctx_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => FormContext { token: "", csrf: "", cookie_header: "" },
+    }
+    var page = replace(template, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", ctx.csrf))
+    let resp = http::with_header(
+        http::response(status, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+    if len(ctx.cookie_header) > 0 {
+        return http::with_cookie(resp, ctx.cookie_header)
+    }
+    return resp
+}
+
+fn require_csrf(
+    request: http::Request,
+    state: ChatState,
+    form: http::Form,
+    label: String,
+) -> Result<Bool, http::Response> {
+    let token = request.cookie("velith_session")
+    let view = store_peek(state, token)
+    if form.count("csrf_token") != 1 {
+        let reason = if form.count("csrf_token") == 0 { "missing token" } else { "repeated token" }
+        print("chat: csrf rejected on " + label + ": " + reason)
+        return Result::Err(
+            message_response(
+                403,
+                "Request blocked",
+                "Security token missing or invalid. Reload the page and try again.",
+            ),
+        )
+    }
+    if len(view.csrf) == 0 {
+        print("chat: csrf rejected on " + label + ": no session")
+        return Result::Err(
+            message_response(
+                403,
+                "Request blocked",
+                "Security token missing or invalid. Reload the page and try again.",
+            ),
+        )
+    }
+    if !auth::verify_csrf_token(view.csrf, form.first("csrf_token")) {
+        print("chat: csrf rejected on " + label + ": token mismatch")
+        return Result::Err(
+            message_response(
+                403,
+                "Request blocked",
+                "Security token missing or invalid. Reload the page and try again.",
+            ),
+        )
+    }
+    return Result::Ok(true)
+}
+
+fn account_recent_html(state: ChatState, account: String) -> String {
+    var out = ""
+    var shown = 0
+    var i = len(state.history) - 1
+    while i >= 0 && shown < 20 {
+        if state.history[i].from == account {
+            out = out + "<li><b>#" + http::escape_html(state.history[i].room) + "</b> " +
+                http::escape_html(state.history[i].text) +
+                "</li>"
+            shown = shown + 1
+        }
+        i = i - 1
+    }
+    if len(out) == 0 {
+        return "<p class=\"note\">No messages yet.</p>"
+    }
+    return "<ul class=\"recent\">" + out + "</ul>"
+}
+
+fn account_rooms_html(state: ChatState, account: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(state.memberships) {
+        if state.memberships[i].username == account {
+            if len(out) > 0 {
+                out = out + ", "
+            }
+            out = out + "#" + http::escape_html(state.memberships[i].room)
+        }
+        i = i + 1
+    }
+    if len(out) == 0 {
+        return "No saved room memberships yet."
+    }
+    return out
+}
+
+fn account_page(state: ChatState, account: String, csrf: String, message: String) -> String {
+    var page = account_template()
+    page = replace(page, "@@USERNAME@@", http::escape_html(account))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
+    page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@ROOMS@@", account_rooms_html(state, account))
+    page = replace(page, "@@RECENT@@", account_recent_html(state, account))
+    return page
+}
+
+fn account_response(
+    request: http::Request,
+    state: ChatState,
+    account: String,
+    csrf: String,
+    status: Int,
+    message: String,
+) -> http::Response {
+    let page = account_page(state, account, csrf, message)
+    return http::with_header(
+        http::response(status, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+}
+
 // ---- HTTP handlers ----
 fn index_response(request: http::Request, state: ChatState) -> http::Response {
-    let account = current_account(request, state)
-    return html_response(ui_page(account))
+    let view = current_session(request, state)
+    return html_response(ui_page(view.username, view.csrf))
 }
 
 fn signup_get(request: http::Request, state: ChatState) -> http::Response {
@@ -693,7 +1438,7 @@ fn signup_get(request: http::Request, state: ChatState) -> http::Response {
     if len(account) > 0 {
         return redirect_response("/", "")
     }
-    return html_response(render_auth(signup_template(), ""))
+    return form_page(request, state, signup_template(), "", 200)
 }
 
 fn login_get(request: http::Request, state: ChatState) -> http::Response {
@@ -701,7 +1446,7 @@ fn login_get(request: http::Request, state: ChatState) -> http::Response {
     if len(account) > 0 {
         return redirect_response("/", "")
     }
-    return html_response(render_auth(login_template(), ""))
+    return form_page(request, state, login_template(), "", 200)
 }
 
 fn signup_post(request: http::Request, state: ChatState) -> http::Response {
@@ -716,62 +1461,76 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
         Result::Ok(value) => value,
         Result::Err(_) => http::Form { fields: [] },
     }
+    let csrf = require_csrf(request, state, form, "signup")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
     if form.count("username") != 1 || form.count("password") != 1 {
         let message = "signup needs exactly one username and one password"
         print("chat: signup rejected: " + message)
-        return message_response(400, "Check the form", message)
+        return form_page(request, state, signup_template(), message, 400)
     }
     let username = lower(trim(form.first("username")))
     let password = form.first("password")
     if !valid_username(username) {
-        let message = "Username must be 3 to 24 characters: lowercase a-z, 0-9, _ or -."
+        let message = "Username must be 3 to 20 characters: lowercase a-z, 0-9, _ or -. Got: " +
+            username
         print("chat: signup rejected: invalid username")
-        return message_response(400, "Check the username", message)
+        return form_page(request, state, signup_template(), message, 400)
     }
     if len(password) < 8 || len(password) > 128 {
         let message = "Password must be 8 to 128 characters."
         print("chat: signup rejected: password length")
-        return message_response(400, "Check the password", message)
+        return form_page(request, state, signup_template(), message, 400)
     }
-    if account_index(state, username) >= 0 {
-        print("chat: signup rejected: username already exists")
-        return message_response(
-            409,
-            "Username already taken",
-            "Choose another username, or log in.",
-        )
+    let locked = lock_users(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: signup failed: account store lock: " + error)
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
     }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let exists = account_index(state, username) >= 0
+    // Hash in both cases so a taken name costs the same time as a free one.
     let hashed = auth::hash_password(password)
     if hashed.is_err() {
         let message = match hashed {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
+        io::unlock_file(fd)
         print("chat: signup hash failed: " + message)
         return message_response(500, "Signup failed", "The server could not create the account.")
     }
-    let stored = match hashed {
-        Result::Ok(value) => value,
-        Result::Err(_) => "",
-    }
-    let now = time::now_ms
-    push(state.accounts, Account { username: username, stored_hash: stored, created_at: now })
-    let created = auth::create_session(state.sessions, username, now)
-    if created.is_err() {
-        let message = match created {
-            Result::Ok(_) => "",
-            Result::Err(error) => error,
+    if !exists {
+        let stored = hashed.unwrap_or("")
+        let now = time::now_ms
+        push(state.accounts, Account { username: username, stored_hash: stored, created_at: now })
+        let saved = write_accounts(state)
+        if saved.is_err() {
+            let message = match saved {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            io::unlock_file(fd)
+            print("chat: signup save failed: " + message)
+            return message_response(500, "Signup failed", "The server could not save the account.")
         }
-        print("chat: signup session failed: " + message)
-        return message_response(500, "Signup failed", "The server could not start a session.")
+        print("chat: signup created account " + username)
     }
-    let token = match created {
-        Result::Ok(value) => value,
-        Result::Err(_) => "",
-    }
-    save_accounts(state)
-    print("chat: signup created account " + username)
-    return redirect_response("/", session_cookie_header(state, request, token, session_max_age()))
+    io::unlock_file(fd)
+    return message_response(
+        200,
+        "Signup received",
+        "If that username is free, the account was created. Log in to continue.",
+    )
 }
 
 fn login_post(request: http::Request, state: ChatState) -> http::Response {
@@ -786,10 +1545,17 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         Result::Ok(value) => value,
         Result::Err(_) => http::Form { fields: [] },
     }
+    let csrf = require_csrf(request, state, form, "login")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
     if form.count("username") != 1 || form.count("password") != 1 {
         let message = "login needs exactly one username and one password"
         print("chat: login rejected: " + message)
-        return message_response(400, "Check the form", message)
+        return form_page(request, state, login_template(), message, 400)
     }
     let username = lower(trim(form.first("username")))
     let password = form.first("password")
@@ -806,6 +1572,17 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         )
         return http::with_header(resp, "retry-after", from_int(seconds))
     }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: login failed: account store lock: " + error)
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
     let idx = account_index(state, username)
     var password_ok = false
     var needs_rehash = false
@@ -833,6 +1610,36 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
             print("chat: dummy password record failed to verify")
         }
     }
+    if password_ok && needs_rehash {
+        let upgraded = auth::hash_password(password)
+        if upgraded.is_err() {
+            let message = match upgraded {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            print("chat: rehash failed: " + message)
+        } else {
+            let new_hash = upgraded.unwrap_or("")
+            let old_account = state.accounts[idx]
+            remove_at(state.accounts, idx)
+            insert(
+                state.accounts,
+                idx,
+                Account {
+                    username: old_account.username,
+                    stored_hash: new_hash,
+                    created_at: old_account.created_at,
+                },
+            )
+            let saved = write_accounts(state)
+            if saved.is_err() {
+                print("chat: rehash save failed")
+            } else {
+                print("chat: password record rehashed for " + username)
+            }
+        }
+    }
+    io::unlock_file(fd)
     if !password_ok {
         let failed = auth::rate_failure(state.limiter, ip, username, now)
         if failed.locked {
@@ -846,68 +1653,362 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
             return http::with_header(resp, "retry-after", from_int(seconds))
         }
         print("chat: login failed ip=" + ip + " failures_left=" + from_int(failed.failures_left))
-        return http::with_header(
-            http::response(401, render_auth(login_template(), "Wrong username or password.")),
-            "content-type",
-            "text/html; charset=utf-8",
-        )
-    }
-    if needs_rehash {
-        let upgraded = auth::hash_password(password)
-        if upgraded.is_err() {
-            let message = match upgraded {
-                Result::Ok(_) => "",
-                Result::Err(error) => error,
-            }
-            print("chat: rehash failed: " + message)
-        } else {
-            let new_hash = match upgraded {
-                Result::Ok(value) => value,
-                Result::Err(_) => "",
-            }
-            let old_account = state.accounts[idx]
-            remove_at(state.accounts, idx)
-            insert(
-                state.accounts,
-                idx,
-                Account {
-                    username: old_account.username,
-                    stored_hash: new_hash,
-                    created_at: old_account.created_at,
-                },
-            )
-            print("chat: password record rehashed for " + username)
-        }
+        return form_page(request, state, login_template(), "Wrong username or password.", 401)
     }
     auth::rate_success(state.limiter, ip, username)
-    let created = auth::create_session(state.sessions, username, now)
-    if created.is_err() {
-        let message = match created {
+    let old_token = request.cookie("velith_session")
+    let rotated = store_rotate_session(state, old_token, username)
+    if rotated.is_err() {
+        let error = match rotated {
             Result::Ok(_) => "",
-            Result::Err(error) => error,
+            Result::Err(e) => e,
         }
-        print("chat: login session failed: " + message)
-        return message_response(500, "Login failed", "The server could not start a session.")
+        print("chat: login session failed: " + error)
+        return message_response(
+            503,
+            "Login failed",
+            "The server could not start a session. Try again shortly.",
+        )
     }
-    let token = match created {
+    let created = match rotated {
         Result::Ok(value) => value,
-        Result::Err(_) => "",
+        Result::Err(_) => SessionCreated { token: "", csrf: "" },
     }
-    save_accounts(state)
     print("chat: login ok user=" + username)
-    return redirect_response("/", session_cookie_header(state, request, token, session_max_age()))
+    return redirect_response(
+        "/",
+        session_cookie_header(state, request, created.token, session_max_age()),
+    )
 }
 
 fn logout_post(request: http::Request, state: ChatState) -> http::Response {
-    let token = request.cookie("velith_session")
-    let account = current_account(request, state)
-    if len(token) > 0 {
-        let removed = auth::destroy_session(state.sessions, token)
-        if removed {
-            print("chat: logout user=" + account)
+    let parsed = form_or_error(request, state, 4096, "logout")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
         }
     }
-    save_accounts(state)
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "logout")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let view = store_peek(state, token)
+    if len(token) > 0 {
+        let removed = store_destroy_session(state, token)
+        if removed {
+            print("chat: logout user=" + view.username)
+        }
+    }
+    return redirect_response("/", session_cookie_header(state, request, "", 0))
+}
+
+fn account_get(request: http::Request, state: ChatState) -> http::Response {
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    return account_response(request, state, view.username, view.csrf, 200, "")
+}
+
+fn account_password_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "password change")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "password change")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let account = view.username
+    if form.count("current_password") != 1 || form.count("new_password") != 1 ||
+        form.count("confirm_password") != 1 {
+        return account_response(
+            request,
+            state,
+            account,
+            view.csrf,
+            400,
+            "Password change needs current, new and confirm fields.",
+        )
+    }
+    let current_password = form.first("current_password")
+    let new_password = form.first("new_password")
+    let confirm_password = form.first("confirm_password")
+    if len(new_password) < 8 || len(new_password) > 128 {
+        return account_response(
+            request,
+            state,
+            account,
+            view.csrf,
+            400,
+            "New password must be 8 to 128 characters.",
+        )
+    }
+    if new_password != confirm_password {
+        return account_response(
+            request,
+            state,
+            account,
+            view.csrf,
+            400,
+            "New password and confirmation do not match.",
+        )
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: password change failed: account store lock: " + error)
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, account)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let verified = auth::verify_password(current_password, state.accounts[idx].stored_hash)
+    var current_ok = false
+    if verified.is_ok() {
+        current_ok = verified.unwrap_or(auth::VerifyResult { ok: false, needs_rehash: false }).ok
+    }
+    if !current_ok {
+        io::unlock_file(fd)
+        print("chat: password change rejected: wrong current password user=" + account)
+        return account_response(
+            request,
+            state,
+            account,
+            view.csrf,
+            403,
+            "Current password is wrong.",
+        )
+    }
+    let hashed = auth::hash_password(new_password)
+    if hashed.is_err() {
+        let message = match hashed {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        io::unlock_file(fd)
+        print("chat: password change hash failed: " + message)
+        return message_response(
+            500,
+            "Password not changed",
+            "The server could not hash the new password.",
+        )
+    }
+    let old_account = state.accounts[idx]
+    remove_at(state.accounts, idx)
+    insert(
+        state.accounts,
+        idx,
+        Account {
+            username: old_account.username,
+            stored_hash: hashed.unwrap_or(""),
+            created_at: old_account.created_at,
+        },
+    )
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: password change save failed")
+        return message_response(
+            500,
+            "Password not changed",
+            "The server could not save the account.",
+        )
+    }
+    let revoked = store_destroy_user_sessions(state, account, token)
+    print("chat: password changed user=" + account + " other_sessions_revoked=" + from_int(revoked))
+    return account_response(
+        request,
+        state,
+        account,
+        view.csrf,
+        200,
+        "Password changed. Other sessions were logged out.",
+    )
+}
+
+fn account_logout_all_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "logout everywhere")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "logout everywhere")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let removed = store_destroy_user_sessions(state, view.username, "")
+    if removed < 0 {
+        return message_response(503, "Busy", "The session store is busy. Try again shortly.")
+    }
+    print(
+        "chat: logout everywhere user=" + view.username + " sessions_removed=" + from_int(removed),
+    )
+    return redirect_response("/", session_cookie_header(state, request, "", 0))
+}
+
+fn account_delete_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "account delete")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "account delete")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let account = view.username
+    if form.count("password") != 1 {
+        return account_response(
+            request,
+            state,
+            account,
+            view.csrf,
+            400,
+            "Delete needs your password.",
+        )
+    }
+    let password = form.first("password")
+    let locked = lock_users(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: account delete failed: account store lock: " + error)
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, account)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let verified = auth::verify_password(password, state.accounts[idx].stored_hash)
+    var password_ok = false
+    if verified.is_ok() {
+        password_ok = verified.unwrap_or(auth::VerifyResult { ok: false, needs_rehash: false }).ok
+    }
+    if !password_ok {
+        io::unlock_file(fd)
+        print("chat: account delete rejected: wrong password user=" + account)
+        return account_response(
+            request,
+            state,
+            account,
+            view.csrf,
+            403,
+            "Password is wrong. Account not deleted.",
+        )
+    }
+    remove_at(state.accounts, idx)
+    var mi = 0
+    while mi < len(state.memberships) {
+        if state.memberships[mi].username == account {
+            remove_at(state.memberships, mi)
+        } else {
+            mi = mi + 1
+        }
+    }
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: account delete save failed")
+        return message_response(
+            500,
+            "Account not deleted",
+            "The server could not save the account change.",
+        )
+    }
+    let removed_sessions = store_destroy_user_sessions(state, account, "")
+    if removed_sessions < 0 {
+        print("chat: account delete: sessions could not be removed")
+    }
+    // Remove this account's messages from room history and save the chat log.
+    var hi = 0
+    var removed_messages = 0
+    while hi < len(state.history) {
+        if state.history[hi].from == account {
+            remove_at(state.history, hi)
+            removed_messages = removed_messages + 1
+        } else {
+            hi = hi + 1
+        }
+    }
+    var ni = 0
+    while ni < len(state.names) {
+        if state.names[ni] == account {
+            remove_at(state.names, ni)
+        } else {
+            ni = ni + 1
+        }
+    }
+    save_state(state)
+    print(
+        "chat: account deleted user=" + account + " sessions_removed=" + from_int(removed_sessions) +
+            " messages_removed=" +
+            from_int(removed_messages),
+    )
     return redirect_response("/", session_cookie_header(state, request, "", 0))
 }
 
@@ -1057,7 +2158,8 @@ fn conn_account(conn: http::WsConn, state: ChatState) -> String {
     if len(token) == 0 {
         return ""
     }
-    return auth::lookup_session(state.sessions, token, time::now_ms)
+    let ignored = refresh_accounts(state)
+    return store_lookup(state, token).username
 }
 
 fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String) {
@@ -1091,9 +2193,31 @@ fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String) {
     }
     set_member(state, conn.id, room, name, account)
     add_unique_string(state.names, name)
-    if len(account) > 0 && !room_has_member(state, account, room) {
-        push(state.memberships, RoomMembership { username: account, room: room })
-        save_accounts(state)
+    if len(account) > 0 {
+        let ignored = refresh_accounts(state)
+        if !room_has_member(state, account, room) {
+            let locked = lock_users(state)
+            if locked.is_err() {
+                let error = match locked {
+                    Result::Ok(_) => "",
+                    Result::Err(e) => e,
+                }
+                print("chat: membership save failed: " + error)
+            } else {
+                let fd = locked.unwrap_or(-1)
+                let ignored2 = refresh_accounts(state)
+                if room_has_member(state, account, room) {
+                    io::unlock_file(fd)
+                } else {
+                    push(state.memberships, RoomMembership { username: account, room: room })
+                    let saved = write_accounts(state)
+                    io::unlock_file(fd)
+                    if saved.is_err() {
+                        print("chat: membership save failed")
+                    }
+                }
+            }
+        }
     }
     save_state(state)
     let ignored = conn.send_to(conn.id, welcome_payload(state))
@@ -1136,6 +2260,7 @@ fn handle_chat_message(conn: http::WsConn, state: ChatState, raw_text: String) {
         let ignored = conn.send_to(conn.id, error_payload("join a room first"))
         return
     }
+    let ignored_refresh = refresh_accounts(state)
     if !room_has_member(state, account, room) {
         let ignored = conn.send_to(conn.id, error_payload("join this room to post"))
         return
@@ -1206,9 +2331,6 @@ fn chat_dispatch(conn: http::WsConn, state: ChatState) {
         if idx < 0 {
             let account = conn_account(conn, state)
             set_member(state, conn.id, "", account, account)
-            if len(account) > 0 {
-                save_accounts(state)
-            }
             let ignored = conn.send_to(conn.id, welcome_payload(state))
             let ignored2 = conn.send_to(conn.id, account_payload(account))
         }
@@ -1305,6 +2427,7 @@ fn main() {
         persist: true,
         state_path: [data_dir + "/chat-state.json"],
         users_path: [data_dir + "/users.json"],
+        sessions_path: [data_dir + "/sessions.json"],
         accounts: [],
         memberships: [],
         sessions: auth::default_session_store,
@@ -1314,6 +2437,7 @@ fn main() {
     }
     load_state(state)
     load_accounts(state)
+    init_sessions(state)
     fn on_socket(conn: http::WsConn) {
         chat_dispatch(conn, state)
     }
@@ -1335,6 +2459,18 @@ fn main() {
     fn logout_submit(request: http::Request) -> http::Response {
         return logout_post(request, state)
     }
+    fn account_page_get(request: http::Request) -> http::Response {
+        return account_get(request, state)
+    }
+    fn account_password_submit(request: http::Request) -> http::Response {
+        return account_password_post(request, state)
+    }
+    fn account_logout_all_submit(request: http::Request) -> http::Response {
+        return account_logout_all_post(request, state)
+    }
+    fn account_delete_submit(request: http::Request) -> http::Response {
+        return account_delete_post(request, state)
+    }
     fn health_page(request: http::Request) -> http::Response {
         return health(request, state)
     }
@@ -1349,6 +2485,10 @@ fn main() {
         s.route("GET", "/login", login_page)
         s.route("POST", "/login", login_submit)
         s.route("POST", "/logout", logout_submit)
+        s.route("GET", "/account", account_page_get)
+        s.route("POST", "/account/password", account_password_submit)
+        s.route("POST", "/account/logout-all", account_logout_all_submit)
+        s.route("POST", "/account/delete", account_delete_submit)
         s.route("GET", "/health", health_page)
         s.route("GET", "/healthz", healthz)
         s.ws("/ws", on_socket)
@@ -1371,6 +2511,10 @@ fn main() {
     s.route("GET", "/login", login_page)
     s.route("POST", "/login", login_submit)
     s.route("POST", "/logout", logout_submit)
+    s.route("GET", "/account", account_page_get)
+    s.route("POST", "/account/password", account_password_submit)
+    s.route("POST", "/account/logout-all", account_logout_all_submit)
+    s.route("POST", "/account/delete", account_delete_submit)
     s.route("GET", "/health", health_page)
     s.route("GET", "/healthz", healthz)
     s.ws("/ws", on_socket)
@@ -1384,15 +2528,19 @@ fn main() {
 }
 
 fn ui_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Velith Chat</title>\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; flex-direction:column; \}\nheader \{ display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; \}\nheader b \{ font-size:17px; \} header small \{ color:var(--muted); \}\n.acct \{ margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; color:var(--muted); \}\n.acct b \{ font-size:13px; color:var(--text); \}\n.acct a \{ color:var(--accent); text-decoration:none; \}\n.acct form \{ display:inline; margin:0; padding:0; border:0; \}\n.wrap \{ flex:1; display:grid; grid-template-columns:220px 1fr; min-height:0; \}\naside \{ border-right:1px solid var(--line); padding:16px; display:flex; flex-direction:column; gap:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; \}\ninput,button,select \{ font:inherit; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 10px; \}\nbutton \{ background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 12px; font-weight:600; cursor:pointer; \}\nbutton.ghost \{ background:transparent; border:1px solid var(--line); color:var(--text); \}\nbutton.small \{ padding:5px 9px; font-size:12px; \}\n.rooms button \{ display:block; width:100%; text-align:left; margin-bottom:6px; background:#0c0c10; border:1px solid var(--line); color:var(--text); font-weight:500; \}\n.rooms button.on \{ border-color:var(--accent); color:var(--accent); \}\n.note \{ font-size:12px; color:var(--muted); line-height:1.45; \}\n.note code \{ font-family:\"IBM Plex Mono\",monospace; color:var(--text); \}\nmain \{ display:flex; flex-direction:column; min-height:0; min-width:0; \}\n#status \{ padding:8px 16px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); font-family:\"IBM Plex Mono\",monospace; \}\n#status.err \{ color:var(--accent); \}\n#messages \{ flex:1; overflow-y:auto; padding:14px 16px; min-height:0; \}\n#messages::-webkit-scrollbar \{ width:9px; \}\n#messages::-webkit-scrollbar-track \{ background:#0c0c10; \}\n#messages::-webkit-scrollbar-thumb \{ background:#33333f; border-radius:9px; \}\n.msg \{ margin-bottom:10px; line-height:1.45; overflow-wrap:anywhere; \}\n.msg b \{ color:var(--accent); margin-right:8px; \}\n.msg.system \{ color:var(--muted); font-style:italic; \}\n#form \{ display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); \}\n#form input \{ flex:1; \}\n@media (max-width:640px) \{ .wrap \{ grid-template-columns:1fr; grid-template-rows:auto 1fr; \} aside \{ border-right:0; border-bottom:1px solid var(--line); \} \}\n</style>\n</head>\n<body>\n<header><b>velith</b><small>chat-server · std/http + std/ws + std/auth</small><div class=\"acct\" id=\"acct\">@@ACCOUNT@@</div></header>\n<div class=\"wrap\">\n<aside>\n <div class=\"note\">Guests can read. <a href=\"/login\" style=\"color:var(--accent)\">Log in</a> or <a href=\"/signup\" style=\"color:var(--accent)\">sign up</a> to post. Room membership is saved with your account.</div>\n <div><label>Rooms</label><div class=\"rooms\" id=\"rooms\"></div></div>\n <button class=\"ghost\" id=\"reconnect\" type=\"button\">Reconnect</button>\n</aside>\n<main>\n <div id=\"status\">Connecting...</div>\n <div id=\"messages\" aria-live=\"polite\"></div>\n <form id=\"form\"><input id=\"text\" placeholder=\"Write a message...\" autocomplete=\"off\"><button type=\"submit\">Send</button></form>\n</main>\n</div>\n<script>\nvar socket=null, room=\"lobby\", signedIn=false, messages=document.getElementById(\"messages\"), statusEl=document.getElementById(\"status\");\nvar rooms=[\"general\",\"lobby\"];\nfunction setStatus(t,err)\{statusEl.textContent=t;statusEl.className=err?\"err\":\"\";\}\nfunction sendJson(o)\{if(socket&&socket.readyState===1)socket.send(JSON.stringify(o));\}\nfunction addLine(from,text,system)\{\n var d=document.createElement(\"div\"); d.className=system?\"msg system\":\"msg\";\n if(!system)\{var b=document.createElement(\"b\"); b.textContent=from; d.appendChild(b);\}\n d.appendChild(document.createTextNode(text)); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;\n\}\nfunction drawRooms()\{\n var box=document.getElementById(\"rooms\"); box.textContent=\"\";\n rooms.forEach(function(r)\{var b=document.createElement(\"button\"); b.type=\"button\"; b.textContent=\"# \"+r; b.className=r===room?\"on\":\"\";\n  b.onclick=function()\{room=r; drawRooms(); messages.textContent=\"\"; joinRoom();\}; box.appendChild(b);\});\n\}\nfunction joinRoom()\{\n messages.textContent=\"\"; sendJson(\{type:\"join\",room:room\}); setStatus(\"Joining # \"+room+\"...\");\n\}\nfunction connect()\{\n if(socket)\{try\{socket.close();\}catch(e)\{\}\}\n var proto=location.protocol===\"https:\"?\"wss://\":\"ws://\";\n socket=new WebSocket(proto+location.host+\"/ws\");\n setStatus(\"Connecting...\",false);\n socket.onopen=function()\{setStatus(\"Connected to #\"+room,false); joinRoom();\};\n socket.onmessage=function(ev)\{\n  var m; try\{m=JSON.parse(ev.data);\}catch(e)\{return;\}\n  if(m.type===\"account\")\{\n   signedIn=!!m.username;\n   document.getElementById(\"text\").placeholder=signedIn?\"Write a message...\":\"Log in to post (guest reads only)\";\n  \} else if(m.type===\"welcome\")\{\n   if(m.rooms&&m.rooms.length)\{rooms=m.rooms; if(rooms.indexOf(room)<0)rooms.push(room);\}\n   drawRooms();\n  \} else if(m.type===\"history\")\{\n   messages.textContent=\"\"; (m.messages||[]).forEach(function(x)\{addLine(x.from,x.text,false);\});\n   if(!m.messages||!m.messages.length)addLine(\"\",\"No messages yet in #\"+m.room,true); setStatus(\"Connected to #\"+m.room,false);\n  \} else if(m.type===\"message\")\{\n   if(m.room===room)addLine(m.from,m.text,false);\n  \} else if(m.type===\"system\")\{\n   if(m.room===room)addLine(\"\",m.text,true);\n  \} else if(m.type===\"error\")\{\n   addLine(\"\",\"Error: \"+m.message,true);\n  \}\n \};\n socket.onerror=function()\{setStatus(\"Cannot connect. Start the local server: velith run examples/chat-server/main.vel\",true);\};\n socket.onclose=function(ev)\{if(statusEl.className!==\"err\")setStatus(\"Disconnected (code \"+ev.code+\"). Press Reconnect or reload.\",true);\};\n\}\ndocument.getElementById(\"form\").onsubmit=function(ev)\{\n ev.preventDefault(); var input=document.getElementById(\"text\"), text=input.value.trim(); if(!text)return;\n if(!socket||socket.readyState!==1)\{setStatus(\"Not connected. Press Reconnect.\",true); return;\}\n sendJson(\{type:\"message\",text:text\}); input.value=\"\";\n\};\ndocument.getElementById(\"reconnect\").onclick=function()\{connect();\};\ndrawRooms(); connect();\n</script>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Velith Chat</title>\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; flex-direction:column; \}\nheader \{ display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; \}\nheader b \{ font-size:17px; \} header small \{ color:var(--muted); \}\n.acct \{ margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; color:var(--muted); \}\n.acct b \{ font-size:13px; color:var(--text); \}\n.acct a \{ color:var(--accent); text-decoration:none; \}\n.acct form \{ display:inline; margin:0; padding:0; border:0; \}\n.wrap \{ flex:1; display:grid; grid-template-columns:220px 1fr; min-height:0; \}\naside \{ border-right:1px solid var(--line); padding:16px; display:flex; flex-direction:column; gap:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; \}\ninput,button,select \{ font:inherit; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 10px; \}\nbutton \{ background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 12px; font-weight:600; cursor:pointer; \}\nbutton.ghost \{ background:transparent; border:1px solid var(--line); color:var(--text); \}\nbutton.small \{ padding:5px 9px; font-size:12px; \}\n.rooms button \{ display:block; width:100%; text-align:left; margin-bottom:6px; background:#0c0c10; border:1px solid var(--line); color:var(--text); font-weight:500; \}\n.rooms button.on \{ border-color:var(--accent); color:var(--accent); \}\n.note \{ font-size:12px; color:var(--muted); line-height:1.45; \}\n.note code \{ font-family:\"IBM Plex Mono\",monospace; color:var(--text); \}\nmain \{ display:flex; flex-direction:column; min-height:0; min-width:0; \}\n#status \{ padding:8px 16px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); font-family:\"IBM Plex Mono\",monospace; \}\n#status.err \{ color:var(--accent); \}\n#messages \{ flex:1; overflow-y:auto; padding:14px 16px; min-height:0; \}\n#messages::-webkit-scrollbar \{ width:9px; \}\n#messages::-webkit-scrollbar-track \{ background:#0c0c10; \}\n#messages::-webkit-scrollbar-thumb \{ background:#33333f; border-radius:9px; \}\n.msg \{ margin-bottom:10px; line-height:1.45; overflow-wrap:anywhere; \}\n.msg b \{ color:var(--accent); margin-right:8px; \}\n.msg.system \{ color:var(--muted); font-style:italic; \}\n#form \{ display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); \}\n#form input \{ flex:1; \}\n@media (max-width:640px) \{ .wrap \{ grid-template-columns:1fr; grid-template-rows:auto 1fr; \} aside \{ border-right:0; border-bottom:1px solid var(--line); \} \}\n</style>\n</head>\n<body>\n<header><b>velith</b><small>chat-server · std/http + std/ws + std/auth</small><div class=\"acct\" id=\"acct\">@@ACCOUNT@@</div></header>\n<div class=\"wrap\">\n<aside>\n <div class=\"note\">Guests can read. <a href=\"/login\" style=\"color:var(--accent)\">Log in</a> or <a href=\"/signup\" style=\"color:var(--accent)\">sign up</a> to post. Room membership is saved with your account. Forms carry a per-session CSRF token; SameSite=Lax is a second layer, not a replacement for the token.</div>\n <div><label>Rooms</label><div class=\"rooms\" id=\"rooms\"></div></div>\n <button class=\"ghost\" id=\"reconnect\" type=\"button\">Reconnect</button>\n</aside>\n<main>\n <div id=\"status\">Connecting...</div>\n <div id=\"messages\" aria-live=\"polite\"></div>\n <form id=\"form\"><input id=\"text\" placeholder=\"Write a message...\" autocomplete=\"off\"><button type=\"submit\">Send</button></form>\n</main>\n</div>\n<script>\nvar socket=null, room=\"lobby\", signedIn=false, messages=document.getElementById(\"messages\"), statusEl=document.getElementById(\"status\");\nvar rooms=[\"general\",\"lobby\"];\nfunction setStatus(t,err)\{statusEl.textContent=t;statusEl.className=err?\"err\":\"\";\}\nfunction sendJson(o)\{if(socket&&socket.readyState===1)socket.send(JSON.stringify(o));\}\nfunction addLine(from,text,system)\{\n var d=document.createElement(\"div\"); d.className=system?\"msg system\":\"msg\";\n if(!system)\{var b=document.createElement(\"b\"); b.textContent=from; d.appendChild(b);\}\n d.appendChild(document.createTextNode(text)); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;\n\}\nfunction drawRooms()\{\n var box=document.getElementById(\"rooms\"); box.textContent=\"\";\n rooms.forEach(function(r)\{var b=document.createElement(\"button\"); b.type=\"button\"; b.textContent=\"# \"+r; b.className=r===room?\"on\":\"\";\n  b.onclick=function()\{room=r; drawRooms(); messages.textContent=\"\"; joinRoom();\}; box.appendChild(b);\});\n\}\nfunction joinRoom()\{\n messages.textContent=\"\"; sendJson(\{type:\"join\",room:room\}); setStatus(\"Joining # \"+room+\"...\");\n\}\nfunction connect()\{\n if(socket)\{try\{socket.close();\}catch(e)\{\}\}\n var proto=location.protocol===\"https:\"?\"wss://\":\"ws://\";\n socket=new WebSocket(proto+location.host+\"/ws\");\n setStatus(\"Connecting...\",false);\n socket.onopen=function()\{setStatus(\"Connected to #\"+room,false); joinRoom();\};\n socket.onmessage=function(ev)\{\n  var m; try\{m=JSON.parse(ev.data);\}catch(e)\{return;\}\n  if(m.type===\"account\")\{\n   signedIn=!!m.username;\n   document.getElementById(\"text\").placeholder=signedIn?\"Write a message...\":\"Log in to post (guest reads only)\";\n  \} else if(m.type===\"welcome\")\{\n   if(m.rooms&&m.rooms.length)\{rooms=m.rooms; if(rooms.indexOf(room)<0)rooms.push(room);\}\n   drawRooms();\n  \} else if(m.type===\"history\")\{\n   messages.textContent=\"\"; (m.messages||[]).forEach(function(x)\{addLine(x.from,x.text,false);\});\n   if(!m.messages||!m.messages.length)addLine(\"\",\"No messages yet in #\"+m.room,true); setStatus(\"Connected to #\"+m.room,false);\n  \} else if(m.type===\"message\")\{\n   if(m.room===room)addLine(m.from,m.text,false);\n  \} else if(m.type===\"system\")\{\n   if(m.room===room)addLine(\"\",m.text,true);\n  \} else if(m.type===\"error\")\{\n   addLine(\"\",\"Error: \"+m.message,true);\n  \}\n \};\n socket.onerror=function()\{setStatus(\"Cannot connect. Start the local server: velith run examples/chat-server/main.vel\",true);\};\n socket.onclose=function(ev)\{if(statusEl.className!==\"err\")setStatus(\"Disconnected (code \"+ev.code+\"). Press Reconnect or reload.\",true);\};\n\}\ndocument.getElementById(\"form\").onsubmit=function(ev)\{\n ev.preventDefault(); var input=document.getElementById(\"text\"), text=input.value.trim(); if(!text)return;\n if(!socket||socket.readyState!==1)\{setStatus(\"Not connected. Press Reconnect.\",true); return;\}\n sendJson(\{type:\"message\",text:text\}); input.value=\"\";\n\};\ndocument.getElementById(\"reconnect\").onclick=function()\{connect();\};\ndrawRooms(); connect();\n</script>\n</body>\n</html>\n"
 }
 
 fn login_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:420px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 16px; font-size:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.links \{ margin-top:16px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"24\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <div class=\"links\"><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:440px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 14px; font-size:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\n.note \{ font-size:12px; color:var(--muted); line-height:1.45; margin-top:14px; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.links \{ margin-top:16px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"20\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Accounts are in users.json; sessions and CSRF tokens are in sessions.json.</p>\n <div class=\"links\"><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn signup_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:420px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 16px; font-size:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.links \{ margin-top:16px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 24 characters, lowercase a-z, 0-9, _ or -. Password: at least 8 characters. History survives a restart and is stored on disk in chat-state.json; accounts and sessions are stored in users.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"24\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:440px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 14px; font-size:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\n.note \{ font-size:12px; color:var(--muted); line-height:1.45; margin-top:14px; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.links \{ margin-top:16px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 20 characters, lowercase a-z, 0-9, _ or -. Password: 8 to 128 characters. History survives a restart in chat-state.json; accounts and room memberships are in users.json; sessions and CSRF tokens are in sessions.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" minlength=\"3\" maxlength=\"20\" pattern=\"[a-z0-9_-]\{3,20\}\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Signup answers the same way for a free or taken name; log in after signing up.</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn account_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Account · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ padding:24px; \}\n.card \{ width:100%; max-width:620px; margin:0 auto; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\nh2 \{ font-size:17px; margin:22px 0 6px; \}\np,li \{ color:var(--muted); line-height:1.5; font-size:14px; \}\np \{ margin:0 0 12px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:16px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\nbutton.danger \{ background:#7a1f10; \}\n.note \{ font-size:12px; color:var(--muted); line-height:1.45; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.recent \{ margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:13px; \}\n.links \{ margin-top:18px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\nsection \{ border-top:1px solid var(--line); margin-top:18px; padding-top:2px; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Account: @@USERNAME@@</h1>\n <p class=\"msg\">@@MESSAGE@@</p>\n <p>Rooms: @@ROOMS@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Sessions and CSRF tokens are stored in sessions.json.</p>\n <section>\n  <h2>Change password</h2>\n  <p>You must prove your current password. Other sessions are logged out; this session stays signed in.</p>\n  <form method=\"post\" action=\"/account/password\">\n   @@CSRF@@\n   <label for=\"current_password\">Current password</label>\n   <input id=\"current_password\" name=\"current_password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"new_password\">New password</label>\n   <input id=\"new_password\" name=\"new_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <label for=\"confirm_password\">Confirm new password</label>\n   <input id=\"confirm_password\" name=\"confirm_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <button type=\"submit\">Change password</button>\n  </form>\n </section>\n <section>\n  <h2>Log out everywhere</h2>\n  <p>Ends every session for this account, including this one, on every server process that shares this data directory.</p>\n  <form method=\"post\" action=\"/account/logout-all\">\n   @@CSRF@@\n   <button type=\"submit\" class=\"ghost\">Log out everywhere</button>\n  </form>\n </section>\n <section>\n  <h2>Delete account</h2>\n  <p><b>Deleting removes your account, all sessions, room memberships, and removes your messages from the room history.</b> This cannot be undone.</p>\n  <form method=\"post\" action=\"/account/delete\">\n   @@CSRF@@\n   <label for=\"delete_password\">Confirm your password</label>\n   <input id=\"delete_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <button type=\"submit\" class=\"danger\">Delete account</button>\n  </form>\n </section>\n <section>\n  <h2>Your recent messages</h2>\n  @@RECENT@@\n </section>\n <div class=\"links\"><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {
