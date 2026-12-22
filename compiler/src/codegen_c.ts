@@ -73,9 +73,28 @@ function cZero(t: IrType): string {
   return `(Vel_${t}){0}`;
 }
 
-function cSize(t: IrType): string {
-  if (t === "Unit") return "INT64_C(1)";
-  return `(int64_t)sizeof(${cType(t)})`;
+function isManaged(t: IrType): boolean {
+  return t !== "Int" && t !== "Float" && t !== "Bool" && t !== "Unit";
+}
+
+function opsSym(t: IrType): string {
+  switch (t) {
+    case "Int":
+      return "vel_ops_Int";
+    case "Float":
+      return "vel_ops_Float";
+    case "Bool":
+      return "vel_ops_Bool";
+    case "Unit":
+      return "vel_ops_Unit";
+    case "String":
+      return "vel_ops_String";
+    default:
+      if (isFnType(t)) return "vel_ops_Fn";
+      if (isMapType(t) || isSetType(t)) return "vel_ops_Map";
+      if (isListType(t)) return "vel_ops_List";
+      return `vel_ops_${cId(t)}`;
+  }
 }
 
 function cFloat(v: number): string {
@@ -86,18 +105,57 @@ function cFloat(v: number): string {
   return s;
 }
 
+class CLiterals {
+  private index = new Map<string, number>();
+  private values: string[] = [];
+
+  use(value: string): string {
+    let n = this.index.get(value);
+    if (n === undefined) {
+      n = this.values.length;
+      this.index.set(value, n);
+      this.values.push(value);
+    }
+    return `vel_lit_${n}.data`;
+  }
+
+  emitLines(): string[] {
+    return this.values.map((v, i) => `VEL_STATIC_STR(vel_lit_${i}, ${escapeC(v)});`);
+  }
+}
+
+interface Slot {
+  name: string;
+  type: IrType;
+  active: boolean;
+}
+
+interface Val {
+  c: string;
+  type: IrType;
+  slot?: Slot;
+}
+
+interface Frame {
+  slots: Slot[];
+}
+
 class CFunction {
   fn: IrFunction;
   mod: IrModule;
+  lits: CLiterals;
   lines: string[] = [];
   indent = 0;
   temps = 0;
   nameCounts = new Map<string, number>();
   scopes: Map<string, string>[] = [];
+  frames: Frame[] = [];
+  loopStack: number[] = [];
 
-  constructor(fn: IrFunction, mod: IrModule) {
+  constructor(fn: IrFunction, mod: IrModule, lits: CLiterals) {
     this.fn = fn;
     this.mod = mod;
+    this.lits = lits;
   }
 
   emit(line: string): void {
@@ -108,11 +166,11 @@ class CFunction {
     return `vel_t${this.temps++}`;
   }
 
-  pushScope(): void {
+  pushVarScope(): void {
     this.scopes.push(new Map());
   }
 
-  popScope(): void {
+  popVarScope(): void {
     this.scopes.pop();
   }
 
@@ -132,10 +190,63 @@ class CFunction {
     throw new Error(`internal error: variable ${name} not found in C back end`);
   }
 
+  pushFrame(): void {
+    this.frames.push({ slots: [] });
+  }
+
+  addSlot(name: string, type: IrType): Slot | undefined {
+    if (!isManaged(type)) return undefined;
+    const slot: Slot = { name, type, active: true };
+    this.frames[this.frames.length - 1]!.slots.push(slot);
+    return slot;
+  }
+
+  emitDrop(type: IrType, name: string): void {
+    if (!isManaged(type)) return;
+    this.emit(`vel_ops_drop(&${opsSym(type)}, &(${name}));`);
+  }
+
+  dropVal(v: Val): void {
+    if (!v.slot || !v.slot.active) return;
+    this.emitDrop(v.slot.type, v.slot.name);
+    v.slot.active = false;
+  }
+
+  transferVal(v: Val): string {
+    if (v.slot && v.slot.active) v.slot.active = false;
+    return v.c;
+  }
+
+  emitCleanupFrames(keepDepth: number, skip?: Slot): void {
+    for (let fi = this.frames.length - 1; fi >= keepDepth; fi--) {
+      const frame = this.frames[fi]!;
+      for (let si = frame.slots.length - 1; si >= 0; si--) {
+        const slot = frame.slots[si]!;
+        if (!slot.active || slot === skip) continue;
+        this.emitDrop(slot.type, slot.name);
+      }
+    }
+  }
+
+  popFrame(): void {
+    const frame = this.frames.pop();
+    if (frame) {
+      for (let si = frame.slots.length - 1; si >= 0; si--) {
+        const slot = frame.slots[si]!;
+        if (!slot.active) continue;
+        this.emitDrop(slot.type, slot.name);
+        slot.active = false;
+      }
+    }
+    this.emit("vel_cycle_maybe_collect();");
+  }
+
   block(b: IrBlock): void {
-    this.pushScope();
+    this.pushVarScope();
+    this.pushFrame();
     for (const s of b.stmts) this.stmt(s);
-    this.popScope();
+    this.popFrame();
+    this.popVarScope();
   }
 
   lvalue(e: IrExpr): string {
@@ -144,29 +255,93 @@ class CFunction {
     throw new Error(`internal error: expression of kind ${e.kind} is not assignable in C`);
   }
 
+  ownedTemp(type: IrType, cExpr: string): Val {
+    const name = this.temp();
+    this.emit(`${cType(type)} ${name} = ${cExpr};`);
+    const slot = this.addSlot(name, type);
+    return { c: name, type, slot };
+  }
+
+  zeroTemp(type: IrType): Val {
+    const name = this.temp();
+    this.emit(`${cType(type)} ${name} = ${cZero(type)};`);
+    const slot = this.addSlot(name, type);
+    return { c: name, type, slot };
+  }
+
+  primTemp(type: IrType, cExpr: string): Val {
+    const name = this.temp();
+    this.emit(`${cType(type)} ${name} = ${cExpr};`);
+    return { c: name, type };
+  }
+
+  cloneTemp(type: IrType, srcExpr: string): Val {
+    const name = this.temp();
+    this.emit(`${cType(type)} ${name};`);
+    this.emit(`vel_ops_clone(&${opsSym(type)}, &${name}, &(${srcExpr}));`);
+    const slot = this.addSlot(name, type);
+    return { c: name, type, slot };
+  }
+
+  evalArgs(args: IrExpr[]): Val[] {
+    return args.map((a) => this.expr(a));
+  }
+
+  dropAll(vals: Val[]): void {
+    for (const v of vals) this.dropVal(v);
+  }
+
   stmt(s: IrStmt): void {
     switch (s.kind) {
       case "let": {
         const value = this.expr(s.init);
         const cname = this.bind(s.name);
-        this.emit(`${cType(s.type)} ${cname} = ${value};`);
+        this.emit(`${cType(s.type)} ${cname} = ${value.c};`);
+        if (isManaged(s.type)) {
+          if (value.slot && value.slot.active) {
+            // Move ownership from the temp slot to the variable slot.
+            value.slot.active = false;
+            const slot: Slot = { name: cname, type: s.type, active: true };
+            this.frames[this.frames.length - 1]!.slots.push(slot);
+          } else {
+            const slot: Slot = { name: cname, type: s.type, active: true };
+            this.frames[this.frames.length - 1]!.slots.push(slot);
+          }
+        }
         return;
       }
       case "assign": {
         const cname = this.lookup(s.name);
         const value = this.expr(s.value);
-        this.emit(`${cname} = ${value};`);
+        if (isManaged(s.type)) {
+          this.emitDrop(s.type, cname);
+          this.emit(`${cname} = ${value.c};`);
+          this.transferVal(value);
+        } else {
+          this.emit(`${cname} = ${value.c};`);
+        }
         return;
       }
       case "field_assign": {
         const left = this.lvalue(s.target);
         const value = this.expr(s.value);
-        this.emit(`${left} = ${value};`);
+        if (isManaged(s.fieldType)) {
+          this.emitDrop(s.fieldType, left);
+          this.emit(`${left} = ${value.c};`);
+          this.transferVal(value);
+        } else {
+          this.emit(`${left} = ${value.c};`);
+        }
         return;
       }
       case "if": {
+        this.pushFrame();
         const cond = this.expr(s.cond);
-        this.emit(`if (${cond}) {`);
+        const ctmp = this.temp();
+        this.emit(`bool ${ctmp} = ${cond.c};`);
+        this.dropVal(cond);
+        this.popFrame();
+        this.emit(`if (${ctmp}) {`);
         this.indent++;
         this.block(s.then);
         this.indent--;
@@ -182,561 +357,775 @@ class CFunction {
       case "while": {
         this.emit("while (1) {");
         this.indent++;
+        this.pushFrame();
         const cond = this.expr(s.cond);
-        this.emit(`if (!(${cond})) { break; }`);
+        const ctmp = this.temp();
+        this.emit(`bool ${ctmp} = ${cond.c};`);
+        this.dropVal(cond);
+        this.popFrame();
+        this.emit(`if (!${ctmp}) { break; }`);
+        const target = this.frames.length;
+        this.loopStack.push(target);
         this.block(s.body);
+        this.loopStack.pop();
         this.indent--;
         this.emit("}");
         return;
       }
       case "for": {
-        const listVar = this.temp();
-        this.emit(`Vel_List ${listVar} = ${this.expr(s.iterable)};`);
+        const listVal = this.expr(s.iterable);
         const iVar = this.temp();
-        this.emit(`for (int64_t ${iVar} = 0; ${iVar} < vel_list_len(${listVar}); ${iVar}++) {`);
+        this.emit(`for (int64_t ${iVar} = 0; ${iVar} < vel_list_len(${listVal.c}); ${iVar}++) {`);
         this.indent++;
-        this.pushScope();
+        const target = this.frames.length;
+        this.loopStack.push(target);
+        this.pushVarScope();
+        this.pushFrame();
         const cname = this.bind(s.varName);
-        this.emit(`${cType(s.varType)} ${cname} = *(((${cType(s.varType)}*)vel_list_at(${listVar}, ${iVar})));`);
-        this.block(s.body);
-        this.popScope();
+        this.emit(`${cType(s.varType)} ${cname} = *(((${cType(s.varType)}*)vel_list_at(${listVal.c}, ${iVar})));`);
+        for (const st of s.body.stmts) this.stmt(st);
+        this.popFrame();
+        this.popVarScope();
+        this.loopStack.pop();
         this.indent--;
         this.emit("}");
+        this.dropVal(listVal);
         return;
       }
       case "return": {
-        if (s.value === null) {
-          this.emit("return;");
-        } else if (s.valueType === "Unit") {
-          this.emit(`${this.expr(s.value)};`);
+        let retVal: Val | undefined;
+        if (s.value !== null) {
+          retVal = this.expr(s.value);
+        }
+        if (retVal) this.transferVal(retVal);
+        this.emitCleanupFrames(0);
+        this.emit("vel_cycle_maybe_collect();");
+        if (s.value === null || s.valueType === "Unit") {
           this.emit("return;");
         } else {
-          this.emit(`return ${this.expr(s.value)};`);
+          this.emit(`return ${retVal!.c};`);
         }
         return;
       }
-      case "break":
+      case "break": {
+        const target = this.loopStack[this.loopStack.length - 1];
+        if (target !== undefined) this.emitCleanupFrames(target);
         this.emit("break;");
         return;
-      case "continue":
+      }
+      case "continue": {
+        const target = this.loopStack[this.loopStack.length - 1];
+        if (target !== undefined) this.emitCleanupFrames(target);
         this.emit("continue;");
         return;
+      }
       case "expr":
-        this.emit(`${this.expr(s.expr)};`);
+        this.dropVal(this.expr(s.expr));
         return;
     }
   }
 
-  binary(e: Extract<IrExpr, { kind: "binary" }>): string {
+  binary(e: Extract<IrExpr, { kind: "binary" }>): Val {
     const op = e.op;
     if (op === "&&" || op === "||") {
       const left = this.expr(e.left);
       const t = this.temp();
-      this.emit(`bool ${t} = ${left};`);
+      this.emit(`bool ${t} = ${left.c};`);
+      this.dropVal(left);
       this.emit(`if (${op === "&&" ? t : `!${t}`}) {`);
       this.indent++;
+      this.pushFrame();
       const right = this.expr(e.right);
-      this.emit(`${t} = ${right};`);
+      this.emit(`${t} = ${right.c};`);
+      this.dropVal(right);
+      this.popFrame();
       this.indent--;
       this.emit("}");
-      return t;
+      return { c: t, type: "Bool" };
     }
     const left = this.expr(e.left);
     const right = this.expr(e.right);
-    if (e.operandType === "String" && op === "+") return `vel_str_concat(${left}, ${right})`;
-    if (e.operandType === "String" && (op === "==" || op === "!=")) {
-      return `(strcmp(${left}, ${right}) ${op} 0)`;
+    if (e.operandType === "String" && op === "+") {
+      const res = this.ownedTemp("String", `vel_str_concat(${left.c}, ${right.c})`);
+      this.dropVal(left);
+      this.dropVal(right);
+      return res;
     }
-    if (e.operandType === "Int" && op === "/") return `vel_idiv(${left}, ${right})`;
-    if (e.operandType === "Int" && op === "%") return `vel_irem(${left}, ${right})`;
-    return `(${left} ${op} ${right})`;
+    if (e.operandType === "String" && (op === "==" || op === "!=")) {
+      const t = this.temp();
+      this.emit(`bool ${t} = (strcmp(${left.c}, ${right.c}) ${op} 0);`);
+      this.dropVal(left);
+      this.dropVal(right);
+      return { c: t, type: "Bool" };
+    }
+    this.dropVal(left);
+    this.dropVal(right);
+    if (e.operandType === "Int" && op === "/") {
+      return this.primTemp("Int", `vel_idiv(${left.c}, ${right.c})`);
+    }
+    if (e.operandType === "Int" && op === "%") {
+      return this.primTemp("Int", `vel_irem(${left.c}, ${right.c})`);
+    }
+    return { c: `(${left.c} ${op} ${right.c})`, type: e.type };
   }
 
-  match(e: Extract<IrExpr, { kind: "match" }>): string {
+  match(e: Extract<IrExpr, { kind: "match" }>): Val {
     const scrut = this.expr(e.scrutinee);
-    const scrutVar = this.temp();
-    this.emit(`${cType(e.scrutineeType)} ${scrutVar} = ${scrut};`);
-    let res: string | null = null;
+    let res: Val | null = null;
     if (e.type !== "Unit") {
-      res = this.temp();
-      this.emit(`${cType(e.type)} ${res};`);
+      res = isManaged(e.type) ? this.zeroTemp(e.type) : this.primTemp(e.type, cZero(e.type));
     }
-    this.emit(`switch (${scrutVar}.tag) {`);
+    this.emit(`switch (${scrut.c}.tag) {`);
     this.indent++;
     for (const arm of e.arms) {
       this.emit(`case ${arm.variantIndex}: {`);
       this.indent++;
-      this.pushScope();
+      this.pushVarScope();
+      this.pushFrame();
       for (let k = 0; k < arm.bindings.length; k++) {
         const b = arm.bindings[k]!;
         const cname = this.bind(b.name);
-        this.emit(`${cType(b.type)} ${cname} = ${scrutVar}.data.v_${arm.variant}._${k};`);
+        this.emit(`${cType(b.type)} ${cname} = ${scrut.c}.data.v_${arm.variant}._${k};`);
       }
       const val = this.expr(arm.body);
-      if (res !== null) this.emit(`${res} = ${val};`);
-      else this.emit(`${val};`);
-      this.popScope();
+      if (res !== null) {
+        this.emit(`${res.c} = ${val.c};`);
+        this.transferVal(val);
+      } else {
+        this.dropVal(val);
+      }
+      this.popFrame();
+      this.popVarScope();
       this.emit("break;");
       this.indent--;
       this.emit("}");
     }
     this.indent--;
     this.emit("}");
-    return res ?? "((void)0)";
+    this.dropVal(scrut);
+    return res ?? { c: "((void)0)", type: "Unit" };
   }
 
-  ifExpr(e: Extract<IrExpr, { kind: "if_expr" }>): string {
+  ifExpr(e: Extract<IrExpr, { kind: "if_expr" }>): Val {
     const cond = this.expr(e.cond);
-    let res: string | null = null;
+    const ctmp = this.temp();
+    this.emit(`bool ${ctmp} = ${cond.c};`);
+    this.dropVal(cond);
+    let res: Val | null = null;
     if (e.type !== "Unit") {
-      res = this.temp();
-      this.emit(`${cType(e.type)} ${res};`);
+      res = isManaged(e.type) ? this.zeroTemp(e.type) : this.primTemp(e.type, cZero(e.type));
     }
-    this.emit(`if (${cond}) {`);
+    this.emit(`if (${ctmp}) {`);
     this.indent++;
+    this.pushFrame();
     const thenVal = this.expr(e.thenExpr);
-    if (res !== null) this.emit(`${res} = ${thenVal};`);
-    else this.emit(`${thenVal};`);
+    if (res !== null) {
+      this.emit(`${res.c} = ${thenVal.c};`);
+      this.transferVal(thenVal);
+    } else {
+      this.dropVal(thenVal);
+    }
+    this.popFrame();
     this.indent--;
     this.emit("} else {");
     this.indent++;
+    this.pushFrame();
     const elseVal = this.expr(e.elseExpr);
-    if (res !== null) this.emit(`${res} = ${elseVal};`);
-    else this.emit(`${elseVal};`);
+    if (res !== null) {
+      this.emit(`${res.c} = ${elseVal.c};`);
+      this.transferVal(elseVal);
+    } else {
+      this.dropVal(elseVal);
+    }
+    this.popFrame();
     this.indent--;
     this.emit("}");
-    return res ?? "((void)0)";
+    return res ?? { c: "((void)0)", type: "Unit" };
   }
 
-  callClosure(fnVar: string, fnType: IrType, args: { t: string; type: IrType }[]): string {
+  callClosureRaw(fnVal: Val, fnType: IrType, argExprs: string[]): Val {
     const { ret } = parseFnType(fnType);
     const ptr = closureFnPtrType(fnType);
-    const call = `((${ptr})${fnVar}->fn)(${fnVar}->env${args.map((a) => `, ${a.t}`).join("")})`;
+    const call = `((${ptr})${fnVal.c}->fn)(${fnVal.c}->env${argExprs.map((a) => `, ${a}`).join("")})`;
     if (ret === "Unit") {
       this.emit(`${call};`);
-      return "((void)0)";
+      return { c: "((void)0)", type: "Unit" };
     }
-    const res = this.temp();
-    this.emit(`${cType(ret)} ${res} = ${call};`);
-    return res;
+    const name = this.temp();
+    this.emit(`${cType(ret)} ${name} = ${call};`);
+    if (isManaged(ret)) {
+      const slot = this.addSlot(name, ret);
+      return { c: name, type: ret, slot };
+    }
+    return { c: name, type: ret };
   }
 
-  fnBuiltin(e: Extract<IrExpr, { kind: "map" | "filter" | "fold" }>): string {
-    const list = this.temp();
-    this.emit(`Vel_List ${list} = ${this.expr(e.list)};`);
-    let initVal: string | null = null;
-    if (e.kind === "fold") {
-      const acc = this.temp();
-      initVal = acc;
-      const v = this.expr(e.init);
-      this.emit(`${cType(e.accType)} ${acc} = ${v};`);
-    }
-    const fnv = this.temp();
-    const fv = this.expr(e.fn);
-    this.emit(`Vel_Fn ${fnv} = ${fv};`);
+  fnBuiltin(e: Extract<IrExpr, { kind: "map" | "filter" | "fold" }>): Val {
+    const listVal = this.expr(e.list);
+    const fnVal = this.expr(e.fn);
+    const i = this.temp();
     if (e.kind === "map") {
-      const out = this.temp();
-      this.emit(`Vel_List ${out} = vel_list_new((int64_t)sizeof(${cType(e.outType)}));`);
-      const i = this.temp();
-      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+      const out = this.ownedTemp(`List<${e.outType}>`, `vel_list_new(&${opsSym(e.outType)})`);
+      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${listVal.c}); ${i}++) {`);
       this.indent++;
+      this.pushFrame();
+      const argExpr = `*(((${cType(e.elemType)}*)vel_list_at(${listVal.c}, ${i})))`;
+      const mapped = this.callClosureRaw(fnVal, e.fnType, [argExpr]);
       const item = this.temp();
-      this.emit(`${cType(e.elemType)} ${item} = *(((${cType(e.elemType)}*)vel_list_at(${list}, ${i})));`);
-      const res = this.callClosure(fnv, e.fnType, [{ t: item, type: e.elemType }]);
-      const pushItem = this.temp();
-      this.emit(`${cType(e.outType)} ${pushItem} = ${res};`);
-      this.emit(`vel_list_push(${out}, &${pushItem});`);
+      this.emit(`${cType(e.outType)} ${item} = ${mapped.c};`);
+      this.transferVal(mapped);
+      this.emit(`vel_list_push(${out.c}, &${item});`);
+      this.popFrame();
       this.indent--;
       this.emit("}");
+      this.dropVal(listVal);
+      this.dropVal(fnVal);
       return out;
     }
     if (e.kind === "filter") {
-      const out = this.temp();
-      this.emit(`Vel_List ${out} = vel_list_new((int64_t)sizeof(${cType(e.elemType)}));`);
-      const i = this.temp();
-      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+      const out = this.ownedTemp(`List<${e.elemType}>`, `vel_list_new(&${opsSym(e.elemType)})`);
+      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${listVal.c}); ${i}++) {`);
       this.indent++;
-      const item = this.temp();
-      this.emit(`${cType(e.elemType)} ${item} = *(((${cType(e.elemType)}*)vel_list_at(${list}, ${i})));`);
-      const keep = this.callClosure(fnv, e.fnType, [{ t: item, type: e.elemType }]);
-      this.emit(`if (${keep}) {`);
+      this.pushFrame();
+      const elemExpr = `*(((${cType(e.elemType)}*)vel_list_at(${listVal.c}, ${i})))`;
+      const keep = this.callClosureRaw(fnVal, e.fnType, [elemExpr]);
+      this.emit(`if (${keep.c}) {`);
       this.indent++;
-      this.emit(`vel_list_push(${out}, &${item});`);
+      this.emit(`vel_list_push_clone(${out.c}, vel_list_at(${listVal.c}, ${i}));`);
       this.indent--;
       this.emit("}");
+      this.dropVal(keep);
+      this.popFrame();
       this.indent--;
       this.emit("}");
+      this.dropVal(listVal);
+      this.dropVal(fnVal);
       return out;
     }
-    const acc = initVal!;
-    const i = this.temp();
-    this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
+    const initVal = this.expr(e.init);
+    const accName = this.temp();
+    this.emit(`${cType(e.accType)} ${accName} = ${initVal.c};`);
+    const accSlot = this.addSlot(accName, e.accType);
+    this.transferVal(initVal);
+    const acc: Val = { c: accName, type: e.accType, slot: accSlot };
+    this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${listVal.c}); ${i}++) {`);
     this.indent++;
-    const item = this.temp();
-    this.emit(`${cType(e.elemType)} ${item} = *(((${cType(e.elemType)}*)vel_list_at(${list}, ${i})));`);
-    const next = this.callClosure(fnv, e.fnType, [
-      { t: acc, type: e.accType },
-      { t: item, type: e.elemType },
-    ]);
-    this.emit(`${acc} = ${next};`);
+    this.pushFrame();
+    const elemExpr = `*(((${cType(e.elemType)}*)vel_list_at(${listVal.c}, ${i})))`;
+    const next = this.callClosureRaw(fnVal, e.fnType, [acc.c, elemExpr]);
+    if (isManaged(e.accType)) {
+      this.emitDrop(e.accType, acc.c);
+      this.emit(`${acc.c} = ${next.c};`);
+      this.transferVal(next);
+    } else {
+      this.emit(`${acc.c} = ${next.c};`);
+    }
+    this.popFrame();
     this.indent--;
     this.emit("}");
+    this.dropVal(listVal);
+    this.dropVal(fnVal);
     return acc;
   }
 
-  extendedBuiltin(e: Extract<IrExpr, { kind: "builtin" }>): string | null {
+  extendedBuiltin(e: Extract<IrExpr, { kind: "builtin" }>): Val | null {
     const name = e.name;
     const args = e.args;
-    if (name === "split" || name === "replace" || name === "join" || name === "trim" || name === "upper" || name === "lower" || name === "contains" || name === "index_of" || name === "starts_with" || name === "ends_with" || name === "from_int" || name === "from_float" || name === "from_codepoint" || name === "char_at" || name === "slice") {
-      const first = exprType(args[0]!);
-      if (name === "split") return `vel_str_split(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-      if (name === "join") return `vel_str_join(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-      if (name === "trim") return `vel_str_trim(${this.expr(args[0]!)})`;
-      if (name === "upper") return `vel_str_upper(${this.expr(args[0]!)})`;
-      if (name === "lower") return `vel_str_lower(${this.expr(args[0]!)})`;
-      if (name === "replace") return `vel_str_replace(${this.expr(args[0]!)}, ${this.expr(args[1]!)}, ${this.expr(args[2]!)})`;
-      if (name === "starts_with") return `vel_str_starts_with(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-      if (name === "ends_with") return `vel_str_ends_with(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-      if (name === "from_int") return `vel_str_i64(${this.expr(args[0]!)})`;
-      if (name === "from_float") return `vel_str_f64(${this.expr(args[0]!)})`;
-      if (name === "from_codepoint") return `vel_from_codepoint(${this.expr(args[0]!)})`;
-      if (name === "char_at") return `vel_str_char_at(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-      if (name === "contains" || name === "index_of") {
-        if (first === "String") {
-          const a = this.expr(args[0]!);
-          const b = this.expr(args[1]!);
-          return name === "contains" ? `vel_str_contains(${a}, ${b})` : `vel_str_index_of(${a}, ${b})`;
+    const strResult = (call: string, vals: Val[]): Val => {
+      const res = this.ownedTemp("String", call);
+      this.dropAll(vals);
+      return res;
+    };
+    const listResult = (listType: IrType, call: string, vals: Val[]): Val => {
+      const res = this.ownedTemp(listType, call);
+      this.dropAll(vals);
+      return res;
+    };
+    const primCall = (type: IrType, call: string, vals: Val[]): Val => {
+      const res = this.primTemp(type, call);
+      this.dropAll(vals);
+      return res;
+    };
+    switch (name) {
+      case "split": {
+        const vals = this.evalArgs(args);
+        return listResult(exprType(e), `vel_str_split(${vals[0]!.c}, ${vals[1]!.c})`, vals);
+      }
+      case "join": {
+        const vals = this.evalArgs(args);
+        return strResult(`vel_str_join(${vals[0]!.c}, ${vals[1]!.c})`, vals);
+      }
+      case "trim":
+      case "upper":
+      case "lower": {
+        const vals = this.evalArgs(args);
+        const fn = name === "trim" ? "vel_str_trim" : name === "upper" ? "vel_str_upper" : "vel_str_lower";
+        return strResult(`${fn}(${vals[0]!.c})`, vals);
+      }
+      case "replace": {
+        const vals = this.evalArgs(args);
+        return strResult(`vel_str_replace(${vals[0]!.c}, ${vals[1]!.c}, ${vals[2]!.c})`, vals);
+      }
+      case "starts_with":
+      case "ends_with": {
+        const vals = this.evalArgs(args);
+        const fn = name === "starts_with" ? "vel_str_starts_with" : "vel_str_ends_with";
+        return primCall("Bool", `${fn}(${vals[0]!.c}, ${vals[1]!.c})`, vals);
+      }
+      case "contains":
+      case "index_of": {
+        if (exprType(args[0]!) === "String") {
+          const vals = this.evalArgs(args);
+          if (name === "contains") return primCall("Bool", `vel_str_contains(${vals[0]!.c}, ${vals[1]!.c})`, vals);
+          return primCall("Int", `vel_str_index_of(${vals[0]!.c}, ${vals[1]!.c})`, vals);
         }
-        const list = this.temp();
-        this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
-        const elem = listElemType(first)!;
+        const listVal = this.expr(args[0]!);
+        const val = this.expr(args[1]!);
+        const elem = listElemType(exprType(args[0]!))!;
         const et = elem === "IntLit" ? "Int" : elem;
-        const val = this.temp();
-        this.emit(`${cType(et)} ${val} = ${this.expr(args[1]!)};`);
+        const vtmp = this.temp();
+        this.emit(`${cType(et)} ${vtmp} = ${val.c};`);
         const kind = et === "Int" ? 0 : et === "Float" ? 1 : et === "Bool" ? 2 : 3;
         const idx = this.temp();
-        this.emit(`int64_t ${idx} = vel_list_index_of_kind(${list}, &${val}, ${kind});`);
-        return name === "contains" ? `(${idx} >= 0)` : idx;
+        this.emit(`int64_t ${idx} = vel_list_index_of_kind(${listVal.c}, &${vtmp}, ${kind});`);
+        this.dropVal(listVal);
+        this.dropVal(val);
+        return name === "contains" ? { c: `(${idx} >= 0)`, type: "Bool" } : { c: idx, type: "Int" };
       }
-      if (name === "slice") {
-        const a = this.temp();
-        this.emit(`${first === "String" ? "const char*" : "Vel_List"} ${a} = ${this.expr(args[0]!)};`);
-        const s = this.temp();
-        this.emit(`int64_t ${s} = ${this.expr(args[1]!)};`);
-        const t = this.temp();
-        this.emit(`int64_t ${t} = ${this.expr(args[2]!)};`);
-        return first === "String" ? `vel_str_slice(${a}, ${s}, ${t})` : `vel_list_slice(${a}, ${s}, ${t})`;
+      case "from_int": {
+        const vals = this.evalArgs(args);
+        return strResult(`vel_str_i64(${vals[0]!.c})`, vals);
       }
-    }
-    if (name === "pop" || name === "insert" || name === "remove_at") {
-      const list = this.temp();
-      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
-      const elemType = listElemType(exprType(args[0]!))!;
-      if (name === "pop") {
+      case "from_float": {
+        const vals = this.evalArgs(args);
+        return strResult(`vel_str_f64(${vals[0]!.c})`, vals);
+      }
+      case "from_codepoint": {
+        const vals = this.evalArgs(args);
+        return strResult(`vel_from_codepoint(${vals[0]!.c})`, vals);
+      }
+      case "char_at": {
+        const vals = this.evalArgs(args);
+        return strResult(`vel_str_char_at(${vals[0]!.c}, ${vals[1]!.c})`, vals);
+      }
+      case "slice": {
+        const first = exprType(args[0]!);
+        const vals = this.evalArgs(args);
+        if (first === "String") return strResult(`vel_str_slice(${vals[0]!.c}, ${vals[1]!.c}, ${vals[2]!.c})`, vals);
+        return listResult(exprType(e), `vel_list_slice(${vals[0]!.c}, ${vals[1]!.c}, ${vals[2]!.c})`, vals);
+      }
+      case "pop": {
+        const listVal = this.expr(args[0]!);
+        const elemType = listElemType(exprType(args[0]!))!;
         const out = this.temp();
-        this.emit(`${cType(elemType)} ${out};`);
-        this.emit(`vel_list_pop(${list}, &${out});`);
+        this.emit(`${cType(elemType)} ${out} = ${cZero(elemType)};`);
+        this.emit(`vel_list_pop(${listVal.c}, &${out});`);
+        this.dropVal(listVal);
+        const slot = this.addSlot(out, elemType);
+        return { c: out, type: elemType, slot };
+      }
+      case "insert": {
+        const listVal = this.expr(args[0]!);
+        const index = this.expr(args[1]!);
+        const value = this.expr(args[2]!);
+        const elemType = listElemType(exprType(args[0]!))!;
+        const item = this.temp();
+        this.emit(`${cType(elemType)} ${item} = ${value.c};`);
+        this.transferVal(value);
+        this.emit(`vel_list_insert(${listVal.c}, ${index.c}, &${item});`);
+        this.dropVal(listVal);
+        this.dropVal(index);
+        return { c: "((void)0)", type: "Unit" };
+      }
+      case "remove_at": {
+        const listVal = this.expr(args[0]!);
+        const index = this.expr(args[1]!);
+        const elemType = listElemType(exprType(args[0]!))!;
+        const out = this.temp();
+        this.emit(`${cType(elemType)} ${out} = ${cZero(elemType)};`);
+        this.emit(`vel_list_remove_at(${listVal.c}, ${index.c}, &${out});`);
+        this.dropVal(listVal);
+        this.dropVal(index);
+        const slot = this.addSlot(out, elemType);
+        return { c: out, type: elemType, slot };
+      }
+      case "reverse":
+      case "sort": {
+        const listVal = this.expr(args[0]!);
+        if (name === "reverse") {
+          const res = this.ownedTemp(exprType(e), `vel_list_reverse(${listVal.c})`);
+          this.dropVal(listVal);
+          return res;
+        }
+        const elem = listElemType(exprType(args[0]!))!;
+        const kind = elem === "Int" || elem === "IntLit" ? 0 : elem === "Float" ? 1 : 2;
+        const res = this.ownedTemp(exprType(e), `vel_list_sorted(${listVal.c}, ${kind})`);
+        this.dropVal(listVal);
+        return res;
+      }
+      case "find": {
+        const listVal = this.expr(args[0]!);
+        const fnVal = this.expr(args[1]!);
+        const elemType = listElemType(exprType(args[0]!))!;
+        const fnType = exprType(args[1]!);
+        const idx = this.temp();
+        this.emit(`int64_t ${idx} = -1;`);
+        const i = this.temp();
+        this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${listVal.c}); ${i}++) {`);
+        this.indent++;
+        this.pushFrame();
+        const elemExpr = `*(((${cType(elemType)}*)vel_list_at(${listVal.c}, ${i})))`;
+        const ok = this.callClosureRaw(fnVal, fnType, [elemExpr]);
+        this.emit(`if (${ok.c}) { ${idx} = ${i}; break; }`);
+        this.dropVal(ok);
+        this.popFrame();
+        this.indent--;
+        this.emit("}");
+        this.dropVal(fnVal);
+        this.dropVal(listVal);
+        return { c: idx, type: "Int" };
+      }
+      case "sort_by": {
+        const listVal = this.expr(args[0]!);
+        const fnVal = this.expr(args[1]!);
+        const elemType = listElemType(exprType(args[0]!))!;
+        const fnType = exprType(args[1]!);
+        const out = this.ownedTemp(exprType(e), `vel_list_copy(${listVal.c})`);
+        const i = this.temp();
+        const j = this.temp();
+        const ct = cType(elemType);
+        this.emit(`for (int64_t ${i} = 1; ${i} < vel_list_len(${out.c}); ${i}++) {`);
+        this.indent++;
+        this.pushFrame();
+        this.emit(`int64_t ${j} = ${i};`);
+        this.emit(`while (${j} > 0) {`);
+        this.indent++;
+        this.pushFrame();
+        const cur = `*(((${ct}*)vel_list_at(${out.c}, ${j})))`;
+        const prev = `*(((${ct}*)vel_list_at(${out.c}, ${j} - 1)))`;
+        const less = this.callClosureRaw(fnVal, fnType, [cur, prev]);
+        this.emit(`if (!(${less.c})) break;`);
+        this.dropVal(less);
+        const tmp = this.temp();
+        this.emit(`${ct} ${tmp};`);
+        this.emit(`memcpy(&${tmp}, (char*)vel_list_at(${out.c}, ${j}), sizeof(${ct}));`);
+        this.emit(`memcpy((char*)vel_list_at(${out.c}, ${j}), (char*)vel_list_at(${out.c}, ${j} - 1), sizeof(${ct}));`);
+        this.emit(`memcpy((char*)vel_list_at(${out.c}, ${j} - 1), &${tmp}, sizeof(${ct}));`);
+        this.emit(`${j}--;`);
+        this.popFrame();
+        this.indent--;
+        this.emit("}");
+        this.popFrame();
+        this.indent--;
+        this.emit("}");
+        this.dropVal(fnVal);
+        this.dropVal(listVal);
         return out;
       }
-      const index = this.temp();
-      this.emit(`int64_t ${index} = ${this.expr(args[1]!)};`);
-      if (name === "insert") {
-        const val = this.temp();
-        this.emit(`${cType(elemType)} ${val} = ${this.expr(args[2]!)};`);
-        this.emit(`vel_list_insert(${list}, ${index}, &${val});`);
-        return "((void)0)";
+      case "abs": {
+        const vals = this.evalArgs(args);
+        const at = exprType(args[0]!);
+        if (at === "Float") return primCall("Float", `fabs(${vals[0]!.c})`, vals);
+        const res = this.primTemp("Int", `((${vals[0]!.c}) < 0 ? -(${vals[0]!.c}) : (${vals[0]!.c}))`);
+        this.dropAll(vals);
+        return res;
       }
-      const out = this.temp();
-      this.emit(`${cType(elemType)} ${out};`);
-      this.emit(`vel_list_remove_at(${list}, ${index}, &${out});`);
-      return out;
+      case "floor":
+      case "ceil":
+      case "round": {
+        const vals = this.evalArgs(args);
+        return primCall("Float", `${name}(${vals[0]!.c})`, vals);
+      }
+      case "min":
+      case "max": {
+        const vals = this.evalArgs(args);
+        const at = exprType(args[0]!);
+        const ct = at === "Float" ? "double" : "int64_t";
+        const ta = this.temp();
+        const tb = this.temp();
+        this.emit(`${ct} ${ta} = ${vals[0]!.c};`);
+        this.emit(`${ct} ${tb} = ${vals[1]!.c};`);
+        this.dropAll(vals);
+        return name === "min" ? { c: `(${ta} < ${tb} ? ${ta} : ${tb})`, type: at } : { c: `(${ta} > ${tb} ? ${ta} : ${tb})`, type: at };
+      }
+      case "pow": {
+        const vals = this.evalArgs(args);
+        return primCall("Float", `pow(${vals[0]!.c}, ${vals[1]!.c})`, vals);
+      }
+      case "sqrt": {
+        const vals = this.evalArgs(args);
+        return primCall("Float", `sqrt(${vals[0]!.c})`, vals);
+      }
+      case "random": {
+        const vals = this.evalArgs(args);
+        return primCall("Float", `vel_random(${vals[0]!.c})`, vals);
+      }
+      default:
+        return null;
     }
-    if (name === "reverse" || name === "sort") {
-      const list = this.temp();
-      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
-      if (name === "reverse") return `vel_list_reverse(${list})`;
-      const elem = listElemType(exprType(args[0]!))!;
-      const kind = elem === "Int" || elem === "IntLit" ? 0 : elem === "Float" ? 1 : 2;
-      return `vel_list_sorted(${list}, ${kind})`;
-    }
-    if (name === "find") {
-      const list = this.temp();
-      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
-      const fnv = this.temp();
-      this.emit(`Vel_Fn ${fnv} = ${this.expr(args[1]!)};`);
-      const elemType = listElemType(exprType(args[0]!))!;
-      const fnType = exprType(args[1]!);
-      const idx = this.temp();
-      this.emit(`int64_t ${idx} = -1;`);
-      const i = this.temp();
-      this.emit(`for (int64_t ${i} = 0; ${i} < vel_list_len(${list}); ${i}++) {`);
-      this.indent++;
-      const item = this.temp();
-      this.emit(`${cType(elemType)} ${item} = *(((${cType(elemType)}*)vel_list_at(${list}, ${i})));`);
-      const ok = this.callClosure(fnv, fnType, [{ t: item, type: elemType }]);
-      this.emit(`if (${ok}) { ${idx} = ${i}; break; }`);
-      this.indent--;
-      this.emit("}");
-      return idx;
-    }
-    if (name === "sort_by") {
-      const list = this.temp();
-      this.emit(`Vel_List ${list} = ${this.expr(args[0]!)};`);
-      const fnv = this.temp();
-      this.emit(`Vel_Fn ${fnv} = ${this.expr(args[1]!)};`);
-      const elemType = listElemType(exprType(args[0]!))!;
-      const fnType = exprType(args[1]!);
-      const out = this.temp();
-      this.emit(`Vel_List ${out} = vel_list_copy(${list});`);
-      const i = this.temp();
-      this.emit(`for (int64_t ${i} = 1; ${i} < vel_list_len(${out}); ${i}++) {`);
-      this.indent++;
-      const key = this.temp();
-      this.emit(`${cType(elemType)} ${key} = *(((${cType(elemType)}*)vel_list_at(${out}, ${i})));`);
-      const j = this.temp();
-      this.emit(`int64_t ${j} = ${i} - 1;`);
-      this.emit(`while (${j} >= 0) {`);
-      this.indent++;
-      const prev = this.temp();
-      this.emit(`${cType(elemType)} ${prev} = *(((${cType(elemType)}*)vel_list_at(${out}, ${j})));`);
-      const less = this.callClosure(fnv, fnType, [{ t: key, type: elemType }, { t: prev, type: elemType }]);
-      this.emit(`if (!(${less})) break;`);
-      this.emit(`*(((${cType(elemType)}*)vel_list_at(${out}, ${j} + 1))) = ${prev};`);
-      this.emit(`${j}--;`);
-      this.indent--;
-      this.emit("}");
-      this.emit(`*(((${cType(elemType)}*)vel_list_at(${out}, ${j} + 1))) = ${key};`);
-      this.indent--;
-      this.emit("}");
-      return out;
-    }
-    if (name === "abs") {
-      const a = this.expr(args[0]!);
-      const at = exprType(args[0]!);
-      if (at === "Float") return `fabs(${a})`;
-      const v = this.temp();
-      this.emit(`int64_t ${v} = ${a};`);
-      return `(${v} < 0 ? -${v} : ${v})`;
-    }
-    if (name === "floor" || name === "ceil" || name === "round") {
-      return `${name}(${this.expr(args[0]!)})`;
-    }
-    if (name === "min" || name === "max") {
-      const a = this.expr(args[0]!);
-      const b = this.expr(args[1]!);
-      const at = exprType(args[0]!);
-      const ct = at === "Float" ? "double" : "int64_t";
-      const ta = this.temp();
-      const tb = this.temp();
-      this.emit(`${ct} ${ta} = ${a};`);
-      this.emit(`${ct} ${tb} = ${b};`);
-      return name === "min" ? `(${ta} < ${tb} ? ${ta} : ${tb})` : `(${ta} > ${tb} ? ${ta} : ${tb})`;
-    }
-    if (name === "pow") return `pow(${this.expr(args[0]!)}, ${this.expr(args[1]!)})`;
-    if (name === "sqrt") return `sqrt(${this.expr(args[0]!)})`;
-    if (name === "random") return `vel_random(${this.expr(args[0]!)})`;
-    return null;
   }
 
-  builtin(e: Extract<IrExpr, { kind: "builtin" }>): string {
-    const ext = this.extendedBuiltin(e);
-    if (ext !== null) return ext;
+  builtin(e: Extract<IrExpr, { kind: "builtin" }>): Val {
     if (e.name === "assert") {
       const cond = this.expr(e.args[0]!);
-      const msg = e.args[1] ? this.expr(e.args[1]) : "NULL";
-      return `vel_assert(${cond}, INT64_C(${e.pos.line}), ${msg})`;
+      const msg = e.args[1] ? this.expr(e.args[1]) : null;
+      this.emit(`vel_assert(${cond.c}, INT64_C(${e.pos.line}), ${msg ? msg.c : "NULL"});`);
+      this.dropVal(cond);
+      if (msg) this.dropVal(msg);
+      return { c: "((void)0)", type: "Unit" };
     }
     if (e.name === "panic") {
       const msg = this.expr(e.args[0]!);
-      this.emit(`vel_panic(${msg});`);
-      if (e.type === "Unit") return "((void)0)";
-      const t = this.temp();
-      this.emit(`${cType(e.type)} ${t} = ${cZero(e.type)};`);
-      return t;
+      this.emit(`vel_panic(${msg.c});`);
+      this.dropVal(msg);
+      if (e.type === "Unit") return { c: "((void)0)", type: "Unit" };
+      return this.zeroTemp(e.type);
     }
     if (e.name === "parse_int" || e.name === "parse_float") {
       const isInt = e.name === "parse_int";
-      const s = this.temp();
-      this.emit(`const char* ${s} = ${this.expr(e.args[0]!)};`);
+      const s = this.expr(e.args[0]!);
       const out = this.temp();
       this.emit(`${isInt ? "int64_t" : "double"} ${out} = 0;`);
-      const msg = this.temp();
-      this.emit(`const char* ${msg} = vel_str_concat("invalid ${isInt ? "integer" : "float"}: ", ${s});`);
-      const res = this.temp();
-      this.emit(`${cType(e.type)} ${res};`);
-      const ok = isInt ? `vel_try_parse_i64(${s}, &${out})` : `vel_try_parse_f64(${s}, &${out})`;
-      this.emit(`if (${ok}) { ${res} = vel_make_${e.type}_Ok(${out}); } else { ${res} = vel_make_${e.type}_Err(${msg}); }`);
+      const msg = this.ownedTemp("String", `vel_str_concat("invalid ${isInt ? "integer" : "float"}: ", ${s.c})`);
+      const res = this.zeroTemp(e.type);
+      const ok = isInt ? `vel_try_parse_i64(${s.c}, &${out})` : `vel_try_parse_f64(${s.c}, &${out})`;
+      this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out});`);
+      this.dropVal(msg);
+      this.emit(`} else { ${res.c} = vel_make_${e.type}_Err(${msg.c});`);
+      this.transferVal(msg);
+      this.emit("}");
+      this.dropVal(s);
       return res;
     }
     if (e.name === "parse_int_or" || e.name === "parse_float_or") {
       const isInt = e.name === "parse_int_or";
       const s = this.expr(e.args[0]!);
       const d = this.expr(e.args[1]!);
-      return isInt ? `vel_parse_i64_or(${s}, ${d})` : `vel_parse_f64_or(${s}, ${d})`;
+      const res = this.primTemp(isInt ? "Int" : "Float", isInt ? `vel_parse_i64_or(${s.c}, ${d.c})` : `vel_parse_f64_or(${s.c}, ${d.c})`);
+      this.dropVal(s);
+      this.dropVal(d);
+      return res;
     }
-    const a = this.expr(e.args[0]!);
-    const at = e.argTypes[0];
     switch (e.name) {
-      case "len":
-        return at === "String" ? `((int64_t)strlen(${a}))` : `vel_list_len(${a})`;
-      case "str":
-        if (at === "Int") return `vel_str_i64(${a})`;
-        if (at === "Float") return `vel_str_f64(${a})`;
-        if (at === "Bool") return `vel_str_bool(${a})`;
-        return `(${a})`;
-      case "int":
-        return at === "Float" ? `vel_f64_to_i64(${a})` : `vel_str_to_i64(${a})`;
-      case "float":
-        return at === "Int" ? `((double)(${a}))` : `vel_str_to_f64(${a})`;
-      default:
+      case "len": {
+        const a = this.expr(e.args[0]!);
+        const at = e.argTypes[0]!;
+        const res = this.primTemp("Int", at === "String" ? `((int64_t)strlen(${a.c}))` : `vel_list_len(${a.c})`);
+        this.dropVal(a);
+        return res;
+      }
+      case "str": {
+        const a = this.expr(e.args[0]!);
+        const at = e.argTypes[0]!;
+        if (at === "Int") {
+          const res = this.ownedTemp("String", `vel_str_i64(${a.c})`);
+          this.dropVal(a);
+          return res;
+        }
+        if (at === "Float") {
+          const res = this.ownedTemp("String", `vel_str_f64(${a.c})`);
+          this.dropVal(a);
+          return res;
+        }
+        if (at === "Bool") {
+          const res = this.ownedTemp("String", `vel_str_bool(${a.c})`);
+          this.dropVal(a);
+          return res;
+        }
+        return a;
+      }
+      case "int": {
+        const a = this.expr(e.args[0]!);
+        const at = e.argTypes[0]!;
+        const res = this.primTemp("Int", at === "Float" ? `vel_f64_to_i64(${a.c})` : `vel_str_to_i64(${a.c})`);
+        this.dropVal(a);
+        return res;
+      }
+      case "float": {
+        const a = this.expr(e.args[0]!);
+        const at = e.argTypes[0]!;
+        const res = this.primTemp("Float", at === "Int" ? `((double)(${a.c}))` : `vel_str_to_f64(${a.c})`);
+        this.dropVal(a);
+        return res;
+      }
+      default: {
+        const ext = this.extendedBuiltin(e);
+        if (ext !== null) return ext;
         throw new Error(`internal error: unknown builtin ${e.name}`);
+      }
     }
   }
 
-  collection(e: Extract<IrExpr, { kind: "collection" }>): string {
+  collection(e: Extract<IrExpr, { kind: "collection" }>): Val {
     const keyType = e.keyType;
     const keyC = cType(keyType);
     const valC = cType(e.valueType);
-    const kind = keyKindOf(keyType);
+    const addrOf = (v: Val, type: IrType): string => {
+      if (v.slot && v.slot.active) return `&(${v.c})`;
+      const tmp = this.temp();
+      this.emit(`${cType(type)} ${tmp} = ${v.c};`);
+      return `&${tmp}`;
+    };
     if (e.op === "new") {
-      return `vel_map_new(${kind}, ${cSize(keyType)}, ${cSize(e.valueType)})`;
+      return this.ownedTemp(exprType(e), `vel_map_new(&${opsSym(keyType)}, &${opsSym(e.valueType)})`);
     }
-    const m = this.temp();
-    this.emit(`Vel_Map ${m} = ${this.expr(e.base!)};`);
+    const m = this.expr(e.base!);
     if (e.op === "insert" || e.op === "add") {
-      const key = this.temp();
-      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      const key = this.expr(e.args[0]!);
+      const kAddr = addrOf(key, keyType);
       if (e.op === "insert") {
-        const val = this.temp();
-        this.emit(`${valC} ${val} = ${this.expr(e.args[1]!)};`);
-        const old = this.temp();
-        this.emit(`${valC} ${old} = ${cZero(e.valueType)};`);
-        this.emit(`vel_map_insert(${m}, &${key}, &${val}, &${old});`);
+        const val = this.expr(e.args[1]!);
+        const vAddr = addrOf(val, e.valueType);
+        this.emit(`vel_map_insert(${m.c}, ${kAddr}, ${vAddr});`);
+        this.dropVal(val);
+        this.dropVal(key);
       } else {
-        this.emit(`bool ${this.temp()};`);
         const dummy = this.temp();
         this.emit(`bool ${dummy} = true;`);
-        this.emit(`vel_map_insert(${m}, &${key}, &${dummy}, NULL);`);
+        this.emit(`vel_map_insert(${m.c}, ${kAddr}, &${dummy});`);
+        this.dropVal(key);
       }
-      return "((void)0)";
+      this.dropVal(m);
+      return { c: "((void)0)", type: "Unit" };
     }
     if (e.op === "get") {
-      const key = this.temp();
-      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      const key = this.expr(e.args[0]!);
       const out = this.temp();
       this.emit(`${valC} ${out} = ${cZero(e.valueType)};`);
+      const kAddr = addrOf(key, keyType);
       const found = this.temp();
-      this.emit(`bool ${found} = vel_map_get(${m}, &${key}, &${out});`);
-      const res = this.temp();
-      this.emit(`${cType(e.type)} ${res};`);
-      this.emit(`if (${found}) { ${res} = vel_make_${e.type}_Some(${out}); } else { ${res} = vel_make_${e.type}_None(); }`);
+      this.emit(`bool ${found} = vel_map_get(${m.c}, ${kAddr}, &${out});`);
+      this.dropVal(key);
+      this.dropVal(m);
+      const res = this.zeroTemp(e.type);
+      this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Some(${out}); } else { ${res.c} = vel_make_${e.type}_None(); }`);
       return res;
     }
     if (e.op === "get_or") {
-      const key = this.temp();
-      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
-      const def = this.temp();
-      this.emit(`${valC} ${def} = ${this.expr(e.args[1]!)};`);
+      const key = this.expr(e.args[0]!);
+      const def = this.expr(e.args[1]!);
       const out = this.temp();
       this.emit(`${valC} ${out} = ${cZero(e.valueType)};`);
+      const kAddr = addrOf(key, keyType);
       const found = this.temp();
-      this.emit(`bool ${found} = vel_map_get(${m}, &${key}, &${out});`);
-      const res = this.temp();
-      this.emit(`${valC} ${res} = ${found} ? ${out} : ${def};`);
+      this.emit(`bool ${found} = vel_map_get(${m.c}, ${kAddr}, &${out});`);
+      this.dropVal(key);
+      this.dropVal(m);
+      if (isManaged(e.valueType)) {
+        const res = this.zeroTemp(e.valueType);
+        this.emit(`if (${found}) { ${res.c} = ${out};`);
+        this.dropVal(def);
+        this.emit(`} else { ${res.c} = ${def.c};`);
+        this.transferVal(def);
+        this.emit("}");
+        return res;
+      }
+      const res = this.primTemp(e.valueType, `(${found} ? ${out} : ${def.c})`);
+      this.dropVal(def);
       return res;
     }
     if (e.op === "remove") {
-      const key = this.temp();
-      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
-      const oldKey = this.temp();
-      this.emit(`${keyC} ${oldKey} = ${cZero(keyType)};`);
+      const key = this.expr(e.args[0]!);
       const out = this.temp();
       this.emit(`${valC} ${out} = ${cZero(e.valueType)};`);
+      const kAddr = addrOf(key, keyType);
       const found = this.temp();
-      this.emit(`bool ${found} = vel_map_remove(${m}, &${key}, &${oldKey}, &${out});`);
-      const res = this.temp();
+      this.emit(`bool ${found} = vel_map_remove(${m.c}, ${kAddr}, &${out});`);
+      this.dropVal(key);
+      this.dropVal(m);
       if (e.container === "map") {
-        this.emit(`${cType(e.type)} ${res};`);
-        this.emit(`if (${found}) { ${res} = vel_make_${e.type}_Some(${out}); } else { ${res} = vel_make_${e.type}_None(); }`);
-      } else {
-        this.emit(`bool ${res} = ${found};`);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Some(${out}); } else { ${res.c} = vel_make_${e.type}_None(); }`);
+        return res;
       }
-      return res;
+      return { c: found, type: "Bool" };
     }
     if (e.op === "contains") {
-      const key = this.temp();
-      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
-      return `vel_map_contains(${m}, &${key})`;
+      const key = this.expr(e.args[0]!);
+      const kAddr = addrOf(key, keyType);
+      const res = this.primTemp("Bool", `vel_map_contains(${m.c}, ${kAddr})`);
+      this.dropVal(key);
+      this.dropVal(m);
+      return res;
     }
-    if (e.op === "length") return `vel_map_len(${m})`;
-    if (e.op === "is_empty") return `(vel_map_len(${m}) == 0)`;
+    if (e.op === "length") {
+      const res = this.primTemp("Int", `vel_map_len(${m.c})`);
+      this.dropVal(m);
+      return res;
+    }
+    if (e.op === "is_empty") {
+      const res = this.primTemp("Bool", `(vel_map_len(${m.c}) == 0)`);
+      this.dropVal(m);
+      return res;
+    }
     if (e.op === "clear") {
-      this.emit(`vel_map_clear(${m});`);
-      return "((void)0)";
+      this.emit(`vel_map_clear(${m.c});`);
+      this.dropVal(m);
+      return { c: "((void)0)", type: "Unit" };
     }
     if (e.op === "keys" || e.op === "to_list") {
-      const out = this.temp();
-      this.emit(`Vel_List ${out} = vel_map_keys(${m});`);
-      return out;
+      const res = this.ownedTemp(exprType(e), `vel_map_keys(${m.c})`);
+      this.dropVal(m);
+      return res;
     }
     if (e.op === "values") {
-      const out = this.temp();
-      this.emit(`Vel_List ${out} = vel_map_values(${m});`);
-      return out;
+      const res = this.ownedTemp(exprType(e), `vel_map_values(${m.c})`);
+      this.dropVal(m);
+      return res;
     }
     throw new Error(`internal error: unknown collection op ${e.op}`);
   }
 
-  expr(e: IrExpr): string {
+  expr(e: IrExpr): Val {
     switch (e.kind) {
       case "int":
-        return `INT64_C(${e.value.toString()})`;
+        return { c: `INT64_C(${e.value.toString()})`, type: "Int" };
       case "float":
-        return cFloat(e.value);
+        return { c: cFloat(e.value), type: "Float" };
       case "bool":
-        return e.value ? "true" : "false";
+        return { c: e.value ? "true" : "false", type: "Bool" };
       case "string":
-        return escapeC(e.value);
-      case "var":
-        return this.lookup(e.name);
+        return { c: this.lits.use(e.value), type: "String" };
+      case "var": {
+        const cname = this.lookup(e.name);
+        if (!isManaged(e.type)) return { c: cname, type: e.type };
+        return this.cloneTemp(e.type, cname);
+      }
       case "call": {
-        const args = e.args.map((a) => this.expr(a));
-        return `${cFnName(e.name)}(${args.join(", ")})`;
+        const args = this.evalArgs(e.args);
+        if (e.type === "Unit") {
+          this.emit(`${cFnName(e.name)}(${args.map((a) => a.c).join(", ")});`);
+          this.dropAll(args);
+          return { c: "((void)0)", type: "Unit" };
+        }
+        const res = this.ownedTemp(e.type, `${cFnName(e.name)}(${args.map((a) => a.c).join(", ")})`);
+        this.dropAll(args);
+        return res;
       }
       case "closure": {
-        const temps: { t: string; name: string }[] = [];
+        const capVals: { name: string; val: Val }[] = [];
         for (const cap of e.captures) {
-          const v = this.expr(cap.value);
-          const t = this.temp();
-          this.emit(`${cType(cap.type)} ${t} = ${v};`);
-          temps.push({ t, name: cap.name });
+          capVals.push({ name: cap.name, val: this.expr(cap.value) });
         }
         const target = this.mod.functions.find((f) => f.name === e.fnName);
-        const captured = (target?.captures?.length ?? 0) > 0;
+        const captured = (target?.captures?.length ?? 0) > 0 || e.captures.length > 0;
         const fnPtr = captured ? cFnName(e.fnName) : wrapName(e.fnName);
-        const envSize = e.captures.length === 0 ? "0" : `sizeof(${envName(e.fnName)})`;
-        const cl = this.temp();
-        this.emit(`Vel_Fn ${cl} = vel_closure_new((void*)${fnPtr}, ${envSize});`);
-        if (e.captures.length > 0) {
-          for (const item of temps) {
-            this.emit(`((${envName(e.fnName)}*)${cl}->env)->c_${item.name} = ${item.t};`);
-          }
+        const envSize = captured ? `sizeof(${envName(e.fnName)})` : "0";
+        const ops = captured ? `&vel_cops_${cId(e.fnName)}` : "NULL";
+        const cl = this.ownedTemp(e.type, `vel_closure_new((void*)${fnPtr}, ${envSize}, ${ops})`);
+        for (const item of capVals) {
+          this.emit(`((${envName(e.fnName)}*)${cl.c}->env)->c_${item.name} = ${item.val.c};`);
+          this.transferVal(item.val);
         }
         return cl;
       }
       case "call_fn": {
-        const callee = this.temp();
-        const cv = this.expr(e.callee);
-        this.emit(`Vel_Fn ${callee} = ${cv};`);
-        const argTemps: { t: string; type: IrType }[] = [];
-        for (const a of e.args) {
-          const at = exprType(a);
-          const v = this.expr(a);
-          const t = this.temp();
-          this.emit(`${cType(at)} ${t} = ${v};`);
-          argTemps.push({ t, type: at });
-        }
-        return this.callClosure(callee, e.fnType, argTemps);
+        const callee = this.expr(e.callee);
+        const args = this.evalArgs(e.args);
+        const res = this.callClosureRaw(callee, e.fnType, args.map((a) => a.c));
+        this.dropVal(callee);
+        this.dropAll(args);
+        return res;
       }
       case "map":
       case "filter":
@@ -746,125 +1135,176 @@ class CFunction {
         const arg = this.expr(e.arg);
         switch (e.argType) {
           case "Int":
-            return `vel_print_i64(${arg})`;
+            this.emit(`vel_print_i64(${arg.c});`);
+            break;
           case "Float":
-            return `vel_print_f64(${arg})`;
+            this.emit(`vel_print_f64(${arg.c});`);
+            break;
           case "Bool":
-            return `vel_print_bool(${arg})`;
+            this.emit(`vel_print_bool(${arg.c});`);
+            break;
           default:
-            return `vel_print_str(${arg})`;
+            this.emit(`vel_print_str(${arg.c});`);
+            break;
         }
+        this.dropVal(arg);
+        return { c: "((void)0)", type: "Unit" };
       }
       case "unary": {
         const operand = this.expr(e.operand);
-        if (e.op === "-") return `(-(${operand}))`;
-        return `(!(${operand}))`;
+        const res = e.op === "-" ? `(-(${operand.c}))` : `(!(${operand.c}))`;
+        this.dropVal(operand);
+        return { c: res, type: e.type };
       }
       case "binary":
         return this.binary(e);
       case "struct_lit": {
-        const fields = e.fields.map((f) => `.f_${f.name} = ${this.expr(f.value)}`);
-        return `((Vel_${e.name}){ ${fields.join(", ")} })`;
+        const fieldVals = e.fields.map((f) => ({ name: f.name, val: this.expr(f.value) }));
+        const res = this.zeroTemp(e.type);
+        for (const f of fieldVals) {
+          this.emit(`${res.c}.f_${f.name} = ${f.val.c};`);
+          this.transferVal(f.val);
+        }
+        return res;
       }
       case "field": {
         const base = this.expr(e.base);
-        return `((${base}).f_${e.field})`;
+        let res: Val;
+        if (isManaged(e.type)) {
+          res = this.cloneTemp(e.type, `(${base.c}).f_${e.field}`);
+        } else {
+          res = this.primTemp(e.type, `(${base.c}).f_${e.field}`);
+        }
+        this.dropVal(base);
+        return res;
       }
       case "variant": {
-        const args = e.args.map((a) => this.expr(a));
-        return `vel_make_${e.enumName}_${e.variant}(${args.join(", ")})`;
+        const args = this.evalArgs(e.args);
+        const res = this.ownedTemp(e.type, `vel_make_${e.enumName}_${e.variant}(${args.map((a) => a.c).join(", ")})`);
+        for (const a of args) this.transferVal(a);
+        return res;
       }
       case "match":
         return this.match(e);
       case "try": {
-        const t = this.temp();
-        this.emit(`${cType(e.enumName)} ${t} = ${this.expr(e.expr)};`);
-        this.emit(`if (${t}.tag == 1) {`);
+        const inner = this.expr(e.expr);
+        this.emit(`if (${inner.c}.tag == 1) {`);
         this.indent++;
         const retName = cType(this.fn.returnType).replace(/^Vel_/, "");
         if (e.enumKind === "result") {
-          this.emit(`return vel_make_${retName}_Err(${t}.data.v_Err._0);`);
+          this.emitCleanupFrames(0, inner.slot);
+          this.emit("vel_cycle_maybe_collect();");
+          this.emit(`return vel_make_${retName}_Err(${inner.c}.data.v_Err._0);`);
         } else {
+          this.emitCleanupFrames(0);
+          this.emit("vel_cycle_maybe_collect();");
           this.emit(`return vel_make_${retName}_None();`);
         }
         this.indent--;
         this.emit("}");
-        return e.enumKind === "result" ? `${t}.data.v_Ok._0` : `${t}.data.v_Some._0`;
+        const payload = e.enumKind === "result" ? `${inner.c}.data.v_Ok._0` : `${inner.c}.data.v_Some._0`;
+        const res = isManaged(e.type) ? this.cloneTemp(e.type, payload) : this.primTemp(e.type, payload);
+        this.dropVal(inner);
+        return res;
       }
       case "if_expr":
         return this.ifExpr(e);
       case "list": {
-        const t = this.temp();
-        this.emit(`Vel_List ${t} = vel_list_new((int64_t)sizeof(${cType(e.elemType)}));`);
+        const res = this.ownedTemp(e.type, `vel_list_new(&${opsSym(e.elemType)})`);
         for (const el of e.elems) {
           const v = this.expr(el);
           const item = this.temp();
-          this.emit(`${cType(e.elemType)} ${item} = ${v};`);
-          this.emit(`vel_list_push(${t}, &${item});`);
+          this.emit(`${cType(e.elemType)} ${item} = ${v.c};`);
+          this.transferVal(v);
+          this.emit(`vel_list_push(${res.c}, &${item});`);
         }
-        return t;
+        return res;
       }
       case "index": {
         const base = this.expr(e.base);
         const idx = this.expr(e.index);
-        return `(*(((${cType(e.elemType)}*)vel_list_at(${base}, ${idx}))))`;
+        const at = `(*(((${cType(e.elemType)}*)vel_list_at(${base.c}, ${idx.c}))))`;
+        const res = isManaged(e.elemType) ? this.cloneTemp(e.elemType, at) : this.primTemp(e.elemType, at);
+        this.dropVal(base);
+        this.dropVal(idx);
+        return res;
       }
       case "push": {
         const list = this.expr(e.list);
         const value = this.expr(e.value);
         const item = this.temp();
-        this.emit(`${cType(e.elemType)} ${item} = ${value};`);
-        this.emit(`vel_list_push(${list}, &${item});`);
-        return "((void)0)";
+        this.emit(`${cType(e.elemType)} ${item} = ${value.c};`);
+        this.transferVal(value);
+        this.emit(`vel_list_push(${list.c}, &${item});`);
+        this.dropVal(list);
+        return { c: "((void)0)", type: "Unit" };
       }
       case "web":
         throw new Error("internal error: web call reached the C back end");
       case "io": {
-        const a = e.args.map((x) => this.expr(x));
+        const a = this.evalArgs(e.args);
         switch (e.op) {
           case "read_file": {
             const out = this.temp();
-            const err = this.temp();
-            const res = this.temp();
+            const errv = this.temp();
             this.emit(`const char* ${out} = NULL;`);
-            this.emit(`const char* ${err} = NULL;`);
-            this.emit(`${cType(e.type)} ${res};`);
-            this.emit(`if (vel_io_try_read_file(${a[0]}, &${out}, &${err})) { ${res} = vel_make_${e.type}_Ok(${out}); } else { ${res} = vel_make_${e.type}_Err(${err}); }`);
+            this.emit(`const char* ${errv} = NULL;`);
+            const found = this.temp();
+            this.emit(`bool ${found} = vel_io_try_read_file(${a[0]!.c}, &${out}, &${errv});`);
+            this.dropAll(a);
+            const res = this.zeroTemp(e.type);
+            this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
             return res;
           }
           case "write_file": {
-            const err = this.temp();
-            const res = this.temp();
-            this.emit(`const char* ${err} = NULL;`);
-            this.emit(`${cType(e.type)} ${res};`);
-            this.emit(`if (vel_io_try_write_file(${a[0]}, ${a[1]}, 0, &${err})) { ${res} = vel_make_${e.type}_Ok(true); } else { ${res} = vel_make_${e.type}_Err(${err}); }`);
+            const errv = this.temp();
+            this.emit(`const char* ${errv} = NULL;`);
+            const found = this.temp();
+            this.emit(`bool ${found} = vel_io_try_write_file(${a[0]!.c}, ${a[1]!.c}, 0, &${errv});`);
+            this.dropAll(a);
+            const res = this.zeroTemp(e.type);
+            this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
             return res;
           }
           case "append_file":
-            this.emit(`vel_io_write_file(${a[0]}, ${a[1]}, 1);`);
-            return "((void)0)";
-          case "file_exists":
-            return `vel_io_file_exists(${a[0]})`;
+            this.emit(`vel_io_write_file(${a[0]!.c}, ${a[1]!.c}, 1);`);
+            this.dropAll(a);
+            return { c: "((void)0)", type: "Unit" };
+          case "file_exists": {
+            const res = this.primTemp("Bool", `vel_io_file_exists(${a[0]!.c})`);
+            this.dropAll(a);
+            return res;
+          }
           case "remove_file":
-            this.emit(`vel_io_remove_file(${a[0]});`);
-            return "((void)0)";
+            this.emit(`vel_io_remove_file(${a[0]!.c});`);
+            this.dropAll(a);
+            return { c: "((void)0)", type: "Unit" };
           case "make_dir":
-            this.emit(`vel_io_make_dir(${a[0]});`);
-            return "((void)0)";
-          case "list_dir":
-            return `vel_io_list_dir(${a[0]})`;
+            this.emit(`vel_io_make_dir(${a[0]!.c});`);
+            this.dropAll(a);
+            return { c: "((void)0)", type: "Unit" };
+          case "list_dir": {
+            const res = this.ownedTemp(e.type, `vel_io_list_dir(${a[0]!.c})`);
+            this.dropAll(a);
+            return res;
+          }
           case "args":
-            return "vel_io_args()";
-          case "env":
-            return `vel_io_env(${a[0]})`;
+            return this.ownedTemp(e.type, "vel_io_args()");
+          case "env": {
+            const res = this.ownedTemp(e.type, `vel_io_env(${a[0]!.c})`);
+            this.dropAll(a);
+            return res;
+          }
           case "read_line":
-            return "vel_io_read_line()";
+            return this.ownedTemp(e.type, "vel_io_read_line()");
           case "print":
-            this.emit(`vel_io_print(${a[0]});`);
-            return "((void)0)";
+            this.emit(`vel_io_print(${a[0]!.c});`);
+            this.dropAll(a);
+            return { c: "((void)0)", type: "Unit" };
           case "eprintln":
-            this.emit(`vel_io_eprintln(${a[0]});`);
-            return "((void)0)";
+            this.emit(`vel_io_eprintln(${a[0]!.c});`);
+            this.dropAll(a);
+            return { c: "((void)0)", type: "Unit" };
           default:
             throw new Error(`internal error: unknown io op ${e.op}`);
         }
@@ -1050,8 +1490,113 @@ function rejectWebProgram(mod: IrModule): void {
   for (const fn of mod.functions) visitBlock(fn.body);
 }
 
+function emitStructOps(st: { name: string; fields: { name: string; type: IrType }[] }, out: string[]): void {
+  const id = cId(st.name);
+  const t = `Vel_${st.name}`;
+  out.push(`static void vel_clone_${id}(void* dst_v, const void* src_v) {`);
+  out.push(`    ${t}* dst = (${t}*)dst_v;`);
+  out.push(`    const ${t}* src = (const ${t}*)src_v;`);
+  for (const f of st.fields) {
+    out.push(`    vel_ops_clone(&${opsSym(f.type)}, &(dst->f_${f.name}), &(src->f_${f.name}));`);
+  }
+  out.push("}");
+  out.push(`static void vel_drop_${id}(void* v_v) {`);
+  out.push(`    ${t}* v = (${t}*)v_v;`);
+  for (const f of st.fields) {
+    out.push(`    vel_ops_drop(&${opsSym(f.type)}, &(v->f_${f.name}));`);
+  }
+  out.push("}");
+  out.push(`static void vel_trace_${id}(void* v_v, Vel_VisitFn visit) {`);
+  out.push(`    ${t}* v = (${t}*)v_v;`);
+  for (const f of st.fields) {
+    out.push(`    vel_ops_trace(&${opsSym(f.type)}, &(v->f_${f.name}), visit);`);
+  }
+  out.push("}");
+  out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id} };`);
+}
+
+function emitEnumOps(en: { name: string; variants: { name: string; fields: IrType[] }[] }, out: string[]): void {
+  const id = cId(en.name);
+  const t = `Vel_${en.name}`;
+  out.push(`static void vel_clone_${id}(void* dst_v, const void* src_v) {`);
+  out.push(`    ${t}* dst = (${t}*)dst_v;`);
+  out.push(`    const ${t}* src = (const ${t}*)src_v;`);
+  out.push("    dst->tag = src->tag;");
+  out.push("    switch (src->tag) {");
+  for (let k = 0; k < en.variants.length; k++) {
+    const v = en.variants[k]!;
+    if (v.fields.length === 0) continue;
+    out.push(`    case ${k}: {`);
+    for (let i = 0; i < v.fields.length; i++) {
+      out.push(`        vel_ops_clone(&${opsSym(v.fields[i]!)}, &(dst->data.v_${v.name}._${i}), &(src->data.v_${v.name}._${i}));`);
+    }
+    out.push("        break;");
+    out.push("    }");
+  }
+  out.push("    default: break;");
+  out.push("    }");
+  out.push("}");
+  out.push(`static void vel_drop_${id}(void* v_v) {`);
+  out.push(`    ${t}* v = (${t}*)v_v;`);
+  out.push("    switch (v->tag) {");
+  for (let k = 0; k < en.variants.length; k++) {
+    const v = en.variants[k]!;
+    if (v.fields.length === 0) continue;
+    out.push(`    case ${k}: {`);
+    for (let i = 0; i < v.fields.length; i++) {
+      out.push(`        vel_ops_drop(&${opsSym(v.fields[i]!)}, &(v->data.v_${v.name}._${i}));`);
+    }
+    out.push("        break;");
+    out.push("    }");
+  }
+  out.push("    default: break;");
+  out.push("    }");
+  out.push("}");
+  out.push(`static void vel_trace_${id}(void* v_v, Vel_VisitFn visit) {`);
+  out.push(`    ${t}* v = (${t}*)v_v;`);
+  out.push("    switch (v->tag) {");
+  for (let k = 0; k < en.variants.length; k++) {
+    const v = en.variants[k]!;
+    if (v.fields.length === 0) continue;
+    out.push(`    case ${k}: {`);
+    for (let i = 0; i < v.fields.length; i++) {
+      out.push(`        vel_ops_trace(&${opsSym(v.fields[i]!)}, &(v->data.v_${v.name}._${i}), visit);`);
+    }
+    out.push("        break;");
+    out.push("    }");
+  }
+  out.push("    default: break;");
+  out.push("    }");
+  out.push("}");
+  out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id} };`);
+}
+
 export function generateC(mod: IrModule, entry: string = "main"): string {
   rejectWebProgram(mod);
+  const lits = new CLiterals();
+  const cfuns = mod.functions.map((fn) => {
+    const f = new CFunction(fn, mod, lits);
+    f.pushVarScope();
+    const paramDecls: string[] = [];
+    if ((fn.captures?.length ?? 0) > 0) paramDecls.push("void* vel_env");
+    for (const p of fn.params) {
+      paramDecls.push(`${cType(p.type)} ${f.bind(p.name)}`);
+    }
+    if (fn.captures && fn.captures.length > 0) {
+      for (const cap of fn.captures) {
+        const cname = f.bind(cap.name);
+        f.emit(`${cType(cap.type)} ${cname} = ((${envName(fn.name)}*)vel_env)->c_${cap.name};`);
+      }
+    }
+    const header = `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
+    f.block(fn.body);
+    if (fn.returnType !== "Unit") {
+      f.emit(`return ${cZero(fn.returnType)};`);
+    }
+    f.popVarScope();
+    return { fn, header, lines: f.lines };
+  });
+
   const out: string[] = [];
   out.push("/* Generated by the Velith compiler. Do not edit. */");
   out.push(C_RUNTIME.trimEnd());
@@ -1086,14 +1631,40 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
       out.push(`    Vel_${en.name} r;`);
       out.push(`    r.tag = ${k};`);
       for (let i = 0; i < v.fields.length; i++) out.push(`    r.data.v_${v.name}._${i} = p${i};`);
-      out.push(`    return r;`);
-      out.push(`}`);
+      out.push("    return r;");
+      out.push("}");
+    }
+  }
+  for (const d of decls) {
+    if (d.kind === "struct") {
+      emitStructOps(mod.structs.find((s) => s.name === d.name)!, out);
+    } else {
+      emitEnumOps(mod.enums.find((e) => e.name === d.name)!, out);
     }
   }
   for (const fn of mod.functions) {
     if ((fn.captures?.length ?? 0) === 0) continue;
     const fields = fn.captures!.map((c) => `${cType(c.type)} c_${c.name};`).join(" ");
     out.push(`typedef struct ${envName(fn.name)} { ${fields} } ${envName(fn.name)};`);
+    const id = cId(fn.name);
+    out.push(`static void vel_trace_env_${id}(Vel_Closure* c, Vel_VisitFn visit) {`);
+    out.push(`    ${envName(fn.name)}* e = (${envName(fn.name)}*)c->env;`);
+    for (const cap of fn.captures!) {
+      out.push(`    vel_ops_trace(&${opsSym(cap.type)}, &(e->c_${cap.name}), visit);`);
+    }
+    out.push("}");
+    out.push(`static void vel_drop_env_${id}(Vel_Closure* c) {`);
+    out.push(`    ${envName(fn.name)}* e = (${envName(fn.name)}*)c->env;`);
+    for (const cap of fn.captures!) {
+      out.push(`    vel_ops_drop(&${opsSym(cap.type)}, &(e->c_${cap.name}));`);
+    }
+    out.push("}");
+    out.push(`static const Vel_ClosureOps vel_cops_${id} = { vel_trace_env_${id}, vel_drop_env_${id} };`);
+  }
+  const litLines = lits.emitLines();
+  if (litLines.length > 0) {
+    out.push("");
+    out.push(...litLines);
   }
   out.push("");
   for (const fn of mod.functions) out.push(`${signature(fn)};`);
@@ -1108,25 +1679,9 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
     out.push("}");
   }
   out.push("");
-  for (const fn of mod.functions) {
-    const f = new CFunction(fn, mod);
-    f.pushScope();
-    const paramDecls: string[] = [];
-    if ((fn.captures?.length ?? 0) > 0) paramDecls.push("void* vel_env");
-    for (const p of fn.params) {
-      paramDecls.push(`${cType(p.type)} ${f.bind(p.name)}`);
-    }
-    if (fn.captures && fn.captures.length > 0) {
-      for (const cap of fn.captures) {
-        const cname = f.bind(cap.name);
-        f.emit(`${cType(cap.type)} ${cname} = ((${envName(fn.name)}*)vel_env)->c_${cap.name};`);
-      }
-    }
-    const header = `static ${cType(fn.returnType)} ${cFnName(fn.name)}(${paramDecls.length === 0 ? "void" : paramDecls.join(", ")})`;
-    out.push(`${header} {`);
-    f.block(fn.body);
-    f.popScope();
-    for (const line of f.lines) out.push(line);
+  for (const cf of cfuns) {
+    out.push(`${cf.header} {`);
+    out.push(...cf.lines);
     out.push("}");
     out.push("");
   }
@@ -1135,9 +1690,12 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   out.push("int main(int argc, char** argv) {");
   out.push("    vel_io_set_args(argc, argv);");
   if (mainFn.returnType === "Int") {
-    out.push(`    return (int)${cFnName(entry)}();`);
+    out.push(`    int vel_rc = (int)${cFnName(entry)}();`);
+    out.push("    vel_cycle_collect();");
+    out.push("    return vel_rc;");
   } else {
     out.push(`    ${cFnName(entry)}();`);
+    out.push("    vel_cycle_collect();");
     out.push("    return 0;");
   }
   out.push("}");

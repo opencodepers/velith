@@ -114,8 +114,9 @@ Iteration order is deterministic and stable on both back ends:
   `Map<String, String>` or `Set<String>` in a loop of 100,000 iterations
   stays at a flat memory size (covered by `compiler/tests/v016.test.ts`).
 - On **C**, `Vel_Map` is a generic runtime hash table (`vel_map_*` helpers)
-  allocated with `malloc`. The C back end still does not free heap memory
-  (chapter 04); the table contents and order match Wasm.
+  allocated with `malloc`. Since v0.17 the C back end reference-counts the
+  headers, key/value arrays, buckets, keys and values and collects cycles
+  (chapter 18, D-0040); the table contents and order match Wasm.
 
 ## Diagnostics and tools
 

@@ -146,5 +146,5 @@ with different seeds to get a sequence.
 - E0316 reserves all new built-in names.
 - `insert`/`remove_at`/`pop` on an empty/out-of-range list stop with a clear
   runtime error on both back ends.
-- C still does not free heap memory; Wasm reference cycles are still not
-  collected.
+- Since v0.17 the C back end frees heap memory and collects cycles (chapter
+  18, D-0040); Wasm reference cycles are still not collected.

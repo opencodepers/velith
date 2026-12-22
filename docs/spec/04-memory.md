@@ -7,16 +7,23 @@ structs/enums are freed at scope end and their blocks are reused. v0.11 adds
 reference-counted closures and function-value fields to the same Wasm heap;
 v0.12 moves `web::on` closure references into the loader registry (one per
 element and event) and replaces/drops the old closure on rebind;
-enums are also ordinary struct fields and list elements. The C back end still
-does not free heap memory (known limit). The automatic manager
-below is the long-term design and is marked planned where not yet built.
+enums are also ordinary struct fields and list elements. v0.16 adds
+reference-counted `Map` and `Set` tables to Wasm and C. v0.17 adds
+reference counting and a cycle collector to the C back end, so native
+binary programs free strings, lists, maps, sets, closures, captured
+environments, enum payloads and structs that hold them; the full C rule and
+its leak harness are in [18-native-memory.md](18-native-memory.md). The
+automatic manager description below is the original phase 2 design and is
+marked planned where not yet built.
 
 ## Principles
 
 1. **Safe by default.** Safe Velith code cannot read freed memory, read past
    the end of a buffer, or use a null pointer.
 2. **No pauses.** Memory is freed as soon as it is no longer used. There is
-   no stop-the-world garbage collector.
+   no stop-the-world garbage collector. The C cycle collector is a small
+   trial-deletion pass over the live heap at collection points, not a
+   concurrent tracing GC.
 3. **Explicit when it matters.** Low-level control (raw pointers, manual
    allocation) lives in `unsafe` blocks and in the C ABI layer.
 4. **Predictable cost.** Copying and freeing are visible in the type and in
@@ -35,7 +42,7 @@ below is the long-term design and is marked planned where not yet built.
 | Enum | a tag plus a union of the variant payloads | copy |
 | `List<T>` | handle (pointer) to a heap block: length, capacity, element size, data | copy of the handle; the data is shared |
 | A string made by `str` | heap buffer owned by the runtime | copy of the reference |
-| Function value `fn(...) -> T` | Wasm: reference-counted closure block (table index, env-drop index, captured slots); C: `Vel_Closure` (function pointer plus environment copy) | copy of the reference (Wasm retains; C copies the pointer) |
+| Function value `fn(...) -> T` | Wasm: reference-counted closure block (table index, env-drop index, captured slots); C: reference-counted `Vel_Closure` (function pointer, env drop/trace ops, captured slots) | copy of the reference (both back ends retain) |
 
 - Primitive values and structs have value semantics. Assignment copies the
   value.
@@ -57,22 +64,39 @@ below is the long-term design and is marked planned where not yet built.
   the same header: copying a function value retains the closure; dropping it
   releases each captured heap value through a per-target drop function and
   frees the block when the count reaches zero (v0.11).
-- **Known limit (v0.5):** reference cycles (for example a struct that holds
-  a list that holds that struct) are not freed in Wasm; a cycle collector
-  is planned. The C back end still does not free list, string or heap
-  struct/enum memory. In Wasm, linear memory itself never shrinks.
-  Reference counting with a cycle collector is planned (phase 2/3); until
-  it exists, list memory support is experimental.
+- **C (v0.17):** every runtime heap object has a managed header (reference
+  count, kind, object class, registry links and cycle-collector marks).
+  Static string literals are immortal objects with ref count `-1` and are
+  not registered. Every expression yields an owned value; reading a variable
+  clones or retains; parameters and match bindings are borrowed; callers
+  drop argument temps; locals and temporaries drop at scope end, on
+  `break`/`continue` for scopes inside the loop and on `return` for all
+  scopes; field assignment drops the old value. Strings, lists, maps, sets
+  and closures are shared handles (retain/release); structs and enums have
+  value semantics and deep-clone their fields (nested handles retain);
+  list/map/set elements and keys use per-type clone/drop/trace operations.
+  `vel_cycle_collect` is a trial-deletion cycle collector over all
+  registered objects, called at block exits when an allocation threshold is
+  crossed and in full at program exit. A native program that creates and
+  drops a key/value map, strings and a list 1,000,000 times ends with zero
+  live allocated bytes (measured peak 432 bytes, see chapter 18). Generated
+  C stays readable through `vel_ops_clone`, `vel_ops_drop`,
+  `vel_ops_trace`, `vel_retain`/`vel_release`-style runtime helpers.
+- **Known limit (Wasm, v0.5):** reference cycles (for example a struct that
+  holds a list that holds that struct) are not freed in Wasm; the Wasm cycle
+  collector is still planned. In Wasm, linear memory itself never shrinks.
+  **C (v0.17) does collect reference cycles** at collection points and at
+  program exit; see chapter 18 for the exact rule and what is still not
+  freed (for example, cyclic garbage waits for a collection point, and a
+  program that exits through a runtime error stops without cleanup).
 - A `String` is immutable. Two variables can refer to the same string. No
   code can change it, so sharing is safe.
 - v0.1 has no `null`. A function that may have no result will return
-  `Option<T>` (planned, phase 2).
-- v0.1 has no user heap allocation. There is nothing to free.
+  `Option<T>` (planned, phase 2; `Option<T>` is implemented since v0.15).
 
 ## Planned memory management (phase 2 and later)
 
-Heap values (lists, strings built at run time, structs with heap fields,
-closures, tensors) use **automatic reference counting (ARC) with a cycle
+Heap values use **automatic reference counting (ARC) with a cycle
 collector**:
 
 - Each heap object has a reference count.

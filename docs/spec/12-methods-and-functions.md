@@ -191,12 +191,13 @@ Wasm back end (reference counting):
 
 C back end:
 
-- A closure is `Vel_Closure` (function pointer plus an environment copy). The
-  environment is a generated struct per target function; captured values are
-  copied by value (strings and lists copy their handle, structs and enums are
-  copied by value).
-- The C back end does not free heap memory at all yet (documented v0.5
-  limit). Closures and their environments are not freed in C builds.
+- A closure is a reference-counted `Vel_Closure` (function pointer,
+  environment ops and an environment copy). The environment is a generated
+  struct per target function; captured values are owned by the environment
+  (strings and lists retain their handle, structs and enums clone by value).
+- Since v0.17 the C back end frees closures and their captured environments
+  when their last reference drops, and its cycle collector frees cycles
+  through closures (chapter 18, D-0040).
 - `map`, `filter` and `fold` allocate a result list and copy elements with the
   same value semantics as `push`.
 

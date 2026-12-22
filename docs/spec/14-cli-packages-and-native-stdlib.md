@@ -118,8 +118,8 @@ E0401: ``the `io` module works only in native builds``.
 | `print` | `(String) -> Unit` | Writes the string to standard output with no added newline. |
 | `eprintln` | `(String) -> Unit` | Writes the string and one newline to standard error. |
 
-Ownership follows the existing memory rules: the C back end still does not
-free heap memory, and list/string results are ordinary Velith values. Wrong
+Ownership follows the existing memory rules: since v0.17 the C back end
+reference-counts and frees list/string results (chapter 18, D-0040); wrong
 argument count is E0303, wrong argument type is E0301, and an unknown export
 is E0406.
 

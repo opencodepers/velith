@@ -5,6 +5,7 @@ export const C_RUNTIME = `#include <dirent.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,92 +13,303 @@ export const C_RUNTIME = `#include <dirent.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#ifdef VEL_COUNTING_ALLOC
+extern void* vel_count_malloc(size_t n);
+extern void* vel_count_calloc(size_t n, size_t size);
+extern void* vel_count_realloc(void* p, size_t n);
+extern void vel_count_free(void* p);
+#define VEL_ALLOC(n) vel_count_malloc(n)
+#define VEL_CALLOC(n, s) vel_count_calloc((n), (s))
+#define VEL_REALLOC(p, n) vel_count_realloc((p), (n))
+#define VEL_FREE(p) vel_count_free(p)
+#else
+#define VEL_ALLOC(n) malloc(n)
+#define VEL_CALLOC(n, s) calloc((n), (s))
+#define VEL_REALLOC(p, n) realloc((p), (n))
+#define VEL_FREE(p) free(p)
+#endif
+
 static void vel_oom(void) {
     fputs("runtime error: out of memory\\n", stderr);
     exit(1);
 }
 
-static int64_t vel_idiv(int64_t a, int64_t b) {
-    if (b == 0) {
-        fputs("runtime error: division by zero\\n", stderr);
-        exit(1);
+/* Managed heap objects: reference counting plus a cycle collector. */
+typedef struct Vel_Obj Vel_Obj;
+typedef void (*Vel_VisitFn)(Vel_Obj*);
+typedef struct Vel_ObjClass {
+    void (*drop)(Vel_Obj*);
+    void (*free_obj)(Vel_Obj*);
+    void (*trace)(Vel_Obj*, Vel_VisitFn);
+} Vel_ObjClass;
+struct Vel_Obj {
+    int64_t refs;
+    int64_t kind;
+    const Vel_ObjClass* cls;
+    Vel_Obj* prev;
+    Vel_Obj* next;
+    int64_t trial;
+    int64_t mark;
+};
+
+typedef struct Vel_TypeOps {
+    int64_t size;
+    void (*clone)(void* dst, const void* src);
+    void (*drop)(void* val);
+    void (*trace)(void* val, Vel_VisitFn visit);
+} Vel_TypeOps;
+
+static void vel_ops_clone(const Vel_TypeOps* ops, void* dst, const void* src) {
+    if (ops->clone) ops->clone(dst, src);
+    else memcpy(dst, src, (size_t)ops->size);
+}
+
+static void vel_ops_drop(const Vel_TypeOps* ops, void* val) {
+    if (ops->drop) ops->drop(val);
+}
+
+static void vel_ops_trace(const Vel_TypeOps* ops, void* val, Vel_VisitFn visit) {
+    if (ops->trace) ops->trace(val, visit);
+}
+
+static const Vel_TypeOps vel_ops_Int = { (int64_t)sizeof(int64_t), NULL, NULL, NULL };
+static const Vel_TypeOps vel_ops_Float = { (int64_t)sizeof(double), NULL, NULL, NULL };
+static const Vel_TypeOps vel_ops_Bool = { (int64_t)sizeof(bool), NULL, NULL, NULL };
+static const Vel_TypeOps vel_ops_Unit = { 1, NULL, NULL, NULL };
+
+static Vel_Obj* vel_obj_head = NULL;
+static Vel_Obj* vel_obj_tail = NULL;
+static int64_t vel_obj_count = 0;
+static int64_t vel_alloc_since_gc = 0;
+static int64_t vel_gc_limit = 1024;
+static Vel_Obj** vel_gc_stack = NULL;
+static int64_t vel_gc_top = 0;
+
+static void vel_register(Vel_Obj* o) {
+    o->prev = vel_obj_tail;
+    o->next = NULL;
+    if (vel_obj_tail) vel_obj_tail->next = o;
+    else vel_obj_head = o;
+    vel_obj_tail = o;
+    vel_obj_count += 1;
+    vel_alloc_since_gc += 1;
+}
+
+static void vel_unregister(Vel_Obj* o) {
+    if (o->prev) o->prev->next = o->next;
+    else vel_obj_head = o->next;
+    if (o->next) o->next->prev = o->prev;
+    else vel_obj_tail = o->prev;
+    o->prev = NULL;
+    o->next = NULL;
+    vel_obj_count -= 1;
+}
+
+static Vel_Obj* vel_obj_retain(Vel_Obj* o) {
+    if (!o) return NULL;
+    if (o->refs >= 0) o->refs += 1;
+    return o;
+}
+
+static void vel_obj_release(Vel_Obj* o) {
+    if (!o || o->refs < 0) return;
+    o->refs -= 1;
+    if (o->refs == 0) {
+        vel_unregister(o);
+        o->cls->drop(o);
     }
-    if (a == INT64_MIN && b == -1) {
-        return INT64_MIN;
+}
+
+static void vel_gc_mark_visit(Vel_Obj* child) {
+    if (!child || child->refs < 0 || child->mark != 0) return;
+    child->mark = 1;
+    vel_gc_stack[vel_gc_top++] = child;
+}
+
+static void vel_gc_prune_visit(Vel_Obj* child) {
+    if (!child || child->refs < 0 || child->mark == 0) return;
+    child->refs -= 1;
+}
+
+static void vel_gc_trial_visit(Vel_Obj* child) {
+    if (!child || child->refs < 0) return;
+    child->trial -= 1;
+}
+
+/* Trial deletion over all registered objects. Objects with no external root
+   are cyclic garbage; free them as a group without touching each other. */
+static void vel_cycle_collect(void) {
+    int64_t n = vel_obj_count;
+    if (n <= 0) {
+        vel_obj_head = NULL;
+        vel_obj_tail = NULL;
+        vel_obj_count = 0;
+        vel_alloc_since_gc = 0;
+        return;
     }
-    return a / b;
-}
-
-static int64_t vel_irem(int64_t a, int64_t b) {
-    if (b == 0) {
-        fputs("runtime error: remainder by zero\\n", stderr);
-        exit(1);
+    Vel_Obj** all = (Vel_Obj**)VEL_ALLOC((size_t)n * sizeof(Vel_Obj*));
+    if (!all) vel_oom();
+    Vel_Obj** stack = (Vel_Obj**)VEL_ALLOC((size_t)n * sizeof(Vel_Obj*));
+    if (!stack) vel_oom();
+    int64_t count = 0;
+    for (Vel_Obj* o = vel_obj_head; o; o = o->next) {
+        if (count < n) all[count++] = o;
+        o->trial = o->refs;
+        o->mark = 0;
     }
-    if (a == INT64_MIN && b == -1) {
-        return 0;
+    n = count;
+    /* Count internal references by decrementing each child's trial count. */
+    for (int64_t i = 0; i < n; i++) {
+        Vel_Obj* o = all[i];
+        if (o->cls->trace) o->cls->trace(o, vel_gc_trial_visit);
     }
-    return a % b;
-}
-
-static void vel_print_i64(int64_t v) {
-    printf("%" PRId64 "\\n", v);
-}
-
-static void vel_print_f64(double v) {
-    printf("%.15g\\n", v);
-}
-
-static void vel_print_bool(bool v) {
-    puts(v ? "true" : "false");
-}
-
-static void vel_print_str(const char* v) {
-    puts(v);
-}
-
-static void vel_assert(bool c, int64_t line, const char* msg) {
-    if (!c) {
-        if (msg) {
-            fprintf(stderr, "runtime error: assertion failed at line %" PRId64 ": %s\\n", line, msg);
-        } else {
-            fprintf(stderr, "runtime error: assertion failed at line %" PRId64 "\\n", line);
+    vel_gc_stack = stack;
+    vel_gc_top = 0;
+    for (int64_t i = 0; i < n; i++) {
+        Vel_Obj* o = all[i];
+        if (o->trial > 0 && o->mark == 0) {
+            o->mark = 1;
+            vel_gc_stack[vel_gc_top++] = o;
         }
-        exit(1);
     }
+    while (vel_gc_top > 0) {
+        Vel_Obj* o = vel_gc_stack[--vel_gc_top];
+        if (o->cls->trace) o->cls->trace(o, vel_gc_mark_visit);
+    }
+    vel_gc_stack = NULL;
+    /* Release references from garbage objects to live objects. */
+    for (int64_t i = 0; i < n; i++) {
+        Vel_Obj* o = all[i];
+        if (o->mark == 0 && o->cls->trace) o->cls->trace(o, vel_gc_prune_visit);
+    }
+    /* Free the garbage group. */
+    for (int64_t i = 0; i < n; i++) {
+        Vel_Obj* o = all[i];
+        if (o->mark == 0) {
+            vel_unregister(o);
+            o->refs = 0;
+            o->cls->free_obj(o);
+        }
+    }
+    VEL_FREE(all);
+    VEL_FREE(stack);
+    vel_alloc_since_gc = 0;
+    vel_gc_limit = vel_obj_count > 1024 ? vel_obj_count : 1024;
+}
+
+static void vel_cycle_maybe_collect(void) {
+    if (vel_alloc_since_gc >= vel_gc_limit) {
+        vel_cycle_collect();
+    }
+}
+
+/* Strings: data pointer preceded by a Vel_Obj header. Literals are immortal
+   static objects with refs = -1 and are not registered. */
+typedef struct {
+    Vel_Obj obj;
+    char data[];
+} Vel_StrObj;
+
+#define VEL_STR_HDR(s) ((Vel_Obj*)((char*)(s) - sizeof(Vel_Obj)))
+
+static void vel_str_free_obj(Vel_Obj* o) {
+    VEL_FREE(o);
+}
+
+static void vel_str_cls_trace(Vel_Obj* o, Vel_VisitFn visit) {
+    (void)o;
+    (void)visit;
+}
+
+static const Vel_ObjClass vel_cls_str = { vel_str_free_obj, vel_str_free_obj, vel_str_cls_trace };
+
+static const char* vel_str_alloc(size_t n) {
+    Vel_StrObj* o = (Vel_StrObj*)VEL_ALLOC(sizeof(Vel_Obj) + n + 1);
+    if (!o) vel_oom();
+    o->obj.refs = 1;
+    o->obj.kind = 1;
+    o->obj.cls = &vel_cls_str;
+    o->obj.prev = NULL;
+    o->obj.next = NULL;
+    o->obj.trial = 0;
+    o->obj.mark = 0;
+    vel_register(&o->obj);
+    o->data[n] = '\\0';
+    return o->data;
+}
+
+static const char* vel_str_retain(const char* s) {
+    if (!s) return s;
+    Vel_Obj* o = VEL_STR_HDR(s);
+    if (o->refs >= 0) o->refs += 1;
+    return s;
+}
+
+static void vel_str_release(const char* s) {
+    if (!s) return;
+    Vel_Obj* o = VEL_STR_HDR(s);
+    if (o->refs < 0) return;
+    o->refs -= 1;
+    if (o->refs == 0) {
+        vel_unregister(o);
+        o->cls->drop(o);
+    }
+}
+
+static void vel_str_clone_val(void* dst, const void* src) {
+    const char* s = *(const char* const*)src;
+    *(const char**)dst = vel_str_retain(s);
+}
+
+static void vel_str_drop_val(void* val) {
+    const char* s = *(const char* const*)val;
+    vel_str_release(s);
+}
+
+static void vel_str_trace_val(void* val, Vel_VisitFn visit) {
+    const char* s = *(const char* const*)val;
+    if (s) {
+        Vel_Obj* o = VEL_STR_HDR(s);
+        if (o->refs >= 0) visit(o);
+    }
+}
+
+static const Vel_TypeOps vel_ops_String = { (int64_t)sizeof(const char*), vel_str_clone_val, vel_str_drop_val, vel_str_trace_val };
+
+#define VEL_STATIC_STR(name, text) static struct { Vel_Obj obj; char data[sizeof(text)]; } name = { { -1, 1, &vel_cls_str, NULL, NULL, 0, 0 }, text }
+
+VEL_STATIC_STR(vel_rt_true, "true");
+VEL_STATIC_STR(vel_rt_false, "false");
+VEL_STATIC_STR(vel_rt_empty, "");
+
+static const char* vel_copy_bytes(const char* s, size_t n) {
+    const char* out = vel_str_alloc(n);
+    if (n > 0) memcpy((char*)out, s, n);
+    return out;
 }
 
 static const char* vel_str_i64(int64_t v) {
-    char* buf = (char*)malloc(32);
-    if (!buf) {
-        vel_oom();
-    }
-    snprintf(buf, 32, "%" PRId64, v);
-    return buf;
+    const char* out = vel_str_alloc(31);
+    snprintf((char*)out, 32, "%" PRId64, v);
+    return out;
 }
 
 static const char* vel_str_f64(double v) {
-    char* buf = (char*)malloc(40);
-    if (!buf) {
-        vel_oom();
-    }
-    snprintf(buf, 40, "%.15g", v);
-    return buf;
+    const char* out = vel_str_alloc(39);
+    snprintf((char*)out, 40, "%.15g", v);
+    return out;
 }
 
 static const char* vel_str_bool(bool v) {
-    return v ? "true" : "false";
+    return v ? vel_rt_true.data : vel_rt_false.data;
 }
 
 static const char* vel_str_concat(const char* a, const char* b) {
     size_t la = strlen(a);
     size_t lb = strlen(b);
-    char* out = (char*)malloc(la + lb + 1);
-    if (!out) {
-        vel_oom();
-    }
-    memcpy(out, a, la);
-    memcpy(out + la, b, lb);
-    out[la + lb] = '\\0';
+    const char* out = vel_str_alloc(la + lb);
+    memcpy((char*)out, a, la);
+    memcpy((char*)out + la, b, lb);
     return out;
 }
 
@@ -183,38 +395,125 @@ static void vel_panic(const char* msg) {
     exit(1);
 }
 
-/* Lists: a handle is shared between copies (reference semantics). Memory is not freed yet. */
+static int64_t vel_idiv(int64_t a, int64_t b) {
+    if (b == 0) {
+        fputs("runtime error: division by zero\\n", stderr);
+        exit(1);
+    }
+    if (a == INT64_MIN && b == -1) {
+        return INT64_MIN;
+    }
+    return a / b;
+}
+
+static int64_t vel_irem(int64_t a, int64_t b) {
+    if (b == 0) {
+        fputs("runtime error: remainder by zero\\n", stderr);
+        exit(1);
+    }
+    if (a == INT64_MIN && b == -1) {
+        return 0;
+    }
+    return a % b;
+}
+
+static void vel_print_i64(int64_t v) {
+    printf("%" PRId64 "\\n", v);
+}
+
+static void vel_print_f64(double v) {
+    printf("%.15g\\n", v);
+}
+
+static void vel_print_bool(bool v) {
+    puts(v ? "true" : "false");
+}
+
+static void vel_print_str(const char* v) {
+    puts(v);
+}
+
+static void vel_assert(bool c, int64_t line, const char* msg) {
+    if (!c) {
+        if (msg) {
+            fprintf(stderr, "runtime error: assertion failed at line %" PRId64 ": %s\\n", line, msg);
+        } else {
+            fprintf(stderr, "runtime error: assertion failed at line %" PRId64 "\\n", line);
+        }
+        exit(1);
+    }
+}
+
+/* Lists: shared handle with per-element type operations. */
 typedef struct {
+    Vel_Obj obj;
     int64_t len;
     int64_t cap;
     int64_t elem_size;
+    const Vel_TypeOps* elem_ops;
     void* data;
 } Vel_ListHeader;
 typedef Vel_ListHeader* Vel_List;
 
-static Vel_List vel_list_new(int64_t elem_size) {
-    Vel_List h = (Vel_List)malloc(sizeof(Vel_ListHeader));
-    if (!h) {
-        vel_oom();
+static void vel_list_drop_obj(Vel_Obj* o) {
+    Vel_List h = (Vel_List)o;
+    if (h->elem_ops && h->elem_ops->drop) {
+        for (int64_t i = 0; i < h->len; i++) {
+            vel_ops_drop(h->elem_ops, (char*)h->data + i * h->elem_size);
+        }
     }
-    h->len = 0;
-    h->cap = 0;
-    h->elem_size = elem_size;
-    h->data = NULL;
+    if (h->data) VEL_FREE(h->data);
+    VEL_FREE(h);
+}
+
+static void vel_list_free_obj(Vel_Obj* o) {
+    Vel_List h = (Vel_List)o;
+    if (h->data) VEL_FREE(h->data);
+    VEL_FREE(h);
+}
+
+static void vel_list_trace_obj(Vel_Obj* o, Vel_VisitFn visit) {
+    Vel_List h = (Vel_List)o;
+    if (h->elem_ops && h->elem_ops->trace) {
+        for (int64_t i = 0; i < h->len; i++) {
+            vel_ops_trace(h->elem_ops, (char*)h->data + i * h->elem_size, visit);
+        }
+    }
+}
+
+static const Vel_ObjClass vel_cls_list = { vel_list_drop_obj, vel_list_free_obj, vel_list_trace_obj };
+
+static Vel_List vel_list_new(const Vel_TypeOps* elem_ops) {
+    Vel_List h = (Vel_List)VEL_CALLOC(1, sizeof(Vel_ListHeader));
+    if (!h) vel_oom();
+    h->obj.refs = 1;
+    h->obj.kind = 2;
+    h->obj.cls = &vel_cls_list;
+    vel_register(&h->obj);
+    h->elem_size = elem_ops->size;
+    h->elem_ops = elem_ops;
     return h;
 }
 
+static void vel_list_reserve(Vel_List h, int64_t need) {
+    if (need <= h->cap) return;
+    int64_t cap = h->cap == 0 ? 4 : h->cap;
+    while (cap < need) cap *= 2;
+    void* data = VEL_REALLOC(h->data, (size_t)(cap * h->elem_size));
+    if (!data) vel_oom();
+    h->data = data;
+    h->cap = cap;
+}
+
 static void vel_list_push(Vel_List h, const void* elem) {
-    if (h->len == h->cap) {
-        int64_t cap = h->cap == 0 ? 4 : h->cap * 2;
-        void* data = realloc(h->data, (size_t)(cap * h->elem_size));
-        if (!data) {
-            vel_oom();
-        }
-        h->data = data;
-        h->cap = cap;
-    }
+    vel_list_reserve(h, h->len + 1);
     memcpy((char*)h->data + h->len * h->elem_size, elem, (size_t)h->elem_size);
+    h->len += 1;
+}
+
+static void vel_list_push_clone(Vel_List h, const void* elem) {
+    vel_list_reserve(h, h->len + 1);
+    vel_ops_clone(h->elem_ops, (char*)h->data + h->len * h->elem_size, elem);
     h->len += 1;
 }
 
@@ -227,18 +526,27 @@ static void* vel_list_at(Vel_List h, int64_t i) {
 }
 
 static int64_t vel_list_len(Vel_List h) {
-    return h->len;
+    return h ? h->len : 0;
 }
+
+static void vel_list_clone_val(void* dst, const void* src) {
+    Vel_List h = *(Vel_List const*)src;
+    *(Vel_List*)dst = h ? (Vel_List)vel_obj_retain(&h->obj) : NULL;
+}
+
+static void vel_list_drop_val(void* p) {
+    Vel_List h = *(Vel_List*)p;
+    if (h) vel_obj_release(&h->obj);
+}
+
+static void vel_list_trace_val(void* p, Vel_VisitFn visit) {
+    Vel_List h = *(Vel_List*)p;
+    if (h) visit(&h->obj);
+}
+
+static const Vel_TypeOps vel_ops_List = { (int64_t)sizeof(Vel_List), vel_list_clone_val, vel_list_drop_val, vel_list_trace_val };
 
 /* v0.12 standard library helpers: text, list mutations and math. */
-static char* vel_copy_bytes(const char* s, size_t n) {
-    char* out = (char*)malloc(n + 1);
-    if (!out) vel_oom();
-    if (n > 0) memcpy(out, s, n);
-    out[n] = '\\0';
-    return out;
-}
-
 static int vel_utf8_len(unsigned char c) {
     if (c < 0x80) return 1;
     if ((c & 0xE0) == 0xC0) return 2;
@@ -275,7 +583,7 @@ static const char* vel_str_trim(const char* s) {
 
 static const char* vel_str_upper(const char* s) {
     size_t n = strlen(s);
-    char* out = vel_copy_bytes(s, n);
+    char* out = (char*)vel_copy_bytes(s, n);
     for (size_t i = 0; i < n; i++) {
         if (out[i] >= 'a' && out[i] <= 'z') out[i] = (char)(out[i] - 'a' + 'A');
     }
@@ -284,7 +592,7 @@ static const char* vel_str_upper(const char* s) {
 
 static const char* vel_str_lower(const char* s) {
     size_t n = strlen(s);
-    char* out = vel_copy_bytes(s, n);
+    char* out = (char*)vel_copy_bytes(s, n);
     for (size_t i = 0; i < n; i++) {
         if (out[i] >= 'A' && out[i] <= 'Z') out[i] = (char)(out[i] - 'A' + 'a');
     }
@@ -316,7 +624,7 @@ static const char* vel_str_replace(const char* s, const char* from, const char* 
     if (from_len == 0) return vel_copy_bytes(s, strlen(s));
     size_t to_len = strlen(to);
     size_t cap = strlen(s) + 16;
-    char* out = (char*)malloc(cap);
+    char* out = (char*)VEL_ALLOC(cap);
     if (!out) vel_oom();
     size_t len = 0;
     const char* cur = s;
@@ -325,7 +633,7 @@ static const char* vel_str_replace(const char* s, const char* from, const char* 
         size_t chunk = hit ? (size_t)(hit - cur) : strlen(cur);
         if (len + chunk + to_len + 1 > cap) {
             while (len + chunk + to_len + 1 > cap) cap *= 2;
-            out = (char*)realloc(out, cap);
+            out = (char*)VEL_REALLOC(out, cap);
             if (!out) vel_oom();
         }
         memcpy(out + len, cur, chunk);
@@ -335,8 +643,9 @@ static const char* vel_str_replace(const char* s, const char* from, const char* 
         len += to_len;
         cur = hit + from_len;
     }
-    out[len] = '\\0';
-    return out;
+    const char* res = vel_copy_bytes(out, len);
+    VEL_FREE(out);
+    return res;
 }
 
 static Vel_List vel_str_split(const char* s, const char* sep);
@@ -370,13 +679,7 @@ static void vel_list_insert(Vel_List h, int64_t index, const void* elem) {
         fprintf(stderr, "runtime error: insert index %" PRId64 " is out of range (length %" PRId64 ")\\n", index, h->len);
         exit(1);
     }
-    if (h->len == h->cap) {
-        int64_t cap = h->cap == 0 ? 4 : h->cap * 2;
-        void* data = realloc(h->data, (size_t)(cap * h->elem_size));
-        if (!data) vel_oom();
-        h->data = data;
-        h->cap = cap;
-    }
+    vel_list_reserve(h, h->len + 1);
     char* p = (char*)h->data;
     memmove(p + (index + 1) * h->elem_size, p + index * h->elem_size, (size_t)((h->len - index) * h->elem_size));
     memcpy(p + index * h->elem_size, elem, (size_t)h->elem_size);
@@ -395,39 +698,35 @@ static void vel_list_remove_at(Vel_List h, int64_t index, void* out) {
 }
 
 static Vel_List vel_list_new_copy(Vel_List h, int64_t count) {
-    Vel_List out = vel_list_new(h->elem_size);
-    if (count <= 0) return out;
-    out->data = malloc((size_t)(count * h->elem_size));
-    if (!out->data) vel_oom();
-    out->cap = count;
+    Vel_List out = vel_list_new(h->elem_ops);
+    if (count > 0) vel_list_reserve(out, count);
     out->len = 0;
     return out;
 }
 
 static Vel_List vel_list_copy(Vel_List h) {
     Vel_List out = vel_list_new_copy(h, h->len);
-    if (h->len > 0) memcpy(out->data, h->data, (size_t)(h->len * h->elem_size));
-    out->len = h->len;
+    for (int64_t i = 0; i < h->len; i++) {
+        vel_list_push_clone(out, (char*)h->data + i * h->elem_size);
+    }
     return out;
 }
 
 static Vel_List vel_list_reverse(Vel_List h) {
     Vel_List out = vel_list_new_copy(h, h->len);
-    for (int64_t i = 0; i < h->len; i++) {
-        memcpy((char*)out->data + i * h->elem_size, (char*)h->data + (h->len - 1 - i) * h->elem_size, (size_t)h->elem_size);
+    for (int64_t i = h->len - 1; i >= 0; i--) {
+        vel_list_push_clone(out, (char*)h->data + i * h->elem_size);
     }
-    out->len = h->len;
     return out;
 }
 
 static Vel_List vel_list_slice(Vel_List h, int64_t start, int64_t end) {
     if (start < 0) start = 0;
     if (end > h->len) end = h->len;
-    if (start >= end) return vel_list_new_copy(h, 0);
-    int64_t count = end - start;
-    Vel_List out = vel_list_new_copy(h, count);
-    memcpy(out->data, (char*)h->data + start * h->elem_size, (size_t)(count * h->elem_size));
-    out->len = count;
+    Vel_List out = vel_list_new_copy(h, end > start ? end - start : 0);
+    for (int64_t i = start; i < end; i++) {
+        vel_list_push_clone(out, (char*)h->data + i * h->elem_size);
+    }
     return out;
 }
 
@@ -440,7 +739,7 @@ static bool vel_sort_less(const void* a, const void* b, int kind) {
 static Vel_List vel_list_sorted(Vel_List h, int kind) {
     Vel_List out = vel_list_copy(h);
     char* data = (char*)out->data;
-    char* key = (char*)malloc((size_t)out->elem_size);
+    char* key = (char*)VEL_ALLOC((size_t)out->elem_size);
     if (!key) vel_oom();
     for (int64_t i = 1; i < out->len; i++) {
         memcpy(key, data + i * out->elem_size, (size_t)out->elem_size);
@@ -451,12 +750,12 @@ static Vel_List vel_list_sorted(Vel_List h, int kind) {
         }
         memcpy(data + (j + 1) * out->elem_size, key, (size_t)out->elem_size);
     }
-    free(key);
+    VEL_FREE(key);
     return out;
 }
 
 static Vel_List vel_str_split(const char* s, const char* sep) {
-    Vel_List out = vel_list_new((int64_t)sizeof(const char*));
+    Vel_List out = vel_list_new(&vel_ops_String);
     size_t n = strlen(s);
     if (n == 0) return out;
     size_t sep_len = strlen(sep);
@@ -491,20 +790,19 @@ static const char* vel_str_join(Vel_List xs, const char* sep) {
         total += strlen(item);
         if (i + 1 < xs->len) total += sep_len;
     }
-    char* out = (char*)malloc(total + 1);
-    if (!out) vel_oom();
+    const char* out = vel_str_alloc(total);
+    char* p = (char*)out;
     size_t pos = 0;
     for (int64_t i = 0; i < xs->len; i++) {
         const char* item = *(const char* const*)((char*)xs->data + i * xs->elem_size);
         size_t len = strlen(item);
-        memcpy(out + pos, item, len);
+        memcpy(p + pos, item, len);
         pos += len;
         if (i + 1 < xs->len) {
-            memcpy(out + pos, sep, sep_len);
+            memcpy(p + pos, sep, sep_len);
             pos += sep_len;
         }
     }
-    out[pos] = '\\0';
     return out;
 }
 
@@ -543,21 +841,73 @@ static const char* vel_from_codepoint(int64_t cp) {
     return vel_copy_bytes((const char*)buf, n);
 }
 
-typedef struct Vel_Closure {
+/* Closures: a managed block with a target function, env ops and inline env. */
+typedef struct Vel_Closure Vel_Closure;
+typedef struct {
+    void (*trace_env)(Vel_Closure* c, Vel_VisitFn visit);
+    void (*drop_env)(Vel_Closure* c);
+} Vel_ClosureOps;
+
+struct Vel_Closure {
+    Vel_Obj obj;
     void* fn;
+    const Vel_ClosureOps* ops;
     unsigned char env[];
-} Vel_Closure;
+};
 typedef Vel_Closure* Vel_Fn;
 
-static Vel_Fn vel_closure_new(void* fn, size_t env_size) {
-    Vel_Closure* c = (Vel_Closure*)malloc(sizeof(Vel_Closure) + env_size);
+static void vel_closure_drop_obj(Vel_Obj* o) {
+    Vel_Closure* c = (Vel_Closure*)o;
+    if (c->ops && c->ops->drop_env) c->ops->drop_env(c);
+    VEL_FREE(c);
+}
+
+static void vel_closure_free_obj(Vel_Obj* o) {
+    VEL_FREE(o);
+}
+
+static void vel_closure_trace_obj(Vel_Obj* o, Vel_VisitFn visit) {
+    Vel_Closure* c = (Vel_Closure*)o;
+    if (c->ops && c->ops->trace_env) c->ops->trace_env(c, visit);
+}
+
+static const Vel_ObjClass vel_cls_closure = { vel_closure_drop_obj, vel_closure_free_obj, vel_closure_trace_obj };
+
+static Vel_Fn vel_closure_new(void* fn, size_t env_size, const Vel_ClosureOps* ops) {
+    Vel_Closure* c = (Vel_Closure*)VEL_ALLOC(sizeof(Vel_Closure) + env_size);
     if (!c) {
         vel_oom();
     }
+    c->obj.refs = 1;
+    c->obj.kind = 4;
+    c->obj.cls = &vel_cls_closure;
+    c->obj.prev = NULL;
+    c->obj.next = NULL;
+    c->obj.trial = 0;
+    c->obj.mark = 0;
+    vel_register(&c->obj);
     c->fn = fn;
-    memset(c->env, 0, env_size);
+    c->ops = ops;
+    if (env_size > 0) memset(c->env, 0, env_size);
     return c;
 }
+
+static void vel_fn_clone_val(void* dst, const void* src) {
+    Vel_Fn f = *(Vel_Fn const*)src;
+    *(Vel_Fn*)dst = f ? (Vel_Fn)vel_obj_retain(&f->obj) : NULL;
+}
+
+static void vel_fn_drop_val(void* p) {
+    Vel_Fn f = *(Vel_Fn*)p;
+    if (f) vel_obj_release(&f->obj);
+}
+
+static void vel_fn_trace_val(void* p, Vel_VisitFn visit) {
+    Vel_Fn f = *(Vel_Fn*)p;
+    if (f) visit(&f->obj);
+}
+
+static const Vel_TypeOps vel_ops_Fn = { (int64_t)sizeof(Vel_Fn), vel_fn_clone_val, vel_fn_drop_val, vel_fn_trace_val };
 
 /* v0.13 std/io helpers (native C back end only). */
 static int vel_io_argc = 0;
@@ -576,7 +926,7 @@ static void vel_io_set_args(int argc, char** argv) {
 }
 
 static Vel_List vel_io_args(void) {
-    Vel_List out = vel_list_new((int64_t)sizeof(const char*));
+    Vel_List out = vel_list_new(&vel_ops_String);
     for (int i = 1; i < vel_io_argc; i++) {
         const char* a = vel_copy_bytes(vel_io_argv[i], strlen(vel_io_argv[i]));
         vel_list_push(out, &a);
@@ -586,26 +936,28 @@ static Vel_List vel_io_args(void) {
 
 static const char* vel_io_env(const char* name) {
     const char* v = getenv(name);
-    return v ? v : "";
+    if (!v) v = "";
+    return vel_copy_bytes(v, strlen(v));
 }
 
 static const char* vel_io_read_line(void) {
     size_t cap = 128;
     size_t len = 0;
-    char* buf = (char*)malloc(cap);
+    char* buf = (char*)VEL_ALLOC(cap);
     if (!buf) vel_oom();
     int c;
     while ((c = fgetc(stdin)) != EOF && c != '\\n') {
         if (len + 2 > cap) {
             cap *= 2;
-            buf = (char*)realloc(buf, cap);
+            buf = (char*)VEL_REALLOC(buf, cap);
             if (!buf) vel_oom();
         }
         buf[len++] = (char)c;
     }
     if (len > 0 && buf[len - 1] == '\\r') len--;
-    buf[len] = '\\0';
-    return buf;
+    const char* out = vel_copy_bytes(buf, len);
+    VEL_FREE(buf);
+    return out;
 }
 
 static void vel_io_print(const char* text) {
@@ -624,12 +976,12 @@ static const char* vel_io_read_file(const char* path) {
     if (!f) vel_io_fail("read_file", path);
     size_t cap = 4096;
     size_t len = 0;
-    char* buf = (char*)malloc(cap);
+    char* buf = (char*)VEL_ALLOC(cap);
     if (!buf) vel_oom();
     for (;;) {
         if (len + 1 >= cap) {
             cap *= 2;
-            buf = (char*)realloc(buf, cap);
+            buf = (char*)VEL_REALLOC(buf, cap);
             if (!buf) vel_oom();
         }
         size_t n = fread(buf + len, 1, cap - len - 1, f);
@@ -638,13 +990,14 @@ static const char* vel_io_read_file(const char* path) {
     }
     if (ferror(f)) {
         fclose(f);
-        free(buf);
+        VEL_FREE(buf);
         errno = EIO;
         vel_io_fail("read_file", path);
     }
     fclose(f);
-    buf[len] = '\\0';
-    return buf;
+    const char* out = vel_copy_bytes(buf, len);
+    VEL_FREE(buf);
+    return out;
 }
 
 static bool vel_io_try_read_file(const char* path, const char** out, const char** err) {
@@ -655,12 +1008,12 @@ static bool vel_io_try_read_file(const char* path, const char** out, const char*
     }
     size_t cap = 4096;
     size_t len = 0;
-    char* buf = (char*)malloc(cap);
+    char* buf = (char*)VEL_ALLOC(cap);
     if (!buf) vel_oom();
     for (;;) {
         if (len + 1 >= cap) {
             cap *= 2;
-            buf = (char*)realloc(buf, cap);
+            buf = (char*)VEL_REALLOC(buf, cap);
             if (!buf) vel_oom();
         }
         size_t n = fread(buf + len, 1, cap - len - 1, f);
@@ -670,13 +1023,13 @@ static bool vel_io_try_read_file(const char* path, const char** out, const char*
     if (ferror(f)) {
         int saved = errno ? errno : EIO;
         fclose(f);
-        free(buf);
+        VEL_FREE(buf);
         *err = vel_str_concat("io::read_file: ", strerror(saved));
         return false;
     }
     fclose(f);
-    buf[len] = '\\0';
-    *out = buf;
+    *out = vel_copy_bytes(buf, len);
+    VEL_FREE(buf);
     return true;
 }
 
@@ -728,8 +1081,11 @@ static void vel_io_make_dir(const char* path) {
         errno = EINVAL;
         vel_io_fail("make_dir", path ? path : "");
     }
-    char* tmp = vel_copy_bytes(path, strlen(path));
-    size_t len = strlen(tmp);
+    size_t plen = strlen(path);
+    char* tmp = (char*)VEL_ALLOC(plen + 1);
+    if (!tmp) vel_oom();
+    memcpy(tmp, path, plen + 1);
+    size_t len = plen;
     while (len > 1 && tmp[len - 1] == '/') {
         tmp[--len] = '\\0';
     }
@@ -739,7 +1095,7 @@ static void vel_io_make_dir(const char* path) {
             if (mkdir(tmp, 0777) != 0) {
                 struct stat st;
                 if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
-                    free(tmp);
+                    VEL_FREE(tmp);
                     vel_io_fail("make_dir", path);
                 }
             }
@@ -749,11 +1105,11 @@ static void vel_io_make_dir(const char* path) {
     if (mkdir(tmp, 0777) != 0) {
         struct stat st;
         if (errno != EEXIST || stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode)) {
-            free(tmp);
+            VEL_FREE(tmp);
             vel_io_fail("make_dir", path);
         }
     }
-    free(tmp);
+    VEL_FREE(tmp);
 }
 
 static int vel_io_cmp_str(const void* a, const void* b) {
@@ -765,7 +1121,7 @@ static int vel_io_cmp_str(const void* a, const void* b) {
 static Vel_List vel_io_list_dir(const char* path) {
     DIR* d = opendir(path);
     if (!d) vel_io_fail("list_dir", path);
-    Vel_List out = vel_list_new((int64_t)sizeof(const char*));
+    Vel_List out = vel_list_new(&vel_ops_String);
     struct dirent* e;
     errno = 0;
     while ((e = readdir(d)) != NULL) {
@@ -786,12 +1142,15 @@ static Vel_List vel_io_list_dir(const char* path) {
 
 /* v0.16 collections: insertion-ordered hash table shared by Map and Set. */
 typedef struct {
+    Vel_Obj obj;
     int64_t len;
     int64_t cap;
     int64_t bucket_cap;
     int64_t key_kind;
     int64_t key_size;
     int64_t val_size;
+    const Vel_TypeOps* key_ops;
+    const Vel_TypeOps* val_ops;
     void* keys;
     void* vals;
     int32_t* buckets;
@@ -812,7 +1171,7 @@ static uint64_t vel_map_hash_key(const void* key, int64_t kind) {
         const char* s = NULL;
         memcpy(&s, key, sizeof(s));
         uint64_t h = UINT64_C(1469598103934665603);
-        for (size_t i = 0; s[i] != '\0'; i++) {
+        for (size_t i = 0; s[i] != '\\0'; i++) {
             h ^= (unsigned char)s[i];
             h *= UINT64_C(1099511628211);
         }
@@ -849,12 +1208,48 @@ static bool vel_map_key_eq(const void* a, const void* b, int64_t kind) {
     return memcmp(a, b, sizeof(int64_t)) == 0;
 }
 
-static Vel_Map vel_map_new(int64_t key_kind, int64_t key_size, int64_t val_size) {
-    Vel_Map h = (Vel_Map)calloc(1, sizeof(Vel_MapHeader));
+static void vel_map_drop_obj(Vel_Obj* o) {
+    Vel_Map h = (Vel_Map)o;
+    for (int64_t i = 0; i < h->len; i++) {
+        vel_ops_drop(h->key_ops, (char*)h->keys + (size_t)i * (size_t)h->key_size);
+        vel_ops_drop(h->val_ops, (char*)h->vals + (size_t)i * (size_t)h->val_size);
+    }
+    if (h->keys) VEL_FREE(h->keys);
+    if (h->vals) VEL_FREE(h->vals);
+    if (h->buckets) VEL_FREE(h->buckets);
+    VEL_FREE(h);
+}
+
+static void vel_map_free_obj(Vel_Obj* o) {
+    Vel_Map h = (Vel_Map)o;
+    if (h->keys) VEL_FREE(h->keys);
+    if (h->vals) VEL_FREE(h->vals);
+    if (h->buckets) VEL_FREE(h->buckets);
+    VEL_FREE(h);
+}
+
+static void vel_map_trace_obj(Vel_Obj* o, Vel_VisitFn visit) {
+    Vel_Map h = (Vel_Map)o;
+    for (int64_t i = 0; i < h->len; i++) {
+        vel_ops_trace(h->key_ops, (char*)h->keys + (size_t)i * (size_t)h->key_size, visit);
+        vel_ops_trace(h->val_ops, (char*)h->vals + (size_t)i * (size_t)h->val_size, visit);
+    }
+}
+
+static const Vel_ObjClass vel_cls_map = { vel_map_drop_obj, vel_map_free_obj, vel_map_trace_obj };
+
+static Vel_Map vel_map_new(const Vel_TypeOps* key_ops, const Vel_TypeOps* val_ops) {
+    Vel_Map h = (Vel_Map)VEL_CALLOC(1, sizeof(Vel_MapHeader));
     if (!h) vel_oom();
-    h->key_kind = key_kind;
-    h->key_size = key_size;
-    h->val_size = val_size;
+    h->obj.refs = 1;
+    h->obj.kind = 3;
+    h->obj.cls = &vel_cls_map;
+    vel_register(&h->obj);
+    h->key_kind = key_ops == &vel_ops_String ? 2 : (key_ops == &vel_ops_Float ? 1 : 0);
+    h->key_size = key_ops->size;
+    h->val_size = val_ops->size;
+    h->key_ops = key_ops;
+    h->val_ops = val_ops;
     return h;
 }
 
@@ -863,7 +1258,7 @@ static int64_t vel_map_len(Vel_Map h) {
 }
 
 static void vel_map_rehash(Vel_Map h, int64_t bucket_cap) {
-    int32_t* next = (int32_t*)calloc((size_t)bucket_cap, sizeof(int32_t));
+    int32_t* next = (int32_t*)VEL_CALLOC((size_t)bucket_cap, sizeof(int32_t));
     if (!next && bucket_cap > 0) vel_oom();
     for (int64_t i = 0; i < h->len; i++) {
         const void* key = (const char*)h->keys + (size_t)i * (size_t)h->key_size;
@@ -872,7 +1267,7 @@ static void vel_map_rehash(Vel_Map h, int64_t bucket_cap) {
         while (next[b] != 0) b = (b + 1) & (bucket_cap - 1);
         next[b] = (int32_t)(i + 1);
     }
-    free(h->buckets);
+    if (h->buckets) VEL_FREE(h->buckets);
     h->buckets = next;
     h->bucket_cap = bucket_cap;
 }
@@ -891,17 +1286,17 @@ static int64_t vel_map_find(Vel_Map h, const void* key) {
     }
 }
 
-static bool vel_map_insert(Vel_Map h, const void* key, const void* val, void* old_val) {
+static bool vel_map_insert(Vel_Map h, const void* key, const void* val) {
     if (h == NULL) return false;
     if (h->bucket_cap == 0 || h->len + 1 > (h->bucket_cap * 3) / 4) {
         vel_map_rehash(h, h->bucket_cap == 0 ? 8 : h->bucket_cap * 2);
     }
     if (h->len == h->cap) {
         int64_t cap = h->cap == 0 ? 4 : h->cap * 2;
-        void* keys = realloc(h->keys, (size_t)cap * (size_t)h->key_size);
+        void* keys = VEL_REALLOC(h->keys, (size_t)cap * (size_t)h->key_size);
         if (!keys) vel_oom();
         h->keys = keys;
-        void* vals = realloc(h->vals, (size_t)cap * (size_t)h->val_size);
+        void* vals = VEL_REALLOC(h->vals, (size_t)cap * (size_t)h->val_size);
         if (!vals) vel_oom();
         h->vals = vals;
         h->cap = cap;
@@ -909,13 +1304,13 @@ static bool vel_map_insert(Vel_Map h, const void* key, const void* val, void* ol
     int64_t found = vel_map_find(h, key);
     if (found >= 0) {
         void* dst = (char*)h->vals + (size_t)found * (size_t)h->val_size;
-        if (old_val) memcpy(old_val, dst, (size_t)h->val_size);
-        memcpy(dst, val, (size_t)h->val_size);
+        vel_ops_drop(h->val_ops, dst);
+        vel_ops_clone(h->val_ops, dst, val);
         return true;
     }
     int64_t idx = h->len;
-    memcpy((char*)h->keys + (size_t)idx * (size_t)h->key_size, key, (size_t)h->key_size);
-    memcpy((char*)h->vals + (size_t)idx * (size_t)h->val_size, val, (size_t)h->val_size);
+    vel_ops_clone(h->key_ops, (char*)h->keys + (size_t)idx * (size_t)h->key_size, key);
+    vel_ops_clone(h->val_ops, (char*)h->vals + (size_t)idx * (size_t)h->val_size, val);
     h->len += 1;
     int64_t mask = h->bucket_cap - 1;
     int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind) & (uint64_t)mask);
@@ -927,7 +1322,7 @@ static bool vel_map_insert(Vel_Map h, const void* key, const void* val, void* ol
 static bool vel_map_get(Vel_Map h, const void* key, void* out) {
     int64_t idx = vel_map_find(h, key);
     if (idx < 0) return false;
-    memcpy(out, (char*)h->vals + (size_t)idx * (size_t)h->val_size, (size_t)h->val_size);
+    vel_ops_clone(h->val_ops, out, (char*)h->vals + (size_t)idx * (size_t)h->val_size);
     return true;
 }
 
@@ -935,11 +1330,14 @@ static bool vel_map_contains(Vel_Map h, const void* key) {
     return vel_map_find(h, key) >= 0;
 }
 
-static bool vel_map_remove(Vel_Map h, const void* key, void* old_key, void* old_val) {
+static bool vel_map_remove(Vel_Map h, const void* key, void* old_val) {
     int64_t idx = vel_map_find(h, key);
     if (idx < 0) return false;
-    if (old_key) memcpy(old_key, (char*)h->keys + (size_t)idx * (size_t)h->key_size, (size_t)h->key_size);
-    if (old_val) memcpy(old_val, (char*)h->vals + (size_t)idx * (size_t)h->val_size, (size_t)h->val_size);
+    char* kp = (char*)h->keys + (size_t)idx * (size_t)h->key_size;
+    char* vp = (char*)h->vals + (size_t)idx * (size_t)h->val_size;
+    if (old_val) memcpy(old_val, vp, (size_t)h->val_size);
+    else vel_ops_drop(h->val_ops, vp);
+    vel_ops_drop(h->key_ops, kp);
     for (int64_t i = idx; i + 1 < h->len; i++) {
         memcpy((char*)h->keys + (size_t)i * (size_t)h->key_size, (char*)h->keys + (size_t)(i + 1) * (size_t)h->key_size, (size_t)h->key_size);
         memcpy((char*)h->vals + (size_t)i * (size_t)h->val_size, (char*)h->vals + (size_t)(i + 1) * (size_t)h->val_size, (size_t)h->val_size);
@@ -951,27 +1349,48 @@ static bool vel_map_remove(Vel_Map h, const void* key, void* old_key, void* old_
 
 static void vel_map_clear(Vel_Map h) {
     if (h == NULL) return;
+    for (int64_t i = 0; i < h->len; i++) {
+        vel_ops_drop(h->key_ops, (char*)h->keys + (size_t)i * (size_t)h->key_size);
+        vel_ops_drop(h->val_ops, (char*)h->vals + (size_t)i * (size_t)h->val_size);
+    }
     h->len = 0;
     if (h->buckets && h->bucket_cap > 0) memset(h->buckets, 0, (size_t)h->bucket_cap * sizeof(int32_t));
 }
 
 static Vel_List vel_map_keys(Vel_Map h) {
-    Vel_List out = vel_list_new(h ? h->key_size : (int64_t)sizeof(int64_t));
+    Vel_List out = vel_list_new(h ? h->key_ops : &vel_ops_Int);
     if (h) {
         for (int64_t i = 0; i < h->len; i++) {
-            vel_list_push(out, (char*)h->keys + (size_t)i * (size_t)h->key_size);
+            vel_list_push_clone(out, (char*)h->keys + (size_t)i * (size_t)h->key_size);
         }
     }
     return out;
 }
 
 static Vel_List vel_map_values(Vel_Map h) {
-    Vel_List out = vel_list_new(h ? h->val_size : (int64_t)sizeof(int64_t));
+    Vel_List out = vel_list_new(h ? h->val_ops : &vel_ops_Int);
     if (h) {
         for (int64_t i = 0; i < h->len; i++) {
-            vel_list_push(out, (char*)h->vals + (size_t)i * (size_t)h->val_size);
+            vel_list_push_clone(out, (char*)h->vals + (size_t)i * (size_t)h->val_size);
         }
     }
     return out;
 }
+
+static void vel_map_clone_val(void* dst, const void* src) {
+    Vel_Map h = *(Vel_Map const*)src;
+    *(Vel_Map*)dst = h ? (Vel_Map)vel_obj_retain(&h->obj) : NULL;
+}
+
+static void vel_map_drop_val(void* p) {
+    Vel_Map h = *(Vel_Map*)p;
+    if (h) vel_obj_release(&h->obj);
+}
+
+static void vel_map_trace_val(void* p, Vel_VisitFn visit) {
+    Vel_Map h = *(Vel_Map*)p;
+    if (h) visit(&h->obj);
+}
+
+static const Vel_TypeOps vel_ops_Map = { (int64_t)sizeof(Vel_Map), vel_map_clone_val, vel_map_drop_val, vel_map_trace_val };
 `;

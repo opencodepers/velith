@@ -114,6 +114,11 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Playground `collections` preset showing Map and Set (ten presets), bundle rebuilt at 258,401 bytes; demo assertions updated to 745 (v0.16)
 - [x] Formatter/linter support for Map/Set; `v016.test.ts` (5 tests), spec chapter 17, D-0039, README, CHANGELOG, TASKS and PROGRESS (v0.16)
 - [x] Release v0.16.0
+- [x] C runtime reference counting for heap strings, lists, maps, sets, closures and captured environments, enum payloads and structs holding heap values; managed object headers and per-type clone/drop/trace ops (v0.17)
+- [x] C trial-deletion cycle collector at block/loop exits (thresholded) and program exit; recursive list/map/closure cycles freed in long loops without freeing reachable cycles (v0.17)
+- [x] Counting-allocator leak harness in normal `npm test` over strings, lists, maps, sets, closures, enums, cycles, JSON parse/serialize, the real todo CLI, C/Wasm parity, and a 1,000,000-iteration stress case (measured peak 432 bytes, final 0 live bytes) (v0.17)
+- [x] Docs and spec: `docs/spec/18-native-memory.md`, updated `04-memory.md`, D-0040, README, CHANGELOG, TASKS and PROGRESS; removed the C does not free heap memory limit (v0.17)
+- [x] Release v0.17.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -131,7 +136,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 - [x] Wasm with String (linear memory, v0.3)
 - [x] Wasm with lists, structs and enums, `match` and `for` (v0.5)
-- [x] Wasm memory freeing: reference counting and free-list allocator (v0.5; C back end still leaks, cycles leak)
+- [x] Wasm memory freeing: reference counting and free-list allocator (v0.5; C reference counting and cycle collector added in v0.17; Wasm cycles still leak)
 - [x] Wasm with the web DOM API and a browser playground (v0.7)
 - [ ] Desktop windowing (Linux, Windows)
 
