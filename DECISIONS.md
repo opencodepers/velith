@@ -2,6 +2,64 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0057: std/net TCP sockets and a pure Velith HTTP server and client (v0.33.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/net.ts`,
+`stdlib/net.vel`, `stdlib/http.vel`, `compiler/src/modules.ts`,
+`compiler/src/checker.ts`, `compiler/src/ir_builder.ts`,
+`compiler/src/codegen_c.ts`, `compiler/src/codegen_wasm.ts`,
+`compiler/src/c_runtime.ts`, `compiler/src/analysis.ts`,
+`compiler/src/cli.ts`, `examples/server/`, `scripts/test_http.mjs`,
+`scripts/built_data.mjs`, `scripts/test_lsp.mjs`, `docs/server.html`,
+`docs/index.html`, `compiler/tests/v033.test.ts`, and spec chapters 06, 07,
+13 and 14.
+
+- **`std/net` is native only and has no dependencies:** the low-level calls
+  (`connect`, `connect_timeout`, `listen`, `accept`, `read`, `write`,
+  `write_all`, `set_timeout`, `close`) are compiler built-ins injected only
+  for the stdlib `net` module, like `std/time`'s hidden clock built-ins. That
+  lets `import std::net` compile on Wasm (so pure address helpers still work)
+  while any real call is rejected with E0401 (`the net::<op> function works
+  only in native builds`). C uses POSIX sockets with `getaddrinfo`, non-blocking
+  connect plus `poll` for `connect_timeout`, `SO_REUSEADDR`, socket timeouts
+  and `MSG_NOSIGNAL`. Each call returns `Result`; failures produce
+  `net::<op>: ...` messages and error paths close the descriptors they opened,
+  so nothing leaks and nothing fails silently. `SocketAddr`, `socket_addr`,
+  `parse_addr` and `text()` are pure Velith in `stdlib/net.vel`;
+  `parse_addr` rejects missing hosts, non-numeric and out-of-range ports.
+  IPv6 literals are not supported.
+- **`std/http` is pure Velith over `std/net` and `std/json`:** keeping HTTP in
+  `stdlib/http.vel` makes it readable and changeable without touching the
+  compiler. Parsing handles the request line, lowercased headers (duplicates
+  joined with `, `) and `content-length` bodies with 64 KiB header and 1 MiB
+  body limits. Routing is a list of `Route { method, path, handler }` with
+  `fn(Request) -> Response` handlers; nested closures can capture mutable
+  state. `dispatch` returns JSON 404 for unknown paths and JSON 405 for wrong
+  methods. Responses always include `content-length`, a default content type
+  and `connection: close`; the server handles one request per connection and
+  closes the stream. The client `get` connects with a timeout, sets socket
+  timeouts, sends a GET with caller headers and returns status, headers and
+  body; `get_json` parses the body. Deliberate limits, stated in the docs page
+  and spec: no TLS, no async, one request per connection, no HTTP/1.1 chunked
+  bodies, no WebSockets, and no cookies, auth, multipart, compression or
+  HTTP/2. It is not a hardened public web server.
+- **A real example and a real test:** `examples/server/main.vel` is a small
+  todo JSON API (`GET /health`, `GET /todos`, `POST /todos`) with in-memory
+  state. The CLI accepts an explicit project folder (`velith run
+  examples/server`) and the server prints a flushed listening line so scripts
+  can wait for readiness. `scripts/test_http.mjs` builds the server, picks a
+  free port, sends real HTTP requests with Node `fetch`, asserts JSON bodies,
+  status codes, `connection: close` and state, then sends `SIGTERM` and
+  checks clean shutdown; the recorded run is 10 requests, 28 assertions, 0
+  failed in `examples/server/transcript.txt`. A server cannot run on GitHub
+  Pages, so `docs/server.html` is a walkthrough with the real transcript and
+  source, linked from the rail and the generated gallery data with a
+  `liveNote` saying why there is no live demo.
+- **Tests:** `v033.test.ts` adds 3 tests for native TCP echo and error paths,
+  Wasm E0401 with a compiling import, HTTP client GET with headers, timeout
+  and JSON, and docs/gallery/package wiring; `scripts/test_lsp.mjs` grows to
+  74 assertions with `net::` and `http::` completions.
+
 ## D-0056: std/math, std/time and std/format for everyday apps (v0.32.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/math.ts`,

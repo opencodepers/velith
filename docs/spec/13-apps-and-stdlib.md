@@ -213,6 +213,32 @@ chooses the String or List form.
 `random(seed)` is a pure function of the seed (SplitMix64-style mix). Call it
 with different seeds to get a sequence.
 
+### TCP and HTTP (`std::net` and `std::http`, v0.33)
+
+`std/net` is native only: `connect`, `connect_timeout`, `listen`, `accept`,
+`read`, `write`, `write_all`, `set_timeout` and `close` all return `Result`
+values with `net::<op>: ...` errors. `import std::net` still compiles on Wasm,
+but calling a socket function gives E0401. `SocketAddr`, `socket_addr`,
+`parse_addr("host:port")` and `addr.text()` are pure Velith helpers in
+`stdlib/net.vel`.
+
+`std/http` (`stdlib/http.vel`) is plain Velith on top of `std/net` and
+`std/json`. It provides `Request`, `Response`, `Route`, `Server` and
+`ClientResponse`; `parse_request`/`parse_head`/`read_request` parse the
+request line and headers (stored lowercased by name) and a `content-length`
+body; `srv.route(method, path, handler)` routes `fn(Request) -> Response`
+handlers and `srv.dispatch` returns JSON 404/405 answers; `response`,
+`text_response`, `json_response`, `error_response`, `with_header` and
+`serialize_response` build and send replies; `request.parse_json()` and
+`http::json_response` handle JSON bodies. The client has `get(host, port,
+path, headers, timeout_ms)` returning status, headers and body, plus
+`get_simple`, `get_json` and `resp.parse_json()`.
+
+The deliberate limits, also stated on `docs/server.html` and in chapter 14:
+no TLS, no async, one request per connection (always `Connection: close`), no
+HTTP/1.1 chunked bodies and no WebSockets. `std/http` is native only and is
+not a hardened public web server.
+
 ## Errors and limits
 
 - E0301/E0303 for wrong handler or built-in argument types or counts.

@@ -21,6 +21,7 @@ import type {
 import { err } from "./diagnostics.ts";
 import { IO_FUNCTIONS, ioExportName, ioModuleName } from "./io.ts";
 import { MATH_CONSTANTS, MATH_FUNCTIONS, mathExportName, mathModuleName } from "./math.ts";
+import { NET_FUNCTIONS, netExportName } from "./net.ts";
 import { parseProgram } from "./parser.ts";
 import { WEB_FUNCTIONS, webExportName } from "./web.ts";
 
@@ -29,7 +30,7 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 // Standard library modules live at the repository root in stdlib/.
 // They get stable internal prefixes so the checker can recognize tensor ops.
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
-const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format"]);
+const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http"]);
 
 export interface PackageInfo {
   /** Package name from its own velith.toml. */
@@ -271,6 +272,14 @@ class ModuleLoader {
     // a direct call becomes the checked builtin so Wasm can reject only real calls.
     if (stdlibName === "time") {
       own.set("sleep_ms", { canonical: "__time__sleep_ms", kind: "fn", arity: 1 });
+    }
+    // `std::net` low-level TCP calls are native-only compiler builtins, injected
+    // here so that `import std::net` still compiles for Wasm; only a real call fails.
+    if (stdlibName === "net") {
+      for (const op of Object.keys(NET_FUNCTIONS)) {
+        const spec = NET_FUNCTIONS[op]!;
+        own.set(op, { canonical: netExportName(op), kind: "fn", arity: spec.params.length });
+      }
     }
 
     const ctx: FileContext = { path: absPath, prefix, isRoot, own, imports, localFns: new Set() };

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.32.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.33.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -167,6 +167,16 @@ from one codebase.
 > (`demos/money.vel`, `docs/money.html`) uses them for a loan payment, total
 > interest, a savings table by month, a UTC clock line and saved inputs;
 > the playground has a twelfth **Money, math, dates** preset.
+> v0.33 lets Velith talk over the network: native-only TCP sockets in
+> `std/net` (`connect`, `connect_timeout`, `listen`, `accept`, `read`,
+> `write`, `write_all`, `set_timeout`, `close`, `SocketAddr`, `parse_addr`;
+> `import std::net` still compiles on Wasm, a call gives E0401) and a pure
+> Velith HTTP/1.1 server and client in `std/http` (request parsing, routing by
+> method and path, response and JSON helpers, one request per connection, GET
+> with headers and timeout). `examples/server/` is a real in-memory todo JSON
+> API proved by `npm run test:http` (10 real requests, 28 assertions) with its
+> transcript on `docs/server.html`; no TLS, no async, no chunked bodies and no
+> WebSockets.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -453,8 +463,28 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.32.0)
+## What works today (v0.33.0)
 
+- Networking (v0.33): `std/net` is a native-only TCP API with no
+  dependencies (`connect`, `connect_timeout`, `listen`, `accept`, `read`,
+  `write`, `write_all`, `set_timeout`, `close`) returning `Result` values,
+  closing file descriptors on error paths, plus pure Velith `SocketAddr`,
+  `socket_addr` and `parse_addr("host:port")`. On Wasm, `import std::net`
+  compiles but a socket call is refused with E0401. `std/http`
+  (`stdlib/http.vel`) is plain Velith on `std/net` and `std/json`: it parses
+  request lines and headers, routes by method and path with JSON 404/405
+  answers, sends responses with status, headers and body (JSON helpers
+  included), and always closes after one request (`connection: close`). The
+  client offers `get` with headers and timeout plus `get_json`. The example
+  server `examples/server/main.vel` serves an in-memory todo API (`GET /todos`,
+  `POST /todos`, `GET /health`); `npm run test:http` builds it, starts it on a
+  free port, sends real requests with Node `fetch`, checks JSON, 404 and bad
+  JSON 400, then stops it cleanly (10 requests, 28 assertions, 0 failed).
+  `docs/server.html` shows the transcript, the source, how to run
+  `velith run examples/server`, and says plainly that GitHub Pages cannot host
+  a server, so it is a walkthrough. Limits: no TLS, no async, one request per
+  connection, no HTTP/1.1 chunked bodies, no WebSockets. See
+  `compiler/tests/v033.test.ts`.
 - Everyday stdlib for apps (v0.32): `std/time` gives `now_ms`, `now_secs`,
   `elapsed_ms`, `elapsed_secs`, pure Velith date helpers (`days_from_date`,
   `date_from_days`, `weekday`, `iso_date`, `split_duration`, `pad_left`,
@@ -495,7 +525,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   clear message when the binary is missing. Version labels on every page are
   checked against `compiler/package.json`; `docs/built.html` renders its
   version from generated `VELITH_BUILT.version`. See
-  `scripts/test_lsp.mjs` (70 assertions on a real two-file project),
+  `scripts/test_lsp.mjs` (74 assertions on a real two-file project),
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts`.
 - Editors and language server (v0.30): `editors/vscode` is a plain VS Code
   extension folder with no build step and no dependencies. It adds the `velith`
@@ -651,6 +681,17 @@ title, then done items. Ids are 1-based and move down after `remove`.
   the v0.32 bullet above plus `PI` and `E`; the older math built-ins stay.
 - `std/time` (v0.32, C and Wasm): wall clock, elapsed helpers and pure date
   helpers; `sleep_ms` is native only.
+- `std/net` (v0.33, native only): low-level TCP sockets (`connect`,
+  `connect_timeout`, `listen`, `accept`, `read`, `write`, `write_all`,
+  `set_timeout`, `close`) returning `Result`, plus `stdlib/net.vel`
+  `SocketAddr`, `socket_addr`, `parse_addr` and `text()`. On Wasm an import
+  compiles and a call gives E0401.
+- `std/http` (v0.33, native only, pure Velith): `Request`, `Response`,
+  `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
+  method and path routing, response and JSON helpers, `srv.serve()` with one
+  request per connection, and client `get`/`get_simple`/`get_json` with
+  headers and timeout. Limits: no TLS, no async, one request per connection,
+  no HTTP/1.1 chunked bodies, no WebSockets.
 - `std::text` (v0.22, C and Wasm): `Builder { parts: List<String> }` with
   `push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`,
   `to_string()` and `length()`. `Builder` appends parts and joins once in
@@ -862,7 +903,9 @@ yet; the registry is a git-backed JSON index in this repo, not a hosted
 service; `velith remove`, `velith login`/`logout`, `dev-dependencies`,
 pre-releases and package tests before publish are built since v0.25;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
-writes compact JSON only; Wasm linear memory does not shrink after collection
+writes compact JSON only; `std/net` and `std/http` are native only and have
+no TLS, no async, one request per connection, no HTTP/1.1 chunked bodies and
+no WebSockets; Wasm linear memory does not shrink after collection
 (freed blocks are reused); host-created Wasm lists/maps are raw values outside
 the managed GC kind table while host-created strings are tracked; the DOM API has no query selector, style setter, event object or
 fetch helper; playground file names are flat `identifier.vel` names with no
@@ -883,11 +926,11 @@ debugger, language server, foreign packages and `pub` visibility. See
 | `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI and package manager (`pkg/`) |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources (`tasks.vel`, `budget.vel` and `weather.vel` are the apps), the single-file Wasm loader with DOM glue and a README |
-| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the live weather page (`weather.html`), the todo CLI walkthrough (`todo.html`), the packages page (`packages.html`) and the playground (`playground.html`) served by GitHub Pages |
-| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/packages/report/` is the v0.18 package CLI with its transcript in `examples/packages/transcript.txt`; `examples/playground/` holds playground preset sources) |
+| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the live weather page (`weather.html`), the todo CLI walkthrough (`todo.html`), the HTTP server walkthrough (`server.html`), the packages page (`packages.html`) and the playground (`playground.html`) served by GitHub Pages |
+| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/packages/report/` is the v0.18 package CLI with its transcript in `examples/packages/transcript.txt`; `examples/server/` is the v0.33 HTTP todo API with its transcript in `examples/server/transcript.txt`; `examples/playground/` holds playground preset sources) |
 | `packages/` | Source of the published test packages `velith-text` 1.0.0 and `velith-stats` 1.1.0 (v0.18) |
 | `registry/` | Git-backed test registry: `index.json` plus `packages/*.tar.gz` source archives (v0.18) |
-| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel`, `json_file.vel`, `text.vel`, `format.vel` and `time.vel` |
+| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel`, `json_file.vel`, `text.vel`, `format.vel`, `time.vel`, `net.vel` and `http.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build (bundles `stdlib/` and generates presets from `examples/`) |
@@ -900,6 +943,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 ## Documentation
 
 - [Design system](docs/design-system.html)
+- [HTTP server walkthrough](docs/server.html)
 - [Specification index](docs/spec/README.md)
 - [Toolchain and `fmt`/`lint`/`test` rules](docs/spec/07-toolchain.md)
 - [Language overview](docs/spec/01-overview.md)

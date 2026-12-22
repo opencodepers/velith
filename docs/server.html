@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTTP server walkthrough · Velith</title>
+  <meta name="description" content="Walkthrough of examples/server: a real in-memory todo HTTP JSON API written in Velith with std/http and std/net, with the recorded request and response transcript, source, run commands and honest limits.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the walkthrough</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>http server</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="todo.html">Todo CLI</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Server walkthrough sections">
+      <nav aria-label="Server walkthrough sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#run"><span class="n" aria-hidden="true">02</span>Run it</a>
+        <a class="rail-btn" href="#api"><span class="n" aria-hidden="true">03</span>stdlib API</a>
+        <a class="rail-btn" href="#transcript"><span class="n" aria-hidden="true">04</span>Transcript</a>
+        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">05</span>Limits</a>
+        <a class="rail-btn" href="#source"><span class="n" aria-hidden="true">06</span>Server source</a>
+      </nav>
+      <div class="rail-foot">
+        Not a live demo: GitHub Pages cannot host a TCP server.<br>
+        <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="todo.html">Todo CLI</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Native server · v0.33.0</p>
+      <h1 class="display">A real server, <em>from stdlib.</em></h1>
+      <p class="lead"><code>examples/server/main.vel</code> is a small in-memory todo JSON API written in Velith. It uses <code>std/net</code> for TCP sockets and <code>std/http</code> for HTTP/1.1 parsing, routing, responses and JSON. A real test builds it, starts it on a free port, makes actual HTTP requests, checks the JSON, a 404 and a 400, then stops the process cleanly.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/server/main.vel">main.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/server/transcript.txt">transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_http.mjs">scripts/test_http.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/net.vel">stdlib/net.vel</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">Honest status: a walkthrough, not a live demo</span>
+          <span class="meta">native only · no TLS · one request per connection</span>
+        </div>
+        <p class="app-hint"><strong>A server cannot be hosted on GitHub Pages.</strong> GitHub Pages serves static files only: it cannot run a process, open a TCP port or keep an in-memory todo list between requests. So this page is a walkthrough with the real source and the recorded request/response transcript from <code>npm run test:http</code>. To see it answer requests, run it on your own machine with <code>velith run examples/server</code> and open <code>http://127.0.0.1:8080/health</code>.</p>
+        <ul class="app-notes">
+          <li><strong>Routes:</strong> <code>GET /health</code> returns <code>{"status":"ok","todos":N}</code>; <code>GET /todos</code> returns the JSON array; <code>POST /todos</code> with <code>{"title":"..."}</code> adds an item and returns 201. Unknown paths return a JSON 404; wrong methods return a JSON 405; malformed JSON or a missing title returns a JSON 400.</li>
+          <li><strong>State:</strong> the todo list lives in memory in the server process. Restarting the server starts with an empty list again.</li>
+          <li><strong>Native only:</strong> on Wasm, <code>import std::net</code> still compiles, but calling a <code>std/net</code> function is refused with compiler error <code>E0401</code> ("works only in native builds"). The compiler and C runtime need no third-party libraries: POSIX sockets are enough.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="run" aria-labelledby="run-title">
+        <div class="tool-head">
+          <span class="label" id="run-title">Run it and prove it</span>
+          <span class="meta">examples/server · scripts/test_http.mjs</span>
+        </div>
+        <div class="code">
+          <div class="bar"><span>terminal</span></div>
+          <pre><code># start the server (native build; default port 8080)
+velith run examples/server
+# http server listening on 127.0.0.1:8080
+
+# another port, with either form
+PORT=9000 velith run examples/server
+velith run examples/server -- --port 9000
+
+# ask it from another terminal
+curl -s http://127.0.0.1:8080/health
+curl -s http://127.0.0.1:8080/todos
+curl -s -X POST http://127.0.0.1:8080/todos -H 'content-type: application/json' -d '\{"title":"Buy milk"\}'
+
+# build and run the real end-to-end test
+cd compiler
+npm run test:http</code></pre>
+        </div>
+        <p class="app-hint">The test runs <code>velith build</code> on <code>examples/server</code> into a temporary folder, asks the operating system for a free port, starts the built binary with <code>PORT</code> set, sends real HTTP requests with Node's <code>fetch</code>, asserts JSON shapes, status codes and headers, and sends <code>SIGTERM</code> to stop the server. It ends with <code>HTTP test: 10 requests, 28 assertions, 0 failed</code>.</p>
+      </section>
+
+      <section class="tool-card" id="api" aria-labelledby="api-title">
+        <div class="tool-head">
+          <span class="label" id="api-title">What stdlib gives you</span>
+          <span class="meta">std/net + std/http, written in Velith where possible</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><code>std/net</code> (native built-ins plus <code>SocketAddr</code>):</strong> <code>connect(host, port)</code>, <code>connect_timeout(host, port, ms)</code>, <code>listen(host, port)</code>, <code>accept(fd)</code>, <code>read(fd, max_bytes)</code>, <code>write(fd, text)</code>, <code>write_all(fd, text)</code>, <code>set_timeout(fd, ms)</code> and <code>close(fd)</code>. Every call returns <code>Result</code>; errors carry <code>net::&lt;op&gt;: ...</code> messages. Failed connect, listen and accept paths close their file descriptors. Pure Velith helpers add <code>SocketAddr</code>, <code>socket_addr(host, port)</code>, <code>parse_addr("host:port")</code> and <code>addr.text()</code>.</li>
+          <li><strong>Request parsing:</strong> <code>http::parse_request(raw)</code> and <code>http::read_request(stream)</code> read the request line and headers (stored lowercased by name), split the path and query, and read a body up to <code>content-length</code> (limit 1 MiB).</li>
+          <li><strong>Routing and responses:</strong> <code>http::server(host, port)</code> gives a <code>Server</code>; <code>srv.route(method, path, handler)</code> registers a <code>fn(Request) -&gt; Response</code> handler (nested functions can capture state); <code>srv.dispatch(request)</code> routes by method and path and returns JSON 404/405 responses; <code>srv.serve()</code> listens and answers one request per connection. Response helpers: <code>response</code>, <code>text_response</code>, <code>json_response</code>, <code>error_response</code>, <code>with_header</code>, <code>serialize_response</code>.</li>
+          <li><strong>JSON bodies:</strong> <code>request.parse_json()</code> / <code>http::request_json(request)</code> parse the body with <code>std/json</code>, and <code>http::json_response(status, json)</code> serializes a <code>Json</code> value with <code>content-type: application/json</code>.</li>
+          <li><strong>Client:</strong> <code>http::get(host, port, path, headers, timeout_ms)</code> sends a GET with custom headers and a timeout, returns <code>Result&lt;ClientResponse, String&gt;</code> with <code>status</code>, <code>headers</code> and <code>body</code>, and exposes <code>resp.header(name)</code> and <code>resp.parse_json()</code>. Shortcuts: <code>http::get_simple(host, port, path, timeout_ms)</code> and <code>http::get_json(host, port, path, headers, timeout_ms)</code>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
+        <div class="tool-head">
+          <span class="label" id="transcript-title">Recorded request and response transcript</span>
+          <span class="meta">examples/server/transcript.txt · real output from npm run test:http</span>
+        </div>
+        <div class="code">
+          <div class="bar"><span>real fetch requests against the built server binary</span></div>
+          <pre><code>&gt; GET /health
+
+&lt; HTTP/1.1 200 OK
+&lt; content-type: application/json
+&lt; content-length: 25
+&lt; connection: close
+
+{"status":"ok","todos":0}
+
+&gt; GET /todos
+
+&lt; HTTP/1.1 200 OK
+&lt; content-type: application/json
+&lt; content-length: 2
+&lt; connection: close
+
+[]
+
+&gt; POST /todos
+&gt; content-type: application/json
+
+{"title":"Buy milk"}
+&lt; HTTP/1.1 201 Created
+&lt; content-type: application/json
+&lt; content-length: 40
+&lt; connection: close
+
+{"id":1,"title":"Buy milk","done":false}
+
+&gt; POST /todos
+&gt; content-type: application/json
+
+{"title":"Write docs"}
+&lt; HTTP/1.1 201 Created
+&lt; content-type: application/json
+&lt; content-length: 42
+&lt; connection: close
+
+{"id":2,"title":"Write docs","done":false}
+
+&gt; GET /todos
+
+&lt; HTTP/1.1 200 OK
+&lt; content-type: application/json
+&lt; content-length: 85
+&lt; connection: close
+
+[{"id":1,"title":"Buy milk","done":false},{"id":2,"title":"Write docs","done":false}]
+
+&gt; GET /health
+
+&lt; HTTP/1.1 200 OK
+&lt; content-type: application/json
+&lt; content-length: 25
+&lt; connection: close
+
+{"status":"ok","todos":2}
+
+&gt; GET /missing
+
+&lt; HTTP/1.1 404 Not Found
+&lt; content-type: application/json
+&lt; content-length: 21
+&lt; connection: close
+
+{"error":"not found"}
+
+&gt; POST /todos
+&gt; content-type: application/json
+
+{"title":
+&lt; HTTP/1.1 400 Bad Request
+&lt; content-type: application/json
+&lt; content-length: 49
+&lt; connection: close
+
+{"error":"invalid JSON: unexpected end of input"}
+
+&gt; POST /todos
+&gt; content-type: application/json
+
+{}
+&lt; HTTP/1.1 400 Bad Request
+&lt; content-type: application/json
+&lt; content-length: 44
+&lt; connection: close
+
+{"error":"title must be a non-empty string"}
+
+&gt; GET /todos
+
+&lt; HTTP/1.1 200 OK
+&lt; content-type: application/json
+&lt; content-length: 85
+&lt; connection: close
+
+[{"id":1,"title":"Buy milk","done":false},{"id":2,"title":"Write docs","done":false}]
+
+HTTP test: 10 requests, 28 assertions, 0 failed</code></pre>
+        </div>
+        <p class="app-hint">The last GET after the bad requests proves the list stayed unchanged at two items. The transcript is written by <code>scripts/test_http.mjs</code> from the real responses; it is not typed by hand.</p>
+      </section>
+
+      <section class="tool-card" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head">
+          <span class="label" id="limits-title">Limits, written down</span>
+          <span class="meta">not a production web server</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>No TLS:</strong> plain TCP only. Use a proxy in front when you need HTTPS.</li>
+          <li><strong>No async:</strong> one blocking connection is handled at a time; there is no event loop, thread pool or concurrency in the stdlib.</li>
+          <li><strong>One request per connection:</strong> every response sends <code>connection: close</code> and the socket closes after it. Keep-alive is off.</li>
+          <li><strong>No HTTP/1.1 chunked bodies:</strong> request and response bodies use <code>content-length</code>; <code>transfer-encoding: chunked</code> is not decoded or produced.</li>
+          <li><strong>No WebSockets:</strong> no upgrade handling, frames or bidirectional streams.</li>
+          <li><strong>Small and strict:</strong> bodies are capped at 1 MiB, header blocks at 64 KiB, request paths must start with <code>/</code>, <code>parse_addr</code> accepts <code>host:port</code> (not bracketed IPv6), and there is no cookie/jar, session, auth, multipart upload, compression or HTTP/2 support. <code>std/http</code> is native only and the server example is an honest exploration, not hardened for the public internet.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="source" aria-labelledby="source-title">
+        <div class="tool-head">
+          <span class="label" id="source-title">The server source</span>
+          <span class="meta">examples/server/main.vel · 133 lines</span>
+        </div>
+        <div class="code">
+          <div class="bar"><a href="https://github.com/opencodepers/velith/blob/main/examples/server/main.vel">examples/server/main.vel</a></div>
+          <pre><code>// server: a small in-memory todo JSON API using std/http and std/net (v0.33).
+//
+//   GET  /health  -&gt; {"status":"ok","todos":N}
+//   GET  /todos   -&gt; [{"id":1,"title":"...","done":false}]
+//   POST /todos   -&gt; {"title":"..."} creates an item and returns 201
+//
+// Run it natively (it needs TCP sockets, so Wasm is refused):
+//   velith run examples/server
+//   PORT=9000 velith run examples/server -- --port 9000
+import std::http as http
+import std::io as io
+import std::json as json
+
+fn parse_port(text: String, fallback: Int) -&gt; Int {
+    let cleaned = trim(text)
+    if len(cleaned) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(cleaned)
+    let value = match parsed {
+        Result::Ok(number) =&gt; number,
+        Result::Err(_) =&gt; fallback,
+    }
+    if value &lt; 1 || value &gt; 65535 {
+        return fallback
+    }
+    return value
+}
+
+fn configured_port() -&gt; Int {
+    let args = io::args
+    var i = 0
+    while i &lt; len(args) {
+        if args[i] == "--port" &amp;&amp; i + 1 &lt; len(args) {
+            return parse_port(args[i + 1], 8080)
+        }
+        i = i + 1
+    }
+    return parse_port(io::env("PORT"), 8080)
+}
+
+fn configured_host() -&gt; String {
+    let host = trim(io::env("HOST"))
+    if len(host) == 0 {
+        return "127.0.0.1"
+    }
+    return host
+}
+
+fn todo_json(id: Int, title: String, done: Bool) -&gt; json::Json {
+    let item = json::object
+    let with_id = json::set(item, "id", json::integer(id))
+    let with_title = json::set(with_id, "title", json::string(title))
+    return json::set(with_title, "done", json::boolean(done))
+}
+
+fn error_message(result: Result&lt;json::Json, String&gt;) -&gt; String {
+    return match result {
+        Result::Ok(_) =&gt; "",
+        Result::Err(message) =&gt; message,
+    }
+}
+
+fn title_of(body: json::Json) -&gt; Result&lt;String, String&gt; {
+    let field = json::get(body, "title")
+    let raw = match field {
+        json::Json::String(text) =&gt; text,
+        json::Json::Null =&gt; "",
+        json::Json::Bool(_) =&gt; "",
+        json::Json::Number(_) =&gt; "",
+        json::Json::Array(_) =&gt; "",
+        json::Json::Object(_) =&gt; "",
+    }
+    let title = trim(raw)
+    if len(title) == 0 {
+        return Result::Err("title must be a non-empty string")
+    }
+    return Result::Ok(title)
+}
+
+fn main() {
+    let todos: List&lt;json::Json&gt; = []
+    let next_id: List&lt;Int&gt; = [1]
+    fn health(request: http::Request) -&gt; http::Response {
+        let payload = json::object
+        let with_status = json::set(payload, "status", json::string("ok"))
+        let with_count = json::set(with_status, "todos", json::integer(len(todos)))
+        return http::json_response(200, with_count)
+    }
+    fn list_todos(request: http::Request) -&gt; http::Response {
+        var items = json::array
+        var i = 0
+        while i &lt; len(todos) {
+            items = json::array_push(items, todos[i])
+            i = i + 1
+        }
+        return http::json_response(200, items)
+    }
+    fn create_todo(request: http::Request) -&gt; http::Response {
+        let parsed = request.parse_json()
+        if parsed.is_err() {
+            return http::error_response(400, "invalid JSON: " + error_message(parsed))
+        }
+        let body = parsed.unwrap_or(json::null_value)
+        let title_result = title_of(body)
+        if title_result.is_err() {
+            let message = match title_result {
+                Result::Ok(_) =&gt; "",
+                Result::Err(error) =&gt; error,
+            }
+            return http::error_response(400, message)
+        }
+        let title = title_result.unwrap_or("")
+        let id = next_id[0]
+        remove_at(next_id, 0)
+        insert(next_id, 0, id + 1)
+        let item = todo_json(id, title, false)
+        push(todos, item)
+        return http::json_response(201, item)
+    }
+    let srv = http::server(configured_host(), configured_port())
+    srv.route("GET", "/health", health)
+    srv.route("GET", "/todos", list_todos)
+    srv.route("POST", "/todos", create_todo)
+    let result = srv.serve()
+    if result.is_err() {
+        let message = match result {
+            Result::Ok(_) =&gt; "",
+            Result::Err(error) =&gt; error,
+        }
+        panic("server: " + message)
+    }
+}</code></pre>
+        </div>
+        <p class="app-hint">The handlers are nested functions that capture the shared <code>todos</code> list and <code>next_id</code> cell. <code>std/http</code> itself lives in <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> and is plain Velith on top of the TCP calls in <a href="https://github.com/opencodepers/velith/blob/main/stdlib/net.vel">stdlib/net.vel</a>.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith http server · prose that runs</span>
+        <span><a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="todo.html">Todo CLI</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+    })();
+  </script>
+</body>
+</html>

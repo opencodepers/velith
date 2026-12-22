@@ -198,7 +198,7 @@ if (builtData) {
   const ids = builtData.entries.map((e) => e.id);
   ok(builtData.entryCount === builtData.entries.length, "docs/built-data.js", "entryCount does not match entries");
   ok(new Set(ids).size === ids.length, "docs/built-data.js", "duplicate gallery entry id");
-  for (const required of ["made", "sheets", "tasks", "budget", "weather", "wordfreq", "json", "todo", "report", "learn", "playground"]) {
+  for (const required of ["made", "sheets", "tasks", "budget", "weather", "wordfreq", "json", "todo", "report", "learn", "playground", "server"]) {
     ok(ids.includes(required), "docs/built-data.js", `missing required gallery entry ${required}`);
   }
   for (const entry of builtData.entries) {

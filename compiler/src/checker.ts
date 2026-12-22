@@ -44,6 +44,7 @@ import {
 } from "./types.ts";
 import { IO_FUNCTIONS, ioOpFromCanonical } from "./io.ts";
 import { MATH_CONSTANTS, MATH_FUNCTIONS, mathOpFromCanonical } from "./math.ts";
+import { NET_FUNCTIONS, netOpFromCanonical } from "./net.ts";
 import { WEB_FUNCTIONS, webOpFromCanonical } from "./web.ts";
 
 export interface FnSig {
@@ -2129,6 +2130,38 @@ class Checker {
       }
       this.ioCalls.set(e, ioOp);
       return ioType(spec.ret);
+    }
+    const netOp = netOpFromCanonical(e.callee);
+    if (netOp !== null) {
+      const spec = NET_FUNCTIONS[netOp]!;
+      const display = `net::${netOp}`;
+      if (e.args.length !== spec.params.length) {
+        const n = spec.params.length;
+        throw err(
+          "E0303",
+          `\`${display}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+          e.pos,
+          display.length,
+          `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
+        );
+      }
+      const netType = (name: string): Type => {
+        if (name === "String") return STRING;
+        if (name === "Int") return INT;
+        if (name === "Bool") return BOOL;
+        if (name === "Result<Int, String>") return enumType("Result", [INT, STRING]);
+        if (name === "Result<String, String>") return enumType("Result", [STRING, STRING]);
+        if (name === "Result<Bool, String>") return enumType("Result", [BOOL, STRING]);
+        return UNIT;
+      };
+      for (let k = 0; k < e.args.length; k++) {
+        const arg = e.args[k]!;
+        const ptText = spec.params[k]!;
+        const pt = netType(ptText);
+        const at = this.checkExpr(arg, pt);
+        this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
+      }
+      return netType(spec.ret);
     }
     const sig = this.lookupFn(e.callee) ?? this.signatures.get(e.callee);
     if (!sig) {

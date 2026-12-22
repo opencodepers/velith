@@ -202,6 +202,28 @@ export function buildBuiltData(root = defaultRoot) {
         "An everyday app on the v0.32 stdlib: pow and rounding for the loan formula, decimal-safe money text, date helpers and a table built month by month.",
     },
     {
+      id: "server",
+      name: "HTTP todo server",
+      kind: "Native server",
+      description:
+        "An in-memory todo JSON HTTP API built on std/http and std/net: GET /health, GET /todos and POST /todos, with JSON 404 and 400 answers and one request per connection.",
+      sources: ["examples/server/main.vel", "stdlib/http.vel", "stdlib/net.vel"],
+      compilations: [
+        {
+          label: "examples/server/main.vel (with std/http and std/net)",
+          kind: "Native",
+          bytes: nativeBytes("examples/server/main.vel", "server"),
+          artifact: "compiled at build time",
+        },
+      ],
+      features: ["std/net TCP sockets", "std/http server & client", "std/json", "closures", "Result & ?"],
+      liveNote:
+        "Cannot be hosted live on GitHub Pages: GitHub Pages serves static files only and cannot run a TCP server. The server is a native binary; server.html shows its source and the recorded transcript from the real test.",
+      more: { href: "server.html", label: "Read the HTTP server walkthrough and transcript" },
+      proves:
+        "Velith can listen on TCP, parse HTTP, route JSON endpoints and be tested end to end with real clients using stdlib code written in Velith.",
+    },
+    {
       id: "weather",
       name: "Live weather",
       kind: "Web app",

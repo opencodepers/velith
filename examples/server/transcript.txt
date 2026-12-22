@@ -1,0 +1,99 @@
+> GET /health
+
+< HTTP/1.1 200 OK
+< content-type: application/json
+< content-length: 25
+< connection: close
+
+{"status":"ok","todos":0}
+
+> GET /todos
+
+< HTTP/1.1 200 OK
+< content-type: application/json
+< content-length: 2
+< connection: close
+
+[]
+
+> POST /todos
+> content-type: application/json
+
+{"title":"Buy milk"}
+< HTTP/1.1 201 Created
+< content-type: application/json
+< content-length: 40
+< connection: close
+
+{"id":1,"title":"Buy milk","done":false}
+
+> POST /todos
+> content-type: application/json
+
+{"title":"Write docs"}
+< HTTP/1.1 201 Created
+< content-type: application/json
+< content-length: 42
+< connection: close
+
+{"id":2,"title":"Write docs","done":false}
+
+> GET /todos
+
+< HTTP/1.1 200 OK
+< content-type: application/json
+< content-length: 85
+< connection: close
+
+[{"id":1,"title":"Buy milk","done":false},{"id":2,"title":"Write docs","done":false}]
+
+> GET /health
+
+< HTTP/1.1 200 OK
+< content-type: application/json
+< content-length: 25
+< connection: close
+
+{"status":"ok","todos":2}
+
+> GET /missing
+
+< HTTP/1.1 404 Not Found
+< content-type: application/json
+< content-length: 21
+< connection: close
+
+{"error":"not found"}
+
+> POST /todos
+> content-type: application/json
+
+{"title":
+< HTTP/1.1 400 Bad Request
+< content-type: application/json
+< content-length: 49
+< connection: close
+
+{"error":"invalid JSON: unexpected end of input"}
+
+> POST /todos
+> content-type: application/json
+
+{}
+< HTTP/1.1 400 Bad Request
+< content-type: application/json
+< content-length: 44
+< connection: close
+
+{"error":"title must be a non-empty string"}
+
+> GET /todos
+
+< HTTP/1.1 200 OK
+< content-type: application/json
+< content-length: 85
+< connection: close
+
+[{"id":1,"title":"Buy milk","done":false},{"id":2,"title":"Write docs","done":false}]
+
+HTTP test: 10 requests, 28 assertions, 0 failed

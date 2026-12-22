@@ -1,12 +1,13 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.27 (D-0050, D-0051).
+Status: **implemented in v0.13** (D-0036), updated through v0.33 (D-0050,
+D-0051, D-0057).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
-`std/json_file` (v0.23), the `from_codepoint` built-in and the
-`examples/todo/` CLI app. The registry, lockfile, package commands and dev
-dependencies are implemented in
+`std/json_file` (v0.23), `std/net` and `std/http` (v0.33), the
+`from_codepoint` built-in and the `examples/todo/` CLI app. The registry,
+lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
 
 ## Manifest: `velith.toml`
@@ -113,6 +114,7 @@ folder or a parent folder.
 | `velith run [--wasm]` | Build for the host and run the entry file. Arguments after `--` reach the program's `io::args()`. Without a C compiler, plain `velith run` prints a note and falls back to Wasm; `--no-wasm-fallback` turns that off. `--wasm` always uses the Wasm back end and needs only Node.js. |
 | `velith emit-c` | Print generated C for the entry file. |
 | `velith run <file> -- args...` | Explicit file still works. The closest manifest is used for dependencies when one exists. |
+| `velith run <project-dir>` | An explicit folder that has a `velith.toml` behaves like running in that folder; `velith run examples/server` builds and starts the example server from its manifest. The same applies to `build`, `check` and `emit-c`. |
 
 Package commands (`velith add [--dev] [--pre]`, `velith remove [--dev]`,
 `velith install`, `velith update [--pre]`, `velith login`, `velith logout`,
@@ -134,7 +136,8 @@ project, a module name resolves in this order:
 2. An exact dependency package name: the dependency's manifest entry file.
 3. A plain module name found in each dependency's entry folder (and its
    dependencies) in load order.
-4. A standard library module (`tensor`, `nn`, `json`, `json_file`, `text`).
+4. A standard library module (`tensor`, `nn`, `json`, `json_file`, `text`,
+   `format`, `time`, `net`, `http`).
 5. The built-in `io` module.
 
 `import greet` loads the entry file of a dependency named `greet`.
@@ -158,9 +161,107 @@ Standard module spellings:
 - `import std::text`, `import std/text` and `import text` load
   `stdlib/text.vel` with default alias `text` (v0.22). Calls work as
   `text::Builder` or `std::text::Builder`.
+- `import std::net`, `import std/net` and `import net` load
+  `stdlib/net.vel` and inject the compiler's low-level TCP members with
+  default alias `net` (v0.33, native only). `import std::net` compiles on
+  Wasm, but calling a socket function is E0401.
+- `import std::http`, `import std/http` and `import http` load
+  `stdlib/http.vel` with default alias `http` (v0.33, native only). It
+  imports `std::net` and `std::json`.
 
 The linter treats all of these spellings as the import for W0501 unused
 import checks, and marks the import used by either the short or full path.
+
+## `std/net` and `std/http` (native only, v0.33)
+
+### `std/net` (D-0057)
+
+`compiler/src/net.ts` is the shared metadata table. The low-level members are
+injected as compiler built-ins only for the stdlib `net` module, while
+`stdlib/net.vel` adds `SocketAddr { host: String, port: Int }`,
+`socket_addr(host, port)`, `parse_addr("host:port") -> Result<SocketAddr,
+String>` and `addr.text()`. `parse_addr` splits on `:` and rejects missing
+hosts, non-numeric ports and ports outside 1..65535; bracketed IPv6 literals
+are not supported.
+
+| Function | Signature | Behaviour |
+| --- | --- | --- |
+| `connect` | `(String, Int) -> Result<Int, String>` | Blocking TCP connect to every resolved address in turn; returns a socket fd. Failed attempts close their fd. |
+| `connect_timeout` | `(String, Int, Int) -> Result<Int, String>` | Connect with a millisecond timeout via non-blocking connect and `poll`; timeout is `Err("net::connect: timed out")`. |
+| `listen` | `(String, Int) -> Result<Int, String>` | Bind and listen with `SO_REUSEADDR`; returns a listener fd. Errors close the fd. |
+| `accept` | `(Int) -> Result<Int, String>` | Accept one connection; returns the stream fd. |
+| `read` | `(Int, Int) -> Result<String, String>` | One `recv` of up to `max_bytes` (clamped to 1 MiB; default 64 KiB when `<= 0`); empty string means EOF. Timeout is `Err("net::read: timed out")`. |
+| `write` | `(Int, String) -> Result<Int, String>` | One `send` of the string bytes; returns the count written. |
+| `write_all` | `(Int, String) -> Result<Int, String>` | Loop until every byte is sent; returns the total. |
+| `set_timeout` | `(Int, Int) -> Result<Bool, String>` | Set `SO_RCVTIMEO` and `SO_SNDTIMEO` in milliseconds (0 or less clears them). |
+| `close` | `(Int) -> Result<Bool, String>` | Close a socket fd; a negative fd or a failed close returns `Err`. |
+
+Every call returns a `Result`; no failure is silent and failed
+connect/listen/accept paths close any fd they opened. On Wasm, `import
+std::net` compiles (the pure address helpers still work) but any low-level
+call is refused with E0401: ``the `net::<op>` function works only in native
+builds``.
+
+### `std/http` (D-0057)
+
+`stdlib/http.vel` is plain Velith on `stdlib/net.vel` and `stdlib/json.vel`:
+
+- Request side: `Request { method, path, query, version, headers, body }`,
+  `parse_head(head)`, `parse_request(raw)` and `read_request(stream)` parse the
+  request line (method uppercased, path and query split, path must start with
+  `/`), headers into a lowercased-name map (duplicates join with `, `), and a
+  body up to `content-length` (limit 1 MiB; header block limit 64 KiB).
+  `request.header(name)`, `request.parse_json()` and
+  `http::request_json(request)` read a header or parse the JSON body.
+- Server side: `Response { status, headers, body }`, `response`,
+  `text_response`, `json_response`, `error_response`, `with_header` and
+  `serialize_response`. Responses always send `content-length`, default
+  `content-type: text/plain; charset=utf-8`, and `connection: close`.
+  `http::server(host, port)` returns a `Server`; `srv.route(method, path,
+  handler)` registers a `fn(Request) -> Response` (nested closures can capture
+  state); `srv.dispatch(request)` routes by method and path and produces JSON
+  `404` and `405` responses; `srv.serve()` listens and handles one connection
+  at a time, answering with a JSON `400` for malformed requests and closing
+  each stream after the response. Errors from accept return `Err` after
+  closing the listener.
+- Client side: `ClientResponse { status, headers, body }` with
+  `resp.header(name)` and `resp.parse_json()`; `get(host, port, path,
+  headers, timeout_ms)` connects with a timeout, sets socket timeouts, sends
+  a GET with `host`/`connection: close` and caller headers, reads the
+  response (stops at `content-length` when present or EOF), closes the socket
+  on every path, and returns the status, headers and body. `get_simple` is a
+  no-extra-headers wrapper and `get_json` parses the body with `std/json`.
+  Non-positive timeouts return `Err`; connection and read timeouts surface as
+  `net::connect: timed out` or `net::read: timed out`.
+
+**Limits (on purpose):** no TLS; no async (blocking, one connection at a
+time); one request per connection (keep-alive is off; `connection: close` is
+always sent and the stream is closed after the response); no HTTP/1.1 chunked
+bodies (request and response bodies use `content-length`); no WebSockets.
+There is also no cookie jar, session, auth, multipart upload, compression,
+HTTP/2 or redirect client. `std/http` is native only and the example server is
+not hardened for the public internet.
+
+### `examples/server/`
+
+`examples/server/` is a manifest project (`entry = "main.vel"`). It keeps a
+todo list in memory and defines `GET /health` -> `{"status":"ok","todos":N}`,
+`GET /todos` -> the JSON array, and `POST /todos` with `{"title":"..."}` ->
+201 with the new `{"id":N,"title":"...","done":false}`. Unknown paths get a
+JSON 404; malformed JSON or a missing/empty/non-string `title` gets a JSON
+400; a wrong method gets 405. `velith run examples/server` starts it on
+`127.0.0.1:8080` (override with `--port <n>` or `PORT`; `HOST` changes the
+bind address).
+
+`scripts/test_http.mjs`, wired as `npm run test:http` in `compiler/`, builds
+`examples/server` into a temporary folder, asks the OS for a free port,
+starts the binary, sends real HTTP requests with Node's `fetch`, checks the
+JSON, a 404, bad-JSON 400, no-title 400, `connection: close` and unchanged
+state, then stops the server with `SIGTERM` and asserts clean shutdown. The
+recorded run is `10 requests, 28 assertions, 0 failed` in
+`examples/server/transcript.txt`. `docs/server.html` shows the source, the
+transcript and these limits; it says plainly that GitHub Pages cannot host a
+server, so the page is a walkthrough, not a live demo.
 
 ## `std/io` (native only)
 
@@ -358,6 +459,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   sources, mirrors, signing and multiple versions of one package name remain
   planned.
 - `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
+- `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call and `std/http` use fail with E0401. Their limits are deliberate: no TLS, no async, one request per connection, no HTTP/1.1 chunked bodies, no WebSockets.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.
 - Missing object keys still return `Json::Null` (not `Option<Json>`), while

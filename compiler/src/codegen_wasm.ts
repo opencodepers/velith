@@ -2517,6 +2517,10 @@ function rejectUnsupported(mod: IrModule): void {
         if (e.name === "__time__sleep_ms") {
           throw err("E0401", "the `time::sleep_ms` function works only in native builds", e.pos, 1, "build or run this program with the default native target (std/time::sleep_ms uses nanosleep; the Wasm backend supports now_ms, now_secs and the pure date helpers)");
         }
+        if (e.name.startsWith("__net__")) {
+          const op = e.name.slice("__net__".length);
+          throw err("E0401", `the \`net::${op}\` function works only in native builds`, e.pos, 1, "build or run this program with the default native target (std/net uses POSIX sockets; the Wasm backend has no TCP sockets, so `import std::net` compiles but calling it is refused)");
+        }
         ensure(e.type, e.pos);
         for (const t of e.argTypes) ensure(t, e.pos);
         for (const a of e.args) checkExpr(a);
