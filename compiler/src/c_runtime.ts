@@ -1340,6 +1340,53 @@ static bool vel_net_accept(int64_t listener, int64_t* out_fd, const char** err) 
     return true;
 }
 
+static Vel_List vel_crypto_random_bytes(int64_t n, bool* ok, const char** err) {
+    if (n < 0) {
+        *err = vel_copy_bytes("crypto::random_bytes: size must be non-negative", strlen("crypto::random_bytes: size must be non-negative"));
+        return NULL;
+    }
+    if (n > 1048576) {
+        *err = vel_copy_bytes("crypto::random_bytes: size too large (limit 1048576 bytes)", strlen("crypto::random_bytes: size too large (limit 1048576 bytes)"));
+        return NULL;
+    }
+    unsigned char* buf = NULL;
+    if (n > 0) {
+        buf = (unsigned char*)VEL_ALLOC((size_t)n);
+        if (!buf) vel_oom();
+        FILE* f = fopen("/dev/urandom", "rb");
+        if (!f) {
+            VEL_FREE(buf);
+            *err = vel_copy_bytes("crypto::random_bytes: cannot open /dev/urandom", strlen("crypto::random_bytes: cannot open /dev/urandom"));
+            return NULL;
+        }
+        int64_t got = 0;
+        while (got < n) {
+            size_t want = (size_t)(n - got);
+            size_t readn = fread(buf + got, 1, want, f);
+            if (readn == 0) {
+                if (ferror(f) && errno == EINTR) {
+                    clearerr(f);
+                    continue;
+                }
+                fclose(f);
+                VEL_FREE(buf);
+                *err = vel_copy_bytes("crypto::random_bytes: cannot read /dev/urandom", strlen("crypto::random_bytes: cannot read /dev/urandom"));
+                return NULL;
+            }
+            got += (int64_t)readn;
+        }
+        fclose(f);
+    }
+    Vel_List out = vel_list_new(&vel_ops_Int);
+    for (int64_t i = 0; i < n; i++) {
+        int64_t b = (int64_t)buf[i];
+        vel_list_push(out, &b);
+    }
+    if (buf) VEL_FREE(buf);
+    *ok = true;
+    return out;
+}
+
 static Vel_List vel_net_poll_list(Vel_List fds, int64_t timeout_ms, bool* ok, const char** err) {
     int64_t count = fds ? fds->len : 0;
     struct pollfd* pfds = NULL;

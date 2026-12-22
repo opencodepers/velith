@@ -213,6 +213,49 @@ chooses the String or List form.
 `random(seed)` is a pure function of the seed (SplitMix64-style mix). Call it
 with different seeds to get a sequence.
 
+### Cryptography (`std::crypto`, v0.35, D-0059)
+
+`std/crypto` (`stdlib/crypto.vel`) is pure Velith for SHA-256, HMAC-SHA256,
+base64, hex and constant-time comparison, so those functions run on C and Wasm.
+The byte type is `List<Int>` with each value 0..255: `String` is UTF-8 text
+and there is no raw byte-string type, while `List<Int>` already works on both
+back ends and carries NUL and high bytes safely.
+
+| Function | Result | Notes |
+| --- | --- | --- |
+| `bytes_from_string(text)` | `List<Int>` | UTF-8 bytes of `text` |
+| `sha256(bytes)` / `sha256_bytes_hex(bytes)` | `List<Int>` / `String` | SHA-256 of raw bytes, 32 bytes or lowercase hex |
+| `sha256_hex(text)` | `String` | SHA-256 of UTF-8 text as lowercase hex |
+| `hmac_sha256(key, message)` / `hmac_sha256_hex(key, message)` | `List<Int>` / `String` | HMAC-SHA256 over byte lists; keys over 64 bytes are hashed first |
+| `constant_time_eq(a, b)` | `Bool` | Equal-length compare with no early exit; different lengths return false |
+| `base64_encode(data)` | `String` | Standard alphabet, always padded |
+| `base64_decode(text)` | `Result<List<Int>, String>` | Accepts padded or unpadded input; clear errors for bad characters, length, padding and non-zero trailing bits |
+| `hex_encode(data)` | `String` | Lowercase hex |
+| `hex_decode(text)` | `Result<List<Int>, String>` | Lower or upper case; clear errors for odd length and bad characters |
+| `random_bytes(n)` | `Result<List<Int>, String>` | Native only: reads the OS (`/dev/urandom` on POSIX), limit 1 MiB; negative size is an error. Wasm compiles the import and refuses a call with E0401 |
+
+SHA-1 is deliberately omitted. `scripts/test_crypto.mjs` checks published
+FIPS 180-4 SHA-256 vectors (empty, `"abc"`, 448-bit and 896-bit messages),
+RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and 7, RFC 4648 base64 vectors
+(padded encode, padded and unpadded decode), hex, error messages,
+`constant_time_eq`, native `random_bytes` and the demo values on native and
+Wasm. `npm run test:crypto` runs it and `npm test` includes it.
+
+`demos/crypto.vel` (`docs/crypto.html`) shows a password record (`salt` + 1000
+SHA-256 rounds, stored as `velith-sha256$rounds$salt_hex$hash_hex`, verified
+with `constant_time_eq`) and an API request signer (`HMAC-SHA256` over
+`method + "\n" + path + "\n" + body`). It is hashing and signing, not
+encryption; the browser demo uses a fixed editable salt because
+`random_bytes` is native only, and the native example `examples/crypto/main.vel`
+records a real run with OS salt in `examples/crypto/transcript.txt`.
+
+Limits: no TLS, no AES or AEAD, no X25519, no certificate parsing, no
+public-key signatures, no SHA-1, no Argon2/scrypt/PBKDF2/HKDF and no secure
+memory zeroing. The 1000-round SHA-256 password demo is not password-grade.
+A TLS 1.3 client is the next planned step: HKDF from HMAC-SHA256, X25519,
+AES-GCM/ChaCha20-Poly1305, minimal X.509 and Ed25519/ECDSA verification, then
+the handshake and record layer over `std/net`.
+
 ### TCP and HTTP (`std::net` and `std::http`, v0.33, poll loop v0.34)
 
 `std/net` is native only: `connect`, `connect_timeout`, `listen`, `accept`,

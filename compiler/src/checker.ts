@@ -44,6 +44,7 @@ import {
 } from "./types.ts";
 import { IO_FUNCTIONS, ioOpFromCanonical } from "./io.ts";
 import { MATH_CONSTANTS, MATH_FUNCTIONS, mathOpFromCanonical } from "./math.ts";
+import { CRYPTO_FUNCTIONS, cryptoOpFromCanonical } from "./crypto.ts";
 import { NET_FUNCTIONS, netOpFromCanonical } from "./net.ts";
 import { WEB_FUNCTIONS, webOpFromCanonical } from "./web.ts";
 
@@ -2164,6 +2165,35 @@ class Checker {
         this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
       }
       return netType(spec.ret);
+    }
+    const cryptoOp = cryptoOpFromCanonical(e.callee);
+    if (cryptoOp !== null) {
+      const spec = CRYPTO_FUNCTIONS[cryptoOp]!;
+      const display = `crypto::${cryptoOp}`;
+      if (e.args.length !== spec.params.length) {
+        const n = spec.params.length;
+        throw err(
+          "E0303",
+          `\`${display}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+          e.pos,
+          display.length,
+          `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
+        );
+      }
+      const cryptoType = (name: string): Type => {
+        if (name === "Int") return INT;
+        if (name === "List<Int>") return listType(INT);
+        if (name === "Result<List<Int>, String>") return enumType("Result", [listType(INT), STRING]);
+        return UNIT;
+      };
+      for (let k = 0; k < e.args.length; k++) {
+        const arg = e.args[k]!;
+        const ptText = spec.params[k]!;
+        const pt = cryptoType(ptText);
+        const at = this.checkExpr(arg, pt);
+        this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
+      }
+      return cryptoType(spec.ret);
     }
     const sig = this.lookupFn(e.callee) ?? this.signatures.get(e.callee);
     if (!sig) {

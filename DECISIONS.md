@@ -2,6 +2,67 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0059: std/crypto, List<Int> bytes, published vectors and honest limits (v0.35.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/crypto.vel`,
+`compiler/src/crypto.ts`, `compiler/src/modules.ts`, `compiler/src/checker.ts`,
+`compiler/src/ir_builder.ts`, `compiler/src/codegen_c.ts`,
+`compiler/src/codegen_wasm.ts`, `compiler/src/c_runtime.ts`,
+`compiler/src/analysis.ts`, `scripts/test_crypto.mjs`, `demos/crypto.vel`,
+`examples/crypto/`, `docs/crypto.html`, `scripts/built_data.mjs`,
+`scripts/check_demos.mjs`, `compiler/tests/v035.test.ts`, and spec chapters
+06, 07, 13 and 14.
+
+- **Byte type is `List<Int>` with values 0..255, not a new struct:** Velith
+  `String` is UTF-8 text and the language has no raw byte-string type. A
+  `List<Int>` already exists on C and Wasm, carries NUL and high bytes
+  safely, needs no new compiler type or runtime layout, and lets
+  `random_bytes` return raw bytes without a UTF-8 conversion. The cost is
+  that callers document and keep values in 0..255; `bytes_from_string`
+  converts text. A dedicated `Bytes` type can still be added later without
+  changing the algorithms.
+- **Pure Velith where possible:** SHA-256, HMAC-SHA256, `constant_time_eq`,
+  base64, hex and `bytes_from_string` live in `stdlib/crypto.vel` and run on
+  both C and Wasm. Velith has no bitwise operators, so the implementation
+  uses explicit arithmetic helpers (`rotr*`, `xor32`, `ch32`, `maj32`,
+  division/modulo); this is slower than native bit operations but simple and
+  portable. The Wasm demo still hashes 1000 rounds quickly in a browser.
+- **`random_bytes` is a native-only compiler builtin:** `compiler/src/crypto.ts`
+  defines its metadata, the stdlib `crypto` module injects it, and
+  `vel_crypto_random_bytes` in `compiler/src/c_runtime.ts` reads
+  `/dev/urandom` with a 1 MiB cap and a clear error for negative sizes. Like
+  `std/net`, `import std::crypto` compiles on Wasm and all pure functions run
+  there, while a real `random_bytes` call gives E0401. This keeps the import
+  usable for hashing/signing in browsers without pretending there is a random
+  source.
+- **Correctness is proved against published vectors, not itself:**
+  `scripts/test_crypto.mjs` hard-codes published FIPS 180-4 SHA-256 vectors
+  (empty, `"abc"`, 448-bit and 896-bit), RFC 4231 HMAC-SHA256 cases 1, 2, 3,
+  4, 6 and 7, RFC 4648 base64 vectors (padded encode, padded and unpadded
+  decode) and hex vectors, plus exact error messages for bad base64/hex input,
+  `constant_time_eq`, native `random_bytes` behavior and demo values. It runs
+  the vector program natively and as Wasm (111 assertions) and is wired as
+  `npm run test:crypto` and as part of `npm test`, so a wrong implementation
+  fails the build. SHA-1 is deliberately not added.
+- **Demo is honest hashing and signing, not encryption:** `demos/crypto.vel`
+  (live on `docs/crypto.html` from real Wasm) shows a password record
+  `velith-sha256$1000$salt_hex$hash_hex` using a salt and 1000 SHA-256 rounds
+  with `constant_time_eq` verify, and an API request signer using
+  HMAC-SHA256 over `method + "\n" + path + "\n" + body` with an
+  `X-Velith-Signature: sha256=<hex>` header. The page says plainly that this
+  is not encryption and the 1000-round SHA-256 record is not password-grade
+  like Argon2. Because `random_bytes` is native only, the browser demo uses a
+  fixed editable salt; `examples/crypto/main.vel` records a real native run
+  with OS salt in `examples/crypto/transcript.txt`. The test suite asserts
+  the exact fixed demo hash and API signature values.
+- **Limits and next step are written down:** no TLS, no AES/AEAD, no X25519,
+  no certificate parsing, no public-key signatures, no SHA-1, no
+  Argon2/scrypt/PBKDF2/HKDF and no secure memory zeroing. `docs/crypto.html`
+  lists them and gives a short honest plan for the TLS 1.3 client:
+  HKDF from HMAC-SHA256, X25519, AES-GCM/ChaCha20-Poly1305, minimal X.509
+  and Ed25519/ECDSA verification, then handshake and record layer over
+  `std/net`, with published vectors and a real local TLS server as proof.
+
 ## D-0058: std/net::poll, a single-threaded HTTP poll loop and one-line rail chips (v0.34.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/net.ts`,

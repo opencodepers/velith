@@ -4,6 +4,7 @@ import type { Block, Expr, IfStmt, Stmt } from "./ast.ts";
 import type { CheckResult, FnSig } from "./checker.ts";
 import type { Pos } from "./diagnostics.ts";
 import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
+import { CRYPTO_FUNCTIONS, cryptoExportName } from "./crypto.ts";
 import { NET_FUNCTIONS, netExportName } from "./net.ts";
 import { TENSOR_PREFIX } from "./tensor.ts";
 import { exprType, isListType, listElemType, isMapType, isSetType, mapTypeParts, setElemType, parseFnType } from "./ir.ts";
@@ -14,6 +15,7 @@ import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } 
 const BUILTIN_CALLS = new Set([
   "__time__now_ms", "__time__now_secs", "__time__sleep_ms",
   ...Object.keys(NET_FUNCTIONS).map(netExportName),
+  ...Object.keys(CRYPTO_FUNCTIONS).map(cryptoExportName),
   "len", "str", "to_string", "int", "float", "assert",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
   "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "byte_at", "slice", "from_int", "from_float", "from_codepoint",

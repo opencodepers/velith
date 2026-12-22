@@ -1,0 +1,162 @@
+// crypto demo: honest hashing and signing with std::crypto (v0.35).
+//
+// This page does two real jobs with SHA-256 and HMAC-SHA256:
+//   1. password hashing: salt + 1000 SHA-256 rounds, a stored record and verify
+//   2. API request signing: HMAC-SHA256 over method + path + body
+//
+// This is hashing and signing, not encryption. The password demo is not
+// Argon2 or another password-grade KDF. On Wasm there is no operating-system
+// random source, so the browser demo uses a fixed, editable demo salt; the
+// native example uses std::crypto::random_bytes from /dev/urandom.
+import std::crypto as crypto
+import web
+
+fn hash_password(password: String, salt: List<Int>, rounds: Int) -> List<Int> {
+    let pw = crypto::bytes_from_string(password)
+    var input: List<Int> = []
+    var i = 0
+    while i < len(salt) {
+        push(input, salt[i] % 256)
+        i = i + 1
+    }
+    i = 0
+    while i < len(pw) {
+        push(input, pw[i])
+        i = i + 1
+    }
+    var h = crypto::sha256(input)
+    var r = 1
+    while r < rounds {
+        let next: List<Int> = []
+        var j = 0
+        while j < len(h) {
+            push(next, h[j])
+            j = j + 1
+        }
+        j = 0
+        while j < len(pw) {
+            push(next, pw[j])
+            j = j + 1
+        }
+        h = crypto::sha256(next)
+        r = r + 1
+    }
+    return h
+}
+
+fn make_record(password: String, salt: List<Int>, rounds: Int) -> String {
+    var r = rounds
+    if r < 1 {
+        r = 1
+    }
+    let digest = hash_password(password, salt, r)
+    return "velith-sha256$" + from_int(r) + "$" + crypto::hex_encode(salt) + "$" +
+        crypto::hex_encode(digest)
+}
+
+fn verify_record(password: String, record: String) -> Bool {
+    let parts = split(record, "$")
+    if len(parts) != 4 {
+        return false
+    }
+    if parts[0] != "velith-sha256" {
+        return false
+    }
+    let roundsResult = parse_int(parts[1])
+    if !roundsResult.is_ok() {
+        return false
+    }
+    let rounds = roundsResult.unwrap()
+    if rounds < 1 {
+        return false
+    }
+    let saltResult = crypto::hex_decode(parts[2])
+    if !saltResult.is_ok() {
+        return false
+    }
+    let expectedResult = crypto::hex_decode(parts[3])
+    if !expectedResult.is_ok() {
+        return false
+    }
+    let actual = hash_password(password, saltResult.unwrap(), rounds)
+    return crypto::constant_time_eq(actual, expectedResult.unwrap())
+}
+
+fn sign_request(secret: String, method: String, path: String, body: String) -> String {
+    let canonical = method + "\n" + path + "\n" + body
+    return crypto::hmac_sha256_hex(
+        crypto::bytes_from_string(secret),
+        crypto::bytes_from_string(canonical),
+    )
+}
+
+fn signature_header(secret: String, method: String, path: String, body: String) -> String {
+    return "X-Velith-Signature: sha256=" + sign_request(secret, method, path, body)
+}
+
+fn main() {
+    web::set_value(web::by_id("pw-input"), "correct horse battery staple")
+    web::set_value(web::by_id("pw-salt"), "00112233445566778899aabbccddeeff")
+    web::set_value(web::by_id("sig-secret"), "demo-api-secret")
+    web::set_value(web::by_id("sig-method"), "POST")
+    web::set_value(web::by_id("sig-path"), "/v1/todos")
+    web::set_value(web::by_id("sig-body"), "\{\"title\":\"Ship v0.35\"\}")
+    let recordCell: List<String> = [""]
+    fn run_hash() {
+        let password = web::get_value(web::by_id("pw-input"))
+        if len(password) == 0 {
+            web::set_text(web::by_id("pw-status"), "Type a password first.")
+            return
+        }
+        let saltResult = crypto::hex_decode(trim(web::get_value(web::by_id("pw-salt"))))
+        if !saltResult.is_ok() {
+            web::set_text(web::by_id("pw-status"), "Salt must be an even-length hex string.")
+            return
+        }
+        let record = make_record(password, saltResult.unwrap(), 1000)
+        remove_at(recordCell, 0)
+        insert(recordCell, 0, record)
+        web::set_text(web::by_id("pw-record"), record)
+        web::set_text(
+            web::by_id("pw-status"),
+            "Stored format velith-sha256$1000$salt$hash. This is salted SHA-256, not Argon2.",
+        )
+    }
+    fn run_verify() {
+        let password = web::get_value(web::by_id("pw-input"))
+        let record = recordCell[0]
+        if len(record) == 0 {
+            web::set_text(web::by_id("pw-status"), "Hash a password first, then verify it.")
+            return
+        }
+        if verify_record(password, record) {
+            web::set_text(web::by_id("pw-status"), "Match: password verified in constant time.")
+        } else {
+            web::set_text(
+                web::by_id("pw-status"),
+                "No match: wrong password or changed stored record.",
+            )
+        }
+    }
+    fn run_sign() {
+        let secret = web::get_value(web::by_id("sig-secret"))
+        let method = trim(web::get_value(web::by_id("sig-method")))
+        let path = trim(web::get_value(web::by_id("sig-path")))
+        let body = web::get_value(web::by_id("sig-body"))
+        if len(secret) == 0 || len(method) == 0 || len(path) == 0 {
+            web::set_text(web::by_id("sig-status"), "Enter a secret, a method and a path.")
+            return
+        }
+        web::set_text(web::by_id("sig-output"), signature_header(secret, method, path, body))
+        web::set_text(
+            web::by_id("sig-status"),
+            "Signed over: " + method + "\n" + path + "\n" + body,
+        )
+    }
+    web::on(web::by_id("pw-hash"), "click", run_hash)
+    web::on(web::by_id("pw-verify"), "click", run_verify)
+    web::on(web::by_id("sig-sign"), "click", run_sign)
+    run_hash()
+    run_verify()
+    run_sign()
+}

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cryptography · Velith std/crypto</title>
+  <meta name="description" content="Velith std/crypto in v0.35.0: SHA-256, HMAC-SHA256, constant-time compare, base64, hex and native OS random_bytes, checked against published FIPS, RFC 4231 and RFC 4648 vectors, with a real password hashing and API request signing demo and honest limits.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to std/crypto</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>crypto</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Cryptography sections">
+      <nav aria-label="Cryptography sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#vectors"><span class="n" aria-hidden="true">02</span>Test vectors</a>
+        <a class="rail-btn" href="#demo"><span class="n" aria-hidden="true">03</span>Live demo</a>
+        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">04</span>Limits</a>
+        <a class="rail-btn" href="#tls"><span class="n" aria-hidden="true">05</span>TLS 1.3 next</a>
+      </nav>
+      <div class="rail-foot">
+        Hashing and signing, not encryption.<br>
+        <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="server.html">HTTP server</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Cryptography · v0.35.0</p>
+      <h1 class="display">The pieces a <em>TLS client</em> stands on.</h1>
+      <p class="lead"><code>std/crypto</code> adds SHA-256, HMAC-SHA256, constant-time compare, base64, hex and native operating-system random bytes, written in pure Velith where possible. Published FIPS 180-4, RFC 4231 and RFC 4648 vectors are checked on native C and Wasm by <code>npm run test:crypto</code>. The next step is a TLS 1.3 client; this page is honest about what is here now and what is not.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_crypto.mjs">scripts/test_crypto.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/crypto.vel">demos/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/main.vel">examples/crypto/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/transcript.txt">transcript.txt</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">What exists now</span>
+          <span class="meta">v0.35.0 · C and Wasm · random_bytes native only</span>
+        </div>
+        <p class="app-hint"><strong>Bytes are <code>List&lt;Int&gt;</code> with values 0..255.</strong> Velith <code>String</code> is UTF-8 text and has no raw byte-string type. <code>List&lt;Int&gt;</code> already runs on C and Wasm, carries NUL and bytes above 127 safely, and needs no new compiler type. <code>bytes_from_string</code> converts UTF-8 text to bytes; the declaration explains the choice in <code>DECISIONS.md</code> (D-0059).</p>
+        <ul class="app-notes">
+          <li><code>sha256(bytes) -&gt; List&lt;Int&gt;</code> and <code>sha256_hex(string) -&gt; String</code> (plus <code>sha256_bytes_hex</code> for raw bytes): SHA-256 of bytes or UTF-8 text, raw 32-byte output or lowercase hex.</li>
+          <li><code>hmac_sha256(key, message) -&gt; List&lt;Int&gt;</code> and <code>hmac_sha256_hex(key, message) -&gt; String</code>: HMAC-SHA256 with raw or hex output; keys longer than the 64-byte block are hashed first.</li>
+          <li><code>constant_time_eq(a, b) -&gt; Bool</code>: compares equal-length byte lists without an early exit; a length mismatch returns false.</li>
+          <li><code>base64_encode(data) -&gt; String</code> and <code>base64_decode(text) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: standard alphabet with padding; decode accepts padded or unpadded input and returns clear errors for bad characters, length, padding and non-zero trailing bits.</li>
+          <li><code>hex_encode(data) -&gt; String</code> and <code>hex_decode(text) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: lowercase encode, lower/upper decode, clear errors.</li>
+          <li><code>bytes_from_string(text) -&gt; List&lt;Int&gt;</code>: UTF-8 bytes for <code>sha256_hex</code>, HMAC keys, messages and base64 input.</li>
+          <li><code>random_bytes(n) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: reads the operating system (<code>/dev/urandom</code> on POSIX) in a native build. Limit 1 MiB; negative size returns an error. It is a native-only compiler builtin, so <code>import std::crypto</code> still compiles on Wasm while a real <code>random_bytes</code> call is refused with E0401.</li>
+        </ul>
+        <p class="app-hint"><strong>What it is for today:</strong> hashing, message authentication, API request signing, and simple password record experiments. SHA-1 is deliberately left out.</p>
+      </section>
+
+      <section class="tool-card" id="vectors" aria-labelledby="vectors-title">
+        <div class="tool-head">
+          <span class="label" id="vectors-title">Published test vectors the suite checks</span>
+          <span class="meta">npm run test:crypto · 111 assertions · native and Wasm</span>
+        </div>
+        <p class="app-hint">The constants below are copied from the published standards and hard-coded in <code>scripts/test_crypto.mjs</code>. They are not derived from the Velith implementation. A wrong implementation makes the script exit 1, and <code>npm test</code> runs it.</p>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="SHA-256 FIPS 180-4 vectors">
+          <table class="money-table">
+            <thead><tr><th>FIPS 180-4 SHA-256 input</th><th>Expected lowercase hex</th></tr></thead>
+            <tbody>
+              <tr><td>empty string</td><td>e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</td></tr>
+              <tr><td>"abc"</td><td>ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad</td></tr>
+              <tr><td>448-bit message</td><td>248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1</td></tr>
+              <tr><td>896-bit message</td><td>cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 4231 HMAC-SHA256 vectors">
+          <table class="money-table">
+            <thead><tr><th>RFC 4231 HMAC-SHA256 case</th><th>Expected lowercase hex</th></tr></thead>
+            <tbody>
+              <tr><td>1: 20 x 0x0b, "Hi There"</td><td>b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7</td></tr>
+              <tr><td>2: "Jefe", "what do ya want for nothing?"</td><td>5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843</td></tr>
+              <tr><td>3: 20 x 0xaa, 50 x 0xdd</td><td>773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe</td></tr>
+              <tr><td>4: 25-byte key, 50 x 0xcd</td><td>82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b</td></tr>
+              <tr><td>6: 131 x 0xaa, long key message</td><td>60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54</td></tr>
+              <tr><td>7: 131 x 0xaa, long key and data</td><td>9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 4648 base64 and hex vectors">
+          <table class="money-table">
+            <thead><tr><th>RFC 4648 input</th><th>Expected base64</th><th>Hex</th></tr></thead>
+            <tbody>
+              <tr><td>""</td><td>""</td><td>""</td></tr>
+              <tr><td>"f"</td><td>Zg==</td><td>66</td></tr>
+              <tr><td>"fo"</td><td>Zm8=</td><td>666f</td></tr>
+              <tr><td>"foo"</td><td>Zm9v</td><td>666f6f</td></tr>
+              <tr><td>"foob"</td><td>Zm9vYg==</td><td>666f6f62</td></tr>
+              <tr><td>"fooba"</td><td>Zm9vYmE=</td><td>666f6f6261</td></tr>
+              <tr><td>"foobar"</td><td>Zm9vYmFy</td><td>666f6f626172</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Unpadded decode:</strong> <code>base64_decode</code> also accepts RFC 4648 unpadded input (<code>Zg</code> -&gt; <code>66</code>, <code>Zm8</code> -&gt; <code>666f</code>, <code>Zm9vYg</code> -&gt; <code>666f6f62</code>, <code>Zm9vYmE</code> -&gt; <code>666f6f6261</code>) while encode always emits padding.</li>
+          <li><strong>Error cases:</strong> bad base64 characters, length remainder 1, misplaced/long padding, non-zero trailing bits, odd hex length and bad hex characters each return a clear <code>Err(String)</code>; the suite checks each exact message.</li>
+          <li><strong>constant_time_eq:</strong> true for equal bytes, false for one changed byte, false for different lengths.</li>
+          <li><strong>random_bytes:</strong> native only: 32 bytes in 0..255, distinct across calls, <code>random_bytes(0)</code> is empty, negative size returns <code>Err("crypto::random_bytes: size must be non-negative")</code>; Wasm refuses a call with E0401 while the import compiles.</li>
+        </ul>
+        <p class="app-hint">The same vector program runs natively and as Wasm; the Wasm run proves the pure functions work in the browser engine too. <code>examples/crypto/transcript.txt</code> records a real native run that takes its salt from <code>random_bytes</code>.</p>
+      </section>
+
+      <section class="tool-card" id="demo" aria-labelledby="demo-title">
+        <div class="tool-head">
+          <span class="label" id="demo-title">Live demo: password record and API signer</span>
+          <span class="meta">demos/crypto.wasm · real Velith on Wasm</span>
+        </div>
+        <p class="app-hint"><strong>This is hashing and signing, not encryption.</strong> The password demo uses a salt plus 1000 SHA-256 rounds and a stored text record. It is <strong>not</strong> password-grade like Argon2, scrypt or PBKDF2, and it is not a substitute for them. The browser build has no operating-system random source, so the salt below is a fixed, editable demo value; the native example gets its salt from <code>std::crypto::random_bytes</code> (<code>/dev/urandom</code>).</p>
+        <div class="tool-grid">
+          <div class="tool-card">
+            <div class="tool-head">
+              <span class="label">Password hash and verify</span>
+              <span class="meta">velith-sha256$1000$salt$hash</span>
+            </div>
+            <div class="app-add">
+              <div class="budget-field">
+                <label for="pw-input">Password</label>
+                <input class="budget-input" id="pw-input" type="text" autocomplete="off" spellcheck="false" aria-describedby="pw-status">
+              </div>
+              <div class="budget-field">
+                <label for="pw-salt">Demo salt (hex, 16 bytes)</label>
+                <input class="budget-input" id="pw-salt" type="text" autocomplete="off" spellcheck="false" aria-describedby="pw-status">
+              </div>
+              <div class="money-actions">
+                <button class="btn accent" id="pw-hash" type="button">Hash password</button>
+                <button class="btn ghost" id="pw-verify" type="button">Verify</button>
+              </div>
+              <p class="money-result-label">Stored record</p>
+              <p class="money-detail" id="pw-record" style="overflow-wrap:anywhere; font-family:var(--mono); font-size:12px;"></p>
+              <p class="app-hint" id="pw-status" role="status">Loading the Velith demo...</p>
+            </div>
+          </div>
+          <div class="tool-card">
+            <div class="tool-head">
+              <span class="label">API request signer</span>
+              <span class="meta">HMAC-SHA256 over method + path + body</span>
+            </div>
+            <div class="app-add">
+              <div class="budget-field">
+                <label for="sig-secret">Shared secret</label>
+                <input class="budget-input" id="sig-secret" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+              </div>
+              <div class="budget-field">
+                <label for="sig-method">Method</label>
+                <input class="budget-input" id="sig-method" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+              </div>
+              <div class="budget-field">
+                <label for="sig-path">Path</label>
+                <input class="budget-input" id="sig-path" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+              </div>
+              <div class="budget-field">
+                <label for="sig-body">Body</label>
+                <input class="budget-input" id="sig-body" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+              </div>
+              <div class="money-actions">
+                <button class="btn accent" id="sig-sign" type="button">Sign request</button>
+              </div>
+              <p class="money-result-label">Signature header</p>
+              <p class="money-detail" id="sig-output" style="overflow-wrap:anywhere; font-family:var(--mono); font-size:12px;"></p>
+              <p class="app-hint" id="sig-status" role="status"></p>
+            </div>
+          </div>
+        </div>
+        <p class="app-hint"><strong>Canonical form:</strong> the signer hashes the UTF-8 bytes of <code>method + "\n" + path + "\n" + body</code> with the shared secret as the HMAC key and prints <code>X-Velith-Signature: sha256=&lt;hex&gt;</code>. Anyone with the secret can recompute it; changing method, path or body changes the signature. This is message authentication and integrity, not encryption: the body is still readable on the wire.</p>
+        <p class="app-hint"><strong>Recorded values:</strong> with demo salt <code>00112233445566778899aabbccddeeff</code>, password <code>correct horse battery staple</code> and 1000 rounds, the record is <code>velith-sha256$1000$00112233445566778899aabbccddeeff$89a2fe03f53bfadf36d4c99241f9b26f5eede363bd138aed30aadaacc5be8383</code>. The API signer for secret <code>demo-api-secret</code>, <code>POST /v1/todos</code> and body <code>{"title":"Ship v0.35"}</code> gives <code>918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449</code>. <code>npm run test:crypto</code> asserts both values.</p>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="Native crypto transcript">
+          <pre class="money-detail" style="margin:0; white-space:pre-wrap; font-family:var(--mono); font-size:12px;">salt source: operating system random_bytes(16), length 16
+stored record: velith-sha256$1000$01786ea491cf9faa70a0a34d380e1d2f$7b91ad8343c9725e4a3f45fbed30401e016e25c0f1f44c9acb465132bd8a4b15
+verify correct password: true
+verify wrong password: false
+api signature: 918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449
+api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449</pre>
+        </div>
+        <p class="app-hint">The salt in the native transcript changes on every run because it comes from the OS. The password hash and API signature values stay the same for the fixed inputs; the test suite checks them exactly. The demo source is <a href="demos/crypto.vel">demos/crypto.vel</a> (bundled from the same file the page runs) and the native transcript source is <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/main.vel">examples/crypto/main.vel</a>.</p>
+      </section>
+
+      <section class="tool-card" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head">
+          <span class="label" id="limits-title">What std/crypto does not do yet</span>
+          <span class="meta">honest limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>No TLS:</strong> <code>std/http</code> cannot talk HTTPS yet. There is no handshake, no record layer and no certificate check.</li>
+          <li><strong>No AES or other symmetric encryption:</strong> no AES-GCM, ChaCha20-Poly1305 or stream cipher. <code>std/crypto</code> is hashing and signing, not encryption.</li>
+          <li><strong>No X25519:</strong> no elliptic-curve key exchange or key agreement yet.</li>
+          <li><strong>No certificate parsing:</strong> no X.509, ASN.1/DER or certificate chain validation.</li>
+          <li><strong>No public-key signatures:</strong> no Ed25519, ECDSA or RSA; HMAC-SHA256 is a shared-secret MAC, not a signature.</li>
+          <li><strong>No SHA-1:</strong> deliberately omitted.</li>
+          <li><strong>No password-grade KDF:</strong> Argon2, scrypt, PBKDF2 and HKDF are not implemented yet. The demo uses 1000 SHA-256 rounds and says plainly it is not Argon2. Do not use it for real passwords.</li>
+          <li><strong>No secure memory handling:</strong> keys and passwords live in ordinary Velith strings and lists and are not zeroed after use.</li>
+          <li><strong>random_bytes is native only:</strong> on Wasm a call returns E0401 while <code>import std::crypto</code> still compiles. There is no browser <code>crypto.getRandomValues</code> bridge yet.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="tls" aria-labelledby="tls-title">
+        <div class="tool-head">
+          <span class="label" id="tls-title">Short honest plan for the TLS 1.3 client next</span>
+          <span class="meta">v0.36 and later · not started</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Step 1, key schedule:</strong> HKDF-Extract and HKDF-Expand built from <code>hmac_sha256</code> and checked against RFC 5869 vectors. This turns the shared secret and handshake transcript into traffic keys.</li>
+          <li><strong>Step 2, key exchange:</strong> X25519 on the 32-byte field arithmetic, checked against RFC 7748 vectors, plus the TLS 1.3 key-share messages.</li>
+          <li><strong>Step 3, AEAD:</strong> AES-128-GCM (and later ChaCha20-Poly1305) with nonce and additional-data rules from RFC 8446, checked against NIST and RFC vectors.</li>
+          <li><strong>Step 4, certificates:</strong> minimal DER/X.509 parsing and Ed25519 (or ECDSA P-256) verification, with a real trust store or explicit test CA; no silent "accept anything".</li>
+          <li><strong>Step 5, handshake and records:</strong> ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished, then encrypted application data and close_notify over <code>std/net</code>.</li>
+          <li><strong>Step 6, proof:</strong> interop tests against a real local TLS 1.3 server (OpenSSL or Node <code>tls</code>), plus failure tests for a bad certificate, bad signature and tampered record. Only then does <code>std/http</code> get an <code>https://</code> client path.</li>
+        </ul>
+        <p class="app-hint">This turn stops before TLS on purpose: a full stack in one turn would be impossible to review honestly. The primitives above are the tested base the handshake will use.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith std/crypto · hashing and signing, not encryption</span>
+        <span><a href="crypto.html">Cryptography</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var pwStatus = document.getElementById("pw-status");
+      var sigStatus = document.getElementById("sig-status");
+      function fail(kind) {
+        var msg = kind === "load" ? "The crypto demo did not load. Reload the page to try again." : "The crypto demo stopped. Reload the page to try again.";
+        if (pwStatus) pwStatus.textContent = msg;
+      }
+      fetch("demos/crypto.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>

@@ -24,6 +24,7 @@ import { BUILTINS, checkProgram, type CheckResult, type FnSig } from "./checker.
 import { CompileError, type Pos } from "./diagnostics.ts";
 import { IO_FUNCTIONS, ioOpFromCanonical, type IoSpec } from "./io.ts";
 import { MATH_CONSTANTS, MATH_FUNCTIONS } from "./math.ts";
+import { CRYPTO_FUNCTIONS, type CryptoSpec } from "./crypto.ts";
 import { NET_FUNCTIONS, type NetSpec } from "./net.ts";
 import { tokenize, type Token } from "./lexer.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
@@ -200,7 +201,7 @@ const MATH_MEMBERS: { name: string; kind: number; detail: string }[] = [
   })),
 ];
 
-const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http"];
+const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http", "crypto"];
 
 function cleanPrefixes(text: string): string {
   return text
@@ -323,6 +324,10 @@ function formatNetSpec(op: string, spec: NetSpec): string {
   return `fn net::${op}(${spec.params.map((t, i) => `arg${i + 1}: ${t}`).join(", ")}) -> ${spec.ret}`;
 }
 
+function formatCryptoSpec(op: string, spec: CryptoSpec): string {
+  return `fn crypto::${op}(${spec.params.map((t, i) => `arg${i + 1}: ${t}`).join(", ")}) -> ${spec.ret}`;
+}
+
 function parseTypeExprText(te: TypeExpr): string {
   if (te.name === "fn") {
     return `fn(${te.args.map(parseTypeExprText).join(", ")}) -> ${te.fnReturn ? parseTypeExprText(te.fnReturn) : "Unit"}`;
@@ -392,7 +397,7 @@ function stdlibMembers(name: string): ModuleMember[] | null {
   if (!stdDeclCache) {
     stdDeclCache = new Map();
     const dir = fileURLToPath(new URL("../../stdlib/", import.meta.url));
-    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http"]) {
+    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http", "crypto"]) {
       try {
         const file = resolve(dir, `${mod}.vel`);
         const src = readFileSync(file, "utf8");
@@ -436,6 +441,15 @@ function stdlibModuleInfo(name: string, label: string): ModuleInfo | null {
       name: op,
       kind: CompletionKind.Function,
       detail: formatNetSpec(op, spec) + " (native only)",
+    }));
+    return { label, members: [...builtins, ...sourceMembers] };
+  }
+  if (name === "crypto") {
+    const sourceMembers = stdlibMembers(name) ?? [];
+    const builtins = Object.entries(CRYPTO_FUNCTIONS).map(([op, spec]) => ({
+      name: op,
+      kind: CompletionKind.Function,
+      detail: formatCryptoSpec(op, spec) + " (native only)",
     }));
     return { label, members: [...builtins, ...sourceMembers] };
   }

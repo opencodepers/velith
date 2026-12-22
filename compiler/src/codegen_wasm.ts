@@ -2521,6 +2521,10 @@ function rejectUnsupported(mod: IrModule): void {
           const op = e.name.slice("__net__".length);
           throw err("E0401", `the \`net::${op}\` function works only in native builds`, e.pos, 1, "build or run this program with the default native target (std/net uses POSIX sockets; the Wasm backend has no TCP sockets, so `import std::net` compiles but calling it is refused)");
         }
+        if (e.name.startsWith("__crypto__")) {
+          const op = e.name.slice("__crypto__".length);
+          throw err("E0401", `the \`crypto::${op}\` function works only in native builds`, e.pos, 1, "build or run this program with the default native target (crypto::random_bytes reads the operating system; the pure sha256, hmac_sha256, base64 and hex functions work on Wasm, so `import std::crypto` compiles there)");
+        }
         ensure(e.type, e.pos);
         for (const t of e.argTypes) ensure(t, e.pos);
         for (const a of e.args) checkExpr(a);
