@@ -1,8 +1,9 @@
-# 16. Error handling: Result, Option, `?` and panic (v0.15)
+# 16. Error handling: Result, Option, `?` and panic (v0.15, methods v0.28)
 
-Status: **implemented in v0.15** (D-0038). Works on both the C and Wasm back
-ends. This chapter is the reference for the error types, the `?` operator,
-`unwrap`/`expect`/`panic`, and the fallible standard library calls.
+Status: **implemented in v0.15** (D-0038), **ergonomic methods added in
+v0.28** (D-0052). Works on both the C and Wasm back ends. This chapter is the
+reference for the error types, the `?` operator, `unwrap`/`expect`/`panic`,
+the Option/Result ergonomics methods, and the fallible standard library calls.
 
 ## Result and Option
 
@@ -51,9 +52,43 @@ elements, local annotations and `match` scrutinees.
   return type, so a `Result<Int, String>` error can leave a function that
   returns `Result<String, String>`.
 
+## Option and Result ergonomics (v0.28)
+
+Both `Result` and `Option` provide the methods people reach for. They work on
+the C and Wasm back ends and lower to ordinary `match`/call code with no new
+runtime.
+
+| Method | On | Signature | Result |
+| --- | --- | --- | --- |
+| `is_some()` | `Option<T>` | `() -> Bool` | `true` for `Some`, `false` for `None` |
+| `is_none()` | `Option<T>` | `() -> Bool` | `true` for `None`, `false` for `Some` |
+| `is_ok()` | `Result<T, E>` | `() -> Bool` | `true` for `Ok`, `false` for `Err` |
+| `is_err()` | `Result<T, E>` | `() -> Bool` | `true` for `Err`, `false` for `Ok` |
+| `unwrap_or(default)` | `Option<T>`, `Result<T, E>` | `(T) -> T` | the payload, or `default` on `None`/`Err` |
+| `map(f)` | `Option<T>`, `Result<T, E>` | `(fn(T) -> U)` | `Some(f(v))` / `Ok(f(v))`; `None` / `Err(e)` passes through |
+| `map_err(f)` | `Result<T, E>` | `(fn(E) -> F)` | `Err(f(e))`; `Ok(v)` stays `Ok(v)` |
+| `and_then(f)` | `Option<T>`, `Result<T, E>` | `(fn(T) -> Option<U>)` / `(fn(T) -> Result<U, E>)` | `None` / `Err(e)` passes through; otherwise the result of `f(v)` |
+| `ok_or(err)` | `Option<T>` | `(E) -> Result<T, E>` | `Ok(v)` for `Some(v)`, `Err(err)` for `None` |
+
+- The default argument of `unwrap_or` has the payload type `T`; `map`,
+  `map_err` and `and_then` take function values (closures capture as usual,
+  including shared mutable captures in v0.28).
+- Failure variants pass through unchanged: `map`/`and_then` on `None` stay
+  `None`, and on `Err(e)` stay `Err(e)` without calling `f`.
+- `?` composes with these methods where the enclosing function returns the
+  matching type. For example:
+  `let value = lookup(xs, i).ok_or("missing")?` turns a `None` into an early
+  `Err("missing")`, and `parse_int(text).map_err(fn (e: String) -> String {
+  "bad number: " + e })?` converts the error before propagating it.
+- Using an Option-only method on a `Result`, a Result-only method on an
+  `Option`, or the wrong argument/closure type gives a clear diagnostic that
+  names the available methods (E0320/E0301).
+- `unwrap_or` on `None`/`Err` returns the default value and does not panic;
+  it does not evaluate any closure.
+
 ## unwrap, expect and panic
 
-Both `Result` and `Option` have two methods:
+Both `Result` and `Option` have the panicking methods too:
 
 | Call | Returns | Failure |
 | --- | --- | --- |
@@ -148,6 +183,9 @@ weather code are updated in the same release.
 
 ## Tests and limits
 
+- `compiler/tests/v028.test.ts` covers all v0.28 Option/Result methods on C
+  and Wasm, `?` with `ok_or`/`map_err`/`map`/`and_then`, and clear diagnostics
+  naming the available methods.
 - `compiler/tests/v015.test.ts` covers construction in fields/lists/match,
   `?` propagation for Result and Option, diagnostics (E0327/E0301/E0320/
   E0303), unwrap/expect/panic failures on native and Wasm (including console

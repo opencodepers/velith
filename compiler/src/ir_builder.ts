@@ -31,6 +31,7 @@ class IrBuilder {
   private builtinWrapperCount = 0;
   private methodRefCount = 0;
   private freshBind = 0;
+  private boxedNow = new Set<string>();
 
   constructor(res: CheckResult) {
     this.res = res;
@@ -185,10 +186,18 @@ class IrBuilder {
   private buildFunction(sig: FnSig, irName: string, subst: Map<string, Type>): IrFunction {
     const params = sig.params.map((t, k) => ({ name: sig.paramNames[k]!, type: this.irType(t, subst) }));
     const returnType = this.irType(sig.returnType, subst);
+    const savedBoxed = this.boxedNow;
+    const boxed = new Set<string>(this.res.boxedLocals.get(sig) ?? []);
+    for (const c of sig.captures) if (c.boxed) boxed.add(c.name);
+    this.boxedNow = boxed;
     const body = this.block(sig.decl.body, subst);
+    this.boxedNow = savedBoxed;
     const fn: IrFunction = { name: irName, params, returnType, body, pos: sig.decl.name.pos };
     if (sig.captures.length > 0) {
-      fn.captures = sig.captures.map((c) => ({ name: c.name, type: this.irType(c.type, subst) }));
+      fn.captures = sig.captures.map((c) => {
+        const t = this.irType(c.type, subst);
+        return { name: c.name, type: c.boxed ? `List<${t}>` : t };
+      });
     }
     return fn;
   }
@@ -257,6 +266,13 @@ class IrBuilder {
         const init = this.expr(s.init, subst);
         const mutable = s.kind === "var";
         if (s.pattern.kind === "name") {
+          const varName = s.pattern.name.name;
+          if (this.boxedNow.has(varName)) {
+            const elemType = exprType(init);
+            const cellType = `List<${elemType}>`;
+            const cell: IrExpr = { kind: "list", elems: [init], elemType, type: cellType, pos: s.init.pos };
+            return [{ kind: "let", name: varName, mutable, type: cellType, init: cell, pos: s.pattern.name.pos }];
+          }
           return [{ kind: "let", name: s.pattern.name.name, mutable, type: exprType(init), init, pos: s.pattern.name.pos }];
         }
         if (s.pattern.kind === "wildcard") {
@@ -275,6 +291,14 @@ class IrBuilder {
           return [{ kind: "field_assign", target: t, field: target.field.name, fieldType: exprType(t), value, pos: s.pos }];
         }
         if (target.kind !== "ident") throw new Error("internal error: bad assignment target");
+        if (this.boxedNow.has(target.name)) {
+          const elemType = exprType(value);
+          const cellType = `List<${elemType}>`;
+          const list: IrExpr = { kind: "var", name: target.name, type: cellType, pos: target.pos };
+          const index: IrExpr = { kind: "int", value: 0n, pos: s.pos };
+          const set: IrExpr = { kind: "list_set", list, index, value, elemType, pos: s.pos };
+          return [{ kind: "expr", expr: set, pos: s.pos }];
+        }
         return [{ kind: "assign", name: target.name, type: exprType(value), value, pos: s.pos }];
       }
       case "if":
@@ -318,6 +342,12 @@ class IrBuilder {
 
   private instantiateCall(e: Extract<Expr, { kind: "call" }>, args: IrExpr[], subst: Map<string, Type>): string {
     const sig = this.res.callTargets.get(e)!;
+    const stored = this.res.callTypeArgs.get(e);
+    if (stored) {
+      const typeArgs = stored.map((t) => resolveFully(substitute(t, subst)));
+      void args;
+      return this.instantiate(sig, typeArgs, e.pos);
+    }
     const map = new Map<string, Type>();
     for (let k = 0; k < sig.params.length; k++) {
       const actual = substitute(this.res.exprTypes.get(e.args[k]!)!, subst);
@@ -332,12 +362,13 @@ class IrBuilder {
     return this.instantiate(sig, typeArgs, e.pos);
   }
 
-  private makeClosure(sig: FnSig, fnType: IrType, pos: Pos, subst: Map<string, Type>): IrExpr {
+  private makeClosure(sig: FnSig, fnType: IrType, pos: Pos, subst: Map<string, Type>, fnName?: string): IrExpr {
     const captures = sig.captures.map((c) => {
-      const type = this.irType(c.type, subst);
+      const baseType = this.irType(c.type, subst);
+      const type = c.boxed ? `List<${baseType}>` : baseType;
       return { name: c.name, type, value: { kind: "var", name: c.name, type, pos } as IrExpr };
     });
-    return { kind: "closure", fnName: sig.name, fnType, captures, type: fnType, pos };
+    return { kind: "closure", fnName: fnName ?? sig.name, fnType, captures, type: fnType, pos };
   }
 
   private concatExpr(left: IrExpr, right: IrExpr, pos: Pos): IrExpr {
@@ -349,6 +380,7 @@ class IrBuilder {
     const base = this.expr(e.base, subst);
     const resultType = this.exprType(e, subst);
     const method = e.method.name;
+    if (method !== "unwrap" && method !== "expect") return this.optionResultMethod(e, baseType, base, resultType, subst);
     const where = ` at ${e.method.pos.file}:${e.method.pos.line}`;
     const isOption = baseType.name === "Option";
     const bindName = `__unwrap_${this.freshBind++}`;
@@ -404,6 +436,127 @@ class IrBuilder {
       type: resultType,
       pos: e.pos,
     };
+  }
+
+  private irVariant(enumIr: IrType, variant: string, variantIndex: number, args: IrExpr[], type: IrType, pos: Pos): IrExpr {
+    return { kind: "variant", enumName: enumIr, variant, variantIndex, args, type, pos };
+  }
+
+  private applyFn(fn: IrExpr, arg: IrExpr, ret: IrType, pos: Pos): IrExpr {
+    const fnType = exprType(fn);
+    return { kind: "call_fn", callee: fn, fnType, args: [arg], type: ret, pos };
+  }
+
+  private optionResultMethod(
+    e: Extract<Expr, { kind: "method_call" }>,
+    baseType: Extract<Type, { kind: "Enum" }>,
+    base: IrExpr,
+    resultType: IrType,
+    subst: Map<string, Type>,
+  ): IrExpr {
+    const method = e.method.name;
+    const isOption = baseType.name === "Option";
+    const scrutT = exprType(base);
+    const bindT = isOption ? this.irTypeFrom(baseType.args[0] ?? freshVar()) : this.irTypeFrom(baseType.args[0] ?? freshVar());
+    const bindE = isOption ? "Unit" : this.irTypeFrom(baseType.args[1] ?? freshVar());
+    const okName = isOption ? "Some" : "Ok";
+    const errName = isOption ? "None" : "Err";
+    const outBase = resolveFully(substitute(this.res.exprTypes.get(e)!, subst));
+    const outT = outBase.kind === "Enum" && outBase.args.length > 0 ? this.irTypeFrom(outBase.args[0]!) : resultType;
+    const outE = outBase.kind === "Enum" && outBase.args.length > 1 ? this.irTypeFrom(outBase.args[1]!) : bindE;
+    const pos = e.pos;
+    const arm = (variant: string, variantIndex: number, bindings: { name: string; type: IrType }[], body: IrExpr) => ({ variant, variantIndex, bindings, body });
+    const xName = `__or_${this.freshBind++}`;
+    const errBindName = `__or_e_${this.freshBind++}`;
+    const xVar: IrExpr = { kind: "var", name: xName, type: bindT, pos };
+    const errVar: IrExpr = { kind: "var", name: errBindName, type: bindE, pos };
+    const boolLit = (value: boolean): IrExpr => ({ kind: "bool", value, pos });
+    const neverName = `__or_none_${this.freshBind++}`;
+    const neverVar: IrExpr = { kind: "var", name: neverName, type: "Unit", pos };
+    const finish = (arms: { variant: string; variantIndex: number; bindings: { name: string; type: IrType }[]; body: IrExpr }[]): IrExpr => ({
+      kind: "match",
+      scrutinee: base,
+      scrutineeType: scrutT,
+      arms,
+      type: resultType,
+      pos,
+    });
+    if (method === "unwrap_or") {
+      const def = this.expr(e.args[0]!, subst);
+      if (isOption) {
+        return finish([
+          arm(okName, 0, [{ name: xName, type: bindT }], xVar),
+          arm(errName, 1, [], def),
+        ]);
+      }
+      return finish([
+        arm(okName, 0, [{ name: xName, type: bindT }], xVar),
+        arm(errName, 1, [{ name: errBindName, type: bindE }], def),
+      ]);
+    }
+    if (method === "is_some" || method === "is_none") {
+      const yes = method === "is_some";
+      return finish([
+        arm("Some", 0, [{ name: neverName, type: bindT }], boolLit(yes)),
+        arm("None", 1, [], boolLit(!yes)),
+      ]);
+    }
+    if (method === "is_ok" || method === "is_err") {
+      const yes = method === "is_ok";
+      return finish([
+        arm("Ok", 0, [{ name: neverName, type: bindT }], boolLit(yes)),
+        arm("Err", 1, [{ name: neverName, type: bindE }], boolLit(!yes)),
+      ]);
+    }
+    if (method === "map") {
+      const fn = this.expr(e.args[0]!, subst);
+      if (isOption) {
+        const mapped = this.applyFn(fn, xVar, outT, pos);
+        return finish([
+          arm("Some", 0, [{ name: xName, type: bindT }], this.irVariant(resultType, "Some", 0, [mapped], resultType, pos)),
+          arm("None", 1, [], this.irVariant(resultType, "None", 1, [], resultType, pos)),
+        ]);
+      }
+      const mapped = this.applyFn(fn, xVar, outT, pos);
+      return finish([
+        arm("Ok", 0, [{ name: xName, type: bindT }], this.irVariant(resultType, "Ok", 0, [mapped], resultType, pos)),
+        arm("Err", 1, [{ name: errBindName, type: bindE }], this.irVariant(resultType, "Err", 1, [errVar], resultType, pos)),
+      ]);
+    }
+    if (method === "map_err") {
+      const fn = this.expr(e.args[0]!, subst);
+      const mapped = this.applyFn(fn, errVar, outE, pos);
+      return finish([
+        arm("Ok", 0, [{ name: xName, type: bindT }], this.irVariant(resultType, "Ok", 0, [xVar], resultType, pos)),
+        arm("Err", 1, [{ name: errBindName, type: bindE }], this.irVariant(resultType, "Err", 1, [mapped], resultType, pos)),
+      ]);
+    }
+    if (method === "and_then") {
+      const fn = this.expr(e.args[0]!, subst);
+      if (isOption) {
+        const next = this.applyFn(fn, xVar, resultType, pos);
+        return finish([
+          arm("Some", 0, [{ name: xName, type: bindT }], next),
+          arm("None", 1, [], this.irVariant(resultType, "None", 1, [], resultType, pos)),
+        ]);
+      }
+      const next = this.applyFn(fn, xVar, resultType, pos);
+      return finish([
+        arm("Ok", 0, [{ name: xName, type: bindT }], next),
+        arm("Err", 1, [{ name: errBindName, type: bindE }], this.irVariant(resultType, "Err", 1, [errVar], resultType, pos)),
+      ]);
+    }
+    if (method === "ok_or") {
+      const errExpr = this.expr(e.args[0]!, subst);
+      return finish([
+        arm("Some", 0, [{ name: xName, type: bindT }], this.irVariant(resultType, "Ok", 0, [xVar], resultType, pos)),
+        arm("None", 1, [], this.irVariant(resultType, "Err", 1, [errExpr], resultType, pos)),
+      ]);
+    }
+    void neverVar;
+    void okName;
+    void outT;
+    throw new Error(`internal error: unknown Option/Result method ${method}`);
   }
 
   private tupleStrFn(tupleType: IrType, pos: Pos): string {
@@ -536,8 +689,21 @@ class IrBuilder {
         if (builtinType) {
           return this.makeBuiltinClosure(e.name, this.exprType(e, subst), e.pos);
         }
+        const gref = this.res.genericRefs.get(e);
+        if (gref) {
+          const concreteArgs = gref.typeArgs.map((t) => resolveFully(substitute(t, subst)));
+          const irName = this.instantiate(gref.sig, concreteArgs, e.pos);
+          return this.makeClosure(gref.sig, this.exprType(e, subst), e.pos, subst, irName);
+        }
         const sig = this.res.fnRefs.get(e);
         if (sig) return this.makeClosure(sig, this.exprType(e, subst), e.pos, subst);
+        if (this.boxedNow.has(e.name)) {
+          const type = this.exprType(e, subst);
+          const cellType = `List<${type}>`;
+          const list: IrExpr = { kind: "var", name: e.name, type: cellType, pos: e.pos };
+          const index: IrExpr = { kind: "int", value: 0n, pos: e.pos };
+          return { kind: "index", base: list, index, baseType: cellType, elemType: type, type, pos: e.pos };
+        }
         return { kind: "var", name: e.name, type: this.exprType(e, subst), pos: e.pos };
       }
       case "method_call": {

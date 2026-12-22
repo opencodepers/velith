@@ -168,6 +168,10 @@ function parenthesize(text: string, wrap: boolean): string {
   return wrap ? `(${text})` : text;
 }
 
+function formatTypeArgs(args: TypeExpr[] | undefined): string {
+  return args && args.length > 0 ? `::<${args.map(formatType).join(", ")}>` : "";
+}
+
 function formatType(t: TypeExpr): string {
   if (t.name === "fn") return `fn(${t.args.map(formatType).join(", ")}) -> ${t.fnReturn ? formatType(t.fnReturn) : "Unit"}`;
   if (t.name === "__tuple__") return `(${t.args.map(formatType).join(", ")})`;
@@ -200,7 +204,7 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
     case "string":
       return `"${escapeStringText(e.value)}"`;
     case "ident":
-      return e.name;
+      return `${e.name}${formatTypeArgs(e.typeArgs)}`;
     case "method_call": {
       const base = flatExpr(e.base, 7, "none", noStructLit);
       if (base === null) return null;
@@ -242,7 +246,7 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
         if (s === null) return null;
         args.push(s);
       }
-      let callee = e.callee;
+      let callee = `${e.callee}${formatTypeArgs(e.typeArgs)}`;
       if (e.calleeExpr) {
         const cs = flatExpr(e.calleeExpr, 8, "none", false);
         if (cs === null) return null;
@@ -596,11 +600,12 @@ class Formatter {
         return this.formatIfExpr(e, level, firstPrefixLen);
       }
       case "call": {
-        if (e.args.length === 0) return [flat ?? `${e.callee}()`];
+        const callCallee = e.calleeExpr ? flatExpr(e.calleeExpr, 8, "none", false) ?? e.callee : `${e.callee}${formatTypeArgs(e.typeArgs)}`;
+        if (e.args.length === 0) return [flat ?? `${callCallee}()`];
         if (flat !== null && parentPrec > 8) return [flat];
         const pad = indent(level);
         const argPad = indent(level + 1);
-        const lines = [`${e.callee}(`];
+        const lines = [`${callCallee}(`];
         for (const a of e.args) {
           const argLines = this.formatExprLines(a, level + 1, argPad.length, 0, "none", false);
           argLines[0] = argPad + argLines[0];

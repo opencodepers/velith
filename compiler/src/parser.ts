@@ -737,7 +737,7 @@ export class Parser {
             pos: calleeExpr.pos,
           };
         } else if (calleeExpr.kind === "ident") {
-          expr = { kind: "call", callee: calleeExpr.name, args, pos: calleeExpr.pos, calleePos: calleeExpr.pos, calleeEndCol: calleeExpr.endCol };
+          expr = { kind: "call", callee: calleeExpr.name, typeArgs: calleeExpr.typeArgs, args, pos: calleeExpr.pos, calleePos: calleeExpr.pos, calleeEndCol: calleeExpr.endCol };
         } else {
           expr = { kind: "call", callee: "", calleeExpr, args, pos: calleeExpr.pos, calleePos: calleeExpr.pos };
         }
@@ -1063,6 +1063,27 @@ export class Parser {
     return { kind: "interp", parts, pos, endCol: tok.endCol };
   }
 
+  private parseTypeArgList(): TypeExpr[] {
+    this.expect("<", "`<` to start the type arguments");
+    const args: TypeExpr[] = [];
+    this.skipNewlines();
+    if (!this.check(">")) {
+      for (;;) {
+        this.skipNewlines();
+        args.push(this.parseType());
+        this.skipNewlines();
+        if (this.match(",")) {
+          this.skipNewlines();
+          if (this.check(">")) break;
+          continue;
+        }
+        break;
+      }
+    }
+    this.expect(">", "`>` to close the type arguments");
+    return args;
+  }
+
   private parsePrimary(): Expr {
     const t = this.peek();
     switch (t.kind) {
@@ -1097,6 +1118,24 @@ export class Parser {
         return this.parseInterpolatedString(t);
       case "ident": {
         this.advance();
+        let explicitTypeArgs: TypeExpr[] | undefined;
+        if (this.check("::") && this.peek(1).kind === "<") {
+          this.advance();
+          explicitTypeArgs = this.parseTypeArgList();
+        } else if (this.check("<")) {
+          const save = this.i;
+          try {
+            const args = this.parseTypeArgList();
+            const after = this.peek().kind;
+            if (after === "(" || after === "." || after === "?" || after === "[" || after === "newline" || after === ";" || after === "," || after === ")" || after === "]" || after === "}" || after === "eof") {
+              explicitTypeArgs = args;
+            } else {
+              this.i = save;
+            }
+          } catch {
+            this.i = save;
+          }
+        }
         const partToks: Token[] = [t];
         while (this.check("::")) {
           this.advance();
@@ -1151,7 +1190,7 @@ export class Parser {
             pos: this.posOf(t),
           };
         }
-        return { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
+        return { kind: "ident", name: t.text, typeArgs: explicitTypeArgs, pos: this.posOf(t), endCol: t.endCol };
       }
       case "if":
         return this.parseIfExpr();

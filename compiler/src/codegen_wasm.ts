@@ -2539,6 +2539,13 @@ function rejectUnsupported(mod: IrModule): void {
         checkExpr(e.base);
         checkExpr(e.index);
         return;
+      case "list_set":
+        ensure(exprType(e.list), e.pos);
+        ensure(e.elemType, e.pos);
+        checkExpr(e.list);
+        checkExpr(e.index);
+        checkExpr(e.value);
+        return;
       case "if_expr":
         ensure(e.type, e.pos);
         checkExpr(e.cond);
@@ -5356,6 +5363,38 @@ class WasmFunction {
         }
         return;
       }
+      case "list_set": {
+        const listType = exprType(e.list);
+        this.expr(e.list);
+        const list = this.declareTemp(listType);
+        this.locals[this.locals.length - 1] = I32;
+        this.setLocal(list);
+        this.expr(e.index);
+        const idx = this.declareTemp("Int");
+        this.locals[this.locals.length - 1] = I64;
+        this.setLocal(idx);
+        this.expr(e.value);
+        const val = this.declareTemp(e.elemType);
+        this.setLocal(val);
+        if (this.isHeap(e.elemType)) {
+          this.getLocal(list);
+          this.getLocal(idx);
+          this.callHelper("list_at");
+          this.w.load32(0);
+          this.op(0x10);
+          this.w.uleb(this.ctx.dropIndex(e.elemType));
+        }
+        this.getLocal(list);
+        this.getLocal(idx);
+        this.callHelper("list_at");
+        this.getLocal(val);
+        if (e.elemType === "Float") this.op(0xbd);
+        else if (e.elemType === "Bool" || this.isHeap(e.elemType)) this.op(0xad);
+        this.w.store64(0);
+        this.getLocal(list);
+        this.dropTop(listType);
+        return;
+      }
       case "io":
         if (e.op === "args") {
           this.callImport("io_args");
@@ -5886,6 +5925,13 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
         visitType(e.type);
         scanExpr(e.base);
         scanExpr(e.index);
+        return;
+      case "list_set":
+        visitType(exprType(e.list));
+        visitType(e.elemType);
+        scanExpr(e.list);
+        scanExpr(e.index);
+        scanExpr(e.value);
         return;
       case "if_expr":
         visitType(e.type);

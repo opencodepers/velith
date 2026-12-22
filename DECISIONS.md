@@ -2,6 +2,51 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0052: generic function values, shared mutable closures and Option/Result methods (v0.28.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/parser.ts`,
+`compiler/src/ast.ts`, `compiler/src/checker.ts`, `compiler/src/ir.ts`,
+`compiler/src/ir_builder.ts`, `compiler/src/codegen_c.ts`,
+`compiler/src/codegen_wasm.ts`, `compiler/src/formatter.ts`,
+`demos/budget.vel`, `compiler/tests/v028.test.ts`, `compiler/tests/v011.test.ts`,
+`compiler/tests/v060.test.ts`, `docs/spec/03-types.md`,
+`docs/spec/12-methods-and-functions.md`, `docs/spec/16-error-handling.md`,
+`docs/errors.html`, `README.md`, `CHANGELOG.md`, `TASKS.md` and `PROGRESS.md`.
+
+- **Generic function values:** `IdentExpr`/`CallExpr` carry optional
+  `typeArgs`; the parser accepts `name::<...>` and speculative `name<T>`.
+  The checker resolves a generic function used as a value from explicit type
+  arguments or an expected `fn(...) -> ...` type at the assignment or call
+  site, records the concrete ref and call arguments in `genericRefs`/
+  `callTypeArgs`, and rejects unknown or ambiguous cases with E0326 naming
+  the exact type arguments to add plus a fixed assignment example. The IR
+  builder instantiates a monomorphized function for the resolved type
+  arguments and wraps it as a closure, so the C and Wasm back ends need no
+  new runtime representation. Let-polymorphism is still out of scope.
+- **Shared mutable closures:** when a captured `var` is assigned inside a
+  nested or anonymous function, the checker marks the binding boxed and
+  propagates mutable/boxed/binding metadata through closure captures.
+  Captured `let` bindings and parameters remain immutable and still give
+  E0318; read-only captures keep copy-by-value behaviour. The IR builder
+  lowers a boxed binding to a one-element `List<T>` cell, boxed assignment
+  to the new `list_set` IR expression, and boxed reads to `index 0`; all
+  closures capturing the binding receive the same cell reference. C and Wasm
+  codegen implement `list_set` with the existing retain/release/drop helpers
+  (C drops the old slot value then assigns; Wasm drops the old heap pointer,
+  stores the 64-bit slot and releases the list handle), so reference
+  counting, cycle collection and flat-loop guarantees from v0.17/v0.24 hold.
+- **Option/Result methods:** `unwrap_or`, `map`, `map_err`, `and_then`,
+  `ok_or`, `is_some`, `is_none`, `is_ok` and `is_err` are checked for the
+  right receiver and lowered in the IR builder to existing `match`/`call_fn`/
+  variant expressions, with no new runtime. Failure variants pass through
+  `map`/`map_err`/`and_then` unchanged; `ok_or` turns `None` into `Err(err)`;
+  `?` composes with the results.
+- **Demo proof:** `demos/budget.vel` keeps its behaviour and now stores
+  `for_each_indexed::<Expense>` as `let for_each` and passes a `visit(i, e)`
+  closure that mutates captured `total`, `count` and `shown`, proving both
+  features in a real app. `docs/demos/budget.wasm` and `budget.vel` are
+  rebuilt; `scripts/check_demos.mjs` passes.
+
 ## D-0051: Windows installer, no-compiler Wasm run path and spec publishing (v0.27.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `scripts/install.ps1`,

@@ -3,7 +3,8 @@
 Status: the type system below is implemented (v0.1 core plus structs, enums,
 lists, generic functions and the v0.2 built-ins; String concatenation and
 `to_string` in v0.3; modules, `if` expressions, nested functions and string
-interpolation in v0.6). Items marked planned are not built yet.
+interpolation in v0.6; generic functions as first-class values and shared
+mutable closure captures in v0.28). Items marked planned are not built yet.
 
 ## Principles
 
@@ -36,9 +37,12 @@ result has type `fn(Int) -> Unit`.
 
 Function types are value types in v0.11: a function value can be stored in a
 `let`/`var`, passed, returned and kept in lists, struct fields and enum
-payloads. Values come from top-level and nested named functions; nested
-functions capture outer variables by value. See
-[12-methods-and-functions.md](12-methods-and-functions.md).
+payloads. Values come from top-level and nested named functions, anonymous
+functions, and (since v0.28) generic functions instantiated with explicit
+type arguments (`map::<Int>`) or inferred from the expected function type at
+the assignment or call site. Nested functions capture read-only outer values
+by value; a mutable outer `var` assigned inside a nested function is shared
+through a heap cell. See [12-methods-and-functions.md](12-methods-and-functions.md).
 
 ## Inference
 
@@ -64,8 +68,10 @@ let e: Float = 1         // Float (integer literal becomes Float)
 The return type of a function without `-> Type` is inferred from its
 `return` statements. All `return` statements in one function must agree.
 
-Type inference is local to a function in v0.1. Generic functions and
-let-polymorphism are planned (phase 2).
+Type inference is local to a function. A generic function call infers its
+type arguments from the arguments and the expected return type; a generic
+function used as a value infers them from the expected function type when one
+is known. Let-polymorphism is planned (phase 2).
 
 ## Literal coercions
 
@@ -196,9 +202,13 @@ Rules:
   arguments matching `T, ...` and gives `R`. Wrong argument count is E0303,
   wrong argument type E0301, calling a non-function value E0304. Printing a
   function value is E0301; `str` of one is E0324; comparing them is E0307.
-- **Captures.** A nested function captures every outer local it reads by
-  value at closure creation; captures are transitive. Captured bindings are
-  read-only (E0318). Recursive nested functions may capture values. Generic
+- **Captures.** A nested function captures every outer local it reads;
+  captures are transitive. Immutable reads are captured by value at closure
+  creation. When a nested function assigns to an outer `var`, that binding is
+  boxed into a shared heap cell and every closure capturing it shares the
+  cell, so writes are visible to the outer function and to other closures.
+  Assigning to a captured `let` or parameter is still E0318. Recursive nested
+  functions may capture values and cells. Generic
   functions as values are E0326; built-ins and methods as values are
   E0304/E0320.
 
@@ -214,9 +224,11 @@ Rules:
   integer literal that becomes one of them); any other type, including a
   struct, enum, list or bare `Unit`, is E0324. A type parameter `T` cannot be
   interpolated (E0324). The result is always `String`.
-- **Nested functions and closures (v0.11).** A nested `fn` has its own
-  parameter and local scopes; reading an outer local or parameter captures it
-  by value, and the captured binding is read-only (assigning gives E0318).
+- **Nested functions and closures (v0.11, shared mutable captures v0.28).** A
+  nested `fn` has its own parameter and local scopes; reading an outer local
+  or parameter captures it. Read-only captures are by value; assigning to a
+  captured `var` shares it through a heap cell on both C and Wasm, while
+  assigning to a captured `let` or parameter gives E0318.
   Its own signature is registered like a top-level function: parameters,
   result type, generic inference and definite return work the same way. A
   nested function may call itself, a sibling in the same block and any
@@ -231,7 +243,7 @@ Rules:
 | Feature | Description | Phase |
 | --- | --- | --- |
 | Generic structs and enums | `struct Box<T> { value: T }` | 2 |
-| Explicit type arguments | `first::<Int>(xs)` | 2 |
+| Explicit type arguments | `first::<Int>(xs)`, `map::<Int>`; implemented in v0.28, including expected-type inference for generic function values | done |
 | `Option<T>` | `Some(value)` or `None`; implemented as a built-in enum in v0.15 (chapter 16) | 2 |
 | `Result<T, E>` | `Ok(value)` or `Err(error)`; implemented as a built-in enum with `?` in v0.15 (chapter 16) | 2 |
 | Traits (interfaces) | `trait Show { fn show(self) -> String }`; checked at compile time, no runtime lookup unless asked | 2 |
@@ -256,8 +268,10 @@ error[E0301]: type mismatch
 
 The checker reports as many independent errors as it can in one run, so the
 user can fix several at once. v0.6 adds E0318 (nested function capture) and
-E0406 (module import error). It does not report errors that are caused by an
-earlier error in the same expression.
+E0406 (module import error). v0.28 keeps E0326 for a generic function value
+whose type arguments cannot be resolved and names the exact arguments to add,
+with a fixed assignment example. It does not report errors that are caused by
+an earlier error in the same expression.
 
 ## v0.21 pointer support
 

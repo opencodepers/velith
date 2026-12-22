@@ -75,6 +75,7 @@ export type IrExpr =
   | { kind: "match"; scrutinee: IrExpr; scrutineeType: IrType; arms: IrMatchArm[]; type: IrType; pos: Pos }
   | { kind: "list"; elems: IrExpr[]; elemType: IrType; type: IrType; pos: Pos }
   | { kind: "index"; base: IrExpr; index: IrExpr; baseType: IrType; elemType: IrType; type: IrType; pos: Pos; unchecked?: boolean }
+  | { kind: "list_set"; list: IrExpr; index: IrExpr; value: IrExpr; elemType: IrType; pos: Pos }
   | { kind: "if_expr"; cond: IrExpr; thenExpr: IrExpr; elseExpr: IrExpr; type: IrType; pos: Pos }
   | { kind: "push"; list: IrExpr; value: IrExpr; elemType: IrType; pos: Pos }
   | { kind: "builtin"; name: BuiltinName; args: IrExpr[]; argTypes: IrType[]; type: IrType; pos: Pos }
@@ -192,11 +193,12 @@ export function parseFnType(t: IrType): { params: IrType[]; ret: IrType } {
     const ch = t[i]!;
     if (ch === "(" || ch === "<") depth++;
     else if (ch === ")" || ch === ">") {
+      if (ch === ">" && t[i - 1] === "-") continue;
       if (ch === ")" && depth === 0) {
         close = i;
         break;
       }
-      depth--;
+      if (depth > 0) depth--;
     }
   }
   if (close < 0 || !t.startsWith("->", close + 1)) throw new Error(`internal error: malformed function type ${t}`);
@@ -243,6 +245,7 @@ export function exprType(e: IrExpr): IrType {
     case "collection":
       return e.type;
     case "push":
+    case "list_set":
       return "Unit";
   }
 }

@@ -199,7 +199,7 @@ fn main() { print(outer(4)) }
 `;
   assertBoth(param, "4\n");
   const mutate = `fn main() {
-  var x = 1
+  let x = 1
   fn inner() { x = 2 }
   inner()
   print(x)
@@ -207,6 +207,14 @@ fn main() { print(outer(4)) }
 `;
   assert.equal(errorCode(mutate), "E0318");
   assert.equal(wasmErrorCode(mutate), "E0318");
+  const shared = `fn main() {
+  var x = 1
+  fn inner() { x = 2 }
+  inner()
+  print(x)
+}
+`;
+  assertBoth(shared, "2\n");
 });
 
 test("v0.6 string interpolation: values, expressions and escaped braces on both back ends", () => {

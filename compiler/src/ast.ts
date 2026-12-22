@@ -194,11 +194,15 @@ export interface StringLit extends Node {
 export interface IdentExpr extends Node {
   kind: "ident";
   name: string;
+  /** Explicit type arguments, for example `map::<Int, Int>` or `map<Int>`. */
+  typeArgs?: TypeExpr[];
 }
 
 export interface CallExpr extends Node {
   kind: "call";
   callee: string;
+  /** Explicit type arguments on a direct generic call, for example `first::<Int>(xs)`. */
+  typeArgs?: TypeExpr[];
   /** Present when the callee is an arbitrary expression, for example `fs[0](x)`. */
   calleeExpr?: Expr;
   args: Expr[];

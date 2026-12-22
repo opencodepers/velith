@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.27.0).
+Last update: 2026-12-22 (v0.28.0).
 
 ## Current phase
 
@@ -103,9 +103,34 @@ honest Windows manual steps. v0.27 adds a Windows installer
 (`scripts/install.ps1`, UNVERIFIED-WINDOWS), the no-compiler `velith run
 --wasm` path with automatic fallback and `io::args()` on Wasm, a fix for the
 spec page URLs, and Windows/no-compiler branches on `docs/start.html`.
+v0.28 closes the last known language holes so a program that works on paper
+also works when a function is passed around or a closure changes an outer
+variable: generic functions work as first-class values with explicit
+`::<...>` type arguments or expected-type inference; closures that assign to
+an outer `var` share a heap cell with the outer scope and other closures on
+C and Wasm while immutable/parameter writes stay E0318; Option/Result gain
+`unwrap_or`, `map`, `map_err`, `and_then`, `ok_or`, `is_some`, `is_none`,
+`is_ok` and `is_err`; and the budget demo uses a generic function value plus
+a shared-state closure in its render loop.
 
 ## Done
 
+- v0.28.0: generic function values, shared mutable closures, Option/Result
+  methods and real demo proof. Generic functions resolve as values through
+  explicit `::<...>` type arguments or the expected function type at
+  assignment/call sites, instantiate to monomorphized closures on C and
+  Wasm, and unresolved cases keep E0326 with the exact arguments to add and
+  a fixed example. Mutable `var` captures are boxed into one-slot heap list
+  cells shared by the outer scope and all closures, using the existing
+  reference-counting/cycle-collection machinery; read-only captures stay by
+  value and `let`/parameter writes remain E0318. Option/Result add
+  `unwrap_or`, `map`, `map_err`, `and_then`, `ok_or`, `is_some`, `is_none`,
+  `is_ok`, `is_err`, usable with `?`. The budget demo renders through
+  `for_each_indexed::<Expense>` and a `visit` closure mutating captured
+  `total`, `count` and `shown`. `v028.test.ts` adds 9 tests (301 total).
+  README, TASKS, PROGRESS, CHANGELOG, DECISIONS D-0052, spec 03/12/16
+  (mirrored), `docs/errors.html`, version 0.28.0 and the playground bundle
+  updated. Live URLs and release assets are checked after deploy.
 - v0.27.0: Windows installer, no-compiler run path and spec pages.
   `scripts/install.ps1` mirrors `install.sh` for Windows: Node.js 24+ check,
   `velith-v<version>.zip` download (or `VELITH_ARCHIVE`), install under
