@@ -1,10 +1,12 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036). This chapter covers `velith.toml`
-projects, `velith init`, project-mode `build`/`run`/`check`, local path
-dependencies, `std/io`, `std/json`, `std/json_file` (v0.23), the `from_codepoint` built-in and the
-`examples/todo/` CLI app. The registry and lockfile in
-[08-package-manager.md](08-package-manager.md) are still planned.
+Status: **implemented in v0.13** (D-0036), updated through v0.25 (D-0049).
+This chapter covers `velith.toml` projects, `velith init`, project-mode
+`build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
+`std/json_file` (v0.23), the `from_codepoint` built-in and the
+`examples/todo/` CLI app. The registry, lockfile, package commands and dev
+dependencies are implemented in
+[08-package-manager.md](08-package-manager.md).
 
 ## Manifest: `velith.toml`
 
@@ -18,6 +20,9 @@ entry = "src/main.vel"
 
 [dependencies]
 greet = { path = "../lib" }
+
+[dev-dependencies]
+test_helper = { path = "../helper" }
 ```
 
 Rules (implemented in `compiler/src/manifest.ts`):
@@ -29,17 +34,25 @@ Rules (implemented in `compiler/src/manifest.ts`):
 - `entry` is relative to the manifest folder and must be an existing file.
 - `[dependencies]` is optional. Each entry is either
   `name = { path = "../folder" }` or the short form `name = "../folder"`.
-  The path is relative to the manifest folder.
-- A dependency folder must exist and have its own `velith.toml`. Its
+  The path is relative to the manifest folder. Registry and git entries are
+  described in [08-package-manager.md](08-package-manager.md).
+- `[dev-dependencies]` is optional and uses the same entry forms. Its
+  packages are used by this project only; they are never loaded or installed
+  as dependencies of a package that depends on this project.
+- A path dependency folder must exist and have its own `velith.toml`. Its
   `name` must match the dependency key.
-- Dependencies are transitive: the dependency manifest's own dependencies
-  are loaded too.
+- Dependencies are transitive: the dependency manifest's own `[dependencies]`
+  are loaded too. A dependency's `[dev-dependencies]` are not transitive.
 - Dependencies with the same package name must resolve to the same entry
   file. Dependency cycles stop with an error that names the cycle.
 - Blank lines and `#` comments are allowed. Unknown sections, unknown keys,
   missing keys, bad strings and malformed dependency values are E0407. The
-  diagnostic points at the manifest file and line.
-- No lockfile, version ranges, registry download or `velith add` exists yet.
+  diagnostic points at the manifest file and line. The same name in both
+  dependency sections is also E0407.
+- A lockfile, version ranges, registry download, git sources, dev
+  dependencies, pre-release versions and the package commands (`add`,
+  `remove`, `install`, `update`, `login`, `logout`, `publish`, `search`,
+  `info`) are implemented; see chapter 08.
 
 `velith init <name>` creates `<name>/velith.toml` and `<name>/src/main.vel`
 with a hello-world `main` that prints `Hello from <name>!`. It refuses a
@@ -59,6 +72,11 @@ folder or a parent folder.
 | `velith run` | Build for the host and run the entry file. Arguments after `--` reach the program's `io::args()`. |
 | `velith emit-c` | Print generated C for the entry file. |
 | `velith run <file> -- args...` | Explicit file still works. The closest manifest is used for dependencies when one exists. |
+
+Package commands (`velith add [--dev] [--pre]`, `velith remove [--dev]`,
+`velith install`, `velith update [--pre]`, `velith login`, `velith logout`,
+`velith publish [--skip-tests]`, `velith search`, `velith info`) are specified
+in [08-package-manager.md](08-package-manager.md).
 
 A missing manifest gives E0407 with the help text to run `velith init <name>`
 or pass a source file. A broken manifest also gives E0407 with the manifest
@@ -293,8 +311,11 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
 
 ## Limits
 
-- Registry packages, version resolution, lockfile, publish and `velith add`
-  are still planned.
+- Registry packages, version resolution, lockfile, publish, `velith add`,
+  `velith remove`, dev dependencies, login/logout and pre-releases are
+  implemented in [08-package-manager.md](08-package-manager.md). Foreign
+  sources, mirrors, signing and multiple versions of one package name remain
+  planned.
 - `std/io` is native CLI only; Wasm programs get E0401.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.

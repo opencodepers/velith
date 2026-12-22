@@ -11,6 +11,7 @@
 //   util = { path = "../util" }
 //   text = "1.0"              registry range (or { version = "^1.0" })
 //   lib = { git = "url", tag = "v1.0.0" }  (tag, rev or branch)
+//   [dev-dependencies]        same entry forms; used only for the project itself
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -43,6 +44,8 @@ export interface Manifest {
   files: string[] | null;
   authors: string[];
   dependencies: DependencySpec[];
+  /** Dependencies for this project only; never resolved for packages that depend on it. */
+  devDependencies: DependencySpec[];
 }
 
 export interface Project {
@@ -226,7 +229,9 @@ export function readManifest(file: string): Manifest {
   let section = "root";
   const values = new Map<string, { value: string; line: number }>();
   const deps: DependencySpec[] = [];
+  const devDeps: DependencySpec[] = [];
   const seenDeps = new Set<string>();
+  const seenDevDeps = new Set<string>();
   const lines = source.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1;
@@ -235,11 +240,11 @@ export function readManifest(file: string): Manifest {
     if (text.startsWith("[")) {
       if (!text.endsWith("]")) throw manifestError(file, lineNo, "section header is not closed", "write [dependencies] on its own line");
       const name = text.slice(1, -1).trim();
-      if (name === "package" || name === "dependencies") {
+      if (name === "package" || name === "dependencies" || name === "dev-dependencies") {
         section = name;
         continue;
       }
-      throw manifestError(file, lineNo, `unknown section \`[${name}]\``, "known sections are [package] and [dependencies]");
+      throw manifestError(file, lineNo, `unknown section \`[${name}]\``, "known sections are [package], [dependencies] and [dev-dependencies]");
     }
     const eq = text.indexOf("=");
     if (eq <= 0) throw manifestError(file, lineNo, `expected \`key = "value"\``, "write one key and value on each line");
@@ -248,10 +253,17 @@ export function readManifest(file: string): Manifest {
     if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key)) {
       throw manifestError(file, lineNo, `bad key \`${key}\``, "use letters, digits, `_` or `-`");
     }
-    if (section === "dependencies") {
-      if (seenDeps.has(key)) throw manifestError(file, lineNo, `dependency \`${key}\` is given more than once`, "keep one entry for each dependency");
-      seenDeps.add(key);
-      deps.push(parseDependencyValue(rawValue, file, lineNo, key, dir));
+    if (section === "dependencies" || section === "dev-dependencies") {
+      const targetSeen = section === "dependencies" ? seenDeps : seenDevDeps;
+      const otherSeen = section === "dependencies" ? seenDevDeps : seenDeps;
+      if (targetSeen.has(key)) throw manifestError(file, lineNo, `dependency \`${key}\` is given more than once`, "keep one entry for each dependency");
+      if (otherSeen.has(key)) {
+        throw manifestError(file, lineNo, `dependency \`${key}\` is given in both [dependencies] and [dev-dependencies]`, "keep it in one section");
+      }
+      targetSeen.add(key);
+      const spec = parseDependencyValue(rawValue, file, lineNo, key, dir);
+      if (section === "dependencies") deps.push(spec);
+      else devDeps.push(spec);
     } else {
       if (values.has(key)) throw manifestError(file, lineNo, `key \`${key}\` is given more than once`, "keep one value for each key");
       values.set(key, { value: rawValue, line: lineNo });
@@ -309,6 +321,7 @@ export function readManifest(file: string): Manifest {
     files,
     authors,
     dependencies: deps,
+    devDependencies: devDeps,
   };
 }
 
@@ -336,7 +349,7 @@ export function loadProject(startDir: string = process.cwd()): Project {
     );
   }
   const root = readManifest(file);
-  for (const dep of root.dependencies) {
+  for (const dep of [...root.dependencies, ...root.devDependencies]) {
     if (dep.source.kind !== "path") {
       throw packageError(
         `dependency \`${dep.name}\` is not a path dependency; use the CLI with velith.lock`,
@@ -348,7 +361,7 @@ export function loadProject(startDir: string = process.cwd()): Project {
   const searchDirs: string[] = [];
   const visiting = new Set<string>();
   const loaded = new Map<string, Manifest>();
-  const walk = (manifest: Manifest, stack: string[]): void => {
+  const walk = (manifest: Manifest, stack: string[], includeDev: boolean): void => {
     const key = manifest.file;
     if (visiting.has(key)) {
       const idx = stack.indexOf(key);
@@ -357,7 +370,8 @@ export function loadProject(startDir: string = process.cwd()): Project {
     }
     if (loaded.has(key)) return;
     visiting.add(key);
-    for (const dep of manifest.dependencies) {
+    const children = includeDev ? [...manifest.dependencies, ...manifest.devDependencies] : manifest.dependencies;
+    for (const dep of children) {
       if (dep.source.kind !== "path") {
         throw packageError(
           `dependency \`${dep.name}\` is not a path dependency; use the CLI with velith.lock`,
@@ -386,12 +400,12 @@ export function loadProject(startDir: string = process.cwd()): Project {
         const entryDir = dirname(child.entry);
         if (!searchDirs.includes(entryDir)) searchDirs.push(entryDir);
       }
-      walk(child, [...stack, key]);
+      walk(child, [...stack, key], false);
     }
     visiting.delete(key);
     loaded.set(key, manifest);
   };
-  walk(root, []);
+  walk(root, [], true);
   const modules: ModuleLoadOptions = { packages, searchDirs };
   return { root, packages, modules };
 }

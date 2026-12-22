@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.24.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.25.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -95,6 +95,19 @@ from one codebase.
 > (was 106.2 s) and 262.42 ms on jsonparse (was 31.4 s), within 10x of native
 > Velith on all three; `scripts/profile-wasm.mjs` keeps the real-counter
 > before/after profile, and `docs/json.html` output wraps and scrolls.
+> v0.25 finishes the package manager: `velith remove [--dev] <name>` deletes a
+> dependency from the manifest, updates `velith.lock`, removes cached files
+> nothing else needs, and refuses with the requester's name when another
+> package still needs it. `[dev-dependencies]` install for the project but are
+> never resolved for a package that depends on it; `velith add --dev` and
+> `velith remove --dev` edit that section, and lockfile version 2 records
+> `dev = true` for dev-only packages with automatic version 1 migration.
+> `velith login` saves a token in the user config folder with mode 600 (never
+> in the project), `velith logout` removes it, and `velith publish` refuses
+> without a token, never prints it, runs `velith test` in the package folder
+> first, and supports `--skip-tests` with a warning. Pre-release versions such
+> as `1.2.0-rc.1` order before `1.2.0` and install only when a range asks for
+> one or `--pre` is passed. `docs/packages.html` describes the built commands.
 > v0.21 adds a guided **Learn** page with 13 steps that compile and run in the
 > page, a build script that verifies every snippet, an honest one-machine
 > **Benchmarks** page (Velith native vs gcc -O2 C vs Node.js, with Wasm kept
@@ -354,7 +367,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.18.0)
+## What works today (v0.25.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -388,10 +401,18 @@ title, then done items. Ids are 1-based and move down after `remove`.
   packages (`velith-text` 1.0.0, `velith-stats` 1.1.0) and
   `examples/packages/report` use the workflow; `examples/packages/transcript.txt`
   is a real captured session and `docs/packages.html` shows the index live.
-  The registry is a git-backed static index, not a hosted service; publish
-  does not run package tests; `velith remove`, `velith login`,
-  `dev-dependencies`, foreign pip/npm/cargo packages, mirrors and multiple
-  versions of one package name are not built yet.
+  The registry is a git-backed static index, not a hosted service. v0.25 adds
+  `velith remove [--dev] <name>` (removes manifest entry, lock entry and
+  unused cached files; refuses when another package still needs it and names
+  that package), `[dev-dependencies]` (`velith add --dev`/`remove --dev`;
+  project-only, never resolved for a dependent package), lockfile version 2
+  with `dev = true` and automatic version 1 migration, `velith login` and
+  `velith logout` (token in `~/.velith/config/credentials`, mode 600, never
+  in the project), publish requiring a saved token, running `velith test` in
+  the package folder first and offering `--skip-tests` with a warning, and
+  pre-release versions (`1.2.0-rc.1`) selected only when a range asks for one
+  or `--pre` is passed. Foreign pip/npm/cargo packages, mirrors and multiple
+  versions of one package name are still not built.
 - Error handling (v0.15): `Result<T, E>` (`Ok`, `Err`) and `Option<T>`
   (`Some`, `None`) built-in enums with payloads, usable in return types,
   struct fields, list elements and `match`; `expr?` propagates `Err`/`None`
@@ -640,10 +661,11 @@ types are not built (use a wrapper struct with `hash` and `eq`); the C back
 end rejects the `web` module and `std/io` with E0401; `std/io` works only on
 native builds; C frees heap memory and collects cycles since v0.17;
 path, git and registry dependencies work with `velith.lock` (v0.18), but
-`velith remove`, `velith login`, `dev-dependencies`, foreign pip/npm/cargo
-packages, mirrors and multiple versions of one package name are not built
+foreign pip/npm/cargo packages, mirrors, install scripts, package signing,
+registry-side review and multiple versions of one package name are not built
 yet; the registry is a git-backed JSON index in this repo, not a hosted
-service, and publishing does not run package tests;
+service; `velith remove`, `velith login`/`logout`, `dev-dependencies`,
+pre-releases and package tests before publish are built since v0.25;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
 writes compact JSON only; Wasm linear memory does not shrink after collection
 (freed blocks are reused); host-created Wasm lists/maps are raw values outside
@@ -656,8 +678,7 @@ function called only from another file or from JavaScript still gets W0507
 in its own file; formatter comments inside expressions may move to the next
 statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked);
 `Tensor / Float` is not included. Planned next: more standard library,
-debugger, language server, `velith remove`, `dev-dependencies`, foreign
-packages and `pub` visibility. See
+debugger, language server, foreign packages and `pub` visibility. See
 [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
 
 ## Repository layout

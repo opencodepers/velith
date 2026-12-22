@@ -63,7 +63,20 @@ function writePackage(
   return dir;
 }
 
+function loginSession(session: Session): void {
+  if (existsSync(join(session.home, "config", "credentials"))) return;
+  const r = spawnSync(process.execPath, [CLI, "login"], {
+    cwd: session.dir,
+    encoding: "utf8",
+    env: { ...process.env, ...session.env },
+    input: "velith-fake-test-token\n",
+  });
+  if (r.error) throw r.error;
+  assert.equal(r.status, 0, `login: ${r.stderr}`);
+}
+
 function publishPackage(session: Session, dir: string) {
+  loginSession(session);
   return runCli(["publish"], dir, session.env);
 }
 
@@ -101,7 +114,7 @@ test("v0.18 semver: versions, ranges and descending sort", () => {
   assert.deepEqual(parseVersion("1.2.3"), { major: 1, minor: 2, patch: 3 });
   assert.equal(parseVersion("1.2"), null);
   assert.equal(parseVersion("v1.2.3"), null);
-  assert.equal(parseVersion("1.2.3-beta"), null);
+  assert.deepEqual(parseVersion("1.2.3-beta"), { major: 1, minor: 2, patch: 3, prerelease: ["beta"] });
   assert.equal(satisfiesRange("1.2.3", "^1.2.3"), true);
   assert.equal(satisfiesRange("1.9.9", "^1.2.3"), true);
   assert.equal(satisfiesRange("2.0.0", "^1.2.3"), false);
@@ -231,7 +244,7 @@ test("v0.18 registry resolution: add picks highest matching, lockfile fields, cl
     assert.match(readFileSync(join(app, "velith.toml"), "utf8"), /libalpha = "\^1\.0\.0"/);
 
     const lockText = readFileSync(join(app, "velith.lock"), "utf8");
-    assert.match(lockText, /^version = 1$/m);
+    assert.match(lockText, /^version = 2$/m);
     assert.match(lockText, /^lock_hash = "sha256:[0-9a-f]{64}"$/m);
     assert.match(lockText, /name = "libalpha"/);
     assert.match(lockText, /version = "1\.5\.0"/);

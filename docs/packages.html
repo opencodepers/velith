@@ -59,9 +59,9 @@
   </header>
 
   <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Packages / Git-backed test registry · v0.18.0</p>
+    <p class="kicker">Packages / Git-backed test registry · v0.25.0</p>
     <h1 class="display">Small packages, <em>plain index.</em></h1>
-    <p class="lead">This page reads <code>registry/index.json</code> live. The Velith test registry is a <strong>git-backed JSON index plus archives</strong> in the opencodepers/velith repository. It is not a hosted service: no server, no account, no fee. Each card shows the real versions and a copyable <code>velith add</code> line from the index.</p>
+    <p class="lead">This page reads <code>registry/index.json</code> live. The Velith test registry is a <strong>git-backed JSON index plus archives</strong> in the opencodepers/velith repository. It is not a hosted service: no server, no fee. Each card shows the real versions and a copyable <code>velith add</code> line from the index. The CLI now has <code>velith remove</code>, dev dependencies, pre-releases, <code>velith login</code>/<code>logout</code>, and package tests before publish.</p>
     <p class="built">Built in Velith. <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith/tree/main/registry">registry folder</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/packages/transcript.txt">real session transcript</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
 
     <p class="app-hint" id="pkg-status" role="status" aria-live="polite">Loading registry/index.json...</p>
@@ -77,10 +77,12 @@
           <span class="meta">docs/spec/08-package-manager.md</span>
         </div>
         <ul class="app-notes">
-          <li><code>velith publish</code> checks the name, strict <code>MAJOR.MINOR.PATCH</code> version, license and registry-only dependencies, then packs source files only (never <code>dist</code>, <code>build</code> or hidden files). It writes <code>registry/packages/&lt;name&gt;-&lt;version&gt;.tar.gz</code> and updates <code>registry/index.json</code>.</li>
-          <li><code>velith.lock</code> records exact versions, sources, SHA-256 checksums and the dependency graph, plus a <code>lock_hash</code>. <code>velith build</code> and <code>velith run</code> honor it and fail clearly when the manifest and lockfile disagree.</li>
-          <li><code>velith add &lt;name&gt;[@range]</code> writes the manifest entry, resolves the highest matching version, updates the lockfile and reports changes. <code>velith install</code> restores locked packages into <code>~/.velith/cache</code>; the cache is never inside the project.</li>
-          <li>Git dependencies support <code>tag</code>, <code>rev</code> or <code>branch</code> and lock to a full commit. Registry dependencies use semver ranges (<code>^</code>, <code>~</code>, comparisons, <code>*</code>, <code>||</code>). Transitive deps and cycles are handled with clear errors.</li>
+          <li><code>velith publish</code> needs a saved token from <code>velith login</code>; it refuses with a clear message when there is no token and never prints or logs the token. It checks the name, semver version (<code>1.0.0</code> or <code>1.0.0-rc.1</code>), license and registry-only runtime dependencies, runs <code>velith test</code> in the package folder first, and stops on test failure. <code>--skip-tests</code> prints a warning and skips the tests. It packs source files only (never <code>dist</code>, <code>build</code> or hidden files) and writes <code>registry/packages/&lt;name&gt;-&lt;version&gt;.tar.gz</code> plus <code>registry/index.json</code>.</li>
+          <li><code>velith login</code> saves the token in the user config folder (<code>~/.velith/config/credentials</code>, mode 600), never in the project; <code>velith logout</code> removes it.</li>
+          <li><code>velith.lock</code> version 2 records exact versions, sources, SHA-256 checksums, the dependency graph, a <code>lock_hash</code> and a <code>dev = true</code> marker for dev-only packages. Version 1 lockfiles migrate to version 2 when read or installed. <code>velith build</code> and <code>velith run</code> honor it and fail clearly when the manifest and lockfile disagree.</li>
+          <li><code>velith add [--dev] [--pre] &lt;name&gt;[@range]</code> writes the manifest entry, resolves the highest matching version, updates the lockfile and reports changes. <code>velith remove [--dev] &lt;name&gt;</code> deletes the manifest entry, updates the lockfile, removes cached files nothing else needs, and refuses when another package still needs that dependency (naming it). <code>--dev</code> uses a separate <code>[dev-dependencies]</code> section; dev packages install for this project but are never resolved for a package that depends on it.</li>
+          <li>Pre-release versions such as <code>1.2.0-rc.1</code> order before <code>1.2.0</code>. They install only when the range explicitly asks for a pre-release or <code>--pre</code> is passed to <code>add</code>/<code>update</code>.</li>
+          <li><code>velith install</code> restores locked packages into <code>~/.velith/cache</code>; the cache is never inside the project. Git dependencies support <code>tag</code>, <code>rev</code> or <code>branch</code> and lock to a full commit. Registry dependencies use semver ranges (<code>^</code>, <code>~</code>, comparisons, <code>*</code>, <code>||</code>). Transitive deps and cycles are handled with clear errors.</li>
           <li><code>velith search &lt;term&gt;</code> and <code>velith info &lt;name&gt;</code> read this same index.</li>
         </ul>
       </section>
@@ -92,9 +94,9 @@
         </div>
         <ul class="app-notes">
           <li>This is a static, git-backed test registry in a public repo, not a hosted registry. There is no upload server, account system, moderation, signature or revocation.</li>
-          <li>Remote publishing commits through the GitHub API with <code>GITHUB_TOKEN</code>; the token is never stored in files, locks, logs or transcripts. Local registry publishes write files for you to commit.</li>
-          <li>Publishing checks metadata and packing, but does not run package tests or compile the entry automatically. Versions are immutable once published.</li>
-          <li>One version per package name is selected per build; pre-release versions, <code>velith remove</code>, <code>velith login</code>, <code>dev-dependencies</code>, foreign pip/npm/cargo packages and mirrors are not built yet.</li>
+          <li>Remote publishing commits through the GitHub API with the token saved by <code>velith login</code>; the token is never stored in the project, lockfile, registry files, logs or transcripts. Local registry publishes write files for you to commit.</li>
+          <li>Publishing runs <code>velith test</code> in the package folder first and stops on failure; <code>--skip-tests</code> is an emergency escape with a warning line. It still does not compile the entry automatically. Versions are immutable once published.</li>
+          <li>One version per package name is selected per build. Still not built: foreign pip/npm/cargo packages, mirrors, install scripts, package signing, registry-side review, multiple versions of one name in one build and hosted registry features.</li>
           <li>macOS, Windows, clang and iOS are UNVERIFIED; Wasm reference cycles remain a documented limit; GPU and CI workflow pushes are BLOCKED.</li>
         </ul>
       </aside>
@@ -118,12 +120,42 @@
         if (text !== undefined) node.textContent = text;
         return node;
       }
+      function parseVer(v) {
+        var m = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(v || "");
+        if (!m) return null;
+        return { major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] ? m[4].split(".") : [] };
+      }
+      function cmpId(a, b) {
+        var an = /^\d+$/.test(a), bn = /^\d+$/.test(b);
+        if (an && bn) return Number(a) - Number(b);
+        if (an) return -1;
+        if (bn) return 1;
+        return a < b ? -1 : a > b ? 1 : 0;
+      }
+      function cmpPre(a, b) {
+        if (!a.length && !b.length) return 0;
+        if (!a.length) return 1;
+        if (!b.length) return -1;
+        for (var i = 0; i < Math.max(a.length, b.length); i++) {
+          if (i >= a.length) return -1;
+          if (i >= b.length) return 1;
+          var c = cmpId(a[i], b[i]);
+          if (c !== 0) return c;
+        }
+        return 0;
+      }
+      function cmpVer(a, b) {
+        var pa = parseVer(a), pb = parseVer(b);
+        if (!pa && !pb) return a.localeCompare(b);
+        if (!pa) return 1;
+        if (!pb) return -1;
+        if (pa.major !== pb.major) return pb.major - pa.major;
+        if (pa.minor !== pb.minor) return pb.minor - pa.minor;
+        if (pa.patch !== pb.patch) return pb.patch - pa.patch;
+        return -cmpPre(pa.pre, pb.pre);
+      }
       function latestVersion(versions) {
-        return Object.keys(versions).sort(function (a, b) {
-          var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
-          for (var i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pb[i] || 0) - (pa[i] || 0); }
-          return 0;
-        })[0] || "0.0.0";
+        return Object.keys(versions).sort(cmpVer)[0] || "0.0.0";
       }
       function render(index) {
         var names = Object.keys(index.packages || {}).sort();
