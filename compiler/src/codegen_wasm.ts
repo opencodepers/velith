@@ -11,10 +11,11 @@
 // takes one 8-byte slot. Struct payloads are 8 bytes per field in declaration
 // order. Enum payloads are tag (i32 in an 8-byte slot) then 8 bytes per field.
 //
-// Runtime helpers implement a free-list allocator (bump memory plus reuse of
-// freed blocks) and reference counting: retain on copy, release at scope end
-// and after temporaries. Cycles (a struct/list that refers to itself) are not
-// collected yet; that limit is recorded in docs/spec/04-memory.md.
+// Runtime helpers implement a size-class free-list allocator (bump memory plus
+// O(1) reuse of freed blocks), reference counting (retain on copy, release at
+// scope end and after temporaries), and a trial-deletion cycle collector whose
+// byte budget is set from the live heap bytes after each collection.
+// See docs/spec/04-memory.md.
 
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
@@ -27,6 +28,9 @@ const F64 = 0x7c;
 
 const HEADER = 16;
 const SLOT = 8;
+// Segregated free-list bins live in low linear memory (zero-initialized, before literals).
+const BIN_BASE = 16;
+const BIN_COUNT = 512;
 
 const HOST_BUILTIN_IMPORTS: Record<string, string> = {
   split: "str_split",
@@ -408,74 +412,120 @@ function bodyBytes(locals: number[], code: Code): number[] {
   return out.bytes;
 }
 
-function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number, keyHashType: number, keyEqType: number): number[][] {
+function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number, keyHashType: number, keyEqType: number, profiling = false): number[][] {
   const bodies: number[][] = [];
 
-  // __vel_alloc(size: i32) -> i32. Best-fit free-list allocator with a bump top.
-  // Locals: 1 total, 2 cur, 3 prev, 4 block, 5 rem, 6 new block, 7 best, 8 bestPrev.
+  // __vel_alloc(size: i32) -> i32. Size-class free-list allocator with a bump top.
+  // Blocks are grouped by total size (8-byte units up to BIN_COUNT-1, then one
+  // shared large bin). Common small allocations take the head of their exact
+  // bin in O(1), avoiding both whole-list best-fit scans and fragmentation.
+  // Locals: 1 total, 2 class, 3 reserved, 4 block, 5 rem, 6 remainder block, 7 binIndex.
   {
     const c = new Code();
-    c.gget(2);
-    c.i32(1);
-    c.op(0x6a);
-    c.gset(2);
     c.lget(0);
     c.i32(HEADER + 7);
     c.op(0x6a);
     c.i32(-8);
     c.op(0x71);
     c.lset(1);
-    // best = 0, bestPrev = 0, prev = 0
-    c.i32(0);
+    // Track allocated bytes since the last collection (g2), not just allocation count.
+    c.gget(2);
+    c.lget(1);
+    c.op(0x6a);
+    c.gset(2);
+    if (profiling) {
+      // Real runtime counters: allocation count and allocated block bytes.
+      c.gget(4);
+      c.i64(1n);
+      c.op(0x7c);
+      c.gset(4);
+      c.gget(5);
+      c.lget(1);
+      c.op(0xad);
+      c.op(0x7c);
+      c.gset(5);
+    }
+    // class = min(total / 8, BIN_COUNT - 1)
+    c.lget(1);
+    c.i32(3);
+    c.op(0x76); // i32.shr_u
+    c.lset(2);
+    c.lget(2);
+    c.i32(BIN_COUNT - 1);
+    c.op(0x4b); // i32.gt_u
+    c.ifVoid();
+    c.i32(BIN_COUNT - 1);
+    c.lset(2);
+    c.end();
+    // Scan bins from the requested class upward; inside each bin take the first
+    // block large enough for this request.
+    c.lget(2);
     c.lset(7);
     c.i32(0);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(7);
+    c.i32(BIN_COUNT);
+    c.op(0x4f); // i32.ge_u
+    c.brIf(1);
+    c.i32(BIN_BASE);
+    c.lget(7);
+    c.i32(2);
+    c.op(0x74);
+    c.op(0x6a);
+    c.load32(0);
     c.lset(8);
     c.i32(0);
     c.lset(3);
-    c.gget(1);
-    c.lset(2);
     c.blockVoid();
     c.loopVoid();
-    c.lget(2);
+    c.lget(8);
     c.op(0x45);
     c.brIf(1);
-    // if cur.size >= total, consider it as a best-fit candidate
-    c.lget(2);
+    c.lget(8);
     c.load32(4);
     c.lget(1);
     c.op(0x4f); // i32.ge_u
     c.ifVoid();
-    c.lget(7);
+    c.lget(8);
+    c.lset(4);
+    c.lget(3);
     c.op(0x45);
     c.ifVoid();
-    c.lget(2);
-    c.lset(7);
-    c.lget(3);
-    c.lset(8);
-    c.elseOp();
-    c.lget(2);
-    c.load32(4);
+    c.i32(BIN_BASE);
     c.lget(7);
-    c.load32(4);
-    c.op(0x49);
-    c.ifVoid();
-    c.lget(2);
-    c.lset(7);
-    c.lget(3);
-    c.lset(8);
-    c.end();
-    c.end();
-    c.end();
-    c.lget(2);
-    c.lset(3);
-    c.lget(2);
+    c.i32(2);
+    c.op(0x74);
+    c.op(0x6a);
+    c.lget(8);
     c.load32(12);
-    c.lset(2);
+    c.store32(0);
+    c.elseOp();
+    c.lget(3);
+    c.lget(8);
+    c.load32(12);
+    c.store32(12);
+    c.end();
+    c.br(4);
+    c.end();
+    c.lget(8);
+    c.lset(3);
+    c.lget(8);
+    c.load32(12);
+    c.lset(8);
     c.br(0);
     c.end();
     c.end();
-    // no block fits: bump path
     c.lget(7);
+    c.i32(1);
+    c.op(0x6a);
+    c.lset(7);
+    c.br(0);
+    c.end();
+    c.end();
+    // No block fits: bump path.
+    c.lget(4);
     c.op(0x45);
     c.ifVoid();
     c.gget(0);
@@ -519,28 +569,8 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x6a);
     c.op(0x0f);
     c.end();
-    // take best: block = best, cur = best, prev = bestPrev
-    c.lget(7);
-    c.lset(4);
-    c.lget(7);
-    c.lset(2);
-    c.lget(8);
-    c.lset(3);
-    // unlink cur from the free list
-    c.lget(3);
-    c.op(0x45);
-    c.ifVoid();
-    c.lget(2);
-    c.load32(12);
-    c.gset(1);
-    c.elseOp();
-    c.lget(3);
-    c.lget(2);
-    c.load32(12);
-    c.store32(12);
-    c.end();
-    // split if the rest is at least 32 bytes
-    c.lget(2);
+    // Split the chosen block if the remainder is at least 32 bytes.
+    c.lget(4);
     c.load32(4);
     c.lget(1);
     c.op(0x6b);
@@ -549,10 +579,10 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.i32(32);
     c.op(0x4f); // i32.ge_u
     c.ifVoid();
-    c.lget(2);
+    c.lget(4);
     c.lget(1);
     c.store32(4);
-    c.lget(2);
+    c.lget(4);
     c.lget(1);
     c.op(0x6a);
     c.lset(6);
@@ -562,11 +592,33 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(6);
     c.i32(-1);
     c.store32(8);
+    // Push the remainder into its size-class bin.
+    c.lget(5);
+    c.i32(3);
+    c.op(0x76);
+    c.lset(7);
+    c.lget(7);
+    c.i32(BIN_COUNT - 1);
+    c.op(0x4b);
+    c.ifVoid();
+    c.i32(BIN_COUNT - 1);
+    c.lset(7);
+    c.end();
     c.lget(6);
-    c.gget(1);
+    c.i32(BIN_BASE);
+    c.lget(7);
+    c.i32(2);
+    c.op(0x74);
+    c.op(0x6a);
+    c.load32(0);
     c.store32(12);
+    c.i32(BIN_BASE);
+    c.lget(7);
+    c.i32(2);
+    c.op(0x74);
+    c.op(0x6a);
     c.lget(6);
-    c.gset(1);
+    c.store32(0);
     c.end();
     c.lget(4);
     c.i32(1);
@@ -583,9 +635,10 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     bodies.push(bodyBytes([I32, I32, I32, I32, I32, I32, I32, I32], c));
   }
 
-  // free_raw(ptr): push the block back onto the free list.
+  // free_raw(ptr): push the block into its size-class bin.
   {
     const c = new Code();
+    // locals 1 block i32, 2 class i32
     c.lget(0);
     c.i32(HEADER);
     c.op(0x6b);
@@ -594,11 +647,33 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.i32(-1);
     c.store32(8);
     c.lget(1);
-    c.gget(1);
-    c.store32(12);
+    c.load32(4);
+    c.i32(3);
+    c.op(0x76);
+    c.lset(2);
+    c.lget(2);
+    c.i32(BIN_COUNT - 1);
+    c.op(0x4b);
+    c.ifVoid();
+    c.i32(BIN_COUNT - 1);
+    c.lset(2);
+    c.end();
     c.lget(1);
-    c.gset(1);
-    bodies.push(bodyBytes([I32], c));
+    c.i32(BIN_BASE);
+    c.lget(2);
+    c.i32(2);
+    c.op(0x74);
+    c.op(0x6a);
+    c.load32(0);
+    c.store32(12);
+    c.i32(BIN_BASE);
+    c.lget(2);
+    c.i32(2);
+    c.op(0x74);
+    c.op(0x6a);
+    c.lget(1);
+    c.store32(0);
+    bodies.push(bodyBytes([I32, I32], c));
   }
 
   // retain(ptr) -> ptr: add one reference unless ptr is 0 or immortal.
@@ -753,6 +828,13 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(3);
     c.op(0x6a);
     c.lset(5);
+    if (profiling) {
+      c.gget(7);
+      c.lget(5);
+      c.op(0xad);
+      c.op(0x7c);
+      c.gset(7);
+    }
     c.lget(5);
     c.i32(5);
     c.op(0x6a);
@@ -1340,6 +1422,12 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lset(4);
     c.blockVoid();
     c.loopVoid();
+    if (profiling) {
+      c.gget(9);
+      c.i64(1n);
+      c.op(0x7c);
+      c.gset(9);
+    }
     c.lget(4);
     c.lget(5);
     c.op(0x59);
@@ -1347,6 +1435,8 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(2);
     c.lget(1);
     c.op(0xa7);
+    c.i32(4);
+    c.op(0x6a);
     c.lget(4);
     c.op(0xa7);
     c.op(0x6a);
@@ -1415,6 +1505,12 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
   // map_find(map, keyBits) -> entry index + 1, or 0 when absent
   {
     const c = new Code();
+    if (profiling) {
+      c.gget(10);
+      c.i64(1n);
+      c.op(0x7c);
+      c.gset(10);
+    }
     const emitKeyAt = (slotLocal: number, oneBased: boolean): void => {
       c.lget(0);
       c.load64(16);
@@ -1450,6 +1546,12 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lset(3);
     c.blockVoid();
     c.loopVoid();
+    if (profiling) {
+      c.gget(8);
+      c.i64(1n);
+      c.op(0x7c);
+      c.gset(8);
+    }
     c.lget(0);
     c.load64(32);
     c.op(0xa7);
@@ -1681,6 +1783,15 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(0);
     c.lget(1);
     c.store64(40);
+    if (profiling) {
+      c.lget(1);
+      c.gget(11);
+      c.op(0x55);
+      c.ifVoid();
+      c.lget(1);
+      c.gset(11);
+      c.end();
+    }
     c.end();
     // grow entries if len == cap
     c.lget(0);
@@ -5537,7 +5648,13 @@ function emitCloneField(
   }
 }
 
-export function generateWasm(mod: IrModule): Uint8Array {
+export interface WasmOptions {
+  /** Add runtime profiling counters and GC timing hooks (used by scripts/profile-wasm.mjs). */
+  profile?: boolean;
+}
+
+export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Array {
+  const profiling = options.profile === true;
   rejectUnsupported(mod);
 
   // Scan the IR: print imports used, host string imports used, string literals, heap types used.
@@ -5553,7 +5670,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   const webOps = new Set<string>();
   const literalPointers = new Map<string, number>();
   const literalBytes: { ptr: number; bytes: number[] }[] = [];
-  let dataOffset = 16;
+  let dataOffset = BIN_BASE + BIN_COUNT * 4;
   const addLiteral = (value: string): number => {
     const existing = literalPointers.get(value);
     if (existing !== undefined) return existing;
@@ -5890,6 +6007,13 @@ export function generateWasm(mod: IrModule): Uint8Array {
     addImport(webImportName(op), sig.params, sig.results);
   }
 
+  if (profiling) {
+    addImport("profile_gc_start", [], []);
+    addImport("profile_gc_end", [], []);
+  }
+  const profileGcStartIdx = profiling ? importIdxByName.get("profile_gc_start")! : -1;
+  const profileGcEndIdx = profiling ? importIdxByName.get("profile_gc_end")! : -1;
+
   // Runtime helper types.
   const helperBase = importDefs.length;
   const helperTypeIdx: Record<HelperName, number> = {
@@ -6172,10 +6296,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
     sections.push({ id: 5, data: w.bytes });
   }
 
-  // Global section: g0 heap top, g1 free list head.
+  // Global section: g0 heap top, g1 free list head, g2/g3 GC budget,
+  // and (with profiling) g4 alloc count, g5 alloc bytes, g6 GC runs, g7 string copy bytes.
   {
     const w = new Writer();
-    w.uleb(4);
+    w.uleb(profiling ? 12 : 4);
     w.byte(I32);
     w.byte(0x01);
     w.byte(0x41);
@@ -6191,8 +6316,17 @@ export function generateWasm(mod: IrModule): Uint8Array {
     w.byte(I32);
     w.byte(0x01);
     w.byte(0x41);
-    w.sleb(1024n, 32);
+    w.sleb(65536n, 32);
     w.byte(0x0b);
+    if (profiling) {
+      for (let g = 4; g <= 11; g++) {
+        w.byte(I64);
+        w.byte(0x01);
+        w.byte(0x42);
+        w.sleb(0n, 64);
+        w.byte(0x0b);
+      }
+    }
     sections.push({ id: 6, data: w.bytes });
   }
 
@@ -6200,7 +6334,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const exported = mod.functions.filter((f) => !f.name.includes("$") && !f.name.startsWith("__mod"));
     const w = new Writer();
-    w.uleb(exported.length + 2 + (usesClosureGlue ? 3 : 0) + (usesFetch ? 1 : 0) + (usesStringCallback ? 1 : 0));
+    w.uleb(exported.length + 2 + (usesClosureGlue ? 3 : 0) + (usesFetch ? 1 : 0) + (usesStringCallback ? 1 : 0) + (profiling ? 8 : 0));
     for (const fn of exported) {
       w.str(fn.name);
       w.byte(0x00);
@@ -6212,6 +6346,23 @@ export function generateWasm(mod: IrModule): Uint8Array {
     w.str("__vel_alloc");
     w.byte(0x00);
     w.uleb(helperIndices.alloc);
+    if (profiling) {
+      const profileGlobals = [
+        "__vel_profile_alloc_count",
+        "__vel_profile_alloc_bytes",
+        "__vel_profile_gc_runs",
+        "__vel_profile_str_copy_bytes",
+        "__vel_profile_map_probes",
+        "__vel_profile_map_hash_bytes",
+        "__vel_profile_map_finds",
+        "__vel_profile_max_bucket_cap",
+      ];
+      profileGlobals.forEach((name, k) => {
+        w.str(name);
+        w.byte(0x03);
+        w.uleb(4 + k);
+      });
+    }
     if (usesClosureGlue) {
       w.str("__vel_drop_closure");
       w.byte(0x00);
@@ -7132,7 +7283,16 @@ export function generateWasm(mod: IrModule): Uint8Array {
     // gc_collect(): trial deletion over the linear heap [heapStart, g0).
     {
       const c = new Code();
-      // locals: 0 h i32, 1 size i32, 2 kind i32, 3 tmp i32
+      if (profiling) {
+        c.gget(6);
+        c.i64(1n);
+        c.op(0x7c);
+        c.gset(6);
+        c.call(profileGcStartIdx);
+      }
+      // locals: 0 h i32, 1 size i32, 2 kind i32, 3 tmp i32, 4 liveBytes i32
+      c.i32(0);
+      c.lset(4);
       const scanLoop = (body: () => void): void => {
         c.i32(heapStart);
         c.lset(0);
@@ -7228,7 +7388,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
         c.call(gcTraceIdx);
         c.end();
       });
-      // 5. sweep unmarked objects
+      // 5. sweep unmarked objects and total the bytes of live ones
       scanLoop(() => {
         c.lget(0);
         c.load32(12);
@@ -7242,15 +7402,32 @@ export function generateWasm(mod: IrModule): Uint8Array {
         c.i32(HEADER);
         c.op(0x6a);
         c.call(gcFreeIdx);
+        c.elseOp();
+        c.lget(4);
+        c.lget(1);
+        c.op(0x6a);
+        c.lset(4);
         c.end();
       });
+      // Adaptive budget: next collection waits for about twice the live heap bytes
+      // (at least 64 KiB), so collection cost grows with live data, not allocations.
+      c.lget(4);
+      c.i32(1);
+      c.op(0x74);
+      c.gset(3);
+      c.gget(3);
+      c.i32(65536);
+      c.op(0x49);
+      c.ifVoid();
+      c.i32(65536);
+      c.gset(3);
+      c.end();
       c.i32(0);
       c.gset(2);
-      c.i32(1024);
-      c.gset(3);
-      generatedBodies.push(bodyBytes([I32, I32, I32, I32], c));
+      if (profiling) c.call(profileGcEndIdx);
+      generatedBodies.push(bodyBytes([I32, I32, I32, I32, I32], c));
     }
-    // gc_maybe(): collect when allocation count reaches the budget.
+    // gc_maybe(): collect when bytes allocated since the last collection reach the budget.
     {
       const c = new Code();
       c.gget(2);
@@ -7267,7 +7444,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const w = new Writer();
     const bodies: number[][] = [];
-    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr, helperTypeIdx.free_raw, keyHashType, keyEqType));
+    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr, helperTypeIdx.free_raw, keyHashType, keyEqType, profiling));
     bodies.push(...generatedBodies);
     const ctx: WasmContext = {
       mod,

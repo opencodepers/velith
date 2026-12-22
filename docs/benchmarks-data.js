@@ -9,7 +9,7 @@ window.VELITH_BENCH = {
     "os": "Ubuntu 24.04.5 LTS",
     "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
     "node": "v24.22.1",
-    "velith": "0.23.0"
+    "velith": "0.24.0"
   },
   "flags": {
     "velithNative": "velith build <file>.vel -o <bin> (driver C flags: -O2 -std=c99 -fwrapv)",
@@ -34,67 +34,68 @@ window.VELITH_BENCH = {
       "output": "matmul n=320 reps=3 checksum=109612364",
       "native": {
         "velith": {
-          "buildMs": 304.8,
-          "runMs": 106.48,
-          "rssKb": 5576,
+          "buildMs": 374.8,
+          "runMs": 104.11,
+          "rssKb": 5612,
           "runs": [
-            106.48,
-            102.14,
-            109.72
+            103.8,
+            104.11,
+            105.53
           ],
           "runsRssKb": [
-            5576,
-            5592,
-            5572
+            5604,
+            5628,
+            5612
           ]
         },
         "c": {
-          "buildMs": 39.1,
-          "runMs": 93.82,
-          "rssKb": 3064,
+          "buildMs": 57.9,
+          "runMs": 92.6,
+          "rssKb": 3104,
           "runs": [
-            91.95,
-            102.68,
-            93.82
+            92.57,
+            95.27,
+            92.6
           ],
           "runsRssKb": [
-            3076,
-            3064,
-            3056
+            3060,
+            3104,
+            3196
           ]
         },
         "node": {
           "buildMs": null,
-          "runMs": 132.87,
-          "rssKb": 57780,
+          "runMs": 135.18,
+          "rssKb": 57688,
           "runs": [
-            132.87,
-            131.52,
-            135.57
+            130.58,
+            151.47,
+            135.18
           ],
           "runsRssKb": [
-            57400,
-            57988,
-            57780
+            57688,
+            57712,
+            57632
           ]
         }
       },
       "ratios": {
-        "velithVsC": 1.13,
-        "velithVsNode": 0.8
+        "velithVsC": 1.12,
+        "velithVsNode": 0.77
       },
       "wasm": {
         "status": "built",
-        "buildMs": 181.3,
-        "bytes": 6354,
-        "runMs": 861.98,
-        "instantiateMs": 0.6,
+        "ran": true,
+        "buildMs": 186.5,
+        "bytes": 6491,
+        "runMs": 1003.69,
+        "instantiateMs": 9.67,
         "memoryBytes": 4063232,
         "runs": [
-          861.98
+          1003.69
         ],
         "runsInstantiateMs": [
-          0.6
+          9.67
         ],
         "variant": null
       }
@@ -107,67 +108,68 @@ window.VELITH_BENCH = {
       "output": "wordfreq tokens=3000000 unique=4096 checksum=14187006",
       "native": {
         "velith": {
-          "buildMs": 363.5,
-          "runMs": 334.27,
-          "rssKb": 2008,
+          "buildMs": 361.6,
+          "runMs": 341.7,
+          "rssKb": 2176,
           "runs": [
-            334.16,
-            337.71,
-            334.27
+            352.63,
+            341.7,
+            341.09
           ],
           "runsRssKb": [
-            2120,
             1992,
-            2008
+            2180,
+            2176
           ]
         },
         "c": {
-          "buildMs": 38.2,
-          "runMs": 132.38,
-          "rssKb": 2000,
+          "buildMs": 40.7,
+          "runMs": 134.92,
+          "rssKb": 2044,
           "runs": [
-            135.66,
-            131.8,
-            132.38
+            134.92,
+            139.69,
+            132.82
           ],
           "runsRssKb": [
-            2012,
-            1992,
-            2000
+            2044,
+            2044,
+            1912
           ]
         },
         "node": {
           "buildMs": null,
-          "runMs": 274.47,
-          "rssKb": 60984,
+          "runMs": 284.42,
+          "rssKb": 60148,
           "runs": [
-            274.47,
-            270.63,
-            274.51
+            282.82,
+            288.05,
+            284.42
           ],
           "runsRssKb": [
-            59536,
-            60984,
-            60996
+            60112,
+            61028,
+            60148
           ]
         }
       },
       "ratios": {
         "velithVsC": 2.53,
-        "velithVsNode": 1.22
+        "velithVsNode": 1.2
       },
       "wasm": {
         "status": "built",
-        "buildMs": 154.8,
-        "bytes": 6209,
-        "runMs": 18201.04,
-        "instantiateMs": 0.58,
-        "memoryBytes": 458752,
+        "ran": true,
+        "buildMs": 165.8,
+        "bytes": 6346,
+        "runMs": 246.76,
+        "instantiateMs": 4.7,
+        "memoryBytes": 589824,
         "runs": [
-          18201.04
+          246.76
         ],
         "runsInstantiateMs": [
-          0.58
+          4.7
         ],
         "variant": null
       }
@@ -180,67 +182,68 @@ window.VELITH_BENCH = {
       "output": "stringjoin pieces=600000 length=6866667",
       "native": {
         "velith": {
-          "buildMs": 276.8,
-          "runMs": 76.88,
-          "rssKb": 21760,
+          "buildMs": 286.2,
+          "runMs": 80.32,
+          "rssKb": 21712,
           "runs": [
-            76.57,
-            76.88,
-            78.42
+            80.32,
+            89.87,
+            79.14
           ],
           "runsRssKb": [
-            21760,
-            21752,
-            21760
+            21608,
+            21712,
+            21712
           ]
         },
         "c": {
-          "buildMs": 36.9,
-          "runMs": 41.41,
-          "rssKb": 11492,
+          "buildMs": 35.6,
+          "runMs": 42.04,
+          "rssKb": 11424,
           "runs": [
-            41.41,
-            40.98,
-            41.42
+            42.04,
+            44.71,
+            41.92
           ],
           "runsRssKb": [
             11520,
             11396,
-            11492
+            11424
           ]
         },
         "node": {
           "buildMs": null,
-          "runMs": 82.22,
-          "rssKb": 109220,
+          "runMs": 93.76,
+          "rssKb": 109232,
           "runs": [
-            81.58,
-            82.22,
-            84.1
+            93.76,
+            85.33,
+            94.55
           ],
           "runsRssKb": [
-            109088,
-            109376,
-            109220
+            108988,
+            109336,
+            109232
           ]
         }
       },
       "ratios": {
-        "velithVsC": 1.86,
-        "velithVsNode": 0.93
+        "velithVsC": 1.91,
+        "velithVsNode": 0.86
       },
       "wasm": {
         "status": "built",
-        "buildMs": 167.2,
-        "bytes": 5195,
-        "runMs": 106214.27,
-        "instantiateMs": 0.57,
-        "memoryBytes": 15204352,
+        "ran": true,
+        "buildMs": 162.2,
+        "bytes": 5332,
+        "runMs": 303.68,
+        "instantiateMs": 0.61,
+        "memoryBytes": 17498112,
         "runs": [
-          106214.27
+          303.68
         ],
         "runsInstantiateMs": [
-          0.57
+          0.61
         ],
         "variant": null
       }
@@ -253,67 +256,68 @@ window.VELITH_BENCH = {
       "output": "listsort count=60000 first=141265 last=2147394886 checksum=174913460",
       "native": {
         "velith": {
-          "buildMs": 316.1,
-          "runMs": 6.72,
-          "rssKb": 1944,
+          "buildMs": 301.6,
+          "runMs": 7.3,
+          "rssKb": 1988,
           "runs": [
-            7.16,
-            6.67,
-            6.72
+            6.61,
+            7.3,
+            7.5
           ],
           "runsRssKb": [
-            1912,
             1988,
-            1944
+            1984,
+            2004
           ]
         },
         "c": {
-          "buildMs": 34.2,
-          "runMs": 4.96,
-          "rssKb": 1728,
+          "buildMs": 32.6,
+          "runMs": 4.9,
+          "rssKb": 1756,
           "runs": [
             4.9,
-            5.12,
-            4.96
+            4.85,
+            5.99
           ],
           "runsRssKb": [
             1756,
-            1728,
-            1652
+            1788,
+            1728
           ]
         },
         "node": {
           "buildMs": null,
-          "runMs": 44.62,
-          "rssKb": 58784,
+          "runMs": 44.83,
+          "rssKb": 59564,
           "runs": [
-            44.62,
-            37.91,
-            46.99
+            40.25,
+            44.83,
+            45.39
           ],
           "runsRssKb": [
-            58968,
-            58784,
-            58544
+            59192,
+            60020,
+            59564
           ]
         }
       },
       "ratios": {
-        "velithVsC": 1.35,
-        "velithVsNode": 0.15
+        "velithVsC": 1.49,
+        "velithVsNode": 0.16
       },
       "wasm": {
         "status": "built",
-        "buildMs": 196.7,
-        "bytes": 5455,
-        "runMs": 65.66,
-        "instantiateMs": 0.7,
-        "memoryBytes": 720896,
+        "ran": true,
+        "buildMs": 173.4,
+        "bytes": 5592,
+        "runMs": 56.78,
+        "instantiateMs": 0.63,
+        "memoryBytes": 1245184,
         "runs": [
-          65.66
+          56.78
         ],
         "runsInstantiateMs": [
-          0.7
+          0.63
         ],
         "variant": null
       }
@@ -326,67 +330,68 @@ window.VELITH_BENCH = {
       "output": "fib n=38 reps=3 total=117264507",
       "native": {
         "velith": {
-          "buildMs": 253.5,
-          "runMs": 504.21,
-          "rssKb": 1548,
+          "buildMs": 241.5,
+          "runMs": 462.57,
+          "rssKb": 1660,
           "runs": [
-            488.52,
-            504.21,
-            524.57
+            462.57,
+            460.55,
+            474.79
           ],
           "runsRssKb": [
-            1516,
             1664,
-            1548
+            1660,
+            1540
           ]
         },
         "c": {
-          "buildMs": 49.7,
-          "runMs": 168.91,
-          "rssKb": 1516,
+          "buildMs": 43.8,
+          "runMs": 155.23,
+          "rssKb": 1512,
           "runs": [
-            156.82,
-            168.91,
-            170.23
+            155.23,
+            154.38,
+            155.35
           ],
           "runsRssKb": [
-            1508,
-            1664,
-            1516
+            1520,
+            1512,
+            1512
           ]
         },
         "node": {
           "buildMs": null,
-          "runMs": 1115.39,
-          "rssKb": 52596,
+          "runMs": 944,
+          "rssKb": 52672,
           "runs": [
-            982.48,
-            1133.31,
-            1115.39
+            945.93,
+            943.92,
+            944
           ],
           "runsRssKb": [
-            52676,
-            52492,
-            52596
+            52672,
+            52668,
+            52672
           ]
         }
       },
       "ratios": {
         "velithVsC": 2.98,
-        "velithVsNode": 0.45
+        "velithVsNode": 0.49
       },
       "wasm": {
         "status": "built",
-        "buildMs": 170.6,
-        "bytes": 4676,
-        "runMs": 513.15,
-        "instantiateMs": 0.58,
+        "ran": true,
+        "buildMs": 214.4,
+        "bytes": 4813,
+        "runMs": 560.22,
+        "instantiateMs": 0.62,
         "memoryBytes": 65536,
         "runs": [
-          513.15
+          560.22
         ],
         "runsInstantiateMs": [
-          0.58
+          0.62
         ],
         "variant": null
       }
@@ -399,67 +404,68 @@ window.VELITH_BENCH = {
       "output": "jsonparse records=4500 checksum=5672196",
       "native": {
         "velith": {
-          "buildMs": 893.9,
-          "runMs": 70.09,
-          "rssKb": 3716,
+          "buildMs": 804.1,
+          "runMs": 69.43,
+          "rssKb": 3660,
           "runs": [
-            71.3,
-            70.09,
-            69.91
+            70.01,
+            69.43,
+            69.07
           ],
           "runsRssKb": [
-            3716,
-            3684,
-            3764
+            3692,
+            3660,
+            3660
           ]
         },
         "c": {
-          "buildMs": 75.9,
-          "runMs": 1.32,
+          "buildMs": 81.7,
+          "runMs": 1.31,
           "rssKb": 1784,
           "runs": [
             1.32,
-            1.35,
-            1.31
+            1.31,
+            1.28
           ],
           "runsRssKb": [
+            1772,
             1784,
-            1704,
-            1784
+            1808
           ]
         },
         "node": {
           "buildMs": null,
-          "runMs": 26.24,
-          "rssKb": 55624,
+          "runMs": 22.14,
+          "rssKb": 55760,
           "runs": [
-            28.58,
-            26.24,
-            24.73
+            23.88,
+            21.61,
+            22.14
           ],
           "runsRssKb": [
-            55308,
-            55924,
-            55624
+            55428,
+            55760,
+            56036
           ]
         }
       },
       "ratios": {
-        "velithVsC": 53.26,
-        "velithVsNode": 2.67
+        "velithVsC": 52.8,
+        "velithVsNode": 3.14
       },
       "wasm": {
         "status": "built",
-        "buildMs": 244.9,
-        "bytes": 161262,
-        "runMs": 31420.44,
-        "instantiateMs": 0.76,
+        "ran": true,
+        "buildMs": 226.3,
+        "bytes": 161401,
+        "runMs": 262.42,
+        "instantiateMs": 0.82,
         "memoryBytes": 1769472,
         "runs": [
-          31420.44
+          262.42
         ],
         "runsInstantiateMs": [
-          0.76
+          0.82
         ],
         "variant": "benchmarks/jsonparse.vel with bench_input.json embedded; native-only std::json_file removed because Wasm has no filesystem"
       }

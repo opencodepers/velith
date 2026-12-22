@@ -64,10 +64,14 @@ counting and free rules apply on both back ends.
   are borrowed; callers release argument temps; locals release at scope end,
   on `break`/`continue` for scopes inside the loop and on `return` for all
   scopes; field assignment drops the old field. Structs and enums clone on
-  copy; Strings and Lists retain (shared handles). `__vel_alloc` is a
-  best-fit free-list allocator that splits blocks and grows linear memory
-  with `memory.grow` only when nothing fits. A loop that allocates strings
-  and lists 100000 times stays at 65536 bytes of Wasm memory. Closures use
+  copy; Strings and Lists retain (shared handles). `__vel_alloc` (v0.24) is a
+  size-class free-list allocator: 512 bins of 4-byte heads live in low linear
+  memory before the literals (bytes 16..2063), small blocks use exact 8-byte
+  size classes up to 4 KiB and large blocks share the last bin with a
+  size check; it splits a block only when the remainder is at least 32 bytes
+  and grows linear memory with `memory.grow` only when nothing fits. A loop
+  that allocates strings and lists 100000 times stays at 65536 bytes of Wasm
+  memory. Closures use
   the same header: copying a function value retains the closure; dropping it
   releases each captured heap value through a per-target drop function and
   frees the block when the count reaches zero (v0.11).
@@ -176,11 +180,14 @@ allocation.
 Wasm uses the same reference-counted object headers as before plus a generated
 trial-deletion collector. Heap blocks carry a kind id: `1` for strings,
 `2 + i` for each managed concrete type and further ids for closures. At loop
-headers and function entry a counter checks whether 1024 allocations happened;
-if so the collector scans `[heapStart, g0)`, computes trial counts by tracing
+headers and function entry a byte counter checks whether bytes allocated
+since the last collection reached the byte budget (initially 64 KiB); if so
+the collector scans `[heapStart, g0)`, computes trial counts by tracing
 children, marks roots and reachable objects, prunes references held by garbage,
 and frees unmarked objects' payload buffers and blocks back to the free list.
-Strings created by host imports are stamped as kind `1`, and cloned structs and
+The sweep also totals marked-live block bytes and sets the next budget to twice
+that live value (minimum 64 KiB), so collection cost grows with live data
+rather than allocation count. Strings created by host imports are stamped as kind `1`, and cloned structs and
 enums carry the same kind as constructed values. Since v0.20 cloning a struct
 also copies its `Map`/`Set` pointer fields (the field clone emitter handles
 them like lists) instead of dropping them, so struct copies keep collections

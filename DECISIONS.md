@@ -2,6 +2,50 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0048: Wasm runtime performance for string, map and JSON loops (v0.24.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in
+`compiler/src/codegen_wasm.ts`, `compiler/src/driver.ts`,
+`scripts/profile-wasm.mjs`, `docs/style.css` and `compiler/tests/v024.test.ts`.
+
+- Measure first with real counters: `scripts/profile-wasm.mjs` builds
+  `wordfreq`, `stringjoin` and the embedded-input `jsonparse` variant with
+  profiling globals (`g4` allocations, `g5` block bytes, `g6` GC runs, `g7`
+  concatenation copy bytes, plus Map probe/hash/find diagnostics) and host
+  GC timing hooks. Normal modules do not include the hooks/exports.
+- Map String hashing bug: `map_hash` read `len` bytes from the payload start,
+  so it included the 4-byte length header and stopped before the last bytes;
+  same-length keys collided in one linear-probe chain. Hash the UTF-8 bytes
+  at payload+4 in place, with no copy. Measured probes fell from 3.84 billion
+  to 4.42 million for 3.02 million lookups.
+- Allocator: replace whole-list best-fit with 512 size-class free-list bins
+  stored in zero-initialized low linear memory (16..2063), before literals
+  (`dataOffset` starts at 2064). Classes are total block size / 8 capped at
+  511; each bin is scanned from the requested class upward and takes the
+  first block with `size >= total`, splitting when the remainder is at least
+  32 bytes. Small blocks reuse in O(1) without fragmentation growth; large
+  blocks above 4 KiB share the last bin and are size-checked.
+- GC budget: safe points stay at loop headers/function entry, but the
+  trigger compares bytes allocated since the last collection (global `g2`)
+  with a byte budget (`g3`, initially 64 KiB). After collection, sweep totals
+  the bytes of marked-live objects and sets the next budget to 2x live bytes,
+  at least 64 KiB. Collector algorithm, mark bit and reachable-cycle rules are
+  unchanged; cost now scales with live data instead of allocation count.
+- Host string views: `driver.ts` `readBytes` returns a view into Wasm linear
+  memory instead of copying the whole string; `str_slice`, `str_char_at` and
+  `str_index_of` read only the requested view before allocating, and
+  `list_sort` compares views before writing output. Reuse one
+  `TextDecoder`/`TextEncoder` per instance and one `DataView` for `str_join`.
+- `std::text::Builder` already accumulates `List<String>` parts and joins
+  once; profiles showed no per-append full-string copy, so no Builder layout
+  change was needed. String-copy byte counters stayed flat before/after,
+  confirming the time was not in repeated buffer copies.
+- Measured results: wordfreq 18,410 -> 251 ms, stringjoin 105,166 -> 305 ms,
+  jsonparse 30,401 -> 257 ms (profiled build, one timed `main()`); full
+  benchmark Wasm wordfreq 246.76 ms, stringjoin 303.68 ms, jsonparse 262.42 ms
+  (0.72x, 3.78x and 3.78x native respectively), all within the 10x target.
+  Checksums unchanged; 275 tests pass.
+
 ## D-0047: Pure-text JSON, one-lookup Map entries, loop bounds elimination and Wasm benchmarks (v0.23.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/json.vel`,

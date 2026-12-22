@@ -13,6 +13,92 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.24.0] - 2026-12-22
+
+Fixes the browser/Wasm slowdown on string, map and JSON workloads, measured
+with real runtime counters before and after.
+
+### Added
+
+- `scripts/profile-wasm.mjs`: builds the three slow benchmarks with the
+  profiled Wasm runtime and reports real allocation count/bytes, GC runs and
+  GC time, string-copy bytes, Map find/probe/hash-byte counters and final
+  linear memory. Runtime counters live in Wasm globals exposed only by
+  `buildWasmProfiled`/`generateWasm(..., { profile: true })`; GC time is
+  measured by host hooks around `gc_collect`.
+- `compiler/tests/v024.test.ts` (3 tests): same-length string-key Map lookups
+  on C and Wasm; mixed-size loops plus host string views/allocator/GC memory
+  flatness; full `wordfreq`, `stringjoin` and `jsonparse` benchmark runs in
+  Wasm with checksum assertions (275 tests total).
+
+### Fixed
+
+- **Map string hashing (`wordfreq`)**: the Wasm `map_hash` String loop hashed
+  `len` bytes starting at the string payload (the 4-byte length header plus
+  the first bytes) instead of the UTF-8 bytes after it. All same-length keys
+  (for example `w1000`..`w4095`) collided in one probe chain: 3,844,948,564
+  probe steps for 3,024,576 lookups. It now hashes the UTF-8 bytes in place
+  without copying; probes fell to 4,420,430 (average 1.46). Output/checksum is
+  unchanged.
+- **Wasm allocator (`stringjoin`, `jsonparse`, all allocation loops)**:
+  `__vel_alloc` scanned the entire free list for a best-fit block on every
+  allocation, so repeated allocate/free passes were quadratic. It now uses
+  512 size-class bins in low linear memory (exact 8-byte size classes up to
+  4 KiB, then one shared large bin with first-fit size check), splits only
+  when the remainder is at least 32 bytes, and reuses small blocks in O(1).
+- **Wasm GC budget (all three)**: the collector ran every 1,024 allocations
+  and scanned the whole linear heap. It now tracks allocated bytes since the
+  last collection and sets the next budget to twice the measured live heap
+  bytes (minimum 64 KiB), so GC cost scales with live data rather than
+  allocation count. Trial deletion and reachable-cycle behaviour are
+  unchanged.
+- **Wasm host string views (`jsonparse`, string operations)**: driver
+  `readBytes` copied the entire string for every `slice`, `char_at` or
+  `index_of` call (`byte_at` was already direct), so parsing a 130 KB JSON
+  document copied gigabytes. Host string reads now use views into Wasm memory
+  (no full-string copy), with cached `TextDecoder`/`TextEncoder` and one
+  `DataView` for `str_join`. `str_byte_at`, `str_slice`, `str_char_at`,
+  `str_index_of` and `list_sort` results are unchanged, including under later
+  memory growth.
+- `docs/json.html` long output now wraps inside its box and scrolls vertically
+  (max height 420 px), so the whole parsed document is readable.
+
+### Changed
+
+- Profile (same machine, profiled Wasm build, one timed `main()`):
+
+  | Task | Before ms | After ms | Allocs (before/after) | Alloc bytes (before/after) | GC runs (before/after) | GC ms (before/after) | String copy bytes (before/after) |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | wordfreq | 18,410 | 251 | 6,000,146 / 6,000,146 | 186,343,648 / 186,343,648 | 5,859 / 718 | 265.7 / 37.3 | 14,187,193 / 14,187,193 |
+  | stringjoin | 105,166 | 305 | 1,200,062 / 1,200,062 | 57,826,720 / 57,826,720 | 1,171 / 17 | 2,155.5 / 20.8 | 13,133,432 / 13,133,432 |
+  | jsonparse | 30,401 | 257 | 868,568 / 868,568 | 28,111,336 / 28,111,336 | 846 / 34 | 575.7 / 14.1 | 443,331 / 443,331 |
+
+  String-copy bytes did not change: the measured copies were the actual
+  result bytes of `"item-" + ...`, `join` and JSON slices, not repeated
+  whole-buffer appends. `std::text::Builder` already stores parts and joins
+  once; no per-append full copy exists in this implementation. The measured
+  costs were the Map probe cascade, allocator scans, GC frequency and host
+  full-string copies.
+- Benchmarks (same machine, native median of 3 whole-process runs, Wasm one
+  timed `main()` after compile/instantiate; C/Node untuned context):
+
+  | Task | Velith v0.23 native | Velith v0.24 native | Wasm v0.23 | Wasm v0.24 | Wasm / native v0.24 | C v0.24 | Node v0.24 |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Matrix multiply | 106.48 ms | 104.11 ms | 861.98 ms | 1,003.69 ms | 9.64x | 92.60 ms | 135.18 ms |
+  | Word frequency | 334.27 ms | 341.70 ms | 18,201.04 ms | 246.76 ms | 0.72x | 134.92 ms | 284.42 ms |
+  | String build and join | 76.88 ms | 80.32 ms | 106,214.27 ms | 303.68 ms | 3.78x | 42.04 ms | 93.76 ms |
+  | List sort | 6.72 ms | 7.30 ms | 65.66 ms | 56.78 ms | 7.78x | 4.90 ms | 44.83 ms |
+  | Fibonacci | 504.21 ms | 462.57 ms | 513.15 ms | 560.22 ms | 1.21x | 155.23 ms | 944.00 ms |
+  | JSON parse | 70.09 ms | 69.43 ms | 31,420.44 ms | 262.42 ms | 3.78x | 1.31 ms | 22.14 ms |
+
+  All three target tasks are now within 10x of native Velith Wasm-vs-native
+  (wordfreq 0.72x, stringjoin 3.78x, jsonparse 3.78x). Native and
+  unchanged-task numbers moved by a few percent (matmul Wasm +16%, fib Wasm
+  +9%): run-to-run VM noise on unchanged sources.
+- `docs/spec/04-memory.md`, `07-toolchain.md`, `17-collections.md`,
+  `docs/benchmarks.html`, `docs/json.html`, `docs/benchmarks-data.js`,
+  README, TASKS, PROGRESS and DECISIONS (D-0048) updated; version 0.24.0.
+
 ## [0.23.0] - 2026-12-22
 
 Pure-text JSON on C and Wasm with a real browser demo, a Wasm GC

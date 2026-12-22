@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.23.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.24.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -87,6 +87,14 @@ from one codebase.
 > JSON document (now tested on both C and Wasm), adds one-lookup Map entry
 > APIs (`get_or_insert`, `update`), and eliminates proven list bounds checks
 > in loops on C and Wasm while keeping all unproven cases checked.
+> v0.24 fixes the browser/Wasm slowdown: a Map string-hash offset bug that
+> created huge collision chains, a best-fit allocator that scanned the whole
+> free list per allocation, a fixed 1,024-allocation GC trigger, and host
+> string calls that copied the whole string on every `slice`/`char_at`.
+> Wasm now takes 246.76 ms on wordfreq (was 18.2 s), 303.68 ms on stringjoin
+> (was 106.2 s) and 262.42 ms on jsonparse (was 31.4 s), within 10x of native
+> Velith on all three; `scripts/profile-wasm.mjs` keeps the real-counter
+> before/after profile, and `docs/json.html` output wraps and scrolls.
 > v0.21 adds a guided **Learn** page with 13 steps that compile and run in the
 > page, a build script that verifies every snippet, an honest one-machine
 > **Benchmarks** page (Velith native vs gcc -O2 C vs Node.js, with Wasm kept

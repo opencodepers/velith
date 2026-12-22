@@ -99,12 +99,17 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
   branches, binding payload values into locals.
 - String literals live in a data segment at the low end of memory. Heap
   blocks start after them. The module exports one memory named `memory` and
-  a function `__vel_alloc(size: i32) -> i32`. `__vel_alloc` is a best-fit
-  free-list allocator with a bump top: it scans the free list for the
-  smallest fitting block, splits it when the remainder is at least 32 bytes,
-  and grows memory with `memory.grow` only when nothing fits. Freed blocks
-  go back on the free list through `free_raw(ptr)`. `drop_string`, generated
-  per-type drop functions and generated clone functions handle ownership.
+  a function `__vel_alloc(size: i32) -> i32`. `__vel_alloc` (v0.24) is a
+  size-class free-list allocator with a bump top: 512 bin heads live in low
+  memory (bytes 16..2063), small blocks use exact 8-byte size classes up to
+  4 KiB and larger blocks share the last bin; allocation scans from the
+  requested class upward for a block large enough, reuses small blocks in
+  O(1), splits when the remainder is at least 32 bytes, and grows memory with
+  `memory.grow` only when nothing fits. Freed blocks go into their size-class
+  bin through `free_raw(ptr)`. `drop_string`, generated per-type drop
+  functions and generated clone functions handle ownership. Host string
+  reads (`slice`, `char_at`, `index_of`, `sort`) use views into linear memory
+  instead of copying whole strings.
 - An `if` expression compiles to a Wasm `if` with the branch result type (i64,
   f64, i32 or void); string interpolation is lowered before codegen to
   `String + String` concatenations and `str(...)` calls, so it needs no
