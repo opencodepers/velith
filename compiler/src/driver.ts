@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.21.0";
+export const VERSION = "0.21.1";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.21.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.21.1, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,

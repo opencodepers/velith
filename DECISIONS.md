@@ -2,6 +2,50 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0045: Site controls and static layout sweep (v0.21.1)
+
+Date: 2026-12-22. Status: accepted. Implemented in `docs/style.css`,
+`docs/design-system.html`, `docs/learn.html`, `docs/learn.js`,
+`scripts/build_learn.mjs`, the demo pages with nav controls and
+`scripts/check_site.mjs`.
+
+**Why.** A real-browser review of v0.21.0 found the Learn Copy button using
+native browser styling and overlapping the filename, the Next button flush
+with the footer edge, a wrapping status line that left `B` alone, step copy
+that named a Run button that does not exist, and stretched empty cards.
+
+**Base controls.** `style.css` and the inline design-system stylesheet now
+set an explicit site appearance, border, background, text colour and font for
+`button` and for `input`/`select`/`textarea`, so a control can never fall back
+to the browser look even if a page forgets a class. Every `<button>` and
+`<input>` in the built pages and every dynamically created button also
+carries a class.
+
+**Learn layout.** The code bar is a flex header with the filename ellipsizing
+and the Copy button pinned beside it. The footer is a
+`auto minmax(0, 1fr) auto` grid with token padding and nowrap buttons, so Back
+and Next stay inset at 390, 1024 and 1440. The workspace switches to one
+column below 1320px; cards align to start and fit their content, with a
+180px minimum output area and internal scrolling. The status is `9.5px`
+nowrap at desktop and moves to its own line below 600px. Cards, footers and
+main padding use `--s-*` tokens.
+
+**Header and guide overflow.** The browser sweep found the index header wide
+at 1024 because it listed 13 demo links and the brand shrank to zero, and
+`errors.html`/`language-v019.html` widened the page at 390 and 1024 because
+`.code-block` had no styles. The index header now keeps the same six primary
+links as other pages, `.wide-only` hides below 980px, `.brand` cannot shrink,
+and `.code-block` is a token-styled mono block with `overflow-x:auto`.
+
+**Verification.** `scripts/check_site.mjs` checks all 25 HTML files: 14 full
+pages for tokens, header/theme/skip/main landmarks, classed controls and base
+rules; Learn for the fixed-viewport, footer grid, card fit, status wrap and
+padded-token rules; benchmarks for the padded card and table wrapper; guide
+code blocks for mono font and horizontal scrolling; header brand and
+breakpoint rules; 11 redirect stubs for canonical and JS targets. The 14 full
+pages were then measured in a browser at 390, 1024 and 1440: no page overflow,
+no unclassed/unstyled controls, no fixed-page scroll and no clipped text.
+
 ## D-0044: Learn tutorial, honest benchmarks, Sheets polish and pointer APIs (v0.21)
 
 Date: 2026-12-22. Status: accepted. Implemented in `examples/learn/*.vel`,

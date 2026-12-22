@@ -34,13 +34,6 @@
       <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
       <a class="pill-btn wide-only" href="learn.html">Learn</a>
       <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
-      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
-      <a class="pill-btn wide-only" href="budget.html">Budget app</a>
-      <a class="pill-btn wide-only" href="weather.html">Weather</a>
-      <a class="pill-btn wide-only" href="todo.html">Todo CLI</a>
-      <a class="pill-btn wide-only" href="errors.html">Error handling</a>
-      <a class="pill-btn wide-only" href="wordfreq.html">Word frequency</a>
-      <a class="pill-btn wide-only" href="packages.html">Packages</a>
       <a class="pill-btn wide-only" href="playground.html">Playground</a>
       <a class="pill-btn wide-only" href="design-system.html">Design system</a>
       <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith">GitHub</a>
@@ -58,17 +51,17 @@
         <span class="rf-sub">The flagship app: formulas, formatting, fill handle, resizable rows &amp; columns, CSV &rarr;</span>
       </a>
       <nav aria-label="Demos">
-        <button type="button" data-demo="calculator" aria-current="true"><span class="n" aria-hidden="true">01</span>Calculator</button>
-        <button type="button" data-demo="interest"><span class="n" aria-hidden="true">02</span>Interest</button>
-        <button type="button" data-demo="rps"><span class="n" aria-hidden="true">03</span>Rock paper scissors</button>
-        <button type="button" data-demo="guess"><span class="n" aria-hidden="true">04</span>Guess the number</button>
-        <button type="button" data-demo="text"><span class="n" aria-hidden="true">05</span>Text tool</button>
-        <button type="button" data-demo="collatz"><span class="n" aria-hidden="true">06</span>Collatz steps</button>
-        <button type="button" data-demo="stats"><span class="n" aria-hidden="true">07</span>Square list</button>
-        <button type="button" data-demo="shapes"><span class="n" aria-hidden="true">08</span>Shape match</button>
-        <button type="button" data-demo="alloc"><span class="n" aria-hidden="true">09</span>Alloc loop</button>
-        <button type="button" data-demo="ledger"><span class="n" aria-hidden="true">10</span>Ledger report</button>
-        <button type="button" data-demo="train"><span class="n" aria-hidden="true">11</span>Train XOR</button>
+        <button type="button" class="rail-btn" data-demo="calculator" aria-current="true"><span class="n" aria-hidden="true">01</span>Calculator</button>
+        <button type="button" class="rail-btn" data-demo="interest"><span class="n" aria-hidden="true">02</span>Interest</button>
+        <button type="button" class="rail-btn" data-demo="rps"><span class="n" aria-hidden="true">03</span>Rock paper scissors</button>
+        <button type="button" class="rail-btn" data-demo="guess"><span class="n" aria-hidden="true">04</span>Guess the number</button>
+        <button type="button" class="rail-btn" data-demo="text"><span class="n" aria-hidden="true">05</span>Text tool</button>
+        <button type="button" class="rail-btn" data-demo="collatz"><span class="n" aria-hidden="true">06</span>Collatz steps</button>
+        <button type="button" class="rail-btn" data-demo="stats"><span class="n" aria-hidden="true">07</span>Square list</button>
+        <button type="button" class="rail-btn" data-demo="shapes"><span class="n" aria-hidden="true">08</span>Shape match</button>
+        <button type="button" class="rail-btn" data-demo="alloc"><span class="n" aria-hidden="true">09</span>Alloc loop</button>
+        <button type="button" class="rail-btn" data-demo="ledger"><span class="n" aria-hidden="true">10</span>Ledger report</button>
+        <button type="button" class="rail-btn" data-demo="train"><span class="n" aria-hidden="true">11</span>Train XOR</button>
       </nav>
       <div class="rail-foot">
         Press <kbd>1</kbd> to <kbd>9</kbd> or click a demo to switch.<br>
@@ -95,7 +88,7 @@
               <div class="fields">
                 <div class="field">
                   <label for="calc-a">First number</label>
-                  <input id="calc-a" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="12.5" autocomplete="off" aria-describedby="calc-a-err">
+                  <input class="arg-input" id="calc-a" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="12.5" autocomplete="off" aria-describedby="calc-a-err">
                   <span class="err" id="calc-a-err" data-err></span>
                 </div>
                 <div class="field">
@@ -109,7 +102,7 @@
                 </div>
                 <div class="field">
                   <label for="calc-b">Second number</label>
-                  <input id="calc-b" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="4" autocomplete="off" aria-describedby="calc-b-err">
+                  <input class="arg-input" id="calc-b" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="4" autocomplete="off" aria-describedby="calc-b-err">
                   <span class="err" id="calc-b-err" data-err></span>
                 </div>
               </div>
@@ -146,17 +139,17 @@
               <div class="fields">
                 <div class="field">
                   <label for="int-p">Starting amount</label>
-                  <input id="int-p" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="1000" autocomplete="off" aria-describedby="int-p-err">
+                  <input class="arg-input" id="int-p" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="1000" autocomplete="off" aria-describedby="int-p-err">
                   <span class="err" id="int-p-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="int-r">Yearly rate (%)</label>
-                  <input id="int-r" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="5" autocomplete="off" aria-describedby="int-r-err">
+                  <input class="arg-input" id="int-r" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="5" autocomplete="off" aria-describedby="int-r-err">
                   <span class="err" id="int-r-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="int-y">Years</label>
-                  <input id="int-y" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="10" autocomplete="off" aria-describedby="int-y-err">
+                  <input class="arg-input" id="int-y" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="10" autocomplete="off" aria-describedby="int-y-err">
                   <span class="err" id="int-y-err" data-err></span>
                 </div>
               </div>
@@ -199,7 +192,7 @@
                     <option value="2">Scissors</option>
                   </select>
                 </div>
-                <input type="hidden" data-arg data-type="Seed" value="">
+                <input class="arg-input" type="hidden" data-arg data-type="Seed" value="">
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Play</button>
@@ -234,7 +227,7 @@
               <div class="fields one">
                 <div class="field">
                   <label for="guess-n">Your guess</label>
-                  <input id="guess-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50" autocomplete="off" aria-describedby="guess-n-err">
+                  <input class="arg-input" id="guess-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50" autocomplete="off" aria-describedby="guess-n-err">
                   <span class="err" id="guess-n-err" data-err></span>
                 </div>
               </div>
@@ -271,7 +264,7 @@
               <div class="fields one">
                 <div class="field">
                   <label for="text-input">Your text</label>
-                  <input id="text-input" data-arg data-type="String" type="text" value="Velith" autocomplete="off" aria-describedby="text-input-err">
+                  <input class="arg-input" id="text-input" data-arg data-type="String" type="text" value="Velith" autocomplete="off" aria-describedby="text-input-err">
                   <span class="err" id="text-input-err" data-err></span>
                 </div>
               </div>
@@ -308,7 +301,7 @@
               <div class="fields one">
                 <div class="field">
                   <label for="collatz-n">Starting number</label>
-                  <input id="collatz-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="27" autocomplete="off" aria-describedby="collatz-n-err">
+                  <input class="arg-input" id="collatz-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="27" autocomplete="off" aria-describedby="collatz-n-err">
                   <span class="err" id="collatz-n-err" data-err></span>
                 </div>
               </div>
@@ -346,7 +339,7 @@
               <div class="fields one">
                 <div class="field">
                   <label for="stats-n">Count</label>
-                  <input id="stats-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="stats-n-err">
+                  <input class="arg-input" id="stats-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="stats-n-err">
                   <span class="err" id="stats-n-err" data-err></span>
                 </div>
               </div>
@@ -391,7 +384,7 @@
                 </div>
                 <div class="field">
                   <label for="shape-size">Size</label>
-                  <input id="shape-size" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="3" autocomplete="off" aria-describedby="shape-size-err">
+                  <input class="arg-input" id="shape-size" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="3" autocomplete="off" aria-describedby="shape-size-err">
                   <span class="err" id="shape-size-err" data-err></span>
                 </div>
               </div>
@@ -428,7 +421,7 @@
               <div class="fields one">
                 <div class="field">
                   <label for="alloc-n">Iterations</label>
-                  <input id="alloc-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50000" autocomplete="off" aria-describedby="alloc-n-err">
+                  <input class="arg-input" id="alloc-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50000" autocomplete="off" aria-describedby="alloc-n-err">
                   <span class="err" id="alloc-n-err" data-err></span>
                 </div>
               </div>
@@ -465,7 +458,7 @@
               <div class="fields one">
                 <div class="field">
                   <label for="ledger-n">Count</label>
-                  <input id="ledger-n" data-arg data-type="Int" data-example="8" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="ledger-n-err">
+                  <input class="arg-input" id="ledger-n" data-arg data-type="Int" data-example="8" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="ledger-n-err">
                   <span class="err" id="ledger-n-err" data-err></span>
                 </div>
               </div>
@@ -503,12 +496,12 @@
               <div class="fields">
                 <div class="field">
                   <label for="train-steps">Steps</label>
-                  <input id="train-steps" data-arg data-type="Int" data-example="200" type="text" inputmode="numeric" value="200" autocomplete="off" aria-describedby="train-steps-err">
+                  <input class="arg-input" id="train-steps" data-arg data-type="Int" data-example="200" type="text" inputmode="numeric" value="200" autocomplete="off" aria-describedby="train-steps-err">
                   <span class="err" id="train-steps-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="train-lr">Learning rate</label>
-                  <input id="train-lr" data-arg data-type="Float" data-example="0.5" type="text" inputmode="decimal" value="0.5" autocomplete="off" aria-describedby="train-lr-err">
+                  <input class="arg-input" id="train-lr" data-arg data-type="Float" data-example="0.5" type="text" inputmode="decimal" value="0.5" autocomplete="off" aria-describedby="train-lr-err">
                   <span class="err" id="train-lr-err" data-err></span>
                 </div>
               </div>

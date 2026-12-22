@@ -32,7 +32,7 @@ const meta = [
     kicker: "01 / First run",
     title: "Hello, Velith.",
     lead: "A program is a main function. print writes one line to the output.",
-    body: "Every executable Velith file has <code>fn main()</code>. Comments start with <code>//</code>. Press Run in the panel to compile this file to WebAssembly and execute it here.",
+    body: "Every executable Velith file has <code>fn main()</code>. Comments start with <code>//</code>. The run panel compiles this file to WebAssembly and runs it as soon as the step opens. Use <strong>Run again</strong> to repeat it.",
   },
   {
     id: "values",

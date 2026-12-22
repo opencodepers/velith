@@ -13,6 +13,37 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.21.1] - 2026-12-22
+
+Visual fixes from a real-browser review of the v0.21.0 site, plus a static
+site sweep script.
+
+### Fixed
+
+- Learn code card header: the Copy button now sits in a styled card header
+  beside the filename instead of rendering as a native white button over the
+  label.
+- Learn footer: Back and Next use a three-column grid with padded insets, so
+  both stay inside the viewport at 390, 1024 and 1440.
+- Learn run status: `1 line` singular is used, the meta line stays on one line
+  at desktop width and moves to a clean second line on phones.
+- Learn step 1 copy now says the panel runs the file on arrival and offers
+  **Run again**, matching the real control.
+- Learn code and output cards fit their content; the output card has a
+  sensible minimum height instead of stretching to fill the screen.
+- Site-wide base button and input rules use the design system, and every built
+  page's controls carry classes so none fall back to the browser look.
+- Header and guide overflow found in the site sweep: wide header links hide
+  below 980px, the brand no longer collapses, the index header uses the same
+  six primary links as other pages, and `.code-block` styles were added so
+  long guide lines scroll inside the block instead of widening
+  `errors.html` and `language-v019.html`.
+
+### Added
+
+- `scripts/check_site.mjs`: static sweep over all built pages for unclassed
+  controls, design tokens, padded cards/footers and fixed-page Learn rules.
+
 ## [0.21.0] - 2026-12-22
 
 A clear path from trying Sheets to writing Velith: a guided tutorial whose
