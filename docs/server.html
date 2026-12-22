@@ -60,15 +60,15 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Native server · v0.33.0</p>
+      <p class="kicker">Docs / Native server · v0.34.0</p>
       <h1 class="display">A real server, <em>from stdlib.</em></h1>
-      <p class="lead"><code>examples/server/main.vel</code> is a small in-memory todo JSON API written in Velith. It uses <code>std/net</code> for TCP sockets and <code>std/http</code> for HTTP/1.1 parsing, routing, responses and JSON. A real test builds it, starts it on a free port, makes actual HTTP requests, checks the JSON, a 404 and a 400, then stops the process cleanly.</p>
+      <p class="lead"><code>examples/server/main.vel</code> is a small in-memory todo JSON API written in Velith. It uses <code>std/net</code> for TCP sockets and <code>std/http</code> for HTTP/1.1 parsing, routing, responses and JSON. A real test builds it, starts it on a free port, makes actual HTTP requests, checks the JSON, a 404 and a 400, stalls a slow client while 20 parallel requests finish, then stops the process cleanly.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/server/main.vel">main.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/server/transcript.txt">transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_http.mjs">scripts/test_http.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/net.vel">stdlib/net.vel</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
           <span class="label" id="overview-title">Honest status: a walkthrough, not a live demo</span>
-          <span class="meta">native only · no TLS · one request per connection</span>
+          <span class="meta">native only · poll loop · one request per connection</span>
         </div>
         <p class="app-hint"><strong>A server cannot be hosted on GitHub Pages.</strong> GitHub Pages serves static files only: it cannot run a process, open a TCP port or keep an in-memory todo list between requests. So this page is a walkthrough with the real source and the recorded request/response transcript from <code>npm run test:http</code>. To see it answer requests, run it on your own machine with <code>velith run examples/server</code> and open <code>http://127.0.0.1:8080/health</code>.</p>
         <ul class="app-notes">
@@ -102,7 +102,7 @@ curl -s -X POST http://127.0.0.1:8080/todos -H 'content-type: application/json' 
 cd compiler
 npm run test:http</code></pre>
         </div>
-        <p class="app-hint">The test runs <code>velith build</code> on <code>examples/server</code> into a temporary folder, asks the operating system for a free port, starts the built binary with <code>PORT</code> set, sends real HTTP requests with Node's <code>fetch</code>, asserts JSON shapes, status codes and headers, and sends <code>SIGTERM</code> to stop the server. It ends with <code>HTTP test: 10 requests, 28 assertions, 0 failed</code>.</p>
+        <p class="app-hint">The test runs <code>velith build</code> on <code>examples/server</code> into a temporary folder, asks the operating system for a free port, starts the built binary with <code>PORT</code> set, sends real HTTP requests with Node's <code>fetch</code>, asserts JSON shapes, status codes and headers, opens a slow client that sends its request in pieces while 20 parallel requests finish, fills all 64 slots to check the JSON 503, and sends <code>SIGTERM</code> to stop the server. It ends with <code>HTTP test: 32 requests, 97 assertions, 0 failed</code>.</p>
       </section>
 
       <section class="tool-card" id="api" aria-labelledby="api-title">
@@ -111,9 +111,9 @@ npm run test:http</code></pre>
           <span class="meta">std/net + std/http, written in Velith where possible</span>
         </div>
         <ul class="app-notes">
-          <li><strong><code>std/net</code> (native built-ins plus <code>SocketAddr</code>):</strong> <code>connect(host, port)</code>, <code>connect_timeout(host, port, ms)</code>, <code>listen(host, port)</code>, <code>accept(fd)</code>, <code>read(fd, max_bytes)</code>, <code>write(fd, text)</code>, <code>write_all(fd, text)</code>, <code>set_timeout(fd, ms)</code> and <code>close(fd)</code>. Every call returns <code>Result</code>; errors carry <code>net::&lt;op&gt;: ...</code> messages. Failed connect, listen and accept paths close their file descriptors. Pure Velith helpers add <code>SocketAddr</code>, <code>socket_addr(host, port)</code>, <code>parse_addr("host:port")</code> and <code>addr.text()</code>.</li>
+          <li><strong><code>std/net</code> (native built-ins plus <code>SocketAddr</code>):</strong> <code>connect(host, port)</code>, <code>connect_timeout(host, port, ms)</code>, <code>listen(host, port)</code>, <code>accept(fd)</code>, <code>read(fd, max_bytes)</code>, <code>write(fd, text)</code>, <code>write_all(fd, text)</code>, <code>set_timeout(fd, ms)</code>, <code>poll(fds, timeout_ms)</code> and <code>close(fd)</code>. Every call returns <code>Result</code>; errors carry <code>net::&lt;op&gt;: ...</code> messages. <code>poll</code> waits on a <code>List&lt;Int&gt;</code> of descriptors and returns a <code>Result&lt;List&lt;Int&gt;, String&gt;</code> with the readable ones; an invalid socket is an <code>Err</code>, and a timeout returns an empty list. Failed connect, listen and accept paths close their file descriptors. Pure Velith helpers add <code>SocketAddr</code>, <code>socket_addr(host, port)</code>, <code>parse_addr("host:port")</code> and <code>addr.text()</code>.</li>
           <li><strong>Request parsing:</strong> <code>http::parse_request(raw)</code> and <code>http::read_request(stream)</code> read the request line and headers (stored lowercased by name), split the path and query, and read a body up to <code>content-length</code> (limit 1 MiB).</li>
-          <li><strong>Routing and responses:</strong> <code>http::server(host, port)</code> gives a <code>Server</code>; <code>srv.route(method, path, handler)</code> registers a <code>fn(Request) -&gt; Response</code> handler (nested functions can capture state); <code>srv.dispatch(request)</code> routes by method and path and returns JSON 404/405 responses; <code>srv.serve()</code> listens and answers one request per connection. Response helpers: <code>response</code>, <code>text_response</code>, <code>json_response</code>, <code>error_response</code>, <code>with_header</code>, <code>serialize_response</code>.</li>
+          <li><strong>Routing and responses:</strong> <code>http::server(host, port)</code> gives a <code>Server</code>; <code>srv.route(method, path, handler)</code> registers a <code>fn(Request) -&gt; Response</code> handler (nested functions can capture state); <code>srv.dispatch(request)</code> routes by method and path and returns JSON 404/405 responses; <code>srv.serve()</code> runs one single-threaded poll loop, accepts new connections while older ones are still sending, keeps at most 64 open, closes an idle client after the 5 s read timeout, and answers each connection with one request and <code>connection: close</code>. Response helpers: <code>response</code>, <code>text_response</code>, <code>json_response</code>, <code>error_response</code>, <code>with_header</code>, <code>serialize_response</code>.</li>
           <li><strong>JSON bodies:</strong> <code>request.parse_json()</code> / <code>http::request_json(request)</code> parse the body with <code>std/json</code>, and <code>http::json_response(status, json)</code> serializes a <code>Json</code> value with <code>content-type: application/json</code>.</li>
           <li><strong>Client:</strong> <code>http::get(host, port, path, headers, timeout_ms)</code> sends a GET with custom headers and a timeout, returns <code>Result&lt;ClientResponse, String&gt;</code> with <code>status</code>, <code>headers</code> and <code>body</code>, and exposes <code>resp.header(name)</code> and <code>resp.parse_json()</code>. Shortcuts: <code>http::get_simple(host, port, path, timeout_ms)</code> and <code>http::get_json(host, port, path, headers, timeout_ms)</code>.</li>
         </ul>
@@ -224,9 +224,28 @@ npm run test:http</code></pre>
 
 [{"id":1,"title":"Buy milk","done":false},{"id":2,"title":"Write docs","done":false}]
 
-HTTP test: 10 requests, 28 assertions, 0 failed</code></pre>
+&gt; slow client: connect, then send GET /health one piece at a time
+&gt; slow client: piece 1 ("GE")
+&gt; slow client: piece 2 ("T /he")
+&gt; parallel burst: 20 GET /health requests while the slow client is stalled
+&lt; parallel burst: 20/20 responses 200 with correct JSON in 10 ms (limit 1000 ms)
+&gt; slow client: piece 3 ("alth HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+&gt; slow client: final piece ("Connection: close\r\n\r\n")
+&lt; slow client: HTTP/1.1 200 OK with correct JSON in 221 ms after a 170 ms stall
+&gt; cap test: open 64 idle clients to fill every connection slot
+&gt; GET /health
+
+&lt; HTTP/1.1 503 Service Unavailable
+&lt; content-type: application/json
+&lt; content-length: 50
+&lt; connection: close
+
+{"error":"server busy: too many open connections"}
+
+&lt; cap test: 64 idle clients open; 65th request got HTTP/1.1 503 with JSON error
+HTTP test: 32 requests, 97 assertions, 0 failed</code></pre>
         </div>
-        <p class="app-hint">The last GET after the bad requests proves the list stayed unchanged at two items. The transcript is written by <code>scripts/test_http.mjs</code> from the real responses; it is not typed by hand.</p>
+        <p class="app-hint">The last GET after the bad requests proves the list stayed unchanged at two items. The slow-client and parallel-burst block proves a stalled client does not block the others, and the cap block proves the 65th connection gets a JSON 503. The transcript is written by <code>scripts/test_http.mjs</code> from the real responses; it is not typed by hand.</p>
       </section>
 
       <section class="tool-card" id="limits" aria-labelledby="limits-title">
@@ -235,12 +254,15 @@ HTTP test: 10 requests, 28 assertions, 0 failed</code></pre>
           <span class="meta">not a production web server</span>
         </div>
         <ul class="app-notes">
+          <li><strong>Single-threaded poll loop:</strong> one thread waits on <code>std/net::poll</code> and handles many sockets at once. There is no thread pool and no multi-core server parallelism.</li>
+          <li><strong>No async syntax:</strong> handlers are ordinary <code>fn(Request) -&gt; Response</code> functions. There is no <code>async</code>/<code>await</code>, future or event-loop library in the language or stdlib.</li>
+          <li><strong>Bounded connections:</strong> at most 64 client connections are open at once. When the slots are full, the next client gets a JSON 503 <code>{"error":"server busy: too many open connections"}</code> with <code>connection: close</code>, not a crash.</li>
+          <li><strong>Slowloris clients:</strong> a client that sends one byte at a time can still hold a slot until the read timeout (5 s without activity closes it). It does not block other clients, but enough slow clients can fill all 64 slots and cause 503 answers for new clients.</li>
           <li><strong>No TLS:</strong> plain TCP only. Use a proxy in front when you need HTTPS.</li>
-          <li><strong>No async:</strong> one blocking connection is handled at a time; there is no event loop, thread pool or concurrency in the stdlib.</li>
           <li><strong>One request per connection:</strong> every response sends <code>connection: close</code> and the socket closes after it. Keep-alive is off.</li>
           <li><strong>No HTTP/1.1 chunked bodies:</strong> request and response bodies use <code>content-length</code>; <code>transfer-encoding: chunked</code> is not decoded or produced.</li>
           <li><strong>No WebSockets:</strong> no upgrade handling, frames or bidirectional streams.</li>
-          <li><strong>Small and strict:</strong> bodies are capped at 1 MiB, header blocks at 64 KiB, request paths must start with <code>/</code>, <code>parse_addr</code> accepts <code>host:port</code> (not bracketed IPv6), and there is no cookie/jar, session, auth, multipart upload, compression or HTTP/2 support. <code>std/http</code> is native only and the server example is an honest exploration, not hardened for the public internet.</li>
+          <li><strong>Small and strict:</strong> bodies are capped at 1 MiB, header blocks at 64 KiB, request paths must start with <code>/</code>, <code>parse_addr</code> accepts <code>host:port</code> (not bracketed IPv6), and there is no cookie/jar, session, auth, multipart upload, compression or HTTP/2 support. <code>std/http</code> is native only, checks are blocking once a request is complete, and the server example is an honest exploration, not hardened for the public internet.</li>
         </ul>
       </section>
 

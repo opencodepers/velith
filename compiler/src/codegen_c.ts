@@ -794,6 +794,18 @@ class CFunction {
         this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
         return res;
       }
+      if (op === "poll") {
+        const out = this.temp();
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = false;`);
+        this.emit(`Vel_List ${out} = vel_net_poll_list(${vals[0]!.c}, ${vals[1]!.c}, &${ok}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
       if (op === "close") {
         const errv = this.temp();
         const ok = this.temp();

@@ -12,6 +12,55 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.34.0] - 2026-12-22
+
+The HTTP server now serves many connections on one thread with `net::poll`,
+and phone rail chips stay on one scrolling line.
+
+### Added
+
+- `std/net::poll(fds: List<Int>, timeout_ms: Int) -> Result<List<Int>, String>`
+  (`compiler/src/net.ts`, `compiler/src/c_runtime.ts`, native only): waits on a
+  list of socket descriptors and returns the readable ones in input order
+  (`POLLIN`, `POLLHUP` and `POLLERR` count as ready so EOF is noticed). Timeout
+  returns `Ok([])`, an invalid descriptor returns
+  `Err("net::poll: invalid socket")`, and negative timeout waits forever. On
+  Wasm, `import std::net` still compiles but a real `poll` call gives E0401.
+- `std/http` server poll loop (`stdlib/http.vel`): `srv.serve()` now polls the
+  listener and all open clients, accepts new connections while older ones are
+  still sending, and buffers partial requests per client. A slow client that
+  sends its request one piece at a time does not block another client's
+  request. Open connections are capped at 64; a new client at the cap gets a
+  JSON `503` (`{"error":"server busy: too many open connections"}`) and is
+  closed. A client with no activity for 5 s is closed by the read timeout. It
+  still sends one `connection: close` response per connection and still has no
+  chunked bodies.
+- Real HTTP test (`scripts/test_http.mjs`, `npm run test:http`): opens a slow
+  client that sends its request in pieces, fires 20 parallel `GET /health`
+  requests while it is stalled, asserts all 20 return 200 with correct JSON
+  quickly (about 10 ms on the test machine; limit 1000 ms), finishes the slow
+  client and asserts its 200 JSON response, opens 64 idle clients and asserts
+  the 65th request gets the JSON 503. The recorded transcript is now
+  **32 requests, 97 assertions, 0 failed** in
+  `examples/server/transcript.txt`.
+- `docs/server.html` shows the new transcript, the `poll` API, the poll loop,
+  the 64-connection cap and JSON 503, and the read timeout; it no longer says
+  one blocking connection is handled at a time.
+- Phone rail fix: `.rail button` and `.rail .rail-btn` share one rule in
+  `docs/style.css` (and the design-system inline copy) with
+  `white-space: nowrap`, and the phone rule adds `flex: 0 0 auto` so anchor
+  chips such as `server.html` and `money.html` stay on one scrolling line.
+  `scripts/check_site.mjs` checks the shared rule and the no-wrap/no-shrink
+  phone rule so a wrapping chip fails the site check.
+- Tests: `compiler/tests/v034.test.ts` (2 tests) covers `net::poll` native
+  behavior, timeout, invalid socket, Wasm E0401 with a compiling import, the
+  new transcript/docs/README/spec/CSS wiring; `scripts/test_lsp.mjs` adds
+  `net::poll` completion (75 assertions).
+- Limits recorded in the docs page, README and spec chapters 06/07/13/14:
+  single-threaded poll loop, bounded connections (64), a slowloris client can
+  still hold a slot until the read timeout (5 s), no TLS, no async syntax, no
+  WebSockets; response writes for a completed request are blocking.
+
 ## [0.33.0] - 2026-12-22
 
 Networking: native TCP sockets in `std/net`, a pure Velith HTTP/1.1 server

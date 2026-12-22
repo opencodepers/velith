@@ -1,12 +1,15 @@
-// std/http: a small HTTP/1.1 server and client in pure Velith (v0.33).
-// Native builds only: it uses std/net for TCP sockets.
+// std/http: a small HTTP/1.1 server and client in pure Velith (v0.33, poll
+// loop v0.34). Native builds only: it uses std/net for TCP sockets.
 //
-// Limits, on purpose: no TLS, no async, one request per connection
-// (Connection: close is always sent), no HTTP/1.1 chunked bodies and no
-// WebSockets. Request and response bodies are plain strings, with JSON
+// Limits, on purpose: one single-threaded poll loop (no async syntax or
+// threads), bounded connections (64; extra clients get JSON 503), a slowloris
+// client can hold a slot until the read timeout (5 s), no TLS, one request per
+// connection (Connection: close is always sent), no HTTP/1.1 chunked bodies
+// and no WebSockets. Request and response bodies are plain strings, with JSON
 // helpers built on std/json.
 import std::json as json
 import std::net as net
+import std::time as time
 
 struct Request {
     method: String,
@@ -67,6 +70,9 @@ fn status_text(code: Int) -> String {
     }
     if code == 500 {
         return "Internal Server Error"
+    }
+    if code == 503 {
+        return "Service Unavailable"
     }
     return "OK"
 }
@@ -344,35 +350,256 @@ fn close_stream(stream: Int) {
     }
 }
 
-// Listen and answer requests one connection at a time, forever.
-// Each connection carries one request and is closed after the response.
+// Limits for the server loop (v0.34).
+fn max_open_connections() -> Int {
+    return 64
+}
+
+fn connection_read_timeout_ms() -> Int {
+    return 5000
+}
+
+fn server_poll_ms() -> Int {
+    return 100
+}
+
+fn empty_request() -> Request {
+    let headers: Map<String, String> = Map::new()
+    return Request { method: "", path: "", query: "", version: "", headers: headers, body: "" }
+}
+
+fn find_client(streams: List<Int>, fd: Int) -> Int {
+    var i = 0
+    while i < len(streams) {
+        if streams[i] == fd {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn close_all_clients(streams: List<Int>) {
+    var i = 0
+    while i < len(streams) {
+        close_stream(streams[i])
+        i = i + 1
+    }
+}
+
+fn drop_client(streams: List<Int>, buffers: List<String>, seen: List<Int>, index: Int) {
+    close_stream(streams[index])
+    remove_at(streams, index)
+    remove_at(buffers, index)
+    remove_at(seen, index)
+}
+
+fn reply_and_drop(
+    streams: List<Int>,
+    buffers: List<String>,
+    seen: List<Int>,
+    index: Int,
+    resp: Response,
+) {
+    let fd = streams[index]
+    let send_result = send_response(fd, resp)
+    if send_result.is_err() {
+        let message = match send_result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("http: response write failed: " + message)
+    }
+    drop_client(streams, buffers, seen, index)
+}
+
+fn (s: Server) accept_client(
+    listener: Int,
+    streams: List<Int>,
+    buffers: List<String>,
+    seen: List<Int>,
+    cap: Int,
+    read_timeout: Int,
+) -> Result<Bool, String> {
+    let stream = net::accept(listener)?
+    if len(streams) >= cap {
+        let busy = error_response(503, "server busy: too many open connections")
+        let send_result = send_response(stream, busy)
+        match send_result {
+            Result::Ok(_) => 0,
+            Result::Err(_) => 0,
+        }
+        close_stream(stream)
+        return Result::Ok(true)
+    }
+    let timeout_result = net::set_timeout(stream, read_timeout)
+    if timeout_result.is_err() {
+        close_stream(stream)
+        return Result::Ok(true)
+    }
+    push(streams, stream)
+    push(buffers, "")
+    push(seen, time::now_ms)
+    return Result::Ok(true)
+}
+
+// Listen and answer requests in one thread with a poll loop. Many connections
+// can be open at once, so a slow client does not block the others. Each
+// connection carries one request and is closed after the response. At most 64
+// clients are open; another client gets a JSON 503 and is closed. A client that
+// sends nothing for 5 seconds is closed (read timeout).
 fn (s: Server) serve() -> Result<Bool, String> {
     let listener = net::listen(s.host, s.port)?
     print("http server listening on " + s.host + ":" + from_int(s.port))
+    let cap = max_open_connections()
+    let read_timeout = connection_read_timeout_ms()
+    let poll_wait = server_poll_ms()
+    var streams: List<Int> = []
+    var buffers: List<String> = []
+    var seen: List<Int> = []
     while true {
-        let accept_result = net::accept(listener)
-        let stream = accept_result.unwrap_or(-1)
-        if stream < 0 {
-            let message = match accept_result {
-                Result::Ok(_) => "accept failed",
+        let now = time::now_ms
+        var i = 0
+        while i < len(streams) {
+            if now - seen[i] >= read_timeout {
+                drop_client(streams, buffers, seen, i)
+            } else {
+                i = i + 1
+            }
+        }
+        var watch: List<Int> = [listener]
+        var w = 0
+        while w < len(streams) {
+            push(watch, streams[w])
+            w = w + 1
+        }
+        let poll_result = net::poll(watch, poll_wait)
+        if poll_result.is_err() {
+            let message = match poll_result {
+                Result::Ok(_) => "poll failed",
                 Result::Err(error) => error,
             }
+            close_all_clients(streams)
             close_stream(listener)
             return Result::Err(message)
         }
-        let request_result = read_request(stream)
-        let resp = match request_result {
-            Result::Ok(request) => s.dispatch(request),
-            Result::Err(message) => error_response(400, message),
+        let ready = match poll_result {
+            Result::Ok(list) => list,
+            Result::Err(_) => watch,
         }
-        let send_result = send_response(stream, resp)
-        close_stream(stream)
-        if send_result.is_err() {
-            let message = match send_result {
-                Result::Ok(_) => "",
-                Result::Err(error) => error,
+        var r = 0
+        while r < len(ready) {
+            let fd = ready[r]
+            if fd == listener {
+                let accepted = s.accept_client(listener, streams, buffers, seen, cap, read_timeout)
+                if accepted.is_err() {
+                    let message = match accepted {
+                        Result::Ok(_) => "accept failed",
+                        Result::Err(error) => error,
+                    }
+                    close_all_clients(streams)
+                    close_stream(listener)
+                    return Result::Err(message)
+                }
+            } else {
+                let idx = find_client(streams, fd)
+                if idx >= 0 {
+                    let chunk_result = net::read(fd, 8192)
+                    if chunk_result.is_err() {
+                        drop_client(streams, buffers, seen, idx)
+                    } else {
+                        let chunk = chunk_result.unwrap_or("")
+                        if len(chunk) == 0 {
+                            drop_client(streams, buffers, seen, idx)
+                        } else {
+                            let updated = buffers[idx] + chunk
+                            remove_at(buffers, idx)
+                            insert(buffers, idx, updated)
+                            remove_at(seen, idx)
+                            insert(seen, idx, time::now_ms)
+                            let sep = index_of(updated, "\r\n\r\n")
+                            if sep < 0 {
+                                if len(updated) > 65536 {
+                                    reply_and_drop(
+                                        streams,
+                                        buffers,
+                                        seen,
+                                        idx,
+                                        error_response(400, "request headers too large"),
+                                    )
+                                }
+                            } else if sep > 65536 {
+                                reply_and_drop(
+                                    streams,
+                                    buffers,
+                                    seen,
+                                    idx,
+                                    error_response(400, "request headers too large"),
+                                )
+                            } else {
+                                let head = slice(updated, 0, sep)
+                                let head_result = parse_head(head)
+                                if head_result.is_err() {
+                                    let message = match head_result {
+                                        Result::Ok(_) => "",
+                                        Result::Err(error) => error,
+                                    }
+                                    reply_and_drop(
+                                        streams,
+                                        buffers,
+                                        seen,
+                                        idx,
+                                        error_response(400, message),
+                                    )
+                                } else {
+                                    let request = match head_result {
+                                        Result::Ok(value) => value,
+                                        Result::Err(_) => empty_request(),
+                                    }
+                                    let length_result = content_length(request.headers)
+                                    if length_result.is_err() {
+                                        let message = match length_result {
+                                            Result::Ok(_) => "",
+                                            Result::Err(error) => error,
+                                        }
+                                        reply_and_drop(
+                                            streams,
+                                            buffers,
+                                            seen,
+                                            idx,
+                                            error_response(400, message),
+                                        )
+                                    } else {
+                                        let length = match length_result {
+                                            Result::Ok(value) => value,
+                                            Result::Err(_) => 0,
+                                        }
+                                        let body_start = sep + 4
+                                        if len(updated) - body_start >= length {
+                                            let body = slice(
+                                                updated,
+                                                body_start,
+                                                body_start + length,
+                                            )
+                                            let complete = Request {
+                                                method: request.method,
+                                                path: request.path,
+                                                query: request.query,
+                                                version: request.version,
+                                                headers: request.headers,
+                                                body: body,
+                                            }
+                                            let resp = s.dispatch(complete)
+                                            reply_and_drop(streams, buffers, seen, idx, resp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            print("http: response write failed: " + message)
+            r = r + 1
         }
     }
     return Result::Ok(true)

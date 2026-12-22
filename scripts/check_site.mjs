@@ -261,6 +261,13 @@ ok(/mask-image:\s*linear-gradient/.test(mobileRail) || /-webkit-mask-image:\s*li
 ok(/\.rail::-webkit-scrollbar\s*\{[^}]*height:\s*[4-8]px/.test(css), "docs/style.css", "phone rail scrollbar is not thin and visible");
 ok(/scrollbar-width:\s*thin/.test(mobileRail) && /scrollbar-color:/.test(mobileRail), "docs/style.css", "phone rail scrollbar has no Firefox styling");
 ok(/\.rail nav\s*\{[^}]*flex-wrap:\s*nowrap/.test(mobileCss), "docs/style.css", "phone rail chips wrap into a tall rail instead of scrolling");
+ok(/\.rail button,\s*\.rail \.rail-btn\s*\{/.test(css), "docs/style.css", "rail anchor chips do not use the shared rail chip styling");
+const mobileChipRule = /\.rail button,\s*\.rail \.rail-btn\s*\{([^}]*)\}/.exec(mobileCss);
+ok(
+  !!mobileChipRule && /white-space:\s*nowrap/.test(mobileChipRule[1]) && /flex:\s*0 0 auto/.test(mobileChipRule[1]),
+  "docs/style.css",
+  "phone rail chip can shrink or wrap onto two lines instead of one scrolling line",
+);
 const railPages = files.filter((name) => /class="rail"/.test(fs.readFileSync(path.join(docs, name), "utf8")));
 ok(railPages.length >= 4, "docs", `expected pages with a rail, found ${railPages.length}`);
 for (const name of railPages) {

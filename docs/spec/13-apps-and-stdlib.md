@@ -213,12 +213,15 @@ chooses the String or List form.
 `random(seed)` is a pure function of the seed (SplitMix64-style mix). Call it
 with different seeds to get a sequence.
 
-### TCP and HTTP (`std::net` and `std::http`, v0.33)
+### TCP and HTTP (`std::net` and `std::http`, v0.33, poll loop v0.34)
 
 `std/net` is native only: `connect`, `connect_timeout`, `listen`, `accept`,
-`read`, `write`, `write_all`, `set_timeout` and `close` all return `Result`
-values with `net::<op>: ...` errors. `import std::net` still compiles on Wasm,
-but calling a socket function gives E0401. `SocketAddr`, `socket_addr`,
+`read`, `write`, `write_all`, `set_timeout`, `poll(fds, timeout_ms) ->
+Result<List<Int>, String>` and `close` all return `Result` values with
+`net::<op>: ...` errors. `poll` waits on a list of descriptors and returns
+the readable ones; a timeout returns an empty list and an invalid socket is
+an `Err`. `import std::net` still compiles on Wasm, but calling a socket
+function (including `poll`) gives E0401. `SocketAddr`, `socket_addr`,
 `parse_addr("host:port")` and `addr.text()` are pure Velith helpers in
 `stdlib/net.vel`.
 
@@ -234,9 +237,23 @@ handlers and `srv.dispatch` returns JSON 404/405 answers; `response`,
 path, headers, timeout_ms)` returning status, headers and body, plus
 `get_simple`, `get_json` and `resp.parse_json()`.
 
+Since v0.34 `srv.serve()` uses one **single-threaded poll loop**: it polls the
+listener and all open clients with `net::poll`, accepts new connections while
+older ones are still sending, and reads partial request buffers without
+blocking other clients. A deliberately slow client sending its request a byte
+at a time does not block another client's request. It keeps a cap of **64 open
+connections**; when a new client arrives at the cap it gets a JSON `503`
+(`{"error":"server busy: too many open connections"}`) and is closed. A
+client with no activity for 5 s is closed by the read timeout. Each connection
+still carries one request and gets `Connection: close`.
+
 The deliberate limits, also stated on `docs/server.html` and in chapter 14:
-no TLS, no async, one request per connection (always `Connection: close`), no
-HTTP/1.1 chunked bodies and no WebSockets. `std/http` is native only and is
+single-threaded poll loop (no threads or multi-core parallelism); bounded
+connections (64, JSON 503 when full); a slowloris client can still hold a slot
+until the read timeout (5 s without activity); no TLS; no async syntax
+(handlers are plain `fn(Request) -> Response` functions, no `async`/`await` or
+future library); one request per connection (always `Connection: close`); no
+HTTP/1.1 chunked bodies; and no WebSockets. `std/http` is native only and is
 not a hardened public web server.
 
 ## Errors and limits
