@@ -51,6 +51,7 @@ fn build_header(root: Node) {
     web::append(right, link_el("pill-btn wide-only", "start.html", "Start"))
     web::append(right, link_el("pill-btn wide-only", "learn.html", "Learn"))
     web::append(right, link_el("pill-btn wide-only", "built.html", "Built with Velith"))
+    web::append(right, link_el("pill-btn wide-only", "editors.html", "Editors"))
     web::append(right, link_el("pill-btn wide-only", "index.html", "Demos"))
     web::append(right, link_el("pill-btn wide-only", "playground.html", "Playground"))
     let theme = el("button", "pill-btn")
@@ -117,6 +118,8 @@ fn build_shell(root: Node) {
     web::append(foot_links, link_el("", "built.html", "Built with Velith"))
     web::append(foot_links, text_el("span", "", " · "))
     web::append(foot_links, link_el("", "made.html", "Made page"))
+    web::append(foot_links, text_el("span", "", " · "))
+    web::append(foot_links, link_el("", "editors.html", "Editors"))
     web::append(foot_links, text_el("span", "", " · "))
     web::append(
         foot_links,

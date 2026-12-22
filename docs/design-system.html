@@ -392,8 +392,14 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
 @media (max-width:900px){
   .shell{grid-template-columns:1fr}
   .rail{position:sticky; top:59px; height:auto; z-index:15; border-right:0; border-bottom:1px solid var(--line);
-    background:var(--glass); backdrop-filter:blur(16px); padding:10px 14px; overflow-x:auto; overflow-y:hidden}
-  .rail nav{flex-direction:row; gap:4px}
+    background:var(--glass); backdrop-filter:blur(16px); padding:8px 28px 8px 14px;
+    overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch;
+    scrollbar-width:thin; scrollbar-color:var(--muted) transparent;
+    -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.2));
+    mask-image:linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.2))}
+  .rail::-webkit-scrollbar{height:6px}
+  .rail::-webkit-scrollbar-thumb{height:6px; background:var(--muted); border:0; border-radius:999px}
+  .rail nav{flex-direction:row; flex-wrap:nowrap; gap:4px}
   .rail button{white-space:nowrap; padding:8px 12px}
   .rail-foot{display:none}
   main{padding-top:30px}
@@ -418,6 +424,7 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
   </div>
   <div class="top-right">
     <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+    <a class="pill-btn wide-only" href="editors.html">Editors</a>
     <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch theme">
       <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
     </button>

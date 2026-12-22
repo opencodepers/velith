@@ -393,6 +393,53 @@ has no build step. Wasm build time and module size are stored separately and
 no Wasm runtime claim is made. Every task's output must match before data is
 written.
 
+## Editors and language server (v0.30)
+
+`editors/vscode` is a plain VS Code extension folder with no build step and no
+dependencies. `package.json` contributes the `velith` language id, `.vel`
+file association, a TextMate grammar, language configuration and snippets.
+The grammar covers keywords, built-in and user types, struct/enum/impl names,
+function and method names, strings with escapes and `{...}` interpolation,
+numbers, line and block comments, attributes such as `#[test]`, and the
+operators `->`, `=>`, `?` and `::`. Language configuration sets comments,
+brackets, auto-closing/surrounding pairs and indentation rules. Snippets cover
+`fn`, `struct`, `enum`, `match`, `for`, `if let` and `test`; because Velith
+has no `if let` syntax yet, the `if let` snippet inserts the matching `match`
+form. Velith also has no `impl` keyword: methods are written
+`fn (receiver: Type) name(...)`, and the grammar colors an `impl Name` header
+only for future syntax. The extension has no completion, hover, definitions,
+rename or semantic diagnostics and does not launch the server yet.
+
+`velith lsp` (`compiler/src/lsp.ts`) is a minimal Language Server Protocol
+server. It reads JSON-RPC 2.0 messages with `Content-Length` headers from
+stdin and writes replies to stdout. Implemented methods:
+
+- `initialize` returns server info `velith-lsp` and capabilities:
+  `textDocumentSync` open/close with full-text change (`change: 1`) and
+  `documentFormattingProvider: true`.
+- `textDocument/didOpen`, `textDocument/didChange` and
+  `textDocument/didClose` store or drop the document text and send
+  `textDocument/publishDiagnostics`. Diagnostics come from `compileSource` on
+  the unsaved text and keep the compiler code (for example `E0301`), message,
+  1-based line and column converted to a zero-based LSP range, severity 1,
+  source `velith` and the compiler help text in `data.help`. Closing a file
+  clears its diagnostics.
+- `textDocument/formatting` calls the existing `formatSource` and returns one
+  `TextEdit` covering the whole document with the formatted text. A file with
+  a parse error returns `null` (the parse diagnostics were already sent).
+- `shutdown` returns `null`; the `exit` notification stops the server, with
+  exit code 1 if `shutdown` was not received first.
+
+Unknown requests return JSON-RPC error `-32601` Method not found. Invalid
+JSON or a missing/bad `Content-Length` returns `-32700` and the server keeps
+running. Partial files produce a compiler diagnostic; they do not stop the
+server. The server uses full-text sync only. It has no completion, hover,
+signature help, definitions, references, rename, code actions, workspace
+symbols, semantic tokens or incremental sync, and it does not load project
+`velith.toml` packages yet. There is one diagnostic per publish because the
+compiler stops at the first error. The VS Code extension does not start the
+server yet.
+
 ## Testing
 
 - Unit tests for the lexer, parser and type checker.
@@ -411,4 +458,12 @@ written.
 - Tool checks: `cd compiler && npm run fmt:check`, `npm run lint` and
   `npm run test:velith` run the formatter, linter and test runner on the
   repository's own `.vel` files. `node scripts/lint_repo.mjs` runs them too.
+- Language server checks (v0.30): `node scripts/test_lsp.mjs` (or
+  `cd compiler && npm run test:lsp`) spawns `velith lsp`, sends `initialize`,
+  opens a file with a known `E0301` error and checks the diagnostic code and
+  line/column, checks `didChange` and `didClose`, checks formatting returns
+  one `TextEdit` with formatter output, checks unknown methods and bad JSON,
+  opens a partial file, then shuts down and checks exit code 0 (29
+  assertions). `compiler/tests/v030.test.ts` adds 4 tests for the extension
+  files, server protocol, editors page/phone rail and CLI help.
 - CI runs the tests on Linux, macOS and Windows for every pull request.

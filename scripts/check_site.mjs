@@ -139,7 +139,8 @@ for (const name of files) {
     ok(/Velith\.instantiate\(/.test(html) && /program\.run\("main"\)/.test(html), name, "page does not run made.wasm through Velith");
     ok(/Velith\.initTheme\(\)/.test(html), name, "made page does not bind the theme control it builds");
     const madeSrc = fs.readFileSync(path.join(docs, "demos", "made.vel"), "utf8");
-    for (const marker of ['el("header"', 'el("nav"', 'el("main"', 'el("footer"', 'el("ul"', "web::on(", "web::create("]) {
+    ok(/href="editors\.html"/.test(html) || /editors\.html/.test(madeSrc), "docs/made.html", "made page does not link editors.html");
+    for (const marker of ['el("header"', 'el("nav"', 'el("main"', 'el("footer"', 'el("ul"', 'el("aside", "rail")', "web::on(", "web::create("]) {
       ok(madeSrc.includes(marker), "docs/demos/made.vel", `made page source does not create ${marker}`);
     }
     ok(fs.existsSync(path.join(docs, "demos", "made.wasm")), "docs/demos/made.wasm", "made wasm is missing");
@@ -156,6 +157,7 @@ for (const name of files) {
   const headerStart = html.indexOf("<header");
   const headerEnd = html.indexOf("</header>", headerStart);
   ok(headerStart >= 0 && /href="built\.html"/.test(html.slice(headerStart, headerEnd)), name, "header has no Built with Velith link");
+  ok(headerStart >= 0 && /href="editors\.html"/.test(html.slice(headerStart, headerEnd)), name, "header has no Editors link");
 
   // Token set: linked style.css or inline design-system tokens.
   const tokenSource = name === "design-system.html" ? html : css;
@@ -231,6 +233,34 @@ const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
 ok(/src="built-data\.js"/.test(builtHtml), "docs/built.html", "built page does not load built-data.js");
 ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
 ok(/class="shell"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
+
+// Phone rail (v0.30): every page with a rail must use the shared rule or its
+// own inline copy, and the narrow rule must scroll with a visible hint and a
+// visible scrollbar instead of cutting chips with no sign of more content.
+const mobileCss = block(css, "@media (max-width:900px){");
+const mobileRail = block(mobileCss, ".rail{");
+ok(/overflow-x:\s*auto/.test(mobileRail), "docs/style.css", "phone rail does not scroll sideways");
+ok(/mask-image:\s*linear-gradient/.test(mobileRail) || /-webkit-mask-image:\s*linear-gradient/.test(mobileRail), "docs/style.css", "phone rail has no fade hint that more chips exist");
+ok(/\.rail::-webkit-scrollbar\s*\{[^}]*height:\s*[4-8]px/.test(css), "docs/style.css", "phone rail scrollbar is not thin and visible");
+ok(/scrollbar-width:\s*thin/.test(mobileRail) && /scrollbar-color:/.test(mobileRail), "docs/style.css", "phone rail scrollbar has no Firefox styling");
+ok(/\.rail nav\s*\{[^}]*flex-wrap:\s*nowrap/.test(mobileCss), "docs/style.css", "phone rail chips wrap into a tall rail instead of scrolling");
+const railPages = files.filter((name) => /class="rail"/.test(fs.readFileSync(path.join(docs, name), "utf8")));
+ok(railPages.length >= 4, "docs", `expected pages with a rail, found ${railPages.length}`);
+for (const name of railPages) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  if (name === "design-system.html") {
+    const inline = html.slice(html.indexOf("@media (max-width:900px){"));
+    const rail = block(inline, ".rail{");
+    ok(/overflow-x:\s*auto/.test(rail), name, "inline phone rail does not scroll sideways");
+    ok(/mask-image:\s*linear-gradient/.test(rail) || /-webkit-mask-image:\s*linear-gradient/.test(rail), name, "inline phone rail has no fade hint");
+    ok(/\.rail::-webkit-scrollbar\s*\{[^}]*height:\s*[4-8]px/.test(html), name, "inline phone rail scrollbar is not thin and visible");
+  } else {
+    ok(/<link[^>]+style\.css/.test(html), name, "rail page does not load the shared style.css with the phone rail rule");
+  }
+}
+const madeWasmSrc = fs.readFileSync(path.join(docs, "demos", "made.vel"), "utf8");
+ok(/el\("aside", "rail"\)/.test(madeWasmSrc), "docs/demos/made.vel", "made page no longer creates the shared rail class");
+ok(/editors\.html/.test(madeWasmSrc), "docs/demos/made.vel", "made page header/footer has no editors.html link");
 
 // Dynamic controls in the other scripts.
 const pgJs = fs.readFileSync(path.join(docs, "playground.js"), "utf8");
