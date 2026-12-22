@@ -143,29 +143,42 @@ directory:
   was left, and `/healthz` reported `connections: 1` for the new client plus
   `accounts` and `sessions` counts.
 
-## Accounts, sessions and cookies in the chat server (v0.46)
+## Accounts, sessions and cookies in the chat server (v0.46, hardened in v0.47)
 
 `examples/chat-server/main.vel` is now an account-backed app served by the same
 binary:
 
-- **Pages and routes:** `GET /signup` and `GET /login` return HTML forms;
-  `POST /signup`, `POST /login` and `POST /logout` handle accounts and
-  sessions with the `std/http` urlencoded form parser (`request.form` with a
-  cap) and `std/auth`. Malformed forms get `400` with the reason text and a
-  `chat: malformed form on ...` log line. Unknown usernames run a dummy
-  PBKDF2 verification so login timing matches a wrong password.
+- **Pages and routes:** `GET /signup`, `GET /login` and `GET /account` return
+  HTML forms, each with a hidden per-session CSRF field; `POST /signup`,
+  `POST /login`, `POST /logout`, `POST /account/password`,
+  `POST /account/logout-all` and `POST /account/delete` handle accounts and
+  sessions with the `std/http` urlencoded form parser and `std/auth`.
+  Malformed forms get `400` with the reason text and a `chat: malformed form
+  on ...` log line. A missing, wrong or cross-session CSRF token gets `403`
+  with `chat: csrf rejected on <route>: ...` and no state change; every login
+  rotates the session token and CSRF token. Unknown usernames run a dummy
+  PBKDF2 verification so login timing matches a wrong password. Signup
+  answers the same `200 Signup received` page for a free or taken name, does
+  not log in, and only accepts usernames of 3–20 chars from `a-z 0-9 _ -`.
 - **Cookie:** `velith_session=<43 base64url chars>; Path=/; Max-Age=604800;
   HttpOnly; SameSite=Lax`; `Secure` is added when the server runs with
   `--cert/--key`, or when the loopback proxy sends `X-Forwarded-Proto: https`.
   Logout clears the cookie with `Max-Age=0` and destroys the session; every
   login creates a fresh token.
 - **Storage:** `<data>/users.json` holds accounts (PBKDF2 records with
-  algorithm and iterations), sessions (only the SHA-256 of the token as `id`,
-  with `expires_at` and `last_seen`) and per-room memberships. It is written
-  to a `.tmp` file and renamed with `io::rename_file`, like
-  `chat-state.json`. Both files load on start; a restart keeps accounts,
-  sessions (everyone stays signed in) and history. Expired sessions are
-  removed at load and logged.
+  algorithm and iterations) and per-room memberships. `<data>/sessions.json`
+  holds sessions (only the SHA-256 of the token as `id`, plus `username`,
+  `csrf`, `created_at`, `last_seen`, `expires_at`); legacy v0.46 sessions in
+  `users.json` migrate on start. Both files are written atomically
+  (temp+rename) under a real `flock`: `users.json.lock` and
+  `sessions.json.lock`, timeout 2000 ms, via new `std::io::lock_file` /
+  `unlock_file`. A restart keeps accounts, sessions (everyone stays signed in)
+  and history. Expired sessions are removed on load and logged. If
+  `sessions.json.lock` is held, the server fails closed: guest view, `403` on
+  CSRF-checked POSTs, `503` on session creation, `/healthz` `sessions: -1`,
+  and recovers after release. Two processes on one data directory share
+  accounts and sessions safely; `chat-state.json`, rooms and live sockets
+  remain per process.
 - **WebSocket:** the upgrade captures headers; the chat server reads the
   session cookie during the handshake and sends an `account` frame after
   `welcome`. Signed-in joins use the account name and save membership; posting
@@ -181,24 +194,40 @@ binary:
   The limiter is in memory per process and resets on restart. The proxy must
   overwrite `X-Forwarded-For` with `$remote_addr`; the server trusts the first
   X-Forwarded-For value only from a loopback peer.
-- **Health:** `/healthz` adds `accounts` and `sessions` to the existing JSON.
-- **Pages:** `docs/chat.html` now presents the account-backed server: the
-  Wasm client in the page is a read-only guest because the login cookie
-  belongs to the server origin; signup/login/posting happen on the server's
-  own UI at `http://127.0.0.1:8787/`. `docs/auth.html` is the new rail page
-  with what is protected and what is not.
+- **Account lifecycle:** `/account` offers change password (proves current
+  password, rehashes, revokes other sessions and rotates the current CSRF
+  token), log out everywhere, and delete account (proves password; removes the
+  account, all its sessions, memberships and its messages from room history,
+  and says so in the UI).
+- **Escaping:** `http::escape_html` replaces `& < > " '` and is applied to
+  every rendered username, room name, message, CSRF field and detail; legacy
+  script-tag usernames render as escaped text. Usernames must be 3–20 chars
+  of `a-z 0-9 _ -`.
+- **Health:** `/healthz` adds `accounts` and `sessions` to the existing JSON;
+  `sessions` is `-1` when the sessions lock cannot be taken.
+- **Pages:** `docs/chat.html` presents the account-backed server: the Wasm
+  client is a read-only guest because the login cookie belongs to the server
+  origin; signup/login/posting happen on the server UI at
+  `http://127.0.0.1:8787/`. `docs/auth.html` is the rail page with what is
+  protected and what is not.
 
-Measured in `scripts/test_auth.mjs` (107 checks): default password hash
-133 ms (156 ms in another run); timing for a 1-byte and 200-byte wrong
-password 30 ms vs 30 ms; 200 of 200 guessed tokens rejected; HTTP lockout
-statuses `401,401,401,401,429` with `Retry-After: 900` and the correct
-password refused during the lock; restart after `SIGKILL` restored 2 accounts
-and 4 sessions in 2 ms (kill-to-verified 72 ms); a seeded 1000-iteration
-password record was rehashed to 210000 on login in 133 ms. A real Chromium
-browser on the preview origin signed up, received the HttpOnly cookie, saw
-`document.cookie === ""`, rendered `Signed in as browseruser` from the server,
-and posted a message through the WebSocket handshake carrying that cookie.
-Full rules and the honest limits are in chapter 23.
+Measured in `scripts/test_auth.mjs` (203 checks): default password hash
+167 ms; timing for a 1-byte and 200-byte wrong password 36 ms vs 35 ms; 200
+of 200 guessed tokens rejected; signup with `<script>alert(1)</script>`
+rejected by the charset, and a seeded legacy `<script>` username plus a
+script-tag message render escaped with no raw tag; missing, wrong,
+cross-session and post-login-rotation CSRF tokens rejected with `403`, a log
+reason and no state change; two real chat processes on one `--data` directory
+accept each other's sessions, see logout across processes, and 6 concurrent
+logins left a valid file (7 sessions, both healthz 25/25); with
+`sessions.json.lock` held about 2.3 s, a GET waited ~2009 ms then fell back
+to guest with a log, login/logout POSTs got `403`, and after release login
+worked again; restart with 4 accounts and 19 sessions loaded in 5 ms
+(kill-to-verified 79 ms); HTTP lockout `401,401,401,401,429` with
+`Retry-After: 900`; a seeded 1000-iteration record rehashed to 210000 on login
+in 149 ms. `test:persist` has 42 checks, `test:ws` 51 and `test:http` 99
+assertions (including `escape_html` and `csrf_field`). Full rules and honest
+limits are in chapter 23.
 
 ## Deploy files and transcript
 
@@ -235,15 +264,17 @@ Full rules and the honest limits are in chapter 23.
 
 ## What this is not
 
-- One process owns one `chat-state.json`; there is no clustering, shared
-  store or multi-writer locking. Do not point two servers at one data
-  directory.
+- One process owns one `chat-state.json`; there is no clustering for chat
+  history. Accounts and sessions are safely shared by two processes on one
+  data directory (`sessions.json.lock` / `users.json.lock`), but rooms, live
+  connections and history are not; do not run two chat servers for history.
 - Origin checking is a browser policy, not authentication. A non-browser
-  client can omit Origin. The chat example now has accounts, session cookies
-  and a login rate limit (chapter 23), but no CSRF tokens beyond SameSite=Lax,
-  no email verification, no password reset or recovery, no 2FA, no HTTPS
-  enforcement beyond the TLS flag/trusted proxy headers, no multi-process
-  session sharing, and the login limiter is in memory per process.
+  client can omit Origin. The chat example has accounts, session cookies,
+  per-session CSRF tokens, HTML escaping, lifecycle routes and a login rate
+  limit (chapter 23), but no email verification, no password reset or
+  recovery, no 2FA, no roles/moderation, no HTTPS enforcement beyond the TLS
+  flag/trusted proxy headers, no shared chat history, and the login limiter
+  is in memory per process and resets on restart.
 - The generic `std/http` WebSocket server does not persist application
   messages; persistence is in the chat example.
 - `velith cert` still issues self-signed localhost certificates only; use

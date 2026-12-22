@@ -2,6 +2,51 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0071: CSRF tokens, HTML escaping, account lifecycle, shared sessions under flock (v0.47.0)
+
+Date: 2026-12-22. Status: accepted.
+
+- CSRF tokens are per-session and stored in the session (`Session.csrf`),
+  generated from `crypto::random_bytes` (32 bytes, base64url), compared with
+  `crypto::constant_time_eq`. Guest sessions let the server render signup and
+  login forms with a token before login; login destroys the guest session and
+  rotates into a fresh session + CSRF token. `require_csrf` uses a read-only
+  session lookup so a rejected POST changes no state, returns `403`, and logs
+  `chat: csrf rejected on <route>: missing token|repeated token|no session|token mismatch`.
+  SameSite=Lax remains as a second layer and docs state it is not the same
+  thing. Every state-changing POST is checked, including logout and the
+  account routes.
+- `http::escape_html` lives in `std/http` (next to `csrf_field`) and replaces
+  exactly `& < > " '` (ampersand first). The chat server routes every rendered
+  username, room, message, token and detail through it. Usernames are
+  restricted to 3–20 chars of `a-z 0-9 _ -` at signup, and signup answers the
+  same generic 200 page for free and taken names with the same PBKDF2 cost;
+  signup no longer auto-logs-in (it sends no cookie).
+- Delete account removes the account's messages from room history (as well as
+  the account, sessions and memberships). The UI states this next to the
+  delete form. The alternative (keep messages under the name) was rejected
+  because it leaves content tied to a deleted identity.
+- `std/io` (native builtins) gains `lock_file(path, timeout_ms)` /
+  `unlock_file(fd)` implemented with `flock(LOCK_EX|LOCK_NB)` polling every
+  10 ms. Locks are advisory, process-scoped, released on process death, and
+  fail with clear timeout errors. `lock_file`/`unlock_file` are added to the
+  keyword/builtin/type-checker tables and C runtime; Wasm keeps the generic
+  E0401 io error.
+- Sessions move to `<data>/sessions.json` (only SHA-256 ids, username, csrf,
+  timestamps), guarded by `sessions.json.lock`; `users.json` keeps accounts
+  and memberships, guarded by `users.json.lock`. Both use temp+rename under
+  the lock, timeout 2000 ms. Every session read/write reloads from disk under
+  the lock, so two processes agree and a restart keeps logins. On lock
+  failure the server fails closed: session read -> guest + log; CSRF-checked
+  POST -> 403 + log; session creation -> 503; `/healthz` sessions -1. This is
+  preferred over blocking forever or silently overwriting state. Chat history
+  remains single-process.
+- Legacy v0.46 sessions in `users.json` migrate into `sessions.json` with a
+  fresh CSRF token at startup and `users.json` is rewritten without the
+  legacy sessions key.
+- `scripts/test_ws.mjs` refused-Origin log assertion now waits with
+  `await waitFor` before checking, fixing the flake.
+
 ## D-0070: Accounts, cookies, forms, `std/auth` and the account-backed chat server (v0.46.0)
 
 Date: 2026-12-22. Status: accepted.

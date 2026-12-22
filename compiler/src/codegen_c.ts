@@ -1678,6 +1678,22 @@ class CFunction {
             this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
             return res;
           }
+          case "lock_file": {
+            const fd = this.temp();
+            const errv = this.temp();
+            this.emit(`int64_t ${fd} = -1;`);
+            this.emit(`const char* ${errv} = NULL;`);
+            const found = this.temp();
+            this.emit(`bool ${found} = vel_io_try_lock_file(${a[0]!.c}, ${a[1]!.c}, &${fd}, &${errv});`);
+            this.dropAll(a);
+            const res = this.zeroTemp(e.type);
+            this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Ok(${fd}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+            return res;
+          }
+          case "unlock_file":
+            this.emit(`vel_io_unlock_file(${a[0]!.c});`);
+            this.dropAll(a);
+            return { c: "((void)0)", type: "Unit" };
           case "make_dir":
             this.emit(`vel_io_make_dir(${a[0]!.c});`);
             this.dropAll(a);

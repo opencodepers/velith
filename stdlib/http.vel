@@ -1509,6 +1509,27 @@ fn (form: Form) values(key: String) -> List<String> {
     return out
 }
 
+// ---- HTML escaping and CSRF form fields ----
+/// Escape HTML special characters for text nodes and quoted attributes:
+/// & becomes &amp;, < becomes &lt;, > becomes &gt;, " becomes &quot;, ' becomes
+/// &#39;. Nothing else is changed, so the result is safe in HTML text and in
+/// double- or single-quoted attribute values.
+fn escape_html(text: String) -> String {
+    var out = replace(text, "&", "&amp;")
+    out = replace(out, "<", "&lt;")
+    out = replace(out, ">", "&gt;")
+    out = replace(out, "\"", "&quot;")
+    out = replace(out, "'", "&#39;")
+    return out
+}
+
+/// Hidden form field that carries a CSRF token. Name and token are escaped for
+/// a quoted attribute. Put one in every state-changing form.
+fn csrf_field(name: String, token: String) -> String {
+    return "<input type=\"hidden\" name=\"" + escape_html(name) + "\" value=\"" + escape_html(token) +
+        "\">"
+}
+
 fn request_json(request: Request) -> Result<json::Json, String> {
     return json::parse_text(request.body)
 }

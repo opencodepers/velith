@@ -1,4 +1,4 @@
-// std/auth: password hashing, sessions and login rate limits (v0.46).
+// std/auth: password hashing, sessions, CSRF tokens and login rate limits (v0.47).
 //
 // Native builds only for password hashing and session tokens: they need
 // crypto::random_bytes (the operating system random source) and the native
@@ -13,6 +13,9 @@
 //   - Session tokens from 32 random bytes (256 bits), base64url encoded, 43
 //     characters. Only the SHA-256 hash of a token is stored in a session
 //     record, never the raw token.
+//   - Per-session CSRF tokens from 32 random bytes. The token is stored in the
+//     session record and compared in constant time. A fresh token is made on
+//     login (rotate_session) and for anonymous form sessions (guest sessions).
 //   - Session expiry: sliding idle lifetime (default 24 hours) plus an absolute
 //     lifetime from login (default 7 days). Both are checked on every lookup;
 //     a valid lookup moves last_seen forward (sliding).
@@ -22,8 +25,9 @@
 //     not the IP counter.
 //
 // Limits: this is not Argon2id or scrypt; PBKDF2 is weaker against GPU
-// cracking. No password reset, email, 2FA, CSRF token or multi-process session
-// sharing. See docs/auth.html and docs/spec/23-auth.md.
+// cracking. Session records are plain values; the chat server shares them
+// through a locked file, not a database. No password reset, email or 2FA. See
+// docs/auth.html and docs/spec/23-auth.md.
 import std::crypto as c
 
 // ---- password hashing ----
@@ -204,9 +208,33 @@ fn session_id(token: String) -> String {
 struct Session {
     id: String,
     username: String,
+    csrf: String,
     created_at: Int,
     last_seen: Int,
     expires_at: Int,
+}
+
+/// A fresh 256-bit base64url token (43 characters) from OS random bytes.
+fn generate_token() -> Result<String, String> {
+    let bytes = c::random_bytes(32)?
+    return Result::Ok(b64url_encode(bytes))
+}
+
+/// A fresh CSRF token for a session: 32 random bytes, base64url encoded.
+fn generate_csrf_token() -> Result<String, String> {
+    return generate_token()
+}
+
+/// Compare a submitted CSRF token with the expected session token in constant
+/// time. An empty or oversize token is always false.
+fn verify_csrf_token(expected: String, provided: String) -> Bool {
+    if len(expected) < 32 || len(expected) > 128 || len(provided) < 32 || len(provided) > 128 {
+        return false
+    }
+    if len(expected) != len(provided) {
+        return false
+    }
+    return c::constant_time_eq(c::bytes_from_string(expected), c::bytes_from_string(provided))
 }
 
 struct SessionStore {
@@ -271,8 +299,8 @@ fn cleanup_sessions(store: SessionStore, now_ms: Int) -> Int {
 /// (43 characters). Only its SHA-256 hash is kept in the store. The oldest
 /// session is evicted if the store is at max_entries (1000).
 fn create_session(store: SessionStore, username: String, now_ms: Int) -> Result<String, String> {
-    let token_bytes = c::random_bytes(32)?
-    let token = b64url_encode(token_bytes)
+    let token = generate_token()?
+    let csrf = generate_csrf_token()?
     let id = session_id(token)
     let ignored = cleanup_sessions(store, now_ms)
     while len(store.entries) >= store.max_entries[0] {
@@ -291,6 +319,7 @@ fn create_session(store: SessionStore, username: String, now_ms: Int) -> Result<
         Session {
             id: id,
             username: username,
+            csrf: csrf,
             created_at: now_ms,
             last_seen: now_ms,
             expires_at: now_ms + store.absolute_ms[0],
@@ -299,12 +328,18 @@ fn create_session(store: SessionStore, username: String, now_ms: Int) -> Result<
     return Result::Ok(token)
 }
 
-/// Look up a raw session token. Returns the username, or "" when the token is
-/// missing, unknown, expired, or garbage. A valid lookup slides last_seen
-/// forward and removes expired sessions it passes.
-fn lookup_session(store: SessionStore, token: String, now_ms: Int) -> String {
+/// Create an anonymous form session (username empty) with its own CSRF token.
+/// Use the returned token as the session cookie for a login or signup form.
+fn create_guest_session(store: SessionStore, now_ms: Int) -> Result<String, String> {
+    return create_session(store, "", now_ms)
+}
+
+/// Index of a valid raw session token, or -1. A valid lookup slides last_seen
+/// forward and removes expired sessions it passes. Anonymous form sessions
+/// (username empty) are found too.
+fn lookup_session_index(store: SessionStore, token: String, now_ms: Int) -> Int {
     if len(token) < 32 || len(token) > 128 {
-        return ""
+        return -1
     }
     let id = session_id(token)
     var i = 0
@@ -313,7 +348,7 @@ fn lookup_session(store: SessionStore, token: String, now_ms: Int) -> String {
         if session_expired(session, store, now_ms) {
             remove_at(store.entries, i)
             if session.id == id {
-                return ""
+                return -1
             }
         } else if session.id == id {
             remove_at(store.entries, i)
@@ -323,17 +358,52 @@ fn lookup_session(store: SessionStore, token: String, now_ms: Int) -> String {
                 Session {
                     id: session.id,
                     username: session.username,
+                    csrf: session.csrf,
                     created_at: session.created_at,
                     last_seen: now_ms,
                     expires_at: session.expires_at,
                 },
             )
-            return session.username
+            return i
         } else {
             i = i + 1
         }
     }
-    return ""
+    return -1
+}
+
+/// Look up a raw session token. Returns the username, or "" when the token is
+/// missing, unknown, expired, garbage, or an anonymous form session.
+fn lookup_session(store: SessionStore, token: String, now_ms: Int) -> String {
+    let idx = lookup_session_index(store, token, now_ms)
+    if idx < 0 {
+        return ""
+    }
+    return store.entries[idx].username
+}
+
+/// CSRF token stored with the session for this raw session token, or "".
+fn session_csrf(store: SessionStore, token: String, now_ms: Int) -> String {
+    let idx = lookup_session_index(store, token, now_ms)
+    if idx < 0 {
+        return ""
+    }
+    return store.entries[idx].csrf
+}
+
+/// Replace a session with a fresh one for username: destroys old_token when
+/// given, then makes a new session token and a new CSRF token. Use this on
+/// login so the pre-login CSRF token stops working.
+fn rotate_session(
+    store: SessionStore,
+    old_token: String,
+    username: String,
+    now_ms: Int,
+) -> Result<String, String> {
+    if len(old_token) > 0 {
+        let ignored = destroy_session(store, old_token)
+    }
+    return create_session(store, username, now_ms)
 }
 
 /// Remove one session by raw token. Returns true when a session was removed.

@@ -227,7 +227,11 @@ fn main() {
                 web::set_attr(input, "placeholder", "Write a message...")
             } else {
                 myName = "guest"
-                web::set_attr(input, "placeholder", "Guest read only: sign up or log in at 127.0.0.1:8787 to post")
+                web::set_attr(
+                    input,
+                    "placeholder",
+                    "Guest read only: sign up or log in at 127.0.0.1:8787 to post",
+                )
             }
         } else if kind == "welcome" {
             let declared = json::get(value, "rooms")

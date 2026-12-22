@@ -19,6 +19,7 @@ export const C_RUNTIME = `#define _POSIX_C_SOURCE 200809L
 #include <string.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <fcntl.h>
@@ -2004,6 +2005,58 @@ static bool vel_io_try_rename_file(const char* from, const char* to, const char*
     }
     *err = NULL;
     return true;
+}
+
+static bool vel_io_try_lock_file(const char* path, int64_t timeout_ms, int64_t* out_fd, const char** err) {
+    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    if (fd < 0) {
+        *err = vel_str_concat("io::lock_file: ", strerror(errno));
+        return false;
+    }
+    int64_t wait_ms = timeout_ms < 0 ? 0 : timeout_ms;
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            *out_fd = fd;
+            return true;
+        }
+        int saved = errno;
+        if (saved != EWOULDBLOCK && saved != EAGAIN && saved != EINTR) {
+            close(fd);
+            *err = vel_str_concat("io::lock_file: ", strerror(saved));
+            return false;
+        }
+        if (wait_ms == 0) {
+            close(fd);
+            *err = vel_str_concat("io::lock_file: locked by another process: ", path);
+            return false;
+        }
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        int64_t elapsed = (int64_t)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
+        if (elapsed >= wait_ms) {
+            close(fd);
+            char num[32];
+            snprintf(num, sizeof(num), "%" PRId64, wait_ms);
+            *err = vel_str_concat(
+                vel_str_concat("io::lock_file: timed out after ", vel_copy_bytes(num, strlen(num))),
+                vel_str_concat(" ms waiting for ", path)
+            );
+            return false;
+        }
+        struct timespec pause = {0, 10000000};
+        nanosleep(&pause, NULL);
+    }
+}
+
+static void vel_io_unlock_file(int64_t fd) {
+    if (fd < 0) {
+        errno = EBADF;
+        vel_io_fail("unlock_file", "");
+    }
+    flock((int)fd, LOCK_UN);
+    close((int)fd);
 }
 
 static void vel_io_make_dir(const char* path) {

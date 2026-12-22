@@ -2,7 +2,7 @@
 // Shared by the module loader, checker, IR builder and C code generator.
 // This file is pure: no Node.js imports, so the browser playground can bundle it.
 
-export type IoType = "String" | "Int" | "Bool" | "List<String>" | "Unit" | "Result<String, String>" | "Result<Bool, String>";
+export type IoType = "String" | "Int" | "Bool" | "List<String>" | "Unit" | "Result<String, String>" | "Result<Bool, String>" | "Result<Int, String>";
 
 export interface IoSpec {
   params: IoType[];
@@ -17,6 +17,8 @@ export const IO_FUNCTIONS: Record<string, IoSpec> = {
   file_exists: { params: ["String"], ret: "Bool" },
   remove_file: { params: ["String"], ret: "Unit" },
   rename_file: { params: ["String", "String"], ret: "Result<Bool, String>" },
+  lock_file: { params: ["String", "Int"], ret: "Result<Int, String>" },
+  unlock_file: { params: ["Int"], ret: "Unit" },
   make_dir: { params: ["String"], ret: "Unit" },
   list_dir: { params: ["String"], ret: "List<String>" },
   args: { params: [], ret: "List<String>" },

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.46.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.47.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -523,9 +523,9 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.46.0)
+## What works today (v0.47.0)
 
-- WebSockets and the production server (v0.44.0, v0.46.0): `stdlib/ws.vel`
+- WebSockets and the production server (v0.44.0, v0.47.0): `stdlib/ws.vel`
   (`std/ws`) implements RFC 6455 in Velith, shared by server and client:
   SHA-1/base64 accept, version 13 only, `Connection`/`Upgrade` validation,
   one `Sec-WebSocket-Protocol`, 7/16/64-bit frame lengths, masking rules,
@@ -580,6 +580,28 @@ title, then done items. Ids are 1-based and move down after `remove`.
   no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, single-threaded poll
   loop with the shared 64-connection cap, one subprotocol only, and
   self-signed certificates are local only.
+- Safer accounts, CSRF, escaping, lifecycle and shared sessions (v0.47.0):
+  `std/auth` adds per-session CSRF tokens (`generate_csrf_token`,
+  `verify_csrf_token` with constant time compare, `session_csrf`,
+  `rotate_session`, guest sessions) and `std/http` adds `escape_html`
+  (`& < > " '` only) and `csrf_field`. The chat server puts a hidden token on
+  every rendered form and requires it on `/signup`, `/login`, `/logout` and
+  the new `/account/password`, `/account/logout-all`, `/account/delete`
+  POSTs; a mismatch gets `403`, a logged reason and no state change; login
+  rotates the token. SameSite=Lax stays a second layer, not a substitute.
+  Usernames are 3–20 chars of `a-z 0-9 _ -`; signup answers the same generic
+  page for free and taken names and no longer logs in automatically. All
+  rendered names, rooms and messages are HTML-escaped (a `<script>` username
+  is rejected; a seeded legacy one renders escaped). Change password proves
+  the current password, rehashes and revokes other sessions; log out
+  everywhere revokes all; delete account proves the password and removes the
+  account, sessions, memberships and its messages. New `std/io`
+  `lock_file`/`unlock_file` (`flock`, timeout, clear errors) guards a shared
+  atomic `<data>/sessions.json` (sessions + CSRF tokens; `users.json` keeps
+  accounts and memberships), so a restart keeps logins and two chat processes
+  on one data directory agree on sessions; when the lock is held the server
+  fails closed and recovers. See `docs/auth.html`, deploy guide and spec
+  chapter 23.
 - Accounts, cookies and forms (v0.46.0): `std/http` parses a `Cookie` header
   into a map (`request.cookie(name)`, `parse_cookie_header`) and builds
   `Set-Cookie` with `http::cookie(name, value)` (`HttpOnly`, `Secure`,
