@@ -138,8 +138,9 @@ fn bad(n: Int) -> Int {
 | `struct Point { x: Float, y: Float }` | named fields | value type: copied on assignment and calls |
 | `enum Shape { Circle(Float), Rect(Float, Float), Empty }` | tagged values | matched exhaustively with `match` |
 | `List<T>` | growable list of `T` | shared handle; index checked at run time |
-| `Map<K, V>` | insertion-ordered hash map (v0.16) | shared handle; keys `String`, `Int` or `Float` (chapter 17) |
-| `Set<T>` | insertion-ordered hash set (v0.16) | shared handle; elements `String`, `Int` or `Float` (chapter 17) |
+| `Map<K, V>` | insertion-ordered hash map (v0.16) | shared handle; keys `String`, `Int`, `Float` or a struct with `hash`/`eq` (chapter 17) |
+| `Set<T>` | insertion-ordered hash set (v0.16) | shared handle; elements `String`, `Int`, `Float` or a struct with `hash`/`eq` (chapter 17) |
+| `(T1, T2, ...)` | tuple with two or more slots (v0.19) | value type; fields `.0`, `.1`; destructured with `let`/`var`/`for` patterns |
 | `T` in `fn f<T>(...)` | type parameter of a generic function | inferred from arguments; monomorphized |
 
 Rules:
@@ -148,9 +149,11 @@ Rules:
   inferred type; a mismatch is error E0301.
 - Struct values have value semantics; lists have reference semantics
   (copies share the same elements).
-- `==` and `!=` work on `Int`, `Float`, `Bool` and `String` only. String
-  equality compares the bytes, not the pointer. Structs, enums and lists
-  cannot be compared yet.
+- `==` and `!=` work on `Int`, `Float`, `Bool`, `String`, `List<T>`, `Map<K, V>`,
+  `Set<T>` and tuples (v0.19). Strings compare bytes; lists compare in order;
+  maps and sets compare order-independently and deeply; tuples compare slot by
+  slot. `hash` is defined for the same types plus user struct keys. Structs and
+  enums themselves are not compared with `==`.
 - `+` on two `String` values gives a new `String` (v0.3). The result is a
   fresh heap string; the inputs do not change.
 - `print` accepts `Int`, `Float`, `Bool` and `String` only.
@@ -232,7 +235,7 @@ Rules:
 | `Option<T>` | `Some(value)` or `None`; implemented as a built-in enum in v0.15 (chapter 16) | 2 |
 | `Result<T, E>` | `Ok(value)` or `Err(error)`; implemented as a built-in enum with `?` in v0.15 (chapter 16) | 2 |
 | Traits (interfaces) | `trait Show { fn show(self) -> String }`; checked at compile time, no runtime lookup unless asked | 2 |
-| Anonymous function expressions | `fn(x) { ... }` syntax; v0.11 uses named nested functions | 2 |
+| Anonymous function expressions | `fn (x: Int) -> Int { ... }` with captures; implemented in v0.19 | done |
 | Type aliases | `type Meters = Float` | 2 |
 | Tensors | `Tensor<Shape, DType>` with shape checks at compile time where possible, at run time otherwise | 5 |
 | Effect and async types | `async fn f() -> Int` has type `fn() -> Task<Int>` | 2 |
@@ -255,3 +258,16 @@ The checker reports as many independent errors as it can in one run, so the
 user can fix several at once. v0.6 adds E0318 (nested function capture) and
 E0406 (module import error). It does not report errors that are caused by an
 earlier error in the same expression.
+
+## v0.19 collection equality and key types
+
+`==` and `!=` on `List<T>`, `Map<K, V>`, `Set<T>` and tuples lower to deep
+structural comparison on both back ends. Lists compare left to right. Maps
+compare by key and value regardless of insertion order; sets compare ignoring
+insertion order. `hash(value)` is deterministic and consistent with equality
+for strings, numbers, booleans, lists, maps, sets, tuples and user struct keys,
+so maps and sets can be compared and hashed; key types stay `String`, `Int`, `Float` or a user struct with `hash`/`eq`.
+
+A struct can be a `Map` key or `Set` element when it declares both methods
+`fn (k: K) hash() -> Int` and `fn (k: K) eq(other: K) -> Bool`. The checker
+reports E0328 naming the missing method when either is absent.

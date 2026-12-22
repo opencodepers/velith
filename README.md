@@ -68,6 +68,13 @@ from one codebase.
 > live `docs/packages.html` page; and a real captured session in
 > `examples/packages/transcript.txt`. The registry is a git-backed index, not
 > a hosted service.
+> v0.19 closes the remaining language limits: tuples and destructuring, deep
+> `==`/`!=` and `hash` on lists, maps, sets and tuples, user struct `Map`/`Set`
+> keys with `hash`/`eq` methods, first-class anonymous functions, method and
+> built-in values, and Wasm cycle collection proven flat over thousands of
+> cycles. The **Map and Set** playground preset uses tuples, struct keys and an
+> anonymous function, and `docs/language-v019.html` shows the new syntax with
+> runnable playground links.
 > Syntax and features can change before v1.0.
 
 ## Live demos
@@ -339,11 +346,23 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `contains`, `length`, `is_empty`, `clear`, `keys` and `values`; Set methods
   are `add`, `remove` (`Bool`), `contains`, `length`, `clear` and `to_list`.
   `keys()`, `values()` and `to_list()` are insertion-ordered lists; use
-  `for key in map.keys()` (there is no tuple destructuring, so
-  `for (key, value) in map` is not in the grammar). Wasm map/set drop frees
+  `for key in map.keys()`, or build pairs as `List<(K, V)>` and destructure
+  with `for (key, value) in pairs` (v0.19 tuples). Wasm map/set drop frees
   the table arrays and contained heap values; memory stays flat over 100,000
   create/insert/remove/drop iterations. Formatter and linter support the new
   types and methods.
+- Language completeness (v0.19, `docs/spec/02-syntax.md`, `03-types.md`,
+  `12-methods-and-functions.md`, `17-collections.md`): tuples with two or more
+  slots (`(T1, T2)`, `(a, b)`, fields `.0`/`.1`, signatures, print, `==`),
+  destructuring in `let`/`var`/`for` with nested patterns and `_` (E0329 for
+  arity, E0301 for slot type); deep `==`/`!=` and `hash` on lists, maps (order
+  independent), sets and tuples; struct `Map`/`Set` keys with required
+  `hash() -> Int` and `eq(other) -> Bool` methods (E0328 names the missing
+  method); anonymous `fn (x: Int) -> Int { ... }` expressions with captures,
+  bound method references, built-in values and arbitrary callee calls; Wasm
+  cycle collection with a long flat-memory test. `docs/language-v019.html`
+  shows examples with runnable playground links and the **Map and Set** preset
+  uses all three new language features.
 - Native memory (v0.17, `docs/spec/18-native-memory.md`, D-0040): C reference
   counting frees heap strings, lists, maps, sets, closures and captured
   environments, enum payloads and structs that hold them; a trial-deletion
@@ -351,7 +370,9 @@ title, then done items. Ids are 1-based and move down after `remove`.
   program exit. The counting-allocator leak harness in `npm test` checks
   strings, lists, maps, sets, closures, enums, cycles, JSON and the todo CLI,
   plus a 1,000,000-iteration create/drop stress case (peak 432 bytes, final
-  0 live bytes). Wasm reference cycles remain a known limit.
+  0 live bytes). Since v0.19 the Wasm back end also collects reference cycles
+  with a generated trial-deletion collector; a 12,000-cycle loop stays at one
+  Wasm memory page (v019 test).
 - `std/io` (v0.13, native C back end and native CLI only; v0.15 Result
   returns): `read_file -> Result<String, String>`, `write_file ->
   Result<Bool, String>`, `append_file`, `file_exists`, `remove_file`,
@@ -527,11 +548,10 @@ live. The budget page uses the same rail treatment for category filters.
 motion, scrollbar rules and voice. The demo site uses those tokens as the
 only source of colour, type, spacing, radius and motion.
 
-Known limits: no anonymous `fn(...)` expression syntax (use nested named
-functions and top-level functions); methods are not first-class values;
-generic functions cannot be used as values (E0326); closures still have no
-anonymous `fn(...)` expression syntax; imports are whole-file only with no
-`pub` visibility; the C back
+Known limits: generic functions cannot be used as values (E0326); imports
+are whole-file only with no `pub` visibility; closures capture by value and
+cannot capture mutable references; custom hash functions on built-in key
+types are not built (use a wrapper struct with `hash` and `eq`); the C back
 end rejects the `web` module and `std/io` with E0401; `std/io` works only on
 native builds; C frees heap memory and collects cycles since v0.17;
 path, git and registry dependencies work with `velith.lock` (v0.18), but
@@ -540,9 +560,9 @@ packages, mirrors and multiple versions of one package name are not built
 yet; the registry is a git-backed JSON index in this repo, not a hosted
 service, and publishing does not run package tests;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
-writes compact JSON only;
-reference cycles (including cycles through closures) in Wasm are not
-collected; the DOM API has no query selector, style setter, event object or
+writes compact JSON only; Wasm linear memory does not shrink after collection
+(freed blocks are reused); host-created Wasm lists/maps are raw values outside
+the managed GC kind table while host-created strings are tracked; the DOM API has no query selector, style setter, event object or
 fetch helper; playground file names are flat `identifier.vel` names with no
 folders or packages, the bundled stdlib is a build-time snapshot, the
 compiler reports the first error per compile, and playground compilation runs

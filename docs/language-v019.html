@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Language v0.19 · Velith</title>
+  <meta name="description" content="Velith v0.19 language guide: tuples and destructuring, collection equality and hash, user struct keys, first-class functions and Wasm cycle collection, with runnable playground links.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the guide</a>
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>language v0.19</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="playground.html?preset=collections&amp;run=1">Playground</a>
+      <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">Spec</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Guide / Language · v0.19.0</p>
+    <h1 class="display">More shapes, <em>fewer limits.</em></h1>
+    <p class="lead">Velith v0.19 closes the remaining language limits on both the C and Wasm back ends: tuples with destructuring, deep equality and hashing on collections, user-defined struct keys, first-class functions, and cycle collection on Wasm.</p>
+    <p class="built">Built in Velith. <a href="playground.html?preset=collections&amp;run=1">Run the new examples in the playground</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
+
+    <div class="tool-grid app-layout">
+      <section class="tool-card">
+        <div class="tool-head"><span class="label">01 / Tuples and destructuring</span><span class="meta">v0.19</span></div>
+        <p>Tuples hold two or more values. Read slots with <code>.0</code>, <code>.1</code> and destructure in <code>let</code>, <code>var</code> and <code>for</code>, including nested patterns and <code>_</code>. Wrong arity or a non-tuple pattern is E0329; a wrong slot type is E0301.</p>
+        <pre class="code-block"><code>fn swap(p: (Int, String)) -&gt; (String, Int) {
+    return (p.1, p.0)
+}
+
+fn main() {
+    let (a, b) = (1, "two")
+    let (n, (m, _)) = (5, (6, "ignored"))
+    print(a + n + m)
+    print(swap((7, "seven")))
+    let pairs: List&lt;(Int, String)&gt; = [(1, "a"), (2, "b")]
+    var total = 0
+    for (num, label) in pairs {
+        total = total + num + len(label)
+    }
+    print(total)
+}</code></pre>
+        <pre class="code-block" aria-label="Tuple output"><code>12
+(seven, 7)
+5</code></pre>
+        <p><a href="playground.html?preset=collections&amp;run=1">Run tuples and destructuring in the playground</a></p>
+      </section>
+
+      <section class="tool-card">
+        <div class="tool-head"><span class="label">02 / Equality and hash on collections</span><span class="meta">v0.19</span></div>
+        <p><code>==</code> and <code>!=</code> work deeply on lists, maps, sets and tuples. Maps and sets compare order-independently; <code>hash</code> is deterministic and matches equality.</p>
+        <pre class="code-block"><code>fn main() {
+    let a: Map&lt;String, Int&gt; = Map::new()
+    let b: Map&lt;String, Int&gt; = Map::new()
+    a.insert("x", 1)
+    a.insert("y", 2)
+    b.insert("y", 2)
+    b.insert("x", 1)
+    print(a == b)
+    let s1: Set&lt;Int&gt; = Set::new()
+    let s2: Set&lt;Int&gt; = Set::new()
+    s1.add(1)
+    s1.add(2)
+    s2.add(2)
+    s2.add(1)
+    print(s1 == s2)
+    print(hash(s1) == hash(s2))
+    print([(1, "a")] == [(1, "a")])
+}</code></pre>
+        <pre class="code-block" aria-label="Equality output"><code>true
+true
+true
+true</code></pre>
+        <p><a href="playground.html?preset=collections&amp;run=1">Run collection equality in the playground</a></p>
+      </section>
+
+      <section class="tool-card">
+        <div class="tool-head"><span class="label">03 / User-defined key types</span><span class="meta">v0.19</span></div>
+        <p>Any struct can be a <code>Map</code> key or <code>Set</code> element when it declares <code>hash() -&gt; Int</code> and <code>eq(other) -&gt; Bool</code> methods. If a method is missing, E0328 names it.</p>
+        <pre class="code-block"><code>struct Key { a: Int, b: String }
+
+fn (k: Key) hash() -&gt; Int {
+    return k.a * 31 + len(k.b)
+}
+
+fn (k: Key) eq(other: Key) -&gt; Bool {
+    return k.a == other.a &amp;&amp; k.b == other.b
+}
+
+fn main() {
+    let m: Map&lt;Key, String&gt; = Map::new()
+    m.insert(Key { a: 1, b: "x" }, "one")
+    print(m.get_or(Key { a: 1, b: "x" }, "miss"))
+    let s: Set&lt;Key&gt; = Set::new()
+    s.add(Key { a: 1, b: "x" })
+    s.add(Key { a: 1, b: "x" })
+    print(s.length())
+}</code></pre>
+        <pre class="code-block" aria-label="Key output"><code>one
+1</code></pre>
+        <p><a href="playground.html?preset=collections&amp;run=1">Run struct keys in the playground</a></p>
+      </section>
+
+      <section class="tool-card">
+        <div class="tool-head"><span class="label">04 / First-class functions</span><span class="meta">v0.19</span></div>
+        <p>Anonymous <code>fn (x: Int) -&gt; Int { ... }</code> expressions capture outer locals by value. Values work in struct fields, lists and maps; methods and built-ins such as <code>hash</code> are values too, and any expression that yields a function can be called.</p>
+        <pre class="code-block"><code>struct Box { f: fn(Int) -&gt; Int }
+
+fn main() {
+    let base = 10
+    let plus = fn (x: Int) -&gt; Int { x + base }
+    let box = Box { f: plus }
+    print(box.f(5))
+    let nums = [1, 2, 3, 4]
+    let evens = nums.filter(fn (v: Int) -&gt; Bool { v % 2 == 0 })
+    print(evens[0] + evens[1])
+    let fns = [plus, fn (x: Int) -&gt; Int { x * 2 }]
+    print(fns[1](6))
+}</code></pre>
+        <pre class="code-block" aria-label="Function output"><code>15
+6
+12</code></pre>
+        <p><a href="playground.html?preset=collections&amp;run=1">Run anonymous functions in the playground</a></p>
+      </section>
+
+      <section class="tool-card">
+        <div class="tool-head"><span class="label">05 / Wasm cycle collection</span><span class="meta">v0.19</span></div>
+        <p>Reference cycles are now collected on Wasm as well as C. A struct that holds a list that holds the struct is freed at loop safe points after an allocation budget, so a long-running page stays flat. A 12,000-cycle test ends at one Wasm memory page.</p>
+        <pre class="code-block"><code>struct Node { name: String, kids: List&lt;Node&gt; }
+
+fn main() {
+    var i = 0
+    while i &lt; 50000 {
+        var a = Node { name: "node", kids: [] }
+        push(a.kids, a)
+        i = i + 1
+    }
+    print("still flat")
+}</code></pre>
+        <pre class="code-block" aria-label="Cycle output"><code>still flat</code></pre>
+        <p><a href="playground.html?preset=collections&amp;run=1">Open the playground preset that uses the new features</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/18-native-memory.md">Read the memory spec</a></p>
+      </section>
+    </div>
+
+    <p class="app-hint">Outputs above are from the native and Wasm test runs in <code>compiler/tests/v019.test.ts</code>. The playground runs the Wasm back end locally in your browser. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/12-methods-and-functions.md">12</a>, <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/17-collections.md">17</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/18-native-memory.md">18</a>.</p>
+
+    <footer class="foot"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="playground.html">Playground</a> · <a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+  </main>
+  <script>
+    (function () {
+      var btn = document.getElementById("themeBtn");
+      var txt = document.getElementById("themeTxt");
+      function apply(theme) {
+        document.documentElement.setAttribute("data-theme", theme);
+        if (txt) txt.textContent = theme === "light" ? "Light" : "Dark";
+        try { localStorage.setItem("velith-theme", theme); } catch (e) {}
+      }
+      var cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+      if (txt) txt.textContent = cur === "light" ? "Light" : "Dark";
+      if (btn) btn.addEventListener("click", function () {
+        apply(document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light");
+      });
+    })();
+  </script>
+</body>
+</html>

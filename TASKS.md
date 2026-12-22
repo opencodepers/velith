@@ -127,6 +127,15 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] `v018.test.ts` (10 tests), updated README/CHANGELOG/TASKS/PROGRESS/D-0041, demo build and playground rebuild (v0.18)
 - [x] Release v0.18.0
 
+- [x] Tuples and destructuring (`(a, b)`, `.0`/`.1`, `let`/`var`/`for` patterns, nested, `_`, errors) (v0.19)
+- [x] Collection equality/hash: deep `==`/`!=` and `hash` on lists, maps (order-independent), sets and tuples (v0.19)
+- [x] User-defined struct `Map`/`Set` keys with `hash() -> Int` and `eq(other) -> Bool`, E0328 names missing method (v0.19)
+- [x] First-class functions: anonymous `fn (...) -> T { ... }`, captures, struct fields/maps, method refs, built-in values, arbitrary callee calls (v0.19)
+- [x] Wasm cycle collection with trial deletion, generated trace/free dispatch, safe points and flat-memory proof (v0.19)
+- [x] Demo/preset rewrite (`examples/playground/collections.vel`) using tuples, struct keys and an anonymous function; `docs/language-v019.html` (v0.19)
+- [x] `v019.test.ts` (10 tests), docs/spec 02/03/04/12/17/18, README/CHANGELOG/TASKS/PROGRESS/D-0042, demo and playground rebuild (v0.19)
+- [x] Release v0.19.0
+
 ## Phase 2: Standard library, package manager, tooling
 
 - [ ] Built-ins: `input`

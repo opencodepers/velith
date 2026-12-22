@@ -57,6 +57,8 @@ typedef struct Vel_TypeOps {
     void (*clone)(void* dst, const void* src);
     void (*drop)(void* val);
     void (*trace)(void* val, Vel_VisitFn visit);
+    bool (*eq)(const void* a, const void* b);
+    int64_t (*hash)(const void* val);
 } Vel_TypeOps;
 
 static void vel_ops_clone(const Vel_TypeOps* ops, void* dst, const void* src) {
@@ -72,10 +74,69 @@ static void vel_ops_trace(const Vel_TypeOps* ops, void* val, Vel_VisitFn visit) 
     if (ops->trace) ops->trace(val, visit);
 }
 
-static const Vel_TypeOps vel_ops_Int = { (int64_t)sizeof(int64_t), NULL, NULL, NULL };
-static const Vel_TypeOps vel_ops_Float = { (int64_t)sizeof(double), NULL, NULL, NULL };
-static const Vel_TypeOps vel_ops_Bool = { (int64_t)sizeof(bool), NULL, NULL, NULL };
-static const Vel_TypeOps vel_ops_Unit = { 1, NULL, NULL, NULL };
+static bool vel_ops_eq(const Vel_TypeOps* ops, const void* a, const void* b) {
+    if (ops->eq) return ops->eq(a, b);
+    return memcmp(a, b, (size_t)ops->size) == 0;
+}
+
+static int64_t vel_ops_hash(const Vel_TypeOps* ops, const void* val) {
+    if (ops->hash) return ops->hash(val);
+    return 0;
+}
+
+static int64_t vel_hash_bytes(int64_t seed, const void* data, int64_t len) {
+    uint64_t h = (uint64_t)seed;
+    const unsigned char* p = (const unsigned char*)data;
+    for (int64_t i = 0; i < len; i++) {
+        h ^= (uint64_t)p[i];
+        h *= UINT64_C(1099511628211);
+    }
+    return (int64_t)h;
+}
+
+static int64_t vel_hash_combine(int64_t h, int64_t v) {
+    uint64_t x = ((uint64_t)h ^ (uint64_t)v) * UINT64_C(1099511628211);
+    x ^= x >> 33;
+    return (int64_t)x;
+}
+
+static bool vel_eq_Int(const void* a, const void* b) { return *(const int64_t*)a == *(const int64_t*)b; }
+static bool vel_eq_Float(const void* a, const void* b) { return *(const double*)a == *(const double*)b; }
+static bool vel_eq_Bool(const void* a, const void* b) { return *(const bool*)a == *(const bool*)b; }
+static bool vel_eq_String(const void* a, const void* b) {
+    const char* sa = NULL;
+    const char* sb = NULL;
+    memcpy(&sa, a, sizeof(sa));
+    memcpy(&sb, b, sizeof(sb));
+    if (sa == sb) return true;
+    if (!sa || !sb) return false;
+    return strcmp(sa, sb) == 0;
+}
+static int64_t vel_hash_Int(const void* a) {
+    int64_t v = 0;
+    memcpy(&v, a, sizeof(v));
+    return v;
+}
+static int64_t vel_hash_Float(const void* a) {
+    double d = 0.0;
+    memcpy(&d, a, sizeof(d));
+    if (d == 0.0) return 0;
+    int64_t bits = 0;
+    memcpy(&bits, &d, sizeof(bits));
+    return bits;
+}
+static int64_t vel_hash_Bool(const void* a) { return *(const bool*)a ? 1 : 0; }
+static int64_t vel_hash_String(const void* a) {
+    const char* s = NULL;
+    memcpy(&s, a, sizeof(s));
+    if (!s) return 0;
+    return vel_hash_bytes(1469598103934665603, s, (int64_t)strlen(s));
+}
+
+static const Vel_TypeOps vel_ops_Int = { (int64_t)sizeof(int64_t), NULL, NULL, NULL, vel_eq_Int, vel_hash_Int };
+static const Vel_TypeOps vel_ops_Float = { (int64_t)sizeof(double), NULL, NULL, NULL, vel_eq_Float, vel_hash_Float };
+static const Vel_TypeOps vel_ops_Bool = { (int64_t)sizeof(bool), NULL, NULL, NULL, vel_eq_Bool, vel_hash_Bool };
+static const Vel_TypeOps vel_ops_Unit = { 1, NULL, NULL, NULL, NULL, NULL };
 
 static Vel_Obj* vel_obj_head = NULL;
 static Vel_Obj* vel_obj_tail = NULL;
@@ -274,7 +335,7 @@ static void vel_str_trace_val(void* val, Vel_VisitFn visit) {
     }
 }
 
-static const Vel_TypeOps vel_ops_String = { (int64_t)sizeof(const char*), vel_str_clone_val, vel_str_drop_val, vel_str_trace_val };
+static const Vel_TypeOps vel_ops_String = { (int64_t)sizeof(const char*), vel_str_clone_val, vel_str_drop_val, vel_str_trace_val, vel_eq_String, vel_hash_String };
 
 #define VEL_STATIC_STR(name, text) static struct { Vel_Obj obj; char data[sizeof(text)]; } name = { { -1, 1, &vel_cls_str, NULL, NULL, 0, 0 }, text }
 
@@ -544,7 +605,28 @@ static void vel_list_trace_val(void* p, Vel_VisitFn visit) {
     if (h) visit(&h->obj);
 }
 
-static const Vel_TypeOps vel_ops_List = { (int64_t)sizeof(Vel_List), vel_list_clone_val, vel_list_drop_val, vel_list_trace_val };
+static bool vel_list_eq_val(const void* a, const void* b) {
+    Vel_List x = *(Vel_List const*)a;
+    Vel_List y = *(Vel_List const*)b;
+    if (x == y) return true;
+    if (!x || !y || x->len != y->len) return false;
+    for (int64_t i = 0; i < x->len; i++) {
+        if (!vel_ops_eq(x->elem_ops, (char*)x->data + i * x->elem_size, (char*)y->data + i * y->elem_size)) return false;
+    }
+    return true;
+}
+
+static int64_t vel_list_hash_val(const void* a) {
+    Vel_List x = *(Vel_List const*)a;
+    if (!x) return 1;
+    int64_t h = 1469598103934665603;
+    for (int64_t i = 0; i < x->len; i++) {
+        h = vel_hash_combine(h, vel_ops_hash(x->elem_ops, (char*)x->data + i * x->elem_size));
+    }
+    return vel_hash_combine(h, x->len);
+}
+
+static const Vel_TypeOps vel_ops_List = { (int64_t)sizeof(Vel_List), vel_list_clone_val, vel_list_drop_val, vel_list_trace_val, vel_list_eq_val, vel_list_hash_val };
 
 /* v0.12 standard library helpers: text, list mutations and math. */
 static int vel_utf8_len(unsigned char c) {
@@ -907,7 +989,7 @@ static void vel_fn_trace_val(void* p, Vel_VisitFn visit) {
     if (f) visit(&f->obj);
 }
 
-static const Vel_TypeOps vel_ops_Fn = { (int64_t)sizeof(Vel_Fn), vel_fn_clone_val, vel_fn_drop_val, vel_fn_trace_val };
+static const Vel_TypeOps vel_ops_Fn = { (int64_t)sizeof(Vel_Fn), vel_fn_clone_val, vel_fn_drop_val, vel_fn_trace_val, NULL, NULL };
 
 /* v0.13 std/io helpers (native C back end only). */
 static int vel_io_argc = 0;
@@ -1166,7 +1248,8 @@ static uint64_t vel_map_mix(uint64_t x) {
     return x;
 }
 
-static uint64_t vel_map_hash_key(const void* key, int64_t kind) {
+static uint64_t vel_map_hash_key(const void* key, int64_t kind, const Vel_TypeOps* ops) {
+    if (ops && ops->hash) return vel_map_mix((uint64_t)ops->hash(key));
     if (kind == 2) {
         const char* s = NULL;
         memcpy(&s, key, sizeof(s));
@@ -1190,7 +1273,8 @@ static uint64_t vel_map_hash_key(const void* key, int64_t kind) {
     return vel_map_mix((uint64_t)v);
 }
 
-static bool vel_map_key_eq(const void* a, const void* b, int64_t kind) {
+static bool vel_map_key_eq(const void* a, const void* b, int64_t kind, const Vel_TypeOps* ops) {
+    if (ops && ops->eq) return ops->eq(a, b);
     if (kind == 2) {
         const char* sa = NULL;
         const char* sb = NULL;
@@ -1262,7 +1346,7 @@ static void vel_map_rehash(Vel_Map h, int64_t bucket_cap) {
     if (!next && bucket_cap > 0) vel_oom();
     for (int64_t i = 0; i < h->len; i++) {
         const void* key = (const char*)h->keys + (size_t)i * (size_t)h->key_size;
-        uint64_t hash = vel_map_hash_key(key, h->key_kind);
+        uint64_t hash = vel_map_hash_key(key, h->key_kind, h->key_ops);
         int64_t b = (int64_t)(hash & (uint64_t)(bucket_cap - 1));
         while (next[b] != 0) b = (b + 1) & (bucket_cap - 1);
         next[b] = (int32_t)(i + 1);
@@ -1275,13 +1359,13 @@ static void vel_map_rehash(Vel_Map h, int64_t bucket_cap) {
 static int64_t vel_map_find(Vel_Map h, const void* key) {
     if (h == NULL || h->bucket_cap == 0) return -1;
     int64_t mask = h->bucket_cap - 1;
-    int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind) & (uint64_t)mask);
+    int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind, h->key_ops) & (uint64_t)mask);
     for (;;) {
         int32_t slot = h->buckets[b];
         if (slot == 0) return -1;
         int64_t idx = (int64_t)slot - 1;
         const void* stored = (const char*)h->keys + (size_t)idx * (size_t)h->key_size;
-        if (vel_map_key_eq(stored, key, h->key_kind)) return idx;
+        if (vel_map_key_eq(stored, key, h->key_kind, h->key_ops)) return idx;
         b = (b + 1) & mask;
     }
 }
@@ -1313,7 +1397,7 @@ static bool vel_map_insert(Vel_Map h, const void* key, const void* val) {
     vel_ops_clone(h->val_ops, (char*)h->vals + (size_t)idx * (size_t)h->val_size, val);
     h->len += 1;
     int64_t mask = h->bucket_cap - 1;
-    int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind) & (uint64_t)mask);
+    int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind, h->key_ops) & (uint64_t)mask);
     while (h->buckets[b] != 0) b = (b + 1) & mask;
     h->buckets[b] = (int32_t)(idx + 1);
     return false;
@@ -1392,5 +1476,35 @@ static void vel_map_trace_val(void* p, Vel_VisitFn visit) {
     if (h) visit(&h->obj);
 }
 
-static const Vel_TypeOps vel_ops_Map = { (int64_t)sizeof(Vel_Map), vel_map_clone_val, vel_map_drop_val, vel_map_trace_val };
+static bool vel_map_eq_val(const void* a, const void* b) {
+    Vel_Map x = *(Vel_Map const*)a;
+    Vel_Map y = *(Vel_Map const*)b;
+    if (x == y) return true;
+    if (!x || !y || x->len != y->len) return false;
+    for (int64_t i = 0; i < x->len; i++) {
+        const void* key = (const char*)x->keys + (size_t)i * (size_t)x->key_size;
+        const void* val = (const char*)x->vals + (size_t)i * (size_t)x->val_size;
+        int64_t j = vel_map_find(y, key);
+        if (j < 0) return false;
+        const void* other = (const char*)y->vals + (size_t)j * (size_t)y->val_size;
+        if (!vel_ops_eq(x->val_ops, val, other)) return false;
+    }
+    return true;
+}
+
+static int64_t vel_map_hash_val(const void* a) {
+    Vel_Map x = *(Vel_Map const*)a;
+    if (!x) return 1;
+    uint64_t total = 0;
+    for (int64_t i = 0; i < x->len; i++) {
+        const void* key = (const char*)x->keys + (size_t)i * (size_t)x->key_size;
+        const void* val = (const char*)x->vals + (size_t)i * (size_t)x->val_size;
+        uint64_t kh = vel_map_hash_key(key, x->key_kind, x->key_ops);
+        int64_t vh = vel_ops_hash(x->val_ops, val);
+        total += vel_map_mix(kh ^ ((uint64_t)vh * UINT64_C(0x9e3779b97f4a7c15)));
+    }
+    return (int64_t)vel_map_mix(total ^ (uint64_t)x->len);
+}
+
+static const Vel_TypeOps vel_ops_Map = { (int64_t)sizeof(Vel_Map), vel_map_clone_val, vel_map_drop_val, vel_map_trace_val, vel_map_eq_val, vel_map_hash_val };
 `;

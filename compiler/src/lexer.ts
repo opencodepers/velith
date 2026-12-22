@@ -197,6 +197,13 @@ export function tokenize(file: string, source: string): Token[] {
       const l = line;
       const c = col;
       const o = i;
+      // A digit directly after `.` is a tuple field index, not a float literal:
+      // `pair.0.1` is `.`, `0`, `.`, `1`.
+      if (tokens[tokens.length - 1]?.kind === ".") {
+        while (i < n && /[0-9_]/.test(source[i]!)) bump();
+        push("int", l, c, o);
+        continue;
+      }
       let isFloat = false;
       const readDigits = (): void => {
         while (i < n && /[0-9_]/.test(source[i]!)) bump();

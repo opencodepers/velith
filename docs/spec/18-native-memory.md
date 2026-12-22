@@ -120,12 +120,15 @@ their value stays readable). A long loop that creates and drops recursive
 values therefore reaches a bounded peak and ends with zero live allocations;
 it does not leak forever.
 
-The cycle collector is in the C runtime. The Wasm back end keeps its v0.5
-rule: acyclic reference counting frees at scope end, but Wasm reference
-cycles (including cycles through closures) are still a known limit and are
-not collected in v0.17.
+The C collector lives in the C runtime (v0.17). Since v0.19 the Wasm back
+end has a generated trial-deletion collector with the same rule: object headers
+carry a trial/mark field in the previously reserved header word, generated
+`gc_trace`/`gc_visit`/`gc_free` dispatch walks structs, enums, lists, maps, sets
+and closure captures by kind id, and `gc_maybe` runs at function entry and loop
+headers after 1024 allocations. Marked reachable cycles stay alive; unmarked
+cycles have their payload buffers and blocks returned to the free list.
 
-## What is freed and what is not (C, v0.17)
+## What is freed and what is not (C v0.17, Wasm v0.19)
 
 Freed at their last drop (or by the cycle collector for cyclic garbage):
 
@@ -158,8 +161,11 @@ Not freed / limits:
 - The C library allocator may keep freed blocks cached for reuse; `free` is
   called for every live allocation. The runtime does not force memory back to
   the OS after every drop.
-- Wasm reference cycles are not collected (known limit above). Wasm linear
-  memory itself never shrinks.
+- Wasm linear memory itself never shrinks; freed blocks are reused from the
+  free list. Wasm reference cycles are collected since v0.19 (see chapter 04
+  and `compiler/tests/v019.test.ts`); host-created lists/maps are raw values
+  outside the managed kind table, while host-created strings are stamped as
+  strings.
 - The cycle collector visits every live managed object at a collection point.
   The allocation threshold keeps this small in normal code; programs that
   keep very large live heaps and allocate in tight loops pay a proportional
@@ -204,3 +210,16 @@ and enums/structs.
 - `unsafe`, raw pointers, manual allocation and the C ABI layer (phase 2).
 - Shrinking Wasm linear memory.
 - A configurable GC threshold exposed to user programs.
+
+## Wasm cycle collection proof (v0.19)
+
+`compiler/tests/v019.test.ts` builds a Wasm program that creates a `Node` with
+a `String` field and a `List<Node>` field, pushes a clone of itself into that
+list in a loop (a real struct/list reference cycle), and repeats 1,200 and
+12,000 times. The module is instantiated directly and its memory page count is
+checked: both runs end at 1 page with output `1`, so the heap stays flat. A
+second test keeps one reachable cycle alive while allocating 3,000 garbage
+cycles; after collection the live cycle still prints its tag, name and child
+values on Wasm and matches C output. Each loop also drops its locals through
+normal reference counting, so the test isolates cycles rather than ordinary
+scopes.

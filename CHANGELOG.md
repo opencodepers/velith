@@ -13,6 +13,41 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.19.0] - 2026-12-22
+
+Closes the remaining language limits on both C and Wasm back ends: tuples and
+destructuring, collection equality/hash, user struct keys, first-class
+functions and Wasm cycle collection.
+
+### Added
+
+- Tuples: `(T1, T2)` types, `(a, b)` expressions, fields `.0`/`.1`, signatures,
+  printing and deep `==`/`!=`. Tuple patterns in `let`, `var` and `for`,
+  nested patterns and `_`; E0329 for arity/non-tuple and E0301 for slot type.
+- Deep `==`/`!=` on `List<T>`, `Map<K, V>`, `Set<T>` and tuples; maps and sets
+  compare order-independently. `hash` built-in for these types and user keys.
+- Struct `Map`/`Set` keys when the struct declares `fn (k: K) hash() -> Int`
+  and `fn (k: K) eq(other: K) -> Bool`; E0328 names the missing method.
+- Anonymous `fn (x: Int) -> T { ... }` expressions with implicit last-expression
+  return and captures; method references as values; built-ins as values;
+  arbitrary callee calls (`fs[0](7)`, `box.f(4)`, `get_or(k, f)(x)`).
+- Wasm cycle collection: generated trial-deletion collector over a linear heap
+  with kind ids, trace/visit/free dispatch, loop/function safe points and a
+  1024-allocation budget. A 12,000-cycle loop stays at one memory page.
+- Playground preset **Map and Set** now uses a `WordKey` struct key, tuples with
+  destructuring and an anonymous function; `playground.html` accepts
+  `?preset=<id>&run=1`; new `docs/language-v019.html` guide.
+- `compiler/tests/v019.test.ts` (10 tests) covers all features, error cases,
+  C/Wasm parity and the Wasm flat-memory cycle harness.
+
+### Changed
+
+- `list_new` and `map_new` runtime helpers stamp object kind ids; cloned
+  structs/enums and host-created strings are tracked by the Wasm collector.
+- Spec chapters 02, 03, 04, 12, 17 and 18 document the new semantics and remove
+  the old limits that no longer apply.
+- Version bumped to 0.19.0.
+
 ## [0.18.0] - 2026-12-22
 
 Phase 6 starts with a real package ecosystem: lockfile, git and registry

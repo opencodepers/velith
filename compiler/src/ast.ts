@@ -81,9 +81,14 @@ export interface Block extends Node {
 
 export type Stmt = LetStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | NestedFnStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprStmt;
 
+export type BindPattern =
+  | { kind: "name"; name: Ident; pos: Pos }
+  | { kind: "wildcard"; pos: Pos }
+  | { kind: "tuple"; elems: BindPattern[]; pos: Pos };
+
 export interface LetStmt extends Node {
   kind: "let" | "var";
-  name: Ident;
+  pattern: BindPattern;
   type: TypeExpr | null;
   init: Expr;
 }
@@ -110,7 +115,7 @@ export interface WhileStmt extends Node {
 
 export interface ForStmt extends Node {
   kind: "for";
-  name: Ident;
+  pattern: BindPattern;
   iterable: Expr;
   body: Block;
 }
@@ -160,7 +165,9 @@ export type Expr =
   | IndexExpr
   | IfExpr
   | InterpExpr
-  | TryExpr;
+  | TryExpr
+  | TupleExpr
+  | FnExpr;
 
 export interface IntLit extends Node {
   kind: "int";
@@ -192,6 +199,8 @@ export interface IdentExpr extends Node {
 export interface CallExpr extends Node {
   kind: "call";
   callee: string;
+  /** Present when the callee is an arbitrary expression, for example `fs[0](x)`. */
+  calleeExpr?: Expr;
   args: Expr[];
   calleePos: Pos;
   calleeEndCol?: number;
@@ -246,6 +255,8 @@ export interface VariantExpr extends Node {
   enumPos: Pos;
   variant: Ident;
   args: Expr[];
+  /** True when the source wrote `alias::fn(...)` with an argument list. */
+  called?: boolean;
 }
 
 export interface Pattern {
@@ -289,6 +300,20 @@ export interface IfExpr extends Node {
 export interface InterpExpr extends Node {
   kind: "interp";
   parts: (string | Expr)[];
+}
+
+/** Tuple construction: `(a, b, ...)` with at least two elements. */
+export interface TupleExpr extends Node {
+  kind: "tuple";
+  elems: Expr[];
+}
+
+/** Anonymous function expression `fn (x: Int) -> Int { ... }`. */
+export interface FnExpr extends Node {
+  kind: "fn_expr";
+  params: Param[];
+  returnType: TypeExpr | null;
+  body: Block;
 }
 
 /** Postfix error propagation: `expr?` (v0.15). */

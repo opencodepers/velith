@@ -10,6 +10,7 @@
 // W0507 function is never called
 
 import type {
+  BindPattern,
   Block,
   EnumDecl,
   Expr,
@@ -261,7 +262,7 @@ class LintWalker {
       case "var": {
         this.visitExpr(s.init);
         if (s.type) this.visitType(s.type);
-        this.declareBinding(s.name.name, s.name.pos, true);
+        this.declarePattern(s.pattern, true);
         return;
       }
       case "assign": {
@@ -280,7 +281,7 @@ class LintWalker {
       case "for": {
         this.visitExpr(s.iterable);
         this.scopes.push([]);
-        this.declareBinding(s.name.name, s.name.pos, false);
+        this.declarePattern(s.pattern, false);
         this.visitBlock(s.body, true);
         this.scopes.pop();
         return;
@@ -312,6 +313,11 @@ class LintWalker {
     this.markImport(p.enumName.name);
   }
 
+  private declarePattern(p: BindPattern, reportUnused: boolean): void {
+    if (p.kind === "name") this.declareBinding(p.name.name, p.name.pos, reportUnused);
+    else if (p.kind === "tuple") for (const el of p.elems) this.declarePattern(el, reportUnused);
+  }
+
   private visitExpr(e: Expr): void {
     switch (e.kind) {
       case "int":
@@ -332,8 +338,9 @@ class LintWalker {
         for (const part of e.parts) if (typeof part !== "string") this.visitExpr(part);
         return;
       case "call": {
-        if (e.callee.includes("::")) this.markImport(e.callee);
-        else if (e.callee !== "print" && e.callee !== "len" && e.callee !== "str" && e.callee !== "to_string" && e.callee !== "int" && e.callee !== "float" && e.callee !== "assert" && e.callee !== "push" && e.callee !== "map" && e.callee !== "filter" && e.callee !== "fold") {
+        if (e.calleeExpr) this.visitExpr(e.calleeExpr);
+        else if (e.callee.includes("::")) this.markImport(e.callee);
+        else if (e.callee !== "print" && e.callee !== "len" && e.callee !== "str" && e.callee !== "to_string" && e.callee !== "int" && e.callee !== "float" && e.callee !== "assert" && e.callee !== "push" && e.callee !== "map" && e.callee !== "filter" && e.callee !== "fold" && e.callee !== "hash") {
           if (e.callee !== this.currentTopFn?.name) {
             const target = this.topFns.find((f) => f.name === e.callee);
             if (target) target.calledByOther = true;
@@ -385,6 +392,18 @@ class LintWalker {
       case "list":
         for (const el of e.elems) this.visitExpr(el);
         return;
+      case "tuple":
+        for (const el of e.elems) this.visitExpr(el);
+        return;
+      case "fn_expr": {
+        for (const p of e.params) this.visitType(p.type);
+        if (e.returnType) this.visitType(e.returnType);
+        this.scopes.push([]);
+        for (const p of e.params) this.declareBinding(p.name.name, p.name.pos, true);
+        this.visitBlock(e.body, true);
+        this.scopes.pop();
+        return;
+      }
       case "index":
         this.visitExpr(e.base);
         this.visitExpr(e.index);

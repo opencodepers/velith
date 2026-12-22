@@ -1313,3 +1313,33 @@ widely, so the suggestion is **Velithra** (free on all three registries on
   value.
 - `docs/spec/02-syntax.md`: added the overflow rule (D-0009) and clarified
   that division and remainder by zero is a runtime error on `Int` only.
+
+## D-0042: Tuples, collection equality, user keys, first-class functions and Wasm cycles
+
+Date: 2026-12-22. Status: accepted.
+
+- Tuples have two or more slots. The type is `(T1, T2)`, construction is
+  `(a, b)`, slots are `.0`/`.1`, and printing is `(a, b)` without quotes.
+  The checker lowers each tuple type to a synthetic struct `__Tuple_...` with
+  a generated string helper `__vel_tuple_str_N`; arity/non-tuple patterns are
+  E0329 and slot type mismatches are E0301.
+- `==`/`!=` on lists, maps, sets and tuples lower to the `eq` builtin; map/set
+  comparison is order-independent and deep. `hash` is deterministic and
+  consistent with equality. The C back end uses `Vel_TypeOps.eq/hash`; Wasm
+  generates per-type helpers.
+- A struct can key a `Map` or be in a `Set` when it declares
+  `fn (k: K) hash() -> Int` and `fn (k: K) eq(other: K) -> Bool`. Missing
+  methods give E0328 naming the method. The convention is trait-like without
+  adding a trait keyword.
+- Anonymous functions are `fn (x: Int) -> T { ... }`; the trailing expression
+  is the result and captures use the existing closure machinery. Methods used
+  without `()` are bound values; built-ins become synthetic closures when used
+  as values; `CallExpr.calleeExpr` allows arbitrary callee expressions.
+- Wasm cycle collection uses trial deletion in the shared header word (trial
+  and mark share one 32-bit field; free blocks are kind `-1`, raw buffers kind
+  `0`, strings kind `1`, concrete types `2+i`, closures after them). The
+  collector runs at function entry and loop headers after 1024 allocations,
+  marks reachable objects, prunes garbage references and frees payload buffers
+  and blocks to the free list. Linear memory does not shrink; tests prove a
+  flat page count.
+

@@ -6,6 +6,7 @@ import type { Pos } from "./diagnostics.ts";
 import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
 import { TENSOR_PREFIX } from "./tensor.ts";
 import { exprType, isListType, listElemType, isMapType, isSetType, mapTypeParts, setElemType, parseFnType } from "./ir.ts";
+import type { BindPattern } from "./ast.ts";
 import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
 const BUILTIN_CALLS = new Set([
@@ -13,7 +14,7 @@ const BUILTIN_CALLS = new Set([
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
   "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
-  "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
+  "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random", "hash",
 ]);
 
 class IrBuilder {
@@ -23,6 +24,11 @@ class IrBuilder {
   private extraEnums: IrEnum[] = [];
   private enumNames = new Map<string, string>();
   private enumShapes = new Map<string, { base: string; variants: { name: string; fields: Type[] }[] }>();
+  private extraStructs = new Map<string, IrStruct>();
+  private tupleParts = new Map<string, IrType[]>();
+  private tupleStrFns = new Map<string, string>();
+  private builtinWrapperCount = 0;
+  private methodRefCount = 0;
   private freshBind = 0;
 
   constructor(res: CheckResult) {
@@ -57,6 +63,16 @@ class IrBuilder {
         return `Map<${this.irTypeFrom(r.key)},${this.irTypeFrom(r.value)}>`;
       case "Set":
         return `Set<${this.irTypeFrom(r.elem)}>`;
+      case "Tuple": {
+        const parts = r.elems.map((e) => this.irTypeFrom(e));
+        const name = `__Tuple_${parts.map((p) => p.replace(/[^A-Za-z0-9]/g, "_")).join("__")}`;
+        if (!this.extraStructs.has(name)) {
+          this.tupleParts.set(name, parts);
+          const st: IrStruct = { name, fields: parts.map((t, k) => ({ name: `_${k}`, type: t })) };
+          this.extraStructs.set(name, st);
+        }
+        return name;
+      }
       case "Fn":
         return `fn(${r.params.map((p) => this.irTypeFrom(p)).join(",")})->${this.irTypeFrom(r.ret)}`;
       case "Var":
@@ -80,6 +96,7 @@ class IrBuilder {
     if (r.kind === "List") return `List_${this.mangleType(r.elem)}`;
     if (r.kind === "Map") return `Map_${this.mangleType(r.key)}_${this.mangleType(r.value)}`;
     if (r.kind === "Set") return `Set_${this.mangleType(r.elem)}`;
+    if (r.kind === "Tuple") return `Tuple_${r.elems.map((e) => this.mangleType(e)).join("_")}`;
     if (r.kind === "Enum" && r.args.length > 0) return `${r.name}_${r.args.map((a) => this.mangleType(a)).join("_")}`;
     if (r.kind === "Enum" || r.kind === "Struct") return r.name.replace(/[^A-Za-z0-9]/g, "_");
     if (r.kind === "Fn") return `Fn_${r.params.map((p) => this.mangleType(p)).join("_")}_${this.mangleType(r.ret)}`;
@@ -129,6 +146,9 @@ class IrBuilder {
     if (p.kind === "Set" && a.kind === "Set") {
       this.matchPattern(p.elem, a.elem, out);
     }
+    if (p.kind === "Tuple" && a.kind === "Tuple") {
+      for (let k = 0; k < p.elems.length && k < a.elems.length; k++) this.matchPattern(p.elems[k]!, a.elems[k]!, out);
+    }
     if (p.kind === "Fn" && a.kind === "Fn") {
       for (let k = 0; k < p.params.length && k < a.params.length; k++) this.matchPattern(p.params[k]!, a.params[k]!, out);
       this.matchPattern(p.ret, a.ret, out);
@@ -157,6 +177,7 @@ class IrBuilder {
       if (sig.typeParams.length > 0) continue;
       this.functions.push(this.buildFunction(sig, sig.name, new Map()));
     }
+    structs.push(...this.extraStructs.values());
     return { functions: this.functions, structs, enums: [...enums, ...this.extraEnums] };
   }
 
@@ -188,56 +209,101 @@ class IrBuilder {
   // ---- statements ----
 
   block(b: Block, subst: Map<string, Type>): IrBlock {
-    return { stmts: b.stmts.filter((s) => s.kind !== "nested_fn").map((s) => this.stmt(s, subst)) };
+    const stmts: IrStmt[] = [];
+    for (const s of b.stmts) {
+      if (s.kind === "nested_fn") continue;
+      stmts.push(...this.stmt(s, subst));
+    }
+    return { stmts };
   }
 
   private ifStmt(s: IfStmt, subst: Map<string, Type>): IrStmt {
     let elseBlock: IrBlock | null = null;
     if (s.else) {
       if ("stmts" in s.else) elseBlock = this.block(s.else, subst);
-      else elseBlock = { stmts: [this.ifStmt(s.else, subst)] };
+      else elseBlock = { stmts: [...this.stmt(s.else, subst)] };
     }
     return { kind: "if", cond: this.expr(s.cond, subst), then: this.block(s.then, subst), else: elseBlock, pos: s.pos };
   }
 
-  private stmt(s: Stmt, subst: Map<string, Type>): IrStmt {
+  private destructurePattern(pattern: BindPattern, base: IrExpr, mutable: boolean, pos: Pos): IrStmt[] {
+    if (pattern.kind === "wildcard") return [];
+    if (pattern.kind === "name") {
+      return [{ kind: "let", name: pattern.name.name, mutable, type: exprType(base), init: base, pos: pattern.name.pos }];
+    }
+    const baseType = exprType(base);
+    const parts = this.tupleParts.get(baseType);
+    if (!parts) throw new Error(`internal error: cannot destructure non-tuple IR type ${baseType}`);
+    const out: IrStmt[] = [];
+    for (let k = 0; k < pattern.elems.length; k++) {
+      const field: IrExpr = { kind: "field", base, field: `_${k}`, type: parts[k]!, pos };
+      if (pattern.elems[k]!.kind === "tuple") {
+        // Bind the nested tuple once so wildcards do not re-evaluate a field.
+        const temp = `__pat_${this.freshBind++}`;
+        out.push({ kind: "let", name: temp, mutable: false, type: parts[k]!, init: field, pos });
+        out.push(...this.destructurePattern(pattern.elems[k]!, { kind: "var", name: temp, type: parts[k]!, pos }, mutable, pos));
+      } else {
+        out.push(...this.destructurePattern(pattern.elems[k]!, field, mutable, pos));
+      }
+    }
+    return out;
+  }
+
+  private stmt(s: Stmt, subst: Map<string, Type>): IrStmt[] {
     switch (s.kind) {
       case "let":
       case "var": {
         const init = this.expr(s.init, subst);
-        return { kind: "let", name: s.name.name, mutable: s.kind === "var", type: exprType(init), init, pos: s.name.pos };
+        const mutable = s.kind === "var";
+        if (s.pattern.kind === "name") {
+          return [{ kind: "let", name: s.pattern.name.name, mutable, type: exprType(init), init, pos: s.pattern.name.pos }];
+        }
+        if (s.pattern.kind === "wildcard") {
+          return [{ kind: "expr", expr: init, pos: s.pos }];
+        }
+        const temp = `__pat_${this.freshBind++}`;
+        const first: IrStmt = { kind: "let", name: temp, mutable: false, type: exprType(init), init, pos: s.pos };
+        const base: IrExpr = { kind: "var", name: temp, type: exprType(init), pos: s.pos };
+        return [first, ...this.destructurePattern(s.pattern, base, mutable, s.pos)];
       }
       case "assign": {
         const value = this.expr(s.value, subst);
         const target = s.target;
         if (target.kind === "field") {
           const t = this.expr(target, subst);
-          return { kind: "field_assign", target: t, field: target.field.name, fieldType: exprType(t), value, pos: s.pos };
+          return [{ kind: "field_assign", target: t, field: target.field.name, fieldType: exprType(t), value, pos: s.pos }];
         }
         if (target.kind !== "ident") throw new Error("internal error: bad assignment target");
-        return { kind: "assign", name: target.name, type: exprType(value), value, pos: s.pos };
+        return [{ kind: "assign", name: target.name, type: exprType(value), value, pos: s.pos }];
       }
       case "if":
-        return this.ifStmt(s, subst);
+        return [this.ifStmt(s, subst)];
       case "while":
-        return { kind: "while", cond: this.expr(s.cond, subst), body: this.block(s.body, subst), pos: s.pos };
+        return [{ kind: "while", cond: this.expr(s.cond, subst), body: this.block(s.body, subst), pos: s.pos }];
       case "for": {
         const iterable = this.expr(s.iterable, subst);
         const varType = listElemType(exprType(iterable));
         if (varType === null) throw new Error("internal error: for loop over a non-list");
-        return { kind: "for", varName: s.name.name, varType, iterable, body: this.block(s.body, subst), pos: s.pos };
+        const body = this.block(s.body, subst);
+        if (s.pattern.kind === "name") {
+          return [{ kind: "for", varName: s.pattern.name.name, varType, iterable, body, pos: s.pos }];
+        }
+        const temp = `__for_${this.freshBind++}`;
+        const base: IrExpr = { kind: "var", name: temp, type: varType, pos: s.pos };
+        const prefix = s.pattern.kind === "tuple" ? this.destructurePattern(s.pattern, base, false, s.pos) : [];
+        return [{ kind: "for", varName: temp, varType, iterable, body: { stmts: [...prefix, ...body.stmts] }, pos: s.pos }];
       }
       case "return": {
-        if (!s.value) return { kind: "return", value: null, valueType: "Unit", pos: s.pos };
+        if (!s.value) return [{ kind: "return", value: null, valueType: "Unit", pos: s.pos }];
         const value = this.expr(s.value, subst);
-        return { kind: "return", value, valueType: exprType(value), pos: s.pos };
+        return [{ kind: "return", value, valueType: exprType(value), pos: s.pos }];
       }
       case "break":
-        return { kind: "break", pos: s.pos };
+        return [{ kind: "break", pos: s.pos }];
       case "continue":
-        return { kind: "continue", pos: s.pos };
+        return [{ kind: "continue", pos: s.pos }];
       case "expr_stmt":
-        return { kind: "expr", expr: this.expr(s.expr, subst), pos: s.pos };
+        return [{ kind: "expr", expr: this.expr(s.expr, subst), pos: s.pos }];
       case "nested_fn":
         throw new Error("internal error: nested function statement was not removed");
     }
@@ -339,6 +405,120 @@ class IrBuilder {
     };
   }
 
+  private tupleStrFn(tupleType: IrType, pos: Pos): string {
+    const cached = this.tupleStrFns.get(tupleType);
+    if (cached) return cached;
+    const parts = this.tupleParts.get(tupleType);
+    if (!parts) throw new Error(`internal error: ${tupleType} is not a tuple struct`);
+    const name = `__vel_tuple_str_${this.tupleStrFns.size}`;
+    this.tupleStrFns.set(tupleType, name);
+    const base: IrExpr = { kind: "var", name: "__t", type: tupleType, pos };
+    const pieces: IrExpr[] = [{ kind: "string", value: "(", pos }];
+    for (let k = 0; k < parts.length; k++) {
+      if (k > 0) pieces.push({ kind: "string", value: ", ", pos });
+      const field: IrExpr = { kind: "field", base, field: `_${k}`, type: parts[k]!, pos };
+      if (this.tupleParts.has(parts[k]!)) {
+        pieces.push(this.tupleStrCall(field, pos));
+      } else {
+        pieces.push({ kind: "builtin", name: "str", args: [field], argTypes: [parts[k]!], type: "String", pos });
+      }
+    }
+    pieces.push({ kind: "string", value: ")", pos });
+    let acc = pieces[0]!;
+    for (let k = 1; k < pieces.length; k++) acc = this.concatExpr(acc, pieces[k]!, pos);
+    const fn: IrFunction = {
+      name,
+      params: [{ name: "__t", type: tupleType }],
+      returnType: "String",
+      body: { stmts: [{ kind: "return", value: acc, valueType: "String", pos }] },
+      pos,
+    };
+    this.functions.push(fn);
+    return name;
+  }
+
+  private tupleStrCall(arg: IrExpr, pos: Pos): IrExpr {
+    const type = exprType(arg);
+    const name = this.tupleStrFn(type, pos);
+    return { kind: "call", name, args: [arg], type: "String", pos };
+  }
+
+  private makeBuiltinClosure(name: string, fnType: IrType, pos: Pos): IrExpr {
+    const { params, ret } = parseFnType(fnType);
+    const pnames = params.map((_, k) => `__bp${k}`);
+    const vars: IrExpr[] = params.map((t, k) => ({ kind: "var", name: pnames[k]!, type: t, pos }));
+    const fnName = `__vel_builtin_${name}_${this.builtinWrapperCount++}`;
+    let bodyExpr: IrExpr;
+    if (name === "print") {
+      bodyExpr = { kind: "print", arg: vars[0]!, argType: params[0]!, pos };
+    } else if (name === "push") {
+      const elemType = listElemType(params[0]!);
+      if (elemType === null) throw new Error("internal error: push builtin value without a list");
+      bodyExpr = { kind: "push", list: vars[0]!, value: vars[1]!, elemType, pos };
+    } else if (name === "map" || name === "filter") {
+      const elemType = listElemType(params[0]!);
+      if (elemType === null) throw new Error(`internal error: ${name} builtin value without a list`);
+      const fnType2 = params[1]!;
+      if (name === "map") {
+        const outType = listElemType(ret);
+        if (outType === null) throw new Error("internal error: map builtin value without a list result");
+        bodyExpr = { kind: "map", list: vars[0]!, fn: vars[1]!, fnType: fnType2, elemType, outType, type: ret, pos };
+      } else {
+        bodyExpr = { kind: "filter", list: vars[0]!, fn: vars[1]!, fnType: fnType2, elemType, type: ret, pos };
+      }
+    } else if (name === "fold") {
+      const elemType = listElemType(params[0]!);
+      if (elemType === null) throw new Error("internal error: fold builtin value without a list");
+      bodyExpr = { kind: "fold", list: vars[0]!, init: vars[1]!, fn: vars[2]!, fnType: params[2]!, elemType, accType: params[1]!, type: ret, pos };
+    } else {
+      bodyExpr = {
+        kind: "builtin",
+        name: name === "to_string" ? "str" : name,
+        args: vars,
+        argTypes: params,
+        type: ret,
+        pos,
+      };
+    }
+    const stmts: IrStmt[] = ret === "Unit" ? [{ kind: "expr", expr: bodyExpr, pos }] : [{ kind: "return", value: bodyExpr, valueType: ret, pos }];
+    this.functions.push({
+      name: fnName,
+      params: params.map((t, k) => ({ name: pnames[k]!, type: t })),
+      returnType: ret,
+      body: { stmts },
+      pos,
+    });
+    return { kind: "closure", fnName, fnType, captures: [], type: fnType, pos };
+  }
+
+  private makeMethodRefClosure(e: Extract<Expr, { kind: "field" }>, sig: FnSig, subst: Map<string, Type>): IrExpr {
+    const fnType = this.exprType(e, subst);
+    const base = this.expr(e.base, subst);
+    const baseType = exprType(base);
+    const params = sig.params.slice(1).map((t, k) => ({ name: `__mp${k}`, type: this.irType(t, subst) }));
+    const returnType = this.irType(sig.returnType, subst);
+    const fnName = `__vel_mref_${this.methodRefCount++}`;
+    const selfVar: IrExpr = { kind: "var", name: "__self", type: baseType, pos: e.pos };
+    const argVars: IrExpr[] = params.map((p) => ({ kind: "var", name: p.name, type: p.type, pos: e.pos }));
+    const call: IrExpr = { kind: "call", name: sig.name, args: [selfVar, ...argVars], type: returnType, pos: e.pos };
+    this.functions.push({
+      name: fnName,
+      params,
+      returnType,
+      body: { stmts: [{ kind: "return", value: call, valueType: returnType, pos: e.pos }] },
+      captures: [{ name: "__self", type: baseType }],
+      pos: e.pos,
+    });
+    return {
+      kind: "closure",
+      fnName,
+      fnType,
+      captures: [{ name: "__self", type: baseType, value: base }],
+      type: fnType,
+      pos: e.pos,
+    };
+  }
+
   expr(e: Expr, subst: Map<string, Type>): IrExpr {
     switch (e.kind) {
       case "int":
@@ -351,16 +531,50 @@ class IrBuilder {
       case "string":
         return { kind: "string", value: e.value, pos: e.pos };
       case "ident": {
+        const builtinType = this.res.builtinValues.get(e);
+        if (builtinType) {
+          return this.makeBuiltinClosure(e.name, this.exprType(e, subst), e.pos);
+        }
         const sig = this.res.fnRefs.get(e);
         if (sig) return this.makeClosure(sig, this.exprType(e, subst), e.pos, subst);
         return { kind: "var", name: e.name, type: this.exprType(e, subst), pos: e.pos };
       }
       case "method_call": {
+        const fieldType = this.res.fieldCalls.get(e);
+        if (fieldType) {
+          const base = this.expr(e.base, subst);
+          const callee: IrExpr = {
+            kind: "field",
+            base,
+            field: e.method.name,
+            type: this.irType(fieldType, subst),
+            pos: e.method.pos,
+          };
+          const args = e.args.map((a) => this.expr(a, subst));
+          return { kind: "call_fn", callee, fnType: exprType(callee), args, type: this.exprType(e, subst), pos: e.pos };
+        }
         const baseType = resolve(this.res.exprTypes.get(e.base)!);
         if (baseType.kind === "Enum" && (baseType.name === "Result" || baseType.name === "Option")) {
           return this.unwrapExpr(e, baseType, subst);
         }
         const fullBase = resolveFully(substitute(this.res.exprTypes.get(e.base)!, subst));
+        if (fullBase.kind === "List" && (e.method.name === "map" || e.method.name === "filter" || e.method.name === "fold")) {
+          const list = this.expr(e.base, subst);
+          const elemType = this.irTypeFrom(fullBase.elem);
+          const type = this.exprType(e, subst);
+          if (e.method.name === "fold") {
+            const init = this.expr(e.args[0]!, subst);
+            const fn = this.expr(e.args[1]!, subst);
+            return { kind: "fold", list, init, fn, fnType: exprType(fn), elemType, accType: exprType(init), type, pos: e.pos };
+          }
+          const fn = this.expr(e.args[0]!, subst);
+          const fnType = exprType(fn);
+          if (e.method.name === "map") {
+            const outType = parseFnType(fnType).ret;
+            return { kind: "map", list, fn, fnType, elemType, outType, type, pos: e.pos };
+          }
+          return { kind: "filter", list, fn, fnType, elemType, type, pos: e.pos };
+        }
         if (fullBase.kind === "Map" || fullBase.kind === "Set") {
           const container = fullBase.kind === "Map" ? "map" : "set";
           const keyType = fullBase.kind === "Map" ? this.irTypeFrom(fullBase.key) : this.irTypeFrom(fullBase.elem);
@@ -384,9 +598,23 @@ class IrBuilder {
         return { kind: "call", name: sig.name, args: [base, ...args], type: this.exprType(e, subst), pos: e.pos };
       }
       case "call": {
+        if (e.calleeExpr) {
+          const args = e.args.map((a) => this.expr(a, subst));
+          const callee = this.expr(e.calleeExpr, subst);
+          const fnType = exprType(callee);
+          return { kind: "call_fn", callee, fnType, args, type: this.exprType(e, subst), pos: e.pos };
+        }
         if (e.callee === "print") {
           const arg = this.expr(e.args[0]!, subst);
+          if (this.tupleParts.has(exprType(arg))) {
+            const text = this.tupleStrCall(arg, e.pos);
+            return { kind: "print", arg: text, argType: "String", pos: e.pos };
+          }
           return { kind: "print", arg, argType: exprType(arg), pos: e.pos };
+        }
+        if ((e.callee === "str" || e.callee === "to_string") && e.args.length === 1) {
+          const arg = this.expr(e.args[0]!, subst);
+          if (this.tupleParts.has(exprType(arg))) return this.tupleStrCall(arg, e.pos);
         }
         if (e.callee === "push") {
           const list = this.expr(e.args[0]!, subst);
@@ -467,6 +695,21 @@ class IrBuilder {
           const args = isRev ? [right, left] : [left, right];
           return { kind: "call", name: fn, args, type: this.exprType(e, subst), pos: e.pos };
         }
+        if (e.op === "==" || e.op === "!=") {
+          const operandType = resolveFully(substitute(this.res.exprTypes.get(e.left)!, subst));
+          if (operandType.kind === "List" || operandType.kind === "Map" || operandType.kind === "Set" || operandType.kind === "Tuple") {
+            const eq: IrExpr = {
+              kind: "builtin",
+              name: "eq",
+              args: [left, right],
+              argTypes: [exprType(left), exprType(right)],
+              type: "Bool",
+              pos: e.pos,
+            };
+            if (e.op === "==") return eq;
+            return { kind: "unary", op: "!", operand: eq, type: "Bool", operandType: "Bool", pos: e.pos };
+          }
+        }
         return { kind: "binary", op: e.op, left, right, type: this.exprType(e, subst), operandType: exprType(left), pos: e.pos };
       }
       case "struct_lit": {
@@ -478,8 +721,24 @@ class IrBuilder {
         return { kind: "struct_lit", name: e.structName, fields, type: e.structName, pos: e.pos };
       }
       case "field": {
+        const mref = this.res.methodRefs.get(e);
+        if (mref) return this.makeMethodRefClosure(e, mref, subst);
         const base = this.expr(e.base, subst);
-        return { kind: "field", base, field: e.field.name, type: this.exprType(e, subst), pos: e.pos };
+        const fieldName = /^[0-9]+$/.test(e.field.name) ? `_${e.field.name}` : e.field.name;
+        return { kind: "field", base, field: fieldName, type: this.exprType(e, subst), pos: e.pos };
+      }
+      case "tuple": {
+        const type = this.exprType(e, subst);
+        const parts = this.tupleParts.get(type);
+        if (!parts) throw new Error(`internal error: tuple expression has non-tuple type ${type}`);
+        const fields = e.elems.map((el, k) => ({ name: `_${k}`, type: parts[k]!, value: this.expr(el, subst) }));
+        return { kind: "struct_lit", name: type, fields, type, pos: e.pos };
+      }
+      case "fn_expr": {
+        const sig = this.res.lambdaSigs.get(e);
+        if (!sig) throw new Error("internal error: anonymous function has no signature");
+        const fnType = this.exprType(e, subst);
+        return this.makeClosure(sig, fnType, e.pos, subst);
       }
       case "variant": {
         const full = resolveFully(substitute(this.res.exprTypes.get(e)!, subst));
@@ -554,6 +813,8 @@ class IrBuilder {
             const val = this.expr(part, subst);
             if (exprType(val) === "String") {
               pieces.push(val);
+            } else if (this.tupleParts.has(exprType(val))) {
+              pieces.push(this.tupleStrCall(val, part.pos));
             } else {
               pieces.push({ kind: "builtin", name: "str", args: [val], argTypes: [exprType(val)], type: "String", pos: part.pos });
             }

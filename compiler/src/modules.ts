@@ -79,7 +79,7 @@ function virtualJoin(dir: string, rel: string): string {
 interface LoadedModule {
   path: string;
   prefix: string;
-  exports: Map<string, { canonical: string; kind: ExportKind }>;
+  exports: Map<string, { canonical: string; kind: ExportKind; arity?: number }>;
   items: Item[];
 }
 
@@ -87,7 +87,7 @@ interface FileContext {
   path: string;
   prefix: string;
   isRoot: boolean;
-  own: Map<string, { canonical: string; kind: ExportKind }>;
+  own: Map<string, { canonical: string; kind: ExportKind; arity?: number }>;
   imports: Map<string, ImportTarget>;
   localFns: Set<string>;
 }
@@ -239,7 +239,7 @@ class ModuleLoader {
     }
 
     // Build this module's export table (all top-level items are exported).
-    const own = new Map<string, { canonical: string; kind: ExportKind }>();
+    const own = new Map<string, { canonical: string; kind: ExportKind; arity?: number }>();
     for (const item of program.items) {
       if (item.kind === "fn" && item.receiver) continue;
       const orig = item.name.name;
@@ -248,7 +248,7 @@ class ModuleLoader {
         continue;
       }
       const canonical = prefix + orig;
-      own.set(orig, { canonical, kind: item.kind });
+      own.set(orig, { canonical, kind: item.kind, arity: item.kind === "fn" ? item.params.length : undefined });
     }
 
     const ctx: FileContext = { path: absPath, prefix, isRoot, own, imports, localFns: new Set() };
@@ -309,7 +309,7 @@ class ModuleLoader {
     throw err("E0406", `circular import: ${cycle}`, pos, 1, "remove one import from the cycle");
   }
 
-  private resolveModuleExport(ctx: FileContext, aliasName: string, itemName: string, pos: ImportDecl["pos"]): { canonical: string; kind: ExportKind } {
+  private resolveModuleExport(ctx: FileContext, aliasName: string, itemName: string, pos: ImportDecl["pos"]): { canonical: string; kind: ExportKind; arity?: number } {
     const target = ctx.imports.get(aliasName);
     if (!target) {
       throw err("E0406", `unknown module alias \`${aliasName}\``, pos, aliasName.length, "add `import name` at the top of the file");
@@ -473,6 +473,11 @@ class ModuleLoader {
       case "ident":
         return e;
       case "call": {
+        if (e.calleeExpr) {
+          e.calleeExpr = this.rewriteExpr(e.calleeExpr, ctx);
+          e.args = e.args.map((a) => this.rewriteExpr(a, ctx));
+          return e;
+        }
         if (!ctx.localFns.has(e.callee)) {
           const own = ctx.own.get(e.callee);
           if (own && own.kind === "fn") e.callee = own.canonical;
@@ -517,20 +522,23 @@ class ModuleLoader {
       case "variant": {
         const enumName = e.enumName;
         if (ctx.imports.has(enumName)) {
-          // Parser shape for a qualified call `alias::fn(...)`.
+          // Parser shape for a qualified call `alias::fn(...)` or a function value `alias::fn`.
           const exp = this.resolveModuleExport(ctx, enumName, e.variant.name, e.enumPos);
           if (exp.kind !== "fn") {
             throw err("E0406", `module \`${enumName}\` export \`${e.variant.name}\` is not a function`, e.variant.pos, e.variant.name.length);
           }
-          const call: Expr = {
-            kind: "call",
-            callee: exp.canonical,
-            args: e.args.map((a) => this.rewriteExpr(a, ctx)),
-            calleePos: e.enumPos,
-            calleeEndCol: e.variant.endCol,
-            pos: e.pos,
-          };
-          return call;
+          if (e.called === true || e.args.length > 0 || exp.arity === undefined || exp.arity === 0) {
+            const call: Expr = {
+              kind: "call",
+              callee: exp.canonical,
+              args: e.args.map((a) => this.rewriteExpr(a, ctx)),
+              calleePos: e.enumPos,
+              calleeEndCol: e.variant.endCol,
+              pos: e.pos,
+            };
+            return call;
+          }
+          return { kind: "ident", name: exp.canonical, pos: e.pos, endCol: e.variant.endCol };
         }
         e.enumName = this.resolveEnumName(enumName, e.enumPos, ctx);
         e.args = e.args.map((a) => this.rewriteExpr(a, ctx));
@@ -554,6 +562,14 @@ class ModuleLoader {
         e.cond = this.rewriteExpr(e.cond, ctx);
         e.thenExpr = this.rewriteExpr(e.thenExpr, ctx);
         e.elseExpr = this.rewriteExpr(e.elseExpr, ctx);
+        return e;
+      case "tuple":
+        e.elems = e.elems.map((el) => this.rewriteExpr(el, ctx));
+        return e;
+      case "fn_expr":
+        for (const p of e.params) p.type = this.rewriteType(p.type, ctx);
+        if (e.returnType) e.returnType = this.rewriteType(e.returnType, ctx);
+        this.rewriteBlock(e.body, ctx);
         return e;
       case "interp":
         e.parts = e.parts.map((p) => (typeof p === "string" ? p : this.rewriteExpr(p, ctx)));

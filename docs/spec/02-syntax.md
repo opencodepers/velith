@@ -170,12 +170,12 @@ for x in xs {
 
 `for x in list_expr { ... }` visits each element of a `List<T>` in order. Map and
 Set values are not lists; use `for key in map.keys()` or `for value in set.to_list()`
-(chapter 17). There is no tuple destructuring, so `for (key, value) in map` is not
-supported. The
-list expression is evaluated once before the loop. The loop variable `x` is
-immutable and has type `T`; it hides any outer `x` while the body runs.
-`break` and `continue` work as in `while`. The list is not changed by the
-loop; use `while` with an index to write `xs[i]`.
+(chapter 17). Since v0.19 a loop variable can also be a tuple pattern, for example
+`for (key, value) in pairs` where `pairs` is a `List<(K, V)>` (see **Tuples and
+patterns** below). The list expression is evaluated once before the loop. The
+loop variable `x` is immutable and has type `T`; it hides any outer `x` while the
+body runs. `break` and `continue` work as in `while`. The list is not changed by
+the loop; use `while` with an index to write `xs[i]`.
 
 ### `return`
 
@@ -223,11 +223,14 @@ variable inside the nested function is E0318. See
 
 A function type is written `fn(Int, String) -> Bool` or `fn() -> Unit`. It
 can annotate a binding, parameter, return type, list element, struct field or
-enum payload. A function value comes from a top-level function name or a
-nested function name, and is called with the usual `f(x)` syntax (v0.11).
-Methods and built-ins are not first-class values; generic functions as values
-and anonymous `fn(...) { ... }` expressions give clear errors
-(E0326/E0304). Recursive nested functions may capture outer values.
+enum payload. A function value comes from a top-level function name, a nested
+function name, an anonymous `fn (x: Int) -> Int { ... }` expression (v0.19),
+a method reference such as `counter.add`, or a built-in such as `hash` or
+`len`. All are called with the usual `f(x)` syntax, including arbitrary
+callee expressions like `fs[0](7)`, `box.f(4)` and `map.get_or(k, f)(x)`.
+Anonymous functions capture outer locals by value. Generic functions as
+values and non-function calls give clear errors (E0326/E0304). Recursive
+nested functions may capture outer values.
 
 ### String interpolation
 
@@ -337,9 +340,9 @@ fn main() {
   `push` through one copy is seen through all copies. `let` stops rebinding
   the variable, not `push`.
 - Lists are allocated on the heap. Both back ends free them by reference
-  counting, and the C back end also collects reference cycles (see
-  [04-memory.md](04-memory.md) and [18-native-memory.md](18-native-memory.md)).
-  Wasm reference cycles remain a known limit. Element assignment `xs[i] = v`
+  counting, and since v0.19 both the C and Wasm back ends also collect
+  reference cycles (see [04-memory.md](04-memory.md) and
+  [18-native-memory.md](18-native-memory.md)). Element assignment `xs[i] = v`
   is not in the grammar yet.
 
 ## Generic functions
@@ -482,3 +485,25 @@ significant digits (the C format `%.15g`). `Bool` prints `true` or `false`.
   A library target (planned, phase 2) does not need `main`.
 - A test file run with `velith test` does not need `main`: each `#[test]`
   function is compiled as an entry point on both back ends (v0.8).
+
+## Tuples and patterns (v0.19)
+
+A tuple has two or more values: `let pair = (1, "two")`. Its type is written
+`(Int, String)`. Read slots with `.0`, `.1`, and so on. Tuples can be used in
+`sig` parameters and return types, list elements, map values and struct fields;
+`print` formats them as `(1, two)`. Tuples support `==` and `!=` deeply.
+
+Tuple patterns work in `let`, `var` and `for`:
+
+```vel
+let (a, b) = (1, "two")
+let (n, (m, _)) = (5, (6, "ignored"))
+let pairs: List<(Int, String)> = [(1, "a"), (2, "b")]
+for (num, label) in pairs {
+    print(num + len(label))
+}
+```
+
+`_` ignores a slot. Nested patterns are allowed. A pattern with the wrong
+number of slots or a non-tuple value is E0329 with a clear help line; a slot
+with the wrong type is E0301 naming the tuple element.
