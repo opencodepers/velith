@@ -61,6 +61,8 @@ error[E0328]: Map keys must be `String`, `Int` or `Float`, found `Bool`
 | `m.insert(key, value)` | `Unit` | Adds the key or replaces the existing value for that key. A replaced value is dropped on Wasm; the key keeps its original position. |
 | `m.get(key)` | `Option<V>` | `Some(value)` when the key exists, `None` otherwise. |
 | `m.get_or(key, default)` | `V` | The stored value when the key exists, otherwise `default`. |
+| `m.get_or_insert(key, default)` | `V` | v0.23: one lookup. Returns the stored value when the key exists; otherwise inserts `default` and returns it. |
+| `m.update(key, default, fn)` | `V` | v0.23: one lookup. When the key exists, calls `fn(old)` and stores the result in place; when missing, calls `fn(default)` and inserts the result. `fn` is `fn(V) -> V`. Returns the new value. |
 | `m.remove(key)` | `Option<V>` | Removes the key and returns its old value as `Some(value)`, or `None` when the key is missing. Later keys shift down and keep their relative order. |
 | `m.contains(key)` | `Bool` | True when the key exists. |
 | `m.length()` | `Int` | Number of key/value pairs. |
@@ -71,6 +73,22 @@ error[E0328]: Map keys must be `String`, `Int` or `Float`, found `Bool`
 
 `get` and `remove` return `Option<V>`, so they work with `match`, `?`,
 `unwrap()` and `expect()` from chapter 16.
+
+`get_or_insert` and `update` are the single-lookup entry APIs added in v0.23.
+They work on C and Wasm and keep insertion order, key retention and value
+drop semantics the same as `get_or`/`insert`. In `update`, an existing key is
+updated in the table slot directly; a capture-free named function passed as
+`fn` is called directly without allocating a closure box. Use `update(key,
+default, bump)` to count in a map instead of `get_or` followed by `insert`;
+`demos/wordfreq.vel`, `benchmarks/wordfreq.vel`, `demos/budget.vel` and the
+collection examples use it. Capture-free example:
+
+```vel
+fn bump_count(n: Int) -> Int { return n + 1 }
+let counts: Map<String, Int> = Map::new()
+counts.update("fox", 0, bump_count)   // one lookup, inserts 1
+counts.update("fox", 0, bump_count)   // one lookup, stores 2 in place
+```
 
 ## Set methods
 
@@ -144,12 +162,13 @@ Iteration order is deterministic and stable on both back ends:
   1-based item ids to list indexes and resolves `done` and `remove` ids with
   `ids.get(id)`.
 - `demos/budget.vel`: `render` totals expenses per category in a
-  `Map<String, Float>` with `get_or` and `insert`, then reads the four
-  category totals back with `get_or`.
+  `Map<String, Float>` with `update` (v0.23; previously `get_or` and
+  `insert`), then reads the four category totals back with `get_or`.
 - `demos/wordfreq.vel` and `docs/wordfreq.html`: count words in a text
-  sample with `Map<String, Int>`, track distinct words with `Set<String>`,
-  sort `keys()` by count and word, and show the totals and top eight words.
-  The page runs `wordfreq.wasm` in the site design system.
+  sample with `Map<String, Int>` using `update` (v0.23; one lookup per
+  token), track distinct words with `Set<String>`, sort `keys()` by count
+  and word, and show the totals and top eight words. The page runs
+  `wordfreq.wasm` in the site design system.
 - `examples/playground/collections.vel` and the playground preset **Map and
   Set**: count words with a Map, list keys in insertion order, remove
   duplicates with a Set and look up an `Int` key.

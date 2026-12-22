@@ -1,4 +1,8 @@
 // Map-heavy word frequency over a generated token stream, 3 passes.
+fn bump_count(n: Int) -> Int {
+    return n + 1
+}
+
 fn main() {
     let tokens = 1000000
     let vocab = 4096
@@ -13,7 +17,7 @@ fn main() {
         while i < tokens {
             x = (x * 1664525 + 1013904223) % 2147483648
             let word = "w" + from_int(x % vocab)
-            counts.insert(word, counts.get_or(word, 0) + 1)
+            counts.update(word, 0, bump_count)
             i = i + 1
         }
         unique = counts.length()

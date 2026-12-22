@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JSON in the browser · Velith</title>
+  <meta name="description" content="Parse and re-serialize JSON in your browser with Velith's real compiler, std::json::parse_text and a WebAssembly module built on this page.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>JSON in the browser</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Demo / Real browser compile · v0.23.0</p>
+    <h1 class="display">Parse JSON, <em>the same in the browser.</em></h1>
+    <p class="lead"><code>std::json</code> is pure text on C and Wasm. This page compiles a small Velith program with the real compiler bundle, runs the Wasm build with <code>json::parse_text</code>, and prints the parsed document re-serialized by <code>json::serialize</code>. Invalid input returns a normal <code>Result::Err</code>.</p>
+    <p class="built">Source is compiled in this browser tab. <a href="playground.html">open the playground</a> · <a href="benchmarks.html">benchmarks</a> · <a href="index.html">back to demos</a></p>
+
+    <div class="tool-grid app-layout">
+      <section class="tool-card" aria-labelledby="json-title">
+        <div class="tool-head">
+          <span class="label" id="json-title">JSON text</span>
+          <span class="meta">std::json::parse_text in Wasm</span>
+        </div>
+        <label class="sr-only" for="json-text">JSON text to parse</label>
+        <textarea id="json-text" class="wordfreq-input" rows="10" autocomplete="off" spellcheck="false" aria-describedby="json-status">{
+  "name": "Ada",
+  "tags": ["math", "code", "json"],
+  "active": true,
+  "score": 98.5,
+  "meta": { "nested": [1, 2, 3] }
+}</textarea>
+        <div class="actions wordfreq-actions">
+          <button class="btn accent" id="json-run" type="button">Parse with Velith</button>
+          <button class="btn ghost" id="json-reset" type="button">Reset sample</button>
+        </div>
+        <p id="json-status" class="label app-meta" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block wordfreq-output" aria-label="JSON parse output"><code id="json-output" aria-live="polite">Loading...</code></pre>
+      </section>
+
+      <aside class="tool-card app-side" aria-labelledby="json-how-title">
+        <div class="tool-head">
+          <span class="label" id="json-how-title">How it parses</span>
+          <span class="meta">real compiler, WebAssembly</span>
+        </div>
+        <ul class="app-notes">
+          <li><code>std::json</code> scans UTF-8 bytes and builds values with <code>std::text::Builder</code>. It has no file I/O, so it compiles to Wasm.</li>
+          <li><code>json::parse_text(source)</code> returns <code>Result&lt;Json, String&gt;</code>. Invalid JSON returns <code>Err</code> with the byte offset.</li>
+          <li>File reading lives in the native-only <code>std::json_file</code> helper. Browser programs pass text directly to <code>parse_text</code>.</li>
+          <li>Each click sends your text into Wasm as a <code>String</code> argument. The Wasm module prints the re-serialized document; JavaScript only displays those lines.</li>
+        </ul>
+        <p class="app-hint">Edit the JSON and press Parse with Velith. The compiler bundle and Wasm run locally in this tab; nothing is uploaded.</p>
+      </aside>
+    </div>
+
+    <footer class="foot">
+      <span>velith demo · JSON that runs</span>
+      <span><a href="wordfreq.html">Word frequency</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="playground-compiler.js"></script>
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var sample = '{\n  "name": "Ada",\n  "tags": ["math", "code", "json"],\n  "active": true,\n  "score": 98.5,\n  "meta": { "nested": [1, 2, 3] }\n}';
+      var source = [
+        "import std::json as json",
+        "",
+        "fn check(source: String) {",
+        "    match json::parse_text(source) {",
+        "        Result::Ok(doc) => print(json::serialize(doc)),",
+        '        Result::Err(err) => print("JSON error: " + err),',
+        "    }",
+        "}",
+        "",
+        "fn main() {",
+        '    check("[1,2,3]")',
+        "}",
+        "",
+      ].join("\n");
+      var input = document.getElementById("json-text");
+      var runBtn = document.getElementById("json-run");
+      var resetBtn = document.getElementById("json-reset");
+      var status = document.getElementById("json-status");
+      var output = document.getElementById("json-output");
+      var program = null;
+      var lines = [];
+      function run() {
+        if (!program) return;
+        lines = [];
+        try {
+          program.call("check", program.writeString(input.value));
+          output.textContent = lines.length ? lines.join("\n") : "(no output)";
+          if (lines.length && lines[0].indexOf("JSON error: ") === 0) {
+            status.textContent = "Velith returned Result::Err from parse_text.";
+          } else {
+            status.textContent = "Compiled and parsed in Wasm with std::json::parse_text.";
+          }
+        } catch (err) {
+          output.textContent = "";
+          status.textContent = "The JSON demo stopped: " + (err && err.message ? err.message : String(err));
+        }
+      }
+      resetBtn.addEventListener("click", function () {
+        input.value = sample;
+        run();
+        status.textContent = "Sample restored.";
+      });
+      runBtn.addEventListener("click", run);
+      function boot() {
+        if (!window.VelithPlayground || !window.VelithPlayground.compileProject) {
+          status.textContent = "The browser compiler did not load. Reload the page to try again.";
+          return;
+        }
+        var result = window.VelithPlayground.compileProject([{ name: "main.vel", source: source }], "main.vel");
+        if (!result.ok || !result.wasm) {
+          status.textContent = "The Velith compiler rejected the demo: " + (result.message || result.error || "unknown error");
+          return;
+        }
+        program = Velith.instantiate(result.wasm, function (line) { lines.push(line); }, {});
+        run();
+      }
+      boot();
+    })();
+  </script>
+</body>
+</html>

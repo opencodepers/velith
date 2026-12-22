@@ -2520,6 +2520,7 @@ interface WasmContext {
   importNames: Map<IrType, string>;
   fnTypeIndex: (fnType: IrType) => number;
   closureInfo: (fnName: string) => { call: number; drop: number };
+  closureDirect: (fnName: string) => number | null;
   eqIndex: (t: IrType) => number;
   hashIndex: (t: IrType) => number;
   keyTablePos: (t: string) => { hashTablePos: number; eqTablePos: number } | null;
@@ -2823,22 +2824,24 @@ class WasmFunction {
     throw new Error(`internal error: expression of kind ${e.kind} is not a borrowed heap pointer`);
   }
 
-  /** Inline list index bounds check; pushes the address of the 8-byte slot. */
-  emitIndexAddress(baseLocal: number, idxLocal: number): void {
-    this.getLocal(idxLocal);
-    this.op(0x42);
-    this.w.sleb(0n, 64);
-    this.op(0x53); // index < 0
-    this.ifVoid();
-    this.op(0x00);
-    this.end();
-    this.getLocal(idxLocal);
-    this.getLocal(baseLocal);
-    this.w.load64(0);
-    this.op(0x59); // index >= length
-    this.ifVoid();
-    this.op(0x00);
-    this.end();
+  /** Push the address of an 8-byte list slot; bounds checks are skipped only when proven. */
+  emitIndexAddress(baseLocal: number, idxLocal: number, checked = true): void {
+    if (checked) {
+      this.getLocal(idxLocal);
+      this.op(0x42);
+      this.w.sleb(0n, 64);
+      this.op(0x53); // index < 0
+      this.ifVoid();
+      this.op(0x00);
+      this.end();
+      this.getLocal(idxLocal);
+      this.getLocal(baseLocal);
+      this.w.load64(0);
+      this.op(0x59); // index >= length
+      this.ifVoid();
+      this.op(0x00);
+      this.end();
+    }
     this.getLocal(baseLocal);
     this.w.load32(16);
     this.getLocal(idxLocal);
@@ -4094,7 +4097,12 @@ class WasmFunction {
       return;
     }
     if (e.name === "len") {
-      this.expr(e.args[0]!);
+      const borrow = this.isBorrowableBase(e.args[0]!);
+      if (borrow) {
+        this.emitBorrowedHeapPtr(e.args[0]!);
+      } else {
+        this.expr(e.args[0]!);
+      }
       const arg = this.declareTemp(at!);
       this.setLocal(arg);
       this.getLocal(arg);
@@ -4108,8 +4116,10 @@ class WasmFunction {
       }
       const resT = this.declareTemp("Int");
       this.setLocal(resT);
-      this.getLocal(arg);
-      this.dropTop(at!);
+      if (!borrow) {
+        this.getLocal(arg);
+        this.dropTop(at!);
+      }
       this.getLocal(resT);
       return;
     }
@@ -4197,6 +4207,25 @@ class WasmFunction {
     this.op(0x11);
     this.w.uleb(this.ctx.fnTypeIndex(fnType));
     this.w.uleb(0);
+  }
+
+  /** A capture-free named function needs no heap closure box. */
+  inlineNamedClosure(e: IrExpr): Extract<IrExpr, { kind: "closure" }> | null {
+    if (e.kind !== "closure" || e.captures.length > 0) return null;
+    const target = this.mod.functions.find((f) => f.name === e.fnName);
+    if ((target?.captures?.length ?? 0) > 0) return null;
+    if (this.ctx.closureDirect(e.fnName) === null) return null;
+    return e;
+  }
+
+  callNamedClosure(fnName: string, args: { idx: number; type: IrType }[]): void {
+    const idx = this.ctx.closureDirect(fnName);
+    if (idx === null) throw new Error(`internal error: no direct closure wrapper for ${fnName}`);
+    this.op(0x41);
+    this.w.sleb(0n, 32);
+    for (const a of args) this.getLocal(a.idx);
+    this.op(0x10);
+    this.w.uleb(idx);
   }
 
   emitLoadListElem(list: number, index: number, elemType: IrType): number {
@@ -4557,6 +4586,165 @@ class WasmFunction {
       this.getLocal(res);
       return;
     }
+    const valueBitsFromLocal = (loc: number, t: IrType, cloneForMap: boolean): void => {
+      if (t === "Unit") {
+        this.i64(0n);
+      } else if (t === "Int") {
+        this.getLocal(loc);
+      } else if (t === "Float") {
+        this.getLocal(loc);
+        this.op(0xbd);
+      } else if (t === "Bool") {
+        this.getLocal(loc);
+        this.op(0xad);
+      } else if (this.isHeap(t)) {
+        this.getLocal(loc);
+        if (cloneForMap) this.cloneTop(t);
+        this.op(0xad);
+      } else {
+        this.i64(0n);
+      }
+    };
+    const loadValueAt = (addr: number, t: IrType, clone: boolean): number => {
+      const loc = this.declareTemp(t === "Unit" ? "Int" : t);
+      if (t === "Unit") {
+        this.i64(0n);
+      } else if (t === "Int") {
+        this.getLocal(addr);
+        this.w.load64(0);
+      } else if (t === "Float") {
+        this.getLocal(addr);
+        this.w.load64(0);
+        this.op(0xbf);
+      } else if (t === "Bool") {
+        this.getLocal(addr);
+        this.w.load32(0);
+      } else {
+        this.getLocal(addr);
+        this.w.load32(0);
+        if (clone && this.isHeap(t)) this.cloneTop(t);
+      }
+      this.setLocal(loc);
+      return loc;
+    };
+    const slotAddress = (slot: number): number => {
+      const addr = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      this.getLocal(m);
+      this.w.load64(24);
+      this.op(0xa7);
+      this.getLocal(slot);
+      this.i32(1);
+      this.op(0x6b);
+      this.i32(3);
+      this.op(0x74);
+      this.op(0x6a);
+      this.setLocal(addr);
+      return addr;
+    };
+    if (e.op === "get_or_insert") {
+      const key = bitsOf(e.args[0]!, keyType);
+      const def = evalTyped(e.args[1]!, valType);
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.callHelper("map_find");
+      const slot = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      this.setLocal(slot);
+      const res = this.declareTemp(valType === "Unit" ? "Int" : valType);
+      this.getLocal(slot);
+      this.ifVoid();
+      const addr = slotAddress(slot);
+      const foundVal = loadValueAt(addr, valType, true);
+      this.getLocal(foundVal);
+      this.setLocal(res);
+      dropLocal(def, valType);
+      dropLocal(key.typed, keyType);
+      this.elseOp();
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      valueBitsFromLocal(def, valType, valHeap);
+      this.callHelper("map_insert");
+      this.op(0x1a);
+      this.getLocal(def);
+      this.setLocal(res);
+      this.end();
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
+    if (e.op === "update") {
+      const key = bitsOf(e.args[0]!, keyType);
+      const def = evalTyped(e.args[1]!, valType);
+      const fnType = exprType(e.args[2]!);
+      const inlineFn = this.inlineNamedClosure(e.args[2]!);
+      const fn = inlineFn ? -1 : evalTyped(e.args[2]!, fnType);
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.callHelper("map_find");
+      const slot = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      this.setLocal(slot);
+      const res = this.declareTemp(valType === "Unit" ? "Int" : valType);
+      this.getLocal(slot);
+      this.ifVoid();
+      const addr = slotAddress(slot);
+      const oldVal = loadValueAt(addr, valType, true);
+      if (inlineFn) this.callNamedClosure(inlineFn.fnName, [{ idx: oldVal, type: valType }]);
+      else this.callClosure(fn, fnType, [{ idx: oldVal, type: valType }]);
+      if (valType === "Unit") {
+        dropLocal(oldVal, valType);
+        this.i64(0n);
+        this.setLocal(res);
+        dropLocal(key.typed, keyType);
+        dropLocal(def, valType);
+      } else {
+        const next = this.declareTemp(valType);
+        this.setLocal(next);
+        dropLocal(oldVal, valType);
+        if (valHeap) {
+          this.getLocal(addr);
+          this.w.load32(0);
+          this.dropTop(valType);
+        }
+        this.getLocal(addr);
+        valueBitsFromLocal(next, valType, valHeap);
+        this.w.store64(0);
+        this.getLocal(next);
+        this.setLocal(res);
+        dropLocal(key.typed, keyType);
+        dropLocal(def, valType);
+      }
+      this.elseOp();
+      if (inlineFn) this.callNamedClosure(inlineFn.fnName, [{ idx: def, type: valType }]);
+      else this.callClosure(fn, fnType, [{ idx: def, type: valType }]);
+      if (valType === "Unit") {
+        dropLocal(def, valType);
+        this.getLocal(m);
+        this.getLocal(key.bits);
+        this.i64(0n);
+        this.callHelper("map_insert");
+        this.op(0x1a);
+        this.i64(0n);
+        this.setLocal(res);
+      } else {
+        const next = this.declareTemp(valType);
+        this.setLocal(next);
+        dropLocal(def, valType);
+        this.getLocal(m);
+        this.getLocal(key.bits);
+        valueBitsFromLocal(next, valType, valHeap);
+        this.callHelper("map_insert");
+        this.op(0x1a);
+        this.getLocal(next);
+        this.setLocal(res);
+      }
+      this.end();
+      if (!inlineFn) dropLocal(fn, fnType);
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
     if (e.op === "remove") {
       const key = bitsOf(e.args[0]!, keyType);
       this.getLocal(m);
@@ -4818,6 +5006,15 @@ class WasmFunction {
         this.collection(e);
         return;
       case "struct_lit": {
+        // Evaluate every field before the object exists, so a GC safe point
+        // inside a field expression cannot trace a half-initialized object.
+        const temps: { ft: IrType; vt: number }[] = [];
+        for (const f of e.fields) {
+          this.expr(f.value);
+          const vt = this.declareTemp(f.type);
+          this.setLocal(vt);
+          temps.push({ ft: f.type, vt });
+        }
         const size = structSize(this.mod, e.name);
         this.op(0x41);
         this.w.sleb(BigInt(size), 32);
@@ -4826,11 +5023,10 @@ class WasmFunction {
         const box = this.declareTemp(e.type);
         this.setLocal(box);
         this.stampKind(box, this.ctx.typeKind(e.type));
-        for (const f of e.fields) {
+        for (let k = 0; k < e.fields.length; k++) {
+          const f = e.fields[k]!;
           const ft = f.type;
-          this.expr(f.value);
-          const vt = this.declareTemp(ft);
-          this.setLocal(vt);
+          const vt = temps[k]!.vt;
           this.getLocal(box);
           const off = fieldOffset(this.mod, e.name, f.name);
           if (off !== 0) {
@@ -4891,6 +5087,16 @@ class WasmFunction {
         return;
       }
       case "variant": {
+        // Evaluate every payload value before the box exists, so a GC safe
+        // point inside an argument cannot inspect an uninitialized field.
+        const temps: { at: IrType; vt: number }[] = [];
+        for (const a of e.args) {
+          const at = exprType(a);
+          this.expr(a);
+          const vt = this.declareTemp(at);
+          this.setLocal(vt);
+          temps.push({ at, vt });
+        }
         const size = enumSize(this.mod, e.enumName);
         this.op(0x41);
         this.w.sleb(BigInt(size), 32);
@@ -4902,12 +5108,9 @@ class WasmFunction {
         this.op(0x41);
         this.w.sleb(BigInt(e.variantIndex), 32);
         this.w.store32(0);
-        for (let k = 0; k < e.args.length; k++) {
-          const a = e.args[k]!;
-          const at = exprType(a);
-          this.expr(a);
-          const vt = this.declareTemp(at);
-          this.setLocal(vt);
+        for (let k = 0; k < temps.length; k++) {
+          const at = temps[k]!.at;
+          const vt = temps[k]!.vt;
           this.getLocal(box);
           const off = SLOT * (1 + k);
           this.op(0x41);
@@ -5008,7 +5211,7 @@ class WasmFunction {
         const idx = this.declareTemp("Int");
         this.locals[this.locals.length - 1] = I64;
         this.setLocal(idx);
-        this.emitIndexAddress(base, idx);
+        this.emitIndexAddress(base, idx, e.unchecked !== true);
         const addr = this.declareTemp("Int");
         this.locals[this.locals.length - 1] = I32;
         this.setLocal(addr);
@@ -5796,6 +5999,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   }
   const closurePlans: ClosurePlan[] = [];
   const closureInfoMap = new Map<string, { call: number; drop: number }>();
+  const closureDirectMap = new Map<string, number>();
   const closureTypeByFnType = new Map<IrType, number>();
   const tableEntries: number[] = [];
   let nextFnIndex = fnBase + mod.functions.length;
@@ -5819,6 +6023,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
     }
     const dropIdx = nextFnIndex++;
     const callFnIdx = (target.captures?.length ?? 0) > 0 ? fnIndices.get(target.name)! : wrapperIdx!;
+    if (wrapperIdx !== null) closureDirectMap.set(target.name, wrapperIdx);
     const callPos = tableEntries.length;
     tableEntries.push(callFnIdx);
     const dropPos = tableEntries.length;
@@ -7095,6 +7300,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
         if (!info) throw new Error(`internal error: no closure entry for ${fnName}`);
         return info;
       },
+      closureDirect: (fnName) => closureDirectMap.get(fnName) ?? null,
       eqIndex: (t) => {
         const idx = eqIndexMap.get(t);
         if (idx === undefined) throw new Error(`internal error: no eq helper for ${t}`);

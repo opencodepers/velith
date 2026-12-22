@@ -1,27 +1,51 @@
 // Dense float matrix multiply: C[i][j] = sum_k A[i][k] * B[k][j], 3 passes.
-// Same i-j-k order as the C and Node.js versions. Prints an integer checksum.
+// Uses row lists and a transposed copy of B so inner-loop indexes are direct
+// loop variables; the same i-j-k multiply order and checksum as the C/Node versions.
 fn main() {
     let n = 320
     let reps = 3
-    let a: List<Float> = []
-    let b: List<Float> = []
+    let a: List<List<Float>> = []
+    let b: List<List<Float>> = []
     var init = 0
-    while init < n * n {
-        push(a, float(init % 17) * 0.25 + 1.0)
-        push(b, float(init % 13) * 0.5 - 0.25)
+    while init < n {
+        let arow: List<Float> = []
+        let brow: List<Float> = []
+        var c = 0
+        while c < n {
+            let idx = init * n + c
+            push(arow, float(idx % 17) * 0.25 + 1.0)
+            push(brow, float(idx % 13) * 0.5 - 0.25)
+            c = c + 1
+        }
+        push(a, arow)
+        push(b, brow)
         init = init + 1
+    }
+    let bt: List<List<Float>> = []
+    var j0 = 0
+    while j0 < len(b) {
+        let col: List<Float> = []
+        var k0 = 0
+        while k0 < len(b) {
+            push(col, b[k0][j0])
+            k0 = k0 + 1
+        }
+        push(bt, col)
+        j0 = j0 + 1
     }
     var acc = 0
     var rep = 0
     while rep < reps {
         var i = 0
-        while i < n {
+        while i < len(a) {
             var j = 0
-            while j < n {
+            while j < len(bt) {
+                let arow = a[i]
+                let brow = bt[j]
                 var sum = 0.0
                 var k = 0
-                while k < n {
-                    sum = sum + a[i * n + k] * b[k * n + j]
+                while k < len(arow) && k < len(brow) {
+                    sum = sum + arow[k] * brow[k]
                     k = k + 1
                 }
                 acc = (acc + int(sum * 10.0)) % 1000000007

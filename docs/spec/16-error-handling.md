@@ -100,7 +100,9 @@ old behavior remains only under clearly named forms.
 | `parse_float_or(s, default)` | `Float` | Returns `default` when `s` is not a float. |
 | `io::read_file(path)` | `Result<String, String>` | Native only. `Err` text is `io::read_file: <reason>` (missing/unreadable file no longer stops the program). |
 | `io::write_file(path, text)` | `Result<Bool, String>` | Native only. `Ok(true)` on success; `Err` text is `io::write_file: <reason>`. `Bool` is used because `Unit` cannot be an enum payload. |
-| `json::parse(text)` | `Result<Json, String>` | Both back ends. `Err` holds `<reason> at byte N`; callers no longer stop on invalid JSON. |
+| `json::parse_text(text)` | `Result<Json, String>` | Both back ends (v0.23). `Err` holds `<reason> at byte N`; callers no longer stop on invalid JSON. Works on Wasm and in the browser demo. |
+| `json::parse(text)` | `Result<Json, String>` | Compatibility alias for `parse_text`; always took JSON text. |
+| `json_file::parse_file(path)` | `Result<Json, String>` | Native only (v0.23). Reads the file with `io::read_file` and parses with `json::parse_text`; read and parse errors propagate. Wasm gives E0401. |
 | `web::fetch(url, on_done, on_error [, timeout_ms])` | `Unit` | `on_done(body: String) -> Unit` for 2xx bodies; `on_error(message: String) -> Unit` for network errors, timeouts and non-2xx HTTP responses. |
 
 Wasm host support: `parse_i64_ok` and `parse_f64_ok` imports report whether

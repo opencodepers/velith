@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.22.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.23.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -80,6 +80,13 @@ from one codebase.
 > building, and rewrites `std::json` parse/serialize over UTF-8 bytes with
 > `byte_at` and `Builder`; the same benchmark harness shows list sort from
 > 826 ms to 7 ms and JSON parse from 1,198 ms to 74 ms.
+> v0.23 makes JSON pure text: `std::json::parse_text` works on C and Wasm,
+> native file reading moves to the native-only `std::json_file` helper, and a
+> browser demo (`docs/json.html`) compiles and parses JSON with the real
+> compiler in the tab. It also fixes the Wasm GC out-of-bounds crash on a 1 MB
+> JSON document (now tested on both C and Wasm), adds one-lookup Map entry
+> APIs (`get_or_insert`, `update`), and eliminates proven list bounds checks
+> in loops on C and Wasm while keeping all unproven cases checked.
 > v0.21 adds a guided **Learn** page with 13 steps that compile and run in the
 > page, a build script that verifies every snippet, an honest one-machine
 > **Benchmarks** page (Velith native vs gcc -O2 C vs Node.js, with Wasm kept
@@ -157,6 +164,11 @@ More pages use the same design system:
   `Map<String, Int>`, tracks distinct words in a `Set<String>`, sorts
   `keys()` by count and word, and shows totals and the top eight words. All
   counting runs in `wordfreq.wasm`; edit the sample and run it again.
+- **JSON in the browser:** https://opencodepers.github.io/velith/json.html —
+  a JSON parser demo that compiles a small Velith program with the real
+  browser compiler bundle, runs it as Wasm, parses your JSON with
+  `json::parse_text`, and prints `json::serialize` output or the normal
+  `Result::Err` message. Nothing is uploaded and no file I/O is used.
 - **Todo CLI walkthrough:** https://opencodepers.github.io/velith/todo.html —
   the `examples/todo/` project, its `velith.toml`, the `std/io` and
   `std/json` calls, and the recorded terminal transcript with commands and

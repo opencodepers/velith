@@ -1,0 +1,14 @@
+// Native-only file helper for std::json (v0.23).
+// std::json is pure text and works on C and Wasm. This module reads a file with
+// std::io, so importing it is native-only; browser programs use json.parse_text.
+import std::io as io
+import std::json as json
+
+fn read_text(path: String) -> Result<String, String> {
+    return io::read_file(path)
+}
+
+fn parse_file(path: String) -> Result<json::Json, String> {
+    let text = io::read_file(path)?
+    return json::parse_text(text)
+}

@@ -2,7 +2,7 @@
 
 Status: **implemented in v0.13** (D-0036). This chapter covers `velith.toml`
 projects, `velith init`, project-mode `build`/`run`/`check`, local path
-dependencies, `std/io`, `std/json`, the `from_codepoint` built-in and the
+dependencies, `std/io`, `std/json`, `std/json_file` (v0.23), the `from_codepoint` built-in and the
 `examples/todo/` CLI app. The registry and lockfile in
 [08-package-manager.md](08-package-manager.md) are still planned.
 
@@ -75,7 +75,7 @@ project, a module name resolves in this order:
 2. An exact dependency package name: the dependency's manifest entry file.
 3. A plain module name found in each dependency's entry folder (and its
    dependencies) in load order.
-4. A standard library module (`tensor`, `nn`, `json`, `text`).
+4. A standard library module (`tensor`, `nn`, `json`, `json_file`, `text`).
 5. The built-in `io` module.
 
 `import greet` loads the entry file of a dependency named `greet`.
@@ -90,8 +90,12 @@ Standard module spellings:
   `std::io::read_file(...)`.
 - `import std::json`, `import std/json`, `import json` all load
   `stdlib/json.vel` with default alias `json`. Calls work as
-  `json::parse(...)` or `std::json::parse(...)`.
+  `json::parse_text(...)` or `std::json::parse_text(...)`.
 - `import std::json as j` gives alias `j`.
+- `import std::json_file`, `import std/json_file` and `import json_file`
+  load the native-only `stdlib/json_file.vel` helper with default alias
+  `json_file` (v0.23). Wasm builds reject importing or calling it with E0401
+  because it uses `std::io`.
 - `import std::text`, `import std/text` and `import text` load
   `stdlib/text.vel` with default alias `text` (v0.22). Calls work as
   `text::Builder` or `std::text::Builder`.
@@ -133,8 +137,9 @@ the matching MSVC names where needed. Native builds use `main(int argc, char
 
 ## `std/json`
 
-`stdlib/json.vel` is pure Velith source, so it works on both the C and Wasm
-back ends and is bundled into the playground. It defines:
+`stdlib/json.vel` is pure Velith source with no file I/O, so it works on both
+the C and Wasm back ends and is bundled into the playground and the browser
+JSON demo (`docs/json.html`). It defines:
 
 ```vel
 enum Json {
@@ -168,6 +173,37 @@ writes every value, key and escape directly into one `Builder` and calls
 `to_string()` once. The public functions, `Json` enum, error messages and
 `Result` behaviour are unchanged.
 
+v0.23 makes `std/json` pure text. Earlier versions of this chapter said
+`json.parse(path)` read a file, but the actual `stdlib/json.vel` had already
+taken JSON text (and the v0.13-v0.22 tests and examples pass text). v0.23
+makes that explicit and adds `parse_text`:
+
+| Function | Signature | Behaviour |
+| --- | --- | --- |
+| `parse_text` | `(String) -> Result<Json, String>` | v0.23: parses JSON text; bad input returns `Err("<reason> at byte N")`. Works on C and Wasm. |
+| `parse` | `(String) -> Result<Json, String>` | Kept for compatibility; same as `parse_text` (it always took JSON text, not a path). |
+
+### `std/json_file` (native only, v0.23)
+
+File reading lives in a separate native-only helper, `stdlib/json_file.vel`,
+which imports `std::io`. It is not bundled into Wasm programs; importing or
+calling it in a Wasm build gives E0401 (`the `io` module works only in native
+builds`). Browser and Wasm programs call `json::parse_text(source)` on text
+they already have (for example from `web::fetch` or a form).
+
+| Function | Signature | Behaviour |
+| --- | --- | --- |
+| `read_text` | `(String) -> Result<String, String>` | Reads a UTF-8 file through `io::read_file`. |
+| `parse_file` | `(String) -> Result<Json, String>` | Reads the file and parses it with `json::parse_text`; failures propagate with `?`. |
+
+```vel
+import std::json as json
+import std::json_file as json_file
+
+let doc = json_file::parse_file("data.json")?
+let text = json::serialize(doc)
+```
+
 `std::text` (v0.22, `stdlib/text.vel`) is a small builder used by `json`,
 `tensor` and the demos:
 
@@ -198,7 +234,8 @@ string should read `len(s)` once and check indices against it.
 
 | Function | Signature | Behaviour |
 | --- | --- | --- |
-| `parse` | `(String) -> Result<Json, String>` | Parses JSON; bad input returns `Err("<reason> at byte N")` (v0.15). |
+| `parse_text` | `(String) -> Result<Json, String>` | v0.23: parses JSON text; bad input returns `Err("<reason> at byte N")`. Works on C and Wasm. |
+| `parse` | `(String) -> Result<Json, String>` | Compatibility name for `parse_text`; always takes JSON text, not a file path. |
 | `serialize` | `(Json) -> String` | Compact JSON text. |
 | `get` | `(Json, String) -> Json` | Object member, or `Json::Null` when the key is missing. Error if the value is not an object. |
 | `set` | `(Json, String, Json) -> Json` | New object with the key replaced or added at the end. Error if not an object. |
@@ -217,11 +254,12 @@ point is negative, above `0x10FFFF`, or a surrogate. It works on C and Wasm.
 ## Tooling
 
 - Formatter (`velith fmt`): prints import paths with `::` or `/` as written,
-  handles calls like `std::io::read_file(...)`, `json::parse(...)`,
-  `from_codepoint(n)` and postfix `?`, and is idempotent on the new files.
+  handles calls like `std::io::read_file(...)`, `json::parse_text(...)`,
+  `json_file::parse_file(...)`, `from_codepoint(n)` and postfix `?`, and is
+  idempotent on the new files.
 - Linter (`velith lint`): W0501 knows the default alias of `std::io`,
-  `std/io`, `std::json` and `std/json` and full-path calls. No new warning
-  code is added.
+  `std/io`, `std::json`, `std/json`, `std::json_file` and `std/json_file`
+  and full-path calls. No new warning code is added.
 - Diagnostics: E0407 covers manifest errors (missing file, missing key, bad
   value, missing entry, missing dependency folder, missing dependency
   manifest, name mismatch, cycle, duplicate path); E0401 covers `std/io` on
@@ -259,7 +297,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   are still planned.
 - `std/io` is native CLI only; Wasm programs get E0401.
 - Path dependencies use local folders only.
-- `std/json` numbers are `Float`; `serialize` has no pretty-print mode.
+- `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.
 - Missing object keys still return `Json::Null` (not `Option<Json>`), while
   parse failures now return `Err(String)` through `Result` (v0.15).
 - macOS, Windows, clang and iOS builds remain UNVERIFIED.

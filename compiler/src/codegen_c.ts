@@ -544,6 +544,30 @@ class CFunction {
     return res ?? { c: "((void)0)", type: "Unit" };
   }
 
+  /** A named function with no captured variables needs no heap closure box. */
+  inlineNamedClosure(e: IrExpr): Extract<IrExpr, { kind: "closure" }> | null {
+    if (e.kind !== "closure" || e.captures.length > 0) return null;
+    const target = this.mod.functions.find((f) => f.name === e.fnName);
+    if ((target?.captures?.length ?? 0) > 0) return null;
+    return e;
+  }
+
+  callNamedRaw(fnName: string, fnType: IrType, argExprs: string[]): Val {
+    const { ret } = parseFnType(fnType);
+    const call = `${wrapName(fnName)}(NULL${argExprs.map((a) => `, ${a}`).join("")})`;
+    if (ret === "Unit") {
+      this.emit(`${call};`);
+      return { c: "((void)0)", type: "Unit" };
+    }
+    const name = this.temp();
+    this.emit(`${cType(ret)} ${name} = ${call};`);
+    if (isManaged(ret)) {
+      const slot = this.addSlot(name, ret);
+      return { c: name, type: ret, slot };
+    }
+    return { c: name, type: ret };
+  }
+
   callClosureRaw(fnVal: Val, fnType: IrType, argExprs: string[]): Val {
     const { ret } = parseFnType(fnType);
     const ptr = closureFnPtrType(fnType);
@@ -952,8 +976,16 @@ class CFunction {
     }
     switch (e.name) {
       case "len": {
-        const a = this.expr(e.args[0]!);
+        const arg = e.args[0]!;
         const at = e.argTypes[0]!;
+        if (arg.kind === "var") {
+          const cname = this.lookup(arg.name);
+          return this.primTemp(
+            "Int",
+            at === "String" ? `((int64_t)strlen(${cname}))` : `vel_list_len(${cname})`,
+          );
+        }
+        const a = this.expr(arg);
         const res = this.primTemp("Int", at === "String" ? `((int64_t)strlen(${a.c}))` : `vel_list_len(${a.c})`);
         this.dropVal(a);
         return res;
@@ -1088,6 +1120,52 @@ class CFunction {
       }
       const res = this.primTemp(e.valueType, `(${found} ? ${out} : ${def.c})`);
       this.dropVal(def);
+      return res;
+    }
+    if (e.op === "get_or_insert") {
+      const key = this.expr(e.args[0]!);
+      const def = this.expr(e.args[1]!);
+      const kAddr = addrOf(key, keyType);
+      const vAddr = addrOf(def, e.valueType);
+      const res = this.zeroTemp(e.valueType);
+      this.emit(`vel_map_get_or_insert(${m.c}, ${kAddr}, ${vAddr}, &${res.c});`);
+      this.dropVal(key);
+      this.dropVal(def);
+      this.dropVal(m);
+      return res;
+    }
+    if (e.op === "update") {
+      const key = this.expr(e.args[0]!);
+      const def = this.expr(e.args[1]!);
+      const fnType = exprType(e.args[2]!);
+      const inlineFn = this.inlineNamedClosure(e.args[2]!);
+      const fnVal = inlineFn ? null : this.expr(e.args[2]!);
+      const kAddr = addrOf(key, keyType);
+      const idx = this.temp();
+      this.emit(`int64_t ${idx} = vel_map_find_index(${m.c}, ${kAddr});`);
+      const res = this.zeroTemp(e.valueType);
+      this.emit(`if (${idx} >= 0) {`);
+      this.indent++;
+      const old = this.zeroTemp(e.valueType);
+      this.emit(`vel_map_get_at(${m.c}, ${idx}, &${old.c});`);
+      const next = inlineFn ? this.callNamedRaw(inlineFn.fnName, fnType, [old.c]) : this.callClosureRaw(fnVal!, fnType, [old.c]);
+      this.dropVal(old);
+      this.emit(`vel_map_set_at(${m.c}, ${idx}, ${addrOf(next, e.valueType)});`);
+      this.emit(`${res.c} = ${next.c};`);
+      this.transferVal(next);
+      this.indent--;
+      this.emit("} else {");
+      this.indent++;
+      const nextNew = inlineFn ? this.callNamedRaw(inlineFn.fnName, fnType, [def.c]) : this.callClosureRaw(fnVal!, fnType, [def.c]);
+      this.emit(`vel_map_insert(${m.c}, ${kAddr}, ${addrOf(nextNew, e.valueType)});`);
+      this.emit(`${res.c} = ${nextNew.c};`);
+      this.transferVal(nextNew);
+      this.indent--;
+      this.emit("}");
+      this.dropVal(key);
+      this.dropVal(def);
+      if (fnVal) this.dropVal(fnVal);
+      this.dropVal(m);
       return res;
     }
     if (e.op === "remove") {
@@ -1287,11 +1365,14 @@ class CFunction {
         return res;
       }
       case "index": {
-        const base = this.expr(e.base);
+        const baseVar = e.base.kind === "var" ? e.base : null;
+        const base = baseVar ? { c: this.lookup(baseVar.name), type: exprType(e.base) } : this.expr(e.base);
         const idx = this.expr(e.index);
-        const at = `(*(((${cType(e.elemType)}*)vel_list_at(${base.c}, ${idx.c}))))`;
+        const at = e.unchecked
+          ? `(*(((${cType(e.elemType)}*)vel_list_at_raw(${base.c}, ${idx.c}))))`
+          : `(*(((${cType(e.elemType)}*)vel_list_at(${base.c}, ${idx.c}))))`;
         const res = isManaged(e.elemType) ? this.cloneTemp(e.elemType, at) : this.primTemp(e.elemType, at);
-        this.dropVal(base);
+        if (!baseVar) this.dropVal(base);
         this.dropVal(idx);
         return res;
       }

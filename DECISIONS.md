@@ -2,6 +2,78 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0047: Pure-text JSON, one-lookup Map entries, loop bounds elimination and Wasm benchmarks (v0.23.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/json.vel`,
+`stdlib/json_file.vel`, `compiler/src/modules.ts`, `compiler/src/codegen_wasm.ts`,
+`compiler/src/codegen_c.ts`, `compiler/src/c_runtime.ts`,
+`compiler/src/loop_bounds.ts`, `compiler/src/ir.ts`,
+`compiler/src/ir_builder.ts`, `compiler/src/checker.ts`,
+`benchmarks/wordfreq.vel`, `benchmarks/matmul.vel`, `benchmarks/jsonparse.vel`,
+`scripts/bench.mjs`, `scripts/bench-wasm-run.mjs`, `docs/json.html`,
+`docs/benchmarks.html`, `docs/benchmarks-data.js` and
+`compiler/tests/v023.test.ts`.
+
+**JSON is pure text.** The earlier spec text for chapter 14 described
+`json.parse(path)` as reading a file, but the actual `stdlib/json.vel` had
+already taken JSON text since v0.13, and every existing test and example
+passes text. v0.23 makes that contract explicit: `parse_text(source)` is the
+pure function on C and Wasm, and `parse` stays as a compatibility alias for
+text because changing it to a path would break the public API and 267 tests.
+File reading moves to `stdlib/json_file.vel`, which imports native-only
+`std::io` and exposes `read_text(path)` and `parse_file(path)`. Wasm builds
+reject `json_file` with E0401 as they do for any `io` use. `docs/json.html`
+compiles a small program with the real browser compiler bundle, instantiates
+it, sends the textarea text as a `String` argument, and displays
+`json::serialize` output or the normal `Result::Err` message.
+
+**Wasm 1 MB JSON memory error.** The real cause was not a memory limit or
+memory growth. In the Wasm back end, GC safe points can run at function
+entry while a struct or enum literal is being built. The old order allocated
+and tag-stamped the object, then evaluated field expressions; a safe point
+between allocation and field stores could trace an uninitialised/stale field
+and follow a garbage pointer (for example 4), producing `memory access out of
+bounds`. Struct and enum literal field values are now evaluated into locals
+before the object is allocated and stamped. The 1 MB generated JSON
+parse/serialize test now runs on both C and Wasm (not a smaller test).
+
+**Map entry API.** `get_or_insert(key, default)` and
+`update(key, default, fn)` do one table lookup on both back ends. `update`
+calls `fn(old)` and writes the result to the existing slot in place, or
+inserts `fn(default)` when the key is missing. A capture-free named function
+passed as `fn` is called directly without allocating a closure box; this is
+needed in `wordfreq`, where a closure allocation per token made `update`
+slower before the direct-call path. Demos and examples that counted with
+`get_or` + `insert` now use `update`; outputs/checksums are unchanged.
+
+**Loop bounds elimination.** `compiler/src/loop_bounds.ts` marks
+`list[i]` unchecked only for a `while` condition that is exactly
+`i < len(list)` (or an `&&` chain of such bounds sharing `i`), a mutable Int
+`i = 0` declared before the loop in the same block, a body whose only change
+to `i` is the final `i = i + 1`, and a protected list used only as a read or
+`len` in the body. C uses `vel_list_at_raw` and Wasm skips the check in
+`emitIndexAddress`. Any unproven index keeps its check; tests verify
+`xs[i + 1]` and `i <= len(xs)` still error/trap on both back ends. C also
+borrows list variables in index/len expressions instead of cloning the list
+handle on every element access, which removes the list refcount overhead that
+had made the nested-list `matmul` rewrite slower.
+
+**Benchmarks.** `scripts/bench.mjs` keeps the same C and Node programs and
+flags, records the same native median-of-3 wall time, and now also builds and
+runs each Velith benchmark as Wasm once through `scripts/bench-wasm-run.mjs`.
+The Wasm time is one timed call of `main()` after compile/instantiate; it
+excludes Node startup and instantiation, unlike native wall time, and is
+shown next to native with that caveat. `jsonparse` has no filesystem in Wasm,
+so its Wasm build embeds the same `bench_input.json` bytes as a string literal
+and drops the native-only `json_file` import; the parser and document are the
+same, only input loading differs. Velith `wordfreq`/`matmul` sources changed
+to use `update`/nested rows with bounds elimination; C and Node sources were
+not tuned. Matmul is no longer a like-for-like data layout: Velith uses
+`List<List<Float>>` and a pre-transposed B copy, C/Node use flat arrays; the
+same i-j-k work and checksum are used. Wasm is much slower on string-heavy
+and map-heavy tasks because of the current Wasm runtime/GC overhead and is
+reported honestly rather than hidden.
+
 ## D-0046: Stable merge sort, text Builder and byte-level JSON (v0.22.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/c_runtime.ts`,

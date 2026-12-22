@@ -342,6 +342,18 @@ fn main() {
 - `xs[i]` reads element `i` (an `Int`). The index is checked at run time:
   a negative index or an index at or past `len(xs)` stops the program with
   a runtime error.
+- v0.23 optimisation: the C and Wasm code generators drop the per-element
+  bounds check for `xs[i]` when all of these are true: an enclosing `while`
+  condition is exactly `i < len(xs)` (or an `&&` chain of such comparisons
+  for the same `i`), `i` is a mutable `Int` declared in the same block with
+  value `0`, the loop body changes `i` only in its final statement
+  `i = i + 1`, and `xs` is only read in the body (never reassigned, shadowed,
+  passed to a function that could change it, or otherwise touched). Any other
+  index keeps its check: for example `xs[i + 1]`, `while i <= len(xs)`, an
+  index changed inside the body, or a list modified inside the loop still
+  trap or error normally when out of range. The proof lives in
+  `compiler/src/loop_bounds.ts`; it marks only `list[i]` uses that match the
+  pattern. See also [17-collections.md](17-collections.md).
 - `push(xs, value)` adds a value at the end. `len(xs)` gives the number of
   elements. `len(s)` on a `String` gives the number of UTF-8 bytes.
 - A list is a shared handle: copies of a list see the same elements, and

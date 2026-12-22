@@ -237,7 +237,7 @@ test("v0.16 Map and Set diagnostics are clear for bad keys, methods, arguments a
     ["struct Key { id: Int }\nfn main() {\n    let m: Map<Key, Int> = Map::new()\n}\n", /E0328[\s\S]*found `Key`/],
     ["fn main() {\n    let m: Map<String, Int> = Map::new()\n    m.insert(1, 2)\n}\n", /E0301[\s\S]*expected `String`, found `Int`[\s\S]*argument 1 of `Map.insert`/],
     ['fn main() {\n    let m: Map<String, Int> = Map::new()\n    let x = m.get("a") + 1\n}\n', /E0301[\s\S]*expected `Option<Int>`, found `Int`/],
-    ["fn main() {\n    let m: Map<String, Int> = Map::new()\n    m.push(1)\n}\n", /E0320[\s\S]*`Map<String, Int>` has no method `push`[\s\S]*methods of Map: insert, get, get_or, remove, contains, length, is_empty, clear, keys, values/],
+    ["fn main() {\n    let m: Map<String, Int> = Map::new()\n    m.push(1)\n}\n", /E0320[\s\S]*`Map<String, Int>` has no method `push`[\s\S]*methods of Map: insert, get, get_or, get_or_insert, update, remove, contains, length, is_empty, clear, keys, values/],
     ['fn main() {\n    let s: Set<String> = Set::new()\n    s.insert("a")\n}\n', /E0320[\s\S]*`Set<String>` has no method `insert`[\s\S]*methods of Set: add, remove, contains, length, clear, to_list/],
     ["fn main() {\n    let m: Map<String, Int> = Map::new()\n    for x in m { print(x) }\n}\n", /E0301[\s\S]*must be a `List`, found `Map<String, Int>`[\s\S]*iterate with `for key in map.keys\(\)`/],
     ["fn main() {\n    let m: Map<String> = Map::new()\n}\n", /E0323[\s\S]*`Map` needs two type arguments/],
@@ -302,8 +302,7 @@ test("v0.16 real code uses Map and Set: todo, budget, wordfreq and playground", 
 
   const budget = readFileSync(join(ROOT, "demos", "budget.vel"), "utf8");
   assert.match(budget, /Map<String, Float>/);
-  assert.match(budget, /totals\.get_or\(e\.category, 0\.0\)/);
-  assert.match(budget, /totals\.insert\(e\.category, prior \+ e\.amount\)/);
+  assert.match(budget, /totals\.update\(e\.category, 0\.0, add\)/);
   assert.match(budget, /totals\.get_or\("Food", 0\.0\)/);
 
   const wordfreq = readFileSync(join(ROOT, "demos", "wordfreq.vel"), "utf8");

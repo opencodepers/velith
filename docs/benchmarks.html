@@ -116,22 +116,22 @@
     </section>
 
     <section class="bm-card" aria-labelledby="bm-compare-title">
-      <h2 id="bm-compare-title">Before and after v0.22.0</h2>
-      <p class="bm-sub">Velith native runtime on the same programs, flags and machine: the v0.21.0 baseline against this v0.22.0 run. Lower is faster. C and Node.js programs were not tuned for this turn and are shown from the same v0.22.0 run for context.</p>
-      <div class="bm-table-wrap"><table class="bm-table"><thead><tr><th>Task</th><th>v0.21.0 Velith</th><th>v0.22.0 Velith</th><th>Change</th><th>C · v0.22.0 run</th><th>Node · v0.22.0 run</th></tr></thead><tbody>
-        <tr><td>Matrix multiply</td><td>269.25 ms</td><td>256.33 ms</td><td>-12.92 ms (-4.8%)</td><td>90.23 ms</td><td>124.69 ms</td></tr>
-        <tr><td>Map-heavy word frequency</td><td>378.01 ms</td><td>374.89 ms</td><td>-3.12 ms (-0.8%)</td><td>131.19 ms</td><td>269.52 ms</td></tr>
-        <tr><td>String build and join</td><td>83.57 ms</td><td>77.35 ms</td><td>-6.22 ms (-7.4%)</td><td>41.56 ms</td><td>83.25 ms</td></tr>
-        <tr><td>List sort</td><td>825.98 ms</td><td>7.11 ms</td><td>-818.87 ms (-99.1%, 116x faster)</td><td>4.72 ms</td><td>38.99 ms</td></tr>
-        <tr><td>Recursion: Fibonacci</td><td>612.55 ms</td><td>454.44 ms</td><td>-158.11 ms (-25.8%)</td><td>152.27 ms</td><td>945.25 ms</td></tr>
-        <tr><td>JSON parse</td><td>1197.54 ms</td><td>73.57 ms</td><td>-1123.97 ms (-93.9%, 16.3x faster)</td><td>1.28 ms</td><td>23.65 ms</td></tr>
+      <h2 id="bm-compare-title">Before and after v0.23.0</h2>
+      <p class="bm-sub">Runtime on the same programs, flags and machine: the v0.22.0 baseline against this v0.23.0 run. Lower is faster. C and Node.js sources were not tuned for this turn and are shown from the same v0.23.0 run for context. Wasm is the v0.23.0 WebAssembly time, measured once inside Node's WebAssembly engine as described above; native is median of three whole-process runs.</p>
+      <div class="bm-table-wrap"><table class="bm-table"><thead><tr><th>Task</th><th>v0.22.0 Velith native</th><th>v0.23.0 Velith native</th><th>Change</th><th>Wasm · v0.23.0 run</th><th>C · v0.23.0 run</th><th>Node · v0.23.0 run</th></tr></thead><tbody>
+        <tr><td>Matrix multiply</td><td>256.33 ms</td><td>106.48 ms</td><td>-149.85 ms (-58.5%, 2.41x faster)</td><td>861.98 ms</td><td>93.82 ms</td><td>132.87 ms</td></tr>
+        <tr><td>Map-heavy word frequency</td><td>374.89 ms</td><td>334.27 ms</td><td>-40.62 ms (-10.8%)</td><td>18,201.04 ms</td><td>132.38 ms</td><td>274.47 ms</td></tr>
+        <tr><td>String build and join</td><td>77.35 ms</td><td>76.88 ms</td><td>-0.47 ms (-0.6%)</td><td>106,214.27 ms</td><td>41.41 ms</td><td>82.22 ms</td></tr>
+        <tr><td>List sort</td><td>7.11 ms</td><td>6.72 ms</td><td>-0.39 ms (-5.5%)</td><td>65.66 ms</td><td>4.96 ms</td><td>44.62 ms</td></tr>
+        <tr><td>Recursion: Fibonacci</td><td>454.44 ms</td><td>504.21 ms</td><td>+49.77 ms (+11.0%, noise)</td><td>513.15 ms</td><td>168.91 ms</td><td>1,115.39 ms</td></tr>
+        <tr><td>JSON parse</td><td>73.57 ms</td><td>70.09 ms</td><td>-3.48 ms (-4.7%)</td><td>31,420.44 ms</td><td>1.32 ms</td><td>26.24 ms</td></tr>
       </tbody></table></div>
-      <p class="bm-sub">These are still one machine's numbers, measured as the median of three whole-process runs; they are not a general claim about Velith, C or Node.js. The C and Node.js programs did not change this turn, so changes in those columns are run-to-run variation; the unchanged <code>fib</code> source shows the same variance. The list sort change comes from replacing insertion sort with stable bottom-up merge sort; the JSON change comes from byte-level scanning with <code>std::text::Builder</code> instead of per-character strings.</p>
+      <p class="bm-sub">These are still one machine's numbers, measured as the median of three whole-process runs; they are not a general claim about Velith, C or Node.js. The C and Node.js programs did not change this turn, so changes in those columns are run-to-run variation; all three implementations are about 9-18% slower on <code>fib</code> and <code>stringjoin</code> in this run, which shows the VM noise. The unchanged <code>fib</code> Velith source moves with that noise. The matrix multiply change comes from the Velith source using nested <code>List&lt;List&lt;Float&gt;&gt;</code> rows plus a pre-transposed B copy and the new loop bounds elimination (with list-variable borrowing in C); C and Node still use flat arrays, so the layouts are no longer identical and the same i-j-k work and checksum are used. Word frequency now uses <code>Map.update</code> (one lookup instead of <code>get_or</code> + <code>insert</code>) and calls a capture-free named function directly; it still allocates a new <code>String</code> key per token. JSON parse now calls <code>json::parse_text</code>; the Wasm <code>jsonparse</code> build embeds the same input bytes as a string literal because Wasm has no filesystem, so its input loading differs while the parser and document match.</p>
     </section>
 
     <section class="bm-card" aria-labelledby="bm-wasm-title">
-      <h2 id="bm-wasm-title">WebAssembly, kept separate</h2>
-      <p class="bm-sub">The same Velith benchmark sources compiled to WebAssembly. Shown separately from the native comparison: no Wasm runtime or memory number is claimed here, and Wasm is not compared to C.</p>
+      <h2 id="bm-wasm-title">WebAssembly, shown next to native</h2>
+      <p class="bm-sub">The same Velith benchmark sources compiled to WebAssembly and run once in Node's WebAssembly engine. Wasm run time is a timed call of <code>main()</code> after compile and instantiate, so it excludes Node startup and module instantiation while native wall time includes process startup. Wasm memory is final linear memory after <code>main()</code>, not peak RSS. For <code>jsonparse</code>, the Wasm build embeds the same <code>bench_input.json</code> bytes as a string literal because Wasm has no filesystem, and drops the native-only <code>std::json_file</code> import; the parser and document are the same. Wasm is not compared to C.</p>
       <div class="bm-table-wrap"><div id="bm-wasm"></div></div>
     </section>
 
@@ -139,11 +139,11 @@
       <h2 id="bm-why-title">Why Velith is slower where it is</h2>
       <ul class="bm-notes">
         <li><strong>List sort:</strong> since v0.22 <code>sort</code> and <code>sort_by</code> are stable O(n log n) merge sorts on C and Wasm, so the old O(n²) gap is gone: Velith is close to C <code>qsort</code> here and faster than Node on this workload.</li>
-        <li><strong>JSON parse:</strong> since v0.22 <code>std::json</code> scans bytes with <code>byte_at</code> and builds text with <code>std::text::Builder</code>, but it still builds a full typed <code>Json</code> tree with per-string allocations; Node uses its native <code>JSON.parse</code>. The C number is not a like-for-like library comparison: it is a compact hand-written streaming parser for this document shape, kept only as a floor for the same file and checksum, not a general JSON library.</li>
-        <li><strong>Matrix multiply:</strong> Velith computes the same i-j-k dot products over <code>List&lt;Float&gt;</code> with bounds-checked indexing; C gets flat <code>double</code> arrays under <code>gcc -O2</code>. The gap is roughly the cost of the general list representation and index checks.</li>
-        <li><strong>Word frequency:</strong> Velith's general <code>Map&lt;String, Int&gt;</code> is compared with a tiny open-addressing C table that reuses a stack buffer for keys. Velith still finishes ahead of Node's <code>Map</code> here.</li>
-        <li><strong>Recursion:</strong> Naive Fibonacci is dominated by call overhead. Velith is slower than C and faster than Node on this workload.</li>
-        <li><strong>String build and join:</strong> the benchmark builds a list of short strings and joins once, which is close to C and Node; no repeated whole-string concatenation is hidden inside the measured loop. v0.22 adds <code>std::text::Builder</code> for code that does build strings in loops, and the JSON code, tensor helper and demo string loops now use it.</li>
+        <li><strong>JSON parse:</strong> since v0.22 <code>std::json</code> scans bytes with <code>byte_at</code> and builds text with <code>std::text::Builder</code>; v0.23 makes it pure text (<code>parse_text</code> on C and Wasm) and moves file reading to native-only <code>std::json_file</code>. It still builds a full typed <code>Json</code> tree with per-string allocations; Node uses its native <code>JSON.parse</code>. The C number is not a like-for-like library comparison: it is a compact hand-written streaming parser for this document shape, kept only as a floor for the same file and checksum, not a general JSON library. The Wasm number includes an embedded input string because Wasm has no filesystem; it is much slower than native, mostly from allocation and the Wasm GC path in this VM, and is reported rather than hidden.</li>
+        <li><strong>Matrix multiply:</strong> v0.23 eliminates bounds checks for the proven <code>i &lt; len(xs)</code> loops in the Velith rewrite and borrows list variables in C index/len expressions, cutting native time from 256.33 ms to 106.48 ms (now 1.13x C, vs 2.84x before). The Velith source uses nested <code>List&lt;List&lt;Float&gt;&gt;</code> rows plus a pre-transposed B copy; C and Node use flat <code>double</code> arrays, so the layouts are not identical. The remaining gap is the general list representation and loop/refcount overhead; Wasm is slower on the same loop because of the current Wasm runtime.</li>
+        <li><strong>Word frequency:</strong> v0.23 adds <code>Map.update</code> (one lookup instead of <code>get_or</code> + <code>insert</code>) and calls a capture-free named function directly without allocating a closure box. Velith's general <code>Map&lt;String, Int&gt;</code> is still compared with a tiny open-addressing C table that reuses a stack buffer for keys, and Velith still allocates a new <code>String</code> key per token, so it remains 2.53x C (from 2.86x) while staying faster than Node's <code>Map</code>. The Wasm run of 18.2 s is much slower: it pays per-token allocation and GC cost in this VM and is not a claim about all Wasm engines.</li>
+        <li><strong>Recursion:</strong> Naive Fibonacci is dominated by call overhead. Velith is slower than C and faster than Node on this workload; the unchanged sources moved by about 10% together, which is VM run-to-run noise.</li>
+        <li><strong>String build and join:</strong> the benchmark builds a list of short strings and joins once, close to C and Node on native (76.88 ms). The Wasm run takes 106 s for the same 600,000 short strings, showing the current Wasm allocation/GC cost on string-heavy loops; it is shown as measured, not tuned away. v0.22 adds <code>std::text::Builder</code> for code that does build strings in loops.</li>
       </ul>
     </section>
 
@@ -211,13 +211,19 @@
 
       var wrows = data.tasks.map(function (t) {
         var w = t.wasm || {};
-        var note = w.status === "built" ? "built" : ("build failed: " + (w.error || "unknown"));
+        var note = w.status === "built" ? (w.runMs != null ? "built and ran" : "built") : ("build failed: " + (w.error || "unknown"));
+        if (w.variant) note += ". " + w.variant;
+        var wasmTime = w.runMs != null ? fmtMs(w.runMs) : "—";
+        var wasmDetail = w.runMs != null ? "1 run · instantiate " + Number(w.instantiateMs || 0).toFixed(2) + " ms" : note;
+        var mem = w.memoryBytes != null ? (Number(w.memoryBytes) >= 1048576 ? (Number(w.memoryBytes) / 1048576).toFixed(2) + " MB" : (Number(w.memoryBytes) / 1024).toFixed(0) + " KB") : "—";
         return '<tr><td class="bm-task"><strong>' + esc(t.title) + '</strong><span>' + esc(t.work) + '</span></td>' +
-          '<td><span class="bm-run">' + (w.buildMs != null ? Number(w.buildMs).toFixed(1) + " ms" : "—") + '</span><span class="bm-detail">' + (w.status === "built" ? "wasm build" : "not built") + '</span></td>' +
-          '<td><span class="bm-run">' + (w.bytes != null ? Number(w.bytes).toLocaleString("en-US") + " B" : "—") + '</span><span class="bm-detail">module size</span></td>' +
+          '<td><span class="bm-run">' + fmtMs(t.native.velith.runMs) + '</span><span class="bm-detail">Velith native, median of 3</span></td>' +
+          '<td><span class="bm-run">' + wasmTime + '</span><span class="bm-detail">' + esc(wasmDetail) + '</span></td>' +
+          '<td><span class="bm-run">' + (w.buildMs != null ? Number(w.buildMs).toFixed(1) + " ms" : "—") + '</span><span class="bm-detail">' + (w.bytes != null ? Number(w.bytes).toLocaleString("en-US") + " B module" : "not built") + '</span></td>' +
+          '<td><span class="bm-run">' + mem + '</span><span class="bm-detail">final linear memory</span></td>' +
           '<td><span class="bm-detail" style="white-space:normal">' + esc(note) + '</span></td></tr>';
       }).join("");
-      wasmEl.innerHTML = '<table class="bm-table"><thead><tr><th>Task</th><th>Wasm build time</th><th>Wasm module size</th><th>Status</th></tr></thead><tbody>' + wrows + '</tbody></table>';
+      wasmEl.innerHTML = '<table class="bm-table"><thead><tr><th>Task</th><th>Velith native</th><th>Wasm run</th><th>Wasm build / size</th><th>Wasm memory</th><th>Status</th></tr></thead><tbody>' + wrows + '</tbody></table>';
 
       var methods = data.methods || {};
       var flags = data.flags || {};
