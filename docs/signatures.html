@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Public-key signatures · Velith std/sig</title>
-  <meta name="description" content="Velith std/sig in v0.38.0: pure-Velith public-key signature verification (Ed25519, ECDSA P-256, RSA-PSS and PKCS#1 v1.5 with SHA-256), P-256 ECDH, SHA-512 in std/crypto, TLS SignatureScheme dispatch and CertificateVerify input construction, proved against published vectors on native and Wasm, with an honest status: no certificate parsing, no trust store and not safe to connect anywhere.">
+  <meta name="description" content="Velith std/sig in v0.39.0: pure-Velith public-key signature verification (Ed25519, ECDSA P-256, RSA-PSS and PKCS#1 v1.5 with SHA-256, plus RSA PKCS#1 SHA-384/512 for X.509 certificates), P-256 ECDH, SHA-384/SHA-512 in std/crypto, TLS SignatureScheme dispatch and CertificateVerify input construction, with std/x509 certificate parsing and trust-store chain verification, proved against published vectors on native and Wasm, and an honest status: handshake not wired and not safe to connect anywhere.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -62,15 +62,15 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Signatures · v0.38.0</p>
+      <p class="kicker">Docs / Signatures · v0.39.0</p>
       <h1 class="display">A signature proves <em>who</em>, not just <em>what</em>.</h1>
-      <p class="lead"><code>std/sig</code> adds public-key signature verification in pure Velith: Ed25519 (RFC 8032), ECDSA over P-256 with SHA-256 (ASN.1 DER or fixed <code>r||s</code>), RSA-PSS with SHA-256 (salt length 32) and RSA PKCS#1 v1.5 with SHA-256. It also adds P-256 key agreement, the TLS SignatureScheme dispatch, and <code>std/tls</code> builds the RFC 8446 section 4.4.3 CertificateVerify input. Every result on this page was run on native C and Wasm by <code>npm run test:sig</code> (<strong>249 checks</strong>). This is verification only, and it is <strong>not safe to connect anywhere</strong>: there is no certificate parsing and no trust store yet.</p>
+      <p class="lead"><code>std/sig</code> adds public-key signature verification in pure Velith: Ed25519 (RFC 8032), ECDSA over P-256 with SHA-256 (ASN.1 DER or fixed <code>r||s</code>), RSA-PSS with SHA-256 (salt length 32) and RSA PKCS#1 v1.5 with SHA-256. It also adds P-256 key agreement, the TLS SignatureScheme dispatch, and <code>std/tls</code> builds the RFC 8446 section 4.4.3 CertificateVerify input. Every result on this page was run on native C and Wasm by <code>npm run test:sig</code> (<strong>249 checks</strong>). v0.39.0 adds <code>std/x509</code>, which uses these verifiers for X.509 certificate signatures (RSA PKCS#1 SHA-256/384/512, ECDSA P-256 SHA-256, Ed25519) and adds strict DER parsing, hostname/validity checks and trust-store chain verification (<code>npm run test:x509</code>, 313 checks on native and Wasm). It is still <strong>not safe to connect anywhere</strong>: <code>std/tls</code> keeps Certificate and CertificateVerify opaque and does not call these verifiers in a handshake yet.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_sig.mjs">scripts/test_sig.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/sig_vectors.mjs">scripts/sig_vectors.mjs</a></p>
 
       <section class="tool-card" id="proves" aria-labelledby="proves-title">
         <div class="tool-head">
           <span class="label" id="proves-title">What a signature proves</span>
-          <span class="meta">public key verifies · private key signs · v0.38.0</span>
+          <span class="meta">public key verifies · private key signs · v0.39.0</span>
         </div>
         <p class="app-hint"><strong>A signature proves that the holder of a private key signed exact bytes.</strong> Anyone can hold the matching public key. Only the signer has the private key. If a signature verifies over a message, then someone with the private key made that signature for that exact message, and the message was not changed.</p>
         <ul class="app-notes">
@@ -175,7 +175,7 @@ result      both directions (i with Gr, r with Gi) match the RFC 5903 secret;
           <span class="meta">strict allow-list · everything else rejected</span>
         </div>
         <p class="app-hint"><code>verify_dispatched(scheme, public_key, signed_bytes, signature)</code> accepts only the five code points below. Any other code point returns <code>Err("sig: unsupported TLS signature scheme")</code>. A scheme paired with the wrong key type also returns a typed error before verification.</p>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="TLS SignatureScheme code points">
           <table>
             <thead><tr><th>TLS scheme</th><th>Code point</th><th>Key type</th><th>Hash / signature form</th><th>Status</th></tr></thead>
             <tbody>
@@ -201,7 +201,7 @@ result      both directions (i with Gr, r with Gi) match the RFC 5903 secret;
           <span class="meta">milliseconds per single verification · native and Wasm</span>
         </div>
         <p class="app-hint">Measured during <code>npm run test:sig</code> with <code>std::time::now_ms</code> around one call per operation on the build machine (single warm run, rounded to the nearest millisecond). These are correctness-first numbers, not a benchmark; the point is that pure Velith verification is fast enough to use for TLS handshakes.</p>
-        <div class="table-wrap">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Timing per verification">
           <table>
             <thead><tr><th>Operation</th><th>Native C</th><th>Wasm</th></tr></thead>
             <tbody>
@@ -236,7 +236,7 @@ default policy    rejected: Err("sig: RSA modulus must be at least 2048 bits")</
       <section class="tool-card" id="status" aria-labelledby="status-title">
         <div class="tool-head">
           <span class="label" id="status-title">Honest status</span>
-          <span class="meta">verification works · no certificate parsing · no trust store</span>
+          <span class="meta">verification works · std/x509 adds certificates · handshake not wired</span>
         </div>
         <p class="app-hint"><strong>What works and was tested:</strong></p>
         <ul class="app-notes">
@@ -249,13 +249,13 @@ default policy    rejected: Err("sig: RSA modulus must be at least 2048 bits")</
         </ul>
         <p class="app-hint"><strong>What is still missing — do not treat std/sig as a TLS client yet:</strong></p>
         <ul class="app-notes">
-          <li><strong>NO certificate parsing:</strong> <code>std/tls</code> and <code>std/sig</code> do not parse X.509 certificates. There is no ASN.1/DER certificate decoder, no subject or SAN hostname matching, and no validity-date check. The RFC 8448 test extracts its RSA modulus with a narrow helper inside the test harness only.</li>
-          <li><strong>NO trust store:</strong> there are no root CAs, no pinning, no explicit test CA policy, and no chain validation. A valid signature only shows that a key signed bytes; it does not show that the key is trusted.</li>
-          <li><strong>NOT wired into a handshake:</strong> <code>std/tls</code> still keeps Certificate and CertificateVerify payloads opaque. The next turn adds X.509 parsing, chain validation and the trust store, then the handshake state machine can call <code>std/sig::verify_dispatched</code> over the transcript input.</li>
+          <li><strong>Certificate parsing lives in std/x509 (v0.39.0), not std/sig:</strong> <code>std/x509</code> adds a strict DER reader, X.509 field and extension parsing, hostname/IP SAN matching, validity with caller time and clock skew, chain validation and a caller-supplied PEM/DER trust store. See <a href="tls.html#x509">the X.509 section on the TLS page</a>; <code>std/sig</code> remains verification-only.</li>
+          <li><strong>Trust store exists only in std/x509 and has limits:</strong> PEM/DER loading takes roots from the caller with no hardcoded roots and no accept-anything mode, and chain verification checks signatures, CA flags and pathLen up to depth 8. There is still no CRL/OCSP revocation, no P-384/P-521 or ECDSA SHA-384/512 certificate support, and no nameConstraints.</li>
+          <li><strong>NOT wired into a handshake:</strong> <code>std/tls</code> still keeps Certificate and CertificateVerify payloads opaque. The handshake state machine over <code>std/net</code> is the next step; it must call <code>std/x509::verify_server_certificate</code>, <code>std/sig::verify_dispatched</code> and the CertificateVerify input helper together before a connection is safe.</li>
           <li><strong>NOT safe to connect anywhere:</strong> there is no network code in <code>std/sig</code> or <code>std/tls</code>, no TLS client, and <code>std/http</code> still has no <code>https://</code> path. No real server has been contacted yet.</li>
           <li><strong>Scope limits:</strong> verification only (no signing), no P-384/P-521, no RSA-PSS SHA-384/SHA-512, no SHA-1, no KeyUpdate or PSK. <code>std/sig</code> is pure Velith with simple big integers, not constant-time or hardened against side-channel attacks; signature verification uses public data only, but do not reuse the internal big-integer code for private-key operations.</li>
         </ul>
-        <p class="app-hint"><strong>Bottom line:</strong> Velith can now verify the signatures TLS 1.3 uses, in pure Velith, on native and Wasm, and it builds the exact CertificateVerify bytes. It still cannot parse a certificate or decide whether to trust one, so it is <strong>not safe to connect anywhere</strong>. Certificate parsing and a trust store come next; the handshake wiring, socket integration and real interop tests follow after that.</p>
+        <p class="app-hint"><strong>Bottom line:</strong> Velith can verify the signatures TLS 1.3 uses, build the exact CertificateVerify bytes, and (through <code>std/x509</code>) parse a certificate, match its hostname, check validity and verify its chain against a trust store supplied by the caller, all in pure Velith on native and Wasm. It still does not call any of this from a TLS handshake and has no network client, so it is <strong>not safe to connect anywhere</strong>. The handshake state machine over <code>std/net</code>, socket integration, revocation and real interop tests come next.</p>
       </section>
 
       <footer class="foot">

@@ -210,6 +210,13 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
 .role-table td:first-child{font-family:var(--mono); font-size:12px; color:var(--accent)}
 .role-table td{color:var(--muted)}
 .role-table tr:last-child td{border-bottom:0}
+.table-wrap{max-width:100%; min-width:0; width:100%; box-sizing:border-box; overflow-x:auto; overflow-y:auto; margin-top:16px; border:1px solid var(--line); border-radius:var(--r-3); background:var(--surface-2); scrollbar-color:var(--line-strong) transparent}
+.table-wrap:focus-visible{outline:none; box-shadow:var(--ring)}
+.table-wrap::-webkit-scrollbar{width:10px; height:10px}
+.table-wrap::-webkit-scrollbar-track{background:transparent}
+.table-wrap::-webkit-scrollbar-thumb{background:var(--line-strong); border:3px solid var(--surface-2); border-radius:999px}
+.table-wrap::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+.table-wrap .role-table{margin-top:0}
 .contrast{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px}
 .chip{
   display:inline-flex; align-items:center; gap:8px; padding:6px 10px; border-radius:var(--r-full);
@@ -657,13 +664,15 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
       </div>
 
       <h2 class="sec">Durations</h2>
-      <table class="role-table">
-        <tr><th>Step</th><th>Time</th><th>Use</th></tr>
-        <tr><td>--t-1</td><td>120 ms</td><td>hover, press, focus</td></tr>
-        <tr><td>--t-2</td><td>220 ms</td><td>menus, tooltips, toggles</td></tr>
-        <tr><td>--t-3</td><td>320 ms</td><td>cards, panels, theme change</td></tr>
-        <tr><td>--t-4</td><td>600 ms</td><td>page and section reveals</td></tr>
-      </table>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Design system durations">
+        <table class="role-table">
+          <tr><th>Step</th><th>Time</th><th>Use</th></tr>
+          <tr><td>--t-1</td><td>120 ms</td><td>hover, press, focus</td></tr>
+          <tr><td>--t-2</td><td>220 ms</td><td>menus, tooltips, toggles</td></tr>
+          <tr><td>--t-3</td><td>320 ms</td><td>cards, panels, theme change</td></tr>
+          <tr><td>--t-4</td><td>600 ms</td><td>page and section reveals</td></tr>
+        </table>
+      </div>
       <p class="note">Animate transform and opacity. One featured move per screen. Under <code>prefers-reduced-motion</code> everything drops to near zero and stays usable.</p>
 
       <div class="foot"><span>velith design system</span><span>3 curves · 4 steps</span></div>

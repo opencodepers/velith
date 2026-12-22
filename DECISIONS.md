@@ -2,6 +2,95 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0063: X.509 certificates in std/x509 and scroll-box table guard (v0.39.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/x509.vel`,
+`stdlib/crypto.vel`, `stdlib/sig.vel`, `testdata/x509/`,
+`scripts/test_x509.mjs`, `scripts/check_site.mjs`, `docs/style.css`,
+`docs/signatures.html`, `docs/design-system.html`, `docs/tls.html`,
+`docs/crypto.html`, `docs/index.html`, `compiler/src/modules.ts`,
+`compiler/src/analysis.ts`, `compiler/tests/v039.test.ts`, and spec chapters
+06, 07, 13 and 14.
+
+- **One module, `std::x509`, not separate ASN.1 and X.509 modules:**
+  `stdlib/x509.vel` contains the strict DER reader, X.509 parser, hostname/IP
+  matching, validity, signature checks, chain verification and PEM/DER
+  trust-store loader. It imports `std::crypto` and `std::sig` only, so it
+  compiles on native C and Wasm and needs no clock or network. The module is
+  registered in `STDLIB_NAMES`, `KNOWN_MODULES` and the stdlib source loop.
+- **Strict DER, no panics:** only definite-length TLV is accepted; indefinite
+  lengths, non-minimal lengths and tags, leading-zero long lengths, lengths
+  below 128 in long form, overruns, trailing bytes and nesting beyond 16 are
+  typed `Result::Err` values. Integers, booleans, OIDs, UTCTime (YYMMDDHHMMSSZ,
+  1950-2069 rule) and GeneralizedTime (YYYYMMDDHHMMSSZ) are validated
+  strictly; no malformed input panics the parser.
+- **Certificate scope:** version, serial, inner and outer signature algorithm
+  OID/name, raw issuer/subject DER bytes (byte equality for chain matching),
+  validity, SPKI (RSA with NULL params, EC P-256 prime256v1 only, Ed25519),
+  basicConstraints (CA, pathLen), keyUsage (up to 9 bits, minimal trailing
+  zeros), EKU serverAuth, SAN dNSName/iPAddress only (other GeneralName tags
+  rejected), SKI and AKI. Unknown critical extensions are rejected; unknown
+  non-critical extensions are ignored. Raw TBS bytes are retained.
+- **Certificate signatures go through std/sig:** the TBS algorithm selects the
+  check and the outer algorithm must equal the inner one. Supported: RSA
+  PKCS#1 v1.5 SHA-256/384/512 on 2048+ bit moduli, ECDSA P-256 SHA-256 and
+  Ed25519. SHA-384 was added to `std/crypto` (SHA-512 compression with the
+  SHA-384 IV, 48-byte output, FIPS 180-4 vectors), and `std/sig` gained
+  `rsa_pkcs1_verify_sha384`/`rsa_pkcs1_verify_sha512`. P-384/P-521, ECDSA
+  SHA-384/512, RSA-PSS certificate signatures and SHA-1 are unsupported and
+  rejected.
+- **Hostname policy is stated and strict:** ASCII only; non-ASCII IDNA names
+  are rejected and ASCII A-labels (`xn--...`) are matched as raw bytes. Exact
+  match or one left-most whole-label wildcard only (`*.example.com`); partial
+  labels (`f*.example.com`), `*.*`, multi-label wildcards and wildcard suffixes
+  with fewer than two labels (`*.com`) never match; hostname input with a
+  wildcard is an error. There is no CN fallback at all: a certificate without
+  a dNSName SAN never matches a hostname. iPAddress SAN entries must be 4 or
+  16 bytes and are compared exactly; malformed SAN entries reject the
+  certificate.
+- **Validity and time:** `certificate_valid_at(cert, unix_time, skew_seconds)`
+  takes caller-supplied Unix seconds and explicit non-negative skew, returning
+  `Err` for not-yet-valid, expired or negative skew. No hidden clock call.
+- **Chain and trust:** input chain is leaf first, max 8 certificates, no loops.
+  Issuer/subject must match by DER bytes; every issuer must be a CA; the leaf
+  must not be a CA; pathLenConstraint counts the CA certificates below an
+  issuer; every link signature is checked; a self-issued trust anchor's
+  self-signature is also checked. The final certificate must be byte-identical
+  to a certificate in the caller's trust store; there are no hardcoded roots
+  and no accept-anything path. Issuer candidates from the trust store are
+  filtered by AKI/SKI when both are present (mismatch skipped, match tried
+  first) and otherwise tried in order; only a candidate whose signature
+  verifies is appended. `verify_server_certificate` additionally requires
+  leaf keyUsage digitalSignature (when present), EKU serverAuth (when present)
+  and a hostname match.
+- **Trust store loading:** PEM bundle splitting handles multiple CERTIFICATE
+  blocks, CRLF, comments and rejects bad base64, unmatched/nested markers,
+  unsupported PEM blocks, no blocks or malformed DER. DER loading accepts one
+  or concatenated DER certificates and rejects trailing garbage. Empty stores
+  are errors.
+- **Committed testdata:** `testdata/x509/generate.sh` builds the OpenSSL test
+  PKI (RSA chain, ECDSA P-256 chain, Ed25519 chain, RSA SHA-384/512 chains,
+  wildcard, partial-wildcard, CN-only, client-EKU, CA-leaf, pathlen, non-CA
+  issuer and RSA-1024 fixtures) and DER copies; three real public roots (ISRG
+  Root X1, GTS Root R1, DigiCert Global Root G2) are committed as PEM and DER
+  from Node's bundled root store. `scripts/test_x509.mjs` embeds them into the
+  generated native and Wasm programs (313 checks) with a fixed test time of
+  2027-01-01T00:00:00Z.
+- **Phone-width tables:** `.table-wrap` gets the same scroll box as
+  `.money-table-wrap` (overflow-x/y auto, custom scrollbar, focus-visible
+  ring, min-width 0, max-width 100%), signatures tables become focusable
+  labelled regions, and the design-system durations table is wrapped.
+  `scripts/check_site.mjs` now requires every static `<table>` to sit inside a
+  horizontally scrolling wrapper and reports explicit fixed widths over
+  390 px. A real browser check at 390 px confirmed clientWidth 375 ==
+  scrollWidth 375 on signatures, tls, crypto and money pages.
+- **Still next:** wire std/x509 and std/sig into the TLS handshake state
+  machine over std/net (next turn); CRL/OCSP, P-384/P-521, ECDSA SHA-384/512,
+  name constraints, Certificate Transparency, KeyUpdate/usage limits, P-256
+  key_share wiring, socket interop and `https://` in `std/http` remain open.
+  Not safe to connect anywhere yet; CI workflow push remains blocked by token
+  scope.
+
 ## D-0062: Public-key signatures, SHA-512 and CertificateVerify input (v0.38.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/sig.vel`,

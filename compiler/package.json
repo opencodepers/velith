@@ -1,6 +1,6 @@
 {
   "name": "@velith/compiler",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "private": true,
   "description": "The Velith programming language compiler",
   "type": "module",
@@ -9,7 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "test": "node --test \"tests/*.test.ts\" && node ../scripts/test_crypto.mjs && node ../scripts/test_tls.mjs && node ../scripts/test_sig.mjs",
+    "test": "node --test \"tests/*.test.ts\" && node ../scripts/test_crypto.mjs && node ../scripts/test_tls.mjs && node ../scripts/test_sig.mjs && node ../scripts/test_x509.mjs",
     "typecheck": "tsc --noEmit",
     "velith": "node src/cli.ts",
     "fmt:check": "node src/cli.ts fmt --check ../examples ../demos ../tests-project ../benchmarks ../stdlib ../packages",
@@ -19,7 +19,8 @@
     "test:http": "node ../scripts/test_http.mjs",
     "test:crypto": "node ../scripts/test_crypto.mjs",
     "test:tls": "node ../scripts/test_tls.mjs",
-    "test:sig": "node ../scripts/test_sig.mjs"
+    "test:sig": "node ../scripts/test_sig.mjs",
+    "test:x509": "node ../scripts/test_x509.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

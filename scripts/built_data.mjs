@@ -206,13 +206,13 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Crypto and signer",
       kind: "Web app + stdlib",
       description:
-        "A password hashing and API request signing page built on std/crypto: PBKDF2-HMAC-SHA256 password records, constant-time verify and HMAC-SHA256 over method, path and body, with X25519, AES-GCM and HKDF also proved by published vectors, plus the pure-Velith std/tls TLS 1.3 handshake layer proved against RFC 8448.",
-      sources: ["demos/crypto.vel", "stdlib/crypto.vel", "stdlib/tls.vel", "stdlib/sig.vel", "scripts/test_tls.mjs", "scripts/test_sig.mjs", "scripts/sig_vectors.mjs", "examples/crypto/main.vel"],
+        "A password hashing and API request signing page built on std/crypto: PBKDF2-HMAC-SHA256 password records, constant-time verify and HMAC-SHA256 over method, path and body, with X25519, AES-GCM and HKDF also proved by published vectors, plus the pure-Velith std/tls TLS 1.3 handshake layer proved against RFC 8448 and std/x509 certificate parsing, hostname/validity checks and trust-store chain verification.",
+      sources: ["demos/crypto.vel", "stdlib/crypto.vel", "stdlib/tls.vel", "stdlib/sig.vel", "stdlib/x509.vel", "scripts/test_tls.mjs", "scripts/test_sig.mjs", "scripts/test_x509.mjs", "scripts/sig_vectors.mjs", "examples/crypto/main.vel"],
       compilations: [wasmArtifact("crypto")],
-      features: ["std/crypto", "SHA-256", "SHA-512", "HMAC-SHA256", "HMAC-SHA512", "PBKDF2-HMAC-SHA256", "X25519", "AES-128/256-GCM", "HKDF-SHA256", "std/tls RFC 8448", "CertificateVerify input", "std/sig Ed25519/ECDSA/RSA-PSS/PKCS1", "P-256 ECDH", "TLS SignatureScheme dispatch", "record layer & key schedule", "base64 & hex", "constant-time compare", "native random_bytes", "web DOM"],
+      features: ["std/crypto", "SHA-256", "SHA-384", "SHA-512", "HMAC-SHA256", "HMAC-SHA512", "PBKDF2-HMAC-SHA256", "X25519", "AES-128/256-GCM", "HKDF-SHA256", "std/tls RFC 8448", "CertificateVerify input", "std/sig Ed25519/ECDSA/RSA-PSS/PKCS1", "std/x509 DER & X.509", "RSA SHA-384/512 cert sigs", "RFC 6125 hostname & IP SAN", "chain & trust store", "P-256 ECDH", "TLS SignatureScheme dispatch", "record layer & key schedule", "base64 & hex", "constant-time compare", "native random_bytes", "web DOM"],
       live: { href: "crypto.html", label: "Open the crypto demo and test vectors" },
       proves:
-        "Velith can hash (SHA-256/512, HMAC), derive keys, agree X25519 and P-256 keys, encrypt with AES-GCM and verify Ed25519/ECDSA P-256/RSA-PSS/RSA PKCS#1 signatures in pure stdlib code on C and Wasm, check published FIPS/RFC/NIST vectors, use OS randomness in native builds only, reproduce RFC 8448 TLS 1.3 handshake records with std/tls and verify the RFC's CertificateVerify signature.",
+        "Velith can hash (SHA-256/384/512, HMAC), derive keys, agree X25519 and P-256 keys, encrypt with AES-GCM, verify Ed25519/ECDSA P-256/RSA-PSS/RSA PKCS#1 signatures, parse X.509 certificates and verify a trust-store chain with hostname and validity checks in pure stdlib code on C and Wasm, check published FIPS/RFC/NIST vectors, use OS randomness in native builds only, reproduce RFC 8448 TLS 1.3 handshake records with std/tls and verify the RFC's CertificateVerify signature.",
     },
     {
       id: "server",

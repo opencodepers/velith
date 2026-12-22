@@ -1,0 +1,2051 @@
+// X.509 certificate parsing and path validation (v0.39).
+//
+// Pure Velith: a small strict DER reader, X.509 Certificate parser, RFC 6125
+// DNS hostname matching, validity checks against a caller-supplied Unix time,
+// signature verification through std::sig and trust-store based chain
+// verification. The trust store is always supplied by the caller; there are no
+// built-in roots and no "accept anything" path.
+import std::crypto as c
+import std::sig as sig
+
+// ---- DER reader ----
+struct DerTlv {
+    cls: Int,
+    constructed: Bool,
+    number: Int,
+    start: Int,
+    value_start: Int,
+    end: Int,
+}
+
+fn x509_slice(data: List<Int>, start: Int, end: Int) -> Result<List<Int>, String> {
+    if start < 0 || end < start || end > len(data) {
+        return Result::Err("x509: byte slice out of range")
+    }
+    var out: List<Int> = []
+    var i = start
+    while i < end {
+        push(out, data[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn x509_bytes_eq(a: List<Int>, b: List<Int>) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn x509_fail(prefix: String, message: String) -> Result<DerTlv, String> {
+    return Result::Err("x509: " + prefix + ": " + message)
+}
+
+/// Read one DER TLV at `offset`. Only definite-length, minimally encoded
+/// definite lengths and minimally encoded tags are accepted. `depth` is the
+/// current nesting depth and is checked against 16.
+fn der_read_tlv(data: List<Int>, offset: Int, depth: Int) -> Result<DerTlv, String> {
+    if depth > 16 {
+        return Result::Err("x509: DER nesting exceeds depth limit")
+    }
+    let n = len(data)
+    if offset < 0 || offset >= n {
+        return Result::Err("x509: DER TLV truncated (no tag)")
+    }
+    let first = data[offset]
+    if first < 0 || first > 255 {
+        return Result::Err("x509: DER byte out of range")
+    }
+    let cls = first / 64
+    let is_constructed = first / 32 % 2 == 1
+    var number = first % 32
+    var pos = offset + 1
+    if number == 31 {
+        number = 0
+        var digits = 0
+        var done = false
+        while !done {
+            if pos >= n {
+                return Result::Err("x509: DER high tag number truncated")
+            }
+            let b = data[pos]
+            if digits == 0 && b == 128 {
+                return Result::Err("x509: DER non-minimal tag encoding")
+            }
+            digits = digits + 1
+            if digits > 8 {
+                return Result::Err("x509: DER tag number too large")
+            }
+            number = number * 128 + b % 128
+            pos = pos + 1
+            if b < 128 {
+                done = true
+            }
+        }
+        if number < 31 {
+            return Result::Err("x509: DER tag number uses non-minimal form")
+        }
+    }
+    if pos >= n {
+        return Result::Err("x509: DER length truncated")
+    }
+    let lb = data[pos]
+    pos = pos + 1
+    var length = 0
+    if lb < 128 {
+        length = lb
+    } else if lb == 128 {
+        return Result::Err("x509: DER indefinite length is not allowed")
+    } else {
+        let count = lb - 128
+        if count > 4 {
+            return Result::Err("x509: DER length field too large")
+        }
+        if pos + count > n {
+            return Result::Err("x509: DER length field truncated")
+        }
+        if data[pos] == 0 {
+            return Result::Err("x509: DER non-minimal length encoding")
+        }
+        var i = 0
+        while i < count {
+            length = length * 256 + data[pos + i]
+            i = i + 1
+        }
+        pos = pos + count
+        if length < 128 {
+            return Result::Err("x509: DER long-form length for a short value")
+        }
+    }
+    if length > n - pos {
+        return Result::Err("x509: DER length overruns input")
+    }
+    return Result::Ok(
+        DerTlv {
+            cls: cls,
+            constructed: is_constructed,
+            number: number,
+            start: offset,
+            value_start: pos,
+            end: pos + length,
+        },
+    )
+}
+
+/// Recursively validate a DER TLV tree (for constructed values) and return the
+/// offset just past the TLV. Enforces the nesting depth cap.
+fn der_validate(data: List<Int>, offset: Int, depth: Int) -> Result<Int, String> {
+    if depth > 16 {
+        return Result::Err("x509: DER nesting exceeds depth limit")
+    }
+    let t = der_read_tlv(data, offset, depth)?
+    if t.constructed {
+        var p = t.value_start
+        while p < t.end {
+            p = der_validate(data, p, depth + 1)?
+        }
+        if p != t.end {
+            return Result::Err("x509: DER constructed length mismatch")
+        }
+    }
+    return Result::Ok(t.end)
+}
+
+fn der_is(t: DerTlv, cls: Int, constructed: Bool, number: Int) -> Bool {
+    return t.cls == cls && t.constructed == constructed && t.number == number
+}
+
+fn der_require(
+    t: DerTlv,
+    cls: Int,
+    constructed: Bool,
+    number: Int,
+    what: String,
+) -> Result<Bool, String> {
+    if !der_is(t, cls, constructed, number) {
+        return Result::Err("x509: expected " + what)
+    }
+    return Result::Ok(true)
+}
+
+fn der_children(data: List<Int>, parent: DerTlv, depth: Int) -> Result<List<DerTlv>, String> {
+    var out: List<DerTlv> = []
+    var p = parent.value_start
+    while p < parent.end {
+        let child = der_read_tlv(data, p, depth)?
+        push(out, child)
+        p = child.end
+    }
+    if p != parent.end {
+        return Result::Err("x509: DER children do not fill parent")
+    }
+    return Result::Ok(out)
+}
+
+fn der_content(data: List<Int>, t: DerTlv) -> Result<List<Int>, String> {
+    return x509_slice(data, t.value_start, t.end)
+}
+
+fn der_integer_positive(data: List<Int>, t: DerTlv, what: String) -> Result<List<Int>, String> {
+    der_require(t, 0, false, 2, what)?
+    let raw = der_content(data, t)?
+    if len(raw) == 0 {
+        return Result::Err("x509: empty INTEGER for " + what)
+    }
+    if raw[0] >= 128 {
+        return Result::Err("x509: negative INTEGER for " + what)
+    }
+    if len(raw) > 1 && raw[0] == 0 && raw[1] < 128 {
+        return Result::Err("x509: non-minimal INTEGER for " + what)
+    }
+    var out: List<Int> = []
+    var i = 0
+    if len(raw) > 1 && raw[0] == 0 {
+        i = 1
+    }
+    while i < len(raw) {
+        push(out, raw[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn der_small_uint(data: List<Int>, t: DerTlv, what: String) -> Result<Int, String> {
+    let raw = der_integer_positive(data, t, what)?
+    if len(raw) == 0 {
+        return Result::Ok(0)
+    }
+    if len(raw) > 4 {
+        return Result::Err("x509: INTEGER too large for " + what)
+    }
+    var v = 0
+    var i = 0
+    while i < len(raw) {
+        v = v * 256 + raw[i]
+        i = i + 1
+    }
+    return Result::Ok(v)
+}
+
+fn der_boolean(data: List<Int>, t: DerTlv, what: String) -> Result<Bool, String> {
+    der_require(t, 0, false, 1, what)?
+    let raw = der_content(data, t)?
+    if len(raw) != 1 {
+        return Result::Err("x509: malformed BOOLEAN for " + what)
+    }
+    if raw[0] == 0 {
+        return Result::Ok(false)
+    }
+    if raw[0] == 255 {
+        return Result::Ok(true)
+    }
+    return Result::Err("x509: non-canonical BOOLEAN for " + what)
+}
+
+fn der_octet_string(data: List<Int>, t: DerTlv, what: String) -> Result<List<Int>, String> {
+    der_require(t, 0, false, 4, what)?
+    return der_content(data, t)
+}
+
+fn der_bit_string(data: List<Int>, t: DerTlv, what: String) -> Result<List<Int>, String> {
+    der_require(t, 0, false, 3, what)?
+    let raw = der_content(data, t)?
+    if len(raw) == 0 {
+        return Result::Err("x509: empty BIT STRING for " + what)
+    }
+    let unused = raw[0]
+    if unused > 7 {
+        return Result::Err("x509: invalid BIT STRING unused-bit count for " + what)
+    }
+    var out: List<Int> = []
+    var i = 1
+    while i < len(raw) {
+        push(out, raw[i])
+        i = i + 1
+    }
+    if len(out) == 0 && unused != 0 {
+        return Result::Err("x509: BIT STRING has unused bits but no data for " + what)
+    }
+    if len(out) > 0 && unused > 0 {
+        let last = out[len(out) - 1]
+        if last % x509_pow2(unused) != 0 {
+            return Result::Err("x509: BIT STRING unused bits are not zero for " + what)
+        }
+    }
+    return Result::Ok(out)
+}
+
+fn x509_pow2(n: Int) -> Int {
+    var v = 1
+    var i = 0
+    while i < n {
+        v = v * 2
+        i = i + 1
+    }
+    return v
+}
+
+fn x509_bit(raw: List<Int>, index: Int) -> Int {
+    let byte_index = index / 8
+    if byte_index < 0 || byte_index >= len(raw) {
+        return 0
+    }
+    let shift = 7 - index % 8
+    return raw[byte_index] / x509_pow2(shift) % 2
+}
+
+// ---- OID and text helpers ----
+struct OidArc {
+    value: Int,
+    next: Int,
+}
+
+fn oid_read_arc(bytes: List<Int>, pos: Int) -> Result<OidArc, String> {
+    var value = 0
+    var digits = 0
+    var p = pos
+    var done = false
+    while !done {
+        if p >= len(bytes) {
+            return Result::Err("x509: OID subidentifier truncated")
+        }
+        let b = bytes[p]
+        if digits == 0 && b == 128 {
+            return Result::Err("x509: OID non-minimal subidentifier")
+        }
+        digits = digits + 1
+        if digits > 8 {
+            return Result::Err("x509: OID subidentifier too large")
+        }
+        value = value * 128 + b % 128
+        p = p + 1
+        if b < 128 {
+            done = true
+        }
+    }
+    return Result::Ok(OidArc { value: value, next: p })
+}
+
+fn oid_to_string(bytes: List<Int>) -> Result<String, String> {
+    if len(bytes) == 0 {
+        return Result::Err("x509: empty OID")
+    }
+    let first = oid_read_arc(bytes, 0)?
+    var text = ""
+    if first.value < 40 {
+        text = "0." + from_int(first.value)
+    } else if first.value < 80 {
+        text = "1." + from_int(first.value - 40)
+    } else {
+        text = "2." + from_int(first.value - 80)
+    }
+    var p = first.next
+    while p < len(bytes) {
+        let arc = oid_read_arc(bytes, p)?
+        text = text + "." + from_int(arc.value)
+        p = arc.next
+    }
+    return Result::Ok(text)
+}
+
+fn der_oid(data: List<Int>, t: DerTlv, what: String) -> Result<String, String> {
+    der_require(t, 0, false, 6, what)?
+    let raw = der_content(data, t)?
+    return oid_to_string(raw)
+}
+
+fn x509_ascii_to_string(bytes: List<Int>) -> Result<String, String> {
+    var out = ""
+    var i = 0
+    while i < len(bytes) {
+        let b = bytes[i]
+        if b < 32 || b > 126 {
+            return Result::Err("x509: non-ASCII byte in IA5String")
+        }
+        out = out + from_codepoint(b)
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn bytes_to_text_ascii(bytes: List<Int>) -> Result<String, String> {
+    var out = ""
+    var i = 0
+    while i < len(bytes) {
+        out = out + from_codepoint(bytes[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn utf8_decode(bytes: List<Int>) -> Result<String, String> {
+    var out = ""
+    var i = 0
+    let n = len(bytes)
+    while i < n {
+        let b = bytes[i]
+        if b < 128 {
+            if b == 0 {
+                return Result::Err("x509: NUL in text string")
+            }
+            out = out + from_codepoint(b)
+            i = i + 1
+        } else if b >= 194 && b <= 223 {
+            if i + 1 >= n {
+                return Result::Err("x509: truncated UTF-8 sequence")
+            }
+            let b1 = bytes[i + 1]
+            if b1 < 128 || b1 > 191 {
+                return Result::Err("x509: invalid UTF-8 continuation byte")
+            }
+            out = out + from_codepoint((b - 192) * 64 + (b1 - 128))
+            i = i + 2
+        } else if b >= 224 && b <= 239 {
+            if i + 2 >= n {
+                return Result::Err("x509: truncated UTF-8 sequence")
+            }
+            let b1 = bytes[i + 1]
+            let b2 = bytes[i + 2]
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 {
+                return Result::Err("x509: invalid UTF-8 continuation byte")
+            }
+            if b == 224 && b1 < 160 {
+                return Result::Err("x509: overlong UTF-8 sequence")
+            }
+            if b == 237 && b1 > 159 {
+                return Result::Err("x509: UTF-8 surrogate code point")
+            }
+            let cp = (b - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 3
+        } else if b >= 240 && b <= 244 {
+            if i + 3 >= n {
+                return Result::Err("x509: truncated UTF-8 sequence")
+            }
+            let b1 = bytes[i + 1]
+            let b2 = bytes[i + 2]
+            let b3 = bytes[i + 3]
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+                return Result::Err("x509: invalid UTF-8 continuation byte")
+            }
+            if b == 240 && b1 < 144 {
+                return Result::Err("x509: overlong UTF-8 sequence")
+            }
+            if b == 244 && b1 > 143 {
+                return Result::Err("x509: UTF-8 code point out of range")
+            }
+            let cp = (b - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 4
+        } else {
+            return Result::Err("x509: invalid UTF-8 leading byte")
+        }
+    }
+    return Result::Ok(out)
+}
+
+// ---- Time parsing ----
+fn x509_digits(bytes: List<Int>, start: Int, count: Int) -> Result<Int, String> {
+    var v = 0
+    var i = 0
+    while i < count {
+        let b = bytes[start + i]
+        if b < 48 || b > 57 {
+            return Result::Err("x509: non-digit in certificate time")
+        }
+        v = v * 10 + (b - 48)
+        i = i + 1
+    }
+    return Result::Ok(v)
+}
+
+fn x509_floor_div(a: Int, b: Int) -> Int {
+    let q = a / b
+    if a % b < 0 {
+        return q - 1
+    }
+    return q
+}
+
+fn x509_days_from_civil(y: Int, m: Int, d: Int) -> Int {
+    var yy = y
+    if m <= 2 {
+        yy = yy - 1
+    }
+    let era = x509_floor_div(yy, 400)
+    let yoe = yy - era * 400
+    var mp = m - 3
+    if m <= 2 {
+        mp = m + 9
+    }
+    let doy = (153 * mp + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+fn x509_is_leap(y: Int) -> Bool {
+    return y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+}
+
+fn x509_days_in_month(y: Int, m: Int) -> Int {
+    if m == 2 {
+        if x509_is_leap(y) {
+            return 29
+        }
+        return 28
+    }
+    if m == 4 || m == 6 || m == 9 || m == 11 {
+        return 30
+    }
+    return 31
+}
+
+fn x509_pad(num: Int, width: Int) -> String {
+    var s = from_int(num)
+    while len(s) < width {
+        s = "0" + s
+    }
+    return s
+}
+
+struct X509Time {
+    unix: Int,
+    text: String,
+}
+
+fn parse_x509_time(data: List<Int>, t: DerTlv, depth: Int) -> Result<X509Time, String> {
+    if depth > 16 {
+        return Result::Err("x509: DER nesting exceeds depth limit")
+    }
+    if t.cls != 0 || t.constructed {
+        return Result::Err("x509: time is not a primitive universal value")
+    }
+    if t.number != 23 && t.number != 24 {
+        return Result::Err("x509: expected UTCTime or GeneralizedTime")
+    }
+    let raw = der_content(data, t)?
+    let utc = t.number == 23
+    var expected_len = 13
+    if !utc {
+        expected_len = 15
+    }
+    if len(raw) != expected_len {
+        return Result::Err("x509: certificate time has wrong length")
+    }
+    if raw[len(raw) - 1] != 90 {
+        return Result::Err("x509: certificate time must end in Z")
+    }
+    var year = 0
+    var pos = 0
+    if utc {
+        let yy = x509_digits(raw, 0, 2)?
+        if yy >= 50 {
+            year = 1900 + yy
+        } else {
+            year = 2000 + yy
+        }
+        pos = 2
+    } else {
+        year = x509_digits(raw, 0, 4)?
+        pos = 4
+    }
+    let month = x509_digits(raw, pos, 2)?
+    let day = x509_digits(raw, pos + 2, 2)?
+    let hour = x509_digits(raw, pos + 4, 2)?
+    let minute = x509_digits(raw, pos + 6, 2)?
+    let second = x509_digits(raw, pos + 8, 2)?
+    if month < 1 || month > 12 {
+        return Result::Err("x509: certificate time month out of range")
+    }
+    if day < 1 || day > x509_days_in_month(year, month) {
+        return Result::Err("x509: certificate time day out of range")
+    }
+    if hour > 23 || minute > 59 || second > 59 {
+        return Result::Err("x509: certificate time clock out of range")
+    }
+    let days = x509_days_from_civil(year, month, day)
+    let unix = days * 86400 + hour * 3600 + minute * 60 + second
+    let text = x509_pad(year, 4) + "-" + x509_pad(month, 2) + "-" + x509_pad(day, 2) + "T" +
+        x509_pad(hour, 2) +
+        ":" +
+        x509_pad(minute, 2) +
+        ":" +
+        x509_pad(second, 2) +
+        "Z"
+    return Result::Ok(X509Time { unix: unix, text: text })
+}
+
+// ---- Algorithm identifiers ----
+struct X509Alg {
+    oid: String,
+    name: String,
+}
+
+fn x509_sig_alg_name(oid: String) -> String {
+    if oid == "1.2.840.113549.1.1.11" {
+        return "sha256WithRSAEncryption"
+    }
+    if oid == "1.2.840.113549.1.1.12" {
+        return "sha384WithRSAEncryption"
+    }
+    if oid == "1.2.840.113549.1.1.13" {
+        return "sha512WithRSAEncryption"
+    }
+    if oid == "1.2.840.10045.4.3.2" {
+        return "ecdsa-with-SHA256"
+    }
+    if oid == "1.3.101.112" {
+        return "Ed25519"
+    }
+    return ""
+}
+
+fn parse_x509_sig_alg(data: List<Int>, t: DerTlv, depth: Int) -> Result<X509Alg, String> {
+    der_require(t, 0, true, 16, "signature AlgorithmIdentifier SEQUENCE")?
+    let kids = der_children(data, t, depth)?
+    if len(kids) == 0 || len(kids) > 2 {
+        return Result::Err("x509: malformed signature AlgorithmIdentifier")
+    }
+    let oid = der_oid(data, kids[0], "signature algorithm OID")?
+    let name = x509_sig_alg_name(oid)
+    if name == "" {
+        return Result::Err("x509: unsupported signature algorithm " + oid)
+    }
+    if name == "sha256WithRSAEncryption" || name == "sha384WithRSAEncryption" ||
+        name == "sha512WithRSAEncryption" {
+        if len(kids) != 2 {
+            return Result::Err("x509: RSA signature algorithm requires NULL parameters")
+        }
+        der_require(kids[1], 0, false, 5, "RSA signature algorithm NULL parameters")?
+        let raw = der_content(data, kids[1])?
+        if len(raw) != 0 {
+            return Result::Err("x509: RSA signature algorithm NULL parameters are not empty")
+        }
+    } else {
+        if len(kids) != 1 {
+            return Result::Err("x509: signature algorithm must not have parameters")
+        }
+    }
+    return Result::Ok(X509Alg { oid: oid, name: name })
+}
+
+// ---- Names ----
+fn x509_name_attr_label(oid: String) -> String {
+    if oid == "2.5.4.3" {
+        return "CN"
+    }
+    if oid == "2.5.4.6" {
+        return "C"
+    }
+    if oid == "2.5.4.7" {
+        return "L"
+    }
+    if oid == "2.5.4.8" {
+        return "ST"
+    }
+    if oid == "2.5.4.10" {
+        return "O"
+    }
+    if oid == "2.5.4.11" {
+        return "OU"
+    }
+    if oid == "2.5.4.5" {
+        return "serialNumber"
+    }
+    return oid
+}
+
+fn parse_name_value(data: List<Int>, t: DerTlv) -> Result<String, String> {
+    if t.cls != 0 || t.constructed {
+        return Result::Err("x509: Name attribute value is not a primitive string")
+    }
+    let raw = der_content(data, t)?
+    if t.number == 12 {
+        return utf8_decode(raw)
+    }
+    if t.number == 19 || t.number == 22 || t.number == 26 {
+        return x509_ascii_to_string(raw)
+    }
+    if t.number == 20 {
+        return utf8_decode(raw)
+    }
+    return Result::Err("x509: unsupported Name attribute string type")
+}
+
+fn parse_x509_name(data: List<Int>, t: DerTlv, depth: Int) -> Result<String, String> {
+    der_require(t, 0, true, 16, "Name SEQUENCE")?
+    var rdn_texts: List<String> = []
+    var p = t.value_start
+    while p < t.end {
+        let rdn = der_read_tlv(data, p, depth + 1)?
+        der_require(rdn, 0, true, 17, "Name RDN SET")?
+        let attrs = der_children(data, rdn, depth + 2)?
+        if len(attrs) == 0 {
+            return Result::Err("x509: empty Name RDN")
+        }
+        var attr_text = ""
+        var ai = 0
+        while ai < len(attrs) {
+            let atv = attrs[ai]
+            der_require(atv, 0, true, 16, "AttributeTypeAndValue")?
+            let parts = der_children(data, atv, depth + 3)?
+            if len(parts) != 2 {
+                return Result::Err("x509: malformed AttributeTypeAndValue")
+            }
+            let oid = der_oid(data, parts[0], "Name attribute OID")?
+            let val = parse_name_value(data, parts[1])?
+            if ai > 0 {
+                attr_text = attr_text + "+"
+            }
+            attr_text = attr_text + x509_name_attr_label(oid) + "=" + val
+            ai = ai + 1
+        }
+        push(rdn_texts, attr_text)
+        p = rdn.end
+    }
+    if p != t.end {
+        return Result::Err("x509: Name SEQUENCE length mismatch")
+    }
+    if len(rdn_texts) == 0 {
+        return Result::Err("x509: empty Name")
+    }
+    var out = ""
+    var i = 0
+    while i < len(rdn_texts) {
+        if i > 0 {
+            out = out + ", "
+        }
+        out = out + rdn_texts[i]
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+// ---- SubjectAltName ----
+struct X509San {
+    dns_names: List<String>,
+    ip_addresses: List<List<Int>>,
+}
+
+fn parse_subject_alt_name(value_der: List<Int>) -> Result<X509San, String> {
+    let end = der_validate(value_der, 0, 0)?
+    if end != len(value_der) {
+        return Result::Err("x509: trailing bytes after subjectAltName")
+    }
+    let seq = der_read_tlv(value_der, 0, 0)?
+    der_require(seq, 0, true, 16, "subjectAltName GeneralNames SEQUENCE")?
+    let kids = der_children(value_der, seq, 1)?
+    if len(kids) == 0 {
+        return Result::Err("x509: empty subjectAltName")
+    }
+    var dns_names: List<String> = []
+    var ip_addresses: List<List<Int>> = []
+    var i = 0
+    while i < len(kids) {
+        let gn = kids[i]
+        if gn.cls != 2 || gn.constructed {
+            return Result::Err("x509: unsupported or malformed subjectAltName entry")
+        }
+        if gn.number == 2 {
+            let raw = der_content(value_der, gn)?
+            if len(raw) == 0 {
+                return Result::Err("x509: empty dNSName in subjectAltName")
+            }
+            var j = 0
+            while j < len(raw) {
+                if raw[j] < 33 || raw[j] > 126 {
+                    return Result::Err("x509: non-ASCII dNSName in subjectAltName")
+                }
+                j = j + 1
+            }
+            let name = bytes_to_text_ascii(raw)?
+            push(dns_names, name)
+        } else if gn.number == 7 {
+            let raw = der_content(value_der, gn)?
+            if len(raw) != 4 && len(raw) != 16 {
+                return Result::Err("x509: iPAddress SAN must be 4 or 16 bytes")
+            }
+            push(ip_addresses, raw)
+        } else {
+            return Result::Err(
+                "x509: unsupported GeneralName tag in subjectAltName (only dNSName and iPAddress)",
+            )
+        }
+        i = i + 1
+    }
+    return Result::Ok(X509San { dns_names: dns_names, ip_addresses: ip_addresses })
+}
+
+// ---- Extensions ----
+struct X509BasicConstraints {
+    is_ca: Bool,
+    has_path_len: Bool,
+    path_len: Int,
+}
+
+fn parse_basic_constraints(value_der: List<Int>) -> Result<X509BasicConstraints, String> {
+    let end = der_validate(value_der, 0, 0)?
+    if end != len(value_der) {
+        return Result::Err("x509: trailing bytes after basicConstraints")
+    }
+    let seq = der_read_tlv(value_der, 0, 0)?
+    der_require(seq, 0, true, 16, "basicConstraints SEQUENCE")?
+    let kids = der_children(value_der, seq, 1)?
+    var is_ca = false
+    var has_path = false
+    var path = -1
+    var idx = 0
+    if idx < len(kids) && der_is(kids[idx], 0, false, 1) {
+        is_ca = der_boolean(value_der, kids[idx], "basicConstraints cA")?
+        idx = idx + 1
+    }
+    if idx < len(kids) {
+        path = der_small_uint(value_der, kids[idx], "basicConstraints pathLenConstraint")?
+        has_path = true
+        idx = idx + 1
+        if !is_ca {
+            return Result::Err("x509: pathLenConstraint requires cA TRUE")
+        }
+    }
+    if idx != len(kids) {
+        return Result::Err("x509: malformed basicConstraints")
+    }
+    return Result::Ok(X509BasicConstraints { is_ca: is_ca, has_path_len: has_path, path_len: path })
+}
+
+struct X509KeyUsage {
+    bits: Int,
+    raw: List<Int>,
+}
+
+fn parse_key_usage(value_der: List<Int>) -> Result<X509KeyUsage, String> {
+    let end = der_validate(value_der, 0, 0)?
+    if end != len(value_der) {
+        return Result::Err("x509: trailing bytes after keyUsage")
+    }
+    let bs = der_read_tlv(value_der, 0, 0)?
+    der_require(bs, 0, false, 3, "keyUsage BIT STRING")?
+    let raw_content = der_content(value_der, bs)?
+    if len(raw_content) < 2 {
+        return Result::Err("x509: keyUsage BIT STRING has no bits")
+    }
+    let unused = raw_content[0]
+    if unused > 7 {
+        return Result::Err("x509: keyUsage has invalid unused-bit count")
+    }
+    var bits_raw: List<Int> = []
+    var i = 1
+    while i < len(raw_content) {
+        push(bits_raw, raw_content[i])
+        i = i + 1
+    }
+    if len(bits_raw) > 2 {
+        return Result::Err("x509: keyUsage has more than 9 bits")
+    }
+    let last = bits_raw[len(bits_raw) - 1]
+    if unused > 0 && last % x509_pow2(unused) != 0 {
+        return Result::Err("x509: keyUsage unused bits are not zero")
+    }
+    let total_bits = len(bits_raw) * 8 - unused
+    if total_bits < 1 {
+        return Result::Err("x509: keyUsage has no bits")
+    }
+    if x509_bit(bits_raw, total_bits - 1) != 1 {
+        return Result::Err("x509: keyUsage has non-minimal trailing zero bits")
+    }
+    var mask = 0
+    var bit = 0
+    let limit = total_bits
+    if limit > 9 {
+        return Result::Err("x509: keyUsage has more than 9 bits")
+    }
+    while bit < limit {
+        if x509_bit(bits_raw, bit) == 1 {
+            mask = mask + x509_pow2(bit)
+        }
+        bit = bit + 1
+    }
+    return Result::Ok(X509KeyUsage { bits: mask, raw: bits_raw })
+}
+
+fn parse_ext_key_usage(value_der: List<Int>) -> Result<Bool, String> {
+    let end = der_validate(value_der, 0, 0)?
+    if end != len(value_der) {
+        return Result::Err("x509: trailing bytes after extendedKeyUsage")
+    }
+    let seq = der_read_tlv(value_der, 0, 0)?
+    der_require(seq, 0, true, 16, "extendedKeyUsage SEQUENCE")?
+    let kids = der_children(value_der, seq, 1)?
+    if len(kids) == 0 {
+        return Result::Err("x509: empty extendedKeyUsage")
+    }
+    var server_auth = false
+    var i = 0
+    while i < len(kids) {
+        let oid = der_oid(value_der, kids[i], "extendedKeyUsage OID")?
+        if oid == "1.3.6.1.5.5.7.3.1" {
+            server_auth = true
+        }
+        i = i + 1
+    }
+    return Result::Ok(server_auth)
+}
+
+fn parse_ski(value_der: List<Int>) -> Result<List<Int>, String> {
+    let end = der_validate(value_der, 0, 0)?
+    if end != len(value_der) {
+        return Result::Err("x509: trailing bytes after subjectKeyIdentifier")
+    }
+    let t = der_read_tlv(value_der, 0, 0)?
+    let key_id = der_octet_string(value_der, t, "subjectKeyIdentifier OCTET STRING")?
+    if len(key_id) == 0 {
+        return Result::Err("x509: empty subjectKeyIdentifier")
+    }
+    return Result::Ok(key_id)
+}
+
+struct X509Aki {
+    has_key_id: Bool,
+    key_id: List<Int>,
+}
+
+fn parse_aki(value_der: List<Int>) -> Result<X509Aki, String> {
+    let end = der_validate(value_der, 0, 0)?
+    if end != len(value_der) {
+        return Result::Err("x509: trailing bytes after authorityKeyIdentifier")
+    }
+    let seq = der_read_tlv(value_der, 0, 0)?
+    der_require(seq, 0, true, 16, "authorityKeyIdentifier SEQUENCE")?
+    let kids = der_children(value_der, seq, 1)?
+    if len(kids) == 0 {
+        return Result::Err("x509: empty authorityKeyIdentifier")
+    }
+    var has = false
+    var key_id: List<Int> = []
+    var i = 0
+    while i < len(kids) {
+        let k = kids[i]
+        if k.cls != 2 {
+            return Result::Err("x509: malformed authorityKeyIdentifier entry")
+        }
+        if k.constructed {
+            return Result::Err("x509: constructed authorityKeyIdentifier entry")
+        }
+        if k.number == 0 {
+            if has {
+                return Result::Err("x509: duplicate authorityKeyIdentifier keyIdentifier")
+            }
+            let raw = der_content(value_der, k)?
+            if len(raw) == 0 {
+                return Result::Err("x509: empty authorityKeyIdentifier keyIdentifier")
+            }
+            key_id = raw
+            has = true
+        } else if k.number == 1 || k.number == 2 {
+            let ignored_aki_field = der_content(value_der, k)?
+        } else {
+            return Result::Err("x509: unknown authorityKeyIdentifier entry")
+        }
+        i = i + 1
+    }
+    return Result::Ok(X509Aki { has_key_id: has, key_id: key_id })
+}
+
+struct X509Extensions {
+    has_basic_constraints: Bool,
+    is_ca: Bool,
+    path_len: Int,
+    has_key_usage: Bool,
+    key_usage_bits: Int,
+    has_ext_key_usage: Bool,
+    ext_key_usage_server_auth: Bool,
+    has_san: Bool,
+    dns_names: List<String>,
+    ip_addresses: List<List<Int>>,
+    has_ski: Bool,
+    ski: List<Int>,
+    has_aki: Bool,
+    aki: List<Int>,
+}
+
+fn parse_extensions(data: List<Int>, seq: DerTlv, depth: Int) -> Result<X509Extensions, String> {
+    der_require(seq, 0, true, 16, "Extensions SEQUENCE")?
+    let kids = der_children(data, seq, depth + 1)?
+    var has_bc = false
+    var is_ca = false
+    var path_len = -1
+    var has_ku = false
+    var ku_bits = 0
+    var has_eku = false
+    var eku_server = false
+    var has_san = false
+    var dns_names: List<String> = []
+    var ip_addresses: List<List<Int>> = []
+    var has_ski = false
+    var ski: List<Int> = []
+    var has_aki = false
+    var aki: List<Int> = []
+    var seen: List<String> = []
+    var i = 0
+    while i < len(kids) {
+        let ext = kids[i]
+        der_require(ext, 0, true, 16, "Extension SEQUENCE")?
+        let parts = der_children(data, ext, depth + 2)?
+        if len(parts) < 2 || len(parts) > 3 {
+            return Result::Err("x509: malformed Extension")
+        }
+        let oid = der_oid(data, parts[0], "extension OID")?
+        var p = 1
+        var critical = false
+        if der_is(parts[p], 0, false, 1) {
+            critical = der_boolean(data, parts[p], "extension critical flag")?
+            p = p + 1
+        }
+        if p != len(parts) - 1 {
+            return Result::Err("x509: malformed Extension fields")
+        }
+        let val = der_octet_string(data, parts[p], "extension extnValue")?
+        var si = 0
+        while si < len(seen) {
+            if seen[si] == oid {
+                return Result::Err("x509: duplicate extension " + oid)
+            }
+            si = si + 1
+        }
+        push(seen, oid)
+        if oid == "2.5.29.19" {
+            let bc = parse_basic_constraints(val)?
+            has_bc = true
+            is_ca = bc.is_ca
+            if bc.has_path_len {
+                path_len = bc.path_len
+            } else {
+                path_len = -1
+            }
+        } else if oid == "2.5.29.15" {
+            let ku = parse_key_usage(val)?
+            has_ku = true
+            ku_bits = ku.bits
+        } else if oid == "2.5.29.37" {
+            let eku = parse_ext_key_usage(val)?
+            has_eku = true
+            eku_server = eku
+        } else if oid == "2.5.29.17" {
+            let san = parse_subject_alt_name(val)?
+            has_san = true
+            dns_names = san.dns_names
+            ip_addresses = san.ip_addresses
+        } else if oid == "2.5.29.14" {
+            let id = parse_ski(val)?
+            has_ski = true
+            ski = id
+        } else if oid == "2.5.29.35" {
+            let a = parse_aki(val)?
+            has_aki = a.has_key_id
+            aki = a.key_id
+        } else {
+            if critical {
+                return Result::Err("x509: unsupported critical extension " + oid)
+            }
+        }
+        i = i + 1
+    }
+    return Result::Ok(
+        X509Extensions {
+            has_basic_constraints: has_bc,
+            is_ca: is_ca,
+            path_len: path_len,
+            has_key_usage: has_ku,
+            key_usage_bits: ku_bits,
+            has_ext_key_usage: has_eku,
+            ext_key_usage_server_auth: eku_server,
+            has_san: has_san,
+            dns_names: dns_names,
+            ip_addresses: ip_addresses,
+            has_ski: has_ski,
+            ski: ski,
+            has_aki: has_aki,
+            aki: aki,
+        },
+    )
+}
+
+// ---- SubjectPublicKeyInfo ----
+struct X509Spki {
+    alg_oid: String,
+    alg_name: String,
+    key_kind: String,
+    key_bytes: List<Int>,
+    rsa_modulus: List<Int>,
+    rsa_exponent: List<Int>,
+}
+
+fn parse_spki(data: List<Int>, t: DerTlv, depth: Int) -> Result<X509Spki, String> {
+    der_require(t, 0, true, 16, "SubjectPublicKeyInfo SEQUENCE")?
+    let kids = der_children(data, t, depth)?
+    if len(kids) != 2 {
+        return Result::Err("x509: malformed SubjectPublicKeyInfo")
+    }
+    let alg_t = kids[0]
+    der_require(alg_t, 0, true, 16, "SPKI algorithm SEQUENCE")?
+    let alg_parts = der_children(data, alg_t, depth + 1)?
+    if len(alg_parts) == 0 || len(alg_parts) > 2 {
+        return Result::Err("x509: malformed SPKI AlgorithmIdentifier")
+    }
+    let oid = der_oid(data, alg_parts[0], "SPKI algorithm OID")?
+    let key_bytes = der_bit_string(data, kids[1], "subjectPublicKey")?
+    if oid == "1.2.840.113549.1.1.1" {
+        if len(alg_parts) != 2 {
+            return Result::Err("x509: rsaEncryption requires NULL parameters")
+        }
+        der_require(alg_parts[1], 0, false, 5, "rsaEncryption NULL parameters")?
+        let null_raw = der_content(data, alg_parts[1])?
+        if len(null_raw) != 0 {
+            return Result::Err("x509: rsaEncryption NULL parameters are not empty")
+        }
+        let rsa_end = der_validate(key_bytes, 0, 0)?
+        if rsa_end != len(key_bytes) {
+            return Result::Err("x509: trailing bytes after RSAPublicKey")
+        }
+        let rsa_t = der_read_tlv(key_bytes, 0, 0)?
+        der_require(rsa_t, 0, true, 16, "RSAPublicKey SEQUENCE")?
+        let rsa_kids = der_children(key_bytes, rsa_t, 1)?
+        if len(rsa_kids) != 2 {
+            return Result::Err("x509: malformed RSAPublicKey")
+        }
+        let modulus = der_integer_positive(key_bytes, rsa_kids[0], "RSA modulus")?
+        let exponent = der_integer_positive(key_bytes, rsa_kids[1], "RSA exponent")?
+        if len(exponent) == 0 || len(exponent) > 8 {
+            return Result::Err("x509: RSA exponent out of range")
+        }
+        let validated_rsa_key = sig::rsa_public_key(modulus, exponent)?
+        return Result::Ok(
+            X509Spki {
+                alg_oid: oid,
+                alg_name: "rsaEncryption",
+                key_kind: "rsa",
+                key_bytes: key_bytes,
+                rsa_modulus: modulus,
+                rsa_exponent: exponent,
+            },
+        )
+    }
+    if oid == "1.2.840.10045.2.1" {
+        if len(alg_parts) != 2 {
+            return Result::Err("x509: id-ecPublicKey requires a named curve parameter")
+        }
+        let curve = der_oid(data, alg_parts[1], "EC named curve OID")?
+        if curve != "1.2.840.10045.3.1.7" {
+            return Result::Err("x509: unsupported EC curve " + curve + " (only P-256)")
+        }
+        let validated_p256_key = sig::p256_public_key(key_bytes)?
+        return Result::Ok(
+            X509Spki {
+                alg_oid: oid,
+                alg_name: "id-ecPublicKey",
+                key_kind: "p256",
+                key_bytes: key_bytes,
+                rsa_modulus: [],
+                rsa_exponent: [],
+            },
+        )
+    }
+    if oid == "1.3.101.112" {
+        if len(alg_parts) != 1 {
+            return Result::Err("x509: Ed25519 SPKI must not have parameters")
+        }
+        let validated_ed_key = sig::ed25519_public_key(key_bytes)?
+        return Result::Ok(
+            X509Spki {
+                alg_oid: oid,
+                alg_name: "Ed25519",
+                key_kind: "ed25519",
+                key_bytes: key_bytes,
+                rsa_modulus: [],
+                rsa_exponent: [],
+            },
+        )
+    }
+    return Result::Err("x509: unsupported SPKI algorithm " + oid)
+}
+
+// ---- Certificate ----
+struct X509Certificate {
+    der: List<Int>,
+    tbs: List<Int>,
+    version: Int,
+    serial: List<Int>,
+    serial_hex: String,
+    sig_alg_oid: String,
+    sig_alg_name: String,
+    inner_sig_alg_oid: String,
+    inner_sig_alg_name: String,
+    issuer_der: List<Int>,
+    issuer: String,
+    subject_der: List<Int>,
+    subject: String,
+    not_before: Int,
+    not_after: Int,
+    not_before_text: String,
+    not_after_text: String,
+    spki_alg_oid: String,
+    spki_alg_name: String,
+    key_kind: String,
+    key_bytes: List<Int>,
+    rsa_modulus: List<Int>,
+    rsa_exponent: List<Int>,
+    is_ca: Bool,
+    has_basic_constraints: Bool,
+    path_len: Int,
+    has_key_usage: Bool,
+    key_usage_bits: Int,
+    has_ext_key_usage: Bool,
+    ext_key_usage_server_auth: Bool,
+    has_san: Bool,
+    dns_names: List<String>,
+    ip_addresses: List<List<Int>>,
+    has_ski: Bool,
+    ski: List<Int>,
+    has_aki: Bool,
+    aki: List<Int>,
+    signature: List<Int>,
+}
+
+fn parse_der_certificate(der: List<Int>) -> Result<X509Certificate, String> {
+    if len(der) == 0 {
+        return Result::Err("x509: empty certificate input")
+    }
+    let valid_end = der_validate(der, 0, 0)?
+    if valid_end != len(der) {
+        return Result::Err("x509: trailing bytes after certificate")
+    }
+    let top = der_read_tlv(der, 0, 0)?
+    der_require(top, 0, true, 16, "Certificate SEQUENCE")?
+    let top_kids = der_children(der, top, 1)?
+    if len(top_kids) != 3 {
+        return Result::Err("x509: Certificate SEQUENCE must have 3 fields")
+    }
+    let tbs_t = top_kids[0]
+    der_require(tbs_t, 0, true, 16, "TBSCertificate SEQUENCE")?
+    let tbs = x509_slice(der, tbs_t.start, tbs_t.end)?
+    let outer_alg = parse_x509_sig_alg(der, top_kids[1], 1)?
+    let signature = der_bit_string(der, top_kids[2], "Certificate signatureValue")?
+    if len(signature) == 0 {
+        return Result::Err("x509: empty certificate signatureValue")
+    }
+    let tbs_kids = der_children(der, tbs_t, 2)?
+    var idx = 0
+    var version = 1
+    if idx < len(tbs_kids) && der_is(tbs_kids[idx], 2, true, 0) {
+        let vwrap = der_children(der, tbs_kids[idx], 3)?
+        if len(vwrap) != 1 {
+            return Result::Err("x509: malformed explicit version")
+        }
+        let vnum = der_small_uint(der, vwrap[0], "certificate version")?
+        if vnum > 2 {
+            return Result::Err("x509: unsupported certificate version")
+        }
+        version = vnum + 1
+        idx = idx + 1
+    }
+    if idx >= len(tbs_kids) {
+        return Result::Err("x509: missing serialNumber")
+    }
+    let serial = der_integer_positive(der, tbs_kids[idx], "certificate serialNumber")?
+    if len(serial) == 0 {
+        return Result::Err("x509: zero certificate serialNumber")
+    }
+    idx = idx + 1
+    if idx + 5 > len(tbs_kids) {
+        return Result::Err("x509: TBSCertificate is missing required fields")
+    }
+    let inner_alg = parse_x509_sig_alg(der, tbs_kids[idx], 3)?
+    idx = idx + 1
+    let issuer_t = tbs_kids[idx]
+    let issuer_der = x509_slice(der, issuer_t.start, issuer_t.end)?
+    let issuer = parse_x509_name(der, issuer_t, 3)?
+    idx = idx + 1
+    let validity_t = tbs_kids[idx]
+    der_require(validity_t, 0, true, 16, "Validity SEQUENCE")?
+    let validity_kids = der_children(der, validity_t, 3)?
+    if len(validity_kids) != 2 {
+        return Result::Err("x509: malformed Validity SEQUENCE")
+    }
+    let nb = parse_x509_time(der, validity_kids[0], 4)?
+    let na = parse_x509_time(der, validity_kids[1], 4)?
+    if nb.unix > na.unix {
+        return Result::Err("x509: notBefore is after notAfter")
+    }
+    idx = idx + 1
+    let subject_t = tbs_kids[idx]
+    let subject_der = x509_slice(der, subject_t.start, subject_t.end)?
+    let subject = parse_x509_name(der, subject_t, 3)?
+    idx = idx + 1
+    let spki = parse_spki(der, tbs_kids[idx], 3)?
+    idx = idx + 1
+    var has_bc = false
+    var is_ca = false
+    var path_len = -1
+    var has_ku = false
+    var ku_bits = 0
+    var has_eku = false
+    var eku_server = false
+    var has_san = false
+    var dns_names: List<String> = []
+    var ip_addresses: List<List<Int>> = []
+    var has_ski = false
+    var ski: List<Int> = []
+    var has_aki = false
+    var aki: List<Int> = []
+    var saw_extensions = false
+    var saw_unique = false
+    while idx < len(tbs_kids) {
+        let extra = tbs_kids[idx]
+        if extra.cls != 2 {
+            return Result::Err("x509: unexpected trailing field in TBSCertificate")
+        }
+        if extra.number == 1 || extra.number == 2 {
+            if extra.constructed {
+                return Result::Err("x509: malformed unique identifier")
+            }
+            let unique_id_bits = der_bit_string(der, extra_as_universal(extra), "unique identifier")?
+            if version < 2 {
+                return Result::Err("x509: unique identifier requires v2 or v3")
+            }
+            if saw_extensions {
+                return Result::Err("x509: unique identifier appears after extensions")
+            }
+            saw_unique = true
+        } else if extra.number == 3 {
+            if saw_extensions {
+                return Result::Err("x509: duplicate extensions field")
+            }
+            if version != 3 {
+                return Result::Err("x509: extensions require v3")
+            }
+            if !extra.constructed {
+                return Result::Err("x509: malformed extensions wrapper")
+            }
+            let wrap = der_children(der, extra, 4)?
+            if len(wrap) != 1 {
+                return Result::Err("x509: malformed extensions wrapper")
+            }
+            let exts = parse_extensions(der, wrap[0], 4)?
+            has_bc = exts.has_basic_constraints
+            is_ca = exts.is_ca
+            path_len = exts.path_len
+            has_ku = exts.has_key_usage
+            ku_bits = exts.key_usage_bits
+            has_eku = exts.has_ext_key_usage
+            eku_server = exts.ext_key_usage_server_auth
+            has_san = exts.has_san
+            dns_names = exts.dns_names
+            ip_addresses = exts.ip_addresses
+            has_ski = exts.has_ski
+            ski = exts.ski
+            has_aki = exts.has_aki
+            aki = exts.aki
+            saw_extensions = true
+        } else {
+            return Result::Err("x509: unknown context field in TBSCertificate")
+        }
+        idx = idx + 1
+    }
+    return Result::Ok(
+        X509Certificate {
+            der: der,
+            tbs: tbs,
+            version: version,
+            serial: serial,
+            serial_hex: c::hex_encode(serial),
+            sig_alg_oid: outer_alg.oid,
+            sig_alg_name: outer_alg.name,
+            inner_sig_alg_oid: inner_alg.oid,
+            inner_sig_alg_name: inner_alg.name,
+            issuer_der: issuer_der,
+            issuer: issuer,
+            subject_der: subject_der,
+            subject: subject,
+            not_before: nb.unix,
+            not_after: na.unix,
+            not_before_text: nb.text,
+            not_after_text: na.text,
+            spki_alg_oid: spki.alg_oid,
+            spki_alg_name: spki.alg_name,
+            key_kind: spki.key_kind,
+            key_bytes: spki.key_bytes,
+            rsa_modulus: spki.rsa_modulus,
+            rsa_exponent: spki.rsa_exponent,
+            is_ca: is_ca,
+            has_basic_constraints: has_bc,
+            path_len: path_len,
+            has_key_usage: has_ku,
+            key_usage_bits: ku_bits,
+            has_ext_key_usage: has_eku,
+            ext_key_usage_server_auth: eku_server,
+            has_san: has_san,
+            dns_names: dns_names,
+            ip_addresses: ip_addresses,
+            has_ski: has_ski,
+            ski: ski,
+            has_aki: has_aki,
+            aki: aki,
+            signature: signature,
+        },
+    )
+}
+
+fn extra_as_universal(t: DerTlv) -> DerTlv {
+    return DerTlv {
+        cls: 0,
+        constructed: t.constructed,
+        number: 3,
+        start: t.start,
+        value_start: t.value_start,
+        end: t.end,
+    }
+}
+
+fn parse_der_certificate_hex(hex_text: String) -> Result<X509Certificate, String> {
+    let der = c::hex_decode(hex_text)?
+    return parse_der_certificate(der)
+}
+
+// ---- Signature verification ----
+fn verify_x509_sig(
+    key_kind: String,
+    key_bytes: List<Int>,
+    rsa_modulus: List<Int>,
+    rsa_exponent: List<Int>,
+    alg_oid: String,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    if alg_oid == "1.2.840.113549.1.1.11" || alg_oid == "1.2.840.113549.1.1.12" ||
+        alg_oid == "1.2.840.113549.1.1.13" {
+        if key_kind != "rsa" {
+            return Result::Err("x509: signature algorithm requires an RSA public key")
+        }
+        if alg_oid == "1.2.840.113549.1.1.11" {
+            return sig::rsa_pkcs1_verify_sha256(rsa_modulus, rsa_exponent, message, signature)
+        }
+        if alg_oid == "1.2.840.113549.1.1.12" {
+            return sig::rsa_pkcs1_verify_sha384(rsa_modulus, rsa_exponent, message, signature)
+        }
+        return sig::rsa_pkcs1_verify_sha512(rsa_modulus, rsa_exponent, message, signature)
+    }
+    if alg_oid == "1.2.840.10045.4.3.2" {
+        if key_kind != "p256" {
+            return Result::Err("x509: signature algorithm requires a P-256 public key")
+        }
+        return sig::ecdsa_p256_verify_sha256(key_bytes, message, signature)
+    }
+    if alg_oid == "1.3.101.112" {
+        if key_kind != "ed25519" {
+            return Result::Err("x509: signature algorithm requires an Ed25519 public key")
+        }
+        return sig::ed25519_verify(key_bytes, message, signature)
+    }
+    return Result::Err("x509: unsupported signature algorithm " + alg_oid)
+}
+
+fn certificate_has_matching_algorithms(cert: X509Certificate) -> Result<Bool, String> {
+    if cert.sig_alg_oid != cert.inner_sig_alg_oid {
+        return Result::Err("x509: outer and TBS signature algorithms differ")
+    }
+    return Result::Ok(true)
+}
+
+/// Verify a self-signed certificate's signature with its own public key.
+fn certificate_verify_signature(cert: X509Certificate) -> Result<Bool, String> {
+    certificate_has_matching_algorithms(cert)?
+    return verify_x509_sig(
+        cert.key_kind,
+        cert.key_bytes,
+        cert.rsa_modulus,
+        cert.rsa_exponent,
+        cert.sig_alg_oid,
+        cert.tbs,
+        cert.signature,
+    )
+}
+
+/// Verify that `cert` was signed by `issuer` using the signature algorithm in
+/// the certificate, with the outer and inner algorithm identifiers matching.
+fn certificate_verify_signature_by(
+    issuer: X509Certificate,
+    cert: X509Certificate,
+) -> Result<Bool, String> {
+    certificate_has_matching_algorithms(cert)?
+    return verify_x509_sig(
+        issuer.key_kind,
+        issuer.key_bytes,
+        issuer.rsa_modulus,
+        issuer.rsa_exponent,
+        cert.sig_alg_oid,
+        cert.tbs,
+        cert.signature,
+    )
+}
+
+// ---- Validity ----
+/// Check a certificate's validity window at caller-supplied Unix time with an
+/// explicit clock-skew allowance in seconds. Returns Err for not-yet-valid or
+/// expired certificates, and for negative skew.
+fn certificate_valid_at(
+    cert: X509Certificate,
+    unix_time: Int,
+    skew_seconds: Int,
+) -> Result<Bool, String> {
+    if skew_seconds < 0 {
+        return Result::Err("x509: clock skew must not be negative")
+    }
+    if unix_time < cert.not_before - skew_seconds {
+        return Result::Err("x509: certificate not yet valid")
+    }
+    if unix_time > cert.not_after + skew_seconds {
+        return Result::Err("x509: certificate expired")
+    }
+    return Result::Ok(true)
+}
+
+// ---- Hostname and IP matching ----
+fn ascii_lower(text: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        let b = byte_at(text, i)
+        if b >= 65 && b <= 90 {
+            out = out + from_codepoint(b + 32)
+        } else {
+            out = out + from_codepoint(b)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn validate_ascii_host(text: String) -> Result<Bool, String> {
+    if len(text) == 0 {
+        return Result::Err("x509: hostname is empty")
+    }
+    var i = 0
+    while i < len(text) {
+        let b = byte_at(text, i)
+        if b < 33 || b > 126 {
+            return Result::Err("x509: hostname must be ASCII without spaces or controls")
+        }
+        if b == 42 {
+            return Result::Err("x509: hostname must not contain a wildcard")
+        }
+        i = i + 1
+    }
+    return Result::Ok(true)
+}
+
+fn label_count(text: String) -> Int {
+    var count = 1
+    var i = 0
+    while i < len(text) {
+        if byte_at(text, i) == 46 {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return count
+}
+
+fn valid_labels(text: String) -> Bool {
+    if len(text) == 0 {
+        return false
+    }
+    if byte_at(text, 0) == 46 || byte_at(text, len(text) - 1) == 46 {
+        return false
+    }
+    var prev_dot = false
+    var i = 0
+    while i < len(text) {
+        let is_dot = byte_at(text, i) == 46
+        if is_dot && prev_dot {
+            return false
+        }
+        prev_dot = is_dot
+        i = i + 1
+    }
+    return true
+}
+
+fn hostname_pattern_valid(pattern: String) -> Bool {
+    if len(pattern) == 0 || !valid_labels(pattern) {
+        return false
+    }
+    var i = 0
+    while i < len(pattern) {
+        let b = byte_at(pattern, i)
+        if b < 33 || b > 126 {
+            return false
+        }
+        if b == 42 {
+            // A wildcard is only allowed as the whole left-most label and the
+            // suffix must have at least two labels (so "*.com" is refused).
+            if i != 0 || len(pattern) < 3 || byte_at(pattern, 1) != 46 {
+                return false
+            }
+            var j = 2
+            while j < len(pattern) {
+                if byte_at(pattern, j) == 42 {
+                    return false
+                }
+                j = j + 1
+            }
+            let suffix = slice(pattern, 2, len(pattern))
+            if label_count(suffix) < 2 {
+                return false
+            }
+            return true
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn wildcard_match(pattern: String, host: String) -> Bool {
+    if len(pattern) < 3 || byte_at(pattern, 0) != 42 || byte_at(pattern, 1) != 46 {
+        return false
+    }
+    if label_count(pattern) != label_count(host) {
+        return false
+    }
+    let suffix = slice(pattern, 2, len(pattern))
+    let host_dot = index_of(host, ".")
+    if host_dot < 0 {
+        return false
+    }
+    let host_suffix = slice(host, host_dot + 1, len(host))
+    if len(host_suffix) == 0 {
+        return false
+    }
+    return ascii_lower(host_suffix) == ascii_lower(suffix)
+}
+
+/// RFC 6125-style DNS matching against the certificate's subjectAltName
+/// dNSName entries. Policy: ASCII only (IDNA non-ASCII names are rejected;
+/// A-labels such as xn--... are matched as raw ASCII), case-insensitive ASCII,
+/// exact match or a single left-most whole-label wildcard, no partial-label,
+/// multi-label or "*.*" wildcards, and no CN fallback at all: a certificate
+/// without a dNSName SAN never matches.
+fn match_hostname(cert: X509Certificate, hostname: String) -> Result<Bool, String> {
+    validate_ascii_host(hostname)?
+    if !valid_labels(hostname) {
+        return Result::Err("x509: hostname has an empty label")
+    }
+    let host = ascii_lower(hostname)
+    var i = 0
+    while i < len(cert.dns_names) {
+        let pattern = cert.dns_names[i]
+        let lower_pattern = ascii_lower(pattern)
+        if index_of(lower_pattern, "*") < 0 {
+            if hostname_pattern_valid(lower_pattern) && lower_pattern == host {
+                return Result::Ok(true)
+            }
+        } else {
+            if hostname_pattern_valid(lower_pattern) && wildcard_match(lower_pattern, host) {
+                return Result::Ok(true)
+            }
+        }
+        i = i + 1
+    }
+    return Result::Ok(false)
+}
+
+fn parse_ipv4(text: String) -> Result<List<Int>, String> {
+    let parts = split(text, ".")
+    if len(parts) != 4 {
+        return Result::Err("x509: IPv4 address must have four octets")
+    }
+    var out: List<Int> = []
+    var i = 0
+    while i < 4 {
+        let part = parts[i]
+        if len(part) == 0 || len(part) > 3 {
+            return Result::Err("x509: invalid IPv4 octet")
+        }
+        if len(part) > 1 && byte_at(part, 0) == 48 {
+            return Result::Err("x509: IPv4 octet has a leading zero")
+        }
+        var v = 0
+        var j = 0
+        while j < len(part) {
+            let b = byte_at(part, j)
+            if b < 48 || b > 57 {
+                return Result::Err("x509: invalid IPv4 octet")
+            }
+            v = v * 10 + (b - 48)
+            j = j + 1
+        }
+        if v > 255 {
+            return Result::Err("x509: IPv4 octet out of range")
+        }
+        push(out, v)
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+/// Match an IP address (4 bytes for IPv4 or 16 bytes for IPv6) against the
+/// certificate's iPAddress subjectAltName entries.
+fn match_ip_address(cert: X509Certificate, ip: List<Int>) -> Result<Bool, String> {
+    if len(ip) != 4 && len(ip) != 16 {
+        return Result::Err("x509: IP address must be 4 or 16 bytes")
+    }
+    var i = 0
+    while i < len(cert.ip_addresses) {
+        if x509_bytes_eq(cert.ip_addresses[i], ip) {
+            return Result::Ok(true)
+        }
+        i = i + 1
+    }
+    return Result::Ok(false)
+}
+
+// ---- Trust store ----
+struct X509TrustStore {
+    certs: List<X509Certificate>,
+}
+
+fn split_pem_blocks(pem_text: String) -> Result<List<List<Int>>, String> {
+    let normalized = replace(pem_text, "\r\n", "\n")
+    let lines = split(normalized, "\n")
+    var blocks: List<List<Int>> = []
+    var in_block = false
+    var body = ""
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if line == "-----BEGIN CERTIFICATE-----" {
+            if in_block {
+                return Result::Err("x509: nested PEM CERTIFICATE block")
+            }
+            in_block = true
+            body = ""
+        } else if line == "-----END CERTIFICATE-----" {
+            if !in_block {
+                return Result::Err("x509: unmatched PEM END CERTIFICATE")
+            }
+            let der = c::base64_decode(body)?
+            push(blocks, der)
+            in_block = false
+            body = ""
+        } else if in_block {
+            body = body + line
+        } else {
+            if contains(line, "-----BEGIN ") || contains(line, "-----END ") {
+                return Result::Err("x509: unsupported or unmatched PEM block")
+            }
+        }
+        i = i + 1
+    }
+    if in_block {
+        return Result::Err("x509: unterminated PEM CERTIFICATE block")
+    }
+    if len(blocks) == 0 {
+        return Result::Err("x509: no PEM CERTIFICATE blocks found")
+    }
+    return Result::Ok(blocks)
+}
+
+/// Load a PEM trust store bundle (one or more CERTIFICATE blocks). There are no
+/// hardcoded roots: the caller supplies every trust anchor here.
+fn load_trust_store_pem(pem_text: String) -> Result<X509TrustStore, String> {
+    let blocks = split_pem_blocks(pem_text)?
+    var certs: List<X509Certificate> = []
+    var i = 0
+    while i < len(blocks) {
+        let cert = parse_der_certificate(blocks[i])?
+        push(certs, cert)
+        i = i + 1
+    }
+    return Result::Ok(X509TrustStore { certs: certs })
+}
+
+/// Load a DER trust store: one DER certificate, or several concatenated DER
+/// certificates. Rejects trailing garbage and accepts only complete certs.
+fn load_trust_store_der(der_bytes: List<Int>) -> Result<X509TrustStore, String> {
+    if len(der_bytes) == 0 {
+        return Result::Err("x509: empty DER trust store")
+    }
+    var certs: List<X509Certificate> = []
+    var offset = 0
+    while offset < len(der_bytes) {
+        let t = der_read_tlv(der_bytes, offset, 0)?
+        der_require(t, 0, true, 16, "trust store certificate SEQUENCE")?
+        let slice_bytes = x509_slice(der_bytes, offset, t.end)?
+        let cert = parse_der_certificate(slice_bytes)?
+        push(certs, cert)
+        offset = t.end
+    }
+    if len(certs) == 0 {
+        return Result::Err("x509: no certificates in DER trust store")
+    }
+    return Result::Ok(X509TrustStore { certs: certs })
+}
+
+// ---- Chain verification ----
+fn store_contains_cert(store: X509TrustStore, cert: X509Certificate) -> Bool {
+    var i = 0
+    while i < len(store.certs) {
+        if x509_bytes_eq(store.certs[i].der, cert.der) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn chain_contains_cert(chain: List<X509Certificate>, cert: X509Certificate) -> Bool {
+    var i = 0
+    while i < len(chain) {
+        if x509_bytes_eq(chain[i].der, cert.der) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn issuer_already_used(chain: List<X509Certificate>, cert: X509Certificate) -> Bool {
+    return chain_contains_cert(chain, cert)
+}
+
+fn aki_ski_matches(cert: X509Certificate, candidate: X509Certificate) -> Int {
+    // 0 = both present and match; 1 = no AKI/SKI comparison possible;
+    // -1 = both present and mismatch.
+    if cert.has_aki && candidate.has_ski {
+        if x509_bytes_eq(cert.aki, candidate.ski) {
+            return 0
+        }
+        return -1
+    }
+    return 1
+}
+
+fn find_and_append_issuer(
+    chain_in: List<X509Certificate>,
+    store: X509TrustStore,
+) -> Result<List<X509Certificate>, String> {
+    var chain: List<X509Certificate> = []
+    var ci = 0
+    while ci < len(chain_in) {
+        push(chain, chain_in[ci])
+        ci = ci + 1
+    }
+    if len(chain) == 0 {
+        return Result::Err("x509: empty certificate chain")
+    }
+    if len(chain) > 8 {
+        return Result::Err("x509: certificate chain exceeds maximum depth of 8")
+    }
+    var guard = 0
+    while guard < 8 + 1 {
+        let last = chain[len(chain) - 1]
+        if store_contains_cert(store, last) {
+            return Result::Ok(chain)
+        }
+        if len(chain) >= 8 {
+            return Result::Err("x509: certificate chain exceeds maximum depth of 8")
+        }
+        var saw_subject = false
+        var saw_ca = false
+        var chosen_index = -1
+        var chosen_cert = last
+        var candidates: List<X509Certificate> = []
+        var i = 0
+        while i < len(store.certs) {
+            let candidate = store.certs[i]
+            if x509_bytes_eq(candidate.subject_der, last.issuer_der) {
+                saw_subject = true
+                if candidate.is_ca {
+                    saw_ca = true
+                    if !issuer_already_used(chain, candidate) {
+                        push(candidates, candidate)
+                    }
+                }
+            }
+            i = i + 1
+        }
+        if !saw_subject {
+            return Result::Err("x509: no issuer certificate found in trust store")
+        }
+        if !saw_ca {
+            return Result::Err("x509: issuer certificate is not a CA")
+        }
+        // Pass 1: prefer candidates whose SKI matches the certificate AKI.
+        var pass = 0
+        while pass < 2 && chosen_index < 0 {
+            var j = 0
+            while j < len(candidates) && chosen_index < 0 {
+                let candidate = candidates[j]
+                let relation = aki_ski_matches(last, candidate)
+                var try_it = false
+                if pass == 0 {
+                    try_it = relation == 0
+                } else {
+                    try_it = relation == -1 || relation == 1
+                }
+                if try_it {
+                    let verified = certificate_verify_signature_by(candidate, last)
+                    let ok = match verified {
+                        Result::Ok(v) => v,
+                        Result::Err(reason) => false,
+                    }
+                    if ok {
+                        chosen_cert = candidate
+                        chosen_index = j
+                    }
+                }
+                j = j + 1
+            }
+            pass = pass + 1
+        }
+        if chosen_index < 0 {
+            return Result::Err("x509: no issuer certificate signature matched in trust store")
+        }
+        if chain_contains_cert(chain, chosen_cert) {
+            return Result::Err("x509: certificate chain loop detected")
+        }
+        push(chain, chosen_cert)
+        guard = guard + 1
+    }
+    return Result::Err("x509: certificate chain construction did not terminate")
+}
+
+fn validate_chain_links(
+    chain: List<X509Certificate>,
+    unix_time: Int,
+    skew_seconds: Int,
+) -> Result<Bool, String> {
+    if len(chain) == 0 {
+        return Result::Err("x509: empty certificate chain")
+    }
+    if len(chain) > 8 {
+        return Result::Err("x509: certificate chain exceeds maximum depth of 8")
+    }
+    if chain[0].is_ca {
+        return Result::Err("x509: leaf certificate must not be a CA")
+    }
+    var i = 0
+    while i < len(chain) {
+        certificate_valid_at(chain[i], unix_time, skew_seconds)?
+        i = i + 1
+    }
+    var k = 1
+    while k < len(chain) {
+        let issuer = chain[k]
+        let subject = chain[k - 1]
+        if !issuer.is_ca {
+            return Result::Err("x509: issuer certificate is not a CA")
+        }
+        if !x509_bytes_eq(subject.issuer_der, issuer.subject_der) {
+            return Result::Err("x509: issuer/subject DER mismatch in chain")
+        }
+        let ok = certificate_verify_signature_by(issuer, subject)?
+        if !ok {
+            return Result::Err("x509: certificate signature verification failed")
+        }
+        if issuer.path_len >= 0 {
+            let ca_below = k - 1
+            if ca_below > issuer.path_len {
+                return Result::Err("x509: pathLenConstraint exceeded")
+            }
+        }
+        k = k + 1
+    }
+    // Check a self-issued trust anchor's own signature too.
+    let root = chain[len(chain) - 1]
+    if x509_bytes_eq(root.issuer_der, root.subject_der) {
+        let self_ok = certificate_verify_signature(root)?
+        if !self_ok {
+            return Result::Err("x509: trusted root self-signature verification failed")
+        }
+    }
+    return Result::Ok(true)
+}
+
+/// Build a path from the supplied chain (leaf first, then intermediates in
+/// order) to a certificate in the caller's trust store, then validate every
+/// link, CA flag, pathLenConstraint and validity window. The trust store is the
+/// only source of trust. Returns the verified path from leaf to trusted anchor.
+fn verify_certificate_chain(
+    chain: List<X509Certificate>,
+    trust_store: X509TrustStore,
+    unix_time: Int,
+    skew_seconds: Int,
+) -> Result<List<X509Certificate>, String> {
+    if len(chain) == 0 {
+        return Result::Err("x509: empty certificate chain")
+    }
+    if len(chain) > 8 {
+        return Result::Err("x509: certificate chain exceeds maximum depth of 8")
+    }
+    if len(trust_store.certs) == 0 {
+        return Result::Err("x509: trust store is empty")
+    }
+    if chain[0].is_ca {
+        return Result::Err("x509: leaf certificate must not be a CA")
+    }
+    var seen_der: List<X509Certificate> = []
+    var i = 0
+    while i < len(chain) {
+        if chain_contains_cert(seen_der, chain[i]) {
+            return Result::Err("x509: certificate chain loop detected")
+        }
+        push(seen_der, chain[i])
+        i = i + 1
+    }
+    let full = find_and_append_issuer(chain, trust_store)?
+    validate_chain_links(full, unix_time, skew_seconds)?
+    return Result::Ok(full)
+}
+
+/// Full server-certificate check: chain validation plus leaf keyUsage
+/// digitalSignature, extendedKeyUsage serverAuth (when the extension is
+/// present) and DNS hostname matching. Does not check revocation.
+fn verify_server_certificate(
+    chain: List<X509Certificate>,
+    trust_store: X509TrustStore,
+    hostname: String,
+    unix_time: Int,
+    skew_seconds: Int,
+) -> Result<List<X509Certificate>, String> {
+    let full = verify_certificate_chain(chain, trust_store, unix_time, skew_seconds)?
+    let leaf = full[0]
+    if leaf.has_key_usage {
+        if x509_bit_from_mask(leaf.key_usage_bits, 0) != 1 {
+            return Result::Err("x509: leaf keyUsage does not allow digitalSignature")
+        }
+    }
+    if leaf.has_ext_key_usage && !leaf.ext_key_usage_server_auth {
+        return Result::Err("x509: leaf extendedKeyUsage does not allow serverAuth")
+    }
+    let matched = match_hostname(leaf, hostname)?
+    if !matched {
+        return Result::Err("x509: hostname does not match certificate subjectAltName")
+    }
+    return Result::Ok(full)
+}
+
+fn x509_bit_from_mask(mask: Int, bit: Int) -> Int {
+    return mask / x509_pow2(bit) % 2
+}
+
+fn key_usage_has(bits: Int, bit: Int) -> Bool {
+    return x509_bit_from_mask(bits, bit) == 1
+}

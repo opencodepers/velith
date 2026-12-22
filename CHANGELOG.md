@@ -12,6 +12,62 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.39.0] - 2026-12-22
+
+X.509 certificate parsing and trust-store chain verification land in pure
+Velith, and the phone-width table overflow on `docs/signatures.html` is fixed.
+
+### Added
+
+- `std/x509` (`stdlib/x509.vel`), pure Velith on C and Wasm:
+  - Strict DER reader with definite-length TLV only; rejects indefinite and
+    non-minimal lengths and tags, leading-zero long lengths, length overruns,
+    trailing bytes and nesting beyond 16, returning `Result` errors.
+  - X.509 Certificate parsing: version, serial, inner/outer signature
+    algorithm OID, raw issuer/subject DER, strict UTCTime/GeneralizedTime
+    validity, SPKI (RSA with NULL params, EC P-256 named curve, Ed25519),
+    basicConstraints (CA, pathLen), keyUsage, extendedKeyUsage (serverAuth),
+    subjectAltName (dNSName and iPAddress; malformed values rejected), SKI and
+    AKI.
+  - Certificate signature verification through `std/sig`: RSA PKCS#1 v1.5
+    SHA-256/384/512 on 2048+ bit keys, ECDSA P-256 SHA-256 and Ed25519, using
+    the TBS algorithm and requiring outer and inner algorithms to match.
+  - RFC 6125 hostname matching and iPAddress SAN matching: ASCII only (IDNA
+    non-ASCII rejected, A-labels matched as raw bytes), exact or one left-most
+    whole-label wildcard, no partial/multi-label or `*.*` wildcards, no CN
+    fallback at all.
+  - Validity check with caller-supplied Unix time and explicit clock skew.
+  - Chain building and verification: leaf first, issuer/subject DER byte
+    match, CA required on issuers, leaf must not be a CA, pathLenConstraint,
+    signature checked at every link, AKI/SKI preference then signature
+    matching, max 8 certificates, and roots trusted only when present in the
+    caller's PEM/DER trust store (no hardcoded roots, no accept-anything).
+- `std/sig`: `rsa_pkcs1_verify_sha384` and `rsa_pkcs1_verify_sha512` with
+  SHA-384/SHA-512 DigestInfo prefixes.
+- `std/crypto`: SHA-384 (`sha384`, `sha384_hex`, `sha384_bytes_hex`) checked
+  against FIPS 180-4 vectors.
+- `testdata/x509/`: small OpenSSL test PKI (RSA chain, ECDSA P-256, Ed25519,
+  RSA SHA-384/512 and negative fixtures), PEM/DER copies and three real public
+  DER roots (ISRG Root X1, GTS Root R1, DigiCert Global Root G2).
+- `scripts/test_x509.mjs` (`npm run test:x509`, also in `npm test`): 313
+  checks on native and Wasm, including expired, not yet valid, skew, wrong
+  host, wildcard abuses, CN-only refusal, wrong issuer, out-of-order chain,
+  missing intermediate, non-CA issuer, CA leaf, pathLen exceeded, tampered TBS,
+  mismatched outer/inner algorithm, trailing bytes, huge lengths, deep nesting
+  and 1024-bit RSA rejected by policy.
+- `docs/tls.html#x509`: parsed chain fields, signature results, hostname
+  checks, real public roots and what is still missing; signatures, crypto and
+  index pages link it and update their still-needed lists.
+- `compiler/tests/v039.test.ts`; docs/spec 06/07/13/14 updated and mirrored.
+
+### Fixed
+
+- `docs/signatures.html` phone-width overflow: `.table-wrap` now has the same
+  scroll-box treatment as `.money-table-wrap` (overflow-x auto, custom
+  scrollbar, focus-visible ring, `tabindex="0"` and region labels on both
+  tables), and `scripts/check_site.mjs` requires every `<table>` to sit inside
+  a horizontally scrolling wrapper and reports fixed widths over 390 px.
+
 ## [0.38.0] - 2026-12-22
 
 Public-key signature verification lands in pure Velith, with SHA-512 in

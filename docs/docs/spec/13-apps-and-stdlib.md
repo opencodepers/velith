@@ -229,6 +229,7 @@ NUL and high bytes safely.
 | `sha256(bytes)` / `sha256_bytes_hex(bytes)` | `List<Int>` / `String` | SHA-256 of raw bytes, 32 bytes or lowercase hex |
 | `sha256_hex(text)` | `String` | SHA-256 of UTF-8 text as lowercase hex |
 | `hmac_sha256(key, message)` / `hmac_sha256_hex(key, message)` | `List<Int>` / `String` | HMAC-SHA256 over byte lists; keys over 64 bytes are hashed first |
+| `sha384(bytes)` / `sha384_bytes_hex(bytes)` / `sha384_hex(text)` | `List<Int>` / `String` | v0.39: SHA-384 of bytes or UTF-8 text, 48 bytes or lowercase hex (FIPS 180-4; checked in `test_x509`) |
 | `sha512(bytes)` / `sha512_bytes_hex(bytes)` / `sha512_hex(text)` | `List<Int>` / `String` | v0.38: SHA-512 of bytes or UTF-8 text, 64 bytes or lowercase hex (FIPS 180-4) |
 | `hmac_sha512(key, message)` / `hmac_sha512_hex(key, message)` | `List<Int>` / `String` | v0.38: HMAC-SHA512 over byte lists (RFC 4231); keys over 128 bytes are hashed first |
 | `constant_time_eq(a, b)` | `Bool` | Equal-length compare with no early exit; different lengths return false |
@@ -266,9 +267,10 @@ OS salt in `examples/crypto/transcript.txt`. The page says PBKDF2 at 2000
 iterations is a browser-demo cost, not password-grade like Argon2.
 
 Limits: these are primitives; the TLS 1.3 handshake layer is `std::tls`
-(v0.37) and public-key signature verification is `std::sig` (v0.38). No
-certificate parsing, trust store, ChaCha20-Poly1305 or stream cipher, no
-SHA-1, no Argon2/scrypt and no secure memory zeroing. `std/http` cannot do
+(v0.37), public-key signature verification is `std::sig` (v0.38) and
+certificate parsing, hostname/validity checks and trust-store chain
+verification are `std::x509` (v0.39). No ChaCha20-Poly1305 or stream cipher,
+no SHA-1, no Argon2/scrypt and no secure memory zeroing. `std/http` cannot do
 HTTPS.
 
 ### Signature verification (`std::sig`, v0.38, D-0062)
@@ -296,7 +298,9 @@ first; not constant-time).
 - RSA: `rsa_pss_verify_sha256(n, e, message, signature)` uses PSS with salt 32
   and MGF1-SHA256; `rsa_pss_verify_sha256_salt` rejects salt lengths other than
   32. `rsa_pkcs1_verify_sha256` checks PKCS#1 v1.5 padding and SHA-256
-  DigestInfo. Moduli below 2048 bits, even moduli, exponents below 3 or even,
+  DigestInfo. v0.39 adds `rsa_pkcs1_verify_sha384` and
+  `rsa_pkcs1_verify_sha512` for X.509 certificate signatures. Moduli below
+  2048 bits, even moduli, exponents below 3 or even,
   and representatives >= n are rejected. The test-only
   `rsa_pss_verify_sha256_min_bits(..., 1024)` proves the RFC 8448 1024-bit
   certificate signature; it is not a production policy.
@@ -307,14 +311,89 @@ first; not constant-time).
   only 0x0403 `ecdsa_secp256r1_sha256`, 0x0807 `ed25519`, 0x0804
   `rsa_pss_rsae_sha256`, 0x0809 `rsa_pss_pss_sha256` and 0x0401
   `rsa_pkcs1_sha256`, rejecting other code points and mismatched key types.
+- Certificate signatures (v0.39): `std::x509` calls
+  `rsa_pkcs1_verify_sha256/384/512`, `ecdsa_p256_verify_sha256` and
+  `ed25519_verify` on the raw TBS bytes with the TBS signature algorithm
+  (outer and inner algorithm OIDs must match).
 
 Proof: `scripts/test_sig.mjs` (`npm run test:sig`, also in `npm test`) checks
 249 assertions on native and Wasm (124 outputs each), including the RFC 8448
 section 3 CertificateVerify signature against the public key in the RFC
 certificate bytes (scheme 0x0804; test-only min_bits 1024). `docs/signatures.html`
 shows worked examples, TLS code points, measured timings and honest status.
-Not covered: certificate parsing, trust store, handshake wiring, signing,
-P-384/P-521, SHA-384/512 schemes and SHA-1; not safe to connect anywhere.
+Not covered: certificate parsing and trust store (in `std::x509`), handshake
+wiring, signing, P-384/P-521, TLS SHA-384/512 schemes and SHA-1; not safe to
+connect anywhere. RSA PKCS#1 SHA-384/512 are covered by `test_x509`.
+
+### X.509 certificates (`std::x509`, v0.39, D-0063)
+
+`std/x509` (`stdlib/x509.vel`) is pure Velith on C and Wasm, importing only
+`std::crypto` and `std::sig`; no network, clock or native built-ins.
+
+- **Strict DER reader:** `der_read_tlv`, `der_validate` and
+  `parse_der_certificate` accept definite-length TLV only. Indefinite length
+  (0x80), non-minimal length/tag encodings, long-form lengths below 128 or
+  with leading zero bytes, length overruns, trailing garbage and nesting
+  deeper than 16 return `Result::Err`; malformed input never panics.
+- **Certificate fields:** `X509Certificate` retains the raw TBS bytes,
+  version, serial, inner and outer signature algorithm OIDs, `issuer_der` and
+  `subject_der`, text issuer/subject, `not_before`/`not_after` Unix times
+  parsed strictly from UTCTime (YYMMDDHHMMSSZ, 1950-2069) or GeneralizedTime
+  (YYYYMMDDHHMMSSZ), SPKI (`rsaEncryption` with NULL params as modulus and
+  exponent bytes, `id-ecPublicKey` P-256 prime256v1 as 65-byte point,
+  Ed25519 OID 1.3.101.112), and extensions basicConstraints (CA, pathLen),
+  keyUsage (digitalSignature etc. up to 9 bits), extendedKeyUsage
+  (serverAuth), subjectAltName (dNSName and iPAddress only; malformed entries
+  reject the certificate), subjectKeyIdentifier and authorityKeyIdentifier.
+  Unknown critical extensions are rejected; unknown non-critical ones are
+  ignored.
+- **Certificate signatures:** `certificate_verify_signature(cert, issuer)`
+  and `certificate_verify_signature_by(cert, key_kind, ...)` check the raw
+  TBS bytes with the inner algorithm, require outer == inner, and support
+  RSA PKCS#1 v1.5 SHA-256/384/512 on 2048+ bit keys, ECDSA P-256 SHA-256 and
+  Ed25519. 1024-bit RSA certificates parse but are rejected by verification
+  policy. P-384/P-521, ECDSA SHA-384/512, RSA-PSS certificate signatures and
+  SHA-1 are rejected.
+- **Hostname and IP matching:** `match_hostname(cert, host)` is ASCII only
+  and case-insensitive; non-ASCII IDNA input is rejected, ASCII A-labels
+  (`xn--...`) are matched as raw bytes. Exact match, or one wildcard that
+  must be the entire left-most label (`*.example.com`); partial labels
+  (`f*.example.com`), `*.*`, multi-label wildcards and suffixes with fewer
+  than two labels (`*.com`) never match, and a wildcard in the input is an
+  error. iPAddress SAN entries must be 4 or 16 bytes and match
+  `parse_ipv4`/IPv6 text. There is no CN fallback: a certificate without a
+  dNSName SAN never matches a hostname.
+- **Validity:** `certificate_valid_at(cert, unix_time, skew_seconds)` takes
+  caller-supplied Unix seconds and explicit non-negative skew, rejecting
+  not-yet-valid, expired and negative-skew calls; no hidden clock call.
+- **Chain and trust store:** `verify_certificate_chain(chain, trust_store,
+  unix_time, skew_seconds)` and `verify_server_certificate(chain, trust_store,
+  host, unix_time, skew_seconds)` take the leaf first (max 8 certificates, no
+  loops). Issuer and subject must match byte-for-byte; every issuer must be
+  a CA; the leaf must not be a CA; pathLenConstraint counts the CA certs
+  below an issuer; every link signature is checked; a self-issued trust
+  anchor's self-signature is also checked; validity is checked for every
+  certificate in the final chain. Missing issuers are looked up only in the
+  caller's trust store, and the final certificate must be byte-identical to a
+  store certificate: no hardcoded roots and no accept-anything mode. AKI/SKI
+  matching issuers are preferred and otherwise candidates are tried by
+  signature. `verify_server_certificate` also requires leaf keyUsage
+  digitalSignature (when present), EKU serverAuth (when present) and a
+  hostname match. `load_trust_store_pem` splits PEM CERTIFICATE blocks
+  (CRLF, comments and multiple blocks allowed; bad base64/markers rejected)
+  and `load_trust_store_der` accepts one or concatenated DER certificates.
+
+Proof: `scripts/test_x509.mjs` (`npm run test:x509`, also in `npm test`)
+checks 313 assertions on native and Wasm using `testdata/x509/` (OpenSSL test
+PKI plus real ISRG Root X1, GTS Root R1 and DigiCert Global Root G2 roots),
+including expired, not-yet-valid, skew, wrong host, wildcard abuses, CN
+fallback refusal, wrong issuer, out-of-order chain, missing intermediate,
+non-CA issuer, CA leaf, pathLen exceeded, tampered TBS, mismatched
+outer/inner algorithm, trailing bytes, huge lengths, deep nesting and
+1024-bit RSA rejection. `docs/tls.html#x509` shows a parsed chain.
+Not covered: CRL/OCSP revocation, P-384/P-521, ECDSA SHA-384/512, name
+constraints, Certificate Transparency, signing/key generation and handshake
+wiring.
 
 ### TLS 1.3 handshake layer (`std::tls`, v0.37, D-0061)
 
@@ -364,8 +443,9 @@ byte-for-byte encrypted handshake, NewSessionTicket, application_data and alert
 records, message/extension round-trips and negative tests (tampered ciphertext
 and tag, wrong sequence number, replay, wrong/missing inner type, truncated or
 trailing records, bad outer type/version, sequence exhaustion). Not covered and
-listed in `docs/tls.html`: certificate parsing, signature wiring (verification
-is in `std::sig` v0.38), trust store, P-256 key_share wiring (P-256 ECDH is in
+listed in `docs/tls.html`: handshake certificate/signature wiring (verification
+is in `std::sig` v0.38, certificate parsing and trust store in `std::x509`
+v0.39), P-256 key_share wiring (P-256 ECDH is in
 `std::sig`), P-384/P-521/ffdhe, PSK resumption/0-RTT, KeyUpdate key rotation,
 AES-GCM per-key usage limits, sockets and `https://` in `std/http`. It is not
 safe to connect anywhere yet.

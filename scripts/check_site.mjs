@@ -67,6 +67,15 @@ for (const [sel, label] of [[".stage{", ".stage"], [".tool-card{", ".tool-card"]
 const bm = fs.readFileSync(path.join(docs, "benchmarks.html"), "utf8");
 ok(/padding:\s*var\(--s-/.test(block(bm, ".bm-card")), "docs/benchmarks.html", ".bm-card padding does not use --s-* tokens");
 ok(/\.bm-table-wrap\s*\{[^}]*overflow-x:\s*auto/.test(bm), "docs/benchmarks.html", "table wrapper does not scroll horizontally");
+// v0.39: table wrappers share the scroll-box treatment, so wide tables never
+// push the document sideways at phone width.
+const tableWrapCss = cssRuleBody(css, ".table-wrap");
+ok(/overflow-x:\s*auto/.test(tableWrapCss), "docs/style.css", ".table-wrap does not scroll horizontally");
+ok(/max-width:\s*100%/.test(tableWrapCss), "docs/style.css", ".table-wrap has no max-width:100%");
+ok(/min-width:\s*0/.test(tableWrapCss), "docs/style.css", ".table-wrap has no min-width:0");
+ok(/scrollbar-color:\s*var\(--line-strong\)/.test(tableWrapCss), "docs/style.css", ".table-wrap has no custom scrollbar color");
+ok(/box-shadow:\s*var\(--ring\)/.test(cssRuleBody(css, ".table-wrap:focus-visible")), "docs/style.css", ".table-wrap has no focus-visible ring");
+ok(/\.table-wrap::-webkit-scrollbar\s*\{[^}]*width:\s*10px/.test(css), "docs/style.css", ".table-wrap has no visible custom scrollbar");
 const codeBlock = block(css, ".code-block{");
 ok(/overflow-x:\s*auto/.test(codeBlock), "docs/style.css", "guide code blocks do not scroll long lines");
 ok(/font:[^;]*var\(--mono\)/.test(codeBlock), "docs/style.css", "guide code blocks do not use the mono font");
@@ -379,6 +388,115 @@ const pgJs = fs.readFileSync(path.join(docs, "playground.js"), "utf8");
 const createButtons = [...pgJs.matchAll(/createElement\("button"\)[\s\S]{0,160}/g)].map((m) => m[0]);
 for (const snip of createButtons) {
   ok(/className\s*=/.test(snip), "docs/playground.js", "dynamic button has no class");
+}
+
+// v0.39 static layout guard: every <table> must sit inside a scrolling wrapper,
+// and explicit fixed widths larger than a 390 px phone viewport are reported.
+const VIEWPORT = 390;
+function styleSourceFor(html) {
+  const m = html.match(/<style[^>]*>([\s\S]*?)<\/style>/i);
+  return css + "\n" + (m ? m[1] : "");
+}
+function ruleBodyIn(source, selector) {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp("(?:^|[},])\\s*" + esc + "\\s*\\{([^}]*)\\}").exec(source);
+  return m ? m[1] : "";
+}
+function tableWrapsScroll(source, cls) {
+  const classes = cls.split(/\s+/).filter(Boolean);
+  // An element may carry a shared wrapper class; any table-wrap ancestor class
+  // whose CSS scrolls horizontally is enough.
+  for (const c of classes) {
+    if (!/table-wrap$/.test(c)) continue;
+    const b = ruleBodyIn(source, "." + c);
+    if (/overflow-x:\s*auto/.test(b) || /overflow:\s*auto/.test(b)) return true;
+  }
+  return false;
+}
+function checkTablesAndWidths(name, html) {
+  const styles = styleSourceFor(html);
+  const markup = html
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "");
+  const stack = [];
+  const tokenRe = /<(\/?)(div|table)\b([^>]*)>/gi;
+  let tm;
+  while ((tm = tokenRe.exec(markup))) {
+    const closing = tm[1] === "/";
+    const tag = tm[2].toLowerCase();
+    const attrs = tm[3] || "";
+    if (tag === "div") {
+      if (closing) {
+        stack.pop();
+      } else {
+        const cm = /\bclass="([^"]*)"/.exec(attrs);
+        stack.push(cm ? cm[1] : "");
+      }
+    } else if (tag === "table" && !closing) {
+      let wrapped = false;
+      for (const cls of stack) {
+        if (tableWrapsScroll(styles, cls)) {
+          wrapped = true;
+          break;
+        }
+      }
+      ok(wrapped, name, "a <table> is not inside a horizontally scrolling table wrapper");
+    }
+  }
+  // Explicit fixed or minimum widths wider than the phone viewport are layout
+  // bugs unless they belong to a table/pre/code allowed to scroll in a wrapper.
+  const tagRe = /<[a-zA-Z][^>]*>/g;
+  let tg;
+  while ((tg = tagRe.exec(markup))) {
+    const tag = tg[0];
+    const w = /\bwidth="(\d+)"/.exec(tag);
+    if (w && Number(w[1]) > VIEWPORT) {
+      ok(false, name, `element width attribute ${w[1]}px exceeds the ${VIEWPORT}px viewport: ${tag.slice(0, 80)}`);
+    }
+    const sm = /\bstyle="([^"]*)"/.exec(tag);
+    if (sm) {
+      const decls = [...sm[1].matchAll(/(?:^|;)\s*(min-width|width)\s*:\s*(\d+(?:\.\d+)?)px/g)];
+      for (const d of decls) {
+        if (Number(d[2]) > VIEWPORT) {
+          ok(false, name, `inline ${d[1]} ${d[2]}px exceeds the ${VIEWPORT}px viewport: ${tag.slice(0, 80)}`);
+        }
+      }
+    }
+  }
+  // CSS rules with a fixed/min width > viewport outside table/pre/code.
+  const ruleRe = /([^{}]+)\{([^{}]*)\}/g;
+  let rm;
+  while ((rm = ruleRe.exec(styles))) {
+    const selector = rm[1].trim();
+    if (!selector || selector.startsWith("@") || /^@media/.test(selector)) continue;
+    if (/table|pre|code/i.test(selector)) continue;
+    const decls = [...rm[2].matchAll(/(?:^|[;{\s])(min-width|width)\s*:\s*(\d+(?:\.\d+)?)px/g)];
+    for (const d of decls) {
+      if (Number(d[2]) > VIEWPORT) {
+        ok(false, "docs/style.css", `CSS ${selector} ${d[1]} ${d[2]}px exceeds the ${VIEWPORT}px viewport`);
+      }
+    }
+  }
+  // Any CSS width over the viewport on a non-table selector in inline <style>.
+  if (name === "design-system.html") {
+    const inline = styles.slice(css.length);
+    let irm;
+    while ((irm = ruleRe.exec(inline))) {
+      const selector = irm[1].trim();
+      if (!selector || selector.startsWith("@") || /^@media/.test(selector)) continue;
+      if (/table|pre|code/i.test(selector)) continue;
+      for (const d of irm[2].matchAll(/(?:^|[;{\s])(min-width|width)\s*:\s*(\d+(?:\.\d+)?)px/g)) {
+        if (Number(d[2]) > VIEWPORT) {
+          ok(false, name, `CSS ${selector} ${d[1]} ${d[2]}px exceeds the ${VIEWPORT}px viewport`);
+        }
+      }
+    }
+  }
+}
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  if (/^<!doctype html>/i.test(html)) checkTablesAndWidths(name, html);
 }
 
 if (failures.length) {
