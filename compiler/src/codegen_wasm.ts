@@ -97,6 +97,8 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   web_clear_timeout: { params: [I64], results: [] },
   web_clear_interval: { params: [I64], results: [] },
   web_paste_text: { params: [I32], results: [] },
+  web_ws_open: { params: [I32, I32, I32, I32, I32, I32], results: [I64] },
+  web_ws_send_binary: { params: [I64, I32], results: [I32] },
   io_args: { params: [], results: [I32] },
 };
 
@@ -5648,6 +5650,48 @@ class WasmFunction {
           this.dropTop("String");
           return;
         }
+        if (e.op === "ws_open") {
+          const wsTemps: { idx: number; type: IrType }[] = [];
+          for (const a of e.args) {
+            const at = exprType(a);
+            this.expr(a);
+            const t = this.declareTemp(at);
+            this.setLocal(t);
+            wsTemps.push({ idx: t, type: at });
+          }
+          for (const a of wsTemps) this.getLocal(a.idx);
+          this.op(0x10);
+          this.w.uleb(this.ctx.importIndex("web_ws_open"));
+          const wsRes = this.declareTemp(e.type);
+          this.setLocal(wsRes);
+          // URL and protocol strings are read; the four closures move to the loader.
+          this.getLocal(wsTemps[0]!.idx);
+          this.dropTop("String");
+          this.getLocal(wsTemps[1]!.idx);
+          this.dropTop("String");
+          this.getLocal(wsRes);
+          return;
+        }
+        if (e.op === "ws_send_binary") {
+          const wbTemps: { idx: number; type: IrType }[] = [];
+          for (const a of e.args) {
+            const at = exprType(a);
+            this.expr(a);
+            const t = this.declareTemp(at);
+            this.setLocal(t);
+            wbTemps.push({ idx: t, type: at });
+          }
+          this.getLocal(wbTemps[0]!.idx);
+          this.getLocal(wbTemps[1]!.idx);
+          this.op(0x10);
+          this.w.uleb(this.ctx.importIndex("web_ws_send_binary"));
+          const wbRes = this.declareTemp(e.type);
+          this.setLocal(wbRes);
+          this.getLocal(wbTemps[1]!.idx);
+          this.dropTop(wbTemps[1]!.type);
+          this.getLocal(wbRes);
+          return;
+        }
         const argTemps: { idx: number; type: IrType }[] = [];
         for (const a of e.args) {
           const at = exprType(a);
@@ -6380,8 +6424,8 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   const usesOnClosure = webOps.has("on_closure");
   const usesFetch = webOps.has("fetch");
   const usesPaste = webOps.has("paste_text");
-  const usesStringCallback = usesFetch || usesPaste;
-  const usesClosureGlue = usesOnClosure || usesFetch || usesPaste || webOps.has("set_timeout") || webOps.has("set_interval");
+  const usesStringCallback = usesFetch || usesPaste || webOps.has("ws_open");
+  const usesClosureGlue = usesOnClosure || usesFetch || usesPaste || webOps.has("set_timeout") || webOps.has("set_interval") || webOps.has("ws_open");
   let callClosure0Type = -1;
   let callClosure1Type = -1;
   let callClosure0Idx: number | null = null;

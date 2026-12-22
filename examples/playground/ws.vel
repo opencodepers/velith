@@ -1,0 +1,38 @@
+import web
+
+fn main() {
+    var socketId = 0
+    fn on_open() {
+        web::set_text(
+            web::by_id("playground-live"),
+            "Connected to ws://127.0.0.1:8787/ws. Sending a ping...",
+        )
+        let ignored = web::ws_send_text(socketId, "\{\"type\":\"ping\"\}")
+    }
+    fn on_message(text: String) {
+        web::set_text(web::by_id("playground-live"), "WebSocket message: " + text)
+    }
+    fn on_error(message: String) {
+        web::set_text(
+            web::by_id("playground-live"),
+            "Could not connect to ws://127.0.0.1:8787/ws. This preset needs a local server: velith run examples/chat-server/main.vel (" +
+                message +
+                ")",
+        )
+    }
+    fn on_close(code: Int) {
+        web::set_text(
+            web::by_id("playground-live"),
+            "WebSocket closed (code " + from_int(code) +
+                "). Start the local chat server and run again.",
+        )
+    }
+    let live = web::by_id("playground-live")
+    web::set_text(live, "WebSocket opening...")
+    socketId = web::ws_open("ws://127.0.0.1:8787/ws", "", on_open, on_message, on_error, on_close)
+    let state = web::ws_ready_state(socketId)
+    web::set_text(live, "WebSocket opening (state " + from_int(state) + ")...")
+    print(
+        "WebSocket demo: needs a local server at ws://127.0.0.1:8787/ws; run velith run examples/chat-server/main.vel",
+    )
+}

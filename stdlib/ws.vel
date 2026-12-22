@@ -1,0 +1,1510 @@
+// std/ws: RFC 6455 WebSocket framing and handshake, shared by client and
+// server (v0.44). Pure Velith on top of std::crypto, std::net and
+// std::tls_client. Native builds only for sockets; the pure handshake/frame
+// helpers also work on Wasm.
+//
+// Supported: version 13 handshake, single subprotocol negotiation, 7/16/64-bit
+// lengths, masking rules, fragmentation, strict UTF-8 on text and close
+// reasons, ping/pong, close codes, a 1 MiB message cap by default. Not
+// supported: extensions (RSV bits are rejected), permessage-deflate, HTTP/2
+// or HTTP/3.
+import std::crypto as c
+import std::net as net
+import std::time as time
+import std::tls_client as tc
+import std::io as io
+
+struct WsError {
+    code: Int,
+    message: String,
+}
+
+struct Handshake {
+    accept: String,
+    protocol: String,
+}
+
+struct Message {
+    kind: String,
+    text: String,
+    binary: List<Int>,
+    code: Int,
+    reason: String,
+}
+
+struct Stream {
+    expect_mask: Bool,
+    max_bytes: Int,
+    buffer: List<Int>,
+    frag_kind: List<String>,
+    frag: List<Int>,
+    frag_len: List<Int>,
+}
+
+enum Transport {
+    Plain(Int),
+    Tls(tc::TlsClientConnection),
+}
+
+struct Client {
+    transport: Transport,
+    stream: Stream,
+    tls: Bool,
+    closed: List<Bool>,
+}
+
+fn default_max_bytes() -> Int {
+    return 1048576
+}
+
+// ---- byte helpers ----
+fn byte_at_or(bytes: List<Int>, i: Int, fallback: Int) -> Int {
+    if i < 0 || i >= len(bytes) {
+        return fallback
+    }
+    return bytes[i]
+}
+
+fn drop_front(bytes: List<Int>, n: Int) {
+    var i = 0
+    while i < n {
+        remove_at(bytes, 0)
+        i = i + 1
+    }
+}
+
+fn append_bytes(out: List<Int>, bytes: List<Int>) {
+    var i = 0
+    while i < len(bytes) {
+        push(out, bytes[i] % 256)
+        i = i + 1
+    }
+}
+
+fn bytes_to_string_ascii(bytes: List<Int>) -> String {
+    var out = ""
+    var i = 0
+    while i < len(bytes) {
+        let b = bytes[i] % 256
+        if b >= 128 {
+            out = out + "?"
+        } else {
+            out = out + from_codepoint(b)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn bytes_equal(a: List<Int>, b: List<Int>) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        if a[i] % 256 != b[i] % 256 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn list_from_string(text: String) -> List<Int> {
+    return c::bytes_from_string(text)
+}
+
+fn random_bytes_or(n: Int) -> List<Int> {
+    let raw = c::random_bytes(n)
+    return match raw {
+        Result::Ok(value) => value,
+        Result::Err(_) => [1, 2, 3, 4],
+    }
+}
+
+fn trim_lower(text: String) -> String {
+    return lower(trim(text))
+}
+
+fn header_token(headers: Map<String, String>, name: String, token: String) -> Bool {
+    let raw = headers.get_or(lower(name), "")
+    if len(raw) == 0 {
+        return false
+    }
+    let parts = split(raw, ",")
+    let want = lower(token)
+    var i = 0
+    while i < len(parts) {
+        if trim_lower(parts[i]) == want {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn header_first(headers: Map<String, String>, name: String) -> String {
+    let raw = headers.get_or(lower(name), "")
+    let parts = split(raw, ",")
+    if len(parts) == 0 {
+        return ""
+    }
+    return trim(parts[0])
+}
+
+// ---- SHA-1 (RFC 3174) ----
+fn pow2(n: Int) -> Int {
+    var out = 1
+    var i = 0
+    while i < n {
+        out = out * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn xor_byte(a: Int, b: Int) -> Int {
+    var x = a % 256
+    var y = b % 256
+    var out = 0
+    var bit = 1
+    while x > 0 || y > 0 {
+        if x % 2 != y % 2 {
+            out = out + bit
+        }
+        x = x / 2
+        y = y / 2
+        bit = bit * 2
+    }
+    return out
+}
+
+fn sha1_rotl(x: Int, n: Int) -> Int {
+    let mask = 4294967295
+    let v = x % 4294967296
+    return (v * pow2(n) % 4294967296 + v / pow2(32 - n)) % 4294967296
+}
+
+fn sha1_bytes(data: List<Int>) -> List<Int> {
+    let bit_len = len(data) * 8
+    let pad_len = (56 - (len(data) + 1) % 64 + 64) % 64
+    var msg: List<Int> = []
+    append_bytes(msg, data)
+    push(msg, 128)
+    var p = 0
+    while p < pad_len {
+        push(msg, 0)
+        p = p + 1
+    }
+    // 64-bit big-endian length (high 32 bits are zero for our inputs).
+    push(msg, 0)
+    push(msg, 0)
+    push(msg, 0)
+    push(msg, 0)
+    push(msg, bit_len / 16777216 % 256)
+    push(msg, bit_len / 65536 % 256)
+    push(msg, bit_len / 256 % 256)
+    push(msg, bit_len % 256)
+    let mask = 4294967295
+    var h0 = 1732584193
+    var h1 = 4023233417
+    var h2 = 2562383102
+    var h3 = 271733878
+    var h4 = 3285377520
+    var off = 0
+    while off < len(msg) {
+        var w: List<Int> = []
+        var i = 0
+        while i < 16 {
+            let j = off + i * 4
+            let word = msg[j] % 256 * 16777216 + msg[j + 1] % 256 * 65536 + msg[j + 2] % 256 * 256 +
+                msg[j + 3] % 256
+            push(w, word)
+            i = i + 1
+        }
+        while i < 80 {
+            let x = c::xor32(c::xor32(w[i - 3], w[i - 8]), c::xor32(w[i - 14], w[i - 16]))
+            push(w, sha1_rotl(x, 1))
+            i = i + 1
+        }
+        var a = h0
+        var b = h1
+        var cc = h2
+        var d = h3
+        var e = h4
+        i = 0
+        while i < 80 {
+            var f = 0
+            var k = 0
+            if i < 20 {
+                f = c::ch32(b, cc, d)
+                k = 1518500249
+            } else if i < 40 {
+                f = c::xor32(c::xor32(b, cc), d)
+                k = 1859775393
+            } else if i < 60 {
+                f = c::maj32(b, cc, d)
+                k = 2400959708
+            } else {
+                f = c::xor32(c::xor32(b, cc), d)
+                k = 3395469782
+            }
+            let temp = (sha1_rotl(a, 5) + f + e + k + w[i]) % 4294967296
+            e = d
+            d = cc
+            cc = sha1_rotl(b, 30)
+            b = a
+            a = temp
+            i = i + 1
+        }
+        h0 = (h0 + a) % 4294967296
+        h1 = (h1 + b) % 4294967296
+        h2 = (h2 + cc) % 4294967296
+        h3 = (h3 + d) % 4294967296
+        h4 = (h4 + e) % 4294967296
+        off = off + 64
+    }
+    var out: List<Int> = []
+    let hs = [h0, h1, h2, h3, h4]
+    var q = 0
+    while q < 5 {
+        let v = hs[q]
+        push(out, v / 16777216 % 256)
+        push(out, v / 65536 % 256)
+        push(out, v / 256 % 256)
+        push(out, v % 256)
+        q = q + 1
+    }
+    return out
+}
+
+fn sha1_hex(data: List<Int>) -> String {
+    return c::hex_encode(sha1_bytes(data))
+}
+
+fn ws_guid() -> String {
+    return "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+}
+
+fn set_str(xs: List<String>, i: Int, v: String) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn set_int(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn set_bool(xs: List<Bool>, i: Int, v: Bool) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn clear_ints(xs: List<Int>) {
+    while len(xs) > 0 {
+        remove_at(xs, 0)
+    }
+}
+
+fn accept_for_key(key: String) -> String {
+    let data = list_from_string(key + ws_guid())
+    return c::base64_encode(sha1_bytes(data))
+}
+
+fn valid_key(key: String) -> Bool {
+    let trimmed = trim(key)
+    let decoded = c::base64_decode(trimmed)
+    if decoded.is_err() {
+        return false
+    }
+    let bytes = match decoded {
+        Result::Ok(value) => value,
+        Result::Err(_) => [],
+    }
+    return len(bytes) == 16
+}
+
+// ---- strict UTF-8 ----
+fn utf8_valid(bytes: List<Int>) -> Bool {
+    var i = 0
+    while i < len(bytes) {
+        let b = bytes[i] % 256
+        if b < 128 {
+            i = i + 1
+        } else if b >= 194 && b <= 223 {
+            if i + 1 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            if b1 < 128 || b1 > 191 {
+                return false
+            }
+            i = i + 2
+        } else if b == 224 {
+            if i + 2 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            let b2 = bytes[i + 2] % 256
+            if b1 < 160 || b1 > 191 || b2 < 128 || b2 > 191 {
+                return false
+            }
+            i = i + 3
+        } else if b >= 225 && b <= 236 || b >= 238 && b <= 239 {
+            if i + 2 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            let b2 = bytes[i + 2] % 256
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 {
+                return false
+            }
+            i = i + 3
+        } else if b == 237 {
+            if i + 2 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            let b2 = bytes[i + 2] % 256
+            if b1 < 128 || b1 > 159 || b2 < 128 || b2 > 191 {
+                return false
+            }
+            i = i + 3
+        } else if b == 240 {
+            if i + 3 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            let b2 = bytes[i + 2] % 256
+            let b3 = bytes[i + 3] % 256
+            if b1 < 144 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+                return false
+            }
+            i = i + 4
+        } else if b >= 241 && b <= 243 {
+            if i + 3 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            let b2 = bytes[i + 2] % 256
+            let b3 = bytes[i + 3] % 256
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+                return false
+            }
+            i = i + 4
+        } else if b == 244 {
+            if i + 3 >= len(bytes) {
+                return false
+            }
+            let b1 = bytes[i + 1] % 256
+            let b2 = bytes[i + 2] % 256
+            let b3 = bytes[i + 3] % 256
+            if b1 < 128 || b1 > 143 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+                return false
+            }
+            i = i + 4
+        } else {
+            return false
+        }
+    }
+    return true
+}
+
+fn utf8_decode(bytes: List<Int>) -> Result<String, WsError> {
+    if !utf8_valid(bytes) {
+        return Result::Err(WsError { code: 1007, message: "ws: invalid UTF-8 in text message" })
+    }
+    var out = ""
+    var i = 0
+    while i < len(bytes) {
+        let b = bytes[i] % 256
+        if b < 128 {
+            out = out + from_codepoint(b)
+            i = i + 1
+        } else if b <= 223 {
+            let cp = (b - 192) * 64 + (bytes[i + 1] % 256 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 2
+        } else if b <= 239 {
+            let cp = (b - 224) * 4096 + (bytes[i + 1] % 256 - 128) * 64 + (bytes[i + 2] % 256 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 3
+        } else {
+            let cp = (b - 240) * 262144 + (bytes[i + 1] % 256 - 128) * 4096 +
+                (bytes[i + 2] % 256 - 128) * 64 +
+                (bytes[i + 3] % 256 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 4
+        }
+    }
+    return Result::Ok(out)
+}
+
+// ---- handshake ----
+fn key_from_headers(headers: Map<String, String>) -> Result<String, WsError> {
+    let key = trim(headers.get_or("sec-websocket-key", ""))
+    if len(key) == 0 {
+        return Result::Err(WsError { code: 0, message: "ws: missing Sec-WebSocket-Key header" })
+    }
+    if !valid_key(key) {
+        return Result::Err(
+            WsError { code: 0, message: "ws: Sec-WebSocket-Key must be 16 random bytes in base64" },
+        )
+    }
+    return Result::Ok(key)
+}
+
+fn choose_protocol(headers: Map<String, String>, wanted: String) -> Result<String, WsError> {
+    let raw = headers.get_or("sec-websocket-protocol", "")
+    let configured = trim(wanted)
+    if len(configured) == 0 {
+        if len(trim(raw)) > 0 {
+            return Result::Err(
+                WsError { code: 0, message: "ws: no subprotocol is configured for this endpoint" },
+            )
+        }
+        return Result::Ok("")
+    }
+    if len(trim(raw)) == 0 {
+        return Result::Err(
+            WsError {
+                code: 0,
+                message: "ws: client did not offer subprotocol `" + configured + "`",
+            },
+        )
+    }
+    let parts = split(raw, ",")
+    var found = ""
+    var count = 0
+    var i = 0
+    while i < len(parts) {
+        let token = trim(parts[i])
+        if len(token) > 0 {
+            count = count + 1
+            if token == configured {
+                found = token
+            }
+        }
+        i = i + 1
+    }
+    if count > 1 {
+        return Result::Err(WsError { code: 0, message: "ws: only one subprotocol may be offered" })
+    }
+    if len(found) == 0 {
+        return Result::Err(
+            WsError {
+                code: 0,
+                message: "ws: client did not offer subprotocol `" + configured + "`",
+            },
+        )
+    }
+    return Result::Ok(found)
+}
+
+/// Validate a server-side upgrade request and build the 101 handshake values.
+fn server_handshake(
+    method: String,
+    version: String,
+    headers: Map<String, String>,
+    protocol: String,
+) -> Result<Handshake, WsError> {
+    if upper(trim(method)) != "GET" {
+        return Result::Err(WsError { code: 0, message: "ws: WebSocket upgrade requires GET" })
+    }
+    if trim(version) != "HTTP/1.1" {
+        return Result::Err(WsError { code: 0, message: "ws: WebSocket upgrade requires HTTP/1.1" })
+    }
+    if !header_token(headers, "upgrade", "websocket") {
+        return Result::Err(WsError { code: 0, message: "ws: missing `Upgrade: websocket` header" })
+    }
+    if !header_token(headers, "connection", "upgrade") {
+        return Result::Err(WsError { code: 0, message: "ws: missing `Connection: Upgrade` header" })
+    }
+    let ver = trim(headers.get_or("sec-websocket-version", ""))
+    if len(ver) == 0 {
+        return Result::Err(
+            WsError {
+                code: 0,
+                message: "ws: missing Sec-WebSocket-Version header (only 13 is supported)",
+            },
+        )
+    }
+    if ver != "13" {
+        return Result::Err(
+            WsError {
+                code: 0,
+                message: "ws: unsupported Sec-WebSocket-Version `" + ver +
+                    "` (only 13 is supported)",
+            },
+        )
+    }
+    let key = key_from_headers(headers)?
+    let proto = choose_protocol(headers, protocol)?
+    return Result::Ok(Handshake { accept: accept_for_key(key), protocol: proto })
+}
+
+fn handshake_response(h: Handshake) -> String {
+    var out = "HTTP/1.1 101 Switching Protocols\r\n"
+    out = out + "Upgrade: websocket\r\n"
+    out = out + "Connection: Upgrade\r\n"
+    out = out + "Sec-WebSocket-Accept: " + h.accept + "\r\n"
+    if len(h.protocol) > 0 {
+        out = out + "Sec-WebSocket-Protocol: " + h.protocol + "\r\n"
+    }
+    return out + "\r\n"
+}
+
+fn close_code_allowed(code: Int) -> Bool {
+    if code >= 3000 && code <= 4999 {
+        return true
+    }
+    if code == 1000 || code == 1001 || code == 1002 || code == 1003 {
+        return true
+    }
+    if code == 1007 || code == 1008 || code == 1009 || code == 1010 {
+        return true
+    }
+    if code == 1011 || code == 1012 || code == 1013 || code == 1014 {
+        return true
+    }
+    return false
+}
+
+fn close_payload(code: Int, reason: String) -> List<Int> {
+    var out: List<Int> = []
+    if code > 0 {
+        push(out, code / 256 % 256)
+        push(out, code % 256)
+        append_bytes(out, list_from_string(reason))
+    }
+    return out
+}
+
+// ---- streams and frames ----
+fn stream_new(expect_mask: Bool, max_bytes: Int) -> Stream {
+    var cap = max_bytes
+    if cap <= 0 {
+        cap = default_max_bytes()
+    }
+    return Stream {
+        expect_mask: expect_mask,
+        max_bytes: cap,
+        buffer: [],
+        frag_kind: [""],
+        frag: [],
+        frag_len: [0],
+    }
+}
+
+fn stream_take(stream: Stream, n: Int) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < n {
+        push(out, stream.buffer[i] % 256)
+        i = i + 1
+    }
+    drop_front(stream.buffer, n)
+    return out
+}
+
+fn parse_close_payload(payload: List<Int>) -> Result<Message, WsError> {
+    if len(payload) == 0 {
+        return Result::Ok(Message { kind: "close", text: "", binary: [], code: 1000, reason: "" })
+    }
+    if len(payload) == 1 {
+        return Result::Err(WsError { code: 1002, message: "ws: one-byte close payload" })
+    }
+    let code = payload[0] % 256 * 256 + payload[1] % 256
+    if !close_code_allowed(code) {
+        return Result::Err(
+            WsError { code: 1002, message: "ws: invalid close code " + from_int(code) },
+        )
+    }
+    var reason_bytes: List<Int> = []
+    var i = 2
+    while i < len(payload) {
+        push(reason_bytes, payload[i] % 256)
+        i = i + 1
+    }
+    let reason_res = utf8_decode(reason_bytes)
+    if reason_res.is_err() {
+        let failed = match reason_res {
+            Result::Ok(_) => WsError { code: 1007, message: "" },
+            Result::Err(e) => e,
+        }
+        return Result::Err(
+            WsError { code: 1007, message: "ws: invalid UTF-8 in close reason: " + failed.message },
+        )
+    }
+    let reason = match reason_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    return Result::Ok(Message { kind: "close", text: "", binary: [], code: code, reason: reason })
+}
+
+fn make_text_message(payload: List<Int>) -> Result<Message, WsError> {
+    let text_res = utf8_decode(payload)
+    if text_res.is_err() {
+        let message = match text_res {
+            Result::Ok(_) => "",
+            Result::Err(e) => e.message,
+        }
+        return Result::Err(WsError { code: 1007, message: message })
+    }
+    let text = match text_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    return Result::Ok(Message { kind: "text", text: text, binary: [], code: 0, reason: "" })
+}
+
+/// Feed bytes into the stream and return every complete message. A protocol
+/// error returns WsError with the close code the caller must send first.
+fn feed(stream: Stream, bytes: List<Int>) -> Result<List<Message>, WsError> {
+    append_bytes(stream.buffer, bytes)
+    var messages: List<Message> = []
+    var stop = false
+    while !stop {
+        if len(stream.buffer) < 2 {
+            stop = true
+        } else {
+            let b0 = stream.buffer[0] % 256
+            let b1 = stream.buffer[1] % 256
+            let fin = b0 >= 128
+            let rsv = b0 / 16 % 8
+            let opcode = b0 % 16
+            let masked = b1 >= 128
+            let len7 = b1 % 128
+            if rsv != 0 {
+                return Result::Err(
+                    WsError {
+                        code: 1002,
+                        message: "ws: reserved bit set (extensions are not supported)",
+                    },
+                )
+            }
+            if opcode != 0 && opcode != 1 && opcode != 2 && opcode != 8 && opcode != 9 &&
+                opcode != 10 {
+                return Result::Err(
+                    WsError { code: 1002, message: "ws: unknown opcode " + from_int(opcode) },
+                )
+            }
+            if masked != stream.expect_mask {
+                if stream.expect_mask {
+                    return Result::Err(
+                        WsError { code: 1002, message: "ws: client frame is not masked" },
+                    )
+                }
+                return Result::Err(
+                    WsError { code: 1002, message: "ws: server frame must not be masked" },
+                )
+            }
+            let is_control = opcode == 8 || opcode == 9 || opcode == 10
+            if is_control && !fin {
+                return Result::Err(WsError { code: 1002, message: "ws: fragmented control frame" })
+            }
+            var header_len = 2
+            var payload_len = len7
+            if len7 == 126 {
+                if len(stream.buffer) < 4 {
+                    stop = true
+                } else {
+                    payload_len = stream.buffer[2] % 256 * 256 + stream.buffer[3] % 256
+                    header_len = 4
+                    if payload_len < 126 {
+                        return Result::Err(
+                            WsError { code: 1002, message: "ws: non-minimal 16-bit length" },
+                        )
+                    }
+                }
+            } else if len7 == 127 {
+                if len(stream.buffer) < 10 {
+                    stop = true
+                } else {
+                    if stream.buffer[2] % 256 >= 128 {
+                        return Result::Err(
+                            WsError { code: 1002, message: "ws: 64-bit length high bit is set" },
+                        )
+                    }
+                    var big = 0
+                    var bi = 0
+                    while bi < 8 {
+                        big = big * 256 + stream.buffer[2 + bi] % 256
+                        bi = bi + 1
+                    }
+                    payload_len = big
+                    header_len = 10
+                    if payload_len < 65536 {
+                        return Result::Err(
+                            WsError { code: 1002, message: "ws: non-minimal 64-bit length" },
+                        )
+                    }
+                }
+            }
+            if !stop && is_control && payload_len > 125 {
+                return Result::Err(
+                    WsError { code: 1002, message: "ws: control frame longer than 125 bytes" },
+                )
+            }
+            if !stop && payload_len > stream.max_bytes {
+                return Result::Err(
+                    WsError {
+                        code: 1009,
+                        message: "ws: message of " + from_int(payload_len) + " bytes exceeds the " +
+                            from_int(stream.max_bytes) +
+                            "-byte cap",
+                    },
+                )
+            }
+            var mask_len = 0
+            if masked {
+                mask_len = 4
+            }
+            let total = header_len + mask_len + payload_len
+            if !stop && len(stream.buffer) >= total {
+                var mask_key = stream_take(stream, header_len)
+                var key: List<Int> = []
+                if masked {
+                    key = stream_take(stream, 4)
+                }
+                var payload = stream_take(stream, payload_len)
+                if masked {
+                    var mi = 0
+                    while mi < len(payload) {
+                        set_int(payload, mi, xor_byte(payload[mi], key[mi % 4]))
+                        mi = mi + 1
+                    }
+                }
+                if opcode == 8 {
+                    let parsed = parse_close_payload(payload)?
+                    push(messages, parsed)
+                } else if opcode == 9 {
+                    push(
+                        messages,
+                        Message { kind: "ping", text: "", binary: payload, code: 0, reason: "" },
+                    )
+                } else if opcode == 10 {
+                    push(
+                        messages,
+                        Message { kind: "pong", text: "", binary: payload, code: 0, reason: "" },
+                    )
+                } else if opcode == 0 {
+                    if len(stream.frag_kind[0]) == 0 {
+                        return Result::Err(
+                            WsError { code: 1002, message: "ws: unexpected continuation frame" },
+                        )
+                    }
+                    if stream.frag_len[0] + len(payload) > stream.max_bytes {
+                        return Result::Err(
+                            WsError {
+                                code: 1009,
+                                message: "ws: fragmented message exceeds the " +
+                                    from_int(stream.max_bytes) +
+                                    "-byte cap",
+                            },
+                        )
+                    }
+                    append_bytes(stream.frag, payload)
+                    set_int(stream.frag_len, 0, stream.frag_len[0] + len(payload))
+                    if fin {
+                        let kind = stream.frag_kind[0]
+                        var data: List<Int> = []
+                        append_bytes(data, stream.frag)
+                        set_str(stream.frag_kind, 0, "")
+                        clear_ints(stream.frag)
+                        set_int(stream.frag_len, 0, 0)
+                        if kind == "text" {
+                            let msg = make_text_message(data)?
+                            push(messages, msg)
+                        } else {
+                            push(
+                                messages,
+                                Message {
+                                    kind: "binary",
+                                    text: "",
+                                    binary: data,
+                                    code: 0,
+                                    reason: "",
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    if len(stream.frag_kind[0]) > 0 {
+                        return Result::Err(
+                            WsError {
+                                code: 1002,
+                                message: "ws: new data frame during fragmented message",
+                            },
+                        )
+                    }
+                    if opcode == 1 {
+                        if fin {
+                            let msg = make_text_message(payload)?
+                            push(messages, msg)
+                        } else {
+                            set_str(stream.frag_kind, 0, "text")
+                            clear_ints(stream.frag)
+                            append_bytes(stream.frag, payload)
+                            set_int(stream.frag_len, 0, len(payload))
+                        }
+                    } else {
+                        if fin {
+                            push(
+                                messages,
+                                Message {
+                                    kind: "binary",
+                                    text: "",
+                                    binary: payload,
+                                    code: 0,
+                                    reason: "",
+                                },
+                            )
+                        } else {
+                            set_str(stream.frag_kind, 0, "binary")
+                            clear_ints(stream.frag)
+                            append_bytes(stream.frag, payload)
+                            set_int(stream.frag_len, 0, len(payload))
+                        }
+                    }
+                }
+            } else {
+                stop = true
+            }
+        }
+    }
+    return Result::Ok(messages)
+}
+
+fn push_u64_be(out: List<Int>, n: Int) {
+    var v = n
+    var shift = 56
+    while shift >= 0 {
+        var div = 1
+        var k = 0
+        while k < shift / 8 {
+            div = div * 256
+            k = k + 1
+        }
+        push(out, v / div % 256)
+        v = v % div
+        shift = shift - 8
+    }
+}
+
+/// Encode one WebSocket frame. Server frames use mask=false; client frames
+/// use mask=true with a random 4-byte key.
+fn encode_frame(opcode: Int, payload: List<Int>, mask: Bool) -> List<Int> {
+    var out: List<Int> = []
+    push(out, 128 + opcode % 16)
+    let n = len(payload)
+    var mask_bit = 0
+    if mask {
+        mask_bit = 128
+    }
+    if n < 126 {
+        push(out, mask_bit + n)
+    } else if n <= 65535 {
+        push(out, mask_bit + 126)
+        push(out, n / 256 % 256)
+        push(out, n % 256)
+    } else {
+        push(out, mask_bit + 127)
+        push_u64_be(out, n)
+    }
+    if mask {
+        let key = random_bytes_or(4)
+        var ki = 0
+        while ki < 4 {
+            push(out, key[ki] % 256)
+            ki = ki + 1
+        }
+        var i = 0
+        while i < n {
+            push(out, xor_byte(payload[i], key[i % 4]))
+            i = i + 1
+        }
+    } else {
+        append_bytes(out, payload)
+    }
+    return out
+}
+
+fn encode_text_frame(text: String, mask: Bool) -> List<Int> {
+    return encode_frame(1, list_from_string(text), mask)
+}
+
+fn encode_binary_frame(bytes: List<Int>, mask: Bool) -> List<Int> {
+    return encode_frame(2, bytes, mask)
+}
+
+fn encode_ping_frame(payload: List<Int>, mask: Bool) -> List<Int> {
+    var data = payload
+    if len(data) > 125 {
+        data = []
+    }
+    return encode_frame(9, data, mask)
+}
+
+fn encode_pong_frame(payload: List<Int>, mask: Bool) -> List<Int> {
+    var data = payload
+    if len(data) > 125 {
+        data = []
+    }
+    return encode_frame(10, data, mask)
+}
+
+fn encode_close_frame(code: Int, reason: String, mask: Bool) -> List<Int> {
+    return encode_frame(8, close_payload(code, reason), mask)
+}
+
+// ---- client ----
+struct ParsedUrl {
+    tls: Bool,
+    host: String,
+    port: Int,
+    path: String,
+}
+
+fn parse_ws_url(url: String) -> Result<ParsedUrl, String> {
+    let text = trim(url)
+    var rest = ""
+    var tls = false
+    if starts_with(lower(text), "ws://") {
+        rest = slice(text, 5, len(text))
+    } else if starts_with(lower(text), "wss://") {
+        rest = slice(text, 6, len(text))
+        tls = true
+    } else {
+        return Result::Err("ws: URL must start with ws:// or wss://")
+    }
+    let slash = index_of(rest, "/")
+    var authority = rest
+    var path = "/"
+    if slash >= 0 {
+        authority = slice(rest, 0, slash)
+        path = slice(rest, slash, len(rest))
+    }
+    if len(authority) == 0 {
+        return Result::Err("ws: URL needs a host")
+    }
+    if contains(authority, "@") {
+        return Result::Err("ws: URL must not contain userinfo")
+    }
+    var host = authority
+    var port = 80
+    if tls {
+        port = 443
+    }
+    let colon = index_of(authority, ":")
+    if colon >= 0 {
+        host = slice(authority, 0, colon)
+        let port_text = slice(authority, colon + 1, len(authority))
+        let parsed = parse_int(port_text)
+        if parsed.is_err() {
+            return Result::Err("ws: bad port `" + port_text + "`")
+        }
+        port = match parsed {
+            Result::Ok(value) => value,
+            Result::Err(_) => 0,
+        }
+        if port < 1 || port > 65535 {
+            return Result::Err("ws: port must be between 1 and 65535")
+        }
+    }
+    if len(host) == 0 {
+        return Result::Err("ws: URL needs a host")
+    }
+    return Result::Ok(ParsedUrl { tls: tls, host: host, port: port, path: path })
+}
+
+fn default_trust_pem() -> Result<String, String> {
+    let from_env = trim(io::env("VELITH_CA_BUNDLE"))
+    if len(from_env) > 0 {
+        let read_res = io::read_file(from_env)
+        if read_res.is_err() {
+            let message = match read_res {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            return Result::Err("ws: could not read CA bundle `" + from_env + "`: " + message)
+        }
+        return Result::Ok(
+            match read_res {
+                Result::Ok(value) => value,
+                Result::Err(_) => "",
+            },
+        )
+    }
+    let candidates = [
+        "stdlib/ca-bundle.pem",
+        "../stdlib/ca-bundle.pem",
+        "../../stdlib/ca-bundle.pem",
+    ]
+    var i = 0
+    while i < len(candidates) {
+        if io::file_exists(candidates[i]) {
+            let read_res = io::read_file(candidates[i])
+            if read_res.is_ok() {
+                return Result::Ok(
+                    match read_res {
+                        Result::Ok(value) => value,
+                        Result::Err(_) => "",
+                    },
+                )
+            }
+        }
+        i = i + 1
+    }
+    return Result::Err(
+        "ws: default CA bundle not found (looked for stdlib/ca-bundle.pem); set VELITH_CA_BUNDLE or use connect_with_trust",
+    )
+}
+
+fn trust_pem_from(value: String) -> Result<String, String> {
+    let text = trim(value)
+    if len(text) == 0 {
+        return Result::Err("ws: trust store is empty")
+    }
+    if contains(text, "-----BEGIN CERTIFICATE-----") {
+        return Result::Ok(value)
+    }
+    if io::file_exists(text) {
+        let read_res = io::read_file(text)
+        if read_res.is_err() {
+            let message = match read_res {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            return Result::Err("ws: could not read trust store `" + text + "`: " + message)
+        }
+        return Result::Ok(
+            match read_res {
+                Result::Ok(value) => value,
+                Result::Err(_) => "",
+            },
+        )
+    }
+    return Result::Err("ws: trust store is not a readable PEM or file: " + text)
+}
+
+fn transport_read(transport: Transport, max_bytes: Int) -> Result<List<Int>, String> {
+    return match transport {
+        Transport::Plain(fd) => net::read_bytes(fd, max_bytes),
+        Transport::Tls(conn) => tc::tls_client_read(conn),
+    }
+}
+
+fn transport_write(transport: Transport, bytes: List<Int>) -> Result<Int, String> {
+    return match transport {
+        Transport::Plain(fd) => net::write_all_bytes(fd, bytes),
+        Transport::Tls(conn) => tc::tls_client_send(conn, bytes),
+    }
+}
+
+fn close_plain(fd: Int) -> Bool {
+    let closed = net::close(fd)
+    return match closed {
+        Result::Ok(_) => true,
+        Result::Err(_) => false,
+    }
+}
+
+fn close_tls(conn: tc::TlsClientConnection) -> Bool {
+    let closed = tc::tls_client_close(conn)
+    return match closed {
+        Result::Ok(_) => true,
+        Result::Err(_) => false,
+    }
+}
+
+fn transport_close(transport: Transport) -> Bool {
+    return match transport {
+        Transport::Plain(fd) => close_plain(fd),
+        Transport::Tls(conn) => close_tls(conn),
+    }
+}
+
+fn connect_with_trust(
+    url: String,
+    headers: Map<String, String>,
+    trust_store: String,
+) -> Result<Client, String> {
+    let parsed = parse_ws_url(url)?
+    var transport: Transport = Transport::Plain(-1)
+    if parsed.tls {
+        let pem = trust_pem_from(trust_store)?
+        let opts = tc::tls_client_options(
+            parsed.host,
+            parsed.port,
+            parsed.host,
+            pem,
+            [],
+            time::now_secs,
+            300,
+            10000,
+        )
+        let conn_res = tc::tls_client_connect(opts)
+        if conn_res.is_err() {
+            let message = match conn_res {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            return Result::Err("ws: wss connect failed: " + message)
+        }
+        transport = Transport::Tls(
+            match conn_res {
+                Result::Ok(value) => value,
+                Result::Err(_) => Result::Err("ws: wss connect failed")?,
+            },
+        )
+    } else {
+        let fd_res = net::connect_timeout(parsed.host, parsed.port, 10000)
+        if fd_res.is_err() {
+            let message = match fd_res {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            return Result::Err("ws: connect failed: " + message)
+        }
+        let fd = match fd_res {
+            Result::Ok(value) => value,
+            Result::Err(_) => -1,
+        }
+        let timeout_res = net::set_timeout(fd, 10000)
+        if timeout_res.is_err() {
+            let ignored = net::close(fd)
+            return Result::Err("ws: set_timeout failed")
+        }
+        transport = Transport::Plain(fd)
+    }
+    let key = c::base64_encode(random_bytes_or(16))
+    var req = "GET " + parsed.path + " HTTP/1.1\r\n"
+    req = req + "Host: " + parsed.host + ":" + from_int(parsed.port) + "\r\n"
+    req = req + "Upgrade: websocket\r\n"
+    req = req + "Connection: Upgrade\r\n"
+    req = req + "Sec-WebSocket-Key: " + key + "\r\n"
+    req = req + "Sec-WebSocket-Version: 13\r\n"
+    let proto = trim(headers.get_or("sec-websocket-protocol", ""))
+    if len(proto) > 0 {
+        req = req + "Sec-WebSocket-Protocol: " + proto + "\r\n"
+    }
+    // Add caller headers except the handshake headers we set above.
+    let names = headers.keys()
+    var hi = 0
+    while hi < len(names) {
+        let name = names[hi]
+        let lname = lower(name)
+        if lname != "host" && lname != "upgrade" && lname != "connection" &&
+            lname != "sec-websocket-key" &&
+            lname != "sec-websocket-version" &&
+            lname != "sec-websocket-protocol" {
+            req = req + name + ": " + headers.get_or(name, "") + "\r\n"
+        }
+        hi = hi + 1
+    }
+    req = req + "\r\n"
+    let send_res = transport_write(transport, list_from_string(req))
+    if send_res.is_err() {
+        let ignored = transport_close(transport)
+        let message = match send_res {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err("ws: handshake send failed: " + message)
+    }
+    var raw: List<Int> = []
+    var header_end = -1
+    while header_end < 0 {
+        let chunk_res = transport_read(transport, 4096)
+        if chunk_res.is_err() {
+            let ignored = transport_close(transport)
+            let message = match chunk_res {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            return Result::Err("ws: handshake read failed: " + message)
+        }
+        let chunk = match chunk_res {
+            Result::Ok(value) => value,
+            Result::Err(_) => [],
+        }
+        if len(chunk) == 0 {
+            let ignored = transport_close(transport)
+            return Result::Err("ws: connection closed during handshake")
+        }
+        append_bytes(raw, chunk)
+        header_end = find_header_end(raw)
+        if len(raw) > 65536 && header_end < 0 {
+            let ignored = transport_close(transport)
+            return Result::Err("ws: handshake response headers too large")
+        }
+    }
+    var head_bytes: List<Int> = []
+    var i = 0
+    while i < header_end {
+        push(head_bytes, raw[i])
+        i = i + 1
+    }
+    let head = bytes_to_string_ascii(head_bytes)
+    let lines = split(replace(head, "\r\n", "\n"), "\n")
+    if len(lines) == 0 {
+        let ignored = transport_close(transport)
+        return Result::Err("ws: empty handshake response")
+    }
+    let status = split(trim(lines[0]), " ")
+    if len(status) < 2 || status[1] != "101" {
+        let shown = trim(lines[0])
+        let ignored = transport_close(transport)
+        return Result::Err("ws: expected 101 Switching Protocols, got `" + shown + "`")
+    }
+    let resp_headers: Map<String, String> = Map::new()
+    var li = 1
+    while li < len(lines) {
+        let line = lines[li]
+        let colon = index_of(line, ":")
+        if colon > 0 {
+            resp_headers.insert(
+                lower(trim(slice(line, 0, colon))),
+                trim(slice(line, colon + 1, len(line))),
+            )
+        }
+        li = li + 1
+    }
+    if !header_token(resp_headers, "upgrade", "websocket") {
+        let ignored = transport_close(transport)
+        return Result::Err("ws: server response is missing `Upgrade: websocket`")
+    }
+    if !header_token(resp_headers, "connection", "upgrade") {
+        let ignored = transport_close(transport)
+        return Result::Err("ws: server response is missing `Connection: Upgrade`")
+    }
+    let expected = accept_for_key(key)
+    let got = trim(resp_headers.get_or("sec-websocket-accept", ""))
+    if got != expected {
+        let ignored = transport_close(transport)
+        return Result::Err("ws: server Sec-WebSocket-Accept does not match the key")
+    }
+    let after = header_end + 4
+    var leftover: List<Int> = []
+    var r = after
+    while r < len(raw) {
+        push(leftover, raw[r] % 256)
+        r = r + 1
+    }
+    let stream = stream_new(false, default_max_bytes())
+    append_bytes(stream.buffer, leftover)
+    return Result::Ok(
+        Client { transport: transport, stream: stream, tls: parsed.tls, closed: [false] },
+    )
+}
+
+/// Connect to a ws:// or wss:// URL. Certificates are always verified with
+/// the shipped CA bundle (or VELITH_CA_BUNDLE / connect_with_trust).
+fn connect(url: String, headers: Map<String, String>) -> Result<Client, String> {
+    let pem = default_trust_pem()?
+    return connect_with_trust(url, headers, pem)
+}
+
+fn (client: Client) send_bytes(bytes: List<Int>) -> Result<Bool, String> {
+    if client.closed[0] {
+        return Result::Err("ws: connection is closed")
+    }
+    let sent = transport_write(client.transport, bytes)
+    if sent.is_err() {
+        let message = match sent {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err("ws: send failed: " + message)
+    }
+    return Result::Ok(true)
+}
+
+fn (client: Client) send_text(text: String) -> Result<Bool, String> {
+    return client.send_bytes(encode_text_frame(text, true))
+}
+
+fn (client: Client) send_binary(bytes: List<Int>) -> Result<Bool, String> {
+    return client.send_bytes(encode_binary_frame(bytes, true))
+}
+
+fn (client: Client) ping(payload: List<Int>) -> Result<Bool, String> {
+    return client.send_bytes(encode_ping_frame(payload, true))
+}
+
+fn (client: Client) pong(payload: List<Int>) -> Result<Bool, String> {
+    return client.send_bytes(encode_pong_frame(payload, true))
+}
+
+fn (client: Client) recv() -> Result<Message, String> {
+    if client.closed[0] {
+        return Result::Err("ws: connection is closed")
+    }
+    while true {
+        var pending: List<Message> = []
+        let fed = feed(client.stream, [])
+        if fed.is_ok() {
+            pending = match fed {
+                Result::Ok(value) => value,
+                Result::Err(_) => [],
+            }
+        } else {
+            let failure = match fed {
+                Result::Ok(_) => WsError { code: 0, message: "" },
+                Result::Err(e) => e,
+            }
+            let ignored = client.send_bytes(encode_close_frame(failure.code, failure.message, true))
+            return Result::Err(failure.message)
+        }
+        var i = 0
+        while i < len(pending) {
+            let msg = pending[i]
+            if msg.kind == "ping" {
+                let ignored = client.pong(msg.binary)
+            } else if msg.kind == "pong" {
+                // ignore
+            } else {
+                if msg.kind == "close" {
+                    set_bool(client.closed, 0, true)
+                }
+                return Result::Ok(msg)
+            }
+            i = i + 1
+        }
+        let chunk_res = transport_read(client.transport, 8192)
+        if chunk_res.is_err() {
+            let message = match chunk_res {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            return Result::Err("ws: recv failed: " + message)
+        }
+        let chunk = match chunk_res {
+            Result::Ok(value) => value,
+            Result::Err(_) => [],
+        }
+        if len(chunk) == 0 {
+            set_bool(client.closed, 0, true)
+            return Result::Err("ws: connection closed by peer")
+        }
+        append_bytes(client.stream.buffer, chunk)
+        let fed2 = feed(client.stream, [])
+        if fed2.is_err() {
+            let failure = match fed2 {
+                Result::Ok(_) => WsError { code: 0, message: "" },
+                Result::Err(e) => e,
+            }
+            let ignored = client.send_bytes(encode_close_frame(failure.code, failure.message, true))
+            return Result::Err(failure.message)
+        }
+        let msgs = match fed2 {
+            Result::Ok(value) => value,
+            Result::Err(_) => [],
+        }
+        var k = 0
+        while k < len(msgs) {
+            let msg = msgs[k]
+            if msg.kind == "ping" {
+                let ignored = client.pong(msg.binary)
+            } else if msg.kind == "pong" {
+                // ignore
+            } else {
+                if msg.kind == "close" {
+                    set_bool(client.closed, 0, true)
+                }
+                return Result::Ok(msg)
+            }
+            k = k + 1
+        }
+    }
+    return Result::Err("ws: recv failed")
+}
+
+/// Send a close frame and wait briefly for the peer's close frame.
+fn (client: Client) close(code: Int, reason: String) -> Result<Bool, String> {
+    if client.closed[0] {
+        return Result::Ok(true)
+    }
+    let send_res = client.send_bytes(encode_close_frame(code, reason, true))
+    set_bool(client.closed, 0, true)
+    var waited = 0
+    while waited < 200 {
+        let fed = feed(client.stream, [])
+        if fed.is_ok() {
+            let msgs = match fed {
+                Result::Ok(value) => value,
+                Result::Err(_) => [],
+            }
+            var i = 0
+            while i < len(msgs) {
+                if msgs[i].kind == "close" {
+                    let ignored = transport_close(client.transport)
+                    return send_res
+                }
+                i = i + 1
+            }
+        }
+        // A short non-blocking style read: peer usually replies immediately.
+        let poll_res = net::poll([transport_fd(client.transport)], 20)
+        if poll_res.is_ok() {
+            let ready = match poll_res {
+                Result::Ok(value) => value,
+                Result::Err(_) => [],
+            }
+            if len(ready) > 0 {
+                let chunk_res = transport_read(client.transport, 1024)
+                if chunk_res.is_ok() {
+                    let chunk = match chunk_res {
+                        Result::Ok(value) => value,
+                        Result::Err(_) => [],
+                    }
+                    if len(chunk) == 0 {
+                        let ignored = transport_close(client.transport)
+                        return send_res
+                    }
+                    append_bytes(client.stream.buffer, chunk)
+                    let fed2 = feed(client.stream, [])
+                    if fed2.is_ok() {
+                        let msgs = match fed2 {
+                            Result::Ok(value) => value,
+                            Result::Err(_) => [],
+                        }
+                        var j = 0
+                        while j < len(msgs) {
+                            if msgs[j].kind == "close" {
+                                let ignored = transport_close(client.transport)
+                                return send_res
+                            }
+                            j = j + 1
+                        }
+                    }
+                }
+            }
+        }
+        waited = waited + 20
+    }
+    let ignored = transport_close(client.transport)
+    return send_res
+}
+
+fn transport_fd(transport: Transport) -> Int {
+    return match transport {
+        Transport::Plain(fd) => fd,
+        Transport::Tls(conn) => conn.fd,
+    }
+}
+
+fn find_header_end(bytes: List<Int>) -> Int {
+    var i = 0
+    while i + 3 < len(bytes) {
+        if bytes[i] % 256 == 13 && bytes[i + 1] % 256 == 10 && bytes[i + 2] % 256 == 13 &&
+            bytes[i + 3] % 256 == 10 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}

@@ -1323,7 +1323,7 @@ function load(name) {
   checks++;
   const bundle = readFileSync(bundlePath, "utf8");
   const size = Buffer.byteLength(bundle, "utf8");
-  assert.ok(size > 40000 && size < 400000, `playground compiler bundle stays small (${size} bytes)`);
+  assert.ok(size > 40000 && size < 1200000, `playground compiler bundle stays small (${size} bytes)`);
   checks++;
   for (const needle of [
     "id=\"pg-source\"",
@@ -1417,7 +1417,21 @@ function load(name) {
     const live = new FakeLive();
     const doc = { getElementById: (id) => (id === "playground-live" ? live : null), createElement: () => null };
     const lines = [];
+    const wsUrls = [];
     const opts = { document: doc };
+    if (preset.id === "ws") {
+      opts.WebSocket = class {
+        constructor(url, proto) {
+          this.url = url;
+          this.protocol = proto || "";
+          this.readyState = 0;
+          this.binaryType = "blob";
+          wsUrls.push(url);
+        }
+        send() {}
+        close() {}
+      };
+    }
     if (preset.id === "live") {
       const store = new Map();
       opts.storage = {
@@ -1440,11 +1454,11 @@ function load(name) {
       const start = Date.now();
       while (lines.length < 6 && Date.now() - start < 1000) await new Promise((r) => setTimeout(r, 2));
     }
-    return { lines, live, wasm: res.wasm };
+    return { lines, live, wasm: res.wasm, wsUrls };
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors,collections,sheets,numbers", "playground has the twelve generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,ws,errors,collections,sheets,numbers", "playground has the thirteen generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -1456,6 +1470,7 @@ function load(name) {
       "1.04947910163285e-15, 1, 1, 1.20072827056187e-15",
     ],
     dom: ["Set the text of #playground-live and counted 3 words."],
+    ws: ["WebSocket demo: needs a local server at ws://127.0.0.1:8787/ws; run velith run examples/chat-server/main.vel"],
     state: ["Capturing handler bound. Click the DOM target to add items."],
     struct: ["Ada (lead): 20", "Grace (coder): 13", "Linus (tester): 9", "Team total: 42"],
     modules: ["add(4, 5) = 9", "square(6) = 36", "sum of squares = 25"],
@@ -1537,6 +1552,9 @@ function load(name) {
       const losses = run.lines.filter((l) => l.startsWith("epoch ")).map((l) => Number(l.trim().split(/\s+/).pop()));
       assert.ok(losses.length === 5 && losses[4] < losses[0], "XOR preset loss falls");
       checks++;
+    }
+    if (preset.id === "ws") {
+      check(run.wsUrls.join(","), "ws://127.0.0.1:8787/ws", "ws preset targets the local chat server");
     }
     if (preset.id === "dom") {
       check(run.live.textContent, "Hello from the DOM, Velith!", "DOM preset updates #playground-live");

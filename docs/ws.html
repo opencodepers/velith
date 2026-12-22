@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebSockets · Velith</title>
+  <meta name="description" content="WebSockets in Velith v0.44.0: an RFC 6455 handshake and frame library in std/ws, an upgrade path on the std/http server for ws:// and wss://, a synchronous client with full certificate checks, browser WebSocket APIs in the Wasm web runtime, and a real two-tab chat app.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to WebSockets</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>websockets</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="WebSockets sections">
+      <nav aria-label="WebSockets sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#server"><span class="n" aria-hidden="true">02</span>Server API</a>
+        <a class="rail-btn" href="#client"><span class="n" aria-hidden="true">03</span>Client API</a>
+        <a class="rail-btn" href="#browser"><span class="n" aria-hidden="true">04</span>Browser API</a>
+        <a class="rail-btn" href="#chat"><span class="n" aria-hidden="true">05</span>Chat app + commands</a>
+        <a class="rail-btn" href="#protocol"><span class="n" aria-hidden="true">06</span>Protocol rules</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">07</span>Tests</a>
+        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">08</span>What it is NOT</a>
+        <a class="rail-btn" href="chat.html"><span class="n" aria-hidden="true">09</span>Open the chat app</a>
+      </nav>
+      <div class="rail-foot">
+        <code>std/ws</code> is RFC 6455 in Velith. <code>std/http</code> upgrades a socket to WebSocket on <code>ws://</code> and <code>wss://</code>.<br>
+        Native server and client; browser pages use <code>web::ws_open</code>.<br>
+        <a href="chat.html">Chat app</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="index.html">Demos</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / WebSockets · v0.44.0</p>
+      <h1 class="display">Both sides, <em>live.</em></h1>
+      <p class="lead">A WebSocket is one long-lived TCP connection that starts as an HTTP/1.1 upgrade (<code>101 Switching Protocols</code>) and then carries small framed messages in both directions without a new request each time. Velith now has RFC 6455 in the language: <code>std/ws</code> does the handshake and frames, <code>std/http</code> upgrades sockets on its existing poll-loop server for <code>ws://</code> and <code>wss://</code>, <code>ws::connect</code> is a synchronous client with full certificate checking, and the Wasm web runtime has real browser WebSocket APIs. The proof is a two-tab chat written in Velith.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ws.vel">stdlib/ws.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">demos/chat.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ws.mjs">scripts/test_ws.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/21-websockets.md">spec chapter 21</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">What works in v0.44.0</span>
+          <span class="meta">RFC 6455 · server + client + browser</span>
+        </div>
+        <ul class="app-notes">
+          <li><code>stdlib/ws.vel</code>: SHA-1 + base64 accept key, version 13 only, <code>Connection</code>/<code>Upgrade</code> checks, one <code>Sec-WebSocket-Protocol</code>, 7/16/64-bit lengths, masking rules, text/binary/continuation, fragmentation with a 1 MiB default cap, control frames, ping/pong, close code + reason, and strict UTF-8 (including across fragments).</li>
+          <li><code>http::websocket(request)</code> and <code>server.ws("/chat", handler)</code>: the upgrade writes <code>101</code> on the same socket, removes it from the HTTP parser, and logs the upgrade as <code>101</code>. Plain HTTP and HTTPS/<code>wss</code> both work; the existing 64-connection cap stays.</li>
+          <li><code>ws::connect(url, headers)</code> and <code>ws::connect_with_trust(url, headers, trust)</code>: synchronous <code>recv</code>, <code>send_text</code>, <code>send_binary</code>, <code>ping</code>, <code>close</code>. <code>wss://</code> goes through <code>std/tls_client</code> with full certificate checking, no bypass flag.</li>
+          <li>Browser pages compiled to Wasm use <code>web::ws_open</code>, <code>web::ws_send_text</code>, <code>web::ws_send_binary</code>, <code>web::ws_close</code> and <code>web::ws_ready_state</code>. Closures capture state like <code>web::fetch</code>; the JS socket object never enters Velith memory.</li>
+          <li>A real app: <code>examples/chat-server/main.vel</code> (one binary: UI at <code>/</code>, WebSocket at <code>/ws</code>) and <code>demos/chat.vel</code> compiled to <code>chat.html</code>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="server" aria-labelledby="server-title">
+        <div class="tool-head">
+          <span class="label" id="server-title">Server API</span>
+          <span class="meta">std/http + std/ws</span>
+        </div>
+        <div class="code-block"><code>import std::http as http
+
+fn on_socket(conn: http::WsConn) {
+    let msg = conn.recv()
+    if msg.is_err() {
+        if conn.is_closed() {
+            print("closed " + from_int(conn.id))
+        }
+        return
+    }
+    let m = match msg {
+        Result::Ok(value) => value,
+        Result::Err(_) => return,
+    }
+    let ignored = conn.send_text("echo:" + m.text)
+}
+
+fn main() {
+    let s = http::server("127.0.0.1", 8787)
+    s.ws("/ws", on_socket)
+    let result = s.serve()
+}</code></div>
+        <ul class="app-notes">
+          <li><code>s.ws(path, handler)</code> registers an event handler; <code>s.ws_protocol(path, protocol, handler)</code> negotiates exactly one subprotocol.</li>
+          <li><code>http::websocket(req)</code> and <code>http::websocket_with_protocol(req, protocol)</code> validate a <code>Request</code> yourself if you want to route manually.</li>
+          <li>The handler runs on connect, on each complete text or binary message, and once when the connection closes. <code>conn.recv()</code> returns the current message; <code>conn.is_closed()</code> tells you it is the close event.</li>
+          <li>Connection helpers: <code>conn.id</code>, <code>send_text</code>, <code>send_binary</code>, <code>ping</code>, <code>close(code, reason)</code>, <code>send_to(id, text)</code>, <code>broadcast_text(text)</code>, <code>close_peer</code>.</li>
+          <li>Outgoing frames go through a per-connection queue capped at 64 frames / 256 KiB. A slow client is dropped so one socket cannot stall the single-threaded poll loop. The server sends keep-alive pings every 2 s and closes idle clients with <code>1001</code> after the 5 s read timeout.</li>
+          <li><code>http::https_server(host, port, cert, key)</code> takes the same <code>.ws</code> routes, so the same handler serves <code>wss://</code>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="client" aria-labelledby="client-title">
+        <div class="tool-head">
+          <span class="label" id="client-title">Client API</span>
+          <span class="meta">ws:// and wss:// · synchronous</span>
+        </div>
+        <div class="code-block"><code>import std::ws as ws
+
+fn main() {
+    let headers: Map&lt;String, String&gt; = Map::new()
+    let res = ws::connect("ws://127.0.0.1:8787/ws", headers)
+    if res.is_err() {
+        let e = match res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("connect failed: " + e)
+        return
+    }
+    let client = match res {
+        Result::Ok(value) => value,
+        Result::Err(_) => return,
+    }
+    let sent = client.send_text("{\"type\":\"ping\"}")
+    let message = client.recv()
+    let closed = client.close(1000, "done")
+}</code></div>
+        <ul class="app-notes">
+          <li><code>ws::connect(url, headers)</code> accepts <code>ws://</code> and <code>wss://</code>, parses the URL, sends extra headers (reserved handshake headers are skipped), verifies the server's <code>Sec-WebSocket-Accept</code>, and returns a clear error on any mismatch.</li>
+          <li><code>wss://</code> uses the existing <code>std/tls_client</code> TLS 1.3 handshake and the shipped CA bundle (or <code>VELITH_CA_BUNDLE</code>). There is no insecure skip-verify option. <code>connect_with_trust(url, headers, pemOrPath)</code> reuses the same certificate checks with an explicit trust store, which is how local self-signed tests run.</li>
+          <li>Client frames are always masked; server frames must be unmasked. The client rejects protocol violations with the correct close code first, then returns the error.</li>
+          <li>On the Wasm target a <code>wss://</code> attempt fails with <code>E0401</code> naming the native-only networking call (<code>net::read_bytes</code> in <code>std/tls_client</code>). Browser pages should use the <code>web::ws_*</code> APIs instead.</li>
+          <li><code>recv()</code> returns the next text, binary, ping, pong or close message. It answers pings automatically and ignores pongs.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="browser" aria-labelledby="browser-title">
+        <div class="tool-head">
+          <span class="label" id="browser-title">Browser API (Wasm)</span>
+          <span class="meta">built-in web module</span>
+        </div>
+        <div class="code-block"><code>import web
+
+fn on_open() {
+    let ok = web::ws_send_text(socketId, "{\"type\":\"ping\"}")
+}
+fn on_message(text: String) {
+    web::set_text(web::by_id("status"), "got: " + text)
+}
+fn on_error(message: String) {
+    web::set_text(web::by_id("status"), "cannot connect: " + message)
+}
+fn on_close(code: Int) {
+    web::set_text(web::by_id("status"), "closed " + from_int(code))
+}
+
+fn main() {
+    var socketId = 0
+    socketId = web::ws_open(
+        "ws://127.0.0.1:8787/ws",
+        "",
+        on_open,
+        on_message,
+        on_error,
+        on_close,
+    )
+    let ok = web::ws_send_binary(socketId, [1, 2, 3])
+    let state = web::ws_ready_state(socketId)
+    web::ws_close(socketId, 1000, "done")
+}</code></div>
+        <ul class="app-notes">
+          <li><code>web::ws_open(url, protocol, on_open, on_message, on_error, on_close) -&gt; Int</code> returns a numeric connection id. Pass <code>""</code> for no subprotocol.</li>
+          <li>Callbacks: <code>on_open: fn() -&gt; Unit</code>, <code>on_message: fn(String) -&gt; Unit</code> (binary messages are decoded as UTF-8 text for this callback), <code>on_error: fn(String) -&gt; Unit</code>, <code>on_close: fn(Int) -&gt; Unit</code> (close code). Captured state works the same way as <code>web::fetch</code>.</li>
+          <li><code>web::ws_send_text(id, text) -&gt; Bool</code>, <code>web::ws_send_binary(id, bytes) -&gt; Bool</code>, <code>web::ws_close(id, code, reason)</code>, <code>web::ws_ready_state(id) -&gt; Int</code> (browser values 0 open, 1 connecting, 2 closing, 3 closed; 3 for an unknown id).</li>
+          <li>The JS <code>WebSocket</code> lives in a loader map, never in Velith memory. Every callback closure is dropped after it runs or when the socket closes, and the map entry is deleted on close. A missing <code>WebSocket</code> or a constructor error is delivered to <code>on_error</code> with a clear message.</li>
+          <li>The playground has a <b>WebSocket demo</b> preset that says honestly it needs a local server; it shows the error callback text when nothing listens on <code>127.0.0.1:8787</code>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="chat" aria-labelledby="chat-title">
+        <div class="tool-head">
+          <span class="label" id="chat-title">The chat app</span>
+          <span class="meta">one server binary · Wasm UI</span>
+        </div>
+        <p class="app-hint">From the repository root, run these two commands, then open <code>http://localhost:3000/chat.html</code> in two tabs (or open <code>http://127.0.0.1:8787/</code> for the server's built-in HTML UI):</p>
+        <div class="code-block"><code>velith run examples/chat-server/main.vel
+python3 -m http.server 3000 --directory docs</code></div>
+        <p class="app-hint"><a href="chat.html">docs/chat.html</a> runs <code>demos/chat.vel</code> compiled to Wasm. It talks to <code>ws://127.0.0.1:8787/ws</code> by default (or <code>wss://</code> when the page is served over HTTPS). GitHub Pages has no WebSocket server, so on the public site the page shows a visible cannot-connect state with these two commands and a Reconnect button; it does not fail silently.</p>
+        <ul class="app-notes">
+          <li>Rooms: <code>general</code>, <code>lobby</code>, or any room name sent in a join message. Each room has a name list and scoped history.</li>
+          <li>Messages are JSON text: join, message, rename, ping. Binary frames are echoed back unchanged.</li>
+          <li>History is the last 200 messages in memory. Join, leave and rename notices are broadcast to the room.</li>
+          <li>The server sends a protocol ping every 2 s; clients that send nothing are closed after 5 s. Outgoing queues are capped at 64 frames / 256 KiB per connection.</li>
+          <li>Optional TLS: <code>velith run examples/chat-server/main.vel -- --port 8787 --cert cert.pem --key key.pem</code> serves the same UI and <code>/ws</code> over HTTPS/<code>wss://</code>.</li>
+        </ul>
+        <img class="chat-shot" src="assets/chat-two-tabs.png" alt="Two browser tabs of the Velith chat app connected to the local chat server; both show the same messages in #lobby." loading="lazy">
+        <p class="app-hint">Screenshot captured in a real browser against the local <code>examples/chat-server/main.vel</code> process: two tabs, both in <code>#lobby</code>, each message delivered live to the other. View the live page at <a href="chat.html">chat.html</a>.</p>
+      </section>
+
+      <section class="tool-card" id="protocol" aria-labelledby="protocol-title">
+        <div class="tool-head">
+          <span class="label" id="protocol-title">Protocol rules Velith enforces</span>
+          <span class="meta">fail closed with the right close code</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>Handshake:</b> GET + HTTP/1.1, <code>Upgrade: websocket</code>, <code>Connection</code> with token <code>upgrade</code>, <code>Sec-WebSocket-Version: 13</code> only, a base64 <code>Sec-WebSocket-Key</code> that decodes to 16 bytes, and <code>Sec-WebSocket-Accept = base64(SHA-1(key + GUID))</code>. The client verifies the accept value. Bad handshakes get HTTP 400 with a clear reason, or a clear <code>Err</code> on the client.</li>
+          <li><b>Subprotocols:</b> at most one offered/configured protocol. Multiple offers or a missing configured protocol are rejected; an unrequested protocol is echoed back when configured.</li>
+          <li><b>Frames:</b> FIN, RSV1-3 and opcode are validated. Any RSV bit set is <code>1002</code> (no extensions are negotiated). 7-bit, 16-bit and 64-bit lengths are supported; the high bit of a 64-bit length must be 0.</li>
+          <li><b>Masking:</b> client-to-server frames must be masked and server-to-client frames must not be masked; a violation is <code>1002</code>.</li>
+          <li><b>Control frames:</b> must have FIN=1 and payload &le; 125 bytes; otherwise <code>1002</code>. Ping gets a pong with the same payload; pong is ignored.</li>
+          <li><b>Fragmentation:</b> continuation frames must follow a started fragmented message and a new data frame cannot arrive mid-message; otherwise <code>1002</code>. The reassembled total is capped at 1 MiB by default (configurable per stream) and over-cap messages close with <code>1009</code>.</li>
+          <li><b>Text:</b> strict UTF-8, including fragmented text checked after reassembly. Invalid UTF-8 closes with <code>1007</code>.</li>
+          <li><b>Close:</b> close frames carry a valid code (or none) and a &le; 123-byte reason. The handler echoes the close frame, then the server waits briefly for the peer close and drops the socket. Normal close is <code>1000</code>; idle timeout is <code>1001</code>. Every protocol error writes the close frame first, then fails closed.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests</span>
+          <span class="meta">npm run test:ws</span>
+        </div>
+        <ul class="app-notes">
+          <li><code>scripts/test_ws.mjs</code> starts real <code>velith run examples/chat-server/main.vel</code> processes and uses Node 24's global <code>WebSocket</code>: two clients in one room see each other's messages, history replays, rename notices and name lists update, close <code>1000</code> with a reason echoes back, app and protocol ping/pong pass, binary echo is byte-exact, and a generated-cert <code>wss://</code> server works through <code>ws::connect_with_trust</code> while an untrusted connection fails closed.</li>
+          <li>Raw TCP tests cover bad <code>Sec-WebSocket-Accept</code> rejection on the client, unmasked client frame -&gt; <code>1002</code>, 1 MiB + 1 oversized header -&gt; <code>1009</code>, invalid UTF-8 -&gt; <code>1007</code>, control frame &gt; 125 -&gt; <code>1002</code>, fragmented text reassembly, RSV bit -&gt; <code>1002</code>, fragmented control frame -&gt; <code>1002</code>, bad handshake version -&gt; HTTP 400, and an idle client closed with <code>1001</code> after keep-alive pings.</li>
+          <li>The browser test loads <code>docs/chat.html</code> against the local server in two tabs, sends messages with the keyboard, checks that both tabs see them, and captures <a href="assets/chat-two-tabs.png">docs/assets/chat-two-tabs.png</a>.</li>
+          <li>All existing suites stay green: <code>test:http</code>, <code>test:serve</code>, <code>test:httpsserver</code>, the TypeScript tests, <code>check_site</code> and <code>check_demos</code>.</li>
+        </ul>
+        <div class="code-block"><code>npm --prefix compiler run test:ws</code></div>
+      </section>
+
+      <section class="tool-card" id="not" aria-labelledby="not-title">
+        <div class="tool-head">
+          <span class="label" id="not-title">What it is NOT</span>
+          <span class="meta">honest limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>No permessage-deflate.</b> No extensions are negotiated; RSV bits are rejected.</li>
+          <li><b>No HTTP/2 or HTTP/3.</b> The upgrade is HTTP/1.1 only, on the existing <code>std/http</code> HTTP/1.1 server.</li>
+          <li><b>No SSE.</b> Server-Sent Events are not implemented; WebSocket is the push path.</li>
+          <li><b>No origin checking for you.</b> The server does not validate <code>Origin</code>; add your own policy in the app if you need one.</li>
+          <li><b>Single-threaded poll loop.</b> The 64-connection cap applies to HTTP and WebSocket sockets together; handlers must return quickly.</li>
+          <li><b>No clustering or shared state.</b> One process, one event loop; rooms and history live in that process only.</li>
+          <li><b>No auth and no persistence.</b> There are no accounts, tokens or database. Message history is memory only (last 200) and disappears when the server stops.</li>
+          <li><b>One subprotocol only.</b> Multiple offers or a missing required protocol are rejected; there is no negotiation list.</li>
+          <li><b>Local certificates only.</b> <code>wss://</code> tests use a generated self-signed certificate and <code>connect_with_trust</code>; nothing bypasses certificate checks.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith docs · prose that runs</span>
+        <span><a href="chat.html">Chat app</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS client</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+</body>
+</html>

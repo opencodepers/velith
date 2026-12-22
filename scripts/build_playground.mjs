@@ -91,6 +91,13 @@ const presets = [
     files: [{ name: "main.vel", source: repoFile("examples/playground/live.vel") }],
   },
   {
+    id: "ws",
+    name: "WebSocket browser client",
+    description: "Opens a real browser WebSocket with web::ws_open and says honestly that it needs the local chat server.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/ws.vel") }],
+  },
+  {
     id: "errors",
     name: "Result and ? end to end",
     description: "Uses Result, the ? operator, parse_int_or, match and expect to report good and bad input.",

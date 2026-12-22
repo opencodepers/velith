@@ -237,6 +237,29 @@ export function buildBuiltData(root = defaultRoot) {
         "Velith can listen on TCP, parse HTTP, route JSON endpoints and be tested end to end with real clients using stdlib code written in Velith.",
     },
     {
+      id: "chat",
+      name: "Chat app + server",
+      kind: "Native server + Web app",
+      description:
+        "A two-tab chat: examples/chat-server/main.vel serves the UI and /ws with std/http and std/ws, and demos/chat.vel runs as chat.wasm in the page using the browser WebSocket APIs.",
+      sources: ["examples/chat-server/main.vel", "demos/chat.vel", "stdlib/ws.vel", "stdlib/http.vel"],
+      compilations: [
+        {
+          label: "examples/chat-server/main.vel (with std/http and std/ws)",
+          kind: "Native",
+          bytes: nativeBytes("examples/chat-server/main.vel", "chat-server"),
+          artifact: "compiled at build time",
+        },
+        wasmArtifact("chat"),
+      ],
+      features: ["std/ws RFC 6455", "server.ws upgrade", "web::ws_open", "JSON rooms & history", "closures", "wss/TLS"],
+      liveNote:
+        "The page chat.html runs, but GitHub Pages cannot run the WebSocket server, so it shows a visible cannot-connect state with the two local commands. Run velith run examples/chat-server/main.vel and a local docs server to use two tabs.",
+      more: { href: "chat.html", label: "Open the chat page (needs the local server)" },
+      proves:
+        "Velith can host a real WebSocket server and a browser client written in the same language, with rooms, history and live messages between two tabs.",
+    },
+    {
       id: "weather",
       name: "Live weather",
       kind: "Web app",

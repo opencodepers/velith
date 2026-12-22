@@ -240,3 +240,11 @@ server, redirect chain), pin/empty-trust/downgrade checks and badssl.com
 refusals, and skips plainly when offline or when a host is unreachable. Limits:
 no HTTP/2, no P-384/P-521 TLS key exchange, no revocation (CRL/OCSP), no IPv6
 host names, no proxy support and no cookie jar.
+
+## WebSockets module (v0.44.0, D-0068)
+
+`std::ws` (`stdlib/ws.vel`) is a standard module in `STDLIB_NAMES` for native
+C builds and is also importable for the pure handshake/frame helpers on
+Wasm; `std::http` imports it for `server.ws` / `http::websocket`. Browser
+code uses the `web` module APIs (`web::ws_open`, `ws_send_text`,
+`ws_send_binary`, `ws_close`, `ws_ready_state`) instead of `std::ws` sockets.

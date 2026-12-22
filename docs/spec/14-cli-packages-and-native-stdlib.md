@@ -876,3 +876,30 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   rejection). HTML visual fix: `.code-block` code colour in light theme is
   enforced by a cascade-aware contrast check in `scripts/check_site.mjs`
   (>= 4.5, 2129 checks).
+
+## WebSockets in the native stdlib (v0.44.0, D-0068)
+
+`stdlib/ws.vel` is registered as `std::ws` and works on native C (and pure
+parts on Wasm). `ws::connect(url, headers)` accepts `ws://` and `wss://`;
+wss uses `std/tls_client` with the shipped CA bundle or `VELITH_CA_BUNDLE`,
+and `ws::connect_with_trust(url, headers, pemOrPath)` reuses the same checks
+with an explicit trust store. There is no insecure skip-verify option. The
+client verifies `Sec-WebSocket-Accept`, masks every client frame, rejects
+masked server frames and other protocol errors with the right close code
+first, answers pings, ignores pongs, and waits briefly for the peer close on
+`close(code, reason)`. Server routes are `server.ws(path, handler)` and
+`server.ws_protocol(path, protocol, handler)` on plain and HTTPS servers;
+`http::websocket(req)` validates a request manually. The upgrade logs as
+`<scheme>: 101 Switching Protocols <path> (websocket id=N, tls=... )`, keeps
+the 64-connection cap, caps per-connection queues at 64 frames / 256 KiB,
+pings every 2 s and closes idle clients with `1001` after 5 s. A Wasm build
+that attempts `wss://` fails with `E0401` naming `net::read_bytes` in
+`std/tls_client`. Docs page: `docs/ws.html`; chat app:
+`examples/chat-server/main.vel` and `docs/chat.html`. Tests:
+`scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 31 checks) with real
+processes, raw frames and a generated certificate; self-signed certs are
+local only. Limits: no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, no
+origin check, single-threaded poll loop, no clustering, no auth/persistence,
+memory-only history and one subprotocol only. Not verified: CI push (token
+lacks workflow scope), Windows/macOS builds; the badssl alert-40 caveat
+remains.

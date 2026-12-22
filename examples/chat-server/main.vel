@@ -1,0 +1,401 @@
+// chat-server: a real multi-user chat in Velith (v0.44).
+//
+// One binary serves the UI at / and a WebSocket endpoint at /ws using
+// std/http + std/ws. State is memory only. Run natively:
+//
+//   velith run examples/chat-server/main.vel
+//   velith run examples/chat-server/main.vel -- --port 8787
+//   velith run examples/chat-server/main.vel -- --cert cert.pem --key key.pem
+//
+// Protocol (JSON text messages):
+//   client -> server: {"type":"join","room":"lobby","name":"alice"}
+//                     {"type":"message","text":"hi"}
+//                     {"type":"name","name":"bob"}
+//                     {"type":"ping"}
+//                     binary frames are echoed back unchanged
+//   server -> client: {"type":"welcome","rooms":[...]}
+//                     {"type":"history","room":"lobby","messages":[{"from","text"}]}
+//                     {"type":"message","room","from","text"}
+//                     {"type":"system","room","text"}
+//                     {"type":"names","room","names":[...]}
+//                     {"type":"pong"}
+//                     {"type":"error","message"}
+import std::http as http
+import std::io as io
+import std::json as json
+import std::ws as ws
+
+fn ui_page() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Velith Chat</title>\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; flex-direction:column; \}\nheader \{ display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); \}\nheader b \{ font-size:17px; \} header small \{ color:var(--muted); \}\n.wrap \{ flex:1; display:grid; grid-template-columns:220px 1fr; min-height:0; \}\naside \{ border-right:1px solid var(--line); padding:16px; display:flex; flex-direction:column; gap:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; \}\ninput,button,select \{ font:inherit; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 10px; \}\nbutton \{ background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 12px; font-weight:600; cursor:pointer; \}\nbutton.ghost \{ background:transparent; border:1px solid var(--line); color:var(--text); \}\n.rooms button \{ display:block; width:100%; text-align:left; margin-bottom:6px; background:#0c0c10; border:1px solid var(--line); color:var(--text); font-weight:500; \}\n.rooms button.on \{ border-color:var(--accent); color:var(--accent); \}\nmain \{ display:flex; flex-direction:column; min-height:0; min-width:0; \}\n#status \{ padding:8px 16px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); font-family:\"IBM Plex Mono\",monospace; \}\n#status.err \{ color:var(--accent); \}\n#messages \{ flex:1; overflow-y:auto; padding:14px 16px; min-height:0; \}\n#messages::-webkit-scrollbar \{ width:9px; \}\n#messages::-webkit-scrollbar-track \{ background:#0c0c10; \}\n#messages::-webkit-scrollbar-thumb \{ background:#33333f; border-radius:9px; \}\n.msg \{ margin-bottom:10px; line-height:1.45; overflow-wrap:anywhere; \}\n.msg b \{ color:var(--accent); margin-right:8px; \}\n.msg.system \{ color:var(--muted); font-style:italic; \}\nform \{ display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); \}\nform input \{ flex:1; \}\n@media (max-width:640px) \{ .wrap \{ grid-template-columns:1fr; grid-template-rows:auto 1fr; \} aside \{ border-right:0; border-bottom:1px solid var(--line); \} \}\n</style>\n</head>\n<body>\n<header><b>velith</b><small>chat-server · std/http + std/ws</small></header>\n<div class=\"wrap\">\n<aside>\n <div><label for=\"name\">Name</label><input id=\"name\" maxlength=\"24\" value=\"guest\"></div>\n <div><label>Rooms</label><div class=\"rooms\" id=\"rooms\"></div></div>\n <button class=\"ghost\" id=\"reconnect\" type=\"button\">Reconnect</button>\n</aside>\n<main>\n <div id=\"status\">Connecting...</div>\n <div id=\"messages\" aria-live=\"polite\"></div>\n <form id=\"form\"><input id=\"text\" placeholder=\"Write a message...\" autocomplete=\"off\"><button type=\"submit\">Send</button></form>\n</main>\n</div>\n<script>\nvar socket=null, room=\"lobby\", messages=document.getElementById(\"messages\"), statusEl=document.getElementById(\"status\");\nvar rooms=[\"general\",\"lobby\"];\nfunction setStatus(t,err)\{statusEl.textContent=t;statusEl.className=err?\"err\":\"\";\}\nfunction sendJson(o)\{if(socket&&socket.readyState===1)socket.send(JSON.stringify(o));\}\nfunction addLine(from,text,system)\{\n var d=document.createElement(\"div\"); d.className=system?\"msg system\":\"msg\";\n if(!system)\{var b=document.createElement(\"b\"); b.textContent=from; d.appendChild(b);\}\n d.appendChild(document.createTextNode(text)); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;\n\}\nfunction drawRooms()\{\n var box=document.getElementById(\"rooms\"); box.textContent=\"\";\n rooms.forEach(function(r)\{var b=document.createElement(\"button\"); b.type=\"button\"; b.textContent=\"# \"+r; b.className=r===room?\"on\":\"\";\n  b.onclick=function()\{room=r; drawRooms(); messages.textContent=\"\"; joinRoom();\}; box.appendChild(b);\});\n\}\nfunction joinRoom()\{\n var name=document.getElementById(\"name\").value.trim()||\"guest\";\n messages.textContent=\"\"; sendJson(\{type:\"join\",room:room,name:name\}); setStatus(\"Joining # \"+room+\"...\");\n\}\nfunction connect()\{\n if(socket)\{try\{socket.close();\}catch(e)\{\}\}\n var proto=location.protocol===\"https:\"?\"wss://\":\"ws://\";\n socket=new WebSocket(proto+location.host+\"/ws\");\n setStatus(\"Connecting...\",false);\n socket.onopen=function()\{setStatus(\"Connected to #\"+room,false); joinRoom();\};\n socket.onmessage=function(ev)\{\n  var m; try\{m=JSON.parse(ev.data);\}catch(e)\{return;\}\n  if(m.type===\"welcome\")\{\n   if(m.rooms&&m.rooms.length)\{rooms=m.rooms; if(rooms.indexOf(room)<0)rooms.push(room);\}\n   drawRooms();\n  \} else if(m.type===\"history\")\{\n   messages.textContent=\"\"; (m.messages||[]).forEach(function(x)\{addLine(x.from,x.text,false);\});\n   if(!m.messages||!m.messages.length)addLine(\"\",\"No messages yet in #\"+m.room,true);\n  \} else if(m.type===\"message\")\{\n   if(m.room===room)addLine(m.from,m.text,false);\n  \} else if(m.type===\"system\")\{\n   if(m.room===room)addLine(\"\",m.text,true);\n  \} else if(m.type===\"error\")\{\n   addLine(\"\",\"Error: \"+m.message,true);\n  \}\n \};\n socket.onerror=function()\{setStatus(\"Cannot connect. Start the local server: velith run examples/chat-server/main.vel\",true);\};\n socket.onclose=function(ev)\{if(statusEl.className!==\"err\")setStatus(\"Disconnected (code \"+ev.code+\"). Press Reconnect or reload.\",true);\};\n\}\ndocument.getElementById(\"form\").onsubmit=function(ev)\{\n ev.preventDefault(); var input=document.getElementById(\"text\"), text=input.value.trim(); if(!text)return;\n if(!socket||socket.readyState!==1)\{setStatus(\"Not connected. Press Reconnect.\",true); return;\}\n sendJson(\{type:\"message\",text:text\}); input.value=\"\";\n\};\ndocument.getElementById(\"reconnect\").onclick=function()\{connect();\};\ndocument.getElementById(\"name\").onchange=function()\{var n=this.value.trim()||\"guest\"; sendJson(\{type:\"name\",name:n\});\};\ndrawRooms(); connect();\n</script>\n</body>\n</html>\n"
+}
+
+struct ChatMessage {
+    room: String,
+    from: String,
+    text: String,
+}
+
+struct Member {
+    id: Int,
+    room: String,
+    name: String,
+}
+
+struct ChatState {
+    history: List<ChatMessage>,
+    members: List<Member>,
+    rooms: List<String>,
+}
+
+fn parse_port(text: String, fallback: Int) -> Int {
+    let cleaned = trim(text)
+    if len(cleaned) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(cleaned)
+    let value = match parsed {
+        Result::Ok(number) => number,
+        Result::Err(_) => fallback,
+    }
+    if value < 1 || value > 65535 {
+        return fallback
+    }
+    return value
+}
+
+fn arg_value(flag: String) -> String {
+    let args = io::args
+    var i = 0
+    while i < len(args) {
+        if args[i] == flag && i + 1 < len(args) {
+            return args[i + 1]
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn configured_port() -> Int {
+    let args = io::args
+    var i = 0
+    while i < len(args) {
+        if args[i] == "--port" && i + 1 < len(args) {
+            return parse_port(args[i + 1], 8787)
+        }
+        i = i + 1
+    }
+    return parse_port(io::env("PORT"), 8787)
+}
+
+fn jget_str(value: json::Json, key: String) -> String {
+    return match json::get(value, key) {
+        json::Json::String(text) => text,
+        json::Json::Bool(flag) => "",
+        json::Json::Number(number) => "",
+        json::Json::Array(items) => "",
+        json::Json::Object(fields) => "",
+        json::Json::Null => "",
+    }
+}
+
+fn error_payload(message: String) -> String {
+    let obj = json::set(json::object, "type", json::string("error"))
+    return json::serialize(json::set(obj, "message", json::string(message)))
+}
+
+fn system_payload(room: String, text: String) -> String {
+    let obj = json::set(json::object, "type", json::string("system"))
+    let with_room = json::set(obj, "room", json::string(room))
+    return json::serialize(json::set(with_room, "text", json::string(text)))
+}
+
+fn names_payload(state: ChatState, room: String) -> String {
+    var names = json::array
+    var i = 0
+    while i < len(state.members) {
+        if state.members[i].room == room {
+            names = json::array_push(names, json::string(state.members[i].name))
+        }
+        i = i + 1
+    }
+    let obj = json::set(json::object, "type", json::string("names"))
+    let with_room = json::set(obj, "room", json::string(room))
+    return json::serialize(json::set(with_room, "names", names))
+}
+
+fn welcome_payload(state: ChatState) -> String {
+    var rooms = json::array
+    var i = 0
+    while i < len(state.rooms) {
+        rooms = json::array_push(rooms, json::string(state.rooms[i]))
+        i = i + 1
+    }
+    let obj = json::set(json::object, "type", json::string("welcome"))
+    return json::serialize(json::set(obj, "rooms", rooms))
+}
+
+fn history_payload(state: ChatState, room: String) -> String {
+    var items = json::array
+    var i = 0
+    while i < len(state.history) {
+        if state.history[i].room == room {
+            let item = json::set(json::object, "from", json::string(state.history[i].from))
+            let full = json::set(item, "text", json::string(state.history[i].text))
+            items = json::array_push(items, full)
+        }
+        i = i + 1
+    }
+    let obj = json::set(json::object, "type", json::string("history"))
+    let with_room = json::set(obj, "room", json::string(room))
+    return json::serialize(json::set(with_room, "messages", items))
+}
+
+fn message_payload(room: String, from: String, text: String) -> String {
+    let obj = json::set(json::object, "type", json::string("message"))
+    let with_room = json::set(obj, "room", json::string(room))
+    let with_from = json::set(with_room, "from", json::string(from))
+    return json::serialize(json::set(with_from, "text", json::string(text)))
+}
+
+fn member_index(state: ChatState, id: Int) -> Int {
+    var i = 0
+    while i < len(state.members) {
+        if state.members[i].id == id {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn room_has(state: ChatState, room: String) -> Bool {
+    var i = 0
+    while i < len(state.rooms) {
+        if state.rooms[i] == room {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn set_member(state: ChatState, id: Int, room: String, name: String) {
+    let idx = member_index(state, id)
+    let member = Member { id: id, room: room, name: name }
+    if idx >= 0 {
+        remove_at(state.members, idx)
+        insert(state.members, idx, member)
+    } else {
+        push(state.members, member)
+    }
+}
+
+fn remove_member(state: ChatState, id: Int) {
+    let idx = member_index(state, id)
+    if idx >= 0 {
+        remove_at(state.members, idx)
+    }
+}
+
+fn broadcast_room(conn: http::WsConn, state: ChatState, room: String, payload: String) {
+    var i = 0
+    while i < len(state.members) {
+        if state.members[i].room == room {
+            let ok = conn.send_to(state.members[i].id, payload)
+        }
+        i = i + 1
+    }
+}
+
+fn broadcast_names(conn: http::WsConn, state: ChatState, room: String) {
+    let payload = names_payload(state, room)
+    broadcast_room(conn, state, room, payload)
+}
+
+fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String, name_raw: String) {
+    var room = trim(room_raw)
+    if len(room) == 0 {
+        room = "lobby"
+    }
+    if len(room) > 32 {
+        room = slice(room, 0, 32)
+    }
+    var name = trim(name_raw)
+    if len(name) == 0 {
+        name = "guest"
+    }
+    if len(name) > 24 {
+        name = slice(name, 0, 24)
+    }
+    let existing = member_index(state, conn.id)
+    if existing >= 0 {
+        let previous_room = state.members[existing].room
+        let previous_name = state.members[existing].name
+        if previous_room != room {
+            remove_member(state, conn.id)
+            broadcast_room(
+                conn,
+                state,
+                previous_room,
+                system_payload(previous_room, previous_name + " left"),
+            )
+            broadcast_names(conn, state, previous_room)
+        }
+    }
+    if !room_has(state, room) {
+        push(state.rooms, room)
+    }
+    set_member(state, conn.id, room, name)
+    let ignored = conn.send_to(conn.id, welcome_payload(state))
+    let ignored2 = conn.send_to(conn.id, history_payload(state, room))
+    broadcast_room(conn, state, room, system_payload(room, name + " joined #" + room))
+    broadcast_names(conn, state, room)
+}
+
+fn handle_name(conn: http::WsConn, state: ChatState, name_raw: String) {
+    let idx = member_index(state, conn.id)
+    if idx < 0 {
+        let ignored = conn.send_to(conn.id, error_payload("join a room first"))
+        return
+    }
+    var name = trim(name_raw)
+    if len(name) == 0 {
+        return
+    }
+    if len(name) > 24 {
+        name = slice(name, 0, 24)
+    }
+    let room = state.members[idx].room
+    let old = state.members[idx].name
+    if old == name {
+        return
+    }
+    set_member(state, conn.id, room, name)
+    broadcast_room(conn, state, room, system_payload(room, old + " is now " + name))
+    broadcast_names(conn, state, room)
+}
+
+fn handle_chat_message(conn: http::WsConn, state: ChatState, raw_text: String) {
+    let idx = member_index(state, conn.id)
+    if idx < 0 {
+        let ignored = conn.send_to(conn.id, error_payload("join a room first"))
+        return
+    }
+    var text = trim(raw_text)
+    if len(text) == 0 {
+        return
+    }
+    if len(text) > 2000 {
+        text = slice(text, 0, 2000)
+    }
+    let room = state.members[idx].room
+    let from = state.members[idx].name
+    push(state.history, ChatMessage { room: room, from: from, text: text })
+    while len(state.history) > 200 {
+        remove_at(state.history, 0)
+    }
+    broadcast_room(conn, state, room, message_payload(room, from, text))
+}
+
+fn handle_client_close(conn: http::WsConn, state: ChatState) {
+    let idx = member_index(state, conn.id)
+    if idx < 0 {
+        return
+    }
+    let room = state.members[idx].room
+    let name = state.members[idx].name
+    remove_member(state, conn.id)
+    broadcast_room(conn, state, room, system_payload(room, name + " left #" + room))
+    broadcast_names(conn, state, room)
+}
+
+fn handle_text(conn: http::WsConn, state: ChatState, text: String) {
+    let parsed = json::parse_text(text)
+    if parsed.is_err() {
+        let ignored = conn.send_to(conn.id, error_payload("messages must be JSON text"))
+        return
+    }
+    let value = match parsed {
+        Result::Ok(v) => v,
+        Result::Err(_) => json::null_value,
+    }
+    let kind = jget_str(value, "type")
+    if kind == "join" {
+        handle_join(conn, state, jget_str(value, "room"), jget_str(value, "name"))
+    } else if kind == "message" {
+        handle_chat_message(conn, state, jget_str(value, "text"))
+    } else if kind == "name" {
+        handle_name(conn, state, jget_str(value, "name"))
+    } else if kind == "ping" {
+        let pong = json::set(json::object, "type", json::string("pong"))
+        let ignored = conn.send_to(conn.id, json::serialize(pong))
+    } else {
+        let ignored = conn.send_to(conn.id, error_payload("unknown message type"))
+    }
+}
+
+fn chat_dispatch(conn: http::WsConn, state: ChatState) {
+    let result = conn.recv()
+    if result.is_err() {
+        if conn.is_closed() {
+            handle_client_close(conn, state)
+            return
+        }
+        let idx = member_index(state, conn.id)
+        if idx < 0 {
+            let ignored = conn.send_to(conn.id, welcome_payload(state))
+        }
+        return
+    }
+    let msg = match result {
+        Result::Ok(value) => value,
+        Result::Err(_) => ws::Message { kind: "", text: "", binary: [], code: 0, reason: "" },
+    }
+    if msg.kind == "binary" {
+        let ignored = conn.send_binary(msg.binary)
+        return
+    }
+    if msg.kind == "text" {
+        handle_text(conn, state, msg.text)
+    }
+}
+
+fn ui_index(request: http::Request) -> http::Response {
+    return http::response(200, ui_page())
+}
+
+fn health(request: http::Request) -> http::Response {
+    return http::text_response(200, "ok")
+}
+
+fn main() {
+    let state = ChatState { history: [], members: [], rooms: ["general", "lobby"] }
+    let port = configured_port()
+    let cert = arg_value("--cert")
+    let key = arg_value("--key")
+    fn on_socket(conn: http::WsConn) {
+        chat_dispatch(conn, state)
+    }
+    if len(cert) > 0 && len(key) > 0 {
+        let s = http::https_server("0.0.0.0", port, cert, key)
+        s.route("GET", "/", ui_index)
+        s.route("GET", "/health", health)
+        s.ws("/ws", on_socket)
+        print(
+            "chat server listening on https://127.0.0.1:" + from_int(port) +
+                " (wss endpoint /ws, cert=" +
+                cert +
+                ")",
+        )
+        let result = s.serve()
+        print("chat server stopped")
+        return
+    }
+    let s = http::server("0.0.0.0", port)
+    s.route("GET", "/", ui_index)
+    s.route("GET", "/health", health)
+    s.ws("/ws", on_socket)
+    print("chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws)")
+    let result = s.serve()
+    print("chat server stopped")
+}

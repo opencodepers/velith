@@ -2,7 +2,7 @@
 // Shared by the module loader, checker, IR builder and Wasm code generator.
 // This file is pure: no Node.js imports, so the browser playground can use it.
 
-export type WebType = "String" | "Node" | "Int" | "Bool" | "Unit";
+export type WebType = "String" | "Node" | "Int" | "Bool" | "Unit" | "List<Int>";
 
 export interface WebSpec {
   params: WebType[];
@@ -48,10 +48,17 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   event_y: { params: [], ret: "Int" },
   capture: { params: ["Node"], ret: "Unit" },
   element_at: { params: ["Int", "Int"], ret: "Node" },
+  // v0.44: browser WebSocket client. `ws_open` and `ws_send_binary` have
+  // dedicated checker/codegen paths; the rest use the generic web path.
+  ws_open: { params: ["String", "String", "Unit", "Unit", "Unit", "Unit"], ret: "Int" },
+  ws_send_text: { params: ["Int", "String"], ret: "Bool" },
+  ws_send_binary: { params: ["Int", "List<Int>"], ret: "Bool" },
+  ws_close: { params: ["Int", "Int", "String"], ret: "Unit" },
+  ws_ready_state: { params: ["Int"], ret: "Int" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */
-export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval", "paste_text"];
+export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval", "paste_text", "ws_open", "ws_send_binary"];
 
 export const WEB_FUNCTION_ORDER = Object.keys(WEB_FUNCTIONS);
 
