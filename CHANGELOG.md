@@ -12,6 +12,82 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
   visibility and more standard library modules.
 
+## [0.30.0] - 2026-12-22
+
+Editors: a plain VS Code extension, a minimal `velith lsp` language server,
+an honest editors page, and a visible phone rail scroll hint.
+
+### Added
+
+- VS Code extension in `editors/vscode`: no build step and no dependencies.
+  `package.json` contributes the `velith` language id, the `.vel` file
+  association, a TextMate grammar (`syntaxes/velith.tmLanguage.json`),
+  language configuration (`language-configuration.json`) and snippets
+  (`snippets/velith.json`). The grammar highlights keywords, types (`String`,
+  `Int`, `Float`, `Bool`, `Unit`, `Option`, `Result`, `List`, `Map`, `Set`,
+  `Node`, `tuple`), struct, enum and impl names, function and method names,
+  strings with escapes and `{...}` interpolation, numbers, `//` and
+  `/* ... */` comments, attributes such as `#[test]`, and the operators
+  `->`, `=>`, `?` and `::`. The configuration sets comments, brackets,
+  auto-closing and surrounding pairs, indentation rules and a comment-on-enter
+  rule. Snippets cover `fn`, `struct`, `enum`, `match`, `for`, `if let` and
+  `test`; Velith has no `if let` syntax yet, so that snippet inserts the real
+  `match` form. Includes `.vscodeignore` and `editors/vscode/README.md` with
+  install steps and limits.
+- `velith lsp` (`compiler/src/lsp.ts`, wired into `compiler/src/cli.ts` and
+  `velith --help`): a minimal language server speaking JSON-RPC 2.0 with
+  `Content-Length` framing over stdin/stdout. Implements `initialize`,
+  `shutdown`, `exit`, `textDocument/didOpen`, `didChange`, `didClose` and
+  `textDocument/formatting`. Diagnostics come from the real compiler with
+  code, message, line, column and help; formatting returns the existing
+  formatter output as one full-document `TextEdit` (null for parse errors).
+  Unknown requests return `-32601`; bad JSON returns `-32700`; partial files
+  publish a compiler diagnostic; the server keeps running.
+- `scripts/test_lsp.mjs` and `cd compiler && npm run test:lsp`: spawns the
+  real CLI server and checks the handshake, a bad file diagnostic (`E0301`
+  line 2, column 18), `didChange`, formatting (`TextEdit` text equals the
+  formatter output), `didClose`, `-32601`, `-32700`, partial files, shutdown
+  and exit. 29 assertions.
+- `docs/editors.html`: short page in the site design system (works on a
+  phone) that says what the extension and server do and do not do yet. Linked
+  from every site header (and the made page header) as **Editors**.
+- `compiler/tests/v030.test.ts` (4 tests): extension files and grammar
+  scopes, server protocol through `VelithLspServer`, editors page and phone
+  rail rules, and `velith --help` listing `velith lsp`. 308 tests total.
+
+### Fixed
+
+- Phone rail (v0.30): at narrow widths `.rail` scrolls sideways with a right
+  edge fade (`mask-image`), a thin visible scrollbar on WebKit/Blink and
+  Firefox (`scrollbar-width: thin`), right padding so the last chip can clear
+  the fade, and `flex-wrap: nowrap` on the chips. The inline copy in
+  `docs/design-system.html` gets the same rules. `scripts/check_site.mjs`
+  now checks every page with a rail and fails if the shared or inline phone
+  rule loses the scroll, fade or visible scrollbar.
+
+### Changed
+
+- README, TASKS, PROGRESS, CHANGELOG, DECISIONS D-0054, spec chapters 07
+  (toolchain) and 10 (web) updated and mirrored under `docs/docs/spec/`.
+  Version 0.30.0, installer defaults, `docs/start.html`,
+  `docs/packages.html` updated. `docs/demos/made.wasm` and
+  `docs/built-data.js` rebuilt after the made page header gained the Editors
+  link.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows installer is UNVERIFIED-WINDOWS. GPU is BLOCKED.
+- The VS Code extension has no completion, hover, go-to-definition, rename
+  or semantic diagnostics and does not start `velith lsp` yet.
+- `velith lsp` has no completion, hover, signature help, definitions,
+  references, rename, code actions, workspace symbols, semantic tokens or
+  incremental sync. One diagnostic at a time (the compiler stops at the first
+  error). Project `velith.toml` packages are not loaded by the server yet.
+  Velith has no `if let` or `impl` syntax yet; the `if let` snippet inserts a
+  `match`, and the grammar colors an `impl` header only for future syntax.
+
 ## [0.29.0] - 2026-12-22
 
 Proof on the site: one gallery of real apps and examples, and one whole page

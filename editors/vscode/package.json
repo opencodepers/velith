@@ -1,0 +1,42 @@
+{
+  "name": "velith",
+  "displayName": "Velith",
+  "description": "Syntax highlighting, language configuration and snippets for the Velith programming language.",
+  "version": "0.30.0",
+  "publisher": "opencodepers",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "velith",
+        "aliases": [
+          "Velith",
+          "velith"
+        ],
+        "extensions": [
+          ".vel"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "velith",
+        "scopeName": "source.velith",
+        "path": "./syntaxes/velith.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "velith",
+        "path": "./snippets/velith.json"
+      }
+    ]
+  }
+}

@@ -223,3 +223,19 @@ run live in a browser (the native todo and packages report CLIs) say why and
 link to their recorded walkthrough instead. `scripts/check_site.mjs`
 recomputes the data and fails when `docs/built-data.js` is stale, when a
 live target is missing, or when an entry without a live link has no reason.
+
+## Phone rails and the editors page (v0.30)
+
+At `max-width: 900px`, the top rail in `docs/style.css` is a horizontal
+scroll strip for the section chips. Rail chips stay in one row
+(`flex-wrap: nowrap`), the rail scrolls sideways (`overflow-x: auto`) with a
+right-edge fade (`mask-image: linear-gradient(...)`), a thin visible
+scrollbar (6 px in WebKit/Blink, `scrollbar-width: thin` in Firefox) and
+right padding so the last chip can clear the fade. `docs/design-system.html`
+keeps an inline copy of the same rules. Pages with a rail are budget, built,
+design-system, index, weather and the made page (`demos/made.vel`);
+`scripts/check_site.mjs` checks the shared rule, the inline copy and that
+every rail page uses one of them, so removed scroll hints fail the site
+check. `docs/editors.html` is a static docs page in the same design system
+(no rail, one column below 900 px) with an **Editors** link in every site
+header including the made page.

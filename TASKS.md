@@ -167,6 +167,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Release v0.28.0
 - [x] v0.29.0 Built with Velith proof page and whole-page made app: `docs/built.html` gallery on the one-screen rail layout with 22 real entries (made page, Sheets, tasks, budget, weather, wordfreq, JSON, todo CLI, packages report CLI, 13 Learn examples, 11 playground presets, 11 demos) showing description, source files, compiled size, features, live link and proves-this line; honest "cannot be shown live in a browser" reasons plus transcript links for the native todo and packages CLIs; `scripts/build_built.mjs`/`scripts/built_data.mjs` regenerate `docs/built-data.js` from real files and measured compiled sizes; `scripts/check_site.mjs` recomputes data, checks freshness, required entries, live targets and reasons; gallery linked from site headers next to Learn and Start; `docs/made.html` nearly empty with whole interface created by `demos/made.vel` through web DOM (header, rail, panels, proof list, footer, toggle/add/reset/rail clicks), rebuilt by `build_demos.mjs`; `v029.test.ts` (3 tests), 304 tests total; README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0053/spec 07/10 updated; version 0.29.0 (v0.29)
 - [x] Release v0.29.0
+- [x] v0.30.0 editors: plain VS Code extension in `editors/vscode` (language id `velith`, `.vel` association, TextMate grammar for keywords/types/struct-enum-impl names/function and method names/strings with escapes and interpolation/numbers/comments/`#[test]` attributes/`-> => ? ::`, language configuration with comments/brackets/auto-close/pairs/indent rules, snippets `fn`, `struct`, `enum`, `match`, `for`, `if let`, `test`, `.vscodeignore`, README, no build step or dependencies); `velith lsp` (`compiler/src/lsp.ts`) JSON-RPC over stdio with `initialize`/`shutdown`/`exit`, `didOpen`/`didChange`/`didClose` -> `publishDiagnostics` with real compiler code/message/line/column/help, `textDocument/formatting` -> one full-document `TextEdit`, `-32601` for other methods, `-32700` for bad JSON, safe partial files; `velith --help` and README mention; `docs/editors.html` linked from site headers and made.vel; phone rail fixed with right-edge fade and thin visible scrollbar in `docs/style.css` and the inline copy in `docs/design-system.html`, `check_site.mjs` checks every rail page and the phone rule; `scripts/test_lsp.mjs` + `npm run test:lsp` (29 assertions), `v030.test.ts` (4 tests), 308 tests total; README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0054/spec 07+10 updated; version 0.30.0 (v0.30)
+- [x] Release v0.30.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -175,8 +177,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Linter (`velith lint`) (v0.8)
 - [x] Test runner (`velith test`) (v0.8)
 - [ ] Debugger
-- [ ] Language server
-- [ ] Editor extension (VS Code)
+- [x] Language server (`velith lsp`: diagnostics and formatting over stdio; v0.30; more methods still open)
+- [x] Editor extension (VS Code) (`editors/vscode`: grammar, language configuration and snippets; v0.30; no LSP client yet)
 - [x] Package manager: manifest `velith.toml`, lockfile, path/git/registry sources, `add`/`remove`/`install`/`update`/`login`/`logout`/`publish`/`search`/`info`, git-backed test registry, real packages and site page (v0.13 manifest + path deps; v0.18 lockfile, registry, git, publish, add/install/update, packages page; v0.25 remove, dev-dependencies, login/logout, pre-releases, package tests before publish, lockfile v2 + migration). Still open: foreign sources and mirrors
 - [x] Starter projects and beginner path: `velith new` templates (`cli`, `lib`, `web`), `--list`, `scripts/install.sh`, `docs/start.html` (v0.26)
 - [x] Windows installer `scripts/install.ps1` (UNVERIFIED-WINDOWS) and no-compiler `velith run --wasm` with automatic fallback and Wasm `io::args()` (v0.27)

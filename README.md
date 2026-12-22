@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.29.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.30.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -147,6 +147,11 @@ from one codebase.
 > with generated data from real source and compiled files, and `docs/made.html`,
 > a whole page whose header, rail, content, proof list and footer are created at
 > run time by Velith code through the web DOM module.
+> v0.30 adds editor support: a plain VS Code extension in `editors/vscode` with a
+> TextMate grammar, language configuration and snippets; a minimal language server
+> (`velith lsp`) that speaks JSON-RPC over stdin/stdout and publishes real compiler
+> diagnostics and formatter edits; a `docs/editors.html` page that says what they
+> do and do not do yet; and a clear, visible scroll hint for phone rails.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -427,7 +432,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.29.0)
+## What works today (v0.30.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Built with Velith gallery and made page (v0.29): `docs/built.html` shows
@@ -440,6 +445,19 @@ title, then done items. Ids are 1-based and move down after `remove`.
   HTML file whose whole interface (header, rail, cards, list and footer) is
   built at run time by `demos/made.vel` through the web DOM module, and
   `scripts/build_demos.mjs` rebuilds `docs/demos/made.wasm`.
+- Editors and language server (v0.30): `editors/vscode` is a plain VS Code
+  extension folder with no build step and no dependencies. It adds the `velith`
+  language id, links `.vel` files, highlights keywords, types, struct/enum/impl
+  names, function and method names, strings with escapes and interpolation,
+  numbers, comments, `#[test]` attributes and the operators `-> => ? ::`, and
+  ships language configuration and snippets (`fn`, `struct`, `enum`, `match`,
+  `for`, `if let`, `test`). `velith lsp` runs a minimal language server over
+  stdin/stdout: `didOpen`, `didChange` and `didClose` publish real compiler
+  diagnostics (code, message, line, column, help), and
+  `textDocument/formatting` returns the formatter output as one `TextEdit`.
+  Unknown requests get Method not found; bad JSON and partial files do not stop
+  the server. `docs/editors.html` lists both and their limits. See
+  `scripts/test_lsp.mjs` (29 assertions) and `compiler/tests/v030.test.ts`.
 - First-class generic functions (v0.28): a generic function can be stored,
   passed and returned as a function value. Give explicit type arguments with
   `::<...>` (`let f = map::<Int>`) or let the expected function type infer
@@ -665,6 +683,16 @@ title, then done items. Ids are 1-based and move down after `remove`.
   width 100 with wrapping after operators/brackets, comments kept word for
   word. `--check` lists files that would change and exits 1. All repo
   `examples/`, `demos/` and `tests-project/` files are formatted.
+- Language server (`velith lsp`, v0.30; `compiler/src/lsp.ts`): JSON-RPC 2.0
+  over stdin/stdout with `Content-Length` framing. Implements `initialize`,
+  `shutdown`, `exit`, `textDocument/didOpen`, `didChange`, `didClose` and
+  `textDocument/formatting`. Diagnostics come from the real compiler and keep
+  the code (for example `E0301`), message, line, column and help. Formatting
+  returns one `TextEdit` over the whole document (null when the file does not
+  parse). It does not do completion, hover, definitions, references, rename or
+  incremental sync yet. The VS Code extension in `editors/vscode` is syntax,
+  configuration and snippets only; it does not start the server yet.
+  `docs/editors.html` documents both.
 - Linter (`velith lint`, v0.8): warnings with a code, line, column, caret and
   plain message for unused import (W0501), unused local (W0502, a local
   captured by a nested handler counts as used), unreachable

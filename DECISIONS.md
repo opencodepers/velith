@@ -2,6 +2,45 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0054: VS Code extension, minimal language server and visible phone rail (v0.30.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `editors/vscode/`,
+`compiler/src/lsp.ts`, `compiler/src/cli.ts`, `scripts/test_lsp.mjs`,
+`compiler/tests/v030.test.ts`, `docs/editors.html`, `docs/style.css`,
+`docs/design-system.html`, the site headers, `demos/made.vel`,
+`scripts/check_site.mjs`, `README.md`, `CHANGELOG.md`, `TASKS.md`,
+`PROGRESS.md` and spec chapters 07 and 10.
+
+- **Plain extension folder:** `editors/vscode` has no build step, no runtime
+  entry and no dependencies. VS Code loads declarative contributions only:
+  the `velith` language id with `.vel`, the TextMate grammar, language
+  configuration and snippets. The grammar colors the current language and
+  also an `impl Name` header pattern for future syntax; Velith has no `impl`
+  keyword or `if let` form today, so the `if let` snippet inserts a real
+  `match` instead of invalid code. The README and `docs/editors.html` state
+  this and that the extension does not start a language client yet.
+- **Minimal LSP over stdio:** `velith lsp` is a JSON-RPC 2.0 server with
+  `Content-Length` framing. It implements only `initialize`, `shutdown`,
+  `exit`, `textDocument/didOpen`, `didChange`, `didClose` and
+  `textDocument/formatting`. Diagnostics use `compileSource` on the unsaved
+  document text, so they keep the compiler's real code, message, line, column
+  and help. Formatting uses `formatSource` and returns one full-document
+  `TextEdit`, or `null` on a parse error. Other requests get `-32601`.
+  Malformed JSON gets `-32700` and the read loop continues. Full-text sync
+  only; no completion, hover, definitions, references, rename, code actions,
+  semantic tokens or project package loading yet.
+- **Real tests, not manual clicks:** `scripts/test_lsp.mjs` spawns
+  `node compiler/src/cli.ts lsp`, checks a known `E0301` diagnostic at line 2,
+  column 18, `didChange`, formatter output, `didClose`, `-32601`, `-32700`,
+  partial files and clean shutdown/exit (29 assertions). `v030.test.ts` adds
+  4 unit/protocol tests; `npm test` has 308 tests.
+- **Phone rail hint:** at `max-width:900px`, `.rail` keeps `overflow-x:auto`
+  and `flex-wrap:nowrap` chips, adds a right-edge `mask-image` fade, a thin
+  visible scrollbar (WebKit/Blink height 6px, Firefox `scrollbar-width:thin`)
+  and right padding so the last chip clears the fade. `docs/design-system.html`
+  carries the same inline rules. `scripts/check_site.mjs` checks the shared
+  and inline rules and every page that has a rail.
+
 ## D-0053: Built with Velith gallery, generated data and a whole page built by Velith (v0.29.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `scripts/built_data.mjs`,

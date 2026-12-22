@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editors · Velith extension and language server</title>
+  <meta name="description" content="The Velith VS Code extension and the minimal velith lsp language server: what they do, how to install them, and what they do not do yet.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to editors</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>editors</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html" aria-current="page">Editors</a>
+      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Docs / Editors · v0.30.0</p>
+    <h1 class="display">Editors that <em>fit Velith.</em></h1>
+    <p class="lead">The VS Code extension adds color, language configuration and snippets for <code>.vel</code> files. The <code>velith lsp</code> language server publishes real compiler errors and formatter edits over JSON-RPC on stdin/stdout. This page says what each part does and what it does not do yet.</p>
+    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/tree/main/editors/vscode">editors/vscode</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/lsp.ts">compiler/src/lsp.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_lsp.mjs">scripts/test_lsp.mjs</a></p>
+
+    <div class="tool-grid">
+      <section class="tool-card" aria-labelledby="ext-title">
+        <div class="tool-head">
+          <span class="label" id="ext-title">VS Code extension</span>
+          <span class="meta">editors/vscode · no build step</span>
+        </div>
+        <p class="app-hint">A plain folder with no dependencies. It sets the <code>velith</code> language id, links <code>.vel</code> files, and contributes a TextMate grammar, language configuration and snippets.</p>
+        <ul class="app-notes">
+          <li><strong>Grammar:</strong> keywords, types (<code>String</code>, <code>Int</code>, <code>Float</code>, <code>Bool</code>, <code>Unit</code>, <code>Option</code>, <code>Result</code>, <code>List</code>, <code>Map</code>, <code>Set</code>, <code>Node</code>, <code>tuple</code>), struct, enum and impl names, function and method names, strings with escapes and <code>{...}</code> interpolation, numbers, <code>//</code> and <code>/* ... */</code> comments, attributes such as <code>#[test]</code>, and the operators <code>-&gt;</code>, <code>=&gt;</code>, <code>?</code> and <code>::</code>.</li>
+          <li><strong>Language configuration:</strong> line and block comments, brackets, auto-closing and surrounding pairs, indentation rules, and a comment-on-enter rule.</li>
+          <li><strong>Snippets:</strong> <code>fn</code>, <code>struct</code>, <code>enum</code>, <code>match</code>, <code>for</code>, <code>if let</code> and <code>test</code>. Velith has no <code>if let</code> syntax yet, so that snippet inserts the matching <code>match</code> form.</li>
+        </ul>
+        <div class="code">
+          <div class="bar"><span>install without a build step</span></div>
+          <pre><code>cp -r editors/vscode ~/.vscode/extensions/velith-vscode
+# reload VS Code, then open a .vel file
+
+# or launch an Extension Development Host from the repo
+code --extensionDevelopmentPath="$PWD/editors/vscode"</code></pre>
+        </div>
+        <p class="app-hint"><strong>Not yet:</strong> no completion, hover, go-to-definition, references, rename or semantic diagnostics. The extension does not start <code>velith lsp</code> yet; it is only syntax, configuration and snippets.</p>
+      </section>
+
+      <section class="tool-card" aria-labelledby="lsp-title">
+        <div class="tool-head">
+          <span class="label" id="lsp-title">Language server</span>
+          <span class="meta">velith lsp · JSON-RPC over stdio</span>
+        </div>
+        <p class="app-hint"><code>velith lsp</code> reads JSON-RPC 2.0 messages with <code>Content-Length</code> headers on stdin and writes replies on stdout. It uses the same compiler and formatter as the command line.</p>
+        <ul class="app-notes">
+          <li><strong>Diagnostics:</strong> <code>textDocument/didOpen</code>, <code>didChange</code> and <code>didClose</code> publish compiler errors with the real code such as <code>E0301</code>, the message, line, column and help text. Closing a file clears its diagnostics.</li>
+          <li><strong>Formatting:</strong> <code>textDocument/formatting</code> returns the existing formatter output as one <code>TextEdit</code> that covers the whole document. A file with a parse error returns no edits.</li>
+          <li><strong>Clean handling:</strong> unknown requests get <code>-32601</code> Method not found. Invalid JSON gets <code>-32700</code> and the server keeps running. Partial files produce a compiler diagnostic and do not stop the server.</li>
+          <li><strong>Lifecycle:</strong> <code>initialize</code> advertises full-text sync and formatting; <code>shutdown</code> and <code>exit</code> stop the process cleanly.</li>
+        </ul>
+        <div class="code">
+          <div class="bar"><span>terminal</span></div>
+          <pre><code>$ velith lsp
+# speaks LSP over stdin/stdout
+
+$ cd compiler &amp;&amp; npm run test:lsp
+lsp test passed: 29 assertions.</code></pre>
+        </div>
+        <p class="app-hint"><strong>Not yet:</strong> no completion, hover, signature help, go-to-definition, references, rename, code actions, workspace symbols, semantic tokens or incremental sync. The compiler stops at the first error, so the server publishes one diagnostic at a time. Imports use the normal file loader; project <code>velith.toml</code> packages are not loaded by the server yet. There is no TCP or WebSocket transport.</p>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <span>velith editors · prose that runs</span>
+      <span><a href="built.html">Built with Velith</a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+    })();
+  </script>
+</body>
+</html>

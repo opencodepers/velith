@@ -259,9 +259,15 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   .shell{grid-template-columns:1fr}
   .rail{
     position:sticky; top:var(--top-h); height:auto; z-index:15; border-right:0; border-bottom:1px solid var(--line);
-    background:var(--glass); backdrop-filter:blur(16px); padding:8px 14px; overflow-x:auto; overflow-y:hidden;
+    background:var(--glass); backdrop-filter:blur(16px); padding:8px 28px 8px 14px;
+    overflow-x:auto; overflow-y:hidden; -webkit-overflow-scrolling:touch;
+    scrollbar-width:thin; scrollbar-color:var(--muted) transparent;
+    -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.2));
+    mask-image:linear-gradient(to right, #000 calc(100% - 28px), rgba(0,0,0,.2));
   }
-  .rail nav{flex-direction:row; gap:4px}
+  .rail::-webkit-scrollbar{height:6px}
+  .rail::-webkit-scrollbar-thumb{height:6px; background:var(--muted); border:0; border-radius:999px}
+  .rail nav{flex-direction:row; flex-wrap:nowrap; gap:4px}
   .rail button{white-space:nowrap; width:auto; padding:8px 12px}
   .rail-feature{flex:row; flex-direction:row; align-items:center; gap:8px; margin:0 0 6px; padding:7px 11px; width:fit-content; white-space:nowrap}
   .rail-feature .rf-sub{display:none}

@@ -9,6 +9,7 @@ import type { CCompiler } from "./driver.ts";
 import { collectVelithFiles } from "./files.ts";
 import { formatSource } from "./formatter.ts";
 import { formatLintDiagnostic, lintSource } from "./linter.ts";
+import { runLsp } from "./lsp.ts";
 import type { ModuleLoadOptions } from "./modules.ts";
 import { addDependency, installProject, loadProjectResolved, projectForFileResolved, removeDependency, updateProject } from "./pkg/packages.ts";
 import { loginToken, logoutToken } from "./pkg/auth.ts";
@@ -34,6 +35,7 @@ Usage:
   velith fmt [--check] [file|dir ...]             Format Velith files in place
   velith lint [--deny] [file|dir ...]             Report lint warnings
   velith test [--filter <text>] [file|dir ...]    Run #[test] functions on both back ends
+  velith lsp                                      Run the language server on stdin/stdout
   velith add [--dev] [--pre] <name>[@range]       Add a dependency and update velith.lock
   velith remove [--dev] <name>                    Remove a dependency and update velith.lock
   velith install                                  Restore every locked package into the cache
@@ -61,6 +63,13 @@ Project mode:
   a clear note; pass --no-wasm-fallback to turn that off. --wasm always uses
   the Wasm back end. The Wasm path supports io::args; other std/io functions
   need a native build.
+
+Language server:
+  \`velith lsp\` speaks JSON-RPC 2.0 over stdin/stdout. It publishes compiler
+  diagnostics for opened and changed files (textDocument/didOpen, didChange,
+  didClose) and returns formatter edits for textDocument/formatting. Other
+  requests get Method not found (-32601). It has no completion, hover,
+  go-to-definition or rename yet.
 
 Packages:
   velith.lock records exact versions, sources, checksums and dependencies.
@@ -211,7 +220,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -221,6 +230,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "fmt") return runFmt(opts);
   if (opts.command === "lint") return runLint(opts);
   if (opts.command === "test") return runTest(opts);
+  if (opts.command === "lsp") return await runLsp(process.stdin, process.stdout);
   if (opts.command === "add") return await runAdd(opts);
   if (opts.command === "remove") return await runRemove(opts);
   if (opts.command === "install") return await runInstall(opts);

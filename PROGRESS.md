@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.29.0).
+Last update: 2026-12-22 (v0.30.0).
 
 ## Current phase
 
@@ -118,10 +118,35 @@ line counts, features, live links and honest reasons for the two native CLIs
 that cannot run in a browser), linked from every site header next to Learn
 and Start; and `docs/made.html`, a nearly empty HTML file whose whole page
 interface is created by `demos/made.vel` through the web DOM module, with an
-interactive proof list and a rebuild by `scripts/build_demos.mjs`.
+interactive proof list and a rebuild by `scripts/build_demos.mjs`. v0.30 adds
+editor support: `editors/vscode` is a plain, dependency-free VS Code extension
+with a TextMate grammar, language configuration and snippets; `velith lsp`
+runs a minimal JSON-RPC language server over stdin/stdout with real compiler
+diagnostics and formatter edits; `docs/editors.html` states the limits; and
+the phone rail now shows a right-edge fade and a thin visible scrollbar so
+cut-off chips clearly scroll.
 
 ## Done
 
+- v0.30.0: Editors and language server. `editors/vscode` (no build step, no
+  dependencies) contributes the `velith` language id, `.vel`, a TextMate
+  grammar (keywords, types, struct/enum/impl names, function and method
+  names, strings with escapes and interpolation, numbers, comments, `#[test]`
+  attributes, `-> => ? ::`), language configuration and snippets (`fn`,
+  `struct`, `enum`, `match`, `for`, `if let`, `test`; `if let` inserts the
+  real `match` form). `velith lsp` in `compiler/src/lsp.ts` speaks JSON-RPC
+  2.0 over stdio: `initialize`, `shutdown`, `exit`, `didOpen`/`didChange`/
+  `didClose` publish real compiler diagnostics (code, message, line, column,
+  help), `textDocument/formatting` returns one full-document `TextEdit`,
+  unknown requests get `-32601`, bad JSON gets `-32700`, and partial files do
+  not stop the server. `scripts/test_lsp.mjs` (`npm run test:lsp`) spawns the
+  server and passes 29 assertions; `v030.test.ts` adds 4 tests (308 total).
+  `docs/editors.html` linked from every site header and the made page. Phone
+  rails get a right-edge fade, thin visible scrollbar and nowrap chips in
+  `style.css` and the design-system inline copy; `check_site.mjs` checks
+  every rail page. README, TASKS, PROGRESS, CHANGELOG, DECISIONS D-0054,
+  spec 07/10 (mirrored), version 0.30.0 and site version notes updated.
+  Made page rebuilt for the Editors link.
 - v0.29.0: Built with Velith gallery and made page. `docs/built.html` lists
   22 real entries (made page, Sheets, tasks, budget, weather, wordfreq, JSON,
   todo CLI, packages report CLI, Learn examples, playground presets and 11

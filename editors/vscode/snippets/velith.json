@@ -1,0 +1,69 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:args}) -> ${3:Int} {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "A Velith function."
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "    ${2:field}: ${3:Int},",
+      "}"
+    ],
+    "description": "A Velith struct."
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "    ${2:Variant},",
+      "}"
+    ],
+    "description": "A Velith enum."
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "    ${2:Pattern} => ${3:result},",
+      "}"
+    ],
+    "description": "A match expression or statement."
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Loop over a List or other sequence."
+  },
+  "If let (match)": {
+    "prefix": "if let",
+    "body": [
+      "match ${1:value} {",
+      "    ${2:Option::Some(x)} => {",
+      "        ${0}",
+      "    },",
+      "    _ => {},",
+      "}"
+    ],
+    "description": "Match an Option or Result value. Velith has no if let syntax yet; this inserts the equivalent match."
+  },
+  "Test": {
+    "prefix": "test",
+    "body": [
+      "#[test]",
+      "fn ${1:test_name}() {",
+      "    assert(${2:condition}, \"${3:message}\")",
+      "}"
+    ],
+    "description": "A #[test] function for velith test."
+  }
+}
