@@ -43,6 +43,7 @@ import {
   type VarType,
 } from "./types.ts";
 import { IO_FUNCTIONS, ioOpFromCanonical } from "./io.ts";
+import { MATH_CONSTANTS, MATH_FUNCTIONS, mathOpFromCanonical } from "./math.ts";
 import { WEB_FUNCTIONS, webOpFromCanonical } from "./web.ts";
 
 export interface FnSig {
@@ -93,6 +94,8 @@ export interface CheckResult {
   webCalls: Map<Expr, string>;
   /** Built-in std/io operation for each io call expression. */
   ioCalls: Map<Expr, string>;
+  /** Built-in std/math operation for each math call expression. */
+  mathCalls: Map<Expr, string>;
   /** Static tensor shape for expressions whose shape is known. */
   tensorShapes: Map<Expr, number[]>;
   /** Tensor operator lowering for binary expressions (add/sub/mul/div/scale/scale_rev). */
@@ -148,6 +151,7 @@ interface FnContext {
 }
 
 export const BUILTINS = new Set([
+  "__time__now_ms", "__time__now_secs", "__time__sleep_ms",
   "print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
   "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "byte_at", "slice", "from_int", "from_float", "from_codepoint",
@@ -188,6 +192,7 @@ class Checker {
   private exprOwners = new Map<Expr, FnSig>();
   private webCalls = new Map<Expr, string>();
   private ioCalls = new Map<Expr, string>();
+  private mathCalls = new Map<Expr, string>();
   private tensorShapes = new Map<Expr, number[]>();
   private tensorBinary = new Map<Expr, string>();
   private lambdaSigs = new Map<Expr, FnSig>();
@@ -364,6 +369,7 @@ class Checker {
       valueCalls: this.valueCalls,
       webCalls: this.webCalls,
       ioCalls: this.ioCalls,
+      mathCalls: this.mathCalls,
       tensorShapes: this.tensorShapes,
       tensorBinary: this.tensorBinary,
       lambdaSigs: this.lambdaSigs,
@@ -1931,6 +1937,64 @@ class Checker {
       return fn.ret;
     }
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e, expected);
+    const mathOp = mathOpFromCanonical(e.callee);
+    if (mathOp !== null) {
+      const display = `math::${mathOp}`;
+      if (Object.prototype.hasOwnProperty.call(MATH_CONSTANTS, mathOp)) {
+        if (e.args.length !== 0) {
+          throw err("E0303", `\`${display}\` is a constant and takes no arguments`, e.pos, display.length, `write \`${display}\` without parentheses`);
+        }
+        this.mathCalls.set(e, mathOp);
+        return FLOAT;
+      }
+      const spec = MATH_FUNCTIONS[mathOp]!;
+      const n = spec.params.length;
+      if (e.args.length !== n) {
+        throw err(
+          "E0303",
+          `\`${display}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`,
+          e.pos,
+          display.length,
+          `the signature is \`${display}(${spec.params.map((p, i) => `arg${i + 1}: ${p === "Numeric" ? "Int or Float" : p}`).join(", ")}) -> ${spec.ret === "Numeric" ? "Int or Float" : spec.ret}\``,
+        );
+      }
+      if (mathOp === "abs" || mathOp === "sign") {
+        const a = e.args[0]!;
+        const at = this.checkExpr(a);
+        const r = resolve(at);
+        let resultType: Type;
+        if (r.kind === "Float") resultType = FLOAT;
+        else if (r.kind === "Int" || r.kind === "IntLit") resultType = INT;
+        else throw err("E0301", `\`${display}\` needs an \`Int\` or a \`Float\`, found \`${typeToString(at)}\``, a.pos, 1);
+        this.mathCalls.set(e, mathOp);
+        return resultType;
+      }
+      if (mathOp === "min" || mathOp === "max" || mathOp === "clamp") {
+        const first = e.args[0]!;
+        const at = this.checkExpr(first);
+        const ar = resolve(at);
+        const want = ar.kind === "Float" ? FLOAT : ar.kind === "Int" || ar.kind === "IntLit" ? undefined : null;
+        if (want === null) {
+          throw err("E0301", `\`${display}\` needs \`Int\` or \`Float\` values of the same type, found \`${typeToString(at)}\``, first.pos, 1);
+        }
+        let resultType: Type = ar.kind === "Float" ? FLOAT : INT;
+        for (let k = 1; k < e.args.length; k++) {
+          const arg = e.args[k]!;
+          const kt = this.checkExpr(arg, want ?? undefined);
+          const t = this.unify(at, kt, arg.pos, `\`${display}\` needs all arguments to have the same numeric type`);
+          const rr = resolve(t);
+          if (rr.kind === "Float") resultType = FLOAT;
+        }
+        this.mathCalls.set(e, mathOp);
+        return resultType;
+      }
+      for (let k = 0; k < e.args.length; k++) {
+        const arg = e.args[k]!;
+        this.unify(FLOAT, this.checkExpr(arg, FLOAT), arg.pos, `argument ${k + 1} of \`${display}\` has type \`Float\``);
+      }
+      this.mathCalls.set(e, mathOp);
+      return FLOAT;
+    }
     const webOp = webOpFromCanonical(e.callee);
     if (webOp === "on") {
       const display = "web::on";
@@ -2462,6 +2526,16 @@ class Checker {
         throw err("E0324", `\`hash\` cannot hash the type parameter \`${r.name}\``, arg.pos, 1, "a generic function body cannot hash a type parameter");
       }
       throw err("E0324", `\`hash\` needs a hashable value, found \`${typeToString(r)}\``, arg.pos, 1, "hashable values are numbers, Bool, String, List, Map, Set, tuples and structs with a `hash` method");
+    }
+    if (name === "__time__now_ms" || name === "__time__now_secs") {
+      this.expectArgs(e, 0);
+      return INT;
+    }
+    if (name === "__time__sleep_ms") {
+      this.expectArgs(e, 1);
+      const a = e.args[0]!;
+      this.unify(INT, this.checkExpr(a, INT), a.pos, "`time::sleep_ms` needs an `Int` number of milliseconds");
+      return UNIT;
     }
     // push(list, value)
     if (name !== "push") throw new Error(`internal error: unhandled built-in ${name}`);

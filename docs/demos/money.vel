@@ -1,0 +1,308 @@
+// money: a loan and savings calculator built in Velith (v0.32).
+// It uses std/math for powers, std/format for decimal-safe money text and
+// std/time for a small clock line. Inputs are saved in browser storage.
+import std::format as fmt
+import std::math as math
+import std::time as time
+import web
+
+fn money_text(value: Float) -> String {
+    if value < 0.0 {
+        return "-$" + fmt::format_thousands(abs(value), 2)
+    }
+    return "$" + fmt::format_thousands(value, 2)
+}
+
+/// Monthly payment for a loan: principal, yearly rate in percent, months.
+fn monthly_payment(principal: Float, annual_rate: Float, months: Int) -> Float {
+    if months <= 0 {
+        return 0.0
+    }
+    let monthly_rate = annual_rate / 100.0 / 12.0
+    if monthly_rate <= 0.0 {
+        return fmt::round_half_up(principal / float(months), 2)
+    }
+    let factor = math::pow(1.0 + monthly_rate, -float(months))
+    let payment = principal * monthly_rate / (1.0 - factor)
+    return fmt::round_half_up(payment, 2)
+}
+
+/// Balance after a number of months with a starting amount and monthly saving.
+fn savings_balance(initial: Float, monthly: Float, annual_rate: Float, months: Int) -> Float {
+    let monthly_rate = annual_rate / 100.0 / 12.0
+    var balance = initial
+    var i = 0
+    while i < months {
+        balance = balance * (1.0 + monthly_rate) + monthly
+        i = i + 1
+    }
+    return balance
+}
+
+fn storage_key() -> String {
+    return "velith-money-inputs-v1"
+}
+
+fn input_ids() -> List<String> {
+    return [
+        "loan-principal",
+        "loan-rate",
+        "loan-years",
+        "savings-start",
+        "savings-monthly",
+        "savings-rate",
+        "savings-months",
+    ]
+}
+
+fn clock_text() -> String {
+    let secs = time::now_secs
+    var day = secs / 86400
+    if secs < 0 {
+        day = day - 1
+    }
+    var inDay = secs % 86400
+    if inDay < 0 {
+        inDay = inDay + 86400
+    }
+    let (h, m, s) = time::split_duration(inDay)
+    return time::iso_date(day) + " " + time::pad2(h) + ":" + time::pad2(m) + ":" + time::pad2(s) +
+        " UTC"
+}
+
+fn update_clock() {
+    web::set_text(web::by_id("money-clock"), clock_text())
+}
+
+fn set_invalid(id: String, bad: Bool) {
+    let node = web::by_id(id)
+    if bad {
+        web::set_attr(node, "aria-invalid", "true")
+    } else {
+        web::set_attr(node, "aria-invalid", "false")
+    }
+}
+
+fn save_inputs() -> String {
+    if !web::storage_available {
+        return "Browser storage is not available. Inputs will not be saved."
+    }
+    let parts: List<String> = []
+    for id in input_ids() {
+        push(parts, web::get_value(web::by_id(id)))
+    }
+    let err = web::storage_set(storage_key(), join(parts, "|"))
+    if len(err) > 0 {
+        return "Inputs were not saved: " + err
+    }
+    return ""
+}
+
+fn load_inputs() -> Bool {
+    let text = web::storage_get(storage_key())
+    if len(text) == 0 {
+        return false
+    }
+    let parts = split(text, "|")
+    let ids = input_ids()
+    if len(parts) != len(ids) {
+        return false
+    }
+    var i = 0
+    while i < len(ids) {
+        web::set_value(web::by_id(ids[i]), parts[i])
+        i = i + 1
+    }
+    return true
+}
+
+fn set_defaults() {
+    let values: List<String> = ["250000", "6.5", "30", "5000", "400", "5", "12"]
+    let ids = input_ids()
+    var i = 0
+    while i < len(ids) {
+        web::set_value(web::by_id(ids[i]), values[i])
+        set_invalid(ids[i], false)
+        i = i + 1
+    }
+}
+
+fn savings_cell(tag: String, text: String) -> Node {
+    let cell = web::create(tag)
+    web::set_text(cell, text)
+    return cell
+}
+
+fn savings_row(month: Int, contributed: Float, interest: Float, balance: Float) -> Node {
+    let row = web::create("tr")
+    web::append(row, savings_cell("td", from_int(month)))
+    web::append(row, savings_cell("td", money_text(contributed)))
+    web::append(row, savings_cell("td", money_text(interest)))
+    web::append(row, savings_cell("td", money_text(balance)))
+    return row
+}
+
+fn main() {
+    let restored = load_inputs()
+    if !restored {
+        set_defaults()
+    }
+    fn run_loan() {
+        let pText = web::get_value(web::by_id("loan-principal"))
+        let rText = web::get_value(web::by_id("loan-rate"))
+        let yText = web::get_value(web::by_id("loan-years"))
+        let pResult = parse_float(trim(pText))
+        let rResult = parse_float(trim(rText))
+        let yResult = parse_int(trim(yText))
+        let pBad = !pResult.is_ok() || pResult.unwrap() <= 0.0 || pResult.unwrap() > 100000000.0
+        let rBad = !rResult.is_ok() || rResult.unwrap() < 0.0 || rResult.unwrap() > 100.0
+        let yBad = !yResult.is_ok() || yResult.unwrap() < 1 || yResult.unwrap() > 60
+        set_invalid("loan-principal", pBad)
+        set_invalid("loan-rate", rBad)
+        set_invalid("loan-years", yBad)
+        if pBad || rBad || yBad {
+            web::set_text(
+                web::by_id("money-status"),
+                "Enter a loan amount above 0, a rate from 0 to 100 and 1 to 60 years.",
+            )
+            return
+        }
+        let principal = pResult.unwrap()
+        let rate = rResult.unwrap()
+        let years = yResult.unwrap()
+        let months = years * 12
+        let payment = monthly_payment(principal, rate, months)
+        let total = payment * float(months)
+        let interest = total - principal
+        web::set_text(web::by_id("loan-payment"), money_text(payment))
+        web::set_text(web::by_id("loan-total"), money_text(total))
+        web::set_text(web::by_id("loan-interest"), money_text(interest))
+        web::set_text(
+            web::by_id("loan-detail"),
+            "{from_int(months)} monthly payments at {fmt::format_fixed(rate, 2)}% a year.",
+        )
+        web::set_text(
+            web::by_id("money-status"),
+            "Loan calculated. Inputs saved in browser storage.",
+        )
+        let saveErr = save_inputs()
+        if len(saveErr) > 0 {
+            web::set_text(web::by_id("money-status"), saveErr)
+        }
+        update_clock()
+    }
+    fn run_savings() {
+        let iText = web::get_value(web::by_id("savings-start"))
+        let mText = web::get_value(web::by_id("savings-monthly"))
+        let rText = web::get_value(web::by_id("savings-rate"))
+        let nText = web::get_value(web::by_id("savings-months"))
+        let iResult = parse_float(trim(iText))
+        let mResult = parse_float(trim(mText))
+        let rResult = parse_float(trim(rText))
+        let nResult = parse_int(trim(nText))
+        let iBad = !iResult.is_ok() || iResult.unwrap() < 0.0 || iResult.unwrap() > 100000000.0
+        let mBad = !mResult.is_ok() || mResult.unwrap() < 0.0 || mResult.unwrap() > 1000000.0
+        let rBad = !rResult.is_ok() || rResult.unwrap() < 0.0 || rResult.unwrap() > 100.0
+        let nBad = !nResult.is_ok() || nResult.unwrap() < 1 || nResult.unwrap() > 120
+        set_invalid("savings-start", iBad)
+        set_invalid("savings-monthly", mBad)
+        set_invalid("savings-rate", rBad)
+        set_invalid("savings-months", nBad)
+        if iBad || mBad || rBad || nBad {
+            web::set_text(
+                web::by_id("money-status"),
+                "Enter a starting amount and monthly saving from 0, a rate from 0 to 100 and 1 to 120 months.",
+            )
+            return
+        }
+        let initial = iResult.unwrap()
+        let monthly = mResult.unwrap()
+        let rate = rResult.unwrap()
+        let months = nResult.unwrap()
+        let body = web::by_id("savings-rows")
+        web::clear_children(body)
+        let rateMonthly = rate / 100.0 / 12.0
+        var balance = initial
+        var month = 1
+        var contributed = initial
+        while month <= months {
+            balance = balance * (1.0 + rateMonthly) + monthly
+            contributed = contributed + monthly
+            let rounded = fmt::round_half_up(balance, 2)
+            let interest = rounded - contributed
+            web::append(body, savings_row(month, contributed, interest, rounded))
+            month = month + 1
+        }
+        let finalBalance = fmt::round_half_up(balance, 2)
+        let totalIn = initial + monthly * float(months)
+        web::set_text(web::by_id("savings-final"), money_text(finalBalance))
+        web::set_text(web::by_id("savings-contributed"), money_text(totalIn))
+        web::set_text(web::by_id("savings-interest"), money_text(finalBalance - totalIn))
+        web::set_text(
+            web::by_id("money-status"),
+            "Savings table calculated. Inputs saved in browser storage.",
+        )
+        let saveErr = save_inputs()
+        if len(saveErr) > 0 {
+            web::set_text(web::by_id("money-status"), saveErr)
+        }
+        update_clock()
+    }
+    fn on_loan_key(target: Node) {
+        if web::event_key == "Enter" {
+            run_loan()
+        }
+    }
+    fn on_savings_key(target: Node) {
+        if web::event_key == "Enter" {
+            run_savings()
+        }
+    }
+    fn on_reset() {
+        set_defaults()
+        run_loan()
+        run_savings()
+        let removeErr = web::storage_remove(storage_key())
+        if len(removeErr) > 0 {
+            web::set_text(web::by_id("money-status"), "Reset in memory only: {removeErr}.")
+        } else {
+            web::set_text(web::by_id("money-status"), "Reset to defaults. Saved inputs removed.")
+        }
+        update_clock()
+    }
+    web::on(web::by_id("loan-calc"), "click", run_loan)
+    web::on(web::by_id("savings-calc"), "click", run_savings)
+    web::on(web::by_id("money-reset"), "click", on_reset)
+    let loanIds: List<String> = ["loan-principal", "loan-rate", "loan-years"]
+    for id in loanIds {
+        web::on(web::by_id(id), "keydown", on_loan_key)
+    }
+    let savingsIds: List<String> = [
+        "savings-start",
+        "savings-monthly",
+        "savings-rate",
+        "savings-months",
+    ]
+    for id in savingsIds {
+        web::on(web::by_id(id), "keydown", on_savings_key)
+    }
+    run_loan()
+    run_savings()
+    update_clock()
+    if !web::storage_available {
+        web::set_text(
+            web::by_id("money-status"),
+            "Browser storage is not available. Inputs will not be saved.",
+        )
+    } else if restored {
+        web::set_text(
+            web::by_id("money-status"),
+            "Loaded saved inputs. Press Calculate or Enter to update.",
+        )
+    } else {
+        web::set_text(
+            web::by_id("money-status"),
+            "Loan and savings calculated. Inputs are saved automatically.",
+        )
+    }
+}

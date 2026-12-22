@@ -2,6 +2,63 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0056: std/math, std/time and std/format for everyday apps (v0.32.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/math.ts`,
+`stdlib/time.vel`, `stdlib/format.vel`, `compiler/src/modules.ts`,
+`compiler/src/checker.ts`, `compiler/src/ir_builder.ts`,
+`compiler/src/codegen_c.ts`, `compiler/src/c_runtime.ts`,
+`compiler/src/codegen_wasm.ts`, `compiler/src/driver.ts`, `demos/velith.js`,
+`compiler/src/analysis.ts`, `demos/money.vel`, `docs/money.html`,
+`docs/style.css`, `scripts/built_data.mjs`, `scripts/build_playground.mjs`,
+`scripts/check_demos.mjs`, `scripts/test_lsp.mjs`,
+`compiler/tests/v032.test.ts`, and spec chapters 06, 07, 10 and 13.
+
+- **`std/math` is built-in:** `compiler/src/math.ts` is the single metadata
+  table for `sqrt`, `pow`, `exp`, `log`, `log10`, `sin`, `cos`, `tan`,
+  `floor`, `ceil`, `round`, `trunc`, `min`, `max`, `clamp`, `abs`, `sign`,
+  `hypot`, plus constants `PI` and `E`. The module loader registers it for
+  `math`, `std::math` and `std/math`; constants are zero-argument exports so
+  `math::PI` lowers as a call returning `Float`. Numeric `min`/`max`/`clamp`/
+  `abs`/`sign` keep the argument type (`Int` or `Float`); math functions map
+  to C `<math.h>` (linked with `-lm`) and to Wasm host imports, with C and
+  Wasm returning the same results including `round` half away from zero.
+  A local `math.vel` next to the importing file still wins for plain
+  `import math`, preserving v0.6 user modules; explicit `std::math` always
+  selects the built-in module.
+- **`std/time` is mostly Velith:** `stdlib/time.vel` writes `now_ms`,
+  `now_secs`, `elapsed_ms`, `elapsed_secs`, `pad_left`, `pad2`,
+  `days_from_date`, `date_from_days`, `weekday`, `iso_date` and
+  `split_duration` over hidden built-ins `__time__now_ms`,
+  `__time__now_secs` and `__time__sleep_ms`. C uses `clock_gettime`
+  (`_POSIX_C_SOURCE 200809L`, with a portable fallback) and `nanosleep`;
+  Wasm host imports return `BigInt(Date.now())`. `sleep_ms` is injected as a
+  module export only for the stdlib `time` module, so importing `std::time`
+  works on Wasm and only a real call is rejected with E0401 (`works only in
+  native builds`). Date helpers are UTC and pure, with no timezone support.
+- **`std/format` is pure Velith and decimal-safe:** it takes the 15-digit
+  decimal text from `from_float`, pads/rounds the digits as text and groups
+  whole digits with a `std::text::Builder`. That makes `0.1 + 0.2` format as
+  `0.30` and `2.675` as `2.68` on both back ends instead of drifting with
+  binary float scaling. Functions: `format_fixed`, `group_digits`,
+  `format_grouped`, `format_thousands`, `format_percent`, `round_half_up`.
+  Negative zero formats as `0.00`; values in exponent notation keep their
+  compiler text.
+- **Money app:** `demos/money.vel` computes the annuity payment with
+  `math::pow` (zero-rate branch divides the principal), totals interest, loops
+  savings month by month, formats every amount with `format_thousands`, shows
+  a UTC clock line from `std/time`, supports Enter and click, validates with
+  `Result` methods and saves the seven inputs as one pipe-joined storage key
+  (`velith-money-inputs-v1`). `docs/money.html` uses the site tokens/type,
+  rail link, custom scrollbars and phone layout; the gallery entry comes from
+  `scripts/built_data.mjs` and the demo checks cover calculations, DOM,
+  storage reload, reset and validation.
+- **Tests:** `v032.test.ts` checks identical C/Wasm date and math results,
+  formatting cases, native `sleep_ms` timing and Wasm E0401, LSP member and
+  constant completion; `scripts/test_lsp.mjs` grows to 70 assertions;
+  `scripts/check_demos.mjs` covers the money app and the twelfth playground
+  preset `numbers` (`examples/playground/numbers.vel`).
+
 ## D-0055: Compiler-backed editor intelligence, dependency-free VS Code client and checked version labels (v0.31.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/analysis.ts`,

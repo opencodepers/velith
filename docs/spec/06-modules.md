@@ -6,6 +6,8 @@ file, and all top-level items are exported (D-0026). v0.13 adds `velith.toml`
 manifests, local path dependencies, `std::io` / `std/io` (native built-in)
 and `std::json` / `std/json` (pure Velith), with `::` and `/` module paths
 (D-0036, [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md)).
+v0.32 adds the built-in `std::math` module, pure Velith `std::format`, and
+`std::time` over three hidden clock built-ins (D-0056).
 Selective imports, `pub` visibility, interface files and the registry are
 still planned.
 
@@ -49,9 +51,13 @@ Rules:
 - With a `velith.toml` project (v0.13), a name that is not a local file is
   resolved next: exact dependency package name loads its manifest entry, then
   a plain module name in a dependency entry folder, then the standard library
-  (`tensor`, `nn`, `json`), then built-in `io`. Module paths may use `::` or
-  `/`: `import std::io`, `import std/io`, `import std::json`, `import
-  std/json` (D-0036).
+  (`tensor`, `nn`, `json`, `text`, `format`, `time`), then built-in `io` and
+  `math`. Module paths may use `::` or `/`: `import std::io`, `import
+  std/io`, `import std::json`, `import std/json`, `import std::math`,
+  `import std::time`, `import std::format` (D-0036, D-0056). A local
+  `math.vel` next to the importing file takes priority over the built-in
+  module for plain `import math`; `import std::math` always selects the
+  built-in module.
 - Use items through the module name or alias: `math::add(1, 2)`,
   `m::Point { x: 1.0, y: 2.0 }`, `m::Color::Red`, and in a pattern
   `m::Color::Red(v)`. Types in annotations also work: `m::Point`,
@@ -98,25 +104,29 @@ to the bundled `tensor` and `nn` standard library (v0.10).
 - Constants use `UPPER_SNAKE_CASE`.
 - A module name must not start with a digit and must not be a keyword.
 
-## The standard library (partly implemented, v0.13)
+## The standard library (partly implemented, v0.13, v0.32)
 
 The standard library is a set of modules under `std::`. `std::io` (native
-built-in) and `std::json` (Velith source) are implemented in v0.13; see
-[14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md).
-The rest is planned:
+built-in), `std::json` (Velith source), `std::text` (v0.22), `std::format`
+(v0.32), `std::math` (v0.32, built-in) and `std::time` (v0.32) are
+implemented; see
+[14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md)
+and [13-apps-and-stdlib.md](13-apps-and-stdlib.md). The rest is planned:
 
 | Module | Contents |
 | --- | --- |
 | `std::io` | Implemented (v0.13, native only): `print`, `eprintln`, `read_line`, `args`, `env`, file and folder helpers, `read_file`, `write_file`, `append_file`, `file_exists`, `remove_file`, `make_dir`, `list_dir` |
 | `std::json` | Implemented (v0.13, C and Wasm): `stdlib/json.vel` with `Json`, `parse`, `serialize`, key/index get and set |
-| `std::string` | `len`, `split`, `join`, `trim`, `contains`, `replace` |
-| `std::collections` | `List`, `Map`, `Set` |
-| `std::math` | `abs`, `min`, `max`, `sqrt`, `sin`, `cos`, `pi`, `e` |
-| `std::fs` | files and folders |
-| `std::net` | TCP and HTTP client |
-| `std::time` | clock, sleep, duration |
-| `std::random` | random numbers |
-| `std::test` | test declarations and assertions |
+| `std::text` | Implemented (v0.22, C and Wasm): `stdlib/text.vel` with `Builder` (`push`, `push_char`, `push_int`, `push_float`, `to_string`, `length`) |
+| `std::format` | Implemented (v0.32, C and Wasm): `stdlib/format.vel` with `format_fixed`, `format_grouped`, `format_thousands`, `format_percent`, `group_digits`, `round_half_up` |
+| `std::math` | Implemented (v0.32, C and Wasm built-in): `sqrt`, `pow`, `exp`, `log`, `log10`, `sin`, `cos`, `tan`, `floor`, `ceil`, `round`, `trunc`, `min`, `max`, `clamp`, `abs`, `sign`, `hypot`, constants `PI` and `E` |
+| `std::time` | Implemented (v0.32, C and Wasm): `now_ms`, `now_secs`, `elapsed_ms`, `elapsed_secs`, `days_from_date`, `date_from_days`, `weekday`, `iso_date`, `split_duration`, `pad_left`, `pad2`; `sleep_ms` native only, Wasm gives E0401 |
+| `std::string` | Planned: `len`, `split`, `join`, `trim`, `contains`, `replace` (currently built-ins) |
+| `std::collections` | Planned: `List`, `Map`, `Set` (currently built-in types) |
+| `std::fs` | Planned: files and folders |
+| `std::net` | Planned: TCP and HTTP client |
+| `std::random` | Planned: random numbers (currently `random(seed)` built-in) |
+| `std::test` | Planned: test declarations and assertions (currently `#[test]` and `velith test`) |
 
 In v0.1, `print` is a built-in function. It moves to `std::io` when modules
 arrive, and stays available without an import for small programs.
@@ -144,5 +154,5 @@ arrive, and stays available without an import for small programs.
 | `pub` visibility | Planned (phase 2) |
 | Local path dependencies and manifest projects | Implemented (v0.13, D-0036) |
 | Selective imports and registry packages | Planned (phase 2) |
-| Standard library modules `std::io` and `std::json` | Implemented (v0.13, D-0036) |
+| Standard library modules `std::io`, `std::json`, `std::text`, `std::format`, `std::math`, `std::time` | Implemented (v0.13/v0.22/v0.32, D-0036, D-0056) |
 | Interface files and incremental builds | Planned (phase 2) |

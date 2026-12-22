@@ -88,8 +88,8 @@ The loader keeps the latest event object per listener. A module that uses
 still adds `__vel_call_closure2is`. `docs/sheets.html` and
 `demos/sheets.vel` use these APIs for the Velith Sheets grid. The playground
 preset **Sheets formula engine** bundles `demos/sheets_engine.vel` beside
-`examples/playground/sheets.vel` as a two-file project; the preset count is
-now eleven.
+`examples/playground/sheets.vel` as a two-file project; v0.32 adds the
+`numbers` preset and the preset count is now twelve.
 
 ## Pointer APIs and the event target (v0.21)
 
@@ -118,7 +118,13 @@ loader like the playground, and the playground accepts
 `docs/app.html` is its page in the same design system. `demos/budget.vel`
 (v0.12) is the second app, a budget tracker compiled to
 `docs/demos/budget.wasm` with page `docs/budget.html`: capturing handlers
-share `List<Expense>` and filter cells, and the rail filters by category. The page loads the
+share `List<Expense>` and filter cells, and the rail filters by category.
+`demos/money.vel` (v0.32) is the money app: a loan and savings calculator
+compiled to `docs/demos/money.wasm` with page `docs/money.html`. It computes
+the monthly payment and total interest with `std/math`, formats money with
+decimal-safe `std/format`, builds a savings table month by month, shows a
+UTC clock line from `std/time`, supports Enter and click, and saves its seven
+inputs in browser storage. The page loads the
 Wasm module with `docs/velith.js` and calls `main`. The Velith program binds
 the buttons with `web::on`, reads the `#task-input` value, appends task rows
 with `web::create`/`web::append`, toggles status with `web::set_attr` and
@@ -152,18 +158,26 @@ separate landing page.
   column positions as the CLI.
 - **Bundled standard library.** At bundle build time the script reads every
   `stdlib/*.vel` file and injects the sources as the virtual module
-  `virtual:velith-stdlib`. `import tensor` and `import nn` therefore work in
-  the page with no copy by hand. The bundled stdlib is a build-time snapshot:
-  rebuild the bundle after changing `stdlib/`.
+  `virtual:velith-stdlib`. `import tensor`, `import nn`, `import json`,
+  `import text`, `import format` and `import time` therefore work in the page
+  with no copy by hand; `math` is the built-in module and `web` stays the
+  built-in DOM module. The bundled stdlib is a build-time snapshot: rebuild
+  the bundle after changing `stdlib/`.
 - **Ready projects.** At bundle build time the script reads the playground
   sources from `examples/` and injects `PRESETS` (`virtual:velith-presets`).
-  Six presets are generated and cannot drift from the repository files:
+  Twelve presets are generated and cannot drift from the repository files:
   XOR training (`examples/train_xor.vel`), DOM panel
   (`examples/playground/dom.vel`), stateful handler
   (`examples/playground/state.vel`), struct + match + list
   (`examples/playground/types.vel`), two-file module
-  (`examples/playground/modules/main.vel` and `math.vel`), and tensor shapes
-  + matmul (`examples/playground/tensor_shapes.vel`).
+  (`examples/playground/modules/main.vel` and `math.vel`), tensor shapes
+  + matmul (`examples/playground/tensor_shapes.vel`), JSON parse + edit
+  (`examples/playground/json.vel`), storage + fetch + timer
+  (`examples/playground/live.vel`), Result and `?` end to end
+  (`examples/playground/errors.vel`), Map and Set
+  (`examples/playground/collections.vel`), Sheets formula engine
+  (`examples/playground/sheets.vel` with `demos/sheets_engine.vel`), and
+  money, math and dates (`examples/playground/numbers.vel`).
 - **Errors.** `compileProject` returns a diagnostics list. Each diagnostic
   has a code, file name, line, column, plain message, optional help and
   formatted text. The page lists each error as a button; clicking one opens

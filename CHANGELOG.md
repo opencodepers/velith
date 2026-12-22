@@ -9,8 +9,78 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
-  visibility and more standard library modules.
+- Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
+  more standard library modules.
+
+## [0.32.0] - 2026-12-22
+
+Everyday app basics: time, real maths and decimal-safe number text, plus a
+loan and savings calculator built with them.
+
+### Added
+
+- `std/time` (`stdlib/time.vel`): `now_ms` and `now_secs` on C and Wasm (C
+  `clock_gettime`, Wasm `Date.now()` host imports), `elapsed_ms` and
+  `elapsed_secs` monotonic-ish timing that never goes below zero, pure Velith
+  UTC date helpers (`days_from_date`, `date_from_days`, `weekday`, `iso_date`,
+  `split_duration`, `pad_left`, `pad2`) and native-only `sleep_ms` (Wasm
+  rejects a call with E0401 while `import std::time` still works). Tests
+  compare both back ends and time a native sleep; v0.32 also adds
+  `stdlib/time.vel` time tests.
+- `std/math` (`compiler/src/math.ts`, built-in on C and Wasm): `sqrt`, `pow`,
+  `exp`, `log`, `log10`, `sin`, `cos`, `tan`, `floor`, `ceil`, `round`,
+  `trunc`, `min`, `max`, `clamp`, `abs`, `sign`, `hypot`, plus constants `PI`
+  and `E`. Numeric functions keep `Int` or `Float`; C uses `<math.h>`/`-lm`,
+  Wasm uses host imports, and `round` is half away from zero on both. A local
+  `math.vel` still wins for plain `import math`; `import std::math` selects
+  the built-in module.
+- `std/format` (`stdlib/format.vel`, pure Velith): `format_fixed`,
+  `group_digits`, `format_grouped`, `format_thousands`, `format_percent` and
+  `round_half_up`. Rounding works on the 15-digit decimal text from
+  `from_float`, so `format_fixed(0.1 + 0.2, 2)` is `"0.30"` and
+  `format_fixed(2.675, 2)` is `"2.68"` on both back ends.
+- Money app (`demos/money.vel`, `docs/money.html`): a loan and savings
+  calculator with monthly payment, total interest, total paid, a savings
+  growth table by month, decimal-safe money text, a UTC clock line from
+  `std/time`, keyboard Enter handling, a clear result panel, phone layout,
+  custom scrollbars, the site tokens/type and inputs saved in browser storage
+  (`velith-money-inputs-v1`). Built to `docs/demos/money.wasm`; linked from
+  the index and built-page rails and added to the generated gallery data.
+- Playground preset **Money, math, dates** (`examples/playground/numbers.vel`),
+  the twelfth generated preset; `scripts/check_demos.mjs` runs it and tests
+  the money app calculations, DOM, validation, storage reload and reset.
+- LSP completion lists the new stdlib modules (`math::` all functions plus
+  `PI`/`E` constants with kind 21, `time::` including native-only `sleep_ms`,
+  `format::` including imported aliases), and skips hidden `__time__*`
+  built-ins. `scripts/test_lsp.mjs` now runs 70 assertions.
+- `compiler/tests/v032.test.ts` (6 tests): shared date/math/format output on
+  C and Wasm, native sleep and Wasm E0401, LSP members and money/gallery data.
+
+### Fixed
+
+- `docs/editors.html` at 390 px: `.tool-head` now wraps with a gap and
+  `white-space:nowrap` label, so the "VS CODE EXTENSION" label and the long
+  path on its right no longer crowd together on a phone.
+- Local user modules named `math.vel` keep priority for plain `import math`
+  now that `std::math` is built in; `import std::math` always selects the
+  built-in module.
+
+### Changed
+
+- Docs, README, spec chapters 06, 07, 10 and 13 updated and mirrored under
+  `docs/docs/spec/`; version 0.32.0 in `compiler/package.json`,
+  `compiler/src/driver.ts`, install scripts, page kickers and the VS Code
+  extension package.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows installer is UNVERIFIED-WINDOWS. GPU is BLOCKED.
+- `std/time` is UTC only: no local time zone, calendar formatting or date
+  parsing, and `sleep_ms` is native only.
+- `std/format` keeps exponent-notation values in their compiler text and is
+  for display, not a general decimal library.
 
 ## [0.31.0] - 2026-12-22
 

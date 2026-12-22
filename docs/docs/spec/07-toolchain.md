@@ -499,7 +499,9 @@ compiler stops at the first error.
   real temporary two-file project with a struct method to assert `web::fetch`
   after `web::`, `json::`/`math::`/`tensor::`/`io::` members, dot methods for
   List/Map/Option, completion kinds, hover on a variable/function/method,
-  cross-file and local definitions, and clean shutdown (65 assertions).
+  cross-file and local definitions, and clean shutdown; v0.32 adds `math::exp`,
+  `math::PI` as a constant, `time::now_ms`, `time::sleep_ms` and `fmt::format_fixed`
+  (70 assertions).
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts` add tests for
   the extension files, server protocol, analysis facts, version labels,
   extension client contract, editors page/phone rail and CLI help.

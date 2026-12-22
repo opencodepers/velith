@@ -1,6 +1,7 @@
 // C runtime prelude included in every generated C file.
 
-export const C_RUNTIME = `#include <dirent.h>
+export const C_RUNTIME = `#define _POSIX_C_SOURCE 200809L
+#include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
@@ -12,6 +13,7 @@ export const C_RUNTIME = `#include <dirent.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 
 #ifdef VEL_COUNTING_ALLOC
 extern void* vel_count_malloc(size_t n);
@@ -368,6 +370,26 @@ static const char* vel_str_f64(double v) {
     const char* out = vel_str_alloc(39);
     snprintf((char*)out, 40, "%.15g", v);
     return out;
+}
+
+static int64_t vel_time_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+}
+
+static int64_t vel_time_now_secs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec;
+}
+
+static void vel_time_sleep_ms(int64_t ms) {
+    if (ms <= 0) return;
+    struct timespec req;
+    req.tv_sec = (time_t)(ms / 1000);
+    req.tv_nsec = (long)((ms % 1000) * 1000000);
+    nanosleep(&req, NULL);
 }
 
 static const char* vel_str_bool(bool v) {

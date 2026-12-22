@@ -671,6 +671,74 @@ class CFunction {
       this.dropAll(vals);
       return res;
     };
+    if (name.startsWith("math.")) {
+      const op = name.slice(5);
+      const at = e.argTypes[0] ?? "Float";
+      const vals = this.evalArgs(args);
+      if (op === "abs") {
+        if (at === "Float") return primCall("Float", `fabs(${vals[0]!.c})`, vals);
+        const res = this.primTemp("Int", `((${vals[0]!.c}) < 0 ? -(${vals[0]!.c}) : (${vals[0]!.c}))`);
+        this.dropAll(vals);
+        return res;
+      }
+      if (op === "min" || op === "max") {
+        const ct = at === "Float" ? "double" : "int64_t";
+        const ta = this.temp();
+        const tb = this.temp();
+        this.emit(`${ct} ${ta} = ${vals[0]!.c};`);
+        this.emit(`${ct} ${tb} = ${vals[1]!.c};`);
+        this.dropAll(vals);
+        return { c: op === "min" ? `(${ta} < ${tb} ? ${ta} : ${tb})` : `(${ta} > ${tb} ? ${ta} : ${tb})`, type: e.type };
+      }
+      if (op === "sign") {
+        const ct = at === "Float" ? "double" : "int64_t";
+        const zero = at === "Float" ? "0.0" : "0";
+        const one = at === "Float" ? "1.0" : "1";
+        const tx = this.temp();
+        this.emit(`${ct} ${tx} = ${vals[0]!.c};`);
+        this.dropAll(vals);
+        return this.primTemp(e.type, `(${tx} > ${zero} ? ${one} : (${tx} < ${zero} ? -${one} : ${zero}))`);
+      }
+      if (op === "clamp") {
+        const ct = at === "Float" ? "double" : "int64_t";
+        const tx = this.temp();
+        const tl = this.temp();
+        const th = this.temp();
+        this.emit(`${ct} ${tx} = ${vals[0]!.c};`);
+        this.emit(`${ct} ${tl} = ${vals[1]!.c};`);
+        this.emit(`${ct} ${th} = ${vals[2]!.c};`);
+        this.dropAll(vals);
+        return this.primTemp(e.type, `(${tx} < ${tl} ? ${tl} : (${tx} > ${th} ? ${th} : ${tx}))`);
+      }
+      const cfn: Record<string, string> = {
+        sqrt: "sqrt",
+        pow: "pow",
+        exp: "exp",
+        log: "log",
+        log10: "log10",
+        sin: "sin",
+        cos: "cos",
+        tan: "tan",
+        floor: "floor",
+        ceil: "ceil",
+        round: "round",
+        trunc: "trunc",
+        hypot: "hypot",
+      };
+      const fn = cfn[op];
+      if (fn) return primCall("Float", `${fn}(${vals.map((v) => v.c).join(", ")})`, vals);
+      this.dropAll(vals);
+      return null;
+    }
+    if (name === "__time__now_ms" || name === "__time__now_secs") {
+      return this.primTemp("Int", name === "__time__now_ms" ? "vel_time_now_ms()" : "vel_time_now_secs()");
+    }
+    if (name === "__time__sleep_ms") {
+      const arg = this.expr(args[0]!);
+      this.emit(`vel_time_sleep_ms(${arg.c});`);
+      this.dropVal(arg);
+      return { c: "((void)0)", type: "Unit" };
+    }
     switch (name) {
       case "split": {
         const vals = this.evalArgs(args);

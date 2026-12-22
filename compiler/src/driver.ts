@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.31.0";
+export const VERSION = "0.32.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -479,8 +479,17 @@ export function instantiateWasm(
       return listOut;
     }) as never,
     pow_f64: ((a: number, b: number): number => Math.pow(a, b)) as never,
+    exp_f64: ((x: number): number => Math.exp(x)) as never,
+    log_f64: ((x: number): number => Math.log(x)) as never,
+    log10_f64: ((x: number): number => Math.log10(x)) as never,
+    sin_f64: ((x: number): number => Math.sin(x)) as never,
+    cos_f64: ((x: number): number => Math.cos(x)) as never,
+    tan_f64: ((x: number): number => Math.tan(x)) as never,
+    hypot_f64: ((a: number, b: number): number => Math.hypot(a, b)) as never,
     round_f64: ((x: number): number => (x < 0 ? -Math.floor(-x + 0.5) : Math.floor(x + 0.5))) as never,
     random_f64: ((seed: bigint): number => splitMix(seed)) as never,
+    time_now_ms: ((): bigint => BigInt(Date.now())) as never,
+    time_now_secs: ((): bigint => BigInt(Math.floor(Date.now() / 1000))) as never,
   };
   const imports = { env };
   const module = new WebAssembly.Module(bytes as unknown as BufferSource);

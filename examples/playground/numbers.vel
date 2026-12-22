@@ -1,0 +1,16 @@
+import std::format as fmt
+import std::math as math
+import std::time as time
+
+fn main() {
+    let payment = 250000.0 * (6.5 / 100.0 / 12.0) /
+        (1.0 - math::pow(1.0 + 6.5 / 100.0 / 12.0, -360.0))
+    print("payment: " + fmt::format_thousands(fmt::round_half_up(payment, 2), 2))
+    print("sum 0.1 + 0.2: " + fmt::format_fixed(0.1 + 0.2, 2))
+    print("2.675: " + fmt::format_fixed(2.675, 2))
+    print("percent: " + fmt::format_percent(0.075, 2))
+    print("sqrt 2: " + fmt::format_fixed(math::sqrt(2.0), 6))
+    print("date: " + time::iso_date(time::days_from_date(2024, 2, 29)))
+    let (h, m, s) = time::split_duration(3725)
+    print("duration: " + time::pad2(h) + ":" + time::pad2(m) + ":" + time::pad2(s))
+}
