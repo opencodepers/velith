@@ -1336,22 +1336,29 @@ fn rsa_pkcs1_digest_info_sha256() -> List<Int> {
     return c::hex_decode("3031300d060960864801650304020105000420").unwrap()
 }
 
-/// RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 section 8.2.2). Rejects moduli
-/// below 2048 bits.
-fn rsa_pkcs1_verify_sha256(
+fn rsa_pkcs1_digest_info_sha384() -> List<Int> {
+    return c::hex_decode("3041300d060960864801650304020205000430").unwrap()
+}
+
+fn rsa_pkcs1_digest_info_sha512() -> List<Int> {
+    return c::hex_decode("3051300d060960864801650304020305000440").unwrap()
+}
+
+fn rsa_pkcs1_verify_digest(
     modulus_bytes: List<Int>,
     exponent_bytes: List<Int>,
     message: List<Int>,
     signature: List<Int>,
+    digest: List<Int>,
+    prefix: List<Int>,
+    hash_name: String,
 ) -> Result<Bool, String> {
     let ctx = rsa_ctx_new(modulus_bytes, exponent_bytes, 2048)?
     let em = rsa_public_operation(ctx, signature)?
     let k = ctx.k
-    let prefix = rsa_pkcs1_digest_info_sha256()
-    let digest = c::sha256(message)
     let t_len = len(prefix) + len(digest)
     if k < t_len + 11 {
-        return Result::Err("sig: RSA modulus too small for PKCS#1 v1.5 SHA-256")
+        return Result::Err("sig: RSA modulus too small for PKCS#1 v1.5 " + hash_name)
     }
     if em[0] != 0 || em[1] != 1 {
         return Result::Ok(false)
@@ -1385,6 +1392,61 @@ fn rsa_pkcs1_verify_sha256(
         i = i + 1
     }
     return Result::Ok(c::constant_time_eq(expected, actual))
+}
+
+/// RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 section 8.2.2). Rejects moduli
+/// below 2048 bits.
+fn rsa_pkcs1_verify_sha256(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    return rsa_pkcs1_verify_digest(
+        modulus_bytes,
+        exponent_bytes,
+        message,
+        signature,
+        c::sha256(message),
+        rsa_pkcs1_digest_info_sha256(),
+        "SHA-256",
+    )
+}
+
+/// RSASSA-PKCS1-v1_5 with SHA-384 for X.509 certificate signatures.
+fn rsa_pkcs1_verify_sha384(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    return rsa_pkcs1_verify_digest(
+        modulus_bytes,
+        exponent_bytes,
+        message,
+        signature,
+        c::sha384(message),
+        rsa_pkcs1_digest_info_sha384(),
+        "SHA-384",
+    )
+}
+
+/// RSASSA-PKCS1-v1_5 with SHA-512 for X.509 certificate signatures.
+fn rsa_pkcs1_verify_sha512(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    return rsa_pkcs1_verify_digest(
+        modulus_bytes,
+        exponent_bytes,
+        message,
+        signature,
+        c::sha512(message),
+        rsa_pkcs1_digest_info_sha512(),
+        "SHA-512",
+    )
 }
 
 // ---- TLS 1.3 SignatureScheme dispatch ----

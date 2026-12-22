@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.38.0).
+Last update: 2026-12-22 (v0.39.0).
 
 ## Current phase
 
@@ -132,6 +132,38 @@ version labels on every page.
 
 ## Done
 
+- v0.39.0: X.509 certificates and phone-width table fix. `stdlib/x509.vel`
+  (`std::x509`, pure Velith on C and Wasm) adds a strict DER reader
+  (definite-length TLV only, rejecting indefinite/non-minimal lengths and tags,
+  leading-zero lengths, overruns, trailing bytes and nesting beyond 16), X.509
+  parsing (version, serial, inner/outer algorithm OIDs, raw issuer/subject DER,
+  strict UTCTime/GeneralizedTime, SPKI RSA/EC P-256/Ed25519, basicConstraints,
+  keyUsage, EKU serverAuth, SAN dNSName/iPAddress, SKI/AKI), certificate
+  signature verification through `std/sig` (RSA PKCS#1 SHA-256/384/512 on
+  2048+ bits, ECDSA P-256 SHA-256, Ed25519, outer == inner), RFC 6125
+  hostname/IP matching (ASCII only, IDNA non-ASCII rejected, A-labels raw,
+  left-most whole-label wildcard only, no partial/multi/`*.*` wildcards, no CN
+  fallback), caller-time validity with explicit skew, chain verification
+  (issuer/subject DER match, CA issuers, leaf not CA, pathLen, signature each
+  link, AKI/SKI preference, max 8, trust store only source of trust) and
+  PEM/DER trust-store loading with no hardcoded roots. `std/crypto` adds
+  SHA-384; `std/sig` adds RSA PKCS#1 SHA-384/512. `testdata/x509/` commits a
+  small OpenSSL PKI plus real DER roots (ISRG Root X1, GTS Root R1, DigiCert
+  Global Root G2); `scripts/test_x509.mjs` (`npm run test:x509`, also in
+  `npm test`) checks 313 assertions on native and Wasm including all required
+  negatives. `docs/tls.html#x509` shows a parsed chain, SANs, validity,
+  signature results, real roots and the still-missing list (CRL/OCSP,
+  P-384/P-521, name constraints, handshake wiring). Phone-width fix:
+  `.table-wrap` now scrolls like `.money-table-wrap` with custom scrollbar and
+  focus ring, `docs/signatures.html` tables are labelled regions, the
+  design-system durations table is wrapped, and `scripts/check_site.mjs`
+  requires every static `<table>` in a scrolling wrapper and flags fixed
+  widths over 390 px; a real 390 px browser check gave clientWidth 375 ==
+  scrollWidth 375 on signatures, tls, crypto and money pages. Still open:
+  handshake state machine over `std/net` (next turn), no real network/TLS
+  connection yet, CRL/OCSP, P-384/P-521, name constraints, KeyUpdate/usage
+  limits, P-256 key_share wiring, macOS/Windows/clang/iOS/GPU builds
+  unverified, CI workflow push blocked by token scope.
 - v0.38.0: Public-key signature verification. `stdlib/sig.vel` (`std::sig`,
   pure Velith on C and Wasm) adds Ed25519 verification (RFC 8032 tests 1, 2, 3,
   1024-byte message and negative vectors), ECDSA P-256 over SHA-256 (RFC 6979

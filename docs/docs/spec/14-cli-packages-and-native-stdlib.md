@@ -1,12 +1,12 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.38 (D-0050,
-D-0051, D-0057, D-0058, D-0059, D-0060, D-0061).
+Status: **implemented in v0.13** (D-0036), updated through v0.39 (D-0050,
+D-0051, D-0057, D-0058, D-0059, D-0060, D-0061, D-0062, D-0063).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
 `std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in v0.34),
-`std/crypto` (v0.35, TLS primitives in v0.36, SHA-512 in v0.38), `std/tls` (v0.37 TLS 1.3 handshake layer, v0.38 CertificateVerify input), `std/sig` (v0.38 signature verification), the `from_codepoint` built-in and the `examples/todo/`
+`std/crypto` (v0.35, TLS primitives in v0.36, SHA-512 in v0.38, SHA-384 in v0.39), `std/tls` (v0.37 TLS 1.3 handshake layer, v0.38 CertificateVerify input), `std/sig` (v0.38 signature verification, v0.39 RSA PKCS#1 SHA-384/512), `std/x509` (v0.39 DER, X.509 parsing, hostname/validity checks, chain verification and trust store), the `from_codepoint` built-in and the `examples/todo/`
 CLI app. The registry,
 lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
@@ -138,7 +138,7 @@ project, a module name resolves in this order:
 3. A plain module name found in each dependency's entry folder (and its
    dependencies) in load order.
 4. A standard library module (`tensor`, `nn`, `json`, `json_file`, `text`,
-   `format`, `time`, `net`, `http`).
+   `format`, `time`, `net`, `http`, `crypto`, `tls`, `sig`, `x509`).
 5. The built-in `io` module.
 
 `import greet` loads the entry file of a dependency named `greet`.
@@ -169,11 +169,14 @@ Standard module spellings:
 - `import std::http`, `import std/http` and `import http` load
   `stdlib/http.vel` with default alias `http` (v0.33, native only). It
   imports `std::net`, `std::json` and `std::time`.
+- `import std::x509`, `import std/x509` and `import x509` load
+  `stdlib/x509.vel` with default alias `x509` (v0.39, C and Wasm). It
+  imports only `std::crypto` and `std::sig`.
 
 The linter treats all of these spellings as the import for W0501 unused
 import checks, and marks the import used by either the short or full path.
 
-## `std/crypto` (C and Wasm, native-only `random_bytes`, v0.35, TLS primitives v0.36, SHA-512 v0.38, D-0059, D-0060, D-0062)
+## `std/crypto` (C and Wasm, native-only `random_bytes`, v0.35, TLS primitives v0.36, SHA-512 v0.38, SHA-384 v0.39, D-0059, D-0060, D-0062, D-0063)
 
 `import std::crypto` loads `stdlib/crypto.vel` with default alias `crypto`.
 Byte strings are `List<Int>` with values 0..255 because Velith `String` is
@@ -185,9 +188,11 @@ Wasm and carries NUL and high bytes safely. Pure Velith functions:
 `x25519_shared`, `aes_gcm_encrypt`, `aes_gcm_decrypt`, `aes128_gcm_encrypt`,
 `aes128_gcm_decrypt`, `aes256_gcm_encrypt`, `aes256_gcm_decrypt`,
 `hkdf_extract`, `hkdf_expand`, `hkdf_sha256`, `pbkdf2_hmac_sha256`, and
-(v0.38) `sha512`, `sha512_hex`, `sha512_bytes_hex`, `hmac_sha512` and
-`hmac_sha512_hex`. SHA-512 uses 32-bit pairs for its 64-bit words and is
-checked against FIPS 180-4 boundaries and RFC 4231 cases in `test_sig`.
+(v0.38) `sha512`, `sha512_hex`, `sha512_bytes_hex`, `hmac_sha512`,
+`hmac_sha512_hex` and (v0.39) `sha384`, `sha384_hex`, `sha384_bytes_hex`.
+SHA-512 uses 32-bit pairs for its 64-bit words and is checked against FIPS
+180-4 boundaries and RFC 4231 cases in `test_sig`; SHA-384 is checked against
+FIPS 180-4 vectors in `test_x509`.
 `base64_decode` accepts padded and unpadded standard-alphabet input and
 returns clear `Err(String)` messages for bad characters, invalid length,
 misplaced/long padding and non-zero trailing bits; `hex_decode` accepts lower
@@ -236,9 +241,10 @@ PBKDF2-HMAC-SHA256 with 2000 iterations (format
 is a browser-demo cost and not password-grade like Argon2.
 
 Limits: these are primitives; the TLS 1.3 handshake layer is `std/tls`
-(v0.37) and signature verification is `std::sig` (v0.38). No certificate
-parsing, trust store, ChaCha20-Poly1305 or stream cipher, no SHA-1, no
-Argon2/scrypt and no secure memory zeroing. `std/http` cannot do HTTPS.
+(v0.37), signature verification is `std::sig` (v0.38) and certificate
+parsing, hostname/validity checks and trust store are `std::x509` (v0.39).
+No ChaCha20-Poly1305 or stream cipher, no SHA-1, no Argon2/scrypt and no
+secure memory zeroing. `std/http` cannot do HTTPS.
 
 ## `std/sig` (C and Wasm, pure Velith, v0.38, D-0062)
 
@@ -262,7 +268,8 @@ moduli; correctness first, not constant-time, not for private-key operations.
   rejected.
 - RSA: `rsa_pss_verify_sha256(n, e, message, signature)` (salt 32, MGF1-SHA256),
   `rsa_pss_verify_sha256_salt` (rejects salt != 32), `rsa_pkcs1_verify_sha256`,
-  plus `rsa_ctx_new` and `rsa_public_operation`. Odd moduli below 2048 bits,
+  `rsa_pkcs1_verify_sha384` and `rsa_pkcs1_verify_sha512` (v0.39, for X.509
+  certificate signatures), plus `rsa_ctx_new` and `rsa_public_operation`. Odd moduli below 2048 bits,
   even moduli, exponents below 3 or even and representatives >= n are rejected.
   Test-only `rsa_pss_verify_sha256_min_bits(..., 1024)` proves the RFC 8448
   certificate signature (the RFC key is 1024-bit; default rejects it).
@@ -277,10 +284,69 @@ moduli; correctness first, not constant-time, not for private-key operations.
 Proof: `scripts/test_sig.mjs` (`npm run test:sig`, also in `npm test`) checks
 249 assertions on native and Wasm (124 outputs each) against RFC 8032, RFC
 5903, RFC 6979, NIST CAVP, Node-generated RSA 2048/3072 keys, negative cases
-and the RFC 8448 section 3 CertificateVerify; timings are printed. Not covered:
-certificate parsing, trust store, handshake wiring, signing, P-384/P-521,
-SHA-384/512 schemes and SHA-1. `docs/signatures.html` has worked examples and
+and the RFC 8448 section 3 CertificateVerify; timings are printed. RSA PKCS#1 SHA-384/512 are checked by `test_x509`. Not covered:
+certificate parsing and trust store (in `std/x509`), handshake wiring, signing,
+P-384/P-521, TLS SHA-384/512 schemes and SHA-1. `docs/signatures.html` has worked examples and
 the honest status. Not safe to connect anywhere.
+
+## `std/x509` (C and Wasm, pure Velith, v0.39, D-0063)
+
+`import std::x509` loads `stdlib/x509.vel` with default alias `x509`. It
+imports only `std::crypto` and `std::sig`, has no native built-ins, network or
+clock calls, and runs on C and Wasm. It provides:
+
+- strict DER: `der_read_tlv`, `der_validate` and `parse_der_certificate` /
+  `parse_der_certificate_hex`; definite-length TLV only, rejecting indefinite
+  lengths, non-minimal lengths and tags, leading-zero long lengths, overruns,
+  trailing bytes and nesting beyond 16 with `Result` errors and no panics;
+- X.509 fields on `X509Certificate`: version, serial, inner/outer signature
+  algorithm OIDs, raw TBS bytes, issuer/subject DER and text, strict
+  UTCTime/GeneralizedTime validity as Unix seconds, SPKI (RSA with NULL
+  params as modulus/exponent, EC P-256 prime256v1 point, Ed25519), and
+  extensions basicConstraints (CA/pathLen), keyUsage, extendedKeyUsage
+  (serverAuth), subjectAltName (dNSName and iPAddress only), SKI and AKI;
+  unknown critical extensions and malformed SANs reject the certificate,
+  unknown non-critical extensions are ignored;
+- `certificate_verify_signature` / `certificate_verify_signature_by`:
+  checks the raw TBS bytes with the TBS algorithm and requires outer == inner;
+  RSA PKCS#1 v1.5 SHA-256/384/512 on 2048+ bit keys, ECDSA P-256 SHA-256 and
+  Ed25519 via `std::sig`; 1024-bit RSA parses but fails verification; P-384/
+  P-521, ECDSA SHA-384/512, RSA-PSS certificate signatures and SHA-1 are
+  rejected;
+- `certificate_valid_at(cert, unix_time, skew_seconds)`: caller-supplied
+  Unix time and explicit non-negative skew, rejecting not-yet-valid, expired
+  and negative-skew calls;
+- `match_hostname` and `match_ip_address` / `parse_ipv4`: ASCII only,
+  case-insensitive, non-ASCII IDNA rejected, ASCII A-labels matched as raw
+  bytes, exact or one left-most whole-label wildcard only, no partial/multi
+  label or `*.*` wildcards, wildcard suffix needs at least two labels,
+  iPAddress SAN must be 4 or 16 bytes, and no CN fallback at all;
+- `load_trust_store_pem` / `load_trust_store_der`: PEM CERTIFICATE blocks
+  (multiple blocks, CRLF and comments; bad base64 or markers rejected) or
+  one/concatenated DER certificates; empty stores are errors;
+- `verify_certificate_chain` / `verify_server_certificate`: leaf first, max 8
+  certificates, no loops, issuer/subject DER byte match, CA required on
+  issuers, leaf must not be a CA, pathLenConstraint honoured, signature
+  checked at every link, self-issued trust anchor self-signature checked,
+  validity checked for every certificate, AKI/SKI preference then signature
+  candidates, and the final certificate must be byte-identical to a
+  certificate in the caller's trust store (no hardcoded roots, no
+  accept-anything). `verify_server_certificate` also requires leaf keyUsage
+  digitalSignature (when present), EKU serverAuth (when present) and a
+  hostname match.
+
+Proof: `scripts/test_x509.mjs` (`npm run test:x509`, also in `npm test`)
+checks 313 assertions on native and Wasm against `testdata/x509/`: an OpenSSL
+test PKI (root, intermediate, leaf, wildcard/partial-wildcard/CN-only/client/
+CA-leaf/pathLen/non-CA/RSA-1024/EC/Ed25519/RSA SHA-384/RSA SHA-512 fixtures)
+and three real public roots (ISRG Root X1, GTS Root R1, DigiCert Global Root
+G2). Negatives cover expired, not-yet-valid, skew, wrong host, wildcard
+abuses, CN fallback refused, wrong issuer, out-of-order chain, missing
+intermediate, non-CA issuer, CA leaf, pathLen exceeded, tampered TBS,
+mismatched outer/inner algorithm, trailing bytes, huge lengths, deep nesting
+and 1024-bit RSA rejected by policy. Not covered: CRL/OCSP revocation,
+P-384/P-521 and ECDSA SHA-384/512 certificates, name constraints,
+Certificate Transparency, signing/key generation and TLS handshake wiring.
 
 ## `std/tls` (C and Wasm, pure Velith, v0.37, v0.38 CertificateVerify input, D-0061, D-0062)
 
@@ -329,9 +395,9 @@ checks 181 assertions on native against hard-coded RFC 8448 section 3 and
 section 5 vectors: intermediate secrets, Finished verify_data for both sides,
 byte-for-byte encrypted records, message/extension round-trips and negative
 record tests. `test_sig` adds CertificateVerify input and RFC 8448 section 3
-signature checks. Not covered: certificate parsing, signature wiring
-(verification is in `std::sig`), trust store, P-256 key_share wiring (P-256
-ECDH is in `std::sig`), P-384/P-521/ffdhe, PSK resumption/0-RTT, KeyUpdate key
+signature checks. Not covered: handshake certificate/signature wiring (verification is in
+`std::sig`, certificate parsing and trust store in `std::x509`), P-256
+key_share wiring (P-256 ECDH is in `std::sig`), P-384/P-521/ffdhe, PSK resumption/0-RTT, KeyUpdate key
 rotation, AES-GCM per-key usage limits, sockets and `https://` in `std/http`.
 `docs/tls.html` shows the decoded trace and honest status.
 

@@ -467,6 +467,22 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .money-table-wrap::-webkit-scrollbar-track{background:transparent}
 .money-table-wrap::-webkit-scrollbar-thumb{background:var(--line-strong); border:3px solid var(--surface-2); border-radius:999px}
 .money-table-wrap::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+.table-wrap{
+  margin-top:16px; max-width:100%; min-width:0; width:100%; box-sizing:border-box; max-height:360px;
+  overflow-x:auto; overflow-y:auto; border:1px solid var(--line); border-radius:var(--r-3);
+  background:var(--surface-2); scrollbar-color:var(--line-strong) transparent;
+  -webkit-overflow-scrolling:touch;
+}
+.table-wrap:focus-visible{outline:none; box-shadow:var(--ring)}
+.table-wrap::-webkit-scrollbar{width:10px; height:10px}
+.table-wrap::-webkit-scrollbar-track{background:transparent}
+.table-wrap::-webkit-scrollbar-thumb{background:var(--line-strong); border:3px solid var(--surface-2); border-radius:999px}
+.table-wrap::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+.table-wrap table{width:100%; border-collapse:collapse; font:400 12.5px/1.4 var(--mono)}
+.table-wrap th{text-align:left; padding:10px 12px; background:var(--surface); border-bottom:1px solid var(--line); font:500 10.5px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--faint)}
+.table-wrap td{padding:9px 12px; text-align:left; border-bottom:1px solid var(--line)}
+.table-wrap tbody tr:last-child td{border-bottom:0}
+.table-wrap tbody tr:nth-child(even) td{background:color-mix(in srgb, var(--surface) 45%, transparent)}
 .money-table{width:100%; min-width:520px; border-collapse:collapse; font:400 12.5px/1.4 var(--mono)}
 .money-table th{
   position:sticky; top:0; z-index:1; text-align:right; padding:10px 12px; background:var(--surface);

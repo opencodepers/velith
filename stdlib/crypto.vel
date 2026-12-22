@@ -2134,6 +2134,138 @@ fn sha512(data: List<Int>) -> List<Int> {
     return out
 }
 
+/// SHA-384 of a byte list. Returns 48 raw bytes as a List<Int> (0..255).
+/// Same SHA-512 compression with the SHA-384 IV and a 48-byte truncation.
+fn sha384(data: List<Int>) -> List<Int> {
+    let k = sha512_k()
+    var h0h = 3418070365
+    var h0l = 3238371032
+    var h1h = 1654270250
+    var h1l = 914150663
+    var h2h = 2438529370
+    var h2l = 812702999
+    var h3h = 355462360
+    var h3l = 4144912697
+    var h4h = 1731405415
+    var h4l = 4290775857
+    var h5h = 2394180231
+    var h5l = 1750603025
+    var h6h = 3675008525
+    var h6l = 1694076839
+    var h7h = 1203062813
+    var h7l = 3204075428
+    let padded = sha512_pad(data)
+    var offset = 0
+    while offset < len(padded) {
+        var w: List<U64> = []
+        var i = 0
+        while i < 16 {
+            let j = offset + i * 8
+            let whi = padded[j] * 16777216 + padded[j + 1] * 65536 + padded[j + 2] * 256 +
+                padded[j + 3]
+            let wlo = padded[j + 4] * 16777216 + padded[j + 5] * 65536 + padded[j + 6] * 256 +
+                padded[j + 7]
+            push(w, U64 { hi: whi, lo: wlo })
+            i = i + 1
+        }
+        while i < 80 {
+            let w15 = w[i - 15]
+            let w2 = w[i - 2]
+            var next = u64_add(w[i - 16], u64_small_sig0(w15))
+            next = u64_add(next, w[i - 7])
+            next = u64_add(next, u64_small_sig1(w2))
+            push(w, next)
+            i = i + 1
+        }
+        var a = U64 { hi: h0h, lo: h0l }
+        var b = U64 { hi: h1h, lo: h1l }
+        var c = U64 { hi: h2h, lo: h2l }
+        var d = U64 { hi: h3h, lo: h3l }
+        var e = U64 { hi: h4h, lo: h4l }
+        var f = U64 { hi: h5h, lo: h5l }
+        var g = U64 { hi: h6h, lo: h6l }
+        var h = U64 { hi: h7h, lo: h7l }
+        var r = 0
+        while r < 80 {
+            let kr = U64 { hi: k[r * 2], lo: k[r * 2 + 1] }
+            var t1 = u64_add(h, u64_sig1(e))
+            t1 = u64_add(t1, u64_ch(e, f, g))
+            t1 = u64_add(t1, kr)
+            t1 = u64_add(t1, w[r])
+            let t2 = u64_add(u64_sig0(a), u64_maj(a, b, c))
+            h = g
+            g = f
+            f = e
+            e = u64_add(d, t1)
+            d = c
+            c = b
+            b = a
+            a = u64_add(t1, t2)
+            r = r + 1
+        }
+        let s0 = U64 { hi: h0h, lo: h0l }
+        let s1 = U64 { hi: h1h, lo: h1l }
+        let s2 = U64 { hi: h2h, lo: h2l }
+        let s3 = U64 { hi: h3h, lo: h3l }
+        let s4 = U64 { hi: h4h, lo: h4l }
+        let s5 = U64 { hi: h5h, lo: h5l }
+        let s6 = U64 { hi: h6h, lo: h6l }
+        let s7 = U64 { hi: h7h, lo: h7l }
+        let n0 = u64_add(s0, a)
+        let n1 = u64_add(s1, b)
+        let n2 = u64_add(s2, c)
+        let n3 = u64_add(s3, d)
+        let n4 = u64_add(s4, e)
+        let n5 = u64_add(s5, f)
+        let n6 = u64_add(s6, g)
+        let n7 = u64_add(s7, h)
+        h0h = n0.hi
+        h0l = n0.lo
+        h1h = n1.hi
+        h1l = n1.lo
+        h2h = n2.hi
+        h2l = n2.lo
+        h3h = n3.hi
+        h3l = n3.lo
+        h4h = n4.hi
+        h4l = n4.lo
+        h5h = n5.hi
+        h5l = n5.lo
+        h6h = n6.hi
+        h6l = n6.lo
+        h7h = n7.hi
+        h7l = n7.lo
+        offset = offset + 128
+    }
+    var out: List<Int> = []
+    var words: List<U64> = []
+    push(words, U64 { hi: h0h, lo: h0l })
+    push(words, U64 { hi: h1h, lo: h1l })
+    push(words, U64 { hi: h2h, lo: h2l })
+    push(words, U64 { hi: h3h, lo: h3l })
+    push(words, U64 { hi: h4h, lo: h4l })
+    push(words, U64 { hi: h5h, lo: h5l })
+    push(words, U64 { hi: h6h, lo: h6l })
+    push(words, U64 { hi: h7h, lo: h7l })
+    var wi = 0
+    while wi < 6 {
+        push_word_be(out, words[wi].hi)
+        push_word_be(out, words[wi].lo)
+        wi = wi + 1
+    }
+    return out
+}
+
+/// Hex SHA-384 of UTF-8 text.
+fn sha384_hex(text: String) -> String {
+    return hex_encode(sha384(bytes_from_string(text)))
+}
+
+/// Hex SHA-384 of a byte list.
+fn sha384_bytes_hex(data: List<Int>) -> String {
+    return hex_encode(sha384(data))
+}
+
 /// Hex SHA-512 of UTF-8 text.
 fn sha512_hex(text: String) -> String {
     return hex_encode(sha512(bytes_from_string(text)))
