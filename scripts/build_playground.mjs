@@ -97,6 +97,13 @@ const presets = [
     entry: "main.vel",
     files: [{ name: "main.vel", source: repoFile("examples/playground/errors.vel") }],
   },
+  {
+    id: "collections",
+    name: "Map and Set",
+    description: "Counts words in a Map, lists keys in insertion order and removes duplicates with a Set.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/collections.vel") }],
+  },
 ];
 
 const virtualModules = {

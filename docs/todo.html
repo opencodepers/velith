@@ -89,6 +89,7 @@ entry = "src/main.vel"
       <ul class="app-points">
         <li><code>add &lt;text...&gt;</code>, <code>list [all|open|done]</code>, <code>done &lt;id&gt;</code>, <code>remove &lt;id&gt;</code>, <code>clear</code> and <code>help</code>.</li>
         <li>Items live in <code>todo.json</code> (change it with <code>--file &lt;path&gt;</code> or <code>VELITH_TODO_FILE</code>).</li>
+        <li>Since v0.16, <code>id_index</code> builds a <code>Map&lt;Int, Int&gt;</code> from 1-based ids to item indexes, and <code>done</code> and <code>remove</code> resolve ids with <code>ids.get(id)</code>.</li>
         <li><code>std/io</code> reads, writes and removes files, lists folders, and reads arguments, environment variables and standard input. Since v0.15, <code>read_file</code> and <code>write_file</code> return <code>Result</code>, and <code>?</code> passes read, write and JSON failures to the command handlers.</li>
         <li><code>std/json</code> parses and serializes JSON and edits objects and arrays. Since v0.15, <code>parse</code> returns <code>Result&lt;Json, String&gt;</code>; invalid JSON prints <code>todo: cannot load ...</code> with the reason and byte position and exits 1.</li>
         <li>Lists show open items first, sorted by title, then done items. Ids are 1-based and move down after <code>remove</code>.</li>

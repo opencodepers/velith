@@ -153,10 +153,7 @@ fn render(expenses: List<Expense>, current: String) {
     let list = web::by_id("expense-list")
     web::clear_children(list)
     var total = 0.0
-    var food = 0.0
-    var home = 0.0
-    var travel = 0.0
-    var other = 0.0
+    let totals: Map<String, Float> = Map::new()
     var count = 0
     var shown = 0
     var i = 0
@@ -164,15 +161,8 @@ fn render(expenses: List<Expense>, current: String) {
         let e = expenses[i]
         total = total + e.amount
         count = count + 1
-        if e.category == "Food" {
-            food = food + e.amount
-        } else if e.category == "Home" {
-            home = home + e.amount
-        } else if e.category == "Travel" {
-            travel = travel + e.amount
-        } else {
-            other = other + e.amount
-        }
+        let prior = totals.get_or(e.category, 0.0)
+        totals.insert(e.category, prior + e.amount)
         if current == "All" || e.category == current {
             web::append(list, expense_row(e, i))
             shown = shown + 1
@@ -195,10 +185,10 @@ fn render(expenses: List<Expense>, current: String) {
             "{from_int(shown)} of {from_int(count)} expenses shown",
         )
     }
-    web::set_text(web::by_id("total-food"), money(food))
-    web::set_text(web::by_id("total-home"), money(home))
-    web::set_text(web::by_id("total-travel"), money(travel))
-    web::set_text(web::by_id("total-other"), money(other))
+    web::set_text(web::by_id("total-food"), money(totals.get_or("Food", 0.0)))
+    web::set_text(web::by_id("total-home"), money(totals.get_or("Home", 0.0)))
+    web::set_text(web::by_id("total-travel"), money(totals.get_or("Travel", 0.0)))
+    web::set_text(web::by_id("total-other"), money(totals.get_or("Other", 0.0)))
     if count == 0 {
         web::set_text(web::by_id("expense-empty"), "No expenses yet. Add one above.")
     } else if shown == 0 {

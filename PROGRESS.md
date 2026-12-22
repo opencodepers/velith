@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.15.0).
+Last update: 2026-12-21 (v0.16.0).
 
 ## Current phase
 
@@ -43,13 +43,25 @@ adds proper error handling: `Result<T, E>` and `Option<T>` as built-in
 generic enums, the `?` operator with clear diagnostics, `unwrap`/`expect`
 and `panic` on C and Wasm, honest fallible `parse_int`/`parse_float`,
 `std/io`, `std/json` and `web::fetch` APIs, updated todo/budget/weather
-code, nine playground presets and a teaching page with five examples. Next
-is the rest of Phase 2 and Phase 5: registry packages and lockfile,
-debugger, language server, `pub` visibility, and GPU back ends when
-hardware is available.
+code, nine playground presets and a teaching page with five examples. v0.16
+adds real collections: `Map<K, V>` and `Set<T>` built-in hash collections
+with insertion-ordered iteration, `String`/`Int`/`Float` keys, C and Wasm
+back ends, flat Wasm memory over 100,000 create/insert/remove/drop
+iterations, updated todo/budget code, a word-frequency page and a tenth
+playground preset. Next is the rest of Phase 2 and Phase 5: registry
+packages and lockfile, debugger, language server, `pub` visibility, and GPU
+back ends when hardware is available.
 
 ## Done
 
+- v0.16.0: `Map<K, V>` and `Set<T>` built-in hash collections with
+  insertion order, `String`/`Int`/`Float` keys and E0328 diagnostics,
+  reference semantics, C generic table and Wasm reference-counted table with
+  flat memory over 100,000 create/insert/remove/drop iterations; todo id
+  lookup and budget category totals use Map; word-frequency demo
+  `demos/wordfreq.vel` + `docs/wordfreq.html`; playground `collections`
+  preset (ten total, bundle 258,401 bytes); spec chapter 17, D-0039;
+  229 tests and 745 demo assertions.
 - v0.15.0: `Result<T, E>` and `Option<T>` built-in generic enums with
   payloads (`Ok`, `Err`, `Some`, `None`), `expr?` for Result and Option with
   E0327/E0301 return-type diagnostics and suggestions, `unwrap`/`expect`

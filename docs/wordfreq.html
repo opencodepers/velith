@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Word frequency · Velith</title>
+  <meta name="description" content="Count words in a text sample with Map and Set, written in Velith and compiled to WebAssembly. See real totals and the most common words.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>word frequency</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="budget.html">Budget</a>
+      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Demo / Built in Velith · v0.16.0</p>
+    <h1 class="display">Count the words, <em>not the loops.</em></h1>
+    <p class="lead">This page runs <code>wordfreq.wasm</code>. It splits your text into words, counts each word in a <code>Map&lt;String, Int&gt;</code>, tracks distinct words in a <code>Set&lt;String&gt;</code>, and prints the most common words first.</p>
+    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/wordfreq.vel">wordfreq.vel source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>
+
+    <div class="tool-grid app-layout">
+      <section class="tool-card" aria-labelledby="wf-title">
+        <div class="tool-head">
+          <span class="label" id="wf-title">Text sample</span>
+          <span class="meta">Map + Set in Wasm</span>
+        </div>
+        <label class="sr-only" for="wordfreq-text">Text to analyze</label>
+        <textarea id="wordfreq-text" class="wordfreq-input" rows="6" autocomplete="off" spellcheck="false" aria-describedby="wordfreq-status">the quick brown fox jumps over the lazy dog. The dog barks, and the fox runs. A quick fox is still a fox.</textarea>
+        <div class="actions wordfreq-actions">
+          <button class="btn accent" id="wordfreq-run" type="button">Count words</button>
+          <button class="btn ghost" id="wordfreq-reset" type="button">Reset sample</button>
+        </div>
+        <p id="wordfreq-status" class="label app-meta" aria-live="polite">Loading wordfreq.wasm...</p>
+        <pre class="code-block wordfreq-output" aria-label="Word frequency output"><code id="wordfreq-output" aria-live="polite">Loading...</code></pre>
+      </section>
+
+      <aside class="tool-card app-side" aria-labelledby="wf-how-title">
+        <div class="tool-head">
+          <span class="label" id="wf-how-title">How it counts</span>
+          <span class="meta">demos/wordfreq.vel</span>
+        </div>
+        <ul class="app-notes">
+          <li><code>normalize</code> replaces newlines, tabs, commas, semicolons and colons with spaces, then <code>split</code> breaks the text into raw words.</li>
+          <li><code>clean_word</code> lowercases each word and keeps only ASCII letters, digits and apostrophes.</li>
+          <li><code>Map&lt;String, Int&gt;</code> holds the count for each word. <code>get_or(word, 0)</code> reads the old count and <code>insert</code> replaces it with the new count.</li>
+          <li><code>Set&lt;String&gt;</code> holds each distinct word once, so <code>length()</code> gives the unique count and <code>to_list()</code> checks which words repeat.</li>
+          <li><code>keys()</code> returns the map keys in insertion order. The demo sorts that list by count and then by word, so the output is stable.</li>
+        </ul>
+        <p class="app-hint">Edit the sample and press Count words. All numbers and rankings come from the running Wasm build; no counting happens in JavaScript.</p>
+      </aside>
+    </div>
+
+    <footer class="foot">
+      <span>velith demo · prose that runs</span>
+      <span><a href="app.html">Tasks app</a> · <a href="budget.html">Budget app</a> · <a href="todo.html">Todo CLI</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var sample = "the quick brown fox jumps over the lazy dog. The dog barks, and the fox runs. A quick fox is still a fox.";
+      var input = document.getElementById("wordfreq-text");
+      var runBtn = document.getElementById("wordfreq-run");
+      var resetBtn = document.getElementById("wordfreq-reset");
+      var status = document.getElementById("wordfreq-status");
+      var output = document.getElementById("wordfreq-output");
+      var program = null;
+      function run() {
+        if (!program) return;
+        try {
+          var ptr = program.call("analyze", program.writeString(input.value));
+          output.textContent = program.readString(ptr);
+          status.textContent = "Counted in Wasm memory.";
+        } catch (err) {
+          status.textContent = "The word counter stopped: " + (err && err.message ? err.message : String(err));
+        }
+      }
+      resetBtn.addEventListener("click", function () {
+        input.value = sample;
+        run();
+        status.textContent = "Sample restored.";
+      });
+      runBtn.addEventListener("click", run);
+      fetch("demos/wordfreq.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          program = Velith.instantiate(bytes, null, {});
+          run();
+        })
+        .catch(function () {
+          status.textContent = "The word frequency demo did not load. Reload the page to try again.";
+        });
+    })();
+  </script>
+</body>
+</html>

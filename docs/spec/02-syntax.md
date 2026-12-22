@@ -168,7 +168,10 @@ for x in xs {
 }
 ```
 
-`for x in list_expr { ... }` visits each element of a `List<T>` in order. The
+`for x in list_expr { ... }` visits each element of a `List<T>` in order. Map and
+Set values are not lists; use `for key in map.keys()` or `for value in set.to_list()`
+(chapter 17). There is no tuple destructuring, so `for (key, value) in map` is not
+supported. The
 list expression is evaluated once before the loop. The loop variable `x` is
 immutable and has type `T`; it hides any outer `x` while the body runs.
 `break` and `continue` work as in `while`. The list is not changed by the

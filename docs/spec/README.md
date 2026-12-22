@@ -24,6 +24,7 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md) | `velith.toml` projects, `velith init`, project-mode build/run, local path dependencies, `std/io`, `std/json`, `from_codepoint` and the todo CLI (v0.13) |
 | [15-browser-storage-fetch-timers.md](15-browser-storage-fetch-timers.md) | Browser storage, `web::fetch` callbacks with timeout, timers with cancel, budget persistence/reset, the live weather page and the playground `live` preset (v0.14) |
 | [16-error-handling.md](16-error-handling.md) | `Result<T, E>`, `Option<T>`, `?`, `unwrap`/`expect`/`panic`, fallible `parse_*`/`io`/`json`/`fetch` and the v0.15 migration notes |
+| [17-collections.md](17-collections.md) | `Map<K, V>` and `Set<T>` methods, key types, insertion order, Wasm memory, diagnostics and the v0.16 word-frequency demo |
 
 ## Status words used in this spec
 

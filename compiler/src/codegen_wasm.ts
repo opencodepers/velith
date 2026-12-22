@@ -18,7 +18,7 @@
 
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-import { exprType, isFnType, listElemType, parseFnType } from "./ir.ts";
+import { exprType, isFnType, listElemType, isMapType, isSetType, mapTypeParts, setElemType, keyKindOf, parseFnType } from "./ir.ts";
 import { WEB_CALLBACK_OPS, WEB_FUNCTION_ORDER, WEB_FUNCTIONS, webImportName } from "./web.ts";
 
 const I32 = 0x7f;
@@ -272,6 +272,18 @@ class Code {
     this.uleb(offset);
   }
 
+  loadF64(offset = 0): void {
+    this.byte(0x2b);
+    this.uleb(3);
+    this.uleb(offset);
+  }
+
+  storeF64(offset = 0): void {
+    this.byte(0x39);
+    this.uleb(3);
+    this.uleb(offset);
+  }
+
   load8u(offset = 0): void {
     this.byte(0x2d);
     this.uleb(0);
@@ -326,7 +338,16 @@ type HelperName =
   | "list_pop"
   | "list_insert"
   | "list_remove"
-  | "drop_closure";
+  | "drop_closure"
+  | "map_new"
+  | "map_hash"
+  | "map_find"
+  | "map_grow"
+  | "map_insert"
+  | "map_get"
+  | "map_remove"
+  | "map_len"
+  | "map_collect";
 
 const RUNTIME_ORDER: HelperName[] = [
   "alloc",
@@ -346,6 +367,15 @@ const RUNTIME_ORDER: HelperName[] = [
   "list_insert",
   "list_remove",
   "drop_closure",
+  "map_new",
+  "map_hash",
+  "map_find",
+  "map_grow",
+  "map_insert",
+  "map_get",
+  "map_remove",
+  "map_len",
+  "map_collect",
 ];
 
 type HelperIndices = Record<HelperName, number>;
@@ -1161,6 +1191,918 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     bodies.push(bodyBytes([I32], c));
   }
 
+
+  // ---- v0.16 Map/Set hash table helpers ----
+  // Payload layout (80 bytes, all fields i64 slots):
+  //   0 len, 8 cap, 16 keysPtr, 24 valsPtr, 32 bucketsPtr, 40 bucketCap,
+  //   48 kind (0 Int, 1 Float, 2 String), 56 scratchOldKey, 64 scratchOldVal,
+  //   72 scratchFoundVal. Keys/vals arrays hold one 8-byte slot per entry.
+
+  // map_new(kind) -> map pointer
+  {
+    const c = new Code();
+    c.i32(80);
+    c.call(h.alloc);
+    c.lset(1);
+    for (const off of [0, 8, 16, 24, 32, 40, 48, 56, 64, 72]) {
+      c.lget(1);
+      c.i64(0n);
+      c.store64(off);
+    }
+    c.lget(1);
+    c.lget(0);
+    c.store64(48);
+    c.lget(1);
+    bodies.push(bodyBytes([I32], c));
+  }
+
+  // map_hash(kind, keyBits) -> i64
+  {
+    const c = new Code();
+    // if kind == 2: FNV-1a over String UTF-8 bytes
+    c.lget(0);
+    c.i64(2n);
+    c.op(0x51);
+    c.ifVoid();
+    c.lget(1);
+    c.op(0xa7);
+    c.load32(0);
+    c.op(0xad);
+    c.lset(4);
+    c.i64(0x14650fb0739d0383n);
+    c.lset(2);
+    c.i64(0n);
+    c.lset(3);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(3);
+    c.lget(4);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(2);
+    c.lget(1);
+    c.op(0xa7);
+    c.lget(3);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load8u(0);
+    c.op(0xad);
+    c.op(0x85);
+    c.i64(0x100000001b3n);
+    c.op(0x7e);
+    c.lset(2);
+    c.lget(3);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(3);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(2);
+    c.op(0x0f);
+    c.end();
+    // non-String: normalize -0.0 bits, then mix
+    c.lget(1);
+    c.lset(2);
+    c.lget(0);
+    c.i64(1n);
+    c.op(0x51);
+    c.ifVoid();
+    c.lget(2);
+    c.i64(-9223372036854775808n);
+    c.op(0x51);
+    c.ifVoid();
+    c.i64(0n);
+    c.lset(2);
+    c.end();
+    c.end();
+    // x ^= x >>> 30; x *= C1; x ^= x >>> 27; x *= C2; x ^= x >>> 31
+    c.lget(2);
+    c.lget(2);
+    c.i64(30n);
+    c.op(0x88);
+    c.op(0x85);
+    c.lset(2);
+    c.lget(2);
+    c.i64(0xbf58476d1ce4e5b9n);
+    c.op(0x7e);
+    c.lset(2);
+    c.lget(2);
+    c.lget(2);
+    c.i64(27n);
+    c.op(0x88);
+    c.op(0x85);
+    c.lset(2);
+    c.lget(2);
+    c.i64(0x94d049bb133111ebn);
+    c.op(0x7e);
+    c.lset(2);
+    c.lget(2);
+    c.lget(2);
+    c.i64(31n);
+    c.op(0x88);
+    c.op(0x85);
+    c.lset(2);
+    c.lget(2);
+    bodies.push(bodyBytes([I64, I64, I64], c));
+  }
+
+  // map_find(map, keyBits) -> entry index + 1, or 0 when absent
+  {
+    const c = new Code();
+    const emitKeyAt = (slotLocal: number, oneBased: boolean): void => {
+      c.lget(0);
+      c.load64(16);
+      c.op(0xa7);
+      c.lget(slotLocal);
+      if (oneBased) {
+        c.i64(1n);
+        c.op(0x7d);
+      }
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+    };
+    c.lget(0);
+    c.load64(40);
+    c.i64(0n);
+    c.op(0x51);
+    c.ifVoid();
+    c.i32(0);
+    c.op(0x0f);
+    c.end();
+    c.lget(0);
+    c.load64(40);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(2);
+    c.lget(0);
+    c.load64(48);
+    c.lget(1);
+    c.call(h.map_hash);
+    c.lget(2);
+    c.op(0x83);
+    c.lset(3);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lget(3);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.load32(0);
+    c.op(0xad);
+    c.lset(4);
+    c.lget(4);
+    c.i64(0n);
+    c.op(0x51);
+    c.ifVoid();
+    c.i32(0);
+    c.op(0x0f);
+    c.end();
+    // key equality by kind
+    c.lget(0);
+    c.load64(48);
+    c.i64(2n);
+    c.op(0x51);
+    c.ifResult(I32);
+    emitKeyAt(4, true);
+    c.load64(0);
+    c.op(0xa7);
+    c.lget(1);
+    c.op(0xa7);
+    c.call(h.eq);
+    c.elseOp();
+    c.lget(0);
+    c.load64(48);
+    c.i64(1n);
+    c.op(0x51);
+    c.ifResult(I32);
+    emitKeyAt(4, true);
+    c.loadF64(0);
+    c.lget(1);
+    c.op(0xbf);
+    c.op(0x61);
+    c.elseOp();
+    emitKeyAt(4, true);
+    c.load64(0);
+    c.lget(1);
+    c.op(0x51);
+    c.end();
+    c.end();
+    c.ifVoid();
+    c.lget(4);
+    c.op(0xa7);
+    c.op(0x0f);
+    c.end();
+    c.lget(3);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lget(2);
+    c.op(0x83);
+    c.lset(3);
+    c.br(0);
+    c.end();
+    c.end();
+    c.i32(0);
+    bodies.push(bodyBytes([I64, I64, I64], c));
+  }
+
+  // map_grow(map): grow buckets / entry arrays and rehash
+  {
+    const c = new Code();
+    // locals start at 1: 1 newBucketCap i64, 2 nextBuckets i32, 3 oldPtr i32,
+    // 4 i i64, 5 newCap i64, 6 newKeys i32, 7 newVals i32, 8 b i64, 9 mask i64
+    c.lget(0);
+    c.load64(40);
+    c.i64(0n);
+    c.op(0x51);
+    c.lget(0);
+    c.load64(0);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lget(0);
+    c.load64(40);
+    c.i64(3n);
+    c.op(0x7e);
+    c.i64(4n);
+    c.op(0x7f);
+    c.op(0x55);
+    c.op(0x72);
+    c.ifVoid();
+    c.lget(0);
+    c.load64(40);
+    c.i64(0n);
+    c.op(0x51);
+    c.ifResult(I64);
+    c.i64(8n);
+    c.elseOp();
+    c.lget(0);
+    c.load64(40);
+    c.i64(2n);
+    c.op(0x7e);
+    c.end();
+    c.lset(1);
+    c.lget(1);
+    c.i64(4n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.call(h.alloc);
+    c.lset(2);
+    c.i64(0n);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.lget(1);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(2);
+    c.lget(4);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.i32(0);
+    c.store32(0);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(1);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(9);
+    c.i64(0n);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.lget(0);
+    c.load64(0);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(0);
+    c.load64(48);
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lget(4);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.call(h.map_hash);
+    c.lget(9);
+    c.op(0x83);
+    c.lset(8);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(2);
+    c.lget(8);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.load32(0);
+    c.op(0x45);
+    c.ifVoid();
+    c.lget(2);
+    c.lget(8);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.op(0xa7);
+    c.store32(0);
+    c.br(2);
+    c.elseOp();
+    c.lget(8);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lget(9);
+    c.op(0x83);
+    c.lset(8);
+    c.br(1);
+    c.end();
+    c.end();
+    c.end();
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lset(3);
+    c.lget(3);
+    c.ifVoid();
+    c.lget(3);
+    c.call(h.free_raw);
+    c.end();
+    c.lget(0);
+    c.lget(2);
+    c.op(0xad);
+    c.store64(32);
+    c.lget(0);
+    c.lget(1);
+    c.store64(40);
+    c.end();
+    // grow entries if len == cap
+    c.lget(0);
+    c.load64(0);
+    c.lget(0);
+    c.load64(8);
+    c.op(0x51);
+    c.ifVoid();
+    c.lget(0);
+    c.load64(8);
+    c.i64(0n);
+    c.op(0x51);
+    c.ifResult(I64);
+    c.i64(4n);
+    c.elseOp();
+    c.lget(0);
+    c.load64(8);
+    c.i64(2n);
+    c.op(0x7e);
+    c.end();
+    c.lset(5);
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.call(h.alloc);
+    c.lset(6);
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lset(3);
+    c.lget(3);
+    c.ifVoid();
+    c.lget(6);
+    c.lget(3);
+    c.lget(0);
+    c.load64(0);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.call(h.memcpy);
+    c.lget(3);
+    c.call(h.free_raw);
+    c.end();
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.call(h.alloc);
+    c.lset(7);
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lset(3);
+    c.lget(3);
+    c.ifVoid();
+    c.lget(7);
+    c.lget(3);
+    c.lget(0);
+    c.load64(0);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.call(h.memcpy);
+    c.lget(3);
+    c.call(h.free_raw);
+    c.end();
+    c.lget(0);
+    c.lget(6);
+    c.op(0xad);
+    c.store64(16);
+    c.lget(0);
+    c.lget(7);
+    c.op(0xad);
+    c.store64(24);
+    c.lget(0);
+    c.lget(5);
+    c.store64(8);
+    c.end();
+    bodies.push(bodyBytes([I64, I32, I32, I64, I64, I32, I32, I64, I64], c));
+  }
+
+  // map_insert(map, keyBits, valBits) -> 1 when replaced, 0 when new
+  {
+    const c = new Code();
+    // locals 4 slot i32, 5 idx i64, 6 b i64, 7 mask i64, 8 tmp i64
+    c.lget(0);
+    c.call(h.map_grow);
+    c.lget(0);
+    c.lget(1);
+    c.call(h.map_find);
+    c.lset(4);
+    c.lget(4);
+    c.ifVoid();
+    c.lget(4);
+    c.op(0xad);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(5);
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(8);
+    c.lget(0);
+    c.lget(8);
+    c.store64(64);
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lget(2);
+    c.store64(0);
+    c.i32(1);
+    c.op(0x0f);
+    c.elseOp();
+    c.lget(0);
+    c.load64(0);
+    c.lset(5);
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lget(1);
+    c.store64(0);
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lget(2);
+    c.store64(0);
+    c.lget(0);
+    c.lget(5);
+    c.i64(1n);
+    c.op(0x7c);
+    c.store64(0);
+    c.lget(0);
+    c.load64(40);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(7);
+    c.lget(0);
+    c.load64(48);
+    c.lget(1);
+    c.call(h.map_hash);
+    c.lget(7);
+    c.op(0x83);
+    c.lset(6);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lget(6);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.load32(0);
+    c.op(0x45);
+    c.ifVoid();
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lget(6);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.lget(5);
+    c.i64(1n);
+    c.op(0x7c);
+    c.op(0xa7);
+    c.store32(0);
+    c.br(2);
+    c.elseOp();
+    c.lget(6);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lget(7);
+    c.op(0x83);
+    c.lset(6);
+    c.br(1);
+    c.end();
+    c.end();
+    c.end();
+    c.i32(0);
+    c.op(0x0f);
+    c.end();
+    c.i32(0);
+    bodies.push(bodyBytes([I64, I32, I64, I64, I64, I64], c));
+  }
+
+  // map_get(map, keyBits) -> 1 when found (value slot written at offset 72)
+  {
+    const c = new Code();
+    // locals 2 slot i32, 3 idx i64, 4 val i64
+    c.lget(0);
+    c.lget(1);
+    c.call(h.map_find);
+    c.lset(2);
+    c.lget(2);
+    c.ifVoid();
+    c.lget(2);
+    c.op(0xad);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(3);
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(3);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(4);
+    c.lget(0);
+    c.lget(4);
+    c.store64(72);
+    c.i32(1);
+    c.op(0x0f);
+    c.end();
+    c.i32(0);
+    bodies.push(bodyBytes([I32, I64, I64], c));
+  }
+
+  // map_remove(map, keyBits) -> 1 when removed (old key at 56, old value at 64)
+  {
+    const c = new Code();
+    // locals 2 slot i32, 3 idx i64, 4 i/j i64, 5 b i64, 6 mask i64, 7 tmp i64, 8 cap i64
+    c.lget(0);
+    c.lget(1);
+    c.call(h.map_find);
+    c.lset(2);
+    c.lget(2);
+    c.op(0x45);
+    c.ifVoid();
+    c.i32(0);
+    c.op(0x0f);
+    c.end();
+    c.lget(2);
+    c.op(0xad);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(3);
+    // save old key
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lget(3);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(7);
+    c.lget(0);
+    c.lget(7);
+    c.store64(56);
+    // save old value
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(3);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(7);
+    c.lget(0);
+    c.lget(7);
+    c.store64(64);
+    // shift entries left
+    c.lget(3);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lget(0);
+    c.load64(0);
+    c.op(0x59);
+    c.brIf(1);
+    // keys[i] = keys[i+1]
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(7);
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lget(4);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lget(7);
+    c.store64(0);
+    // vals[i] = vals[i+1]
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(7);
+    c.lget(0);
+    c.load64(24);
+    c.op(0xa7);
+    c.lget(4);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.lget(7);
+    c.store64(0);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(0);
+    c.lget(0);
+    c.load64(0);
+    c.i64(1n);
+    c.op(0x7d);
+    c.store64(0);
+    // rebuild buckets
+    c.lget(0);
+    c.load64(40);
+    c.lset(8);
+    c.lget(8);
+    c.i64(0n);
+    c.op(0x55);
+    c.ifVoid();
+    c.lget(8);
+    c.i64(1n);
+    c.op(0x7d);
+    c.lset(6);
+    c.i64(0n);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.lget(8);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lget(4);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.i32(0);
+    c.store32(0);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.i64(0n);
+    c.lset(4);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(4);
+    c.lget(0);
+    c.load64(0);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(0);
+    c.load64(48);
+    c.lget(0);
+    c.load64(16);
+    c.op(0xa7);
+    c.lget(4);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.call(h.map_hash);
+    c.lget(6);
+    c.op(0x83);
+    c.lset(5);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lget(5);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.load32(0);
+    c.op(0x45);
+    c.ifVoid();
+    c.lget(0);
+    c.load64(32);
+    c.op(0xa7);
+    c.lget(5);
+    c.op(0xa7);
+    c.i32(4);
+    c.op(0x6c);
+    c.op(0x6a);
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.op(0xa7);
+    c.store32(0);
+    c.br(2);
+    c.elseOp();
+    c.lget(5);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lget(6);
+    c.op(0x83);
+    c.lset(5);
+    c.br(1);
+    c.end();
+    c.end();
+    c.end();
+    c.lget(4);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(4);
+    c.br(0);
+    c.end();
+    c.end();
+    c.end();
+    c.i32(1);
+    bodies.push(bodyBytes([I32, I64, I64, I64, I64, I64, I64], c));
+  }
+
+  // map_len(map) -> i64
+  {
+    const c = new Code();
+    c.lget(0);
+    c.load64(0);
+    bodies.push(bodyBytes([], c));
+  }
+
+  // map_collect(map, which, heap) -> new List pointer
+  {
+    const c = new Code();
+    // locals 3 list i32, 4 len i64, 5 i i64, 6 slot i64
+    c.call(h.list_new);
+    c.lset(3);
+    c.lget(0);
+    c.load64(0);
+    c.lset(4);
+    c.i64(0n);
+    c.lset(5);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(5);
+    c.lget(4);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(1);
+    c.ifResult(I64);
+    c.lget(0);
+    c.load64(24);
+    c.elseOp();
+    c.lget(0);
+    c.load64(16);
+    c.end();
+    c.op(0xa7);
+    c.lget(5);
+    c.i64(8n);
+    c.op(0x7e);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load64(0);
+    c.lset(6);
+    c.lget(2);
+    c.ifVoid();
+    c.lget(6);
+    c.i64(0n);
+    c.op(0x52);
+    c.ifVoid();
+    c.lget(6);
+    c.op(0xa7);
+    c.call(h.retain);
+    c.op(0xad);
+    c.lset(6);
+    c.end();
+    c.end();
+    c.lget(3);
+    c.lget(6);
+    c.call(h.list_push);
+    c.lget(5);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(5);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(3);
+    bodies.push(bodyBytes([I32, I64, I64, I64], c));
+  }
+
   return bodies;
 }
 
@@ -1173,7 +2115,7 @@ function isEnumName(t: IrType, mod: IrModule): boolean {
 }
 
 function isHeapType(t: IrType, mod: IrModule): boolean {
-  return t === "String" || t.startsWith("List<") || isStructName(t, mod) || isEnumName(t, mod) || isFnType(t);
+  return t === "String" || t.startsWith("List<") || isMapType(t) || isSetType(t) || isStructName(t, mod) || isEnumName(t, mod) || isFnType(t);
 }
 
 function valtypeOf(t: IrType, mod: IrModule): number | null {
@@ -1236,6 +2178,15 @@ function unsupportedType(t: IrType, mod: IrModule): string | null {
   if (t === "Int" || t === "Float" || t === "Bool" || t === "Unit" || t === "String") return null;
   if (t.startsWith("List<")) {
     const elem = listElemType(t);
+    return elem === null ? `the Wasm back end does not support the type \`${t}\`` : unsupportedType(elem, mod);
+  }
+  if (isMapType(t)) {
+    const parts = mapTypeParts(t);
+    if (!parts) return `the Wasm back end does not support the type \`${t}\``;
+    return unsupportedType(parts.key, mod) ?? unsupportedType(parts.value, mod);
+  }
+  if (isSetType(t)) {
+    const elem = setElemType(t);
     return elem === null ? `the Wasm back end does not support the type \`${t}\`` : unsupportedType(elem, mod);
   }
   if (isStructName(t, mod) || isEnumName(t, mod) || isFnType(t)) return null;
@@ -1368,6 +2319,13 @@ function rejectUnsupported(mod: IrModule): void {
         ensure(e.elemType, e.pos);
         checkExpr(e.list);
         checkExpr(e.value);
+        return;
+      case "collection":
+        ensure(e.type, e.pos);
+        ensure(e.keyType, e.pos);
+        ensure(e.valueType, e.pos);
+        if (e.base) checkExpr(e.base);
+        for (const a of e.args) checkExpr(a);
         return;
       case "web":
         ensure(e.type, e.pos);
@@ -2997,6 +3955,362 @@ class WasmFunction {
     this.getLocal(acc);
   }
 
+  collection(e: Extract<IrExpr, { kind: "collection" }>): void {
+    const keyType = e.keyType;
+    const valType = e.valueType;
+    const keyHeap = this.isHeap(keyType);
+    const valHeap = this.isHeap(valType);
+    if (e.op === "new") {
+      this.i64(BigInt(keyKindOf(keyType)));
+      this.callHelper("map_new");
+      return;
+    }
+    const mapType = exprType(e.base!);
+    this.expr(e.base!);
+    const m = this.declareTemp(mapType);
+    this.setLocal(m);
+    const evalTyped = (arg: IrExpr, t: IrType): number => {
+      this.expr(arg);
+      const loc = this.declareTemp(t === "Unit" ? "Int" : t);
+      if (t === "Unit") this.i64(0n);
+      this.setLocal(loc);
+      return loc;
+    };
+    const pushBits = (loc: number, t: IrType): void => {
+      if (t === "Unit") {
+        this.i64(0n);
+      } else if (t === "Int") {
+        this.getLocal(loc);
+      } else if (t === "Float") {
+        this.getLocal(loc);
+        this.op(0xbd);
+      } else if (t === "Bool" || t === "String" || this.isHeap(t)) {
+        if (t === "Bool" || t === "String" || this.isHeap(t)) {
+          if (t === "Bool") {
+            this.getLocal(loc);
+            this.op(0xad);
+          } else if (t === "String" || this.isHeap(t)) {
+            this.getLocal(loc);
+            this.op(0xad);
+          }
+        }
+      } else {
+        this.i64(0n);
+      }
+    };
+    const bitsOf = (arg: IrExpr, t: IrType): { typed: number; bits: number } => {
+      const typed = evalTyped(arg, t);
+      const bits = this.declareTemp("Int");
+      pushBits(typed, t);
+      this.setLocal(bits);
+      return { typed, bits };
+    };
+    const dropLocal = (loc: number, t: IrType): void => {
+      if (t !== "Unit" && this.isHeap(t)) {
+        this.getLocal(loc);
+        this.dropTop(t);
+      }
+    };
+    const loadScratch = (off: number, t: IrType, clone: boolean): number => {
+      if (t === "Unit") {
+        const loc = this.declareTemp("Int");
+        this.i64(0n);
+        this.setLocal(loc);
+        return loc;
+      }
+      const loc = this.declareTemp(t);
+      this.getLocal(m);
+      this.w.load64(off);
+      if (t === "Int") {
+        // already i64
+      } else if (t === "Float") {
+        this.op(0xbf);
+      } else if (t === "Bool" || this.isHeap(t)) {
+        this.op(0xa7);
+        if (clone && this.isHeap(t)) this.cloneTop(t);
+      }
+      this.setLocal(loc);
+      return loc;
+    };
+    const dropOldKey = (): void => {
+      if (keyHeap) {
+        const loc = this.declareTemp(keyType);
+        this.getLocal(m);
+        this.w.load64(56);
+        this.op(0xa7);
+        this.setLocal(loc);
+        this.getLocal(loc);
+        this.dropTop(keyType);
+      }
+    };
+    const storeOption = (found: number, val: () => number, t: IrType): number => {
+      const box = this.declareTemp(e.type);
+      this.i32(enumSize(this.mod, e.type));
+      this.callHelper("alloc");
+      this.setLocal(box);
+      this.getLocal(found);
+      this.ifVoid();
+      this.getLocal(box);
+      this.i32(0);
+      this.w.store32(0);
+      const valLoc = val();
+      this.getLocal(box);
+      this.i32(SLOT);
+      this.op(0x6a);
+      if (t === "Unit") this.i64(0n);
+      else this.getLocal(valLoc);
+      if (t === "Unit") this.w.store64(0);
+      else this.emitStoreAt(t);
+      this.elseOp();
+      this.getLocal(box);
+      this.i32(1);
+      this.w.store32(0);
+      this.getLocal(box);
+      this.i32(SLOT);
+      this.op(0x6a);
+      this.i64(0n);
+      this.w.store64(0);
+      this.end();
+      return box;
+    };
+    const finishDropMap = (): void => {
+      this.getLocal(m);
+      this.dropTop(mapType);
+    };
+    if (e.op === "insert" || e.op === "add") {
+      const key = bitsOf(e.args[0]!, keyType);
+      let valBits = 0;
+      let valLoc = 0;
+      if (e.op === "insert") {
+        const val = bitsOf(e.args[1]!, valType);
+        valBits = val.bits;
+        valLoc = val.typed;
+      } else {
+        valBits = this.declareTemp("Int");
+        this.i64(1n);
+        this.setLocal(valBits);
+      }
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.getLocal(valBits);
+      this.callHelper("map_insert");
+      const found = this.declareTemp("Bool");
+      this.setLocal(found);
+      // If the key already existed, the new key was not moved into the table.
+      this.getLocal(found);
+      this.ifVoid();
+      dropLocal(key.typed, keyType);
+      if (e.op === "insert" && valHeap) {
+        const old = loadScratch(64, valType, false);
+        dropLocal(old, valType);
+      }
+      this.end();
+      if (e.op === "insert" && valHeap) void valLoc;
+      finishDropMap();
+      return;
+    }
+    if (e.op === "get") {
+      const key = bitsOf(e.args[0]!, keyType);
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.callHelper("map_get");
+      const found = this.declareTemp("Bool");
+      this.setLocal(found);
+      dropLocal(key.typed, keyType);
+      const box = storeOption(
+        found,
+        () => loadScratch(72, valType, true),
+        valType,
+      );
+      finishDropMap();
+      this.getLocal(box);
+      return;
+    }
+    if (e.op === "get_or") {
+      const key = bitsOf(e.args[0]!, keyType);
+      const def = evalTyped(e.args[1]!, valType);
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.callHelper("map_get");
+      const found = this.declareTemp("Bool");
+      this.setLocal(found);
+      const res = this.declareTemp(valType === "Unit" ? "Int" : valType);
+      this.getLocal(found);
+      this.ifVoid();
+      const foundVal = loadScratch(72, valType, true);
+      this.getLocal(foundVal);
+      this.setLocal(res);
+      dropLocal(def, valType);
+      this.elseOp();
+      this.getLocal(def);
+      this.setLocal(res);
+      this.end();
+      dropLocal(key.typed, keyType);
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
+    if (e.op === "remove") {
+      const key = bitsOf(e.args[0]!, keyType);
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.callHelper("map_remove");
+      const found = this.declareTemp("Bool");
+      this.setLocal(found);
+      dropLocal(key.typed, keyType);
+      if (e.container === "map") {
+        const box = storeOption(
+          found,
+          () => {
+            dropOldKey();
+            return loadScratch(64, valType, false);
+          },
+          valType,
+        );
+        finishDropMap();
+        this.getLocal(box);
+      } else {
+        this.getLocal(found);
+        this.ifVoid();
+        dropOldKey();
+        this.end();
+        finishDropMap();
+        this.getLocal(found);
+      }
+      return;
+    }
+    if (e.op === "contains") {
+      const key = bitsOf(e.args[0]!, keyType);
+      this.getLocal(m);
+      this.getLocal(key.bits);
+      this.callHelper("map_find");
+      this.op(0x45);
+      this.op(0x45);
+      const res = this.declareTemp("Bool");
+      this.setLocal(res);
+      dropLocal(key.typed, keyType);
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
+    if (e.op === "length") {
+      this.getLocal(m);
+      this.callHelper("map_len");
+      const res = this.declareTemp("Int");
+      this.setLocal(res);
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
+    if (e.op === "is_empty") {
+      this.getLocal(m);
+      this.callHelper("map_len");
+      this.i64(0n);
+      this.op(0x51);
+      const res = this.declareTemp("Bool");
+      this.setLocal(res);
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
+    if (e.op === "clear") {
+      const len = this.declareTemp("Int");
+      const i = this.declareTemp("Int");
+      this.getLocal(m);
+      this.w.load64(0);
+      this.setLocal(len);
+      if (keyHeap) {
+        this.i64(0n);
+        this.setLocal(i);
+        this.blockVoid();
+        this.loopVoid();
+        this.getLocal(i);
+        this.getLocal(len);
+        this.op(0x59);
+        this.brIf(1);
+        this.getLocal(m);
+        this.w.load64(16);
+        this.op(0xa7);
+        this.getLocal(i);
+        this.i64(8n);
+        this.op(0x7e);
+        this.op(0xa7);
+        this.op(0x6a);
+        this.w.load64(0);
+        this.op(0xa7);
+        this.dropTop(keyType);
+        this.getLocal(i);
+        this.i64(1n);
+        this.op(0x7c);
+        this.setLocal(i);
+        this.br(0);
+        this.end();
+        this.end();
+      }
+      if (e.container === "map" && valHeap) {
+        this.i64(0n);
+        this.setLocal(i);
+        this.blockVoid();
+        this.loopVoid();
+        this.getLocal(i);
+        this.getLocal(len);
+        this.op(0x59);
+        this.brIf(1);
+        this.getLocal(m);
+        this.w.load64(24);
+        this.op(0xa7);
+        this.getLocal(i);
+        this.i64(8n);
+        this.op(0x7e);
+        this.op(0xa7);
+        this.op(0x6a);
+        this.w.load64(0);
+        this.op(0xa7);
+        this.dropTop(valType);
+        this.getLocal(i);
+        this.i64(1n);
+        this.op(0x7c);
+        this.setLocal(i);
+        this.br(0);
+        this.end();
+        this.end();
+      }
+      for (const off of [16, 24, 32]) {
+        const ptr = this.declareTemp("Bool");
+        this.getLocal(m);
+        this.w.load64(off);
+        this.op(0xa7);
+        this.setLocal(ptr);
+        this.getLocal(ptr);
+        this.ifVoid();
+        this.getLocal(ptr);
+        this.callHelper("free_raw");
+        this.end();
+      }
+      for (const off of [0, 8, 16, 24, 32, 40]) {
+        this.getLocal(m);
+        this.i64(0n);
+        this.w.store64(off);
+      }
+      finishDropMap();
+      return;
+    }
+    if (e.op === "keys" || e.op === "values" || e.op === "to_list") {
+      const which = e.op === "values" ? 1 : 0;
+      const t = e.op === "values" ? valType : keyType;
+      this.getLocal(m);
+      this.i32(which);
+      this.i32(this.isHeap(t) ? 1 : 0);
+      this.callHelper("map_collect");
+      const res = this.declareTemp(e.type);
+      this.setLocal(res);
+      finishDropMap();
+      this.getLocal(res);
+      return;
+    }
+    throw new Error(`internal error: unknown collection op ${e.op}`);
+  }
+
   expr(e: IrExpr): void {
     switch (e.kind) {
       case "int":
@@ -3091,6 +4405,9 @@ class WasmFunction {
         return;
       case "builtin":
         this.builtin(e);
+        return;
+      case "collection":
+        this.collection(e);
         return;
       case "struct_lit": {
         const size = structSize(this.mod, e.name);
@@ -3638,6 +4955,15 @@ export function generateWasm(mod: IrModule): Uint8Array {
     if (isHeapType(t, mod)) usedHeapTypes.add(t);
     const elem = listElemType(t);
     if (elem !== null) visitType(elem);
+    if (isMapType(t)) {
+      const parts = mapTypeParts(t);
+      if (parts) {
+        visitType(parts.key);
+        visitType(parts.value);
+      }
+    }
+    const setElem = setElemType(t);
+    if (setElem !== null) visitType(setElem);
     if (isFnType(t)) {
       const parts = parseFnType(t);
       for (const p of parts.params) visitType(p);
@@ -3814,6 +5140,13 @@ export function generateWasm(mod: IrModule): Uint8Array {
         scanExpr(e.list);
         scanExpr(e.value);
         return;
+      case "collection":
+        visitType(e.type);
+        visitType(e.keyType);
+        visitType(e.valueType);
+        if (e.base) scanExpr(e.base);
+        for (const a of e.args) scanExpr(a);
+        return;
     }
   };
   const scanBlock = (b: IrBlock): void => {
@@ -3946,6 +5279,15 @@ export function generateWasm(mod: IrModule): Uint8Array {
     list_insert: internType([I32, I64, I64], []),
     list_remove: internType([I32, I64], [I64]),
     drop_closure: internType([I32], []),
+    map_new: internType([I64], [I32]),
+    map_hash: internType([I64, I64], [I64]),
+    map_find: internType([I32, I64], [I32]),
+    map_grow: internType([I32], []),
+    map_insert: internType([I32, I64, I64], [I32]),
+    map_get: internType([I32, I64], [I32]),
+    map_remove: internType([I32, I64], [I32]),
+    map_len: internType([I32], [I64]),
+    map_collect: internType([I32, I32, I32], [I32]),
   };
   const helperIndices = {} as HelperIndices;
   RUNTIME_ORDER.forEach((name, k) => {
@@ -4244,6 +5586,57 @@ export function generateWasm(mod: IrModule): Uint8Array {
       });
       c.lget(0);
       c.call(helperIndices.free_raw);
+    } else if (isMapType(t) || isSetType(t)) {
+      // Map/Set payload layout matches the runtime helpers above.
+      const mapParts = mapTypeParts(t);
+      const keyType = mapParts ? mapParts.key : setElemType(t)!;
+      const valType = mapParts ? mapParts.value : null;
+      const emitDropSlots = (fieldOff: number, elemType: IrType): void => {
+        if (!isHeapType(elemType, mod)) return;
+        c.i64(0n);
+        c.lset(2);
+        c.blockVoid();
+        c.loopVoid();
+        c.lget(2);
+        c.lget(0);
+        c.load64(0);
+        c.op(0x59);
+        c.brIf(1);
+        c.lget(0);
+        c.load64(fieldOff);
+        c.op(0xa7);
+        c.lget(2);
+        c.i64(8n);
+        c.op(0x7e);
+        c.op(0xa7);
+        c.op(0x6a);
+        c.load64(0);
+        c.op(0xa7);
+        c.call(dropIndex(elemType));
+        c.lget(2);
+        c.i64(1n);
+        c.op(0x7c);
+        c.lset(2);
+        c.br(0);
+        c.end();
+        c.end();
+      };
+      emitDropSlots(16, keyType);
+      if (valType !== null) emitDropSlots(24, valType);
+      for (const off of [16, 24, 32]) {
+        const ptr = 3;
+        c.lget(0);
+        c.load64(off);
+        c.op(0xa7);
+        c.lset(ptr);
+        c.lget(ptr);
+        c.ifVoid();
+        c.lget(ptr);
+        c.call(helperIndices.free_raw);
+        c.end();
+      }
+      c.lget(0);
+      c.call(helperIndices.free_raw);
     } else {
       // List<T>: locals 2 len i64, 3 data i32, 4 i i64
       const elem = listElemType(t)!;
@@ -4287,9 +5680,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
       c.call(helperIndices.free_raw);
     }
     const needTag = isEnumName(t, mod);
-    const needList = !isStructName(t, mod) && !isEnumName(t, mod);
+    const needMap = isMapType(t) || isSetType(t);
+    const needList = !isStructName(t, mod) && !isEnumName(t, mod) && !needMap;
     const locals: number[] = [I32];
     if (needTag) locals.push(I32);
+    if (needMap) locals.push(I64, I32);
     if (needList) locals.push(I64, I32, I64);
     generatedBodies.push(bodyBytes(locals, c));
   }

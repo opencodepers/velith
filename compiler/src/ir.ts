@@ -85,7 +85,18 @@ export type IrExpr =
   | { kind: "fold"; list: IrExpr; init: IrExpr; fn: IrExpr; fnType: IrType; elemType: IrType; accType: IrType; type: IrType; pos: Pos }
   | { kind: "web"; op: string; args: IrExpr[]; type: IrType; pos: Pos }
   | { kind: "io"; op: string; args: IrExpr[]; type: IrType; pos: Pos }
-  | { kind: "try"; expr: IrExpr; enumName: IrType; enumKind: "result" | "option"; type: IrType; pos: Pos };
+  | { kind: "try"; expr: IrExpr; enumName: IrType; enumKind: "result" | "option"; type: IrType; pos: Pos }
+  | {
+      kind: "collection";
+      container: "map" | "set";
+      op: "new" | "insert" | "get" | "get_or" | "remove" | "contains" | "length" | "is_empty" | "clear" | "keys" | "values" | "add" | "to_list";
+      base: IrExpr | null;
+      args: IrExpr[];
+      keyType: IrType;
+      valueType: IrType;
+      type: IrType;
+      pos: Pos;
+    };
 
 export interface IrMatchArm {
   variant: string;
@@ -102,6 +113,52 @@ export function isListType(t: IrType): boolean {
 export function listElemType(t: IrType): IrType | null {
   if (!t.startsWith("List<") || !t.endsWith(">")) return null;
   return t.slice(5, -1);
+}
+
+/** Split comma-separated type arguments at nesting depth zero. */
+function splitTypeArgs(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (ch === "<" || ch === "(") depth++;
+    else if (ch === ">" || ch === ")") depth--;
+    else if (ch === "," && depth === 0) {
+      out.push(s.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(s.slice(start));
+  return out;
+}
+
+export function isMapType(t: IrType): boolean {
+  return t.startsWith("Map<") && t.endsWith(">");
+}
+
+export function isSetType(t: IrType): boolean {
+  return t.startsWith("Set<") && t.endsWith(">");
+}
+
+export function mapTypeParts(t: IrType): { key: IrType; value: IrType } | null {
+  if (!isMapType(t)) return null;
+  const args = splitTypeArgs(t.slice(4, -1));
+  if (args.length !== 2) return null;
+  return { key: args[0]!, value: args[1]! };
+}
+
+export function setElemType(t: IrType): IrType | null {
+  if (!isSetType(t)) return null;
+  return t.slice(4, -1);
+}
+
+/** Key hash kind for a collection key type: 0 Int, 1 Float, 2 String. */
+export function keyKindOf(t: IrType): 0 | 1 | 2 {
+  if (t === "Int") return 0;
+  if (t === "Float") return 1;
+  if (t === "String") return 2;
+  throw new Error(`internal error: unsupported collection key type ${t}`);
 }
 
 /** True when the IR type is a function value type `fn(...)->...`. */
@@ -183,6 +240,7 @@ export function exprType(e: IrExpr): IrType {
     case "web":
     case "io":
     case "try":
+    case "collection":
       return e.type;
     case "push":
       return "Unit";

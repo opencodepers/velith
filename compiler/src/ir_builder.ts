@@ -5,7 +5,7 @@ import type { CheckResult, FnSig } from "./checker.ts";
 import type { Pos } from "./diagnostics.ts";
 import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
 import { TENSOR_PREFIX } from "./tensor.ts";
-import { exprType, isListType, listElemType, parseFnType } from "./ir.ts";
+import { exprType, isListType, listElemType, isMapType, isSetType, mapTypeParts, setElemType, parseFnType } from "./ir.ts";
 import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
 const BUILTIN_CALLS = new Set([
@@ -53,6 +53,10 @@ class IrBuilder {
         return this.enumIrName(r);
       case "List":
         return `List<${this.irTypeFrom(r.elem)}>`;
+      case "Map":
+        return `Map<${this.irTypeFrom(r.key)},${this.irTypeFrom(r.value)}>`;
+      case "Set":
+        return `Set<${this.irTypeFrom(r.elem)}>`;
       case "Fn":
         return `fn(${r.params.map((p) => this.irTypeFrom(p)).join(",")})->${this.irTypeFrom(r.ret)}`;
       case "Var":
@@ -74,6 +78,8 @@ class IrBuilder {
   private mangleType(t: Type): string {
     const r = resolveFully(t);
     if (r.kind === "List") return `List_${this.mangleType(r.elem)}`;
+    if (r.kind === "Map") return `Map_${this.mangleType(r.key)}_${this.mangleType(r.value)}`;
+    if (r.kind === "Set") return `Set_${this.mangleType(r.elem)}`;
     if (r.kind === "Enum" && r.args.length > 0) return `${r.name}_${r.args.map((a) => this.mangleType(a)).join("_")}`;
     if (r.kind === "Enum" || r.kind === "Struct") return r.name.replace(/[^A-Za-z0-9]/g, "_");
     if (r.kind === "Fn") return `Fn_${r.params.map((p) => this.mangleType(p)).join("_")}_${this.mangleType(r.ret)}`;
@@ -114,6 +120,13 @@ class IrBuilder {
       return;
     }
     if (p.kind === "List" && a.kind === "List") {
+      this.matchPattern(p.elem, a.elem, out);
+    }
+    if (p.kind === "Map" && a.kind === "Map") {
+      this.matchPattern(p.key, a.key, out);
+      this.matchPattern(p.value, a.value, out);
+    }
+    if (p.kind === "Set" && a.kind === "Set") {
       this.matchPattern(p.elem, a.elem, out);
     }
     if (p.kind === "Fn" && a.kind === "Fn") {
@@ -347,6 +360,24 @@ class IrBuilder {
         if (baseType.kind === "Enum" && (baseType.name === "Result" || baseType.name === "Option")) {
           return this.unwrapExpr(e, baseType, subst);
         }
+        const fullBase = resolveFully(substitute(this.res.exprTypes.get(e.base)!, subst));
+        if (fullBase.kind === "Map" || fullBase.kind === "Set") {
+          const container = fullBase.kind === "Map" ? "map" : "set";
+          const keyType = fullBase.kind === "Map" ? this.irTypeFrom(fullBase.key) : this.irTypeFrom(fullBase.elem);
+          const valueType = fullBase.kind === "Map" ? this.irTypeFrom(fullBase.value) : "Bool";
+          const op = e.method.name as Extract<IrExpr, { kind: "collection" }>["op"];
+          return {
+            kind: "collection",
+            container,
+            op,
+            base: this.expr(e.base, subst),
+            args: e.args.map((a) => this.expr(a, subst)),
+            keyType,
+            valueType,
+            type: this.exprType(e, subst),
+            pos: e.pos,
+          };
+        }
         const sig = this.res.methodCalls.get(e)!;
         const base = this.expr(e.base, subst);
         const args = e.args.map((a) => this.expr(a, subst));
@@ -451,6 +482,23 @@ class IrBuilder {
         return { kind: "field", base, field: e.field.name, type: this.exprType(e, subst), pos: e.pos };
       }
       case "variant": {
+        const full = resolveFully(substitute(this.res.exprTypes.get(e)!, subst));
+        if (full.kind === "Map" || full.kind === "Set") {
+          const container = full.kind === "Map" ? "map" : "set";
+          const keyType = full.kind === "Map" ? this.irTypeFrom(full.key) : this.irTypeFrom(full.elem);
+          const valueType = full.kind === "Map" ? this.irTypeFrom(full.value) : "Bool";
+          return {
+            kind: "collection",
+            container,
+            op: "new",
+            base: null,
+            args: [],
+            keyType,
+            valueType,
+            type: this.irTypeFrom(full),
+            pos: e.pos,
+          };
+        }
         const enumT = this.exprType(e, subst);
         const info = this.enumShape(enumT);
         const variantIndex = info.variants.findIndex((v) => v.name === e.variant.name);

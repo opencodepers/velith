@@ -228,6 +228,19 @@ fn remove_at_index(items: json::Json, index: Int) -> json::Json {
     return out
 }
 
+fn id_index(items: json::Json, id: Int) -> Int {
+    let ids: Map<Int, Int> = Map::new()
+    var i = 0
+    while i < json::length(items) {
+        ids.insert(i + 1, i)
+        i = i + 1
+    }
+    return match ids.get(id) {
+        Option::Some(index) => index,
+        Option::None => -1,
+    }
+}
+
 fn parse_id(text: String) -> Int {
     if !is_number(text) {
         return -1
@@ -287,18 +300,19 @@ fn run(parts: List<String>, path: String) -> Int {
             return 1
         }
         let id = parse_id(parts[1])
-        if id < 1 || id > json::length(items) {
+        let index = id_index(items, id)
+        if id < 1 || index < 0 {
             io::eprintln("todo: no item with id `{parts[1]}`. Run `todo list` to see ids.")
             return 1
         }
-        let item = json::get_index(items, id - 1)
+        let item = json::get_index(items, index)
         let title = item_title(item)
         if item_done(item) {
             print("Already done: {title}")
             return 0
         }
         let changed = json::set(item, "done", json::boolean(true))
-        let next = json::set_index(items, id - 1, changed)
+        let next = json::set_index(items, index, changed)
         if !try_save(path, next) {
             return 1
         }
@@ -311,12 +325,13 @@ fn run(parts: List<String>, path: String) -> Int {
             return 1
         }
         let id = parse_id(parts[1])
-        if id < 1 || id > json::length(items) {
+        let index = id_index(items, id)
+        if id < 1 || index < 0 {
             io::eprintln("todo: no item with id `{parts[1]}`. Run `todo list` to see ids.")
             return 1
         }
-        let title = item_title(json::get_index(items, id - 1))
-        let next = remove_at_index(items, id - 1)
+        let title = item_title(json::get_index(items, index))
+        let next = remove_at_index(items, index)
         if !try_save(path, next) {
             return 1
         }

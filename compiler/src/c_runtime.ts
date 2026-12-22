@@ -783,4 +783,195 @@ static Vel_List vel_io_list_dir(const char* path) {
     if (out->len > 1) qsort(out->data, (size_t)out->len, (size_t)out->elem_size, vel_io_cmp_str);
     return out;
 }
+
+/* v0.16 collections: insertion-ordered hash table shared by Map and Set. */
+typedef struct {
+    int64_t len;
+    int64_t cap;
+    int64_t bucket_cap;
+    int64_t key_kind;
+    int64_t key_size;
+    int64_t val_size;
+    void* keys;
+    void* vals;
+    int32_t* buckets;
+} Vel_MapHeader;
+typedef Vel_MapHeader* Vel_Map;
+
+static uint64_t vel_map_mix(uint64_t x) {
+    x ^= x >> 30;
+    x *= UINT64_C(0xbf58476d1ce4e5b9);
+    x ^= x >> 27;
+    x *= UINT64_C(0x94d049bb133111eb);
+    x ^= x >> 31;
+    return x;
+}
+
+static uint64_t vel_map_hash_key(const void* key, int64_t kind) {
+    if (kind == 2) {
+        const char* s = NULL;
+        memcpy(&s, key, sizeof(s));
+        uint64_t h = UINT64_C(1469598103934665603);
+        for (size_t i = 0; s[i] != '\0'; i++) {
+            h ^= (unsigned char)s[i];
+            h *= UINT64_C(1099511628211);
+        }
+        return vel_map_mix(h);
+    }
+    if (kind == 1) {
+        double d = 0.0;
+        memcpy(&d, key, sizeof(d));
+        if (d == 0.0) return 0;
+        uint64_t bits = 0;
+        memcpy(&bits, &d, sizeof(bits));
+        return vel_map_mix(bits);
+    }
+    int64_t v = 0;
+    memcpy(&v, key, sizeof(v));
+    return vel_map_mix((uint64_t)v);
+}
+
+static bool vel_map_key_eq(const void* a, const void* b, int64_t kind) {
+    if (kind == 2) {
+        const char* sa = NULL;
+        const char* sb = NULL;
+        memcpy(&sa, a, sizeof(sa));
+        memcpy(&sb, b, sizeof(sb));
+        return strcmp(sa, sb) == 0;
+    }
+    if (kind == 1) {
+        double da = 0.0;
+        double db = 0.0;
+        memcpy(&da, a, sizeof(da));
+        memcpy(&db, b, sizeof(db));
+        return da == db;
+    }
+    return memcmp(a, b, sizeof(int64_t)) == 0;
+}
+
+static Vel_Map vel_map_new(int64_t key_kind, int64_t key_size, int64_t val_size) {
+    Vel_Map h = (Vel_Map)calloc(1, sizeof(Vel_MapHeader));
+    if (!h) vel_oom();
+    h->key_kind = key_kind;
+    h->key_size = key_size;
+    h->val_size = val_size;
+    return h;
+}
+
+static int64_t vel_map_len(Vel_Map h) {
+    return h ? h->len : 0;
+}
+
+static void vel_map_rehash(Vel_Map h, int64_t bucket_cap) {
+    int32_t* next = (int32_t*)calloc((size_t)bucket_cap, sizeof(int32_t));
+    if (!next && bucket_cap > 0) vel_oom();
+    for (int64_t i = 0; i < h->len; i++) {
+        const void* key = (const char*)h->keys + (size_t)i * (size_t)h->key_size;
+        uint64_t hash = vel_map_hash_key(key, h->key_kind);
+        int64_t b = (int64_t)(hash & (uint64_t)(bucket_cap - 1));
+        while (next[b] != 0) b = (b + 1) & (bucket_cap - 1);
+        next[b] = (int32_t)(i + 1);
+    }
+    free(h->buckets);
+    h->buckets = next;
+    h->bucket_cap = bucket_cap;
+}
+
+static int64_t vel_map_find(Vel_Map h, const void* key) {
+    if (h == NULL || h->bucket_cap == 0) return -1;
+    int64_t mask = h->bucket_cap - 1;
+    int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind) & (uint64_t)mask);
+    for (;;) {
+        int32_t slot = h->buckets[b];
+        if (slot == 0) return -1;
+        int64_t idx = (int64_t)slot - 1;
+        const void* stored = (const char*)h->keys + (size_t)idx * (size_t)h->key_size;
+        if (vel_map_key_eq(stored, key, h->key_kind)) return idx;
+        b = (b + 1) & mask;
+    }
+}
+
+static bool vel_map_insert(Vel_Map h, const void* key, const void* val, void* old_val) {
+    if (h == NULL) return false;
+    if (h->bucket_cap == 0 || h->len + 1 > (h->bucket_cap * 3) / 4) {
+        vel_map_rehash(h, h->bucket_cap == 0 ? 8 : h->bucket_cap * 2);
+    }
+    if (h->len == h->cap) {
+        int64_t cap = h->cap == 0 ? 4 : h->cap * 2;
+        void* keys = realloc(h->keys, (size_t)cap * (size_t)h->key_size);
+        if (!keys) vel_oom();
+        h->keys = keys;
+        void* vals = realloc(h->vals, (size_t)cap * (size_t)h->val_size);
+        if (!vals) vel_oom();
+        h->vals = vals;
+        h->cap = cap;
+    }
+    int64_t found = vel_map_find(h, key);
+    if (found >= 0) {
+        void* dst = (char*)h->vals + (size_t)found * (size_t)h->val_size;
+        if (old_val) memcpy(old_val, dst, (size_t)h->val_size);
+        memcpy(dst, val, (size_t)h->val_size);
+        return true;
+    }
+    int64_t idx = h->len;
+    memcpy((char*)h->keys + (size_t)idx * (size_t)h->key_size, key, (size_t)h->key_size);
+    memcpy((char*)h->vals + (size_t)idx * (size_t)h->val_size, val, (size_t)h->val_size);
+    h->len += 1;
+    int64_t mask = h->bucket_cap - 1;
+    int64_t b = (int64_t)(vel_map_hash_key(key, h->key_kind) & (uint64_t)mask);
+    while (h->buckets[b] != 0) b = (b + 1) & mask;
+    h->buckets[b] = (int32_t)(idx + 1);
+    return false;
+}
+
+static bool vel_map_get(Vel_Map h, const void* key, void* out) {
+    int64_t idx = vel_map_find(h, key);
+    if (idx < 0) return false;
+    memcpy(out, (char*)h->vals + (size_t)idx * (size_t)h->val_size, (size_t)h->val_size);
+    return true;
+}
+
+static bool vel_map_contains(Vel_Map h, const void* key) {
+    return vel_map_find(h, key) >= 0;
+}
+
+static bool vel_map_remove(Vel_Map h, const void* key, void* old_key, void* old_val) {
+    int64_t idx = vel_map_find(h, key);
+    if (idx < 0) return false;
+    if (old_key) memcpy(old_key, (char*)h->keys + (size_t)idx * (size_t)h->key_size, (size_t)h->key_size);
+    if (old_val) memcpy(old_val, (char*)h->vals + (size_t)idx * (size_t)h->val_size, (size_t)h->val_size);
+    for (int64_t i = idx; i + 1 < h->len; i++) {
+        memcpy((char*)h->keys + (size_t)i * (size_t)h->key_size, (char*)h->keys + (size_t)(i + 1) * (size_t)h->key_size, (size_t)h->key_size);
+        memcpy((char*)h->vals + (size_t)i * (size_t)h->val_size, (char*)h->vals + (size_t)(i + 1) * (size_t)h->val_size, (size_t)h->val_size);
+    }
+    h->len -= 1;
+    if (h->bucket_cap > 0) vel_map_rehash(h, h->bucket_cap);
+    return true;
+}
+
+static void vel_map_clear(Vel_Map h) {
+    if (h == NULL) return;
+    h->len = 0;
+    if (h->buckets && h->bucket_cap > 0) memset(h->buckets, 0, (size_t)h->bucket_cap * sizeof(int32_t));
+}
+
+static Vel_List vel_map_keys(Vel_Map h) {
+    Vel_List out = vel_list_new(h ? h->key_size : (int64_t)sizeof(int64_t));
+    if (h) {
+        for (int64_t i = 0; i < h->len; i++) {
+            vel_list_push(out, (char*)h->keys + (size_t)i * (size_t)h->key_size);
+        }
+    }
+    return out;
+}
+
+static Vel_List vel_map_values(Vel_Map h) {
+    Vel_List out = vel_list_new(h ? h->val_size : (int64_t)sizeof(int64_t));
+    if (h) {
+        for (int64_t i = 0; i < h->len; i++) {
+            vel_list_push(out, (char*)h->vals + (size_t)i * (size_t)h->val_size);
+        }
+    }
+    return out;
+}
 `;

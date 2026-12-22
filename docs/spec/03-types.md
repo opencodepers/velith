@@ -138,6 +138,8 @@ fn bad(n: Int) -> Int {
 | `struct Point { x: Float, y: Float }` | named fields | value type: copied on assignment and calls |
 | `enum Shape { Circle(Float), Rect(Float, Float), Empty }` | tagged values | matched exhaustively with `match` |
 | `List<T>` | growable list of `T` | shared handle; index checked at run time |
+| `Map<K, V>` | insertion-ordered hash map (v0.16) | shared handle; keys `String`, `Int` or `Float` (chapter 17) |
+| `Set<T>` | insertion-ordered hash set (v0.16) | shared handle; elements `String`, `Int` or `Float` (chapter 17) |
 | `T` in `fn f<T>(...)` | type parameter of a generic function | inferred from arguments; monomorphized |
 
 Rules:

@@ -451,3 +451,15 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   .tool-grid,.app-layout,.pg-grid{grid-template-columns:1fr}
   .pg-editor{min-height:300px}
 }
+
+/* Word frequency demo (v0.16) */
+.wordfreq-input{
+  display:block; width:100%; min-height:132px; padding:10px 12px; resize:vertical;
+  background:var(--surface-2); color:var(--text); border:1px solid var(--line-strong);
+  border-radius:var(--r-2); font-family:var(--mono); font-size:13px; line-height:1.55;
+  transition:border-color var(--t-1), box-shadow var(--t-1);
+}
+.wordfreq-input:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
+.wordfreq-actions{margin:12px 0 0}
+.wordfreq-actions .btn{min-height:44px}
+.wordfreq-output{white-space:pre-wrap; margin-top:12px}
