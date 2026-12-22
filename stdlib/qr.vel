@@ -1,0 +1,789 @@
+// std/qr: a real QR Code encoder in Velith (v0.49), no external service.
+//
+// Byte mode, error correction level M, versions 1..9 (up to 180 bytes), all
+// eight masks with a penalty score. Used by the chat server enrolment page
+// for otpauth:// URIs; renders as inline SVG through qr_svg.
+import std::crypto as c
+
+fn q_pow2(n: Int) -> Int {
+    var out = 1
+    var i = 0
+    while i < n {
+        out = out * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn q_bit(value: Int, bit: Int) -> Int {
+    return value / q_pow2(bit) % 2
+}
+
+fn q_xor(a: Int, b: Int) -> Int {
+    return c::xor32(a % 256, b % 256)
+}
+
+fn q_set(xs: List<Int>, idx: Int, value: Int) {
+    remove_at(xs, idx)
+    insert(xs, idx, value)
+}
+
+// ---- GF(256) with polynomial 0x11D, for Reed-Solomon ----
+fn q_gf_tables() -> List<List<Int>> {
+    var exp: List<Int> = []
+    var logt: List<Int> = []
+    var i = 0
+    while i < 256 {
+        push(logt, 0)
+        i = i + 1
+    }
+    var x = 1
+    i = 0
+    while i < 512 {
+        push(exp, x)
+        if i < 255 {
+            q_set(logt, x, i)
+        }
+        x = x * 2
+        if x >= 256 {
+            x = c::xor32(x, 285) % 256
+        }
+        i = i + 1
+    }
+    return [exp, logt]
+}
+
+fn q_gf_mul(exp: List<Int>, logt: List<Int>, a: Int, b: Int) -> Int {
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return exp[(logt[a] + logt[b]) % 255]
+}
+
+fn q_rs_generator(exp: List<Int>, logt: List<Int>, degree: Int) -> List<Int> {
+    var gen: List<Int> = [1]
+    var i = 0
+    while i < degree {
+        let root = exp[i]
+        var next: List<Int> = []
+        var k = 0
+        while k <= len(gen) {
+            push(next, 0)
+            k = k + 1
+        }
+        var j = 0
+        while j < len(gen) {
+            q_set(next, j, q_xor(next[j], gen[j]))
+            q_set(next, j + 1, q_xor(next[j + 1], q_gf_mul(exp, logt, gen[j], root)))
+            j = j + 1
+        }
+        gen = next
+        i = i + 1
+    }
+    return gen
+}
+
+fn q_rs_remainder(
+    exp: List<Int>,
+    logt: List<Int>,
+    gen: List<Int>,
+    data: List<Int>,
+    ec_len: Int,
+) -> List<Int> {
+    var rem: List<Int> = []
+    var i = 0
+    while i < ec_len {
+        push(rem, 0)
+        i = i + 1
+    }
+    var d = 0
+    while d < len(data) {
+        let factor = q_xor(data[d], rem[0])
+        var j = 0
+        while j < ec_len - 1 {
+            q_set(rem, j, rem[j + 1])
+            j = j + 1
+        }
+        q_set(rem, ec_len - 1, 0)
+        j = 0
+        while j < ec_len {
+            q_set(rem, j, q_xor(rem[j], q_gf_mul(exp, logt, gen[j + 1], factor)))
+            j = j + 1
+        }
+        d = d + 1
+    }
+    return rem
+}
+
+// ---- version tables, error correction level M, versions 1..9 ----
+fn q_data_codewords(version: Int) -> Int {
+    if version == 1 {
+        return 16
+    }
+    if version == 2 {
+        return 28
+    }
+    if version == 3 {
+        return 44
+    }
+    if version == 4 {
+        return 64
+    }
+    if version == 5 {
+        return 86
+    }
+    if version == 6 {
+        return 108
+    }
+    if version == 7 {
+        return 124
+    }
+    if version == 8 {
+        return 154
+    }
+    return 182
+}
+
+/// Plan: [countA, dataA, countB, dataB, ecPerBlock]
+fn q_rs_plan(version: Int) -> List<Int> {
+    if version == 1 {
+        return [1, 16, 0, 0, 10]
+    }
+    if version == 2 {
+        return [1, 28, 0, 0, 16]
+    }
+    if version == 3 {
+        return [1, 44, 0, 0, 26]
+    }
+    if version == 4 {
+        return [2, 32, 0, 0, 18]
+    }
+    if version == 5 {
+        return [2, 43, 0, 0, 24]
+    }
+    if version == 6 {
+        return [4, 27, 0, 0, 16]
+    }
+    if version == 7 {
+        return [4, 31, 0, 0, 18]
+    }
+    if version == 8 {
+        return [2, 38, 2, 39, 22]
+    }
+    return [3, 36, 2, 37, 22]
+}
+
+fn q_alignment(version: Int) -> List<Int> {
+    if version == 1 {
+        return []
+    }
+    if version == 2 {
+        return [6, 18]
+    }
+    if version == 3 {
+        return [6, 22]
+    }
+    if version == 4 {
+        return [6, 26]
+    }
+    if version == 5 {
+        return [6, 30]
+    }
+    if version == 6 {
+        return [6, 34]
+    }
+    if version == 7 {
+        return [6, 22, 38]
+    }
+    if version == 8 {
+        return [6, 24, 42]
+    }
+    return [6, 26, 46]
+}
+
+fn q_version_bits(version: Int) -> Int {
+    if version == 7 {
+        return 31892
+    }
+    if version == 8 {
+        return 34236
+    }
+    if version == 9 {
+        return 39577
+    }
+    return 0
+}
+
+fn q_push_bits(bits: List<Int>, value: Int, count: Int) {
+    var i = count - 1
+    while i >= 0 {
+        push(bits, q_bit(value, i))
+        i = i - 1
+    }
+}
+
+// ---- function patterns ----
+fn q_set_fn(m: List<Int>, fmask: List<Int>, size: Int, x: Int, y: Int, dark: Bool) {
+    if x < 0 || y < 0 || x >= size || y >= size {
+        return
+    }
+    let idx = y * size + x
+    q_set(m, idx, if dark { 1 } else { 0 })
+    q_set(fmask, idx, 1)
+}
+
+fn q_draw_finder(m: List<Int>, fmask: List<Int>, size: Int, cx: Int, cy: Int) {
+    var dy = -1
+    while dy <= 7 {
+        var dx = -1
+        while dx <= 7 {
+            let x = cx + dx
+            let y = cy + dy
+            if x >= 0 && y >= 0 && x < size && y < size {
+                let inside = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6
+                let border = dx == 0 || dx == 6 || dy == 0 || dy == 6
+                let center = dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4
+                q_set_fn(m, fmask, size, x, y, inside && (border || center))
+            }
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+}
+
+fn q_draw_alignment(m: List<Int>, fmask: List<Int>, size: Int, cx: Int, cy: Int) {
+    var dy = -2
+    while dy <= 2 {
+        var dx = -2
+        while dx <= 2 {
+            let ring = abs(dx) == 2 || abs(dy) == 2
+            let center = dx == 0 && dy == 0
+            q_set_fn(m, fmask, size, cx + dx, cy + dy, ring || center)
+            dx = dx + 1
+        }
+        dy = dy + 1
+    }
+}
+
+fn q_draw_format(m: List<Int>, fmask: List<Int>, size: Int, mask: Int) {
+    // Level M has format bits 00.
+    let data = mask
+    var rem = data
+    var i = 0
+    while i < 10 {
+        let top = q_bit(rem, 9)
+        rem = rem * 2 % 2048
+        if top == 1 {
+            rem = c::xor32(rem, 1335) % 1024
+        }
+        i = i + 1
+    }
+    let bits = c::xor32(data * 1024 + rem, 21522) % 32768
+    i = 0
+    while i <= 5 {
+        q_set_fn(m, fmask, size, 8, i, q_bit(bits, i) == 1)
+        i = i + 1
+    }
+    q_set_fn(m, fmask, size, 8, 7, q_bit(bits, 6) == 1)
+    q_set_fn(m, fmask, size, 8, 8, q_bit(bits, 7) == 1)
+    q_set_fn(m, fmask, size, 7, 8, q_bit(bits, 8) == 1)
+    i = 9
+    while i < 15 {
+        q_set_fn(m, fmask, size, 14 - i, 8, q_bit(bits, i) == 1)
+        i = i + 1
+    }
+    i = 0
+    while i < 8 {
+        q_set_fn(m, fmask, size, size - 1 - i, 8, q_bit(bits, i) == 1)
+        i = i + 1
+    }
+    i = 8
+    while i < 15 {
+        q_set_fn(m, fmask, size, 8, size - 15 + i, q_bit(bits, i) == 1)
+        i = i + 1
+    }
+    q_set_fn(m, fmask, size, 8, size - 8, true)
+}
+
+fn q_draw_version(m: List<Int>, fmask: List<Int>, size: Int, version: Int) {
+    if version < 7 {
+        return
+    }
+    let bits = q_version_bits(version)
+    var i = 0
+    while i < 18 {
+        let a = size - 11 + i % 3
+        let b = i / 3
+        let dark = q_bit(bits, i) == 1
+        q_set_fn(m, fmask, size, a, b, dark)
+        q_set_fn(m, fmask, size, b, a, dark)
+        i = i + 1
+    }
+}
+
+fn q_base_matrix(version: Int) -> List<List<Int>> {
+    let size = 21 + 4 * (version - 1)
+    var m: List<Int> = []
+    var fmask: List<Int> = []
+    var i = 0
+    while i < size * size {
+        push(m, -1)
+        push(fmask, 0)
+        i = i + 1
+    }
+    // Finder patterns and separators.
+    q_draw_finder(m, fmask, size, 0, 0)
+    q_draw_finder(m, fmask, size, size - 7, 0)
+    q_draw_finder(m, fmask, size, 0, size - 7)
+    // Timing patterns.
+    i = 0
+    while i < size {
+        if m[6 * size + i] == -1 {
+            q_set_fn(m, fmask, size, i, 6, i % 2 == 0)
+        }
+        if m[i * size + 6] == -1 {
+            q_set_fn(m, fmask, size, 6, i, i % 2 == 0)
+        }
+        i = i + 1
+    }
+    // Alignment patterns.
+    let centers = q_alignment(version)
+    var ci = 0
+    while ci < len(centers) {
+        var cj = 0
+        while cj < len(centers) {
+            let cx = centers[ci]
+            let cy = centers[cj]
+            let overlap = cx == 6 && cy == 6 || cx == 6 && cy == size - 7 ||
+                cx == size - 7 && cy == 6
+            if !overlap {
+                q_draw_alignment(m, fmask, size, cx, cy)
+            }
+            cj = cj + 1
+        }
+        ci = ci + 1
+    }
+    // Reserve format areas (mask 0 placeholder) and dark module.
+    q_draw_format(m, fmask, size, 0)
+    q_draw_version(m, fmask, size, version)
+    return [m, fmask]
+}
+
+fn q_apply_mask(m: List<Int>, fmask: List<Int>, size: Int, mask: Int) -> List<Int> {
+    var out: List<Int> = []
+    var ci = 0
+    while ci < len(m) {
+        push(out, m[ci])
+        ci = ci + 1
+    }
+    var y = 0
+    while y < size {
+        var x = 0
+        while x < size {
+            let idx = y * size + x
+            if fmask[idx] == 0 {
+                var flip = false
+                if mask == 0 {
+                    flip = (x + y) % 2 == 0
+                } else if mask == 1 {
+                    flip = y % 2 == 0
+                } else if mask == 2 {
+                    flip = x % 3 == 0
+                } else if mask == 3 {
+                    flip = (x + y) % 3 == 0
+                } else if mask == 4 {
+                    flip = (x / 3 + y / 2) % 2 == 0
+                } else if mask == 5 {
+                    flip = x * y % 2 + x * y % 3 == 0
+                } else if mask == 6 {
+                    flip = (x * y % 2 + x * y % 3) % 2 == 0
+                } else {
+                    flip = ((x + y) % 2 + x * y % 3) % 2 == 0
+                }
+                if flip {
+                    q_set(out, idx, 1 - out[idx] % 2)
+                }
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    return out
+}
+
+fn q_penalty(m: List<Int>, size: Int) -> Int {
+    var score = 0
+    // Rule 1: runs of 5 or more same colour in a row or column.
+    var y = 0
+    while y < size {
+        var x = 0
+        while x < size {
+            var run = 1
+            var color = m[y * size + x]
+            x = x + 1
+            while x < size && m[y * size + x] == color {
+                run = run + 1
+                x = x + 1
+            }
+            if run >= 5 {
+                score = score + 3 + (run - 5)
+            }
+        }
+        y = y + 1
+    }
+    var x = 0
+    while x < size {
+        y = 0
+        while y < size {
+            var run = 1
+            var color = m[y * size + x]
+            y = y + 1
+            while y < size && m[y * size + x] == color {
+                run = run + 1
+                y = y + 1
+            }
+            if run >= 5 {
+                score = score + 3 + (run - 5)
+            }
+        }
+        x = x + 1
+    }
+    // Rule 2: 2x2 blocks of one colour.
+    y = 0
+    while y < size - 1 {
+        x = 0
+        while x < size - 1 {
+            let a = m[y * size + x]
+            if m[y * size + x + 1] == a && m[(y + 1) * size + x] == a &&
+                m[(y + 1) * size + x + 1] == a {
+                score = score + 3
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    // Rule 3: 1011101 with 4 light modules before or after.
+    let pattern_a = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0]
+    let pattern_b = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1]
+    y = 0
+    while y < size {
+        x = 0
+        while x + 11 <= size {
+            var ma = true
+            var mb = true
+            var k = 0
+            while k < 11 {
+                let v = m[y * size + x + k]
+                if v != pattern_a[k] {
+                    ma = false
+                }
+                if v != pattern_b[k] {
+                    mb = false
+                }
+                k = k + 1
+            }
+            if ma {
+                score = score + 40
+            }
+            if mb {
+                score = score + 40
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    x = 0
+    while x < size {
+        y = 0
+        while y + 11 <= size {
+            var ma = true
+            var mb = true
+            var k = 0
+            while k < 11 {
+                let v = m[(y + k) * size + x]
+                if v != pattern_a[k] {
+                    ma = false
+                }
+                if v != pattern_b[k] {
+                    mb = false
+                }
+                k = k + 1
+            }
+            if ma {
+                score = score + 40
+            }
+            if mb {
+                score = score + 40
+            }
+            y = y + 1
+        }
+        x = x + 1
+    }
+    // Rule 4: dark module balance.
+    var dark = 0
+    y = 0
+    while y < size {
+        x = 0
+        while x < size {
+            dark = dark + m[y * size + x] % 2
+            x = x + 1
+        }
+        y = y + 1
+    }
+    let total = size * size
+    let diff = abs(dark * 20 - total * 10)
+    score = score + diff / total * 10
+    return score
+}
+
+fn q_data_bits(text: String, version: Int) -> List<Int> {
+    var bits: List<Int> = []
+    q_push_bits(bits, 4, 4) // byte mode
+    q_push_bits(bits, len(text), 8)
+    var i = 0
+    while i < len(text) {
+        q_push_bits(bits, byte_at(text, i) % 256, 8)
+        i = i + 1
+    }
+    let capacity = q_data_codewords(version) * 8
+    var term = 4
+    if capacity - len(bits) < term {
+        term = capacity - len(bits)
+    }
+    i = 0
+    while i < term {
+        push(bits, 0)
+        i = i + 1
+    }
+    while len(bits) % 8 != 0 {
+        push(bits, 0)
+    }
+    var codewords: List<Int> = []
+    i = 0
+    while i < len(bits) {
+        var value = 0
+        var k = 0
+        while k < 8 {
+            value = value * 2 + bits[i + k] % 2
+            k = k + 1
+        }
+        push(codewords, value)
+        i = i + 8
+    }
+    var pad = 0
+    while len(codewords) < q_data_codewords(version) {
+        if pad % 2 == 0 {
+            push(codewords, 236)
+        } else {
+            push(codewords, 17)
+        }
+        pad = pad + 1
+    }
+    return codewords
+}
+
+fn q_codewords(text: String, version: Int) -> List<Int> {
+    let data = q_data_bits(text, version)
+    let plan = q_rs_plan(version)
+    let tables = q_gf_tables()
+    let exp = tables[0]
+    let logt = tables[1]
+    let ec_len = plan[4]
+    let gen = q_rs_generator(exp, logt, ec_len)
+    var blocks: List<List<Int>> = []
+    var ecs: List<List<Int>> = []
+    var pos = 0
+    var bi = 0
+    // Group A
+    while bi < plan[0] {
+        var block: List<Int> = []
+        var j = 0
+        while j < plan[1] {
+            push(block, data[pos])
+            pos = pos + 1
+            j = j + 1
+        }
+        push(blocks, block)
+        push(ecs, q_rs_remainder(exp, logt, gen, block, ec_len))
+        bi = bi + 1
+    }
+    // Group B
+    bi = 0
+    while bi < plan[2] {
+        var block: List<Int> = []
+        var j = 0
+        while j < plan[3] {
+            push(block, data[pos])
+            pos = pos + 1
+            j = j + 1
+        }
+        push(blocks, block)
+        push(ecs, q_rs_remainder(exp, logt, gen, block, ec_len))
+        bi = bi + 1
+    }
+    // Interleave data codewords, then error correction codewords.
+    var out: List<Int> = []
+    var max_data = plan[1]
+    if plan[3] > max_data {
+        max_data = plan[3]
+    }
+    var j = 0
+    while j < max_data {
+        var b = 0
+        while b < len(blocks) {
+            if j < len(blocks[b]) {
+                push(out, blocks[b][j])
+            }
+            b = b + 1
+        }
+        j = j + 1
+    }
+    j = 0
+    while j < ec_len {
+        var b = 0
+        while b < len(ecs) {
+            push(out, ecs[b][j])
+            b = b + 1
+        }
+        j = j + 1
+    }
+    return out
+}
+
+fn q_pick_version(text: String) -> Int {
+    var v = 1
+    while v <= 9 {
+        let capacity = q_data_codewords(v) * 8
+        let needed = 4 + 8 + len(text) * 8
+        if needed <= capacity {
+            return v
+        }
+        v = v + 1
+    }
+    return 0
+}
+
+fn q_build(text: String, mask_choice: Int) -> Result<List<List<Int>>, String> {
+    if len(text) > 180 {
+        return Result::Err("qr: text too long (max 180 bytes at version 9 level M)")
+    }
+    let version = q_pick_version(text)
+    if version == 0 {
+        return Result::Err("qr: text too long for versions 1..9 level M")
+    }
+    let size = 21 + 4 * (version - 1)
+    let base = q_base_matrix(version)
+    let m0 = base[0]
+    let fmask = base[1]
+    let codewords = q_codewords(text, version)
+    var m = m0
+    var bit_pos = 0
+    var right = size - 1
+    while right >= 1 {
+        if right == 6 {
+            right = 5
+        }
+        var vert = 0
+        while vert < size {
+            var j = 0
+            while j < 2 {
+                let x = right - j
+                let upward = (right + 1) / 2 % 2 == 0
+                var y = vert
+                if upward {
+                    y = size - 1 - vert
+                }
+                let idx = y * size + x
+                if fmask[idx] == 0 {
+                    var bit = 0
+                    if bit_pos < len(codewords) * 8 {
+                        bit = q_bit(codewords[bit_pos / 8], 7 - bit_pos % 8)
+                    }
+                    q_set(m, idx, bit)
+                    bit_pos = bit_pos + 1
+                }
+                j = j + 1
+            }
+            vert = vert + 1
+        }
+        right = right - 2
+    }
+    var chosen = mask_choice
+    if chosen < 0 || chosen > 7 {
+        var best = 0
+        var best_score = 2147483647
+        var candidate = 0
+        while candidate < 8 {
+            var trial = q_apply_mask(m, fmask, size, candidate)
+            q_draw_format(trial, fmask, size, candidate)
+            let score = q_penalty(trial, size)
+            if score < best_score {
+                best_score = score
+                best = candidate
+            }
+            candidate = candidate + 1
+        }
+        chosen = best
+    }
+    m = q_apply_mask(m, fmask, size, chosen)
+    q_draw_format(m, fmask, size, chosen)
+    var rows: List<List<Int>> = []
+    var y = 0
+    while y < size {
+        var row: List<Int> = []
+        var x = 0
+        while x < size {
+            push(row, m[y * size + x] % 2)
+            x = x + 1
+        }
+        push(rows, row)
+        y = y + 1
+    }
+    return Result::Ok(rows)
+}
+
+/// Matrix of 0/1 modules for text, forcing a mask 0..7 (tests use this).
+fn qr_matrix(text: String, mask: Int) -> Result<List<List<Int>>, String> {
+    return q_build(text, mask)
+}
+
+/// Matrix of 0/1 modules for text with the best penalty mask.
+fn qr_matrix_auto(text: String) -> Result<List<List<Int>>, String> {
+    return q_build(text, -1)
+}
+
+/// Render text as an SVG QR image. scale is the pixel size of one module,
+/// border is the quiet zone in modules (4 is standard).
+fn qr_svg(text: String, scale: Int, border: Int) -> Result<String, String> {
+    let rows = q_build(text, -1)?
+    let size = len(rows)
+    let total = size + 2 * border
+    let px = total * scale
+    var path = ""
+    var y = 0
+    while y < size {
+        var x = 0
+        while x < size {
+            if rows[y][x] % 2 == 1 {
+                path = path + "M" + from_int(x + border) + " " + from_int(y + border) + "h1v1h-1z"
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + from_int(px) + "\" height=\"" +
+        from_int(px) +
+        "\" viewBox=\"0 0 " +
+        from_int(total) +
+        " " +
+        from_int(total) +
+        "\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"QR code for two-factor enrolment\">" +
+        "<rect width=\"" +
+        from_int(total) +
+        "\" height=\"" +
+        from_int(total) +
+        "\" fill=\"#ffffff\"/><path d=\"" +
+        path +
+        "\" fill=\"#000000\"/></svg>"
+    return Result::Ok(svg)
+}

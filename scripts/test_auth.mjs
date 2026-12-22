@@ -391,7 +391,7 @@ fn main() {
     line("native_bad_iterations", match bad_native { Result::Ok(_) => "ok", Result::Err(e) => e })
 
     let start = t::now_ms
-    let stored_res = auth::hash_password("correct horse")
+    let stored_res = auth::hash_password_with("correct horse", 210000)
     let hash_ms = t::now_ms - start
     let stored = unwrap_ok(stored_res)
     line("hash_default_ms", from_int(hash_ms))
@@ -429,6 +429,17 @@ fn main() {
 
     let low = unwrap_ok(auth::hash_password_with("pw", 1000))
     let low_check = auth::verify_password("pw", low)
+    let argon_start = t::now_ms
+    let argon_stored = unwrap_ok(auth::hash_password("correct horse"))
+    let argon_ms = t::now_ms - argon_start
+    line("argon_ms", from_int(argon_ms))
+    line("argon_prefix", slice(argon_stored, 0, 31))
+    line("argon_parts", from_int(len(split(argon_stored, "$"))))
+    let argon_good = auth::verify_password("correct horse", argon_stored)
+    line("argon_verify_good", vok(argon_good))
+    line("argon_verify_good_rehash", vrehash(argon_good))
+    let argon_wrong = auth::verify_password("wrong horse", argon_stored)
+    line("argon_verify_wrong", vok(argon_wrong))
     line("low_iterations_ok", vok(low_check))
     line("low_iterations_rehash", vrehash(low_check))
     let low_wrong = auth::verify_password("no", low)
@@ -605,7 +616,7 @@ try {
   check(/iterations must be at least 1/.test(p.native_bad_iterations), "native PBKDF2 rejects 0 iterations");
   check(p.stored_prefix === "pbkdf2-sha256$" && p.stored_parts === "4" && p.stored_iterations === "210000", "stored format names algorithm and iterations");
   check(p.stored_salt_len === "32" && p.stored_hash_len === "64", "stored record has 16-byte salt and 32-byte hash in hex");
-  check(p.verify_good === "true" && p.verify_good_rehash === "false", "correct password verifies, no rehash at default iterations");
+  check(p.verify_good === "true" && p.verify_good_rehash === "true", "correct PBKDF2 password verifies and asks for rehash to Argon2id");
   check(p.verify_wrong === "false", "wrong password does not verify");
   check(p.verify_tampered_hash === "false", "tampered hash does not verify");
   check(p.verify_changed_iter === "false", "changed iteration count does not verify");
@@ -613,7 +624,9 @@ try {
   check(/unknown password format/.test(p.unknown_fields), "unknown record shape is rejected");
   check(/out of range/.test(p.bad_iterations), "zero iterations in a record are rejected");
   check(/salt|hex/.test(p.bad_salt), "bad salt hex is rejected");
-  check(p.low_iterations_ok === "true" && p.low_iterations_rehash === "true", "low iteration record verifies and asks for rehash");
+  check(p.argon_prefix === "$argon2id$v=19$m=65536,t=3,p=1$" && p.argon_parts === "6", "hash_password defaults to an Argon2id PHC record");
+  check(p.argon_verify_good === "true" && p.argon_verify_good_rehash === "false" && p.argon_verify_wrong === "false", "default Argon2id record verifies and rejects a wrong password");
+  check(p.low_iterations_ok === "true" && p.low_iterations_rehash === "true", "low iteration PBKDF2 record verifies and asks for rehash");
   check(p.low_wrong_rehash === "false", "wrong password never asks for rehash");
   const timingShort = Number(p.timing_short_ms);
   const timingLong = Number(p.timing_long_ms);
@@ -832,7 +845,7 @@ try {
   await waitFor(() => first.getStdout().includes("chat: signup created account alice"), "signup created log");
   const usersAfterSignup = JSON.parse(readFileSync(usersPath, "utf8"));
   check(usersAfterSignup.users.length === 1 && usersAfterSignup.users[0].username === "alice", "users.json stores alice");
-  check(usersAfterSignup.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "users.json hash names algorithm and iterations");
+  check(usersAfterSignup.users[0].hash.startsWith("$argon2id$v=19$m=65536,t=3,p=1$"), "users.json stores an Argon2id PHC record");
   check(!JSON.stringify(usersAfterSignup).includes("correct-horse-1"), "users.json has no plaintext password");
   const aliceHashBefore = usersAfterSignup.users[0].hash;
   const aliceCreatedBefore = usersAfterSignup.users[0].created_at;
@@ -972,7 +985,7 @@ try {
   check(newPwLogin.res.status === 303, "new password logs in after change");
   const lifeUsers = JSON.parse(readFileSync(usersPath, "utf8"));
   const lifeAccount = lifeUsers.users.find((u) => u.username === "lifeuser");
-  check(lifeAccount.hash.startsWith("pbkdf2-sha256$210000$") && lifeAccount.hash !== aliceHashBefore, "new password is hashed with the current algorithm and fresh salt");
+  check(lifeAccount.hash.startsWith("$argon2id$v=19$m=65536,t=3,p=1$") && lifeAccount.hash !== aliceHashBefore, "new password is hashed with Argon2id and a fresh salt");
   check(!JSON.stringify(lifeUsers).includes("life-password-2"), "users.json never stores the new plaintext password");
 
   const allPage = await getForm(base, "/account", "198.51.100.30", lifeCookie1.pair);
@@ -1208,7 +1221,7 @@ try {
   const rehashMs = Date.now() - rehashStart;
   check(oldLogin.res.status === 303, "legacy low-iteration account logs in");
   const seededUsers = JSON.parse(readFileSync(path.join(seedDir, "users.json"), "utf8"));
-  check(seededUsers.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "login rehashes the low-iteration record to 210000");
+  check(seededUsers.users[0].hash.startsWith("$argon2id$v=19$m=65536,t=3,p=1$"), "login rehashes the low-iteration PBKDF2 record to Argon2id");
   check(!existsSync(path.join(seedDir, "users.json.tmp")) && !existsSync(path.join(seedDir, "sessions.json.tmp")), "rehash and session saves are atomic (no .tmp left)");
   await waitFor(() => seedServer.getStdout().includes("chat: password record rehashed for olduser"), "rehash is logged");
   check(true, "rehash-on-login is logged");
@@ -1220,7 +1233,7 @@ try {
   const legacyHome = await fetch(seedBase + "/", { headers: { cookie: legacyCookie.pair } }).then((r) => r.text());
   check(legacyHome.includes("Signed in as <b>&lt;script&gt;alert(1)&lt;/script&gt;</b>"), "legacy username with a script tag is rendered HTML-escaped in the account bar");
   check(!legacyHome.includes("<script>alert(1)</script>"), "legacy script-tag username never appears raw on the chat page");
-  console.log(`rehash-on-login: legacy record login took ${rehashMs} ms and stored hash now starts with pbkdf2-sha256$210000$; legacy <script> username rendered escaped`);
+  console.log(`rehash-on-login: legacy PBKDF2 record login took ${rehashMs} ms and stored hash now starts with $argon2id$v=19$m=65536,t=3,p=1$; legacy <script> username rendered escaped`);
 
   console.log(`auth tests passed: ${checks} checks`);
 } finally {

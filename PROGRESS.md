@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.48.0).
+Last update: 2026-12-22 (v0.49.0).
 
 ## Current phase
 
@@ -131,6 +131,59 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.49.0: Argon2id, TOTP two-factor auth and readable docs tables
+
+- **Docs table squeeze fixed.** `docs/style.css`: `.table-wrap table` keeps
+  `min-width: 520px` inside the scroller; under 620 px `table.stack-mobile`
+  becomes one labelled card per row (`data-label` via `td::before`, thead
+  hidden, `min-width: 0`). `docs/auth.html`'s protected-vs-not table stacks as
+  cards on a phone (long CSP value readable), wider screens keep the table.
+  `scripts/check_site.mjs` now fails if a table loses the readable minimum,
+  if stack-mobile CSS or any `data-label` is missing, or if a stack-mobile
+  table has no thead. Every docs page with a table was checked at 390 px with
+  `scrollWidth === clientWidth`; the auth table screenshot was viewed.
+- **Argon2id v1.3 (RFC 9106).** Native `vel_crypto_argon2_native` in the C
+  runtime with Blake2b, H' and Argon2d/i/id; `crypto::argon2_native` and
+  `stdlib/argon2.vel` PHC encode/parse/verify. RFC 9106 section 5 vectors for
+  id (`0d640df5…`), i (`c814d9d1…`) and d (`512b391b…`) match, plus reference
+  argon2-cffi 25.1.0 known answers for `password`/`somesalt` (m=65536 t=3 p=1
+  `9e8789c8…`, t=2 `09316115…`, m=32768 p=4 id, p=1 i/d, 16-byte tag).
+  Default: m=65536 KiB (64 MiB), t=3, p=1, 16-byte salt, 32-byte tag,
+  `$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>`. Measured about **140–190
+  ms/hash** (136 ms avg of 3 warm hashes; 176–185 ms cold single runs) and
+  **66,816 KiB peak RSS** per hash. A stolen `users.json` costs an attacker
+  64 MiB and roughly 5–7 guesses/second per CPU core, memory-hard against GPU
+  farms but still no help for weak/reused passwords. PBKDF2 records verify and
+  rehash to Argon2id on next login; dummy record is Argon2id. Wasm gives E0401.
+- **TOTP two-factor auth (RFC 6238).** `std/crypto` gained SHA-1 and
+  HMAC-SHA1 (FIPS 180-1 and RFC 2202 vectors) alongside SHA-256.
+  `stdlib/totp.vel`: base32, HOTP/TOTP SHA-1/SHA-256, RFC 6238 8-digit vectors,
+  30 s / 6 digits, +/-1 skew, per-account `totp_last_step` replay gate,
+  otpauth URI, recovery helpers. `stdlib/qr.vel`: pure-Velith byte-mode QR, ECC
+  M, versions 1–9 (180 bytes), penalty mask pick, SVG; mask-0 41×41 matrix
+  matches Python `qrcode` fixture; jsQR decoded matrix and SVG to the same
+  otpauth URI during development. Chat: `/account/2fa` enrol (secret + QR
+  `/account/2fa/qr.svg` + confirm), 10 single-use recovery codes shown once
+  and stored only as salted SHA-256 hashes, `/account/2fa/disable` needs
+  password + current TOTP or unused recovery code, `/login/2fa` two-step login
+  with 5-minute pending guest session and separate HttpOnly `velith_2fa`
+  cookie, wrong codes count toward shared 5-failures/15-min lockout and
+  20/60 s IP limit, 429 + Retry-After and cleared pending cookie on lock, clear
+  logs with no secrets/codes/passwords, `users.json` v4. Honest limits: no
+  email verification, no password reset yet, recovery codes are the only way
+  back in, phone/email story still missing; TOTP secret stored in users.json.
+- **Tests:** new `test:argon2` 32 checks, `test:totp` 39 checks, `test:2fa` 60
+  checks; `test:auth` 205, `test:persist` 42, `test:security` 252; docs auth
+  updated, spec chapter 25 + mirror, spec READMEs, DECISIONS D-0073/0074/0075,
+  CHANGELOG, README, TASKS, version 0.49.0, `compiler/tests/v049.test.ts`.
+- **Full sweep:** TypeScript suite 348 tests pass; crypto 207, tls 181, sig
+  321, x509 313, tls_client 252, https live 14, tls_server 66, serve 127, ws 51,
+  persist 42, auth 205, security 252, argon2 32, totp 39, 2fa 60, lsp 75, http
+  99 assertions; check_site 2391 checks, check_demos 1190 assertions,
+  fmt:check 99 files, lint 0 errors (105 warnings), tsc clean. Chromium at
+  390 px: all 9 docs pages with tables had `scrollWidth === clientWidth`; auth
+  stack-mobile cards measured 287 px wide, screenshot viewed.
 
 - v0.48.0: safe for the public internet. `std/http` servers gained a server-level `extra_headers` map (`add_header`) applied to every plain/HTTPS response, plus `route("*","*",...)` wildcard fallback. Chat server: exact CSP `default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, minimal `Permissions-Policy` on every response including `/app.css`, `/app.js`, `/favicon.ico`, health, 403/404/429 and 301; external `/app.css`/`/app.js` replace all inline script/style/style attributes; HSTS `max-age=300` only over direct TLS or trusted loopback `X-Forwarded-Proto: https`; opt-in `--https-redirect` 301 keeps host/path/query; nothing enforced by default. Shared durable rate limits in `<data>/ratelimit.json` (v1 buckets) under `io::lock_file` with atomic writes, expired-bucket pruning and 512-entry cap (oldest `last_seen` evicted): general 300/60 s per IP, signup 8/60 s per IP, login attempts 20/60 s per IP, login lockout 5/15 min -> 15 min (shared across two processes, kept across restart), per-user WebSocket messages 10/10 s with `status:429 code:rate_limited retry_after` JSON error, log line, open socket, no broadcast/save. Roles/moderation: repeatable `--admin` and `--admin-file` (JSON array/object/newline), `users.json` v3 role/banned/last_seen + banned_sessions, admin-only `/admin` (non-admin 403) showing accounts and recent messages, no appeal flow / no audit trail yet, escaped values; ban revokes sessions, blocks login 403 and old/new WS with error/close 1008; unban restores login while old cookies stay dead; delete removes one message from live history and `chat-state.json` v2 (ids; legacy migration). Tests: new `scripts/test_security.mjs` 252 checks (headers plain+HTTPS, CSP HTML, HSTS/redirect, shared limits 2 processes + restart, prune 1100 -> 512 in 65,573 bytes, moderation, WS limit 10 then 429 no drop); `test_auth` 203, `test_ws` 51, `test_persist` 42, `test_http` 99; real Chromium load of chat/signup/login/admin had zero CSP violations, signup/login worked, `/admin` 390 px scrollWidth==clientWidth. Docs: `docs/auth.html` protected-vs-not table and sections, `docs/chat.html`, `docs/deploy.html`, spec chapter 24 + mirror, spec 23 notes, README/CHANGELOG/TASKS/DECISIONS D-0072, `compiler/tests/v048.test.ts`; version 0.48.0. Full sweep 2026-12-22 all green: TS 347, crypto 207, tls 181, sig 321, x509 313, tls_client 252, https 14, tls_server 66, serve 127, ws 51, persist 42, auth 203, security 252, lsp 75, http 99 assertions, site 2367, demos 1190, fmt 96 files, lint 0 errors, tsc clean. Honest remaining limits: email verification, password reset, 2FA and Argon2id still missing; HSTS short and opt-in redirect; rate limits per data directory not distributed; moderation has no appeal flow/audit trail; chat history single-process; CI workflow push still blocked by token scope.
 - v0.45.0: run it for real. `std/http` + `std/ws` WebSocket writes are non-blocking: each peer has an outbound queue (plain frame bytes, TLS ciphertext from new `ts::tls_server_encrypt` with record sequence advanced at queue time), `ws_flush` flushes only sockets reported writable by new `net::poll_write` (`vel_net_poll_write_list`, `POLLOUT`), tracks partial writes with `out_offset`, runs after each decoded message, and drops closing peers with empty queues (300 ms stalled-close cap). Queue caps are configurable with `ws_queue_cap(frames, bytes)` (default 64 frames / 256 KiB); overflow still discards queued data and closes `1008 send queue full`. `ws_origin_allowed(allowlist)` / `ws::origin_allowed` adds Origin checking before the 101: absent Origin allowed, same Host host name and matching localhost allowed, allowlist exact origin/host/`*`, other origins HTTP `403 origin not allowed`; tests cover allowed, refused, absent, `Origin: null`, loopback mismatch, and a real Chromium browser check got `101`/close `1000` same-host and `403` before `101` (browser `error`, close `1006`) when the server was presented under another host name. `examples/chat-server/main.vel` persists rooms, names and last 200 messages per room to `<data>/chat-state.json` (`--data <dir>` or `VELITH_CHAT_DATA`, default `.velith-chat`) with atomic `.tmp` + new `io::rename_file`, loads on start and serves `/healthz` JSON (`status`, `connections`, `rooms`, `messages`, `persisted`) on plain and HTTPS; `docs/chat.html` states history survives restart and where it is stored. New `scripts/test_persist.mjs` (`npm run test:persist`, in `npm test`) passes 26 checks with a real `SIGKILL` restart (loaded in 2 ms, kill-to-verified 197 ms, restored 5 rooms and 203 messages, 200 bulk cap, no `.tmp`); `scripts/test_ws.mjs` passes 48 checks including the slow-client test (three clients, one paused, 23 x 128 KiB fills, healthy broadcast 23 ms / 23 ms, slow close 1008). New deploy files `deploy/nginx/velith-chat.conf`, `deploy/systemd/velith-chat.service`, `deploy/Dockerfile`; new `examples/chat-server/transcript.txt` (2026-12-22, Linux 7.0.0-38-generic x86_64) with real `cert self-signed`, build, HTTPS server, curl healthz 200 JSON and wss client close 1000; nginx/systemd/Docker rows marked UNVERIFIED with captured `command not found` (tools absent, non-root). New rail page `docs/deploy.html` linked from rail and serve/https/https-server/ws/chat; `docs/ws.html` updated (queue, 1008, Origin, persistence, healthz, 48 checks); new spec chapter 22 + mirror; `compiler/tests/v045.test.ts`; README/CHANGELOG/TASKS/DECISIONS D-0069; version 0.45.0. Limits: nginx/Docker/systemd unverified here, Origin is not auth, one process owns one state file, self-signed certs local only, CI push blocked by token workflow scope, Windows/macOS not run, badssl alert-40 caveat remains.

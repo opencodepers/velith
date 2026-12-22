@@ -756,6 +756,19 @@ class CFunction {
       this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
       return res;
     }
+    if (name === "__crypto__argon2_native") {
+      const vals = this.evalArgs(args);
+      const out = this.temp();
+      const errv = this.temp();
+      const ok = this.temp();
+      this.emit(`const char* ${errv} = NULL;`);
+      this.emit(`bool ${ok} = false;`);
+      this.emit(`Vel_List ${out} = vel_crypto_argon2_native(${vals[0]!.c}, ${vals[1]!.c}, ${vals[2]!.c}, ${vals[3]!.c}, ${vals[4]!.c}, ${vals[5]!.c}, ${vals[6]!.c}, ${vals[7]!.c}, ${vals[8]!.c}, &${ok}, &${errv});`);
+      this.dropAll(vals);
+      const res = this.zeroTemp(e.type);
+      this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+      return res;
+    }
     if (name === "__time__now_ms" || name === "__time__now_secs") {
       return this.primTemp("Int", name === "__time__now_ms" ? "vel_time_now_ms()" : "vel_time_now_secs()");
     }

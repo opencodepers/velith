@@ -1,0 +1,383 @@
+// std/totp: TOTP (RFC 6238) and HOTP (RFC 4226) with HMAC-SHA1 or SHA-256,
+// base32 secrets, otpauth:// URIs and single-use recovery codes (v0.49).
+//
+// Pure Velith on C and Wasm except generate_secret/generate_recovery_codes,
+// which call crypto::random_bytes (native only).
+import std::crypto as c
+
+fn pow2(n: Int) -> Int {
+    var out = 1
+    var i = 0
+    while i < n {
+        out = out * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn base32_alphabet() -> String {
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+}
+
+fn base32_value(code: Int) -> Int {
+    if code >= 65 && code <= 90 {
+        return code - 65
+    }
+    if code >= 97 && code <= 122 {
+        return code - 97
+    }
+    if code >= 50 && code <= 55 {
+        return code - 24
+    }
+    return -1
+}
+
+/// Base32 encode bytes (RFC 4648 alphabet, no padding unless pad=true).
+fn base32_encode_padded(data: List<Int>, pad: Bool) -> String {
+    let alphabet = base32_alphabet()
+    var out = ""
+    var buffer = 0
+    var bits = 0
+    var i = 0
+    while i < len(data) {
+        buffer = buffer * 256 + data[i] % 256
+        bits = bits + 8
+        while bits >= 5 {
+            bits = bits - 5
+            let div = pow2(bits)
+            let idx = buffer / div
+            buffer = buffer % div
+            out = out + char_at(alphabet, idx % 32)
+        }
+        i = i + 1
+    }
+    if bits > 0 {
+        out = out + char_at(alphabet, buffer * pow2(5 - bits) % 32)
+    }
+    if pad {
+        while len(out) % 8 != 0 {
+            out = out + "="
+        }
+    }
+    return out
+}
+
+/// Base32 encode without padding. This is the form authenticator apps expect.
+fn base32_encode(data: List<Int>) -> String {
+    return base32_encode_padded(data, false)
+}
+
+/// Decode base32 text. Ignores spaces and hyphens, accepts lower case and
+/// optional padding, rejects bad characters and non-zero trailing bits.
+fn base32_decode(text: String) -> Result<List<Int>, String> {
+    var cleaned = ""
+    var i = 0
+    while i < len(text) {
+        let code = byte_at(text, i)
+        if code != 32 && code != 45 && code != 9 && code != 10 && code != 13 {
+            cleaned = cleaned + char_at(text, i)
+        }
+        i = i + 1
+    }
+    var end = len(cleaned)
+    while end > 0 && byte_at(cleaned, end - 1) == 61 {
+        end = end - 1
+    }
+    if end == 0 {
+        return Result::Err("totp: empty base32 secret")
+    }
+    var out: List<Int> = []
+    var buffer = 0
+    var bits = 0
+    i = 0
+    while i < end {
+        let val = base32_value(byte_at(cleaned, i))
+        if val < 0 {
+            return Result::Err("totp: invalid base32 character at index " + from_int(i))
+        }
+        buffer = buffer * 32 + val
+        bits = bits + 5
+        if bits >= 8 {
+            bits = bits - 8
+            let div = pow2(bits)
+            push(out, buffer / div % 256)
+            buffer = buffer % div
+        }
+        i = i + 1
+    }
+    if bits > 0 && buffer != 0 {
+        return Result::Err("totp: non-zero trailing bits in base32 secret")
+    }
+    return Result::Ok(out)
+}
+
+/// Generate a 160-bit TOTP secret (20 random bytes, 32 base32 characters).
+fn generate_secret() -> Result<String, String> {
+    let bytes = c::random_bytes(20)?
+    return Result::Ok(base32_encode(bytes))
+}
+
+fn digits_pow(digits: Int) -> Int {
+    var out = 1
+    var i = 0
+    while i < digits {
+        out = out * 10
+        i = i + 1
+    }
+    return out
+}
+
+fn zero_pad_number(value: Int, width: Int) -> String {
+    var text = from_int(value)
+    while len(text) < width {
+        text = "0" + text
+    }
+    return text
+}
+
+fn hmac_for(algorithm: String, key: List<Int>, message: List<Int>) -> List<Int> {
+    let alg = upper(trim(algorithm))
+    if alg == "SHA256" || alg == "SHA-256" {
+        return c::hmac_sha256(key, message)
+    }
+    return c::hmac_sha1(key, message)
+}
+
+/// HOTP code for a counter value (RFC 4226 dynamic truncation).
+fn hotp(secret_bytes: List<Int>, counter: Int, digits: Int, algorithm: String) -> String {
+    var msg: List<Int> = []
+    var v = counter
+    if v < 0 {
+        v = 0
+    }
+    var shift = 1
+    var i = 0
+    while i < 8 {
+        let byte = v / shift % 256
+        push(msg, byte)
+        shift = shift * 256
+        i = i + 1
+    }
+    // msg has least significant byte first; reverse to big endian.
+    var be: List<Int> = []
+    i = 7
+    while i >= 0 {
+        push(be, msg[i])
+        i = i - 1
+    }
+    let mac = hmac_for(algorithm, secret_bytes, be)
+    let offset = mac[len(mac) - 1] % 16
+    let binary = mac[offset] % 128 * 16777216 + mac[offset + 1] * 65536 + mac[offset + 2] * 256 +
+        mac[offset + 3]
+    let d = digits_pow(digits)
+    return zero_pad_number(binary % d, digits)
+}
+
+/// TOTP code at a Unix timestamp in seconds (default 30 s step, 6 digits).
+fn totp_code(
+    secret_base32: String,
+    timestamp_secs: Int,
+    period: Int,
+    digits: Int,
+    algorithm: String,
+) -> Result<String, String> {
+    if period < 1 {
+        return Result::Err("totp: period must be at least 1 second")
+    }
+    if digits < 6 || digits > 8 {
+        return Result::Err("totp: digits must be 6..8")
+    }
+    let secret = base32_decode(secret_base32)?
+    var ts = timestamp_secs
+    if ts < 0 {
+        ts = 0
+    }
+    return Result::Ok(hotp(secret, ts / period, digits, algorithm))
+}
+
+fn code_constant_eq(a: String, b: String) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    return c::constant_time_eq(c::bytes_from_string(a), c::bytes_from_string(b))
+}
+
+fn all_digits(text: String) -> Bool {
+    if len(text) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(text) {
+        let code = byte_at(text, i)
+        if code < 48 || code > 57 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+struct TotpResult {
+    ok: Bool,
+    step: Int,
+    delta: Int,
+}
+
+/// Verify a TOTP code with +/-1 step skew. last_step is the last accepted
+/// time step for this account (-1 for none): any code at or before that step
+/// is refused, so a used code cannot be replayed.
+fn verify_code(
+    secret_base32: String,
+    code: String,
+    timestamp_secs: Int,
+    period: Int,
+    digits: Int,
+    algorithm: String,
+    last_step: Int,
+) -> Result<TotpResult, String> {
+    if period < 1 {
+        return Result::Err("totp: period must be at least 1 second")
+    }
+    if digits < 6 || digits > 8 {
+        return Result::Err("totp: digits must be 6..8")
+    }
+    var given = trim(code)
+    given = replace(given, " ", "")
+    if len(given) != digits || !all_digits(given) {
+        return Result::Ok(TotpResult { ok: false, step: -1, delta: 0 })
+    }
+    let secret = base32_decode(secret_base32)?
+    var ts = timestamp_secs
+    if ts < 0 {
+        ts = 0
+    }
+    let current = ts / period
+    // Check current step first, then previous, then next.
+    let deltas = [0, -1, 1]
+    var k = 0
+    while k < 3 {
+        let delta = deltas[k]
+        let step = current + delta
+        if step >= 0 && step > last_step {
+            let candidate = hotp(secret, step, digits, algorithm)
+            if code_constant_eq(candidate, given) {
+                return Result::Ok(TotpResult { ok: true, step: step, delta: delta })
+            }
+        }
+        k = k + 1
+    }
+    return Result::Ok(TotpResult { ok: false, step: -1, delta: 0 })
+}
+
+fn url_encode(text: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        let b = byte_at(text, i) % 256
+        let safe = b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 45 ||
+            b == 46 ||
+            b == 95 ||
+            b == 126
+        if safe {
+            out = out + char_at(text, i)
+        } else {
+            let hex = c::hex_encode([b])
+            out = out + "%" + upper(hex)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// otpauth:// URI for authenticator apps.
+fn otpauth_uri(
+    issuer: String,
+    account: String,
+    secret_base32: String,
+    algorithm: String,
+    digits: Int,
+    period: Int,
+) -> String {
+    var alg = upper(trim(algorithm))
+    if alg == "SHA-256" {
+        alg = "SHA256"
+    }
+    if alg == "SHA-1" {
+        alg = "SHA1"
+    }
+    return "otpauth://totp/" + url_encode(issuer) + ":" + url_encode(account) + "?secret=" +
+        upper(secret_base32) +
+        "&issuer=" +
+        url_encode(issuer) +
+        "&algorithm=" +
+        alg +
+        "&digits=" +
+        from_int(digits) +
+        "&period=" +
+        from_int(period)
+}
+
+/// Normalise a recovery code: upper case, remove spaces and hyphens.
+fn normalize_recovery(code: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(code) {
+        let code_byte = byte_at(code, i)
+        if code_byte != 45 && code_byte != 32 && code_byte != 9 {
+            out = out + upper(char_at(code, i))
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Hash a recovery code for storage. The code has 80 bits of entropy, so a
+/// salted SHA-256 digest is enough and stays cheap to verify. Only this hash
+/// is stored; the plaintext code is shown once at enrolment.
+fn hash_recovery_code(username: String, code: String) -> String {
+    return c::sha256_hex("velith-recovery:" + lower(username) + ":" + normalize_recovery(code))
+}
+
+/// Format 10 random bytes as xxxx-xxxx-xxxx-xxxx (80 bits, base32).
+fn format_recovery_code(bytes: List<Int>) -> String {
+    let text = base32_encode(bytes)
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        if i > 0 && i % 4 == 0 {
+            out = out + "-"
+        }
+        out = out + char_at(text, i)
+        i = i + 1
+    }
+    return out
+}
+
+/// Generate count recovery codes, each from 10 random bytes (80 bits).
+fn generate_recovery_codes(count: Int) -> Result<List<String>, String> {
+    var out: List<String> = []
+    var i = 0
+    while i < count {
+        let bytes = c::random_bytes(10)?
+        push(out, format_recovery_code(bytes))
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+/// Index of the matching unused recovery hash, or -1. Comparison is
+/// constant-time in the digest bytes.
+fn find_recovery_hash(username: String, code: String, stored_hashes: List<String>) -> Int {
+    let candidate = hash_recovery_code(username, code)
+    let candidate_bytes = c::bytes_from_string(candidate)
+    var i = 0
+    while i < len(stored_hashes) {
+        if len(stored_hashes[i]) == len(candidate) {
+            if c::constant_time_eq(candidate_bytes, c::bytes_from_string(stored_hashes[i])) {
+                return i
+            }
+        }
+        i = i + 1
+    }
+    return -1
+}

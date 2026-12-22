@@ -570,6 +570,17 @@ function tableWrapsScroll(source, cls) {
   }
   return false;
 }
+// v0.49 table squeeze guard: a table cell must never be forced below a
+// readable width on a 390 px phone. Regular tables keep a 520 px minimum inside
+// the scroller; stack-mobile tables need a data-label on every body cell and
+// the phone card CSS.
+const baseTableBody = ruleBodyIn(css, ".table-wrap table");
+const baseTableMin = /min-width:\s*(\d+(?:\.\d+)?)px/.exec(baseTableBody);
+ok(baseTableMin && Number(baseTableMin[1]) >= 480, "docs/style.css", ".table-wrap table has no readable minimum width (>= 480px)");
+ok(/\.table-wrap table\.stack-mobile\s*\{[^}]*min-width:\s*0/.test(css), "docs/style.css", "stack-mobile table does not clear the minimum width under 620px");
+ok(/\.table-wrap table\.stack-mobile td::before\s*\{[^}]*content:\s*attr\(data-label\)/.test(css), "docs/style.css", "stack-mobile table has no data-label phone card layout");
+ok(/@media\s*\(max-width:\s*620px\)[\s\S]*?\.table-wrap table\.stack-mobile/.test(css), "docs/style.css", "stack-mobile layout is not inside the 620px media query");
+
 function checkTablesAndWidths(name, html) {
   const styles = styleSourceFor(html);
   const markup = html
@@ -599,6 +610,30 @@ function checkTablesAndWidths(name, html) {
         }
       }
       ok(wrapped, name, "a <table> is not inside a horizontally scrolling table wrapper");
+    }
+  }
+  const tableElRe = /<table\b([^>]*)>([\s\S]*?)<\/table>/gi;
+  let tmatch;
+  while ((tmatch = tableElRe.exec(markup))) {
+    const tattrs = tmatch[1] || "";
+    const tinner = tmatch[2] || "";
+    const tcm = /\bclass="([^"]*)"/.exec(tattrs);
+    const tcls = tcm ? tcm[1] : "";
+    if (/\bstack-mobile\b/.test(tcls)) {
+      const cells = [...tinner.matchAll(/<td\b([^>]*)>/gi)];
+      ok(cells.length > 0, name, "stack-mobile table has no body cells");
+      let bad = 0;
+      for (const cell of cells) {
+        const dl = /\bdata-label="([^"]+)"/.exec(cell[1] || "");
+        if (!dl || !dl[1].trim()) bad++;
+      }
+      ok(bad === 0, name, "stack-mobile table has " + bad + " body cell(s) without a data-label");
+      ok(/<thead\b/i.test(tinner), name, "stack-mobile table has no thead for wider screens");
+    } else {
+      const tsm = /\bstyle="([^"]*)"/.exec(tattrs);
+      const inlineMin = tsm ? /min-width:\s*(\d+(?:\.\d+)?)px/.exec(tsm[1]) : null;
+      const guaranteed = (baseTableMin && Number(baseTableMin[1]) >= 480) || (inlineMin && Number(inlineMin[1]) >= 480);
+      ok(guaranteed, name, "table cell could be squeezed below a readable width (add class stack-mobile with data-label cells)");
     }
   }
   // Explicit fixed or minimum widths wider than the phone viewport are layout

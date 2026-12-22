@@ -488,7 +488,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .table-wrap::-webkit-scrollbar-track{background:transparent}
 .table-wrap::-webkit-scrollbar-thumb{background:var(--line-strong); border:3px solid var(--surface-2); border-radius:999px}
 .table-wrap::-webkit-scrollbar-thumb:hover{background:var(--muted)}
-.table-wrap table{width:100%; border-collapse:collapse; font:400 12.5px/1.4 var(--mono)}
+.table-wrap table{width:100%; min-width:520px; border-collapse:collapse; font:400 12.5px/1.4 var(--mono)}
 .table-wrap th{text-align:left; padding:10px 12px; background:var(--surface); border-bottom:1px solid var(--line); font:500 10.5px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--faint)}
 .table-wrap td{padding:9px 12px; text-align:left; border-bottom:1px solid var(--line)}
 .table-wrap table.flags{min-width:500px}
@@ -496,6 +496,21 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .table-wrap table.flags td:first-child code{white-space:nowrap; word-break:normal}
 .table-wrap tbody tr:last-child td{border-bottom:0}
 .table-wrap tbody tr:nth-child(even) td{background:color-mix(in srgb, var(--surface) 45%, transparent)}
+
+/* v0.49: phone layout for check tables. Table cells never squeeze below a
+   readable width: regular tables keep a 520px minimum inside their scroller,
+   and stack-mobile tables turn each row into a labelled card. */
+@media (max-width:620px){
+  .table-wrap.stack-wrap{max-height:none; overflow:visible}
+  .table-wrap table.stack-mobile{display:block; width:100%; min-width:0}
+  .table-wrap table.stack-mobile thead{display:none}
+  .table-wrap table.stack-mobile tbody{display:block}
+  .table-wrap table.stack-mobile tr{display:block; padding:10px 12px; border-bottom:1px solid var(--line)}
+  .table-wrap table.stack-mobile tr:last-child{border-bottom:0}
+  .table-wrap table.stack-mobile td{display:block; width:auto; border:0; padding:4px 0; background:transparent}
+  .table-wrap table.stack-mobile tbody tr:nth-child(even) td{background:transparent}
+  .table-wrap table.stack-mobile td::before{content:attr(data-label); display:block; margin-bottom:3px; font:500 10.5px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--faint)}
+}
 .money-table{width:100%; min-width:520px; border-collapse:collapse; font:400 12.5px/1.4 var(--mono)}
 .money-table th{
   position:sticky; top:0; z-index:1; text-align:right; padding:10px 12px; background:var(--surface);

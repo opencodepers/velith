@@ -2,6 +2,105 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0073: Argon2id v1.3 with PBKDF2 migration (v0.49.0)
+
+Date: 2026-12-22. Status: accepted. Spec in `docs/spec/25-argon2-2fa.md`.
+
+- **Native Argon2 in the C runtime, not a stub or a loop.** Argon2 is memory-hard
+  by design; a pure-Velith implementation would be too slow and an external
+  native library would break the self-contained build. `vel_crypto_argon2_native`
+  implements Blake2b, H' and Argon2d/Argon2i/Argon2id directly in
+  `compiler/src/c_runtime.ts`, is exposed as `crypto::argon2_native`, and
+  validates memory/iterations/parallelism/tag limits before hashing.
+- **PHC format and default cost.** New records are always Argon2id v1.3 at
+  m=65536 KiB (64 MiB), t=3, p=1, 16-byte salt, 32-byte tag:
+  `$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>` with unpadded base64. This cost
+  measured about 140–190 ms/hash and 66,816 KiB peak RSS in this VM, a sensible
+  server default: expensive for offline guessing, acceptable for login.
+- **Argon2i/argon2d come free and verify, but new hashes stay Argon2id.**
+  Accepting their PHC records keeps compatibility with reference test vectors
+  and other tools; `needs_rehash=true` rewrites them to Argon2id.
+- **PBKDF2 records never break.** `std/auth::verify_password` dispatches on the
+  `$argon2` prefix, otherwise uses PBKDF2. Every PBKDF2 record reports
+  `needs_rehash=true` after a correct password and the chat server rewrites it
+  to Argon2id on that login. The dummy record for unknown usernames is an
+  Argon2id string. `hash_password_with` stays for old tests and migration tests.
+- **Wasm is native-only.** Argon2 and random salts/secrets fail on Wasm with
+  E0401 like PBKDF2 and `crypto::random_bytes`; the compiler still parses the
+  imports so the failure is a clear diagnostic, not a silent weak hash.
+
+## D-0074: TOTP two-factor auth, pure-Velith QR and single-use recovery codes (v0.49.0)
+
+Date: 2026-12-22. Status: accepted. Spec in `docs/spec/25-argon2-2fa.md`.
+
+- **RFC 6238 with SHA-1 and SHA-256.** `std/crypto` adds SHA-1 and HMAC-SHA1
+  for the common authenticator apps; SHA-256 stays. `std/totp.vel` implements
+  base32, HOTP/TOTP, the otpauth URI and recovery helpers in pure Velith (only
+  random generation is native). New enrolments use 160-bit secrets, 30 s steps
+  and 6 digits; verification allows +/-1 step of skew.
+- **Replay protection is per account and persisted.** Each account stores
+  `totp_last_step`; `verify_code` refuses any step at or before it, so a code
+  already used cannot be replayed even inside the skew window. The accepted
+  step is saved atomically with the account before the login completes.
+- **QR is generated locally in Velith.** `stdlib/qr.vel` encodes byte mode, ECC
+  M, versions 1–9 (180 bytes), picks the best of 8 masks by penalty and draws
+  SVG with one path command per black module. No external image service and no
+  network call. Tests pin the mask-0 matrix to a Python `qrcode` fixture;
+  development decoded the matrix and SVG with jsQR to the exact otpauth URI.
+  Byte mode/ECC M/version 9 is enough for otpauth URIs and keeps the module
+  small; longer text is rejected with a clear error.
+- **Two-step login uses a pending guest session.** After a right password on an
+  enabled account the server creates a guest session with `pending_user` and a
+  5-minute `pending_expires`, and sets a separate `velith_2fa` cookie (HttpOnly,
+  SameSite=Lax, Secure on TLS, Max-Age=300). The full logged-in session is only
+  created after the code succeeds; the pending token cannot open `/account` or
+  post as the user. This keeps the CSRF token bound to the pending challenge
+  and avoids a half-authenticated session.
+- **Shared strict attempt limits.** Wrong codes at `/login/2fa` call
+  `rate_login_failure` on the same `login-ip:`/`login-user:` keys and check
+  `login-attempt-ip` (20/60 s) and `rate_login_locked`; the fifth failure locks
+  for 15 minutes, returns 429 with `Retry-After`, destroys the pending session
+  and clears the pending cookie. `rate_login_success` moves to after 2FA
+  success so a password-only step never clears the username counter.
+- **Recovery codes are shown once and stored hashed.** Ten codes of 10 random
+  bytes formatted `xxxx-xxxx-xxxx-xxxx` (80 bits) are generated at enrolment.
+  Only `sha256("velith-recovery:" + lower(username) + ":" + normalize(code))`
+  is stored (`users.json` v4 `recovery_hashes`); lookup is constant-time and
+  consumes the matched hash. Salted SHA-256 is chosen over Argon2id for these
+  because the input is 80-bit random, not a human password; the login code
+  step is already rate-limited and locked.
+- **Disable requires both proofs.** `POST /account/2fa/disable` verifies the
+  password and a current TOTP code or unused recovery code; either failing
+  gives 403 with no state change and `chat: 2fa disable rejected`. Success
+  clears secret, pending, step and hashes.
+- **Clear logs, no secrets.** Log lines name the user, mode and IP (where
+  relevant) but never log TOTP secrets, codes, recovery codes, passwords or
+  pending cookie tokens.
+- **Limits are documented honestly.** No email verification, no password reset
+  yet, recovery codes are the only way back in, and the phone/email story is
+  still missing. The TOTP secret is stored in `users.json` (needed to verify
+  codes), so a stolen file lets an attacker compute codes; there are no
+  passkeys, device trust or admin 2FA reset.
+
+## D-0075: Readable docs tables on phones and a check_site guard (v0.49.0)
+
+Date: 2026-12-22. Status: accepted. Spec in `docs/spec/25-argon2-2fa.md`.
+
+- **Two layouts, one floor.** `.table-wrap table` gains `min-width: 520px`, so
+  ordinary tables scroll horizontally inside their existing `.table-wrap`
+  instead of squeezing a column to a few characters. Under 620 px a table with
+  `class="stack-mobile"` becomes one labelled card per row: thead hidden, each
+  td a block, `td::before` shows `data-label`, and the table clears the minimum
+  width. The auth "What is protected now, what is still not" table is
+  `stack-mobile` with a `data-label` on every body cell, so the long CSP value
+  reads as a card; wider screens keep the table in the scroller.
+- **The guard lives in `check_site`.** It requires the base table minimum
+  (>= 480px), the 620 px stack-mobile rules and `content: attr(data-label)`,
+  a data-label on every td of every stack-mobile table plus a thead, and the
+  readable minimum for all other tables. A future table cannot reintroduce the
+  squeeze without failing the site check. Every docs page with a table was
+  re-checked at 390 px for `scrollWidth === clientWidth`.
+
 ## D-0072: Security headers, shared file-backed rate limits and admin moderation (v0.48.0)
 
 Date: 2026-12-22. Status: accepted. Spec in `docs/spec/24-moderation.md`.
