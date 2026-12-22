@@ -14,7 +14,10 @@ poll loop in the HTTP server (D-0058). v0.35 adds pure Velith `std::crypto`
 (SHA-256, HMAC-SHA256, base64, hex and constant-time compare on C and Wasm)
 with native-only `random_bytes` (D-0059). v0.36 adds X25519, AES-128/256-GCM,
 HKDF-SHA256 and PBKDF2-HMAC-SHA256 to `std::crypto`, plus a PBKDF2 password
-demo and phone-width wrap checks (D-0060).
+demo and phone-width wrap checks (D-0060). v0.37 adds pure Velith `std::tls`
+(record layer, key schedule, handshake message/extension codecs, transcript
+hash and HelloRetryRequest) on top of `std::crypto`, proved against RFC 8448
+(D-0061).
 Selective imports, `pub` visibility, interface files and the registry are
 still planned.
 
@@ -59,10 +62,10 @@ Rules:
   resolved next: exact dependency package name loads its manifest entry, then
   a plain module name in a dependency entry folder, then the standard library
   (`tensor`, `nn`, `json`, `json_file`, `text`, `format`, `time`, `net`,
-  `http`, `crypto`), then built-in `io` and `math`. Module paths may use `::` or `/`:
+  `http`, `crypto`, `tls`), then built-in `io` and `math`. Module paths may use `::` or `/`:
   `import std::io`, `import std/io`, `import std::json`, `import std/json`,
   `import std::math`, `import std::time`, `import std::format`,
-  `import std::net`, `import std::http`, `import std::crypto` (D-0036, D-0056, D-0057, D-0059). A local
+  `import std::net`, `import std::http`, `import std::crypto`, `import std::tls` (D-0036, D-0056, D-0057, D-0059, D-0061). A local
   `math.vel` next to the importing file takes priority over the built-in
   module for plain `import math`; `import std::math` always selects the
   built-in module.
@@ -112,7 +115,7 @@ to the bundled `tensor` and `nn` standard library (v0.10).
 - Constants use `UPPER_SNAKE_CASE`.
 - A module name must not start with a digit and must not be a keyword.
 
-## The standard library (partly implemented, v0.13, v0.36)
+## The standard library (partly implemented, v0.13, v0.37)
 
 The standard library is a set of modules under `std::`. `std::io` (native
 built-in), `std::json` (Velith source), `std::text` (v0.22), `std::format`
@@ -121,8 +124,10 @@ built-in), `std::json` (Velith source), `std::text` (v0.22), `std::format`
 `std::http` (v0.33, pure Velith on `std::net`, `std::json` and `std::time`;
 poll loop in v0.34) and `std::crypto` (v0.35, pure Velith SHA-256, HMAC-SHA256,
 base64, hex and constant-time compare on C and Wasm; v0.36 adds X25519,
-AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256; native-only `random_bytes`)
-are implemented; see
+AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256; native-only `random_bytes`),
+and `std::tls` (v0.37, pure Velith TLS 1.3 handshake layer on `std::crypto`:
+record layer, key schedule, message/extension codecs, transcript and HRR;
+proved by RFC 8448) are implemented; see
 [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md)
 and [13-apps-and-stdlib.md](13-apps-and-stdlib.md). The rest is planned:
 
@@ -136,7 +141,8 @@ and [13-apps-and-stdlib.md](13-apps-and-stdlib.md). The rest is planned:
 | `std::time` | Implemented (v0.32, C and Wasm): `now_ms`, `now_secs`, `elapsed_ms`, `elapsed_secs`, `days_from_date`, `date_from_days`, `weekday`, `iso_date`, `split_duration`, `pad_left`, `pad2`; `sleep_ms` native only, Wasm gives E0401 |
 | `std::net` | Implemented (v0.33/v0.34, native only): TCP `connect`, `connect_timeout`, `listen`, `accept`, `read`, `write`, `write_all`, `set_timeout`, `poll(fds, timeout_ms) -> Result<List<Int>, String>`, `close`; `SocketAddr`, `socket_addr`, `parse_addr`, `addr.text()`. `import std::net` compiles on Wasm; a call (including `poll`) is E0401 |
 | `std::http` | Implemented (v0.33/v0.34, native only, pure Velith): request parsing, routing by method and path, response helpers, JSON responses, a single-threaded poll-loop `Server` with bounded connections (64; JSON 503 when full), a 5 s read timeout and one request per connection, plus client `get`/`get_simple`/`get_json` with headers and timeout. Limits: single-threaded poll loop, bounded connections, a slowloris client can hold a slot until the read timeout, no TLS, no async syntax, no HTTP/1.1 chunked bodies, no WebSockets |
-| `std::crypto` | Implemented (v0.35, TLS primitives v0.36, C and Wasm): byte strings are `List<Int>` with values 0..255; `bytes_from_string`, `sha256(bytes) -> List<Int>`, `sha256_hex(string)`, `sha256_bytes_hex`, `hmac_sha256(key, message)`, `hmac_sha256_hex`, `constant_time_eq`, `base64_encode`, `base64_decode` (standard alphabet, padded or unpadded input, clear errors), `hex_encode`, `hex_decode`, `x25519_public`/`x25519_shared` (RFC 7748, low-order rejection), `aes_gcm_encrypt`/`aes_gcm_decrypt` with `aes128_gcm_*`/`aes256_gcm_*` (12-byte nonce, 16-byte tag, AAD, bad tag rejected), `hkdf_extract`/`hkdf_expand`/`hkdf_sha256` (RFC 5869), `pbkdf2_hmac_sha256` (RFC 8018), and native-only `random_bytes(n)` from `/dev/urandom` (limit 1 MiB). Tested against FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors (207 assertions) by `npm run test:crypto`. Limits: no TLS client (no record layer, handshake messages, certificate parsing or public-key signatures), no ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt, no secure memory zeroing; Wasm compiles `import std::crypto` and runs all pure functions, but a `random_bytes` call is E0401 |
+| `std::crypto` | Implemented (v0.35, TLS primitives v0.36, C and Wasm): byte strings are `List<Int>` with values 0..255; `bytes_from_string`, `sha256(bytes) -> List<Int>`, `sha256_hex(string)`, `sha256_bytes_hex`, `hmac_sha256(key, message)`, `hmac_sha256_hex`, `constant_time_eq`, `base64_encode`, `base64_decode` (standard alphabet, padded or unpadded input, clear errors), `hex_encode`, `hex_decode`, `x25519_public`/`x25519_shared` (RFC 7748, low-order rejection), `aes_gcm_encrypt`/`aes_gcm_decrypt` with `aes128_gcm_*`/`aes256_gcm_*` (12-byte nonce, 16-byte tag, AAD, bad tag rejected), `hkdf_extract`/`hkdf_expand`/`hkdf_sha256` (RFC 5869), `pbkdf2_hmac_sha256` (RFC 8018), and native-only `random_bytes(n)` from `/dev/urandom` (limit 1 MiB). Tested against FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors (207 assertions) by `npm run test:crypto`. Limits: primitives only (the handshake layer is `std::tls`); no certificate parsing, public-key signature verification or trust store, no ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt, no secure memory zeroing; Wasm compiles `import std::crypto` and runs all pure functions, but a `random_bytes` call is E0401 |
+| `std::tls` | Implemented (v0.37, C and Wasm, pure Velith on `std::crypto`, no network): TLS 1.3 handshake layer with TLSCiphertext record write/read (content type 23, legacy version 0x0303, inner content type and padding, nonce = IV XOR sequence, per-direction fail-closed sequence numbers, alerts and `close_notify`, typed AEAD failure with no partial plaintext), the SHA-256 key schedule with exact `tls13 ` labels (early, handshake, c/s handshake traffic, master, c/s application traffic, exporter/resumption master, resumption PSK, finished key/verify_data), handshake codecs for ClientHello, ServerHello and HelloRetryRequest, EncryptedExtensions, Certificate, CertificateVerify, Finished, NewSessionTicket and KeyUpdate, extensions supported_versions/supported_groups/signature_algorithms/key_share/server_name/ALPN and a pre_shared_key decode stub, and transcript hashing with HRR `message_hash`. Tested by `npm run test:tls` (also in `npm test`, 181 checks against RFC 8448 sections 3 and 5, byte-for-byte records, Finished both sides, negative record tests). Limits: no certificate parsing, no public-key signature verification, no trust store, no P-256 ECDH, PSK decode stub only, no KeyUpdate key rotation or AES-GCM usage limits, no sockets, no `https://` in `std::http`; not safe to connect anywhere yet |
 | `std::string` | Planned: `len`, `split`, `join`, `trim`, `contains`, `replace` (currently built-ins) |
 | `std::collections` | Planned: `List`, `Map`, `Set` (currently built-in types) |
 | `std::fs` | Planned: files and folders |

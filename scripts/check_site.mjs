@@ -298,6 +298,62 @@ ok(
 );
 const cardCss = block(css, ".tool-card{");
 ok(/min-width:\s*0/.test(cardCss), "docs/style.css", "tool cards can blow out their grid column at phone width");
+
+// Tool-head labels (v0.37): a nowrap text-only label or meta span must have a
+// narrow-width wrap override, and a page must not keep a long nowrap label.
+function mediaBlocks(source) {
+  const out = [];
+  const re = /@media\s*\(max-width:\s*(\d+)px\)\s*\{/g;
+  let m;
+  while ((m = re.exec(source))) {
+    const start = m.index + m[0].length - 1;
+    let depth = 0;
+    for (let j = start; j < source.length; j++) {
+      if (source[j] === "{") depth++;
+      else if (source[j] === "}") {
+        depth--;
+        if (depth === 0) {
+          out.push({ max: Number(m[1]), body: source.slice(start + 1, j) });
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+function cssRuleBody(source, selector) {
+  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp("(?:^|[},])\\s*" + esc + "\\s*\\{([^}]*)\\}").exec(source);
+  return m ? m[1] : "";
+}
+function wrapsNarrow(selector) {
+  return mediaBlocks(css).some((m) => {
+    if (m.max > 640) return false;
+    const b = cssRuleBody(m.body, selector);
+    return /white-space:\s*normal/.test(b) && /(overflow-wrap:\s*anywhere|word-break:\s*break-all)/.test(b) && /max-width:\s*100%/.test(b);
+  });
+}
+const nowrapRules = [...css.matchAll(/([^{}@]+)\{([^{}]*white-space:\s*nowrap[^{}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }));
+const labelNowrap = nowrapRules.filter((r) => /\.(label|meta)(?![A-Za-z0-9_-])/.test(r.selector));
+ok(labelNowrap.length > 0, "docs/style.css", "no tool-head label nowrap rule found to guard");
+for (const r of labelNowrap) {
+  ok(wrapsNarrow(r.selector), "docs/style.css", `nowrap label/meta selector "${r.selector}" has no narrow-width wrap override (white-space:normal, overflow-wrap:anywhere, max-width:100%)`);
+}
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const labelRe = /<span[^>]*class="([^"]*)"[^>]*>([\s\S]*?)<\/span>/g;
+  let lm;
+  while ((lm = labelRe.exec(html))) {
+    const cls = lm[1];
+    const kind = /\bmeta\b/.test(cls) ? "meta" : /\blabel\b/.test(cls) ? "label" : "";
+    if (!kind) continue;
+    const text = lm[2].replace(/<[^>]+>/g, "").replace(/&[^;]+;/g, "x").replace(/\s+/g, " ").trim();
+    if (text.length <= 40) continue;
+    const applicable = nowrapRules.filter((r) => new RegExp("\\." + kind + "(?![A-Za-z0-9_-])").test(r.selector));
+    const hasWrap = applicable.length === 0 || applicable.every((r) => wrapsNarrow(r.selector));
+    ok(hasWrap, name, `nowrap ${kind} label has ${text.length} characters (> 40) and no narrow-width wrap override: ${text.slice(0, 52)}`);
+  }
+}
 for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
   const outsideBreakable = html

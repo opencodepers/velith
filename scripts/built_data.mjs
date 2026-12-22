@@ -206,13 +206,13 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Crypto and signer",
       kind: "Web app + stdlib",
       description:
-        "A password hashing and API request signing page built on std/crypto: PBKDF2-HMAC-SHA256 password records, constant-time verify and HMAC-SHA256 over method, path and body, with X25519, AES-GCM and HKDF also proved by published vectors.",
-      sources: ["demos/crypto.vel", "stdlib/crypto.vel", "examples/crypto/main.vel"],
+        "A password hashing and API request signing page built on std/crypto: PBKDF2-HMAC-SHA256 password records, constant-time verify and HMAC-SHA256 over method, path and body, with X25519, AES-GCM and HKDF also proved by published vectors, plus the pure-Velith std/tls TLS 1.3 handshake layer proved against RFC 8448.",
+      sources: ["demos/crypto.vel", "stdlib/crypto.vel", "stdlib/tls.vel", "scripts/test_tls.mjs", "examples/crypto/main.vel"],
       compilations: [wasmArtifact("crypto")],
-      features: ["std/crypto", "SHA-256", "HMAC-SHA256", "PBKDF2-HMAC-SHA256", "X25519", "AES-128/256-GCM", "HKDF-SHA256", "base64 & hex", "constant-time compare", "native random_bytes", "web DOM"],
+      features: ["std/crypto", "SHA-256", "HMAC-SHA256", "PBKDF2-HMAC-SHA256", "X25519", "AES-128/256-GCM", "HKDF-SHA256", "std/tls RFC 8448", "record layer & key schedule", "base64 & hex", "constant-time compare", "native random_bytes", "web DOM"],
       live: { href: "crypto.html", label: "Open the crypto demo and test vectors" },
       proves:
-        "Velith can hash, derive keys, agree X25519 keys and encrypt with AES-GCM in pure stdlib code on C and Wasm, check published FIPS/RFC/NIST vectors, and use OS randomness in native builds only.",
+        "Velith can hash, derive keys, agree X25519 keys and encrypt with AES-GCM in pure stdlib code on C and Wasm, check published FIPS/RFC/NIST vectors, use OS randomness in native builds only, and reproduce RFC 8448 TLS 1.3 handshake records with std/tls.",
     },
     {
       id: "server",

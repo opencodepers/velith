@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.36.0).
+Last update: 2026-12-22 (v0.37.0).
 
 ## Current phase
 
@@ -132,6 +132,23 @@ version labels on every page.
 
 ## Done
 
+- v0.37.0: TLS 1.3 handshake layer and last phone-width fix. `stdlib/tls.vel`
+  adds a pure-Velith handshake layer on `std/crypto` with no network:
+  TLSCiphertext record write/read (inner type and padding, nonce XOR sequence,
+  fail-closed per-direction sequence numbers, alerts and `close_notify`, typed
+  AEAD failure without partial plaintext), the SHA-256 key schedule with exact
+  `tls13 ` labels, handshake message and extension codecs, transcript hash and
+  HelloRetryRequest `message_hash`. `scripts/test_tls.mjs` (`npm run test:tls`,
+  also in `npm test`) checks 181 assertions against RFC 8448 simple 1-RTT and
+  HelloRetryRequest traces, including byte-for-byte encrypted records and
+  Finished for both sides, plus negative record tests. `docs/tls.html` has the
+  decoded trace, a CSS state machine and an honest status (no certificate
+  parsing, no signature verification, no trust store, no P-256 ECDH, no PSK
+  handshake, no KeyUpdate state/AEAD usage limits, no sockets, no `https://` in
+  `std/http`). `.tool-head .label` wraps below 620 px and
+  `scripts/check_site.mjs` guards nowrap label/meta rules and long labels.
+  `compiler/tests/v037.test.ts` added; README, CHANGELOG, TASKS, DECISIONS
+  D-0061 and spec 06/07/13/14 updated and mirrored.
 - v0.36.0: TLS 1.3 primitives and phone-width wrap. `stdlib/crypto.vel` adds
   pure Velith X25519 (`x25519_public`, `x25519_shared`, RFC 7748, low-order
   point rejection), AES-128-GCM and AES-256-GCM (`aes_gcm_encrypt`,

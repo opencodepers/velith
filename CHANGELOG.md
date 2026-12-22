@@ -12,6 +12,70 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.37.0] - 2026-12-22
+
+The TLS 1.3 handshake layer lands in pure Velith on top of `std/crypto`, and
+the last phone-width overflow on `docs/crypto.html` is fixed with a general
+nowrap-label guard.
+
+### Added
+
+- `std/tls` (`stdlib/tls.vel`), pure Velith on C and Wasm over `std/crypto`,
+  with no network calls:
+  - record layer: TLSCiphertext framing (application_data 23, legacy version
+    0x0303, length), inner content type and optional zero padding, write/read
+    with per-direction sequence numbers that fail closed instead of wrapping,
+    nonce = write IV XOR sequence, 5-byte AAD, alert records including
+    `close_notify`, and typed errors. A failed AEAD tag returns
+    `Err("tls: record authentication failed")` with no partial plaintext and
+    does not advance the sequence number.
+  - key schedule: HKDF-Extract/Expand-Label over SHA-256 with the exact
+    `tls13 ` prefix, early secret, handshake secret, client/server handshake
+    traffic secrets, master secret, client/server application traffic secrets,
+    exporter and resumption master secrets, resumption PSK, finished key and
+    `verify_data`, matching RFC 8446 section 7.1 and RFC 8448.
+  - handshake codecs: ClientHello, ServerHello with HelloRetryRequest
+    detection, EncryptedExtensions, Certificate, CertificateVerify, Finished,
+    NewSessionTicket and KeyUpdate; extensions supported_versions,
+    supported_groups, signature_algorithms, key_share (X25519 computed, secp256r1
+    structure), server_name, ALPN and a pre_shared_key decode stub.
+  - transcript hash in order, including the synthetic `message_hash`
+    (`fe 00 00 20 || SHA-256(ClientHello1)`) for HelloRetryRequest.
+- `scripts/test_tls.mjs` and `scripts/rfc8448_vectors.mjs`, wired as
+  `npm run test:tls` and included in `npm test`: 181 checks against RFC 8448
+  section 3 (simple 1-RTT) and section 5 (HelloRetryRequest), covering the
+  key schedule intermediate secrets, Finished verify_data for both sides,
+  byte-for-byte ciphertext for the EncryptedExtensions/Certificate/
+  CertificateVerify/Finished records, NewSessionTicket, application_data and
+  alert records, message/extension round-trips, and negative tests (tampered
+  ciphertext and tag, wrong sequence number, replay, wrong/missing inner type,
+  truncated/trailing records, bad outer type/version, sequence exhaustion).
+- `docs/tls.html` in the shared rail design: what the record layer and key
+  schedule do, an RFC 8448 handshake decoded step by step with the secrets and
+  the full first encrypted record, the HelloRetryRequest trace, a CSS/HTML
+  state machine diagram (no image), and an honest status block. Linked from
+  `docs/index.html`, `docs/crypto.html` and the rail. Explicitly not covered
+  and documented as such: P-256 ECDH computation (the HRR test uses the RFC's
+  published shared secret), P-384/P-521/ffdhe, PSK resumption/0-RTT,
+  certificate parsing, public-key signature verification, trust store,
+  KeyUpdate key rotation, AES-GCM key-usage limits, sockets and `https://`
+  in `std/http`.
+- `compiler/tests/v037.test.ts`; `stdlib` module list, LSP stdlib source
+  discovery and playground/editor metadata include `tls`.
+
+### Fixed
+
+- Phone width on `docs/crypto.html`: `.tool-head .label` now wraps below
+  620 px (`white-space: normal; overflow-wrap: anywhere; max-width: 100%`)
+  and the TLS section label is shortened to "TLS 1.3: handshake layer and
+  limits". `scripts/check_site.mjs` now fails if any `white-space: nowrap`
+  label/meta selector has no narrow-width wrap override, and fails if a page
+  has a nowrap label/meta longer than 40 characters with no wrap override.
+- `docs/crypto.html` "still needed" section now lists only what remains after
+  the handshake layer: certificate parsing, signature verification, trust
+  store, P-256 ECDH, PSK, KeyUpdate/AEAD usage limits, socket integration and
+  `std/http` HTTPS.
+
 ## [0.36.0] - 2026-12-22
 
 The TLS 1.3 primitive layer lands in `std/crypto`, the password demo moves to

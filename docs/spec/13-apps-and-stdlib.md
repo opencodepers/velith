@@ -262,15 +262,59 @@ only; the native example `examples/crypto/main.vel` records a real run with an
 OS salt in `examples/crypto/transcript.txt`. The page says PBKDF2 at 2000
 iterations is a browser-demo cost, not password-grade like Argon2.
 
-Limits: Velith has no TLS client (no record layer, handshake messages,
-certificate parsing, public-key signatures, Ed25519/ECDSA/RSA-PSS verification
-or trust store), no ChaCha20-Poly1305 or stream cipher, no SHA-1, no
-Argon2/scrypt and no secure memory zeroing. `std/http` cannot do HTTPS. The
-primitives are in place (X25519, AES-128/256-GCM, HKDF-SHA256, SHA-256/HMAC);
-a TLS 1.3 client still needs record framing/content types/sequence numbers and
-alerts, handshake state machine and transcript/key-schedule labels, minimal
-X.509/ASN.1 parsing and chain validation, signature verification, and interop
-plus failure tests against a real local TLS 1.3 server over `std/net`.
+Limits: these are primitives; the TLS 1.3 handshake layer is `std::tls`
+(v0.37). No certificate parsing, public-key signatures
+(Ed25519/ECDSA/RSA-PSS), trust store, ChaCha20-Poly1305 or stream cipher, no
+SHA-1, no Argon2/scrypt and no secure memory zeroing. `std/http` cannot do
+HTTPS.
+
+### TLS 1.3 handshake layer (`std::tls`, v0.37, D-0061)
+
+`std/tls` (`stdlib/tls.vel`) is pure Velith on C and Wasm on top of
+`std::crypto`, with no network calls. It adds:
+
+- **Record layer:** `record_state`, `record_encrypt`/`record_decrypt` and
+  `record_encrypt_at`/`record_decrypt_at` build and open TLSCiphertext records
+  (outer application_data 23, legacy version 0x0303, length, inner content
+  type 21/22/23, optional zero padding). `record_nonce` XORs the 12-byte IV
+  with the 64-bit big-endian sequence number. Sequence numbers are
+  per-direction and increment only after success; at the Int cap (2^63 - 1)
+  they fail with `tls: record sequence number exhausted` instead of wrapping.
+  A failed AEAD tag returns `tls: record authentication failed` with no
+  partial plaintext and leaves the state unchanged. Alerts use
+  `record_send_alert`, `record_close_notify`, `record_fatal_alert` and
+  `decode_alert`.
+- **Key schedule:** `hkdf_expand_label` builds HkdfLabel with the `tls13 `
+  prefix; `derive_secret`, `early_secret`, `derived_secret`,
+  `handshake_secret`, `master_secret`, the client/server handshake and
+  application traffic secret helpers, `exporter_master_secret`,
+  `resumption_master_secret`, `resumption_psk`, `finished_key`, `verify_data`
+  and `traffic_keys` follow RFC 8446 section 7.1 over SHA-256. The
+  `derived` label uses SHA-256("") as context; `finished` uses empty context.
+- **Handshake messages and extensions:** `encode_`/`decode_` for ClientHello,
+  ServerHello (with `is_hello_retry_request`), EncryptedExtensions, Certificate,
+  CertificateVerify, Finished, NewSessionTicket and KeyUpdate; helpers for
+  supported_versions, supported_groups, signature_algorithms, key_share
+  (X25519 computed through `std::crypto`; secp256r1 codec only), server_name,
+  ALPN and a pre_shared_key decode stub. Certificate and CertificateVerify
+  payloads are opaque bytes.
+- **Transcript:** `transcript_new`, `transcript_update`, `transcript_hash`,
+  `transcript_message_hash` and `transcript_add_hello_retry_request` implement
+  the RFC 8446 order including synthetic `message_hash`
+  (`fe 00 00 20 || SHA-256(ClientHello1)`).
+
+Proof: `scripts/test_tls.mjs` (`npm run test:tls`, also in `npm test`) runs
+181 checks against hard-coded RFC 8448 vectors (sections 3 and 5): simple
+1-RTT and HelloRetryRequest key schedules, Finished verify_data for both sides,
+byte-for-byte encrypted handshake, NewSessionTicket, application_data and alert
+records, message/extension round-trips and negative tests (tampered ciphertext
+and tag, wrong sequence number, replay, wrong/missing inner type, truncated or
+trailing records, bad outer type/version, sequence exhaustion). Not covered and
+listed in `docs/tls.html`: P-256 ECDH computation (the HRR test supplies the
+RFC's published shared secret), P-384/P-521/ffdhe, PSK resumption/0-RTT,
+certificate parsing, public-key signature verification, trust store, KeyUpdate
+key rotation, AES-GCM per-key usage limits, sockets and `https://` in
+`std/http`. It is not safe to connect anywhere yet.
 
 ### TCP and HTTP (`std::net` and `std::http`, v0.33, poll loop v0.34)
 

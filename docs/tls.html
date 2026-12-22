@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TLS 1.3 handshake layer · Velith std/tls</title>
+  <meta name="description" content="Velith std/tls in v0.37.0: a pure-Velith TLS 1.3 handshake layer on std/crypto with record protection, key schedule, handshake message and extension codecs, transcript hashing and HelloRetryRequest, proved against RFC 8448 vectors, and an honest status: no certificate parsing, no signature verification, no trust store and no https:// in std/http.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to std/tls</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>tls</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="TLS 1.3 sections">
+      <nav aria-label="TLS 1.3 sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#record"><span class="n" aria-hidden="true">02</span>Record layer</a>
+        <a class="rail-btn" href="#key-schedule"><span class="n" aria-hidden="true">03</span>Key schedule</a>
+        <a class="rail-btn" href="#trace"><span class="n" aria-hidden="true">04</span>RFC 8448 trace</a>
+        <a class="rail-btn" href="#state-machine"><span class="n" aria-hidden="true">05</span>State machine</a>
+        <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">06</span>Honest status</a>
+      </nav>
+      <div class="rail-foot">
+        A handshake layer, not a TLS client.<br>
+        <a href="crypto.html">Cryptography</a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
+        <a href="server.html">HTTP server</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / TLS 1.3 · v0.37.0</p>
+      <h1 class="display">A handshake layer, <em>not yet a client.</em></h1>
+      <p class="lead"><code>std/tls</code> adds the TLS 1.3 handshake machinery on top of <code>std/crypto</code>, in pure Velith with no network calls: the record layer, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case. It uses TLS_AES_128_GCM_SHA256 and SHA-256. Published RFC 8448 handshake traces are checked by <code>npm run test:tls</code>. It is still not safe to connect anywhere: there is no certificate parsing, no signature verification, no trust store and no <code>https://</code> in <code>std/http</code>.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls.mjs">scripts/test_tls.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/rfc8448_vectors.mjs">rfc8448_vectors.mjs</a> · <a href="crypto.html">std/crypto page</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">What std/tls adds in v0.37.0</span>
+          <span class="meta">pure Velith · no network · 181 RFC 8448 checks</span>
+        </div>
+        <p class="app-hint"><strong>One layer above the primitives.</strong> <code>std/crypto</code> keeps its SHA-256, HMAC-SHA256, HKDF-SHA256, X25519 and AES-128/256-GCM functions. <code>std/tls</code> imports them and adds the TLS 1.3 structures around them. The codec handles the handshake messages and extensions needed for the RFC 8448 traces; it keeps certificate and CertificateVerify payloads as opaque bytes on purpose.</p>
+        <ul class="app-notes">
+          <li><strong>Record layer:</strong> <code>TLSCiphertext</code> framing, inner content type and optional zero padding, per-direction sequence numbers that fail closed instead of wrapping, the IV XOR sequence nonce, AAD over the 5-byte record header, alert records and <code>close_notify</code>, and typed errors with no partial plaintext on tag failure.</li>
+          <li><strong>Key schedule:</strong> HKDF-Extract and HKDF-Expand-Label over SHA-256 with the exact <code>tls13 </code> label prefix, early secret, handshake secret, client and server handshake traffic secrets, master secret, application traffic secrets, exporter and resumption master secrets, resumption PSK, finished key and <code>verify_data</code>.</li>
+          <li><strong>Handshake messages:</strong> ClientHello, ServerHello and the HelloRetryRequest case, EncryptedExtensions, Certificate, CertificateVerify, Finished, NewSessionTicket and KeyUpdate encode and decode. Extensions cover supported_versions, supported_groups, signature_algorithms, key_share for X25519 and secp256r1 structure, server_name, ALPN, and a pre_shared_key decode stub.</li>
+          <li><strong>Transcript hash:</strong> SHA-256 over handshake messages in order, including the synthetic <code>message_hash</code> (<code>fe 00 00 20 || SHA-256(ClientHello1)</code>) when HelloRetryRequest is used.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="record" aria-labelledby="record-title">
+        <div class="tool-head">
+          <span class="label" id="record-title">Record layer: what gets authenticated</span>
+          <span class="meta">AES-128-GCM · 12-byte IV · 16-byte tag</span>
+        </div>
+        <p class="app-hint">A TLS 1.3 encrypted record looks like a TLS 1.2 application_data record on the wire. The real content type is inside the encrypted plaintext, after the content and before optional zero padding. The tag covers a 5-byte header whose length includes the tag, so changing the header, ciphertext or tag fails authentication.</p>
+        <pre class="code-block"><code>TLSCiphertext:
+  opaque_type          = 23 (application_data)
+  legacy_record_version = 0x0303
+  length               = uint16: len(encrypted_record)
+  encrypted_record     = AEAD-Encrypt(key, nonce, plaintext, AAD)
+
+TLSInnerPlaintext = content || inner_content_type (1 byte) || zeros(padding)
+AAD               = opaque_type || legacy_record_version || uint16(length)
+nonce             = write_iv XOR seq   (seq is 64-bit big-endian in the last 8 bytes)
+seq               = per direction, starts at 0, increments only after success</code></pre>
+        <ul class="app-notes">
+          <li><strong>Write and read:</strong> <code>record_encrypt_at</code> / <code>record_decrypt_at</code> work on an explicit sequence number; <code>record_state</code> adds a per-direction counter. The counter advances only after a successful operation, so a failed decryption cannot be followed by a second attempt on the same state.</li>
+          <li><strong>Never wraps silently:</strong> a negative sequence number, or one at the implementation limit (<code>record_max_seq()</code>, 2^63 - 1 in Velith Int), returns <code>Err("tls: record sequence number exhausted")</code>. The counter stays at the limit; it never rolls over.</li>
+          <li><strong>Tag failure:</strong> AES-GCM verifies the tag in constant time before any padding or inner-type parsing. A failure returns <code>Err("tls: record authentication failed")</code>, reveals no plaintext and does not advance the sequence number. There is no partial plaintext return value.</li>
+          <li><strong>Inner type checks:</strong> only handshake (22), alert (21) and application_data (23) are accepted inside an encrypted record. Unknown inner types and all-zero plaintexts have their own typed errors; bad outer type, bad legacy version, truncated records, trailing bytes and oversized plaintext fail closed.</li>
+          <li><strong>Alerts:</strong> <code>record_send_alert</code>, <code>record_close_notify</code> and <code>record_fatal_alert</code> wrap the 2-byte alert payload; <code>decode_alert</code> reads it back and rejects non-alert records.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="key-schedule" aria-labelledby="key-schedule-title">
+        <div class="tool-head">
+          <span class="label" id="key-schedule-title">Key schedule and exact labels</span>
+          <span class="meta">RFC 8446 section 7.1 · SHA-256 · 32-byte secrets</span>
+        </div>
+        <p class="app-hint"><code>HKDF-Expand-Label(secret, label, context, length)</code> builds the HkdfLabel structure below. The label is prefixed with <code>tls13 </code> (six bytes), the length is the requested output length in bytes, and the context is either a transcript hash or another explicit byte string such as the empty string for <code>finished</code> or the ticket nonce for <code>resumption</code>.</p>
+        <pre class="code-block"><code>struct {
+  uint16 length;
+  opaque label&lt;7..255&gt; = "tls13 " + Label;
+  opaque context&lt;0..255&gt;;
+} HkdfLabel;
+
+early_secret          = HKDF-Extract(0, PSK)        (no PSK: 32 zero bytes)
+derived_early         = Derive-Secret(early, "derived", "")
+handshake_secret      = HKDF-Extract(derived_early, ECDHE)
+c hs traffic          = Derive-Secret(handshake, "c hs traffic", Hash(CH..SH))
+s hs traffic          = Derive-Secret(handshake, "s hs traffic", Hash(CH..SH))
+derived_handshake     = Derive-Secret(handshake, "derived", "")
+master_secret         = HKDF-Extract(derived_handshake, 0)
+c ap traffic          = Derive-Secret(master, "c ap traffic", Hash(CH..server Finished))
+s ap traffic          = Derive-Secret(master, "s ap traffic", Hash(CH..server Finished))
+exp master            = Derive-Secret(master, "exp master", Hash(CH..server Finished))
+res master            = Derive-Secret(master, "res master", Hash(CH..client Finished))
+resumption_psk        = HKDF-Expand-Label(res_master, "resumption", ticket_nonce, 32)
+finished_key          = HKDF-Expand-Label(base_key, "finished", "", 32)
+verify_data           = HMAC-SHA256(finished_key, Transcript-Hash(...))
+traffic key / IV      = HKDF-Expand-Label(secret, "key", "", 16) / ("iv", "", 12)</code></pre>
+        <p class="app-hint">The constants above use the exact RFC 8446 labels. The empty-context transcript hash for <code>derived</code> is SHA-256 of the empty string, <code>e3b0c442...b855</code>, not a zero-length context. The <code>finished</code> label uses a zero-length context, which is why its info bytes are 18 bytes long in RFC 8448.</p>
+      </section>
+
+      <section class="tool-card" id="trace" aria-labelledby="trace-title">
+        <div class="tool-head">
+          <span class="label" id="trace-title">One recorded handshake, decoded step by step</span>
+          <span class="meta">RFC 8448 section 3 · simple 1-RTT · X25519</span>
+        </div>
+        <p class="app-hint">These are published constants from RFC 8448, not values computed by Node crypto. The test program re-derives every secret and encrypts every record from the published message bytes, then compares the result byte-for-byte with the RFC's complete records.</p>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 8448 simple 1-RTT secrets and records">
+          <table class="money-table">
+            <thead><tr><th>Step</th><th>Value in the test</th><th>Published hex</th></tr></thead>
+            <tbody>
+              <tr><td>1. ClientHello</td><td>196-byte handshake message; X25519 public key</td><td>99381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c</td></tr>
+              <tr><td>2. ServerHello</td><td>90-byte handshake message; X25519 public key</td><td>c9828876112095fe66762bdbf7c672e156d6cc253b833df1dd69b1b04e751f0f</td></tr>
+              <tr><td>3. X25519 shared secret</td><td>computed by both sides from the published private keys</td><td>8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d</td></tr>
+              <tr><td>4. Early Secret</td><td>HKDF-Extract(zeros, zeros)</td><td>33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a</td></tr>
+              <tr><td>5. derived (early)</td><td>Derive-Secret(early, "derived", SHA-256(""))</td><td>6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba</td></tr>
+              <tr><td>6. Handshake Secret</td><td>HKDF-Extract(derived, ECDHE)</td><td>1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac</td></tr>
+              <tr><td>7. c hs traffic</td><td>Hash of ClientHello + ServerHello</td><td>b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21</td></tr>
+              <tr><td>8. s hs traffic</td><td>same transcript hash</td><td>b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38</td></tr>
+              <tr><td>9. server handshake key / IV</td><td>derive "key" (16) and "iv" (12)</td><td>key 3fce516009c21727d0f2e4e86ee403bc · iv 5d313eb2671276ee13000b30</td></tr>
+              <tr><td>10. server Finished verify_data</td><td>HMAC over transcript through CertificateVerify</td><td>9b9b141d906337fbd2cbdce71df4deda4ab42c309572cb7fffee5454b78f0718</td></tr>
+              <tr><td>11. Master Secret</td><td>HKDF-Extract(derived(handshake), zeros)</td><td>18df06843d13a08bf2a449844c5f8a478001bc4d4c627984d5a41da8d0402919</td></tr>
+              <tr><td>12. transcript after server Finished</td><td>Hash through server Finished</td><td>9608102a0f1ccc6db6250b7b7e417b1a000eaada3daae4777a7686c9ff83df13</td></tr>
+              <tr><td>13. c ap traffic / s ap traffic</td><td>Derive-Secret(master, ...)</td><td>c 9e40646ce79a7f9dc05af8889bce6552875afa0b06df0087f792ebb7c17504a5 · s a11af9f05531f856ad47116b45a950328204b4f44bfb6b3a4b4f1f3fcb631643</td></tr>
+              <tr><td>14. exp master</td><td>Derive-Secret(master, "exp master", ...)</td><td>fe22f881176eda18eb8f44529e6792c50c9a3f89452f68d8ae311b4309d3cf50</td></tr>
+              <tr><td>15. client Finished verify_data</td><td>HMAC over transcript through server Finished</td><td>a8ec436d677634ae525ac1fcebe11a039ec17694fac6e98527b642f2edd5ce61</td></tr>
+              <tr><td>16. res master</td><td>Hash through client Finished</td><td>7df235f2031d2a051287d02b0241b0bfdaf86cc856231f2d5aba46c434ec196c</td></tr>
+              <tr><td>17. resumption PSK</td><td>ticket nonce 0000, context = nonce</td><td>4ecd0eb6ec3b4d87f5d6028f922ca4c5851a277fd41311c9e62d2c9492e1c4f3</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="app-hint"><strong>The first encrypted record, byte for byte.</strong> The server sends EncryptedExtensions (40 bytes), Certificate (445 bytes), CertificateVerify (136 bytes) and Finished (36 bytes) as one handshake payload of 657 bytes. Inner type 22 and a 16-byte tag make the record body 674 bytes (<code>0x02a2</code>). Sequence number 0 leaves the nonce equal to the IV, and the AAD is the first 5 bytes of the record, <code>17 03 03 02 a2</code>.</p>
+        <pre class="code-block" aria-label="RFC 8448 first encrypted handshake record"><code>nonce  = 5d313eb2671276ee13000b30  (iv XOR seq 0)
+AAD    = 17 03 03 02 a2
+record = 17030302a2d1ff334a56f5bff6594a07cc87b580233f500f45e489e7f33af35e
+         df7869fcf40aa40aa2b8ea73f848a7ca07612ef9f945cb960b4068905123ea78
+         b111b429ba9191cd05d2a389280f526134aadc7fc78c4b729df828b5ecf7b13b
+         d9aefb0e57f271585b8ea9bb355c7c79020716cfb9b1183ef3ab20e37d57a6b9
+         d7477609aee6e122a4cf51427325250c7d0e509289444c9b3a648f1d71035d2e
+         d65b0e3cdd0cbae8bf2d0b227812cbb360987255cc744110c453baa4fcd61092
+         8d809810e4b7ed1a8fd991f06aa6248204797e36a6a73b70a2559c09ead68694
+         5ba246ab66e5edd8044b4c6de3fcf2a89441ac66272fd8fb330ef8190579b368
+         4596c960bd596eea520a56a8d650f563aad27409960dca63d3e688611ea5e22f
+         4415cf9538d51a200c27034272968a264ed6540c84838d89f72c24461aad6d26
+         f59ecaba9acbbb317b66d902f4f292a36ac1b639c637ce343117b65962224531
+         7b49eeda0c6258f100d7d961ffb138647e92ea330faeea6dfa31c7a84dc3bd7e
+         1b7a6c7178af36879018e3f252107f243d243dc7339d5684c8b0378bf30244da
+         8c87c843f5e56eb4c5e8280a2b48052cf93b16499a66db7cca71e4599426f7d4
+         61e66f99882bd89fc50800becca62d6c74116dbd2972fda1fa80f85df881edbe
+         5a37668936b335583b599186dc5c6918a396fa48a181d6b6fa4f9d62d513afbb
+         992f2b992f67f8afe67f76913fa388cb5630c8ca01e0c65d11c66a1e2ac4c859
+         77b7c7a6999bbf10dc35ae69f5515614636c0b9b68c19ed2e31c0b3b66763038
+         ebba42f3b38edc0399f3a9f23faa63978c317fc9fa66a73f60f0504de93b5b84
+         5e275592c12335ee340bbc4fddd502784016e4b3be7ef04dda49f4b440a30cb5
+         d2af939828fd4ae3794e44f94df5a631ede42c1719bfdabf0253fe5175be898e
+         750edc53370d2b</code></pre>
+        <p class="app-hint"><strong>Client Finished record.</strong> The client switches to its handshake traffic keys, sequence 0, encrypts the 36-byte Finished message with inner type 22, and gets the RFC's 58-byte record <code>1703030035...9e42...0cb2</code> exactly. After that the application traffic keys encrypt application_data (inner type 23) and close_notify alerts (inner type 21); the test also matches the RFC's application_data records and the 24-byte alert records at sequence numbers 0/1 and 1/2.</p>
+      </section>
+
+      <section class="tool-card" id="hrr" aria-labelledby="hrr-title">
+        <div class="tool-head">
+          <span class="label" id="hrr-title">HelloRetryRequest: a special ServerHello</span>
+          <span class="meta">RFC 8448 section 5 · P-256 key_share · supplied ECDHE</span>
+        </div>
+        <p class="app-hint">A HelloRetryRequest is a ServerHello whose random field is the magic value <code>cf21ad74...8339c</code> (SHA-256 of "HelloRetryRequest"). The client replaces ClientHello1 in the transcript with the synthetic message_hash, then hashes the HRR, ClientHello2 and ServerHello2. The record layer is not involved for ClientHello1, HRR or ClientHello2; they are plaintext handshake records.</p>
+        <ul class="app-notes">
+          <li><strong>Transcript replacement:</strong> message_hash for this ClientHello1 is <code>fe 00 00 20 de7420cc7426d2f6b221edcc9c4bdc9bb0ab048b3ddd2411da7e3a01baea6c7e</code>. Transcript hash after CH1 / message_hash / HRR / CH2 / SH2 is <code>8aa8e828ec2f8a884fec95a3139de01c15a3daa7ff5bfc3f4bfcc21b438d7bf8</code>, matching RFC 8448.</li>
+          <li><strong>Second key schedule:</strong> with the RFC's published P-256 shared secret <code>c142ce13...debeb4</code>, Handshake Secret is <code>ce022e5e...43b148</code>, c hs traffic <code>158aa7ab...11566</code>, s hs traffic <code>3403e781...cef8a1</code>, Master Secret <code>1131545d...027ed8</code>.</li>
+          <li><strong>Server Finished and record:</strong> server Finished verify_data is <code>8863e6bf...976d1</code>; the 645-byte payload becomes the RFC's 667-byte encrypted record starting <code>1703030296 99bee20b...</code> with server handshake key <code>4646bfac...8a6f6b</code> and IV <code>c7d395c0...68ea</code>.</li>
+          <li><strong>After server Finished:</strong> transcript hash <code>50f63cbf...9509da</code>; c ap traffic <code>75ecf4b9...dc51</code>; s ap traffic <code>5c74f87d...fc8d</code>; exp master <code>7c06d3ae...d223</code>; client Finished verify_data <code>23f52fdb...e368e1</code>; 58-byte client Finished record <code>1703030035 d74f1923...</code>; res master <code>09170c6d...9975</code>; client alert record <code>1703030013 2ea6cd...</code>; server alert record <code>1703030013 519fc5...</code>.</li>
+          <li><strong>Not covered:</strong> P-256 ECDH computation. The RFC HRR trace switches the key exchange to secp256r1; the test supplies the RFC's published shared secret and checks only that the secp256r1 key_share is encoded and decoded (group 0x0017, 65-byte uncompressed point). There is no P-256 arithmetic in <code>std/tls</code> yet.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="state-machine" aria-labelledby="state-machine-title">
+        <div class="tool-head">
+          <span class="label" id="state-machine-title">Handshake state machine</span>
+          <span class="meta">CSS boxes · what a future client drives</span>
+        </div>
+        <p class="app-hint">The current library provides the pure operations below; a future client will drive them over a socket with these transitions. The HRR step is dashed because it only happens when the server rejects the first key share.</p>
+        <div class="fsm" role="list" aria-label="TLS 1.3 client handshake states">
+          <div class="fsm-step" role="listitem"><span class="n">State 01</span><strong>Start to ClientHello</strong><span class="d">Pick X25519 key share, build ClientHello, start the transcript, send plaintext handshake record.</span></div>
+          <div class="fsm-step" role="listitem"><span class="n">State 02</span><strong>Wait for ServerHello</strong><span class="d">Decode ServerHello. Derive early, handshake and handshake traffic secrets; install server handshake read keys.</span></div>
+          <div class="fsm-step alt" role="listitem"><span class="n">State 02b · optional</span><strong>HelloRetryRequest</strong><span class="d">Replace ClientHello1 with message_hash, hash HRR, build ClientHello2 with the selected group, wait for ServerHello2. Needs P-256 ECDH for the RFC trace; not implemented yet.</span></div>
+          <div class="fsm-step" role="listitem"><span class="n">State 03</span><strong>EncryptedExtensions</strong><span class="d">Decrypt the first encrypted handshake record with server handshake keys and sequence 0. Read supported_groups and ALPN extensions.</span></div>
+          <div class="fsm-step" role="listitem"><span class="n">State 04</span><strong>Certificate + CertificateVerify</strong><span class="d">Decode message framing only. Payloads stay opaque; no certificate parsing and no signature verification yet.</span></div>
+          <div class="fsm-step" role="listitem"><span class="n">State 05</span><strong>Server Finished</strong><span class="d">Compute expected verify_data with the server handshake traffic secret and compare with the transcript so far. Derive application and resumption secrets.</span></div>
+          <div class="fsm-step" role="listitem"><span class="n">State 06</span><strong>Client Finished</strong><span class="d">Build Finished with the client handshake traffic secret, encrypt with client handshake keys at sequence 0, then switch write keys to client application traffic secret.</span></div>
+          <div class="fsm-step" role="listitem"><span class="n">State 07</span><strong>Connected to close_notify</strong><span class="d">Read and write application_data records with per-direction application sequence numbers. Send alert (level 1, close_notify) on close. KeyUpdate state and key-usage limits are not wired yet.</span></div>
+        </div>
+      </section>
+
+      <section class="tool-card" id="status" aria-labelledby="status-title">
+        <div class="tool-head">
+          <span class="label" id="status-title">Honest status</span>
+          <span class="meta">works vs still missing · not safe to connect</span>
+        </div>
+        <p class="app-hint"><strong>What works and is tested:</strong></p>
+        <ul class="app-notes">
+          <li><strong>Record layer:</strong> write and read TLSCiphertext, inner type and padding, nonce XOR sequence, per-direction sequence numbers that fail closed, close_notify and alert decode, typed errors, no partial plaintext on tag failure.</li>
+          <li><strong>Key schedule:</strong> all RFC 8446 section 7.1 secrets listed above, including finished key and verify_data for both sides, exporter master, resumption master and resumption PSK, matched against RFC 8448.</li>
+          <li><strong>Handshake codecs:</strong> ClientHello, ServerHello, HRR detection and message_hash, EncryptedExtensions, Certificate, CertificateVerify, Finished, NewSessionTicket, KeyUpdate; supported_versions, supported_groups, signature_algorithms, key_share, server_name and ALPN; pre_shared_key decode stub.</li>
+          <li><strong>Proof:</strong> <code>npm run test:tls</code> runs 181 checks against RFC 8448: the full simple 1-RTT handshake and the HelloRetryRequest handshake, intermediate secrets, byte-for-byte encrypted records, Finished verify_data for both sides, message and extension round-trips, and negative record tests (tampered ciphertext, tampered tag, wrong sequence number, replay, wrong inner type, missing inner type, truncated/trailing records, bad version/type, sequence exhaustion).</li>
+        </ul>
+        <p class="app-hint"><strong>What is still missing — do not treat std/tls as a TLS client yet:</strong></p>
+        <ul class="app-notes">
+          <li><strong>NO certificate parsing:</strong> Certificate entries are opaque bytes. There is no ASN.1/DER parser, no X.509 field or validity-date check, no subject/SAN hostname matching and no chain building.</li>
+          <li><strong>NO public-key signature verification:</strong> CertificateVerify is decoded as an algorithm number and opaque signature bytes. There is no Ed25519, ECDSA P-256/P-384 or RSA-PSS verification, and the signed transcript is not checked.</li>
+          <li><strong>NO trust store:</strong> no root CAs, no pinning, no explicit test CA policy, and no protection against accepting an arbitrary certificate.</li>
+          <li><strong>NO P-256 ECDH:</strong> X25519 key agreement works through <code>std/crypto</code>; secp256r1 key_share is only encoded and decoded. P-384, P-521 and ffdhe groups are not implemented.</li>
+          <li><strong>NO PSK resumption or 0-RTT:</strong> pre_shared_key is a decode stub only. The <code>resumption_psk</code> derivation is tested, but there is no PSK handshake, ticket storage or early data.</li>
+          <li><strong>NO KeyUpdate state or AEAD key-usage limits:</strong> the KeyUpdate message codec exists, but traffic keys are not rotated and the AES-GCM per-key record limit (2^24.5 full-size records) is not enforced; the sequence cap fails closed at 2^63-1 instead.</li>
+          <li><strong>NO network and NO https:// in std/http:</strong> this is a pure handshake layer with no socket code. <code>std/http</code> still cannot make an <code>https://</code> request. There is no interop test against OpenSSL or Node <code>tls</code> yet.</li>
+        </ul>
+        <p class="app-hint"><strong>Bottom line:</strong> <code>std/tls</code> can reproduce recorded TLS 1.3 cryptography from RFC 8448, but it cannot authenticate a server. It is <strong>not safe to connect anywhere yet</strong>. The remaining work is certificate parsing, public-key signature verification, a trust store, key update and usage limits, P-256 ECDH if HRR needs it, socket integration and real interop tests before <code>std/http</code> gets an HTTPS path.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith std/tls · handshake layer, not a TLS client</span>
+        <span><a href="crypto.html">Cryptography</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+    })();
+  </script>
+</body>
+</html>

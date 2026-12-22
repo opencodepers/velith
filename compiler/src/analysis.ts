@@ -201,7 +201,7 @@ const MATH_MEMBERS: { name: string; kind: number; detail: string }[] = [
   })),
 ];
 
-const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http", "crypto"];
+const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http", "crypto", "tls"];
 
 function cleanPrefixes(text: string): string {
   return text
@@ -397,7 +397,7 @@ function stdlibMembers(name: string): ModuleMember[] | null {
   if (!stdDeclCache) {
     stdDeclCache = new Map();
     const dir = fileURLToPath(new URL("../../stdlib/", import.meta.url));
-    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http", "crypto"]) {
+    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http", "crypto", "tls"]) {
       try {
         const file = resolve(dir, `${mod}.vel`);
         const src = readFileSync(file, "utf8");
