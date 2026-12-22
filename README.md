@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.27.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.28.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -136,6 +136,13 @@ from one codebase.
 > no-compiler path with `velith run --wasm` plus automatic fallback when no C
 > compiler is found, Wasm `io::args()`, a fix for the spec page URLs, and
 > Windows/no-compiler branches on the getting started page.
+> v0.28 closes the last known language holes: generic functions work as
+> first-class values with explicit `::<...>` type arguments or expected-type
+> inference, closures that assign to an outer `var` share a heap cell so
+> writes are visible across closures and the outer scope on C and Wasm, and
+> `Option`/`Result` gain `unwrap_or`, `map`, `map_err`, `and_then`, `ok_or`,
+> `is_some`, `is_none`, `is_ok` and `is_err`. The budget demo uses a generic
+> function value and a shared-state closure in its render loop.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -416,9 +423,29 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.27.0)
+## What works today (v0.28.0)
 
 - Lexer and parser with line and column positions and clear errors.
+- First-class generic functions (v0.28): a generic function can be stored,
+  passed and returned as a function value. Give explicit type arguments with
+  `::<...>` (`let f = map::<Int>`) or let the expected function type infer
+  them at the assignment or call site (`let f: fn(Int) -> Int = identity`).
+  A generic function value that cannot be resolved keeps E0326, and the
+  message names the exact type arguments to add with a fixed example. Works
+  on C and Wasm.
+- Shared-state closures (v0.28): when a nested function or anonymous function
+  assigns to an outer `var`, that variable is boxed into a heap cell shared
+  by the outer scope and every closure over it, so two closures see each
+  other's writes. Read-only captures still copy by value; assigning to a
+  captured `let` or parameter stays E0318. Mutable cells use the existing
+  reference-counting and cycle-collection rules, so long loops stay flat and
+  closure/cell cycles collect on C and Wasm.
+- Option/Result ergonomics (v0.28): `unwrap_or`, `map`, `map_err`,
+  `and_then`, `ok_or`, `is_some`, `is_none`, `is_ok` and `is_err` on both
+  back ends, usable with `?` (for example `lookup(xs, i).ok_or("missing")?`).
+- Real apps: the budget demo uses a generic function value
+  (`for_each_indexed::<Expense>`) and a `visit` closure that mutates captured
+  `total`, `count` and `shown` cells in its render loop.
 - Modules: `import name` and `import name as alias` load `.vel` files next
   to the importer; top-level functions, structs and enums are exported;
   cycles and missing files/exports give E0406. A multi-file project builds

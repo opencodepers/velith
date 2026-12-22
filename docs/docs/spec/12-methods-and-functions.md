@@ -96,11 +96,17 @@ function and sits in a list or struct field. `print` rejects a function
 value with E0301, `str` of a function value is E0324, and comparing function
 values is E0307.
 
-Generic functions cannot be used as values yet (E0326): instantiate them with
-a call or store the result instead. Built-in functions and methods cannot be
-used as values (E0304/E0320). Recursive use of a nested function through its
-own name works both with and without captures; a recursive capturing closure
-uses the same captured environment for its recursive calls.
+Generic functions are first-class values since v0.28. Give explicit type
+arguments with `::<...>` (`let f = map::<Int>` or `sort_map::<Int, String>`),
+or let the expected function type at the assignment or call site infer them
+(`let f: fn(Int) -> Int = identity`, `apply(identity, 3)`). A generic function
+used as a value maps to a monomorphized closure for the concrete type
+arguments; unknown type parameters, unsupported type arguments or ambiguous
+uses keep E0326. The E0326 message names the exact type arguments to add and
+shows a fixed example (use `identity::<Int>`, or let `f: fn(...) -> ... = identity`). Built-in functions and methods cannot be used as values
+(E0304/E0320). Recursive use of a nested function through its own name works
+both with and without captures; a recursive capturing closure uses the same
+captured environment for its recursive calls.
 
 ## Captures (closures)
 
@@ -121,14 +127,22 @@ fn main() {
 }
 ```
 
-Capture rules (D-0034):
+Capture rules (D-0034, shared mutable captures added in v0.28):
 
 - A nested function captures every outer local variable or parameter it reads.
-  Capture is **by value**: the value is copied into the closure when the
-  function name is used as a value (or when a direct call creates the closure).
-  Later changes to the outer variable do not change the captured copy.
-- A captured variable is read-only inside the nested function. Assigning to
-  it is E0318. The outer function can still change its own variable.
+- **Immutable and read-only captures** keep v0.11 behaviour: the value is
+  copied into the closure when the function name is used as a value (or when
+  a direct call creates the closure), and later changes to an outer variable
+  that is never mutated by a closure do not change the captured copy.
+- **Shared mutable captures:** when a nested function assigns to an outer
+  `var`, that `var` is boxed into a one-slot heap cell. The outer function and
+  every closure that captures the binding share the cell (closures that only
+  read it also see writes through the same cell). Writes inside a closure are
+  therefore visible to the outer function and to other closures over the same
+  variable, on both C and Wasm.
+- Assigning to a captured `let` or parameter is still E0318. Assigning to a
+  captured `var` is allowed; the outer function can still change its own
+  variable and sees closure writes.
 - Captures are transitive: if a nested function uses another nested function
   that captures a value, the outer nested function captures that value too.
 - A nested function with no captures still works as before, including self
@@ -187,8 +201,11 @@ Wasm back end (reference counting):
 - `map`, `filter` and `fold` keep the list and closure in temporaries and
   release them at the end of the expression. Elements pushed into the result
   list move into the list; `filter` drops rejected elements.
-- Cycles (a closure that captures a struct or list that refers back to the
-  closure) are still not collected, as recorded in [04-memory.md](04-memory.md).
+- Mutable captures are ordinary reference-counted one-slot list cells (created
+  with `list` and updated with `list_set`). They follow the same retain,
+  release and drop rules as other `List<T>` values, so a loop that creates and
+  drops mutable closures stays flat and closure/cell cycles are collected by
+  the cycle collector on both back ends (C since v0.17, Wasm since v0.24).
 
 C back end:
 
@@ -204,23 +221,29 @@ C back end:
 
 ## Errors and limits
 
-- E0318: assigning to a captured variable inside a nested function.
+- E0318: assigning to a captured `let` or parameter inside a nested function
+  (a captured `var` is shared by cell and can be assigned).
 - E0320: method receiver not a struct, unknown method, method on a non-struct,
   method used as a field without a call, duplicate method.
 - E0323: method declares type parameters; function type has wrong arity.
-- E0326: generic function used as a value, or a function value used where the
-  runtime representation cannot carry it.
+- E0326: generic function used as a value when its type arguments cannot be
+  resolved, or a function value used where the runtime representation cannot
+  carry it. The v0.28 message names the exact type arguments to add and gives
+  a fixed assignment example.
 - Anonymous `fn(...) -> T { ... }` expressions, method references, built-in
   function values and arbitrary callee expressions are supported since v0.19.
-- Still limited: no closure capture of mutable references and no generic
-  function values (E0326). These are reported as errors, not half-supported.
-  Stateful `web::on` closure handlers use shared list cells since v0.12.
+- Generic function values with explicit `::<...>` arguments or expected-type
+  inference and shared mutable closure captures are supported since v0.28 on
+  both C and Wasm. Stateful `web::on` closure handlers may still use shared
+  list cells (v0.12) as well as mutable captures (v0.28).
 
 ## First-class functions (v0.19)
 
 Anonymous functions use the form `fn (x: Int) -> Int { ... }`. The body's last
 expression is the result, so `fn (x: Int) -> Int { x * 2 }` needs no `return`.
-They capture outer locals by value like nested named functions. Function values
+They capture outer locals by value when read-only, and share a heap cell with
+the outer scope when they mutate an outer `var` (v0.28), like nested named
+functions. Function values
 can be stored in `let`/`var` bindings, struct fields, lists and maps, passed to
 functions and returned. Methods used without `()` become bound method values;
 built-ins such as `hash`, `len` and `str` become function values when used

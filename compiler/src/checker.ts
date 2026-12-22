@@ -54,7 +54,7 @@ export interface FnSig {
   declaredReturn: boolean;
   decl: FnDecl;
   nested: boolean;
-  captures: { name: string; type: Type }[];
+  captures: { name: string; type: Type; mutable?: boolean; boxed?: boolean; binding?: Binding }[];
   localNames: Set<string>;
 }
 
@@ -105,13 +105,23 @@ export interface CheckResult {
   builtinValues: Map<Expr, Type>;
   /** Method call syntax on a struct field whose type is a function value. */
   fieldCalls: Map<Expr, Type>;
+  /** Concrete generic function reference used as a value. */
+  genericRefs: Map<Expr, { sig: FnSig; typeArgs: Type[] }>;
+  /** Explicit type arguments on a direct generic call. */
+  callTypeArgs: Map<Expr, Type[]>;
+  /** Local variables that must live in a shared heap cell for mutable closures. */
+  boxedLocals: Map<FnSig, Set<string>>;
 }
 
-interface Binding {
+export interface Binding {
   type: Type;
   mutable: boolean;
   staticShape?: number[] | null;
   intList?: number[] | null;
+  /** Function that owns this binding, used for closure boxing. */
+  owner?: FnSig;
+  /** True when a nested closure mutates this binding. */
+  boxed?: boolean;
 }
 
 type Constraint =
@@ -180,6 +190,9 @@ class Checker {
   private tensorBinary = new Map<Expr, string>();
   private lambdaSigs = new Map<Expr, FnSig>();
   private methodRefs = new Map<Expr, FnSig>();
+  private genericRefs = new Map<Expr, { sig: FnSig; typeArgs: Type[] }>();
+  private callTypeArgs = new Map<Expr, Type[]>();
+  private boxedLocals = new Map<FnSig, Set<string>>();
   private builtinValues = new Map<Expr, Type>();
   private fieldCalls = new Map<Expr, Type>();
   private collectingSignatures = true;
@@ -353,6 +366,9 @@ class Checker {
       tensorBinary: this.tensorBinary,
       lambdaSigs: this.lambdaSigs,
       methodRefs: this.methodRefs,
+      genericRefs: this.genericRefs,
+      callTypeArgs: this.callTypeArgs,
+      boxedLocals: this.boxedLocals,
       builtinValues: this.builtinValues,
       fieldCalls: this.fieldCalls,
     };
@@ -638,6 +654,7 @@ class Checker {
   }
 
   private bind(name: string, binding: Binding): void {
+    if (this.ctx) binding.owner = this.ctx.sig;
     this.scopes[this.scopes.length - 1]!.set(name, binding);
     if (this.ctx) this.ctx.sig.localNames.add(name);
   }
@@ -650,7 +667,7 @@ class Checker {
       if (b) {
         const sig = this.ctx.sig;
         if (sig.nested && !sig.captures.some((c) => c.name === name)) {
-          sig.captures.push({ name, type: b.type });
+          sig.captures.push({ name, type: b.type, binding: b });
         }
         return b;
       }
@@ -667,9 +684,42 @@ class Checker {
         const owner = this.exprOwners.get(expr);
         if (!owner || !owner.nested || owner === target) continue;
         for (const cap of target.captures) {
-          if (owner.localNames.has(cap.name) || owner.captures.some((c) => c.name === cap.name)) continue;
-          owner.captures.push({ name: cap.name, type: cap.type });
+          if (owner.localNames.has(cap.name)) continue;
+          const existing = owner.captures.find((c) => c.name === cap.name);
+          if (existing) {
+            if (cap.mutable && !existing.mutable) {
+              existing.mutable = true;
+              existing.binding = cap.binding;
+              changed = true;
+            }
+            continue;
+          }
+          owner.captures.push({ ...cap });
           changed = true;
+        }
+      }
+    }
+    // A variable boxed for one closure is shared by every closure that captures it.
+    changed = true;
+    while (changed) {
+      changed = false;
+      for (const sig of this.signatures.values()) {
+        for (const cap of sig.captures) {
+          if (cap.binding?.boxed && !cap.boxed) {
+            cap.boxed = true;
+            changed = true;
+          }
+          if (cap.binding?.boxed && cap.binding.owner) {
+            let set = this.boxedLocals.get(cap.binding.owner);
+            if (!set) {
+              set = new Set();
+              this.boxedLocals.set(cap.binding.owner, set);
+            }
+            if (!set.has(cap.name)) {
+              set.add(cap.name);
+              changed = true;
+            }
+          }
         }
       }
     }
@@ -751,11 +801,28 @@ class Checker {
     this.scopes.pop();
   }
 
-  private capturedWrite(name: string, pos: Pos): void {
+  private capturedWrite(name: string, pos: Pos): Binding | null {
     const cap = this.lookupCapture(name);
-    if (cap) {
-      throw err("E0318", `captured variable \`${name}\` is read-only inside a nested function`, pos, name.length, "captures are copies made when the closure is created; change the outer variable instead");
+    if (!cap) return null;
+    if (!cap.mutable) {
+      throw err("E0318", `captured variable \`${name}\` is read-only inside a nested function`, pos, name.length, `declare \`var ${name}\` in the outer function to change it from a closure`);
     }
+    const sig = this.ctx!.sig;
+    const entry = sig.captures.find((c) => c.name === name);
+    if (entry) {
+      entry.mutable = true;
+      entry.binding = cap;
+    }
+    if (!cap.boxed) cap.boxed = true;
+    if (cap.owner) {
+      let set = this.boxedLocals.get(cap.owner);
+      if (!set) {
+        set = new Set();
+        this.boxedLocals.set(cap.owner, set);
+      }
+      set.add(name);
+    }
+    return cap;
   }
 
   private checkNoBuiltinName(name: string, pos: Pos, what: string): void {
@@ -851,10 +918,10 @@ class Checker {
         if (target.kind !== "ident") {
           throw err("E0306", "this assignment target is not supported", s.pos, 1, "assign to a variable or to a field of a variable");
         }
-        const b = this.lookup(target.name);
+        let b = this.lookup(target.name);
         if (!b) {
-          this.capturedWrite(target.name, target.pos);
-          throw err("E0302", `cannot find variable \`${target.name}\``, target.pos, target.name.length, "declare it first with `let` or `var`");
+          b = this.capturedWrite(target.name, target.pos);
+          if (!b) throw err("E0302", `cannot find variable \`${target.name}\``, target.pos, target.name.length, "declare it first with `let` or `var`");
         }
         if (!b.mutable) {
           throw err("E0306", `cannot assign to \`${target.name}\`, because it is a \`let\` binding`, target.pos, target.name.length, `change \`let ${target.name}\` to \`var ${target.name}\` to make it mutable`);
@@ -1023,7 +1090,38 @@ class Checker {
         const sig = this.lookupFn(e.name) ?? this.signatures.get(e.name);
         if (sig) {
           if (sig.typeParams.length > 0) {
-            throw err("E0326", `generic function \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, "call it with concrete arguments, or store the result of a call");
+            let typeArgs: Type[] | undefined;
+            if (e.typeArgs) {
+              if (e.typeArgs.length !== sig.typeParams.length) {
+                throw err(
+                  "E0323",
+                  `generic function \`${sig.name}\` needs ${sig.typeParams.length} type argument${sig.typeParams.length === 1 ? "" : "s"}, but ${e.typeArgs.length} ${e.typeArgs.length === 1 ? "was" : "were"} given`,
+                  e.pos,
+                  e.name.length,
+                  `write \`${sig.name}::<${sig.typeParams.map(() => "Int").join(", ")}>\``,
+                );
+              }
+              const outerParams = this.ctx?.sig.typeParams ?? [];
+              typeArgs = e.typeArgs.map((te) => this.resolveTypeExpr(te, outerParams));
+            } else if (expected) {
+              const exp = resolve(expected);
+              if (exp.kind === "Fn" && exp.params.length === sig.params.length) {
+                const map = new Map<string, Type>();
+                for (const tp of sig.typeParams) map.set(tp, freshVar());
+                const inst: Type = {
+                  kind: "Fn",
+                  params: sig.params.map((p) => substitute(p, map)),
+                  ret: substitute(sig.returnType, map),
+                };
+                this.unify(exp, inst, e.pos, `the expected function type is \`${typeToString(exp)}\``, e.name.length);
+                const resolved = sig.typeParams.map((tp) => resolve(map.get(tp)!));
+                if (resolved.every((t) => t.kind !== "Var" && t.kind !== "Param")) typeArgs = resolved;
+              }
+            }
+            if (!typeArgs) this.genericRefError(sig, e.pos, e.name.length);
+            this.genericRefs.set(e, { sig, typeArgs });
+            if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+            return this.genericFnType(sig, typeArgs);
           }
           this.fnRefs.set(e, sig);
           if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
@@ -1521,25 +1619,125 @@ class Checker {
     return table ? [...table.keys()].map((m) => `\`${m}\``).join(", ") : "";
   }
 
+  private genericFnType(sig: FnSig, typeArgs: Type[]): Type {
+    const map = new Map<string, Type>();
+    sig.typeParams.forEach((tp, i) => map.set(tp, typeArgs[i]!));
+    return {
+      kind: "Fn",
+      params: sig.params.map((p) => substitute(p, map)),
+      ret: substitute(sig.returnType, map),
+    };
+  }
+
+  private genericRefError(sig: FnSig, pos: Pos, length: number): never {
+    const exampleArgs = sig.typeParams.map(() => "Int").join(", ");
+    const exampleType = sig.typeParams.map((tp) => `${tp} = Int`).join(", ");
+    throw err(
+      "E0326",
+      `generic function \`${sig.name}\` needs explicit type arguments to be used as a value`,
+      pos,
+      length,
+      `add type arguments: write \`${sig.name}::<${exampleArgs}>\` (${exampleType}), or give the value an expected function type and assign it with \`let f: fn(...) -> ... = ${sig.name}\``,
+    );
+  }
+
   private checkMethodCall(e: Extract<Expr, { kind: "method_call" }>): Type {
     const bt = this.checkExpr(e.base);
     const b = resolve(bt);
     const mname = e.method.name;
     if (b.kind === "Enum" && (b.name === "Result" || b.name === "Option")) {
       const display = typeToString(b);
+      const isOption = b.name === "Option";
+      const T = b.args[0] ?? freshVar();
+      const E = isOption ? null : (b.args[1] ?? freshVar());
+      const errCount = (want: number, hint: string): void => {
+        if (e.args.length !== want) {
+          throw err("E0303", `method \`${display}.${mname}\` takes ${want} ${want === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length, hint);
+        }
+      };
       if (mname === "unwrap" || mname === "expect") {
         const want = mname === "unwrap" ? 0 : 1;
-        if (e.args.length !== want) {
-          throw err("E0303", `method \`${display}.${mname}\` takes ${want} ${want === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length, mname === "unwrap" ? "call `value.unwrap()` with no arguments" : "call `value.expect(\"message\")` with one String message");
-        }
+        errCount(want, mname === "unwrap" ? "call `value.unwrap()` with no arguments" : "call `value.expect(\"message\")` with one String message");
         if (mname === "expect") {
           const arg = e.args[0]!;
           const at = this.checkExpr(arg, STRING);
           this.unify(STRING, at, arg.pos, "the message of `expect` has type `String`");
         }
-        return b.args[0] ?? freshVar();
+        return T;
       }
-      throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, "use `unwrap()`, `expect(message)`, or `match` on Result and Option values");
+      if (mname === "unwrap_or") {
+        errCount(1, `call \`${display}.unwrap_or(default)\``);
+        const arg = e.args[0]!;
+        const at = this.checkExpr(arg, T);
+        this.unify(T, at, arg.pos, `the fallback of \`${display}.unwrap_or\` has type \`${typeToString(T)}\``);
+        return T;
+      }
+      if (mname === "is_some" || mname === "is_none") {
+        if (!isOption) {
+          throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, "use `is_ok()`, `is_err()`, `unwrap_or(default)`, `map`, `map_err`, `and_then` or `match` on Result values");
+        }
+        errCount(0, `call \`${display}.${mname}()\` with no arguments`);
+        return BOOL;
+      }
+      if (mname === "is_ok" || mname === "is_err") {
+        if (isOption) {
+          throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, "use `is_some()`, `is_none()`, `unwrap_or(default)`, `map`, `and_then`, `ok_or` or `match` on Option values");
+        }
+        errCount(0, `call \`${display}.${mname}()\` with no arguments`);
+        return BOOL;
+      }
+      if (mname === "map") {
+        errCount(1, `call \`${display}.map(function)\``);
+        const out = freshVar();
+        const ft: Type = { kind: "Fn", params: [T], ret: out };
+        const arg = e.args[0]!;
+        const at = this.checkExpr(arg, ft);
+        this.unify(ft, at, arg.pos, `\`${display}.map\` needs a function from \`${typeToString(T)}\` to a result type`);
+        return enumType(isOption ? "Option" : "Result", isOption ? [out] : [out, E!]);
+      }
+      if (mname === "map_err") {
+        if (isOption) {
+          throw err("E0320", `\`${display}\` has no method \`map_err\``, e.method.pos, mname.length, "Option has no error value; use `map`, `and_then`, `ok_or`, `unwrap_or`, `is_some`, `is_none` or `match`");
+        }
+        errCount(1, `call \`${display}.map_err(function)\``);
+        const out = freshVar();
+        const ft: Type = { kind: "Fn", params: [E!], ret: out };
+        const arg = e.args[0]!;
+        const at = this.checkExpr(arg, ft);
+        this.unify(ft, at, arg.pos, `\`${display}.map_err\` needs a function from \`${typeToString(E!)}\` to a new error type`);
+        return enumType("Result", [T, out]);
+      }
+      if (mname === "and_then") {
+        errCount(1, `call \`${display}.and_then(function)\``);
+        if (isOption) {
+          const out = freshVar();
+          const ft: Type = { kind: "Fn", params: [T], ret: enumType("Option", [out]) };
+          const arg = e.args[0]!;
+          const at = this.checkExpr(arg, ft);
+          this.unify(ft, at, arg.pos, `\`${display}.and_then\` needs a function from \`${typeToString(T)}\` to \`Option<...>\``);
+          return enumType("Option", [out]);
+        }
+        const out = freshVar();
+        const ft: Type = { kind: "Fn", params: [T], ret: enumType("Result", [out, E!]) };
+        const arg = e.args[0]!;
+        const at = this.checkExpr(arg, ft);
+        this.unify(ft, at, arg.pos, `\`${display}.and_then\` needs a function from \`${typeToString(T)}\` to \`Result<..., ${typeToString(E!)}>\``);
+        return enumType("Result", [out, E!]);
+      }
+      if (mname === "ok_or") {
+        if (!isOption) {
+          throw err("E0320", `\`${display}\` has no method \`ok_or\``, e.method.pos, mname.length, "use `is_ok()`, `is_err()`, `unwrap_or(default)`, `map`, `map_err`, `and_then` or `match` on Result values");
+        }
+        errCount(1, `call \`${display}.ok_or(error)\``);
+        const errT = freshVar();
+        const arg = e.args[0]!;
+        const at = this.checkExpr(arg, errT);
+        this.unify(errT, at, arg.pos, "the error value of `ok_or` has one error type");
+        const r = resolve(errT);
+        const concrete = r.kind === "IntLit" ? INT : errT;
+        return enumType("Result", [T, concrete]);
+      }
+      throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, isOption ? "methods of Option: unwrap(), expect(message), unwrap_or(default), map(f), and_then(f), ok_or(error), is_some(), is_none()" : "methods of Result: unwrap(), expect(message), unwrap_or(default), map(f), map_err(f), and_then(f), is_ok(), is_err()");
     }
     if (b.kind === "List" && (mname === "map" || mname === "filter" || mname === "fold")) {
       return this.checkListMethod(e, b);
@@ -1891,6 +2089,24 @@ class Checker {
     }
     this.callTargets.set(e, sig);
     if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+    let explicitTypeArgs: Type[] | undefined;
+    if (e.typeArgs) {
+      if (sig.typeParams.length === 0) {
+        throw err("E0323", `function \`${sig.name}\` does not take type arguments`, e.pos, e.callee.length);
+      }
+      if (e.typeArgs.length !== sig.typeParams.length) {
+        throw err(
+          "E0323",
+          `generic function \`${sig.name}\` needs ${sig.typeParams.length} type argument${sig.typeParams.length === 1 ? "" : "s"}, but ${e.typeArgs.length} ${e.typeArgs.length === 1 ? "was" : "were"} given`,
+          e.pos,
+          e.callee.length,
+          `write \`${sig.name}::<${sig.typeParams.map(() => "Int").join(", ")}>\``,
+        );
+      }
+      const outerParams = this.ctx?.sig.typeParams ?? [];
+      explicitTypeArgs = e.typeArgs.map((te) => this.resolveTypeExpr(te, outerParams));
+      this.callTypeArgs.set(e, explicitTypeArgs);
+    }
     if (e.args.length !== sig.params.length) {
       const n = sig.params.length;
       const sigText = `${sig.name}${sig.typeParams.length ? `<${sig.typeParams.join(", ")}>` : ""}(${sig.params.map(typeToString).join(", ")})`;
@@ -1898,19 +2114,30 @@ class Checker {
     }
     if (sig.typeParams.length > 0) {
       const map = new Map<string, Type>();
-      for (const tp of sig.typeParams) map.set(tp, freshVar());
+      if (explicitTypeArgs) {
+        sig.typeParams.forEach((tp, i) => map.set(tp, explicitTypeArgs![i]!));
+      } else {
+        for (const tp of sig.typeParams) map.set(tp, freshVar());
+      }
       for (let k = 0; k < e.args.length; k++) {
         const arg = e.args[k]!;
         const pt = substitute(sig.params[k]!, map);
         const at = this.checkExpr(arg, pt);
         this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${sig.name}\` has type \`${typeToString(pt)}\``);
       }
+      if (expected && !explicitTypeArgs) {
+        const exp = resolve(expected);
+        if (exp.kind !== "Var" && exp.kind !== "Error" && sig.typeParams.some((tp) => resolve(map.get(tp)!).kind === "Var")) {
+          this.unify(substitute(sig.returnType, map), expected, e.pos, `the expected type is \`${typeToString(exp)}\``, e.callee.length);
+        }
+      }
       for (const tp of sig.typeParams) {
         const v = map.get(tp)!;
         if (resolve(v).kind === "Var") {
-          throw err("E0323", `cannot infer type parameter \`${tp}\` of \`${sig.name}\``, e.calleePos, e.callee.length, `use \`${tp}\` in a parameter type so it can be inferred from the arguments`);
+          throw err("E0323", `cannot infer type parameter \`${tp}\` of \`${sig.name}\``, e.calleePos, e.callee.length, `use \`${tp}\` in a parameter type so it can be inferred from the arguments, or write \`${sig.name}::<...>\` with explicit type arguments`);
         }
       }
+      if (!explicitTypeArgs) this.callTypeArgs.set(e, sig.typeParams.map((tp) => map.get(tp)!));
       const result = freshVar();
       this.constraints.push({ kind: "callReturn", result, sig, map, pos: e.pos });
       return result;

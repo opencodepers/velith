@@ -12,6 +12,62 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
   visibility and more standard library modules.
 
+## [0.28.0] - 2026-12-22
+
+Closes the last known language holes: generic functions as values, closures
+that share mutable outer state, and Option/Result ergonomics methods.
+
+### Added
+
+- Generic functions as first-class values: `let f = map::<Int>` (explicit
+  `::<...>` type arguments) and expected-type inference at assignment or call
+  sites (`let f: fn(Int) -> Int = identity`, `apply(identity, 3)`). The
+  parser also accepts speculative `name<T>` type arguments. Generic
+  function values instantiate to monomorphized closures on both C and Wasm.
+  Unresolved cases keep E0326, now with the exact type arguments to add and
+  a fixed example (use `identity::<Int>`, or let `f: fn(...) -> ... = identity`). The formatter preserves explicit type arguments.
+- Shared mutable closure captures: assigning to an outer `var` inside a
+  nested or anonymous function boxes that binding into a one-slot heap cell
+  (`List<T>`) on C and Wasm through the existing managed/GC machinery (new
+  IR `list_set`). The outer function and all closures over the binding share
+  the cell, so writes are visible both ways; read-only captures stay by
+  value and writes to captured `let`/parameters still give E0318. Memory
+  tests prove flat C/Wasm loops creating and dropping mutable closures and
+  collected closure/cell cycles.
+- Option/Result ergonomics on both back ends: `unwrap_or`, `map`, `map_err`,
+  `and_then`, `ok_or`, `is_some`, `is_none`, `is_ok` and `is_err`, lowered
+  to match/call code with no new runtime. `?` composes with them (`ok_or(...)?`,
+  `map_err(...)?`). Clear diagnostics name the available methods.
+- Real app proof: `demos/budget.vel` now defines a top-level generic
+  `for_each_indexed<T>(items, f)`, stores it as
+  `let for_each = for_each_indexed::<Expense>`, and passes a `visit` closure
+  that mutates captured `total`, `count` and `shown` cells in `render`.
+  Rebuilt `docs/demos/budget.wasm`; demo checks pass.
+- `compiler/tests/v028.test.ts` (9 tests): generic function values on C and
+  Wasm, E0326 wording, shared closures seeing each other's writes, E0318 on
+  immutable/parameter captures, C leak harness flat loop and closure/cell
+  cycles, Wasm flat memory and cycle collection, Option/Result methods with
+  `?`, and method diagnostics.
+
+### Changed
+
+- Spec chapters 03 (types), 12 (methods and functions) and 16 (error
+  handling) updated and mirrored under `docs/docs/spec/`; `docs/errors.html`
+  gains a sixth example for the Option/Result methods. README, TASKS,
+  PROGRESS, DECISIONS D-0052, version 0.28.0, installer defaults and the
+  playground compiler bundle updated. `compiler/tests/v011.test.ts` and
+  `v060.test.ts` updated for the new generic-value and mutable-capture
+  behaviour.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows installer is UNVERIFIED-WINDOWS. GPU is BLOCKED.
+- There is no let-polymorphism: a generic function value still needs concrete
+  type arguments at the point where it becomes a value, by `::<...>` or from
+  an expected function type.
+
 ## [0.27.0] - 2026-12-22
 
 A beginner path for Windows and for machines without a C compiler; spec pages

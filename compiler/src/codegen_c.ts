@@ -1376,6 +1376,22 @@ class CFunction {
         this.dropVal(idx);
         return res;
       }
+      case "list_set": {
+        const list = this.expr(e.list);
+        const idx = this.expr(e.index);
+        const value = this.expr(e.value);
+        const slot = `(*(((${cType(e.elemType)}*)vel_list_at(${list.c}, ${idx.c}))))`;
+        if (isManaged(e.elemType)) {
+          this.emitDrop(e.elemType, slot);
+          this.emit(`${slot} = ${value.c};`);
+          this.transferVal(value);
+        } else {
+          this.emit(`${slot} = ${value.c};`);
+        }
+        this.dropVal(list);
+        this.dropVal(idx);
+        return { c: "((void)0)", type: "Unit" };
+      }
       case "push": {
         const list = this.expr(e.list);
         const value = this.expr(e.value);
@@ -1581,6 +1597,11 @@ function rejectWebProgram(mod: IrModule): void {
       case "index":
         visitExpr(e.base);
         visitExpr(e.index);
+        return;
+      case "list_set":
+        visitExpr(e.list);
+        visitExpr(e.index);
+        visitExpr(e.value);
         return;
       case "if_expr":
         visitExpr(e.cond);

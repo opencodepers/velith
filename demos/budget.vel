@@ -149,6 +149,15 @@ fn set_filter_buttons(active: String) {
     }
 }
 
+// Generic helper stored and called as a first-class function value (v0.28).
+fn for_each_indexed<T>(items: List<T>, f: fn(Int, T) -> Unit) {
+    var i = 0
+    while i < len(items) {
+        f(i, items[i])
+        i = i + 1
+    }
+}
+
 fn render(expenses: List<Expense>, current: String) {
     let list = web::by_id("expense-list")
     web::clear_children(list)
@@ -156,9 +165,10 @@ fn render(expenses: List<Expense>, current: String) {
     let totals: Map<String, Float> = Map::new()
     var count = 0
     var shown = 0
-    var i = 0
-    while i < len(expenses) {
-        let e = expenses[i]
+    let for_each = for_each_indexed::<Expense>
+    // The closure shares the outer state cells with render: each call updates
+    // total, count and shown in place, and render reads them after the loop.
+    fn visit(i: Int, e: Expense) {
         total = total + e.amount
         count = count + 1
         let amount = e.amount
@@ -170,8 +180,8 @@ fn render(expenses: List<Expense>, current: String) {
             web::append(list, expense_row(e, i))
             shown = shown + 1
         }
-        i = i + 1
     }
+    for_each(expenses, visit)
     web::set_text(web::by_id("budget-total"), money(total))
     if current == "All" {
         if count == 0 {

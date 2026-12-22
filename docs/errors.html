@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Error handling · Velith</title>
-  <meta name="description" content="Learn Velith error handling in five small examples: Result, Option, the ? operator, unwrap, expect and panic, and fallible standard library calls with real outputs.">
+  <meta name="description" content="Learn Velith error handling in six small examples: Result, Option, the ? operator, unwrap, expect and panic, fallible standard library calls, and Option/Result ergonomics methods with real outputs.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,7 +43,7 @@
   </header>
 
   <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Guide / Built in Velith · v0.15.0</p>
+    <p class="kicker">Guide / Built in Velith · v0.28.0</p>
     <h1 class="display">Fail clearly, <em>not loudly.</em></h1>
     <p class="lead">Velith uses <code>Result&lt;T, E&gt;</code> for operations that can fail and <code>Option&lt;T&gt;</code> for values that may be missing. The <code>?</code> operator passes a failure to the caller, and <code>unwrap</code>, <code>expect</code> and <code>panic</code> stop the program with a message that names the file and line.</p>
     <p class="built">Built in Velith. <a href="playground.html">Try these in the playground</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
@@ -185,6 +185,57 @@ fn main() {
         <pre class="code-block" aria-label="Example 5 output"><code>json error: trailing comma in array at byte 3
 fallback: 0</code></pre>
         <p class="app-hint">The <a href="todo.html">Todo CLI</a> uses <code>?</code> for file reads, writes and JSON, and prints a clear message for invalid stored JSON, missing ids and save errors. The <a href="weather.html">weather page</a> handles fetch and JSON errors. The playground preset <strong>Result and ? end to end</strong> runs a full example in your browser.</p>
+      </section>
+
+      <section class="tool-card" aria-labelledby="ex6-title">
+        <div class="tool-head">
+          <span class="label" id="ex6-title">06 / Option and Result methods</span>
+          <span class="meta">v0.28 · map · and_then · ok_or · ?</span>
+        </div>
+        <p>New in v0.28: <code>Option</code> has <code>is_some()</code>, <code>is_none()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>and_then(f)</code> and <code>ok_or(err)</code>. <code>Result</code> has <code>is_ok()</code>, <code>is_err()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>map_err(f)</code> and <code>and_then(f)</code>. Failure variants pass through <code>map</code>, <code>map_err</code> and <code>and_then</code> unchanged, and <code>?</code> works with the results, for example <code>lookup(xs, i).ok_or("missing")?</code>.</p>
+        <pre class="code-block"><code>fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
+    if n % 2 == 0 {
+        return Ok(n / 2)
+    }
+    return Err("odd")
+}
+
+fn lookup(xs: List&lt;Int&gt;, i: Int) -&gt; Option&lt;Int&gt; {
+    if i &lt; len(xs) {
+        return Some(xs[i])
+    }
+    return None
+}
+
+fn get(xs: List&lt;Int&gt;, i: Int) -&gt; Result&lt;Int, String&gt; {
+    let value = lookup(xs, i).ok_or("missing at " + from_int(i))?
+    return Ok(value * 2)
+}
+
+fn main() {
+    print(from_int(half(8).map(fn (n: Int) -&gt; Int { n + 1 }).unwrap_or(0)))
+    print(from_int(half(3).map_err(fn (e: String) -&gt; String { "bad: " + e }).unwrap_or(0)))
+    print(half(8).is_ok())
+    let xs = [10, 20]
+    match get(xs, 1) {
+        Ok(v) =&gt; print("got " + from_int(v)),
+        Err(e) =&gt; print("error: " + e),
+    }
+    match get(xs, 5) {
+        Ok(v) =&gt; print("got " + from_int(v)),
+        Err(e) =&gt; print("error: " + e),
+    }
+    print(lookup(xs, 0).map(fn (n: Int) -&gt; Int { n + 5 }).and_then(fn (n: Int) -&gt; Option&lt;Int&gt; { Some(n * 2) }).unwrap_or(0))
+    print(lookup(xs, 9).is_none())
+}</code></pre>
+        <pre class="code-block" aria-label="Example 6 output"><code>5
+0
+true
+got 40
+error: missing at 5
+30
+true</code></pre>
+        <p class="app-hint">The <a href="budget.html">Budget app</a> uses a generic function value and a shared-state closure in its rewritten render loop (v0.28).</p>
       </section>
     </div>
 

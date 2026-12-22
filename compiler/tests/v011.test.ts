@@ -423,10 +423,10 @@ test("v0.11 formatter and linter handle methods, function types and function val
 });
 
 test("v0.11 capture rules and function value errors", () => {
-  const mutate = `fn main() {\n    var x = 1\n    fn inner() { x = 2 }\n    inner()\n    print(x)\n}\n`;
+  const mutate = `fn main() {\n    let x = 1\n    fn inner() { x = 2 }\n    inner()\n    print(x)\n}\n`;
   assert.equal(errorCode(mutate), "E0318");
   assert.equal(wasmErrorCode(mutate), "E0318");
-  const generic = `fn id<T>(x: T) -> T { return x }\nfn main() {\n    let f: fn(Int) -> Int = id\n    print(f(1))\n}\n`;
+  const generic = `fn id<T>(x: T) -> T { return x }\nfn main() {\n    let f = id\n    print(f(1))\n}\n`;
   assert.equal(errorCode(generic), "E0326");
   assert.equal(wasmErrorCode(generic), "E0326");
   const notFn = `fn main() {\n    let x = 1\n    x(2)\n}\n`;
