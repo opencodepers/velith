@@ -12,7 +12,9 @@ import std::net as net
 import std::time as time
 import std::crypto as c
 import std::io as io
+import std::tls as tls
 import std::tls_client as tc
+import std::tls_server as ts
 
 struct Request {
     method: String,
@@ -38,6 +40,14 @@ struct Route {
 struct Server {
     host: String,
     port: Int,
+    routes: List<Route>,
+}
+
+struct HttpsServer {
+    host: String,
+    port: Int,
+    cert_path: String,
+    key_path: String,
     routes: List<Route>,
 }
 
@@ -2040,4 +2050,324 @@ fn https_post_default(
 ) -> Result<ClientResponse, String> {
     let opts = https_options_post(https_options_default()?, headers, body)
     return https_request("POST", url, headers, body, opts)
+}
+
+// ---- HTTPS server (v0.42) ----
+// TLS 1.3 over std/tls_server, then the same HTTP/1.1 request parsing and
+// response serialization as the plain server. Native only. The server keeps
+// the plain server's 64-connection cap and 5 s read timeout. The certificate
+// and key are validated before the listener opens, so an unreadable cert, a
+// bad key or a key/cert mismatch fails at startup with a clear Err.
+/// Build an HTTPS server with the same route/serve shape as http::server.
+/// Call `.route(...)` and `.serve()`.
+fn https_server(host: String, port: Int, cert_path: String, key_path: String) -> HttpsServer {
+    let routes: List<Route> = []
+    return HttpsServer {
+        host: host,
+        port: port,
+        cert_path: cert_path,
+        key_path: key_path,
+        routes: routes,
+    }
+}
+
+fn (s: HttpsServer) route(method: String, path: String, handler: fn(Request) -> Response) {
+    push(s.routes, Route { method: upper(method), path: path, handler: handler })
+}
+
+fn (s: HttpsServer) dispatch(request: Request) -> Response {
+    let routes = s.routes
+    var path_matched = false
+    var i = 0
+    while i < len(routes) {
+        let route = routes[i]
+        if route.method == "*" && route.path == "*" {
+            return route.handler(request)
+        }
+        if route.path == request.path {
+            path_matched = true
+            if route.method == request.method {
+                return route.handler(request)
+            }
+        }
+        i = i + 1
+    }
+    if path_matched {
+        return error_response(405, "method not allowed")
+    }
+    return error_response(404, "not found")
+}
+
+fn https_find_client(conns: List<ts::TlsServerConnection>, fd: Int) -> Int {
+    var i = 0
+    while i < len(conns) {
+        if conns[i].fd == fd {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn drop_https_client(
+    conns: List<ts::TlsServerConnection>,
+    buffers: List<String>,
+    seen: List<Int>,
+    index: Int,
+) {
+    let closed = ts::tls_server_close(conns[index])
+    match closed {
+        Result::Ok(_) => 0,
+        Result::Err(_) => 0,
+    }
+    remove_at(conns, index)
+    remove_at(buffers, index)
+    remove_at(seen, index)
+}
+
+fn close_all_https_clients(
+    conns: List<ts::TlsServerConnection>,
+    buffers: List<String>,
+    seen: List<Int>,
+) {
+    var i = 0
+    while i < len(conns) {
+        drop_https_client(conns, buffers, seen, 0)
+        i = i + 1
+    }
+}
+
+fn https_reply_and_drop(
+    conns: List<ts::TlsServerConnection>,
+    buffers: List<String>,
+    seen: List<Int>,
+    index: Int,
+    resp: Response,
+) {
+    let payload = serialize_response(resp)
+    let sent = ts::tls_server_send(conns[index], c::bytes_from_string(payload))
+    if sent.is_err() {
+        let message = match sent {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("https: response write failed: " + message)
+    }
+    drop_https_client(conns, buffers, seen, index)
+}
+
+fn https_handle_buffer(
+    server: HttpsServer,
+    conns: List<ts::TlsServerConnection>,
+    buffers: List<String>,
+    seen: List<Int>,
+    idx: Int,
+    updated: String,
+) {
+    let sep = index_of(updated, "\r\n\r\n")
+    if sep < 0 {
+        if len(updated) > 65536 {
+            https_reply_and_drop(
+                conns,
+                buffers,
+                seen,
+                idx,
+                error_response(400, "request headers too large"),
+            )
+        }
+        return
+    }
+    if sep > 65536 {
+        https_reply_and_drop(
+            conns,
+            buffers,
+            seen,
+            idx,
+            error_response(400, "request headers too large"),
+        )
+        return
+    }
+    let head = slice(updated, 0, sep)
+    let head_result = parse_head(head)
+    if head_result.is_err() {
+        let message = match head_result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        https_reply_and_drop(conns, buffers, seen, idx, error_response(400, message))
+        return
+    }
+    let request = match head_result {
+        Result::Ok(value) => value,
+        Result::Err(_) => empty_request(),
+    }
+    let length_result = content_length(request.headers)
+    if length_result.is_err() {
+        let message = match length_result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        https_reply_and_drop(conns, buffers, seen, idx, error_response(400, message))
+        return
+    }
+    let length = match length_result {
+        Result::Ok(value) => value,
+        Result::Err(_) => 0,
+    }
+    let body_start = sep + 4
+    if len(updated) - body_start >= length {
+        let body = slice(updated, body_start, body_start + length)
+        let complete = Request {
+            method: request.method,
+            path: request.path,
+            query: request.query,
+            version: request.version,
+            headers: request.headers,
+            body: body,
+        }
+        let resp = server.dispatch(complete)
+        https_reply_and_drop(conns, buffers, seen, idx, resp)
+    }
+}
+
+/// Listen for HTTPS and answer requests in one thread with a poll loop, like
+/// the plain server. Credentials are loaded and checked first. Each connection
+/// completes a TLS 1.3 handshake (P-256 or Ed25519 certificate key), then one
+/// HTTP/1.1 request, and is closed with TLS close_notify. At most 64 clients
+/// are open; a client that sends nothing for 5 seconds is closed.
+fn (s: HttpsServer) serve() -> Result<Bool, String> {
+    let creds = match ts::tls_server_load_credentials(s.cert_path, s.key_path) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err(message)?,
+    }
+    let listener = net::listen(s.host, s.port)?
+    print("https server listening on " + s.host + ":" + from_int(s.port))
+    let cap = max_open_connections()
+    let read_timeout = connection_read_timeout_ms()
+    let poll_wait = server_poll_ms()
+    var conns: List<ts::TlsServerConnection> = []
+    var buffers: List<String> = []
+    var seen: List<Int> = []
+    while true {
+        let now = time::now_ms
+        var i = 0
+        while i < len(conns) {
+            if now - seen[i] >= read_timeout {
+                drop_https_client(conns, buffers, seen, i)
+            } else {
+                i = i + 1
+            }
+        }
+        var watch: List<Int> = [listener]
+        var w = 0
+        while w < len(conns) {
+            push(watch, conns[w].fd)
+            w = w + 1
+        }
+        let poll_result = net::poll(watch, poll_wait)
+        if poll_result.is_err() {
+            let message = match poll_result {
+                Result::Ok(_) => "poll failed",
+                Result::Err(error) => error,
+            }
+            close_all_https_clients(conns, buffers, seen)
+            close_stream(listener)
+            return Result::Err(message)
+        }
+        let ready = match poll_result {
+            Result::Ok(list) => list,
+            Result::Err(_) => watch,
+        }
+        var r = 0
+        while r < len(ready) {
+            let fd = ready[r]
+            if fd == listener {
+                let accepted = net::accept(listener)
+                if accepted.is_err() {
+                    let message = match accepted {
+                        Result::Ok(_) => "accept failed",
+                        Result::Err(error) => error,
+                    }
+                    close_all_https_clients(conns, buffers, seen)
+                    close_stream(listener)
+                    return Result::Err(message)
+                }
+                let stream = match accepted {
+                    Result::Ok(value) => value,
+                    Result::Err(_) => -1,
+                }
+                if stream >= 0 {
+                    if len(conns) >= cap {
+                        // Over the cap: no TLS handshake, close immediately.
+                        close_stream(stream)
+                    } else {
+                        let timeout_result = net::set_timeout(stream, read_timeout)
+                        if timeout_result.is_err() {
+                            close_stream(stream)
+                        } else {
+                            let handshake = ts::tls_server_accept(stream, creds)
+                            if handshake.is_ok() {
+                                let conn = match handshake {
+                                    Result::Ok(value) => value,
+                                    Result::Err(_) => ts::tls_server_accept(stream, creds)?,
+                                }
+                                push(conns, conn)
+                                push(buffers, "")
+                                push(seen, time::now_ms)
+                            }
+                            // On handshake failure tls_server_accept already closed the socket.
+                        }
+                    }
+                }
+            } else {
+                let idx = https_find_client(conns, fd)
+                if idx >= 0 {
+                    let chunk_result = ts::tls_server_read(conns[idx])
+                    if chunk_result.is_err() {
+                        drop_https_client(conns, buffers, seen, idx)
+                    } else {
+                        let chunk = match chunk_result {
+                            Result::Ok(value) => value,
+                            Result::Err(_) => [],
+                        }
+                        if len(chunk) == 0 {
+                            drop_https_client(conns, buffers, seen, idx)
+                        } else {
+                            let updated = buffers[idx] + tls::ascii_to_string(chunk)
+                            remove_at(buffers, idx)
+                            insert(buffers, idx, updated)
+                            remove_at(seen, idx)
+                            insert(seen, idx, time::now_ms)
+                            https_handle_buffer(s, conns, buffers, seen, idx, updated)
+                        }
+                    }
+                }
+            }
+            r = r + 1
+        }
+    }
+    return Result::Ok(true)
+}
+
+/// Convenience: serve every method/path on 127.0.0.1 with one handler.
+/// `https_serve(port, cert_path, key_path, handler)`.
+fn https_serve(
+    port: Int,
+    cert_path: String,
+    key_path: String,
+    handler: fn(Request) -> Response,
+) -> Result<Bool, String> {
+    return https_serve_on("127.0.0.1", port, cert_path, key_path, handler)
+}
+
+fn https_serve_on(
+    host: String,
+    port: Int,
+    cert_path: String,
+    key_path: String,
+    handler: fn(Request) -> Response,
+) -> Result<Bool, String> {
+    let s = https_server(host, port, cert_path, key_path)
+    push(s.routes, Route { method: "*", path: "*", handler: handler })
+    return s.serve()
 }

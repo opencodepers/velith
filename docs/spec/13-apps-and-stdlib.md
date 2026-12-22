@@ -589,7 +589,7 @@ source/date/count in the header. No roots are hardcoded; callers replace the
 file, set `VELITH_CA_BUNDLE`, or pass PEM text/path. Default lookup checks
 `VELITH_CA_BUNDLE`, `stdlib/ca-bundle.pem`, `../stdlib/ca-bundle.pem`,
 `../../stdlib/ca-bundle.pem`, then
-`$HOME/.velith/share/velith-0.41.0/stdlib/ca-bundle.pem`. Pinning verifies
+`$HOME/.velith/share/velith-0.42.0/stdlib/ca-bundle.pem`. Pinning verifies
 the leaf SPKI or certificate SHA-256 in addition to normal verification.
 
 TLS gaps closed in v0.41.0: P-256 key_share and secp256r1 HelloRetryRequest
@@ -606,3 +606,53 @@ redirect chain), pin/empty-trust/downgrade checks and badssl.com refusals.
 Not covered: no HTTP/2, no P-384/P-521 TLS key exchange, no revocation
 (CRL/OCSP), no IPv6 host names, no proxy support, no cookie jar, no PSK
 resumption/0-RTT and no client certificates.
+
+## HTTPS server and signing (v0.42.0, D-0066)
+
+`stdlib/sig.vel` adds signing and private keys: Ed25519 sign (RFC 8032),
+deterministic ECDSA P-256 sign (RFC 6979, SHA-256), PEM/DER private-key
+parsing for Ed25519 PKCS#8 and EC P-256 PKCS#8/SEC1, `private_key_to_pkcs8_pem`,
+`private_key_matches_public`, and clear errors for unknown curves, lengths,
+encrypted keys and RSA keys. RSA PKCS#1 v1.5 SHA-256 signing is not
+implemented; `sign_dispatched` returns clear Errs for RSA schemes and
+`std/tls_server` never picks a scheme the loaded key cannot sign.
+
+`stdlib/tls_server.vel` is a native-only, pure Velith TLS 1.3 server over
+blocking `std/net` mirroring `std/tls_client` strictness: strict ClientHello
+parse (version, random, session-id echo, offered cipher suites, SNI,
+supported_groups, key_share, signature_algorithms, ALPN), X25519 and P-256
+key shares with HelloRetryRequest when only the other group was offered,
+suite 0x1301 only, offered and signable schemes only (0x0403 ECDSA P-256 or
+0x0807 Ed25519), EncryptedExtensions/Certificate/CertificateVerify/Finished,
+client Finished verification, application data both ways, `close_notify`,
+KeyUpdate send/receive, ALPN `http/1.1` only when offered (no ALPN fine),
+and fail-closed bad MAC, reorder, duplicate, plaintext after ServerHello
+(compatibility CCS allowed), oversize records and post-handshake renegotiation.
+The loaded private key must match the certificate SPKI before any handshake.
+
+`stdlib/http.vel` adds `HttpsServer`, `https_server(host, port, cert_path,
+key_path)` + `.route(method, path, handler)` + `.serve()`, `https_serve(port,
+cert_path, key_path, handler)` and `https_serve_on(host, port, ..., handler)`.
+The HTTPS poll loop reuses plain HTTP parsing/serialization, keeps the
+64-connection cap (over-cap connections close before handshake) and the 5 s
+read timeout, closes with `close_notify`, and reports unreadable cert, bad
+key and key/cert mismatch clearly at startup. Wasm builds still fail with
+E0401 naming the native-only call.
+
+`scripts/test_tls_server.mjs` (`npm run test:httpsserver`, in `npm test`,
+native only, offline-safe, skip when Node TLS is unavailable) runs real Node
+`tls.connect` clients against real Velith TLS servers on loopback: P-256 and
+Ed25519 certificates, SNI/ALPN probes, 200 over TLS, KeyUpdate with rotated
+keys, 131072-byte body, 40000-byte POST echo, raw HelloRetryRequest, forced
+failures (untrusted cert, wrong hostname, expired cert, key/cert mismatch,
+tampered Finished, unsupported ALPN, renegotiation injection, bad files),
+plain HTTP unchanged and Wasm E0401; 66 checks. `examples/https-server/`
+contains `main.vel`, generated cert/key and real `transcript.txt` recorded on
+2026-12-22 (curl -v over TLS 1.3 with subject/fingerprint/200/body, a Node
+client second request, and a different-CA curl refusal). `docs/https-server.html`
+documents the three commands, per-OS local trust and the NOT list. Limits:
+self-signed localhost only, not public hosting, no ACME/Let's Encrypt, no
+client certificates, no HTTP/2, no session resumption, no OCSP stapling, no
+wildcard issuance, no RSA signing; other machines do not trust the
+certificate unless it is added to their trust store. Certificate issuance is
+specified in [19-issuing-certificates.md](19-issuing-certificates.md).

@@ -2,6 +2,76 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0066: HTTPS server, TLS 1.3 server, signing and local certificates (v0.42.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/sig.vel`,
+`stdlib/tls_server.vel`, `stdlib/http.vel`, `compiler/src/cert.ts`,
+`compiler/src/cli.ts`, `compiler/src/modules.ts`, `compiler/src/analysis.ts`,
+`scripts/test_sig.mjs`, `scripts/test_tls_server.mjs`,
+`examples/https-server/`, `docs/https-server.html`, `docs/https.html`,
+`docs/tls.html`, `docs/index.html`, and spec chapters 06/07/13/14 plus new
+chapter 15.
+
+Reason: v0.41 made Velith fetch HTTPS but not serve it. v0.42 closes the loop
+with a local-only self-signed certificate tool, real signing/private-key
+handling in `std/sig`, a strict TLS 1.3 server, and HTTPS in `std/http`, while
+keeping certificate checks mandatory and stating exactly what is local-only.
+
+Signing decision: implement Ed25519 (RFC 8032) and deterministic ECDSA P-256
+(RFC 6979, SHA-256) signing in pure Velith and parse PKCS#8/SEC1 PEM/DER
+private keys for Ed25519 and EC P-256. RSA PKCS#1 v1.5 SHA-256 signing was
+optional this turn and is not implemented: RSA private keys are refused with
+a clear Err, and `std/tls_server` only offers 0x0403 or 0x0807 matching the
+loaded key, never RSA schemes 0x0401/0x0804. Before any handshake,
+`private_key_matches_public` compares the loaded key's public key against the
+certificate SPKI and fails up front.
+
+Certificate decision: `velith cert` / `velith cert self-signed` is a compiler
+command using Node crypto and hand-built X.509 DER, not an external openssl
+shell-out. Defaults are `cert.pem`/`key.pem`, P-256, CN=localhost, SANs
+localhost/127.0.0.1/::1 plus repeatable `--host`, 30 days, random serial,
+CA:false, digitalSignature, serverAuth. Existing files need `--force`; the
+key is written mode 0600 and the leaf SHA-256 fingerprint is printed. Wildcard
+and invalid host names are refused. This is self-signed localhost tooling,
+not a CA, not ACME, not wildcard issuance, and other machines do not trust it.
+
+TLS server decision: `std/tls_server.vel` is native-only over blocking
+`std/net`, mirroring `std/tls_client` strictness: strict ClientHello parse,
+session-id echo, X25519 and P-256 key shares with HelloRetryRequest, suite
+0x1301 only, ALPN http/1.1 only when offered, SNI optional, offered and
+signable schemes only, client Finished verified, app data both ways,
+close_notify, KeyUpdate send/receive, and fail-closed MAC/order/duplicate/
+plaintext-after-ServerHello (compatibility CCS allowed)/oversize and
+post-handshake renegotiation. The server sends the leaf certificate only (no
+OCSP stapling, no chain beyond the loaded PEM, no session resumption/PSK).
+
+HTTPS server decision: keep the plain `http::server` shape with
+`HttpsServer`, `https_server(host, port, cert_path, key_path)` + `.route(...)`
++ `.serve()`, plus `https_serve`/`https_serve_on` convenience wrappers. The
+poll loop reuses the same HTTP parser/response serializer, 64-connection cap
+(over-cap connections close before handshake) and 5 s read timeout. The HTTPS
+path is native only and Wasm builds still fail with E0401 naming the
+native-only call. Method chaining `.route().serve()` is not supported by the
+language; use `let` and method statements.
+
+Verification decision: `scripts/test_tls_server.mjs`
+(`npm run test:httpsserver`, 66 checks) uses real Node `tls.connect` clients
+against real Velith TLS servers. KeyUpdate and renegotiation records are
+crafted from Node's keylog client traffic secret and encrypted with real
+TLS 1.3 keys; tampered Finished flips real Finished bytes via a relay and the
+check proves no HTTP response arrives. `scripts/test_sig.mjs` runs 321 checks
+with RFC 8032 vectors 1/2, RFC 6979 P-256 vectors, roundtrips and key parsing.
+`examples/https-server/transcript.txt` is real output captured on 2026-12-22:
+curl -v over TLS 1.3 with subject/fingerprint/200/body, a Node client second
+request, and a different-CA curl refusal (exit 60). `docs/https-server.html`
+links the three commands, per-OS trust instructions and the honest NOT list:
+not public hosting, no ACME/Let's Encrypt, no client certs, no HTTP/2, no
+session resumption, no OCSP stapling, no wildcard issuance, no RSA signing;
+self-signed means other machines will not trust it. Not verified this turn:
+CI push (token lacks workflow scope), Windows/macOS builds. The v0.41 badssl
+caveat remains: badssl.com refuses TLS 1.3 with alert 40 before ServerHello,
+so live badssl rows prove handshake refusal, not certificate rejection.
+
 ## D-0065: HTTPS in std/http, shipped CA bundle and TLS client gaps (v0.41.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/http.vel`,
