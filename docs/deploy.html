@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deploy a Velith server · nginx, systemd, Docker</title>
-  <meta name="description" content="Deploy an account-backed Velith chat server in v0.47.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
+  <meta name="description" content="Deploy an account-backed Velith chat server in v0.48.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -68,7 +68,7 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Deploy · v0.47.0</p>
+      <p class="kicker">Docs / Deploy · v0.48.0</p>
       <h1 class="display">From your terminal <em>to a server.</em></h1>
       <p class="lead">This guide shows three real ways to run the Velith chat server (<code>examples/chat-server/main.vel</code>) outside your laptop: a VPS with nginx and systemd, just the systemd service, or a Docker container. Every config file is in the repository under <code>deploy/</code>. The chat binary serves accounts too: signup, login, logout, an account page (change password, log out everywhere, delete account) and per-room membership. Accounts and memberships are in <code>users.json</code>; sessions and CSRF tokens are in <code>sessions.json</code> behind a file lock; chat history is in <code>chat-state.json</code>. Every state-changing form carries a hidden CSRF token, and rendered usernames, messages and rooms are HTML-escaped. The transcript below was captured from a real run with a <code>velith cert</code> certificate, curl over TLS, and a <code>wss://</code> client. nginx and Docker are not installed in the capture environment, so those rows are marked UNVERIFIED. Before exposing accounts publicly, read <a href="auth.html">Accounts and auth</a>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a></p>
@@ -130,6 +130,7 @@ curl https://chat.example.com/healthz</code></div>
           <li><strong>HTTP to HTTPS redirect:</strong> the port 80 server block returns <code>301 https://$host$request_uri</code> for every path.</li>
           <li><strong>WebSocket headers:</strong> <code>location /ws</code> sends <code>Upgrade $http_upgrade</code> and <code>Connection $connection_upgrade</code> (mapped from the client's Upgrade header), uses <code>proxy_http_version 1.1</code>, turns <code>proxy_buffering off</code>, and sets <code>proxy_read_timeout 3600s</code> / <code>proxy_send_timeout 3600s</code> so an idle chat socket is not killed.</li>
           <li><strong>Origin and Host:</strong> <code>proxy_set_header Host $host;</code> keeps the public host name, so <code>Origin: https://chat.example.com</code> matches the Host header seen by Velith. <code>X-Forwarded-For</code> is overwritten with <code>$remote_addr</code> (not appended), so the chat server trusts a real client IP from its loopback proxy only; <code>X-Forwarded-Proto $scheme</code> lets it mark the session cookie <code>Secure</code> behind TLS termination.</li>
+          <li><strong>Security headers and HSTS (v0.48):</strong> the chat server itself sends the strict CSP, <code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code> and a minimal <code>Permissions-Policy</code> on every plain and HTTPS response. Over nginx TLS termination, <code>X-Forwarded-Proto $scheme</code> makes it add <code>Strict-Transport-Security: max-age=300</code>; keep that short value for testing and raise it once the domain and certificate are real (for example 31536000). Plain HTTP gets no HSTS. <code>--https-redirect</code> is opt-in: only use it when Velith itself is the public plain-HTTP endpoint; behind nginx, keep nginx's port 80 redirect.</li>
           <li><strong>Firewall:</strong> allow ports 80 and 443 only. The chat server listens on <code>127.0.0.1:8787</code> behind nginx; port 8787 should not be exposed publicly.</li>
           <li><strong>Close the backend port:</strong> the chat server listens on all interfaces on port 8787. Behind nginx, block port 8787 with the firewall (<code>sudo ufw deny 8787</code>, or allow only 22/80/443) so all public traffic goes through nginx.</li>
         </ul>
@@ -187,7 +188,7 @@ User=velith
 Group=velith
 WorkingDirectory=/opt/velith
 Environment=VELITH_CHAT_DATA=/var/lib/velith-chat
-ExecStart=/opt/velith/velith-chat --port 8787 --data /var/lib/velith-chat
+ExecStart=/opt/velith/velith-chat --port 8787 --data /var/lib/velith-chat --admin alice --admin-file /etc/velith/admins.json
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=10
@@ -201,7 +202,8 @@ ReadWritePaths=/var/lib/velith-chat
 WantedBy=multi-user.target</code></div>
         <ul class="app-notes">
           <li><strong>Restart on failure:</strong> <code>Restart=on-failure</code> with <code>RestartSec=2</code> starts the server again if it exits with an error or is killed; a clean stop from <code>systemctl stop</code> is not restarted.</li>
-          <li><strong>Data survives restarts:</strong> accounts and memberships are written to <code>/var/lib/velith-chat/users.json</code>; sessions and CSRF tokens to <code>/var/lib/velith-chat/sessions.json</code> (with <code>sessions.json.lock</code>); history and rooms to <code>/var/lib/velith-chat/chat-state.json</code>. The service runs as <code>velith</code> and can only write that directory (<code>ReadWritePaths</code>). Run one chat process per data directory: sessions and accounts are shared safely between two processes, but chat history is not.</li>
+          <li><strong>Data survives restarts:</strong> accounts and memberships are written to <code>/var/lib/velith-chat/users.json</code> (v3 with role, banned and last_seen); sessions and CSRF tokens to <code>/var/lib/velith-chat/sessions.json</code> (with <code>sessions.json.lock</code>); shared rate-limit buckets to <code>/var/lib/velith-chat/ratelimit.json</code> (with <code>ratelimit.json.lock</code>, pruned and capped at 512); history and rooms to <code>/var/lib/velith-chat/chat-state.json</code>. The service runs as <code>velith</code> and can only write that directory (<code>ReadWritePaths</code>). Run one chat process per data directory: sessions, accounts and rate limits are shared safely between two processes, but chat history is not.</li>
+          <li><strong>Admins and moderation (v0.48):</strong> add repeatable <code>--admin &lt;username&gt;</code> and/or <code>--admin-file /etc/velith/admins.json</code> to <code>ExecStart</code> (JSON array or object, or one username per line). Admins get the <code>/admin</code> page to ban/unban, delete a single message and list accounts with role, created and last_seen; non-admins get <code>403</code>. Keep the admin file readable only by <code>velith</code>. The page states its limits: no appeal flow, no audit trail yet (admin actions are logged to journald).</li>
           <li><strong>Useful commands:</strong> <code>systemctl status velith-chat</code>, <code>journalctl -u velith-chat -f</code>, <code>sudo systemctl restart velith-chat</code>.</li>
           <li><strong>TLS on one box without nginx:</strong> put <code>--cert /etc/velith/cert.pem --key /etc/velith/key.pem</code> on <code>ExecStart</code> and use <code>velith cert self-signed --host chat.example.com</code> (or your own certificate files). Browsers will still warn for a self-signed certificate; nginx + certbot is the normal public path.</li>
         </ul>
@@ -215,7 +217,7 @@ WantedBy=multi-user.target</code></div>
         <div class="code-block"><code># From the repository root:
 docker build -f deploy/Dockerfile -t velith-chat .
 docker run --rm -p 8787:8787 -v velith-chat-data:/data velith-chat</code></div>
-        <p class="app-hint">Open <code>http://localhost:8787/signup</code> (then <code>/login</code>), or connect a <code>wss://</code>/<code>ws://</code> client to <code>ws://localhost:8787/ws</code>. The container runs as the unprivileged <code>velith</code> user (uid 10001), stores state in <code>/data/chat-state.json</code>, <code>/data/users.json</code> and <code>/data/sessions.json</code> (plus lock files), and listens on port 8787.</p>
+        <p class="app-hint">Open <code>http://localhost:8787/signup</code> (then <code>/login</code>), or connect a <code>wss://</code>/<code>ws://</code> client to <code>ws://localhost:8787/ws</code>. The container runs as the unprivileged <code>velith</code> user (uid 10001), stores state in <code>/data/chat-state.json</code>, <code>/data/users.json</code>, <code>/data/sessions.json</code> and <code>/data/ratelimit.json</code> (plus lock files), and listens on port 8787. Pass <code>--admin</code> or mount an <code>--admin-file</code> for moderation.</p>
         <div class="code-block"><code># deploy/Dockerfile (full file is in the repo)
 FROM node:24-bookworm AS build
 RUN apt-get update \
@@ -317,7 +319,7 @@ chat server stopped</code></div>
       <section class="tool-card" id="tests" aria-labelledby="tests-title">
         <div class="tool-head">
           <span class="label" id="tests-title">Tests covering the server</span>
-          <span class="meta">v0.47.0 sweep</span>
+          <span class="meta">v0.48.0 sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong>Accounts, CSRF, lifecycle and lockout:</strong> <code>npm --prefix compiler run test:auth</code> (203 checks) covers PBKDF2 vectors, wrong password, tampered hash, unknown record formats, rehash-on-login, 256-bit session tokens and CSRF tokens, expiry, token guessing, per-IP and per-username lockout, malformed forms, CSRF rejection (missing/wrong/cross-session/after rotation), HTML escaping and XSS attempts, change password / logout everywhere / delete account, std/io lock held and released, two-process shared sessions, lock-held fail-closed behavior, restart with accounts/sessions/history, and HTTP lockout (401,401,401,401,429 with Retry-After 900).</li>

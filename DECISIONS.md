@@ -2,6 +2,75 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0072: Security headers, shared file-backed rate limits and admin moderation (v0.48.0)
+
+Date: 2026-12-22. Status: accepted. Spec in `docs/spec/24-moderation.md`.
+
+- **Headers at the server layer.** `Server`/`HttpsServer` own
+  `extra_headers: Map<String, String>` with `add_header(name, value)`, applied
+  by a wrapper around route dispatch in both servers (specific route first,
+  then `*/*`, then 405/404). This guarantees every response, including static
+  routes, 301s, 403/404/429/500 and HTTPS, carries the fixed headers; the
+  alternative of repeating headers in each handler would miss one.
+- **CSP without nonces.** The required CSP has `script-src 'self'`; a nonce
+  would have to be threaded through every response and would weaken the
+  `default-src 'none'` spirit. Instead all inline `<style>`, `style=`
+  attributes and the inline `<script>` moved to two external server routes
+  `/app.css` and `/app.js`, served with the same headers. `/app.js` is the
+  exact former UI script; `/app.css` is the former style blocks plus card and
+  admin styles. Admin/card pages share `/app.css`. A real browser records
+  zero CSP violations.
+- **HSTS short and conditional.** HSTS is emitted only when
+  `request_is_https` is true: direct TLS or a loopback peer with
+  `X-Forwarded-Proto: https`. `max-age=300` is intentional while no real
+  domain/certificate is settled; the docs say to raise it. Plain HTTP never
+  receives HSTS.
+- **Redirect opt-in.** `--https-redirect` on a plain server returns 301 to
+  `https://<Host><path>?<query>` before limits. It is off by default so local
+  use and tests do not break and because TLS must be terminated correctly
+  first; with nginx the port 80 redirect remains the deployment path.
+- **File-backed rate limits.** `<data>/ratelimit.json` (v1) under
+  `ratelimit.json.lock` uses `io::lock_file` (2000 ms) and atomic
+  temp+rename. Keys are `req-ip`, `signup-ip`, `login-attempt-ip`, `login-ip`,
+  `login-user`, `msg-user`. Limits: 300/60 s, 8/60 s, 20/60 s, 5 per 15 min
+  then 15 min lockout, and 10/10 s. Prune drops expired buckets and evicts
+  oldest `last_seen` above 512 entries. Lock/parse errors fail closed (503
+  or WS error frame) and log. `std/auth`'s in-memory limiter stays as a
+  standalone API but the chat server no longer uses it. The store is per data
+  directory, not a distributed multi-machine service, and docs say so.
+- **WS refusal keeps the socket.** The 11th message in 10 s sends a JSON
+  error frame with `status:429`, `code:"rate_limited"`, `retry_after` and a
+  human message, logs one line, and returns without closing the socket or
+  saving/broadcasting. A rate-store failure sends an error frame and also
+  keeps the socket.
+- **Admins from flags, not self-promotion.** Repeatable `--admin` and/or
+  `--admin-file` (JSON array, `{"admins":[...]}` or newline/comma list) are
+  parsed at startup; names sync `role:"admin"` onto loaded accounts and new
+  signups for those names. `users.json` becomes v3 with `role`, `banned`,
+  `last_seen`, and root `banned_sessions` (cap 1000) storing destroyed session
+  hashes. The alternative of a first-user-is-admin rule or web role editor
+  was rejected: no appeal/audit/role editing is in scope, and operator
+  control stays in a file.
+- **Ban does not delete content; delete targets one message.** Ban revokes
+  all sessions, records their hashes so old cookies cannot open a WebSocket
+  (new handshake gets error `account banned` + close 1008; open socket gets
+  the same on next event), refuses login after password verification with
+  403, and prevents posting. Unban restores login; old cookies remain dead.
+  Admin delete removes a message by integer `id` from `state.history` and
+  saves `chat-state.json` (v2; legacy messages get sequential ids on load).
+  There is no bulk delete or appeal/audit flow yet; the `/admin` page says so.
+- **Admin page uses the design system and escapes.** `/admin` and all admin
+  POSTs require an admin session (403 for guests/non-admins); POSTs also
+  require CSRF. Accounts, messages, rooms and page messages go through
+  `html_escape`; forms use `csrf_field`. Tests use a seeded legacy
+  script-tag username and an XSS message to prove escaped rendering and no
+  raw tag.
+- **Testing.** New `scripts/test_security.mjs` (252 checks) covers all the
+  v0.48 requirements; `test_ws` updated to fetch `/app.js`; old suites pass.
+  Real Chromium confirms zero CSP violations; `/admin` at 390 px has no
+  sideways scroll. Remaining honest limits: email verification, password
+  reset, 2FA and Argon2id are still missing.
+
 ## D-0071: CSRF tokens, HTML escaping, account lifecycle, shared sessions under flock (v0.47.0)
 
 Date: 2026-12-22. Status: accepted.

@@ -53,6 +53,7 @@ struct Server {
     ws_cap_frames: List<Int>,
     ws_cap_bytes: List<Int>,
     ws_allow_origins: List<String>,
+    extra_headers: Map<String, String>,
 }
 
 struct HttpsServer {
@@ -66,6 +67,7 @@ struct HttpsServer {
     ws_cap_frames: List<Int>,
     ws_cap_bytes: List<Int>,
     ws_allow_origins: List<String>,
+    extra_headers: Map<String, String>,
 }
 
 struct ClientResponse {
@@ -1549,6 +1551,24 @@ fn with_header(resp: Response, name: String, value: String) -> Response {
     return resp
 }
 
+fn apply_extra_headers(resp: Response, extra: Map<String, String>) -> Response {
+    for name in extra.keys() {
+        resp.headers.insert(lower(trim(name)), extra.get_or(name, ""))
+    }
+    return resp
+}
+
+/// Add a response header to every response from this server (routes, errors
+/// and static handlers). The header name is stored lower case.
+fn (s: Server) add_header(name: String, value: String) {
+    s.extra_headers.insert(lower(trim(name)), trim(value))
+}
+
+/// Add a response header to every response from this HTTPS server.
+fn (s: HttpsServer) add_header(name: String, value: String) {
+    s.extra_headers.insert(lower(trim(name)), trim(value))
+}
+
 fn text_response(status: Int, body: String) -> Response {
     return with_header(response(status, body), "content-type", "text/plain; charset=utf-8")
 }
@@ -1694,6 +1714,7 @@ fn server(host: String, port: Int) -> Server {
         ws_cap_frames: [ws_queue_cap_frames()],
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
+        extra_headers: Map::new(),
     }
 }
 
@@ -1712,6 +1733,7 @@ fn server_once(host: String, port: Int) -> Server {
         ws_cap_frames: [ws_queue_cap_frames()],
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
+        extra_headers: Map::new(),
     }
 }
 
@@ -1758,18 +1780,26 @@ fn (s: Server) dispatch(request: Request) -> Response {
     var i = 0
     while i < len(routes) {
         let route = routes[i]
+        if route.path == request.path && route.method == request.method {
+            return apply_extra_headers(route.handler(request), s.extra_headers)
+        }
         if route.path == request.path {
             path_matched = true
-            if route.method == request.method {
-                return route.handler(request)
-            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(routes) {
+        let route = routes[i]
+        if route.method == "*" && route.path == "*" {
+            return apply_extra_headers(route.handler(request), s.extra_headers)
         }
         i = i + 1
     }
     if path_matched {
-        return error_response(405, "method not allowed")
+        return apply_extra_headers(error_response(405, "method not allowed"), s.extra_headers)
     }
-    return error_response(404, "not found")
+    return apply_extra_headers(error_response(404, "not found"), s.extra_headers)
 }
 
 fn close_stream(stream: Int) {
@@ -3596,6 +3626,7 @@ fn https_server(host: String, port: Int, cert_path: String, key_path: String) ->
         ws_cap_frames: [ws_queue_cap_frames()],
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
+        extra_headers: Map::new(),
     }
 }
 
@@ -3616,6 +3647,7 @@ fn https_server_once(host: String, port: Int, cert_path: String, key_path: Strin
         ws_cap_frames: [ws_queue_cap_frames()],
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
+        extra_headers: Map::new(),
     }
 }
 
@@ -3660,21 +3692,26 @@ fn (s: HttpsServer) dispatch(request: Request) -> Response {
     var i = 0
     while i < len(routes) {
         let route = routes[i]
-        if route.method == "*" && route.path == "*" {
-            return route.handler(request)
+        if route.path == request.path && route.method == request.method {
+            return apply_extra_headers(route.handler(request), s.extra_headers)
         }
         if route.path == request.path {
             path_matched = true
-            if route.method == request.method {
-                return route.handler(request)
-            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < len(routes) {
+        let route = routes[i]
+        if route.method == "*" && route.path == "*" {
+            return apply_extra_headers(route.handler(request), s.extra_headers)
         }
         i = i + 1
     }
     if path_matched {
-        return error_response(405, "method not allowed")
+        return apply_extra_headers(error_response(405, "method not allowed"), s.extra_headers)
     }
-    return error_response(404, "not found")
+    return apply_extra_headers(error_response(404, "not found"), s.extra_headers)
 }
 
 fn https_find_client(conns: List<ts::TlsServerConnection>, fd: Int) -> Int {
