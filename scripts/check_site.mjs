@@ -229,7 +229,24 @@ if (builtData) {
   ok(made && made.live && made.live.href === "made.html", "docs/built-data.js", "made entry does not link made.html");
   ok(made && /whole page came out of Velith/i.test(made.tagline || ""), "docs/built-data.js", "made entry has no line saying the whole page came out of Velith");
 }
+const packageVersion = JSON.parse(fs.readFileSync(path.join(root, "compiler", "package.json"), "utf8")).version;
 const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
+// Version labels: every page kicker with a version must match the package
+// version, and the built page must render its version from generated data.
+ok(builtData && builtData.version === packageVersion, "docs/built-data.js", `gallery version ${builtData && builtData.version} disagrees with package version ${packageVersion}`);
+ok(/id="built-version"/.test(builtHtml), "docs/built.html", "built page does not render its version from generated data");
+const builtKicker = /<p class="kicker">[\s\S]*?<\/p>/.exec(builtHtml);
+ok(builtKicker && !/\bv?\d+\.\d+\.\d+\b/.test(builtKicker[0].replace(/<[^>]+>/g, "")), "docs/built.html", "built page kicker has a hand-typed version label");
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const kickers = [...html.matchAll(/<p class="kicker">[\s\S]*?<\/p>/g)].map((m) => m[0].replace(/<[^>]+>/g, ""));
+  for (const kicker of kickers) {
+    const match = /\bv(\d+\.\d+\.\d+)\b/i.exec(kicker);
+    if (match) {
+      ok(match[1] === packageVersion, name, `version label v${match[1]} disagrees with package version ${packageVersion}`);
+    }
+  }
+}
 ok(/src="built-data\.js"/.test(builtHtml), "docs/built.html", "built page does not load built-data.js");
 ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
 ok(/class="shell"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");

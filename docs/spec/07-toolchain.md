@@ -393,52 +393,84 @@ has no build step. Wasm build time and module size are stored separately and
 no Wasm runtime claim is made. Every task's output must match before data is
 written.
 
-## Editors and language server (v0.30)
+## Editors and language server (v0.31)
 
 `editors/vscode` is a plain VS Code extension folder with no build step and no
-dependencies. `package.json` contributes the `velith` language id, `.vel`
-file association, a TextMate grammar, language configuration and snippets.
-The grammar covers keywords, built-in and user types, struct/enum/impl names,
-function and method names, strings with escapes and `{...}` interpolation,
-numbers, line and block comments, attributes such as `#[test]`, and the
-operators `->`, `=>`, `?` and `::`. Language configuration sets comments,
-brackets, auto-closing/surrounding pairs and indentation rules. Snippets cover
-`fn`, `struct`, `enum`, `match`, `for`, `if let` and `test`; because Velith
-has no `if let` syntax yet, the `if let` snippet inserts the matching `match`
-form. Velith also has no `impl` keyword: methods are written
-`fn (receiver: Type) name(...)`, and the grammar colors an `impl Name` header
-only for future syntax. The extension has no completion, hover, definitions,
-rename or semantic diagnostics and does not launch the server yet.
+npm dependencies. `package.json` contributes the `velith` language id, `.vel`
+file association, a TextMate grammar, language configuration, snippets,
+commands `velith.restartServer` and `velith.stopServer`, settings
+`velith.server.enabled` and `velith.server.command` (default `velith`), and a
+CommonJS entry `extension.js`. The grammar covers keywords, built-in and user
+types, struct/enum/impl names, function and method names, strings with escapes
+and `{...}` interpolation, numbers, line and block comments, attributes such
+as `#[test]`, and the operators `->`, `=>`, `?` and `::`. Language
+configuration sets comments, brackets, auto-closing/surrounding pairs and
+indentation rules. Snippets cover `fn`, `struct`, `enum`, `match`, `for`,
+`if let` and `test`; because Velith has no `if let` syntax yet, the `if let`
+snippet inserts the matching `match` form. Velith also has no `impl` keyword:
+methods are written `fn (receiver: Type) name(...)`, and the grammar colors an
+`impl Name` header only for future syntax.
 
-`velith lsp` (`compiler/src/lsp.ts`) is a minimal Language Server Protocol
-server. It reads JSON-RPC 2.0 messages with `Content-Length` headers from
-stdin and writes replies to stdout. Implemented methods:
+`extension.js` spawns `velith lsp` with Node's `child_process.spawn` over
+stdio (no `vscode-languageclient`), performs the `initialize`/`initialized`
+handshake, sends `didOpen`/`didChange`/`didClose` for `.vel` documents, shares
+`textDocument/publishDiagnostics` through a `DiagnosticCollection`, and
+forwards completion, hover, definition and formatting providers. It stops and
+restarts when `velith.server.enabled` or `velith.server.command` changes. If
+the command cannot be spawned (`ENOENT`), it shows one clear error message and
+does not retry in a loop; an unexpected exit logs to the output channel and
+waits for `Velith: Restart Language Server`.
+
+`velith lsp` (`compiler/src/lsp.ts`, with `compiler/src/analysis.ts`) is a
+Language Server Protocol server. It reads JSON-RPC 2.0 messages with
+`Content-Length` headers from stdin and writes replies to stdout. Implemented
+methods:
 
 - `initialize` returns server info `velith-lsp` and capabilities:
-  `textDocumentSync` open/close with full-text change (`change: 1`) and
-  `documentFormattingProvider: true`.
+  `textDocumentSync` open/close with full-text change (`change: 1`),
+  `documentFormattingProvider: true`, `completionProvider` with trigger
+  characters `.` and `:`, `hoverProvider: true` and `definitionProvider: true`.
 - `textDocument/didOpen`, `textDocument/didChange` and
   `textDocument/didClose` store or drop the document text and send
   `textDocument/publishDiagnostics`. Diagnostics come from `compileSource` on
-  the unsaved text and keep the compiler code (for example `E0301`), message,
-  1-based line and column converted to a zero-based LSP range, severity 1,
-  source `velith` and the compiler help text in `data.help`. Closing a file
-  clears its diagnostics.
+  the unsaved text with open-buffer overrides for imported files and
+  `allowNoMain` so module files open clean; they keep the compiler code (for
+  example `E0301`), message, 1-based line and column converted to a zero-based
+  LSP range, severity 1, source `velith` and the compiler help text in
+  `data.help`. Closing a file clears its diagnostics.
 - `textDocument/formatting` calls the existing `formatSource` and returns one
   `TextEdit` covering the whole document with the formatted text. A file with
   a parse error returns `null` (the parse diagnostics were already sent).
+- `textDocument/completion` uses compiler facts and returns items with LSP
+  kinds: keywords and built-in types (Keyword), built-in and user functions
+  (Function), local variables/parameters (Variable), struct names (Struct),
+  enum names and variants (Enum/EnumMember), methods and fields after a dot
+  (Method/Field), and module paths `web::`, `io::`, `json::`, `math::`,
+  `tensor::`, `text::` and imported aliases (Module). Members after `web::` or
+  `io::` come from `WEB_FUNCTIONS`/`IO_FUNCTIONS`, after `json::`/`tensor::`/
+  `text::` from parsing the real `stdlib/*.vel`, after `math::` from the
+  checker's built-in numeric functions. Members are labelled with their
+  module prefix (`web::fetch`). List/map/set/option/result methods follow the
+  checker's method tables. Incomplete buffers fall back to a lexical token scan
+  for local names and dot receiver types.
+- `textDocument/hover` shows variable/field types, struct/enum shapes, function
+  and method signatures, and a one-line `//` doc comment directly above the
+  declaration when present.
+- `textDocument/definition` returns the declaration location of a struct,
+  enum, variant, function, struct method, local, parameter or imported symbol,
+  across files in the same module graph.
 - `shutdown` returns `null`; the `exit` notification stops the server, with
   exit code 1 if `shutdown` was not received first.
 
 Unknown requests return JSON-RPC error `-32601` Method not found. Invalid
 JSON or a missing/bad `Content-Length` returns `-32700` and the server keeps
-running. Partial files produce a compiler diagnostic; they do not stop the
-server. The server uses full-text sync only. It has no completion, hover,
-signature help, definitions, references, rename, code actions, workspace
+running. Files cut off mid-function, mid-string or mid-comment produce a
+compiler diagnostic; completion, hover and definition return clean empty or
+null results and the server keeps running. The server uses full-text sync
+only. It has no rename, code actions, references, signature help, workspace
 symbols, semantic tokens or incremental sync, and it does not load project
 `velith.toml` packages yet. There is one diagnostic per publish because the
-compiler stops at the first error. The VS Code extension does not start the
-server yet.
+compiler stops at the first error.
 
 ## Testing
 
@@ -458,12 +490,17 @@ server yet.
 - Tool checks: `cd compiler && npm run fmt:check`, `npm run lint` and
   `npm run test:velith` run the formatter, linter and test runner on the
   repository's own `.vel` files. `node scripts/lint_repo.mjs` runs them too.
-- Language server checks (v0.30): `node scripts/test_lsp.mjs` (or
+- Language server checks (v0.31): `node scripts/test_lsp.mjs` (or
   `cd compiler && npm run test:lsp`) spawns `velith lsp`, sends `initialize`,
   opens a file with a known `E0301` error and checks the diagnostic code and
   line/column, checks `didChange` and `didClose`, checks formatting returns
   one `TextEdit` with formatter output, checks unknown methods and bad JSON,
-  opens a partial file, then shuts down and checks exit code 0 (29
-  assertions). `compiler/tests/v030.test.ts` adds 4 tests for the extension
-  files, server protocol, editors page/phone rail and CLI help.
+  opens partial files (mid-function, mid-string, mid-comment), then uses a
+  real temporary two-file project with a struct method to assert `web::fetch`
+  after `web::`, `json::`/`math::`/`tensor::`/`io::` members, dot methods for
+  List/Map/Option, completion kinds, hover on a variable/function/method,
+  cross-file and local definitions, and clean shutdown (65 assertions).
+  `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts` add tests for
+  the extension files, server protocol, analysis facts, version labels,
+  extension client contract, editors page/phone rail and CLI help.
 - CI runs the tests on Linux, macOS and Windows for every pull request.

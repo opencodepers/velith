@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Editors · Velith extension and language server</title>
-  <meta name="description" content="The Velith VS Code extension and the minimal velith lsp language server: what they do, how to install them, and what they do not do yet.">
+  <meta name="description" content="The Velith VS Code extension and velith lsp language server: completion, hover, go-to-definition, diagnostics and formatting, with the honest limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -45,32 +45,42 @@
   </header>
 
   <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Docs / Editors · v0.30.0</p>
+    <p class="kicker">Docs / Editors · v0.31.0</p>
     <h1 class="display">Editors that <em>fit Velith.</em></h1>
-    <p class="lead">The VS Code extension adds color, language configuration and snippets for <code>.vel</code> files. The <code>velith lsp</code> language server publishes real compiler errors and formatter edits over JSON-RPC on stdin/stdout. This page says what each part does and what it does not do yet.</p>
-    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/tree/main/editors/vscode">editors/vscode</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/lsp.ts">compiler/src/lsp.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_lsp.mjs">scripts/test_lsp.mjs</a></p>
+    <p class="lead">The VS Code extension adds color, snippets, compiler errors and editor intelligence for <code>.vel</code> files. It starts <code>velith lsp</code> over stdio with no npm dependencies, and the server uses the real compiler, module loader and type checker for completion, hover, go-to-definition, diagnostics and formatting. This page lists what works now and what still does not.</p>
+    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/tree/main/editors/vscode">editors/vscode</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/lsp.ts">compiler/src/lsp.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/analysis.ts">compiler/src/analysis.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_lsp.mjs">scripts/test_lsp.mjs</a></p>
 
     <div class="tool-grid">
       <section class="tool-card" aria-labelledby="ext-title">
         <div class="tool-head">
           <span class="label" id="ext-title">VS Code extension</span>
-          <span class="meta">editors/vscode · no build step</span>
+          <span class="meta">editors/vscode · no build step, no dependencies</span>
         </div>
-        <p class="app-hint">A plain folder with no dependencies. It sets the <code>velith</code> language id, links <code>.vel</code> files, and contributes a TextMate grammar, language configuration and snippets.</p>
+        <p class="app-hint">A plain folder with one Node entry file. It sets the <code>velith</code> language id, links <code>.vel</code> files, contributes a TextMate grammar, language configuration and snippets, and starts <code>velith lsp</code> with Node's <code>child_process.spawn</code> over stdin/stdout.</p>
         <ul class="app-notes">
           <li><strong>Grammar:</strong> keywords, types (<code>String</code>, <code>Int</code>, <code>Float</code>, <code>Bool</code>, <code>Unit</code>, <code>Option</code>, <code>Result</code>, <code>List</code>, <code>Map</code>, <code>Set</code>, <code>Node</code>, <code>tuple</code>), struct, enum and impl names, function and method names, strings with escapes and <code>{...}</code> interpolation, numbers, <code>//</code> and <code>/* ... */</code> comments, attributes such as <code>#[test]</code>, and the operators <code>-&gt;</code>, <code>=&gt;</code>, <code>?</code> and <code>::</code>.</li>
           <li><strong>Language configuration:</strong> line and block comments, brackets, auto-closing and surrounding pairs, indentation rules, and a comment-on-enter rule.</li>
           <li><strong>Snippets:</strong> <code>fn</code>, <code>struct</code>, <code>enum</code>, <code>match</code>, <code>for</code>, <code>if let</code> and <code>test</code>. Velith has no <code>if let</code> syntax yet, so that snippet inserts the matching <code>match</code> form.</li>
+          <li><strong>Server lifecycle:</strong> starts on a Velith file, sends <code>initialize</code> and opens every open <code>.vel</code> document, forwards <code>didOpen</code>/<code>didChange</code>/<code>didClose</code>, and stops and restarts when <code>velith.server.enabled</code> or <code>velith.server.command</code> changes. Commands: <code>Velith: Restart Language Server</code> and <code>Velith: Stop Language Server</code>.</li>
+          <li><strong>Shared editor features:</strong> shows server diagnostics in the Problems panel and forwards completion, hover, go-to-definition and Format Document requests to the server.</li>
+          <li><strong>Missing binary:</strong> if the <code>velith</code> executable cannot be found, you get one clear error message with the fix. It does not retry in a loop.</li>
         </ul>
         <div class="code">
           <div class="bar"><span>install without a build step</span></div>
-          <pre><code>cp -r editors/vscode ~/.vscode/extensions/velith-vscode
-# reload VS Code, then open a .vel file
+          <pre><code># 1. install Velith so `velith --version` works
+sh scripts/install.sh            # Linux / macOS
+powershell -File scripts\install.ps1   # Windows
+
+# 2. copy the plain extension folder, then reload VS Code
+cp -r editors/vscode ~/.vscode/extensions/velith-vscode
 
 # or launch an Extension Development Host from the repo
-code --extensionDevelopmentPath="$PWD/editors/vscode"</code></pre>
+code --extensionDevelopmentPath="$PWD/editors/vscode"
+
+# 3. open a .vel file: colour, errors, completion and hover work
+# if velith is elsewhere, set velith.server.command to its full path</code></pre>
         </div>
-        <p class="app-hint"><strong>Not yet:</strong> no completion, hover, go-to-definition, references, rename or semantic diagnostics. The extension does not start <code>velith lsp</code> yet; it is only syntax, configuration and snippets.</p>
+        <p class="app-hint"><strong>Not yet:</strong> no rename, code actions, references, signature help, workspace symbols, semantic tokens or incremental sync. No <code>impl</code> block syntax and no <code>if let</code> syntax exist in Velith; the grammar and snippet only prepare for them. The extension is not published to the VS Code Marketplace; load the folder as above.</p>
       </section>
 
       <section class="tool-card" aria-labelledby="lsp-title">
@@ -78,12 +88,15 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"</code></pre>
           <span class="label" id="lsp-title">Language server</span>
           <span class="meta">velith lsp · JSON-RPC over stdio</span>
         </div>
-        <p class="app-hint"><code>velith lsp</code> reads JSON-RPC 2.0 messages with <code>Content-Length</code> headers on stdin and writes replies on stdout. It uses the same compiler and formatter as the command line.</p>
+        <p class="app-hint"><code>velith lsp</code> reads JSON-RPC 2.0 messages with <code>Content-Length</code> headers on stdin and writes replies on stdout. Completion, hover and definition use the compiler's own parse, module, type and standard-library data; they do not guess signatures with regexes.</p>
         <ul class="app-notes">
-          <li><strong>Diagnostics:</strong> <code>textDocument/didOpen</code>, <code>didChange</code> and <code>didClose</code> publish compiler errors with the real code such as <code>E0301</code>, the message, line, column and help text. Closing a file clears its diagnostics.</li>
-          <li><strong>Formatting:</strong> <code>textDocument/formatting</code> returns the existing formatter output as one <code>TextEdit</code> that covers the whole document. A file with a parse error returns no edits.</li>
-          <li><strong>Clean handling:</strong> unknown requests get <code>-32601</code> Method not found. Invalid JSON gets <code>-32700</code> and the server keeps running. Partial files produce a compiler diagnostic and do not stop the server.</li>
-          <li><strong>Lifecycle:</strong> <code>initialize</code> advertises full-text sync and formatting; <code>shutdown</code> and <code>exit</code> stop the process cleanly.</li>
+          <li><strong>Diagnostics:</strong> <code>textDocument/didOpen</code>, <code>didChange</code> and <code>didClose</code> publish compiler errors with the real code such as <code>E0301</code>, the message, line, column and help text. Closing a file clears its diagnostics. Module files without <code>main</code> are accepted in the editor.</li>
+          <li><strong>Completion:</strong> <code>textDocument/completion</code> lists keywords, built-in types, built-in functions, local variables, parameters, nested and module-level functions, struct and enum names, enum variants, and list/map/set/option/result methods after a dot. Module paths <code>web::</code>, <code>io::</code>, <code>json::</code>, <code>math::</code>, <code>tensor::</code> and <code>text::</code> list their real members (for example <code>web::fetch</code>, <code>json::parse_text</code>, <code>tensor::zeros</code>). Each item has a kind: keyword, function, struct, enum, method, module, variable, field or variant.</li>
+          <li><strong>Hover:</strong> <code>textDocument/hover</code> shows a variable or field type, a struct/enum shape, a function or method signature, and a one-line <code>//</code> doc comment above the declaration when one exists.</li>
+          <li><strong>Definition:</strong> <code>textDocument/definition</code> jumps to the declaration of a struct, enum, variant, function, struct method, local, parameter or imported symbol across files in the module graph.</li>
+          <li><strong>Formatting:</strong> <code>textDocument/formatting</code> returns the existing formatter output as one <code>TextEdit</code> covering the whole document. A file with a parse error returns no edits.</li>
+          <li><strong>Clean handling:</strong> unknown requests get <code>-32601</code> Method not found. Invalid JSON gets <code>-32700</code> and the server keeps running. A file cut off mid-function, mid-string or mid-comment gets its compiler diagnostic; completion, hover and definition return clean empty or null results and the server stays alive.</li>
+          <li><strong>Lifecycle:</strong> <code>initialize</code> advertises full-text sync, formatting, completion (trigger characters <code>.</code> and <code>:</code>), hover and definition; <code>shutdown</code> and <code>exit</code> stop the process cleanly.</li>
         </ul>
         <div class="code">
           <div class="bar"><span>terminal</span></div>
@@ -91,15 +104,15 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"</code></pre>
 # speaks LSP over stdin/stdout
 
 $ cd compiler &amp;&amp; npm run test:lsp
-lsp test passed: 29 assertions.</code></pre>
+lsp test passed: 65 assertions.</code></pre>
         </div>
-        <p class="app-hint"><strong>Not yet:</strong> no completion, hover, signature help, go-to-definition, references, rename, code actions, workspace symbols, semantic tokens or incremental sync. The compiler stops at the first error, so the server publishes one diagnostic at a time. Imports use the normal file loader; project <code>velith.toml</code> packages are not loaded by the server yet. There is no TCP or WebSocket transport.</p>
+        <p class="app-hint"><strong>Not yet:</strong> no rename, code actions, references, signature help, workspace symbols, semantic tokens, snippets in completion, or incremental sync. The compiler stops at the first error, so the server publishes one diagnostic at a time. Imports use the normal file loader; project <code>velith.toml</code> packages are not loaded by the server yet. Math members are the compiler's built-in numeric functions (<code>abs</code>, <code>floor</code>, <code>ceil</code>, <code>round</code>, <code>min</code>, <code>max</code>, <code>pow</code>, <code>sqrt</code>, <code>random</code>, <code>hash</code>); there is no <code>std::math</code> source file. There is no TCP or WebSocket transport.</p>
       </section>
     </div>
 
     <footer class="foot">
       <span>velith editors · prose that runs</span>
-      <span><a href="built.html">Built with Velith</a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      <span><a href="built.html">Built with Velith</a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="made.html">Made page</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 

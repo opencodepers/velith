@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.30.0).
+Last update: 2026-12-22 (v0.31.0).
 
 ## Current phase
 
@@ -124,10 +124,25 @@ with a TextMate grammar, language configuration and snippets; `velith lsp`
 runs a minimal JSON-RPC language server over stdin/stdout with real compiler
 diagnostics and formatter edits; `docs/editors.html` states the limits; and
 the phone rail now shows a right-edge fade and a thin visible scrollbar so
-cut-off chips clearly scroll.
+cut-off chips clearly scroll. v0.31 adds compiler-backed editor intelligence:
+completion, hover and go-to-definition in `velith lsp`; a dependency-free
+VS Code client that starts/restarts the server, shares diagnostics and
+forwards editor features; real two-file LSP tests; and generated or checked
+version labels on every page.
 
 ## Done
 
+- v0.31.0: Editor intelligence and version-label fixes. `compiler/src/analysis.ts`
+  builds per-document compiler facts (parse, module graph, checker, stdlib
+  metadata) and the server adds `textDocument/completion`, `hover` and
+  `definition` with LSP kinds, signatures, doc comments and cross-file
+  locations; open buffers override imported files via `ModuleLoadOptions.overrides`.
+  `editors/vscode/extension.js` spawns `velith lsp` with no dependencies,
+  handles start/stop/restart, diagnostics, providers and a single
+  missing-binary message. `scripts/test_lsp.mjs` now 65 assertions on a real
+  two-file project; `v031.test.ts` 4 tests; 312 tests total. `built-data.js`
+  carries the package version, `built.html` renders it, all kickers align and
+  `check_site.mjs` checks them. Docs, README, spec 07/10 and D-0055 updated.
 - v0.30.0: Editors and language server. `editors/vscode` (no build step, no
   dependencies) contributes the `velith` language id, `.vel`, a TextMate
   grammar (keywords, types, struct/enum/impl names, function and method

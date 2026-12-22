@@ -105,6 +105,8 @@ export interface CheckResult {
   builtinValues: Map<Expr, Type>;
   /** Method call syntax on a struct field whose type is a function value. */
   fieldCalls: Map<Expr, Type>;
+  /** Methods declared on each struct, keyed by struct name then method name. */
+  methods: Map<string, Map<string, FnSig>>;
   /** Concrete generic function reference used as a value. */
   genericRefs: Map<Expr, { sig: FnSig; typeArgs: Type[] }>;
   /** Explicit type arguments on a direct generic call. */
@@ -145,7 +147,7 @@ interface FnContext {
   loopDepth: number;
 }
 
-const BUILTINS = new Set([
+export const BUILTINS = new Set([
   "print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
   "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "byte_at", "slice", "from_int", "from_float", "from_codepoint",
@@ -371,6 +373,7 @@ class Checker {
       boxedLocals: this.boxedLocals,
       builtinValues: this.builtinValues,
       fieldCalls: this.fieldCalls,
+      methods: this.methods,
     };
   }
 
