@@ -64,6 +64,22 @@ body{
 }
 ::selection{background:var(--accent); color:var(--on-accent)}
 button,input,textarea{font:inherit; color:inherit}
+button{
+  appearance:none; -webkit-appearance:none;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:38px; padding:0 12px; border:1px solid var(--line-strong); border-radius:var(--r-2);
+  background:var(--surface-2); color:var(--text); font:500 12.5px/1.2 var(--sans);
+  cursor:pointer; text-align:center;
+}
+button:hover{background:var(--surface-3)}
+button:disabled{opacity:.38; cursor:not-allowed}
+input,textarea{
+  appearance:none; -webkit-appearance:none;
+  background:var(--surface-2); color:var(--text);
+  border:1px solid var(--line-strong); border-radius:var(--r-2);
+  font:400 14px/1.4 var(--sans);
+}
+input[type="hidden"]{display:none}
 a{color:inherit}
 :focus-visible{outline:none; box-shadow:var(--ring); border-radius:4px}
 
@@ -410,14 +426,14 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
 <div class="shell">
   <aside class="rail" aria-label="Sections">
     <nav id="nav">
-      <button data-p="found" aria-current="true"><span class="n">01</span>Foundations</button>
-      <button data-p="colour"><span class="n">02</span>Colour</button>
-      <button data-p="type"><span class="n">03</span>Type</button>
-      <button data-p="space"><span class="n">04</span>Space &amp; shape</button>
-      <button data-p="motion"><span class="n">05</span>Motion</button>
-      <button data-p="comp"><span class="n">06</span>Components</button>
-      <button data-p="voice"><span class="n">07</span>Voice</button>
-      <button data-p="tokens"><span class="n">08</span>Tokens</button>
+      <button class="rail-btn" data-p="found" aria-current="true"><span class="n">01</span>Foundations</button>
+      <button class="rail-btn" data-p="colour"><span class="n">02</span>Colour</button>
+      <button class="rail-btn" data-p="type"><span class="n">03</span>Type</button>
+      <button class="rail-btn" data-p="space"><span class="n">04</span>Space &amp; shape</button>
+      <button class="rail-btn" data-p="motion"><span class="n">05</span>Motion</button>
+      <button class="rail-btn" data-p="comp"><span class="n">06</span>Components</button>
+      <button class="rail-btn" data-p="voice"><span class="n">07</span>Voice</button>
+      <button class="rail-btn" data-p="tokens"><span class="n">08</span>Tokens</button>
     </nav>
     <div class="rail-foot">
       Press <kbd>1</kbd> to <kbd>8</kbd> to jump.<br>
@@ -515,7 +531,7 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
 
       <div class="tester">
         <label for="testerInput">Type tester</label>
-        <input id="testerInput" value="Type here to try the display face" spellcheck="false">
+        <input class="tester-input" id="testerInput" value="Type here to try the display face" spellcheck="false">
       </div>
 
       <div class="spec">
@@ -668,12 +684,12 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
         <div class="row" style="align-items:flex-start">
           <div class="field">
             <label for="f1">Your name</label>
-            <input id="f1" placeholder="Ada Lovelace">
+            <input class="field-input" id="f1" placeholder="Ada Lovelace">
             <span class="help">Shown on the leaderboard.</span>
           </div>
           <div class="field bad">
             <label for="f2">Speed limit</label>
-            <input id="f2" value="fast" aria-invalid="true">
+            <input class="field-input" id="f2" value="fast" aria-invalid="true">
             <span class="err">Use a number, for example 60.</span>
           </div>
         </div>
@@ -682,12 +698,12 @@ h2.sec::after{content:""; flex:1; height:1px; background:var(--line)}
       <div class="specimen">
         <p class="label">Controls</p>
         <div class="row" style="gap:26px">
-          <label class="switch"><input type="checkbox" checked><span class="track"></span>Live reload</label>
+          <label class="switch"><input class="switch-input" type="checkbox" checked><span class="track"></span>Live reload</label>
           <div class="seg" id="seg" role="group" aria-label="View">
             <span class="thumb" aria-hidden="true"></span>
-            <button type="button" aria-pressed="true">Play</button>
-            <button type="button" aria-pressed="false">Code</button>
-            <button type="button" aria-pressed="false">Docs</button>
+            <button class="seg-btn" type="button" aria-pressed="true">Play</button>
+            <button class="seg-btn" type="button" aria-pressed="false">Code</button>
+            <button class="seg-btn" type="button" aria-pressed="false">Docs</button>
           </div>
         </div>
       </div>

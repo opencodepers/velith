@@ -1,0 +1,161 @@
+// Static site sweep for Velith docs.
+// Catches the layout and control faults found in v0.21.0 without a browser:
+// unstyled buttons/inputs, missing design tokens, unpadded cards/footers,
+// and the specific Learn page layout rules that keep the page fixed.
+// Run from the repository root: node scripts/check_site.mjs
+
+import fs from "node:fs";
+import path from "node:path";
+
+const docs = "docs";
+const files = fs.readdirSync(docs).filter((f) => f.endsWith(".html")).sort();
+const css = fs.readFileSync(path.join(docs, "style.css"), "utf8");
+let checks = 0;
+const failures = [];
+let pages = 0;
+let redirects = 0;
+
+function ok(cond, file, message) {
+  checks++;
+  if (!cond) failures.push(`${file}: ${message}`);
+}
+
+function block(source, selector) {
+  const i = source.indexOf(selector);
+  if (i < 0) return "";
+  const start = source.indexOf("{", i);
+  if (start < 0) return "";
+  let depth = 0;
+  for (let j = start; j < source.length; j++) {
+    if (source[j] === "{") depth++;
+    else if (source[j] === "}") {
+      depth--;
+      if (depth === 0) return source.slice(start, j + 1);
+    }
+  }
+  return "";
+}
+
+const tokens = [
+  "--serif", "--sans", "--mono",
+  "--t-1", "--t-2", "--ease", "--ease-soft",
+  "--r-1", "--r-2", "--r-3", "--r-4", "--r-5", "--r-full",
+  "--s-1", "--s-2", "--s-3", "--s-4", "--s-5", "--s-6", "--s-7",
+  "--accent", "--on-accent", "--ok", "--warn", "--bad", "--info",
+  "--bg", "--surface", "--surface-2", "--surface-3",
+  "--line", "--line-strong", "--text", "--muted", "--faint",
+  "--shadow-2", "--ring",
+];
+
+// Base controls: no page may fall back to the native browser control look.
+const baseButton = block(css, "button{");
+ok(/appearance:\s*none/.test(baseButton), "docs/style.css", "base button rule has no appearance:none");
+ok(/background:\s*var\(--surface-2\)/.test(baseButton), "docs/style.css", "base button rule has no site background");
+ok(/border:\s*1px solid var\(--line-strong\)/.test(baseButton), "docs/style.css", "base button rule has no site border");
+ok(/color:\s*var\(--text\)/.test(baseButton), "docs/style.css", "base button rule has no site text color");
+const baseInput = block(css.slice(css.indexOf("\ninput,select,textarea{")), "input,select,textarea{");
+ok(/appearance:\s*none/.test(baseInput), "docs/style.css", "base input rule has no appearance:none");
+ok(/background:\s*var\(--surface-2\)/.test(baseInput), "docs/style.css", "base input rule has no site background");
+ok(/border:\s*1px solid var\(--line-strong\)/.test(baseInput), "docs/style.css", "base input rule has no site border");
+
+// Padded layout tokens on shared cards and footers.
+for (const [sel, label] of [[".stage{", ".stage"], [".tool-card{", ".tool-card"], [".foot{", ".foot"]]) {
+  const b = block(css, sel);
+  ok(/padding[^;]*var\(--s-/.test(b), "docs/style.css", `${label} padding does not use --s-* tokens`);
+}
+const bm = fs.readFileSync(path.join(docs, "benchmarks.html"), "utf8");
+ok(/padding:\s*var\(--s-/.test(block(bm, ".bm-card")), "docs/benchmarks.html", ".bm-card padding does not use --s-* tokens");
+ok(/\.bm-table-wrap\s*\{[^}]*overflow-x:\s*auto/.test(bm), "docs/benchmarks.html", "table wrapper does not scroll horizontally");
+
+// Learn-specific rules.
+const learn = fs.readFileSync(path.join(docs, "learn.html"), "utf8");
+ok(/\.lr-code-card \.bar\s*\{[^}]*display:\s*flex/.test(learn), "docs/learn.html", "code bar is not a flex header");
+ok(/\.lr-code-card \.bar\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "code bar padding does not use tokens");
+ok(/\.lr-code-card \.copy\s*\{[^}]*border:\s*1px solid var\(--line-strong\)/.test(learn), "docs/learn.html", "code copy button is unstyled");
+ok(/\.lr-code-card \.copy\s*\{[^}]*background:\s*var\(--surface\)/.test(learn), "docs/learn.html", "code copy button has no site background");
+ok(/\.lr-code-card \.bar a\s*\{[^}]*text-overflow:\s*ellipsis/.test(learn), "docs/learn.html", "filename can overlap the copy button");
+ok(/\.lr-foot\s*\{[^}]*display:\s*grid/.test(learn), "docs/learn.html", "footer is not a three-column grid");
+ok(/\.lr-foot\s*\{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\) auto/.test(learn), "docs/learn.html", "footer grid can push Next off screen");
+ok(/\.lr-foot\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "footer padding does not use tokens");
+ok(/\.lr-foot \.btn\s*\{[^}]*white-space:\s*nowrap/.test(learn), "docs/learn.html", "footer buttons can wrap or squeeze");
+ok(/\.lr-main\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "main padding does not use tokens");
+ok(/\.lr-run-card\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "run card padding does not use tokens");
+ok(/\.lr-run-card \.stage-head\s*\{[^}]*flex-wrap:\s*nowrap/.test(learn), "docs/learn.html", "run meta header can wrap on desktop");
+ok(/\.lr-run-card \.stage-head \.meta\s*\{[^}]*white-space:\s*nowrap/.test(learn), "docs/learn.html", "run meta text can break mid-token");
+ok(/@media \(max-width: 600px\)[\s\S]*?\.lr-run-card \.stage-head \.meta\s*\{[^}]*flex:\s*1 0 100%/.test(learn), "docs/learn.html", "phone run meta does not take a clean second line");
+ok(/\.lr-workspace\s*\{[^}]*align-items:\s*start/.test(learn), "docs/learn.html", "workspace stretches cards to empty height");
+ok(/\.lr-code-card pre\s*\{[^}]*flex:\s*0 1 auto/.test(learn), "docs/learn.html", "code card does not fit its snippet");
+ok(/\.lr-output\s*\{[^}]*min-height:\s*180px/.test(learn), "docs/learn.html", "output card has no sensible minimum height");
+ok(/html:has\(body\.learn-page\)\s*\{[^}]*overflow:\s*hidden/.test(learn), "docs/learn.html", "Learn page can show a page-level scrollbar");
+ok(/body\.learn-page\s*\{[^}]*overflow:\s*hidden/.test(learn), "docs/learn.html", "Learn body can show a page-level scrollbar");
+ok(/body\.learn-page\s*\{[^}]*height:\s*100dvh/.test(learn), "docs/learn.html", "Learn page is not fixed to the viewport");
+
+// Learn data and dynamic controls.
+const learnJs = fs.readFileSync(path.join(docs, "learn.js"), "utf8");
+const dataSrc = fs.readFileSync(path.join(docs, "learn-data.js"), "utf8");
+const data = JSON.parse(dataSrc.slice(dataSrc.indexOf("{"), dataSrc.lastIndexOf(";")));
+ok(data.steps.length === 13, "docs/learn-data.js", `expected 13 steps, got ${data.steps.length}`);
+ok(!/Press Run\b/.test(dataSrc), "docs/learn-data.js", "step text still says Press Run");
+ok(/lineCount\(n\)[\s\S]*?line\b/.test(learnJs), "docs/learn.js", "singular line helper missing");
+ok(!/lines · Wasm/.test(learnJs), "docs/learn.js", "status still hardcodes plural lines");
+ok(/b\.className = "rail-btn"/.test(learnJs), "docs/learn.js", "dynamic rail buttons have no class");
+ok(/target\.className = "lr-target"/.test(learnJs), "docs/learn.js", "dynamic target button has no class");
+
+// Every full page and redirect stub.
+for (const name of files) {
+  const file = path.join(docs, name);
+  const html = fs.readFileSync(file, "utf8");
+  const isRedirect = /http-equiv="refresh"/.test(html);
+  if (isRedirect) {
+    redirects++;
+    ok(/<link rel="canonical" href="index\.html#/.test(html), name, "redirect stub has no canonical target");
+    ok(/location\.replace\("index\.html#/.test(html), name, "redirect stub has no JS redirect");
+    continue;
+  }
+  pages++;
+  ok(/^<!doctype html>/i.test(html), name, "missing doctype");
+  ok(/<html lang="en" data-theme="dark">/.test(html), name, "missing dark/light theme root");
+  ok(/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(html), name, "missing viewport meta");
+  ok(/<link[^>]+style\.css/.test(html) || name === "design-system.html", name, "missing site stylesheet");
+  ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing design system fonts");
+  ok(/class="top(?:\s|")/.test(html) && /class="brand"/.test(html) && /id="themeBtn"/.test(html), name, "inconsistent header or theme control");
+  ok(/class="skip"/.test(html), name, "missing skip link");
+  ok(/id="main"/.test(html), name, "missing main landmark");
+
+  // Token set: linked style.css or inline design-system tokens.
+  const tokenSource = name === "design-system.html" ? html : css;
+  for (const token of tokens) {
+    ok(tokenSource.includes(token + ":"), name, `missing design token ${token}`);
+  }
+
+  // Base rule in the inline design-system stylesheet too.
+  if (name === "design-system.html") {
+    ok(/button\{[\s\S]*?appearance:\s*none[\s\S]*?background:\s*var\(--surface-2\)/.test(html), name, "inline design system has no base button rule");
+    ok(/input,textarea\{[\s\S]*?appearance:\s*none/.test(html), name, "inline design system has no base input rule");
+  }
+
+  // Every button and input must carry a class, so nothing relies on native look.
+  const tags = [...html.matchAll(/<(button|input)\b[^>]*>/g)].map((m) => m[0]);
+  for (const tag of tags) {
+    ok(/\bclass="[^"]+"/.test(tag), name, `unclassed control: ${tag.slice(0, 90)}`);
+  }
+
+  // Fixed pages must not scroll the page itself.
+  if (name === "sheets.html") {
+    ok(/overflow:\s*hidden/.test(html), name, "fixed Sheets page does not hide page overflow");
+  }
+}
+
+// Dynamic controls in the other scripts.
+const pgJs = fs.readFileSync(path.join(docs, "playground.js"), "utf8");
+const createButtons = [...pgJs.matchAll(/createElement\("button"\)[\s\S]{0,160}/g)].map((m) => m[0]);
+for (const snip of createButtons) {
+  ok(/className\s*=/.test(snip), "docs/playground.js", "dynamic button has no class");
+}
+
+if (failures.length) {
+  console.error(`site check FAILED: ${failures.length} failure(s), ${checks} checks`);
+  for (const f of failures) console.error("  - " + f);
+  process.exit(1);
+}
+console.log(`site check passed: ${checks} checks across ${pages} pages and ${redirects} redirect stubs (${files.length} files)`);

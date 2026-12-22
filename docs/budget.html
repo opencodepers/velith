@@ -45,11 +45,11 @@
   <div class="shell">
     <aside class="rail" aria-label="Budget filters">
       <nav aria-label="Filter expenses by category">
-        <button type="button" id="filter-all" data-filter="All" aria-current="true"><span class="n" aria-hidden="true">01</span>All</button>
-        <button type="button" id="filter-food" data-filter="Food" aria-current="false"><span class="n" aria-hidden="true">02</span>Food</button>
-        <button type="button" id="filter-home" data-filter="Home" aria-current="false"><span class="n" aria-hidden="true">03</span>Home</button>
-        <button type="button" id="filter-travel" data-filter="Travel" aria-current="false"><span class="n" aria-hidden="true">04</span>Travel</button>
-        <button type="button" id="filter-other" data-filter="Other" aria-current="false"><span class="n" aria-hidden="true">05</span>Other</button>
+        <button type="button" class="rail-btn" id="filter-all" data-filter="All" aria-current="true"><span class="n" aria-hidden="true">01</span>All</button>
+        <button type="button" class="rail-btn" id="filter-food" data-filter="Food" aria-current="false"><span class="n" aria-hidden="true">02</span>Food</button>
+        <button type="button" class="rail-btn" id="filter-home" data-filter="Home" aria-current="false"><span class="n" aria-hidden="true">03</span>Home</button>
+        <button type="button" class="rail-btn" id="filter-travel" data-filter="Travel" aria-current="false"><span class="n" aria-hidden="true">04</span>Travel</button>
+        <button type="button" class="rail-btn" id="filter-other" data-filter="Other" aria-current="false"><span class="n" aria-hidden="true">05</span>Other</button>
       </nav>
       <div class="rail-foot">
         Pick a category to filter the list.<br>
@@ -74,11 +74,11 @@
             <div class="budget-fields">
               <div class="budget-field">
                 <label for="expense-label">What</label>
-                <input id="expense-label" type="text" placeholder="Coffee, rent, ..." autocomplete="off" maxlength="80">
+                <input class="budget-input" id="expense-label" type="text" placeholder="Coffee, rent, ..." autocomplete="off" maxlength="80">
               </div>
               <div class="budget-field">
                 <label for="expense-amount">Amount</label>
-                <input id="expense-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="16" aria-describedby="budget-status">
+                <input class="budget-input" id="expense-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="16" aria-describedby="budget-status">
               </div>
               <div class="budget-field">
                 <label for="expense-category">Category</label>

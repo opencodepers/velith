@@ -51,6 +51,23 @@ body{
 }
 ::selection{background:var(--accent); color:var(--on-accent)}
 button,input,select,textarea{font:inherit; color:inherit}
+/* Base controls: no page may fall back to the browser's native button or field look. */
+button{
+  appearance:none; -webkit-appearance:none;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:38px; padding:0 12px; border:1px solid var(--line-strong); border-radius:var(--r-2);
+  background:var(--surface-2); color:var(--text); font:500 12.5px/1.2 var(--sans);
+  cursor:pointer; text-align:center;
+}
+button:hover{background:var(--surface-3)}
+button:disabled{opacity:.38; cursor:not-allowed}
+input,select,textarea{
+  appearance:none; -webkit-appearance:none;
+  background:var(--surface-2); color:var(--text);
+  border:1px solid var(--line-strong); border-radius:var(--r-2);
+  font:400 14px/1.4 var(--sans);
+}
+input[type="hidden"]{display:none}
 a{color:inherit}
 :focus-visible{outline:none; box-shadow:var(--ring); border-radius:4px}
 
@@ -159,7 +176,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .workspace{display:grid; grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr); gap:16px; align-items:start}
 .stage{
   background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4);
-  padding:20px 22px; min-width:0;
+  padding:var(--s-5); min-width:0;
 }
 .stage-head{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px}
 .label{font:500 10.5px/1 var(--mono); letter-spacing:.12em; text-transform:uppercase; color:var(--faint)}
@@ -220,7 +237,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .code .copy:hover{color:#fff; border-color:#4A4A57}
 .c-kw{color:#FF7A55} .c-fn{color:#F2EFE7} .c-str{color:#9AD9B5} .c-cm{color:#5F5F67} .c-num{color:#C9B6FF}
 
-.foot{margin-top:24px; padding-top:16px; border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; font:400 11px/1.6 var(--mono); color:var(--faint)}
+.foot{margin-top:var(--s-5); padding-top:var(--s-4); border-top:1px solid var(--line); display:flex; justify-content:space-between; gap:var(--s-3); flex-wrap:wrap; font:400 11px/1.6 var(--mono); color:var(--faint)}
 .foot a{color:var(--muted)}
 
 .toast{
@@ -255,7 +272,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   main{padding:20px 14px 40px}
   .top{padding:8px 14px}
   .fields{grid-template-columns:1fr}
-  .stage{padding:16px}
+  .stage{padding:var(--s-4)}
   .field input, .field select{font-size:16px}
   .display{margin-bottom:12px}
   .foot{margin-top:18px}
@@ -271,7 +288,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .app-layout{grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr)}
 .tool-card{
   background:var(--surface); border:1px solid var(--line); border-radius:var(--r-4);
-  padding:20px 22px; min-width:0; box-shadow:var(--shadow-2);
+  padding:var(--s-5); min-width:0; box-shadow:var(--shadow-2);
 }
 .tool-head{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px}
 .tool-page code{font-family:var(--mono); font-size:.9em; color:var(--text)}

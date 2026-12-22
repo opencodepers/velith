@@ -77,6 +77,10 @@
     el.status.textContent = text;
   }
 
+  function lineCount(n) {
+    return n + (n === 1 ? " line" : " lines");
+  }
+
   function showError(text) {
     el.error.hidden = false;
     el.error.textContent = text;
@@ -94,6 +98,7 @@
         var step = steps[index];
         var b = document.createElement("button");
         b.type = "button";
+        b.className = "rail-btn";
         b.setAttribute("data-step", step.id);
         var n = document.createElement("span");
         n.className = "n";
@@ -195,7 +200,7 @@
       if (seq !== state.seq) return;
       lines.push(line);
       renderLines();
-      setStatus("Lines: " + lines.length);
+      setStatus(lineCount(lines.length));
     };
     var runStart = now();
     try {
@@ -216,9 +221,9 @@
     if (seq !== state.seq) return;
     var runMs = Math.max(1, Math.round(now() - runStart));
     renderLines();
-    setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lines.length + " lines · Wasm " + result.wasm.length + " B");
+    setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lineCount(lines.length) + " · Wasm " + result.wasm.length + " B");
     if (step.target) {
-      setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lines.length + " lines · click the target button");
+      setStatus("Compile " + compileMs + " ms · Run " + runMs + " ms · " + lineCount(lines.length) + " · click the target button");
     }
   }
 
