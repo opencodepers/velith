@@ -253,14 +253,13 @@ export interface PublishResult {
   archivePath: string;
 }
 
-async function publishRemote(config: RegistryConfig, input: PublishInput, index: RegistryIndex): Promise<void> {
-  const token = process.env.GITHUB_TOKEN;
+async function publishRemote(config: RegistryConfig, input: PublishInput, index: RegistryIndex, token: string): Promise<void> {
   const gh = config.github;
   if (!gh) {
     throw err("E0408", `cannot publish to remote registry \`${config.id}\`: only the official GitHub registry supports token publish`, { file: input.manifest.file, line: 1, col: 1, offset: 0 }, 1, "set VELITH_REGISTRY to a local registry folder or use the official registry");
   }
   if (!token) {
-    throw err("E0408", `publishing to \`${config.id}\` needs GITHUB_TOKEN`, { file: input.manifest.file, line: 1, col: 1, offset: 0 }, 1, "set GITHUB_TOKEN or set VELITH_REGISTRY to a local registry folder");
+    throw err("E0408", "publishing needs a registry token; run `velith login` first", { file: input.manifest.file, line: 1, col: 1, offset: 0 }, 1, "save a token with `velith login`; it is never stored in the project");
   }
   const api = `https://api.github.com/repos/${gh.owner}/${gh.repo}`;
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "velith-package-manager" };
@@ -319,7 +318,7 @@ async function publishRemote(config: RegistryConfig, input: PublishInput, index:
 }
 
 /** Record a package release in a local or official git-backed registry index. */
-export async function publishPackage(config: RegistryConfig, input: PublishInput): Promise<PublishResult> {
+export async function publishPackage(config: RegistryConfig, input: PublishInput, token = ""): Promise<PublishResult> {
   const { manifest, archive, archiveName } = input;
   const index = await readRegistryIndex(config, { allowMissing: config.kind === "local" });
   const existing = index.packages[manifest.name];
@@ -348,7 +347,7 @@ export async function publishPackage(config: RegistryConfig, input: PublishInput
     writeLocalRegistryIndex(dir, index);
     return { registry: config, index: sortedIndex(index), archivePath };
   }
-  await publishRemote(config, input, index);
+  await publishRemote(config, input, index, token);
   return { registry: config, index: sortedIndex(index), archivePath: `registry/${archiveName}` };
 }
 

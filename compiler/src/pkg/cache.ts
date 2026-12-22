@@ -201,6 +201,29 @@ export async function materializeRegistryFromIndex(
   return materializeRegistryPackage(config, name, version, entry, expectedChecksum);
 }
 
+/** Delete cached files for a package that no remaining lock entry needs. */
+export function removeCachedPackage(name: string, version: string, source: string): string[] {
+  const removed: string[] = [];
+  if (source.startsWith("registry+")) {
+    const dir = join(cacheRoot(), "registry", name, version);
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+      removed.push(dir);
+    }
+  } else if (source.startsWith("git+")) {
+    const parts = parseGitSource(source);
+    if (parts) {
+      const { base } = gitMirrorDir(parts.url);
+      const dir = join(base, "checkouts", parts.commit);
+      if (existsSync(dir)) {
+        rmSync(dir, { recursive: true, force: true });
+        removed.push(dir);
+      }
+    }
+  }
+  return removed;
+}
+
 /** Verify and materialize a git or path dependency; returns the package folder and manifest. */
 export function materializeLocalPackage(
   kind: "git" | "path",

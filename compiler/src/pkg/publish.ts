@@ -1,8 +1,11 @@
-// `velith publish` validation and packing (v0.18).
+// `velith publish` validation, package tests and packing (v0.18, auth/tests v0.25).
 
+import { spawnSync } from "node:child_process";
 import { relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { packageError, readManifest, findManifest, type Manifest } from "../manifest.ts";
 import { createPackageArchive, packageFiles, sha256Tag } from "./archive.ts";
+import { requireToken } from "./auth.ts";
 import { configuredRegistry, publishPackage, type RegistryConfig } from "./registry.ts";
 import { parseVersion } from "./semver.ts";
 
@@ -18,6 +21,13 @@ export const ALLOWED_LICENSES = [
   "CC0-1.0",
 ];
 
+const CLI_PATH = fileURLToPath(new URL("../cli.ts", import.meta.url));
+
+export interface PublishOptions {
+  /** Emergency flag: skip running `velith test` in the package folder. */
+  skipTests?: boolean;
+}
+
 export interface PublishOutput {
   manifest: Manifest;
   registry: RegistryConfig;
@@ -26,6 +36,7 @@ export interface PublishOutput {
   checksum: string;
   archiveName: string;
   archivePath: string;
+  testsRan: boolean;
 }
 
 export function validatePublishManifest(manifest: Manifest): void {
@@ -38,7 +49,7 @@ export function validatePublishManifest(manifest: Manifest): void {
   if (!parseVersion(manifest.version)) {
     throw packageError(
       `package version \`${manifest.version}\` is not valid semver`,
-      "use MAJOR.MINOR.PATCH, for example 1.0.0",
+      "use MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-PRERELEASE, for example 1.0.0 or 1.0.0-rc.1",
     );
   }
   if (manifest.license === "") {
@@ -50,6 +61,8 @@ export function validatePublishManifest(manifest: Manifest): void {
       `use one of ${ALLOWED_LICENSES.join(", ")}`,
     );
   }
+  // Published packages may depend only on registry packages. Dev dependencies
+  // are local-only and are never put in the registry index dependencies.
   for (const dep of manifest.dependencies) {
     if (dep.source.kind !== "registry") {
       throw packageError(
@@ -69,13 +82,32 @@ export function validatePublishManifest(manifest: Manifest): void {
   }
 }
 
-export async function publishProject(startDir: string = process.cwd()): Promise<PublishOutput> {
+/** Run `velith test` in the package folder; stop publish when tests fail. */
+function runPackageTests(manifest: Manifest): void {
+  const r = spawnSync(process.execPath, [CLI_PATH, "test"], {
+    cwd: manifest.dir,
+    stdio: "inherit",
+    env: process.env,
+  });
+  if (r.error) {
+    throw packageError(`cannot run package tests: ${r.error.message}`, "fix the test runner or pass --skip-tests");
+  }
+  if (r.status !== 0) {
+    throw packageError(`package tests failed for \`${manifest.name}\`; publish stopped`, "fix the failing tests or pass --skip-tests");
+  }
+}
+
+export async function publishProject(startDir: string = process.cwd(), opts: PublishOptions = {}): Promise<PublishOutput> {
   const file = findManifest(startDir);
   if (file === null) {
     throw packageError("no velith.toml found to publish", "run `velith publish` inside a package folder with velith.toml");
   }
   const manifest = readManifest(file);
+  // Refuse early without printing or logging the token.
+  const token = requireToken();
   validatePublishManifest(manifest);
+  const testsRan = opts.skipTests !== true;
+  if (testsRan) runPackageTests(manifest);
   const files = packageFiles(manifest.dir, manifest);
   const entryRel = relative(manifest.dir, manifest.entry).split(sep).join("/");
   if (!files.includes(entryRel)) {
@@ -84,7 +116,7 @@ export async function publishProject(startDir: string = process.cwd()): Promise<
   const archiveName = `packages/${manifest.name}-${manifest.version}.tar.gz`;
   const { buffer } = createPackageArchive(manifest.dir, manifest);
   const config = configuredRegistry(manifest.dir);
-  const result = await publishPackage(config, { manifest, archive: buffer, archiveName });
+  const result = await publishPackage(config, { manifest, archive: buffer, archiveName }, token);
   return {
     manifest,
     registry: config,
@@ -93,5 +125,6 @@ export async function publishProject(startDir: string = process.cwd()): Promise<
     checksum: sha256Tag(buffer),
     archiveName,
     archivePath: result.archivePath,
+    testsRan,
   };
 }

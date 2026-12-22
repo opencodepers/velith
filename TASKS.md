@@ -157,6 +157,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Release v0.23.0
 - [x] v0.24.0 Wasm string/map/allocator/GC performance: `scripts/profile-wasm.mjs` real-counter profiler; fix Wasm `map_hash` String offset bug (hash UTF-8 bytes in place without copying); size-class free-list allocator (512 bins, low-memory heads); adaptive byte-based GC budget (2x live heap bytes); driver host string views (no full-string copy for slice/char_at/index_of/sort); JSON page output wrap/vertical scroll; v0.23.0 -> v0.24.0 benchmark table with Wasm (all target tasks within 10x native); `v024.test.ts` (3 tests) with full Wasm benchmark checksums; README/TASKS/PROGRESS/CHANGELOG/DECISIONS/spec 04/07/17 updated; demos/Learn/playground rebuilt; version 0.24.0 (v0.24)
 - [x] Release v0.24.0
+- [x] v0.25.0 package manager completion: `velith remove [--dev] <name>` deletes manifest/lock/cache entries and refuses with the requester's name when another package still needs it; `[dev-dependencies]` with `velith add --dev`/`remove --dev` (project-only, never resolved for a package that depends on it); lockfile version 2 with `dev = true` and automatic version 1 migration; `velith login`/`logout` storing the token in `~/.velith/config/credentials` mode 600 (never in project), publish refusing without a token and never printing it; publish runs `velith test` in the package folder first with `--skip-tests` warning; pre-release semver versions and `--pre` gating; `v025.test.ts` (7 CLI/semver tests); README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0049/spec 08/14/docs/packages.html updated; version 0.25.0 (v0.25)
+- [x] Release v0.25.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -167,7 +169,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [ ] Debugger
 - [ ] Language server
 - [ ] Editor extension (VS Code)
-- [x] Package manager: manifest `velith.toml`, lockfile, path/git/registry sources, `add`/`install`/`update`/`publish`/`search`/`info`, git-backed test registry, real packages and site page (v0.13 manifest + path deps; v0.18 lockfile, registry, git, publish, add/install/update, packages page). Still open: `velith remove`, `velith login`, `dev-dependencies`, foreign sources and mirrors
+- [x] Package manager: manifest `velith.toml`, lockfile, path/git/registry sources, `add`/`remove`/`install`/`update`/`login`/`logout`/`publish`/`search`/`info`, git-backed test registry, real packages and site page (v0.13 manifest + path deps; v0.18 lockfile, registry, git, publish, add/install/update, packages page; v0.25 remove, dev-dependencies, login/logout, pre-releases, package tests before publish, lockfile v2 + migration). Still open: foreign sources and mirrors
 - [x] Real CLI app in Velith (`examples/todo/`, v0.13)
 
 ## Phase 3: Web and desktop targets

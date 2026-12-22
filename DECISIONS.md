@@ -2,6 +2,64 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0049: Package manager completion: remove, dev deps, login, pre-releases and publish tests (v0.25.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in
+`compiler/src/manifest.ts`, `compiler/src/pkg/semver.ts`,
+`compiler/src/pkg/lockfile.ts`, `compiler/src/pkg/resolver.ts`,
+`compiler/src/pkg/packages.ts`, `compiler/src/pkg/cache.ts`,
+`compiler/src/pkg/auth.ts`, `compiler/src/pkg/publish.ts`,
+`compiler/src/pkg/registry.ts`, `compiler/src/cli.ts`,
+`compiler/tests/v025.test.ts`, `docs/spec/08-package-manager.md`,
+`docs/spec/14-cli-packages-and-native-stdlib.md` and `docs/packages.html`.
+
+- **Remove:** `velith remove [--dev] <name>` changes the manifest line and
+  re-resolves. Before editing, it scans lock edges for another package that
+  lists the target and refuses with E0408 naming that requester; manifest and
+  lockfile stay untouched. On success it writes the new lock, prints the
+  lock diff, and deletes `cache/registry/<name>/<version>` or a git checkout
+  for each removed package unless a remaining lock package uses that source.
+  Path dependencies have no cache copy.
+- **Dev dependencies:** `[dev-dependencies]` is a separate manifest section
+  with the same entry syntax; a name in both sections is E0407. Only root
+  dev deps enter resolution; package candidates read only each package's
+  `[dependencies]`, so a dependent never installs a dependency's dev deps.
+  The resolver marks packages reachable only from dev roots `dev = true`.
+  The registry index keeps only regular dependencies.
+- **Lockfile v2:** top-level `version = 2`; package entries may add
+  `dev = true`; `lock_hash` covers the dev/runtime marker. Parser still reads
+  v1, validates the old hash with v1 rules, returns a migrated v2 package set,
+  and writers store v2. Install migrates on success and prints a line;
+  build/run/check migrate when they load a v1 lock. Old v1 locks cannot list
+  dev packages, so manifests with dev deps need `update`.
+- **Login/logout:** token is read from stdin (pipe) to keep it out of shell
+  arguments and logs, saved as JSON at `<VELITH_HOME>/config/credentials`
+  (`~/.velith/config/credentials`) with file mode 0600 and config folder mode
+  0700. Project folders are never touched. `logout` deletes the file.
+  `publishProject` calls `requireToken()` early and passes the token only to
+  the remote GitHub request; it is never included in messages or output.
+  Local registry publish also requires login so tests use one auth path.
+  Publish tests use a fake local token and a temporary local registry folder.
+- **Pre-releases:** `Semver` gets an optional `prerelease` identifier list.
+  Compare follows semver precedence (stable above pre; numeric identifiers
+  numerically and below alphanumeric; fewer identifiers lower). Range
+  parsing accepts pre-release bounds. `satisfiesRange` rejects pre-release
+  candidates unless a comparator in the matching set has a pre-release with
+  the same `major.minor.patch` tuple, or `includePrerelease` is true (CLI
+  `--pre`). Add with no range picks the highest stable version; update `--pre`
+  allows pre-release selection; lock validation uses includePrerelease so a
+  lock chosen with `--pre` still builds.
+- **Publish tests:** after token check and manifest validation, publish runs
+  the CLI's own `velith test` in the manifest folder with inherited stdio.
+  Non-zero exit throws E0408 and stops before packing or registry writes.
+  A package with no tests prints `No tests found.` and continues.
+  `--skip-tests` skips the spawn and prints one warning line to stderr.
+- **Tests and limits:** `v025.test.ts` adds 7 tests; 282 tests total. CI
+  remains BLOCKED (no workflow scope); macOS, Windows, clang and iOS are
+  UNVERIFIED; GPU is BLOCKED. Foreign sources, mirrors, signing, install
+  scripts, registry-side review and multiple versions per name are still not
+  built.
+
 ## D-0048: Wasm runtime performance for string, map and JSON loops (v0.24.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in

@@ -9,9 +9,59 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- `velith remove`, `velith login`, `dev-dependencies`, foreign pip/npm/cargo
-  packages, mirrors, debugger, language server, `pub` visibility and more
-  standard library modules.
+- Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
+  visibility and more standard library modules.
+
+## [0.25.0] - 2026-12-22
+
+Completes the package manager: `velith remove`, dev dependencies, login and a
+token requirement for publish, pre-releases, package tests before publish,
+and lockfile version 2 with migration.
+
+### Added
+
+- `velith remove <name>` and `velith remove --dev <name>`: delete the manifest
+  entry, resolve the remaining manifest, update `velith.lock`, print the
+  removed entry, lock diff and deleted cache paths. Refuses with E0408 and
+  names the requester when another package still needs that dependency.
+  Removed registry folders and git checkouts leave the home cache only when
+  nothing in the new lock needs them.
+- `[dev-dependencies]`: `velith add --dev <name>` and `velith remove --dev
+  <name>`; dev packages install for the project, are recorded in lockfile
+  version 2 with `dev = true`, and are never resolved or installed for a
+  package that depends on the project. The same package name cannot be in
+  both sections.
+- `velith login` and `velith logout`: login reads a token from standard input
+  and saves `<VELITH_HOME>/config/credentials` (default
+  `~/.velith/config/credentials`) with mode 600 in a mode 700 folder; logout
+  removes it. Tokens are never stored in the project and never printed or
+  logged.
+- `velith publish` requires the saved token (clear E0408 refusal without it),
+  runs `velith test` in the package folder first, stops on failure, and has
+  `--skip-tests` with the warning line
+  `warning: skipping package tests (--skip-tests)`.
+- Pre-release versions: `1.2.0-rc.1` parses, publishes and orders before
+  `1.2.0` per semver. Pre-releases are selected only when a range names a
+  matching pre-release on the same `MAJOR.MINOR.PATCH` tuple or when `--pre`
+  is passed to `velith add`/`velith update`. `velith add name` with no range
+  picks the highest stable version and suggests `--pre` if only pre-releases
+  exist.
+- Lockfile format version 2: adds `dev = true` for dev-only packages and
+  includes the marker in `lock_hash`. Version 1 lockfiles validate with the
+  old hash and migrate to version 2 when read (install prints
+  `migrated velith.lock to version 2`).
+- `compiler/src/pkg/auth.ts`, `removeCachedPackage` in `cache.ts`, and
+  `compiler/tests/v025.test.ts` with 7 tests on the real CLI covering each
+  new command, pre-release selection, token file mode, refusal cases,
+  publish tests and migration (282 tests total).
+
+### Changed
+
+- `docs/spec/08-package-manager.md`, `docs/spec/14-cli-packages-and-native-stdlib.md`,
+  `docs/packages.html`, README, TASKS, PROGRESS and DECISIONS D-0049 updated.
+- Remote publish uses the stored login token instead of `GITHUB_TOKEN`;
+  local registry publish also requires a saved token.
+- Version 0.25.0.
 
 ## [0.24.0] - 2026-12-22
 

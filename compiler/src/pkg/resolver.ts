@@ -78,6 +78,7 @@ async function chooseCandidate(
   root: Manifest,
   configured: RegistryConfig,
   indexes: Map<string, RegistryIndex>,
+  includePrerelease: boolean,
 ): Promise<Candidate> {
   const kinds = new Set(constraints.map((c) => c.dep.source.kind));
   if (kinds.size > 1) {
@@ -157,12 +158,12 @@ async function chooseCandidate(
   }
   const versions = sortVersionsDescending(Object.keys(pkg.versions)).filter((v) => {
     if (!parseVersion(v)) return false;
-    return ranges.every((r) => satisfiesRange(v, r.range));
+    return ranges.every((r) => satisfiesRange(v, r.range, { includePrerelease }));
   });
   if (versions.length === 0) {
     const ask = ranges.map((r) => `${r.from} needs ${r.range}`).join("; ");
     const all = sortVersionsDescending(Object.keys(pkg.versions)).join(", ") || "none";
-    throw depError(`no version of \`${name}\` satisfies all requirements (${ask}); registry versions: ${all}`, "widen a version range in velith.toml");
+    throw depError(`no version of \`${name}\` satisfies all requirements (${ask}); registry versions: ${all}`, "widen a version range in velith.toml, ask for a pre-release range, or pass --pre");
   }
   const version = versions[0]!;
   const entry = pkg.versions[version]!;
@@ -183,14 +184,22 @@ function candidateKey(c: Candidate | undefined): string {
 }
 
 /** Resolve root's dependencies from scratch and materialize every package into the cache. */
-export async function resolveProject(root: Manifest, configured: RegistryConfig): Promise<Resolution> {
+export async function resolveProject(
+  root: Manifest,
+  configured: RegistryConfig,
+  options: { includePrerelease?: boolean } = {},
+): Promise<Resolution> {
+  const includePrerelease = options.includePrerelease === true;
   const indexes = new Map<string, RegistryIndex>();
   let selected = new Map<string, Candidate>();
   let constraints = new Map<string, Constraint[]>();
   let stable = false;
   for (let iter = 0; iter < 100; iter++) {
     constraints = new Map<string, Constraint[]>();
-    const queue: Constraint[] = root.dependencies.map((dep) => ({ from: root.name, fromKind: "root", dep }));
+    // [dev-dependencies] are roots only for this project; candidate deps use
+    // only each package's regular [dependencies].
+    const rootDeps = [...root.dependencies, ...root.devDependencies];
+    const queue: Constraint[] = rootDeps.map((dep) => ({ from: root.name, fromKind: "root", dep }));
     const expanded = new Set<string>();
     while (queue.length > 0) {
       const c = queue.shift()!;
@@ -209,7 +218,7 @@ export async function resolveProject(root: Manifest, configured: RegistryConfig)
     }
     const next = new Map<string, Candidate>();
     for (const [name, cons] of constraints) {
-      const cand = await chooseCandidate(name, cons, root, configured, indexes);
+      const cand = await chooseCandidate(name, cons, root, configured, indexes, includePrerelease);
       next.set(name, cand);
     }
     let same = true;
@@ -250,7 +259,17 @@ export async function resolveProject(root: Manifest, configured: RegistryConfig)
     visiting.delete(name);
     visited.add(name);
   };
-  for (const dep of root.dependencies) visit(dep.name, []);
+  for (const dep of [...root.dependencies, ...root.devDependencies]) visit(dep.name, []);
+
+  const runtimeReach = new Set<string>();
+  const markRuntime = (name: string): void => {
+    if (runtimeReach.has(name)) return;
+    const cand = selected.get(name);
+    if (!cand) return;
+    runtimeReach.add(name);
+    for (const dep of cand.deps) markRuntime(dep.name);
+  };
+  for (const dep of root.dependencies) markRuntime(dep.name);
 
   const lockPackages: LockPackage[] = [];
   for (const name of [...selected.keys()].sort()) {
@@ -260,11 +279,11 @@ export async function resolveProject(root: Manifest, configured: RegistryConfig)
       if (!target) throw depError(`internal error: dependency \`${d}\` was not resolved`);
       return `${d} ${target.version}`;
     });
-    lockPackages.push({ name: c.name, version: c.version, source: c.source, checksum: c.checksum, dependencies: deps });
+    lockPackages.push({ name: c.name, version: c.version, source: c.source, checksum: c.checksum, dependencies: deps, dev: !runtimeReach.has(name) });
   }
-  const lockHash = computeLockHash(1, lockPackages);
-  const lock: Lockfile = { version: 1, lockHash, packages: lockPackages };
-  const lockText = serializeLockfile(lockPackages);
+  const lockHash = computeLockHash(2, lockPackages);
+  const lock: Lockfile = { version: 2, lockHash, packages: lockPackages };
+  const lockText = serializeLockfile(lockPackages, 2);
 
   // Materialize every selected package into the cache (registry archives are verified here).
   const packages = new Map<string, MaterializedPackage>();

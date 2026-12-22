@@ -1,4 +1,6 @@
-// velith.lock reading, writing and manifest validation (v0.18).
+// velith.lock reading, writing, migration and manifest validation (v0.18, v2 v0.25).
+// Version 2 adds the dev marker for packages needed only by [dev-dependencies].
+// Version 1 files are still accepted and migrate in memory (and on write).
 
 import { existsSync, readFileSync } from "node:fs";
 import { relative, sep } from "node:path";
@@ -8,18 +10,24 @@ import { sha256Tag } from "./archive.ts";
 import type { RegistryConfig } from "./registry.ts";
 import { parseVersion, satisfiesRange } from "./semver.ts";
 
+export const CURRENT_LOCK_VERSION = 2;
+
 export interface LockPackage {
   name: string;
   version: string;
   source: string;
   checksum: string;
   dependencies: string[];
+  /** True when only [dev-dependencies] roots need this package. */
+  dev?: boolean;
 }
 
 export interface Lockfile {
-  version: 1;
+  version: 2;
   lockHash: string;
   packages: LockPackage[];
+  /** Set when a version 1 lockfile was read and migrated to version 2. */
+  migratedFrom?: 1;
 }
 
 function lockError(message: string, help?: string) {
@@ -30,7 +38,9 @@ export function computeLockHash(version: number, packages: LockPackage[]): strin
   const sorted = [...packages].sort((a, b) => a.name.localeCompare(b.name));
   const lines = [`version ${version}`];
   for (const p of sorted) {
-    lines.push([p.name, p.version, p.source, p.checksum, [...p.dependencies].sort().join(",")].join("\0"));
+    const base = [p.name, p.version, p.source, p.checksum, [...p.dependencies].sort().join(",")];
+    if (version >= 2) base.push(p.dev ? "dev" : "runtime");
+    lines.push(base.join("\0"));
   }
   return sha256Tag(lines.join("\n"));
 }
@@ -39,9 +49,10 @@ function tomlString(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
 }
 
-export function serializeLockfile(packages: LockPackage[], version: 1 = 1): string {
+export function serializeLockfile(packages: LockPackage[], version: 1 | 2 = CURRENT_LOCK_VERSION): string {
   const sorted = [...packages].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({
     ...p,
+    dev: version >= 2 ? Boolean(p.dev) : false,
     dependencies: [...p.dependencies].sort(),
   }));
   const lockHash = computeLockHash(version, sorted);
@@ -56,8 +67,8 @@ export function serializeLockfile(packages: LockPackage[], version: 1 = 1): stri
     parts.push(`version = ${tomlString(p.version)}`);
     parts.push(`source = ${tomlString(p.source)}`);
     parts.push(`checksum = ${tomlString(p.checksum)}`);
-    const deps = p.dependencies.map(tomlString).join(", ");
-    parts.push(`dependencies = [${deps}]`);
+    parts.push(`dependencies = [${p.dependencies.map(tomlString).join(", ")}]`);
+    if (version >= 2 && p.dev) parts.push("dev = true");
   }
   return parts.join("\n") + "\n";
 }
@@ -97,8 +108,15 @@ function parseDepsField(raw: string, line: number): string[] {
   return out;
 }
 
+function parseBoolField(raw: string, line: number, key: string): boolean {
+  const text = raw.trim();
+  if (text === "true") return true;
+  if (text === "false") return false;
+  throw lockError(`line ${line}: ${key} must be true or false`, "fix velith.lock or run `velith update`");
+}
+
 export function parseLockfile(text: string): Lockfile {
-  let version: 1 | null = null;
+  let version: 1 | 2 | null = null;
   let lockHash: string | null = null;
   const packages: LockPackage[] = [];
   let current: Partial<LockPackage> | null = null;
@@ -109,7 +127,7 @@ export function parseLockfile(text: string): Lockfile {
     if (raw === "" || raw.startsWith("#")) continue;
     if (raw === "[[package]]") {
       if (current) packages.push(validatePackageShape(current, lineNo));
-      current = { dependencies: [] };
+      current = { dependencies: [], dev: false };
       continue;
     }
     const eq = raw.indexOf("=");
@@ -118,8 +136,8 @@ export function parseLockfile(text: string): Lockfile {
     const value = raw.slice(eq + 1).trim();
     if (current === null) {
       if (key === "version") {
-        if (!/^1$/.test(value)) throw lockError(`unsupported lockfile version \`${value}\``, "run `velith update` with this compiler");
-        version = 1;
+        if (!/^[12]$/.test(value)) throw lockError(`unsupported lockfile version \`${value}\``, "run `velith update` with this compiler");
+        version = Number(value) as 1 | 2;
       } else if (key === "lock_hash") {
         lockHash = parseStringField(value, lineNo, "lock_hash");
       } else {
@@ -132,20 +150,32 @@ export function parseLockfile(text: string): Lockfile {
     else if (key === "source") current.source = parseStringField(value, lineNo, "source");
     else if (key === "checksum") current.checksum = parseStringField(value, lineNo, "checksum");
     else if (key === "dependencies") current.dependencies = parseDepsField(value, lineNo);
-    else throw lockError(`line ${lineNo}: unknown package key \`${key}\``, "fix velith.lock or run `velith update`");
+    else if (key === "dev") {
+      if (version === 1) throw lockError(`line ${lineNo}: lockfile version 1 does not support the dev field`, "run `velith update` or `velith install` to migrate velith.lock");
+      current.dev = parseBoolField(value, lineNo, "dev");
+    } else throw lockError(`line ${lineNo}: unknown package key \`${key}\``, "fix velith.lock or run `velith update`");
   }
   if (current) packages.push(validatePackageShape(current, lines.length));
   if (version === null) throw lockError("velith.lock is missing `version`", "run `velith update`");
   if (lockHash === null) throw lockError("velith.lock is missing `lock_hash`", "run `velith update`");
   const sorted = [...packages].sort((a, b) => a.name.localeCompare(b.name));
-  const expected = computeLockHash(version, sorted);
-  if (expected !== lockHash) {
-    throw lockError("velith.lock hash does not match its contents", "the lockfile was edited or is out of date; run `velith update`");
-  }
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i - 1]!.name === sorted[i]!.name) throw lockError(`velith.lock has duplicate package \`${sorted[i]!.name}\``, "run `velith update`");
   }
-  return { version, lockHash, packages: sorted };
+  if (version === 1) {
+    const oldShape = sorted.map((p) => ({ ...p, dev: false }));
+    const expected = computeLockHash(1, oldShape);
+    if (expected !== lockHash) {
+      throw lockError("velith.lock hash does not match its contents", "the lockfile was edited or is out of date; run `velith update`");
+    }
+    const migrated = oldShape;
+    return { version: CURRENT_LOCK_VERSION, lockHash: computeLockHash(2, migrated), packages: migrated, migratedFrom: 1 };
+  }
+  const expected = computeLockHash(2, sorted);
+  if (expected !== lockHash) {
+    throw lockError("velith.lock hash does not match its contents", "the lockfile was edited or is out of date; run `velith update`");
+  }
+  return { version: 2, lockHash, packages: sorted };
 }
 
 function validatePackageShape(p: Partial<LockPackage>, line: number): LockPackage {
@@ -155,7 +185,7 @@ function validatePackageShape(p: Partial<LockPackage>, line: number): LockPackag
   if (!/^sha256:[0-9a-f]{64}$/.test(p.checksum)) {
     throw lockError(`package \`${p.name}\` has a bad checksum in velith.lock`, "run `velith update`");
   }
-  return { name: p.name, version: p.version, source: p.source, checksum: p.checksum, dependencies: p.dependencies };
+  return { name: p.name, version: p.version, source: p.source, checksum: p.checksum, dependencies: p.dependencies, dev: Boolean(p.dev) };
 }
 
 export function readLockfile(file: string): Lockfile | null {
@@ -199,7 +229,8 @@ export function validateLockfileForManifest(root: Manifest, lock: Lockfile, conf
     }
   };
 
-  for (const dep of root.dependencies) {
+  const roots = [...root.dependencies, ...root.devDependencies];
+  for (const dep of roots) {
     const entry = map.get(dep.name);
     if (!entry) {
       throw lockError(
@@ -223,7 +254,9 @@ export function validateLockfileForManifest(root: Manifest, lock: Lockfile, conf
       if (entry.source !== expected) {
         throw lockError(`velith.lock source for \`${dep.name}\` is \`${entry.source}\`, but the registry is \`${configured.id}\``, "run `velith update`");
       }
-      if (!parseVersion(entry.version) || !satisfiesRange(entry.version, src.range)) {
+      // A locked pre-release may have been chosen with `velith update --pre`
+      // even when the manifest range does not name that exact pre-release.
+      if (!parseVersion(entry.version) || !satisfiesRange(entry.version, src.range, { includePrerelease: true })) {
         throw lockError(
           `velith.lock has \`${dep.name}\` ${entry.version}, which does not satisfy velith.toml range \`${src.range}\``,
           "run `velith update` to re-resolve the dependency",
@@ -237,5 +270,24 @@ export function validateLockfileForManifest(root: Manifest, lock: Lockfile, conf
       throw lockError(`velith.lock has package \`${entry.name}\`, but velith.toml does not use it`, "run `velith update`");
     }
   }
-}
 
+  // Validate the v2 dev marker against the regular dependency roots.
+  const runtimeReach = new Set<string>();
+  const reachRuntime = (name: string): void => {
+    if (runtimeReach.has(name)) return;
+    const entry = map.get(name);
+    if (!entry) return;
+    runtimeReach.add(name);
+    for (const dep of entry.dependencies) {
+      const m = /^(\S+) (\S+)$/.exec(dep);
+      if (m) reachRuntime(m[1]!);
+    }
+  };
+  for (const dep of root.dependencies) reachRuntime(dep.name);
+  for (const entry of lock.packages) {
+    const expectedDev = !runtimeReach.has(entry.name);
+    if (Boolean(entry.dev) !== expectedDev) {
+      throw lockError(`velith.lock dev flag for \`${entry.name}\` does not match velith.toml`, "run `velith update`");
+    }
+  }
+}

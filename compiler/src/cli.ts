@@ -10,7 +10,8 @@ import { collectVelithFiles } from "./files.ts";
 import { formatSource } from "./formatter.ts";
 import { formatLintDiagnostic, lintSource } from "./linter.ts";
 import type { ModuleLoadOptions } from "./modules.ts";
-import { addDependency, installProject, loadProjectResolved, projectForFileResolved, updateProject } from "./pkg/packages.ts";
+import { addDependency, installProject, loadProjectResolved, projectForFileResolved, removeDependency, updateProject } from "./pkg/packages.ts";
+import { loginToken, logoutToken } from "./pkg/auth.ts";
 import { publishProject } from "./pkg/publish.ts";
 import { configuredRegistry, readRegistryIndex } from "./pkg/registry.ts";
 import { sortVersionsDescending } from "./pkg/semver.ts";
@@ -29,10 +30,13 @@ Usage:
   velith fmt [--check] [file|dir ...]             Format Velith files in place
   velith lint [--deny] [file|dir ...]             Report lint warnings
   velith test [--filter <text>] [file|dir ...]    Run #[test] functions on both back ends
-  velith add <name>[@range]                       Add a registry dependency and update velith.lock
+  velith add [--dev] [--pre] <name>[@range]       Add a dependency and update velith.lock
+  velith remove [--dev] <name>                    Remove a dependency and update velith.lock
   velith install                                  Restore every locked package into the cache
-  velith update                                   Re-resolve dependencies and update velith.lock
-  velith publish                                  Pack this package and publish it to the registry
+  velith update [--pre]                           Re-resolve dependencies and update velith.lock
+  velith login                                    Save a registry token in user config (mode 600)
+  velith logout                                   Remove the saved registry token
+  velith publish [--skip-tests]                   Run package tests, pack and publish to the registry
   velith search <term>                            Search the registry index
   velith info <name>                              Show registry package details
   velith --version                                Print the version
@@ -43,8 +47,11 @@ Project mode:
   a parent folder. The entry file comes from the manifest and build writes
   dist/<name> (or dist/<name>.wasm for --target wasm) in the project folder.
   Path dependencies from [dependencies] resolve imports by package name and
-  from each dependency entry folder. Registry and git dependencies need
-  velith.lock: velith add, velith update and velith install write or use it.
+  from each dependency entry folder. [dev-dependencies] install for this
+  project only and are never resolved for a package that depends on it.
+  Registry and git dependencies need velith.lock: velith add, velith update,
+  velith remove and velith install write or use it. Pre-release versions are
+  chosen only when a range asks for one or --pre is passed.
   Arguments after -- go to the program when you run with: velith run -- args...
 
 Packages:
@@ -52,14 +59,20 @@ Packages:
   Packages live in ~/.velith/cache (override with VELITH_HOME), never in the
   project. The official test registry is the registry/ folder in this repo,
   read from GitHub raw outside the repo; set VELITH_REGISTRY to a local
-  registry folder or another registry URL. Publishing in this repo writes
-  registry/; elsewhere it commits to the official GitHub registry with
-  GITHUB_TOKEN. Package names with '-' are imported with '_'.
+  registry folder or another registry URL. Publishing needs a saved token:
+  pipe it to \`velith login\` (stored in ~/.velith/config/credentials with
+  mode 600, never in the project). \`velith publish\` runs \`velith test\` in the
+  package folder first; --skip-tests prints a warning and skips it. Publishing
+  in this repo writes registry/; elsewhere it commits to the official GitHub
+  registry with the saved token. Package names with '-' are imported with '_'.
 
 Options:
   --check          For fmt: list files that would change and exit 1 (no writes)
   --deny           For lint: treat warnings as errors (exit 1)
   --filter <text>  For test: run only tests whose name contains text
+  --dev            For add/remove: use [dev-dependencies]
+  --pre            For add/update: allow pre-release versions
+  --skip-tests     For publish: skip running package tests (prints a warning)
 `;
 
 interface Options {
@@ -69,6 +82,9 @@ interface Options {
   target: "native" | "wasm";
   check: boolean;
   deny: boolean;
+  dev: boolean;
+  pre: boolean;
+  skipTests: boolean;
   filter?: string;
   programArgs: string[];
   help: boolean;
@@ -76,7 +92,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, programArgs: [], help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, programArgs: [], help: false, version: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -88,6 +104,9 @@ function parseArgs(argv: string[]): Options {
     else if (a === "--version" || a === "-V") opts.version = true;
     else if (a === "--check") opts.check = true;
     else if (a === "--deny") opts.deny = true;
+    else if (a === "--dev") opts.dev = true;
+    else if (a === "--pre") opts.pre = true;
+    else if (a === "--skip-tests") opts.skipTests = true;
     else if (a === "--filter") {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", "option `--filter` needs a value", pos(), 8, "for example `--filter add`");
@@ -169,7 +188,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "add", "install", "update", "publish", "search", "info"];
+  const known = ["init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -179,8 +198,11 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "lint") return runLint(opts);
   if (opts.command === "test") return runTest(opts);
   if (opts.command === "add") return await runAdd(opts);
+  if (opts.command === "remove") return await runRemove(opts);
   if (opts.command === "install") return await runInstall(opts);
   if (opts.command === "update") return await runUpdate(opts);
+  if (opts.command === "login") return await runLogin(opts);
+  if (opts.command === "logout") return await runLogout(opts);
   if (opts.command === "publish") return await runPublish(opts);
   if (opts.command === "search") return await runSearch(opts);
   if (opts.command === "info") return await runInfo(opts);
@@ -248,9 +270,12 @@ async function runAdd(opts: Options): Promise<number> {
     return fail(err("E0405", "`velith add` needs one package name", pos(), 4, "for example `velith add velith-text` or `velith add velith-text@^1.0.0`"), null);
   }
   try {
-    const result = await addDependency(process.cwd(), opts.paths[0]!);
-    const existed = new RegExp(`^\\s*${result.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`, "m").test(result.oldManifestText);
-    process.stdout.write(`${existed ? "updated" : "added"} ${result.name} = "${result.range}" in velith.toml\n`);
+    const result = await addDependency(process.cwd(), opts.paths[0]!, { dev: opts.dev, pre: opts.pre });
+    const sectionRe = new RegExp(`^\\s*${result.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`, "m");
+    const existed = sectionRe.test(result.dev
+      ? result.oldManifestText.split("[dev-dependencies]")[1] ?? ""
+      : result.oldManifestText.split("[dev-dependencies]")[0] ?? "");
+    process.stdout.write(`${existed ? "updated" : "added"} ${result.name} = "${result.range}" in velith.toml${result.dev ? " (dev-dependencies)" : ""}\n`);
     process.stdout.write(`resolved ${result.resolution.lock.packages.length} package(s); ${result.name} ${result.version}\n`);
     const lines: string[] = [];
     for (const a of result.diff.added) lines.push(`  + ${a.name} ${a.version}`);
@@ -265,12 +290,35 @@ async function runAdd(opts: Options): Promise<number> {
   }
 }
 
+async function runRemove(opts: Options): Promise<number> {
+  if (opts.paths.length !== 1) {
+    return fail(err("E0405", "`velith remove` needs one package name", pos(), 4, "for example `velith remove velith-text` or `velith remove --dev test-helper`"), null);
+  }
+  try {
+    const result = await removeDependency(process.cwd(), opts.paths[0]!, { dev: opts.dev });
+    process.stdout.write(`removed ${result.name} from [${result.dev ? "dev-dependencies" : "dependencies"}] in velith.toml\n`);
+    const lines: string[] = [];
+    for (const a of result.diff.added) lines.push(`  + ${a.name} ${a.version}`);
+    for (const c of result.diff.changed) lines.push(`  ~ ${c.name} ${c.from} -> ${c.to}`);
+    for (const r of result.diff.removed) lines.push(`  - ${r.name} ${r.version}`);
+    if (lines.length === 0) process.stdout.write("velith.lock unchanged\n");
+    else process.stdout.write(`velith.lock changed:\n${lines.join("\n")}\n`);
+    process.stdout.write(`wrote ${displayPath(result.lockFile)}\n`);
+    for (const entry of result.removedCache) {
+      process.stdout.write(`removed cached files for ${entry.name} ${entry.version}: ${entry.paths.join(", ")}\n`);
+    }
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
 async function runUpdate(opts: Options): Promise<number> {
   if (opts.paths.length !== 0) {
     return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith update` takes no arguments"), null);
   }
   try {
-    const result = await updateProject(process.cwd());
+    const result = await updateProject(process.cwd(), { pre: opts.pre });
     process.stdout.write(`resolved ${result.resolution.lock.packages.length} package(s)\n`);
     const lines: string[] = [];
     for (const a of result.diff.added) lines.push(`  + ${a.name} ${a.version}`);
@@ -291,6 +339,7 @@ async function runInstall(opts: Options): Promise<number> {
   }
   try {
     const result = await installProject(process.cwd());
+    if (result.migrated) process.stdout.write("migrated velith.lock to version 2\n");
     process.stdout.write(`installed ${result.packageCount} package(s) from velith.lock (fetched ${result.fetched}, cached ${result.cached})\n`);
     return 0;
   } catch (e) {
@@ -298,12 +347,44 @@ async function runInstall(opts: Options): Promise<number> {
   }
 }
 
+async function runLogin(opts: Options): Promise<number> {
+  if (opts.paths.length !== 0) {
+    return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith login` takes no arguments"), null);
+  }
+  try {
+    if (process.stdin.isTTY) process.stderr.write("Paste the registry token, then press Ctrl-D:\n");
+    let input = "";
+    try {
+      input = readFileSync(0, "utf8");
+    } catch {
+      input = "";
+    }
+    const token = input.trim();
+    const file = loginToken(token);
+    process.stdout.write(`saved token to ${displayPath(file)} (mode 600)\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+async function runLogout(opts: Options): Promise<number> {
+  if (opts.paths.length !== 0) {
+    return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith logout` takes no arguments"), null);
+  }
+  const result = logoutToken();
+  if (result.removed) process.stdout.write(`removed saved token at ${displayPath(result.path)}\n`);
+  else process.stdout.write(`not logged in (no saved token at ${displayPath(result.path)})\n`);
+  return 0;
+}
+
 async function runPublish(opts: Options): Promise<number> {
   if (opts.paths.length !== 0) {
     return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith publish` publishes the package in the current folder"), null);
   }
   try {
-    const result = await publishProject(process.cwd());
+    if (opts.skipTests) process.stderr.write("warning: skipping package tests (--skip-tests)\n");
+    const result = await publishProject(process.cwd(), { skipTests: opts.skipTests });
     const m = result.manifest;
     process.stdout.write(`packed ${m.name} ${m.version} (${result.files.length} file(s), ${result.archiveBytes} bytes, ${result.checksum})\n`);
     process.stdout.write(`published ${m.name} ${m.version} to registry+${result.registry.id}\n`);

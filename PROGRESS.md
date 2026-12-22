@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.24.0).
+Last update: 2026-12-22 (v0.25.0).
 
 ## Current phase
 
@@ -61,9 +61,10 @@ highest matching version, conflict messages and cycle errors; `velith add`,
 user's home; a git-backed JSON test registry in this repo with two real
 packages, `report` CLI and a captured real session; `docs/packages.html`
 shows the registry index live. Next is the rest of Phase 2 and Phase 5:
-debugger, language server, `velith remove`/`login`, `dev-dependencies`,
-foreign sources, `pub` visibility, and GPU back ends when hardware is
-available. v0.19 closes the remaining language limits on C and Wasm: tuples
+debugger, language server, foreign sources, `pub` visibility, and GPU back
+ends when hardware is available. v0.25 completes the package manager:
+`velith remove`, `[dev-dependencies]`, `velith login`/`logout`, pre-releases
+and package tests before publish. v0.19 closes the remaining language limits on C and Wasm: tuples
 and destructuring, deep collection equality/hash, user struct keys, first-class
 anonymous functions, and Wasm cycle collection. v0.20 ships the flagship app
 **Velith Sheets**: a spreadsheet written entirely in Velith and compiled to
@@ -99,6 +100,30 @@ table updated.
 
 ## Done
 
+- v0.25.0: package manager completion. `velith remove [--dev] <name>` removes
+  a manifest line, resolves the rest, writes `velith.lock`, removes cached
+  files for packages nothing else needs, and refuses with E0408 naming the
+  requester when another lock package still needs the dependency. Manifest
+  parsing adds `[dev-dependencies]`; `velith add --dev`/`remove --dev` edit
+  it; dev packages install for the root project but are never resolved for a
+  package that depends on it. Lockfile format version 2 marks dev-only
+  packages with `dev = true`; version 1 lockfiles validate with the old hash
+  and migrate to version 2 when read by install/add/remove/update or project
+  build/run/check. `velith login` reads a token from stdin and writes
+  `<VELITH_HOME>/config/credentials` with mode 600 (never in the project);
+  `velith logout` removes it; publish refuses without a token, never prints
+  or logs it, runs `velith test` in the package folder first, stops on
+  failure, and `--skip-tests` prints a warning line. Semver accepts
+  `1.2.0-rc.1`, orders pre-releases before `1.2.0`, and selects them only
+  when a range names a matching pre-release or `add`/`update` gets `--pre`.
+  `v025.test.ts` adds 7 tests (semver ordering/gating, CLI pre-release
+  selection, remove success/refusal/cache deletion, dev dependencies ignored
+  for dependants and removal, login/logout/token security, publish tests and
+  `--skip-tests`, lockfile v1 migration), 282 tests total. README, TASKS,
+  PROGRESS, CHANGELOG, DECISIONS D-0049, spec chapters 08/14 and
+  `docs/packages.html` updated; version 0.25.0. Live site and release checked
+  from outside: `https://opencodepers.github.io/velith/`,
+  `packages.html`, and the GitHub release assets.
 - v0.24.0: Wasm runtime performance fixes measured with real counters.
   `scripts/profile-wasm.mjs` builds the three slow tasks with profiling
   globals (alloc count/bytes, GC runs/time, string-copy bytes, Map
