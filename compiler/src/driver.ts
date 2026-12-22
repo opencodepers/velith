@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.23.0";
+export const VERSION = "0.24.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -163,7 +163,19 @@ export function buildWasm(file: string, source: string, modules?: ModuleLoadOpti
   return generateWasm(compileSource(file, source, { modules }));
 }
 
+/** Build Wasm with runtime profiling counters and GC timing hooks. */
+export function buildWasmProfiled(file: string, source: string, modules?: ModuleLoadOptions): Uint8Array {
+  return generateWasm(compileSource(file, source, { modules }), { profile: true });
+}
+
 export type PrintKind = "Int" | "Float" | "Bool" | "String";
+
+export interface WasmProfileStats {
+  /** Wall time spent inside gc_collect, measured by host hooks around the collector. */
+  gcMs: number;
+  /** Bytes copied into newly allocated Wasm strings by host string imports. */
+  hostCopyBytes: number;
+}
 
 export interface WasmProgram {
   instance: WebAssembly.Instance;
@@ -171,6 +183,8 @@ export interface WasmProgram {
   readString(ptr: number): string;
   /** Write a JS string into the module memory with __vel_alloc; returns the i32 pointer. */
   writeString(text: string): number;
+  /** Runtime profile hooks (GC time and host string-copy bytes). */
+  profile: WasmProfileStats;
 }
 
 /** Parse an Int string with the same rules as the C back end (strtoll, range checked). */
@@ -195,31 +209,40 @@ export function parseVelithF64(s: string): number {
 export function instantiateWasm(
   bytes: Uint8Array,
   onPrint: (kind: PrintKind, text: string) => void,
+  options: { profile?: boolean } = {},
 ): WasmProgram {
   let instance: WebAssembly.Instance | null = null;
+  const profile: WasmProfileStats = { gcMs: 0, hostCopyBytes: 0 };
+  let gcStart = 0;
   const memory = (): WebAssembly.Memory => instance!.exports.memory as WebAssembly.Memory;
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
   const readString = (ptr: number): string => {
     const buf = memory().buffer;
     const len = new DataView(buf).getInt32(ptr, true);
-    return new TextDecoder().decode(new Uint8Array(buf, ptr + 4, len));
+    return decoder.decode(new Uint8Array(buf, ptr + 4, len));
   };
   const writeString = (text: string): number => {
-    const encoded = new TextEncoder().encode(text);
+    const encoded = encoder.encode(text);
     const alloc = instance!.exports.__vel_alloc as (n: number) => number;
     const ptr = alloc(encoded.length + 5);
+    if (options.profile) profile.hostCopyBytes += encoded.length;
     const buf = memory().buffer;
     // Mark host-created strings with the runtime String object kind (1).
-    new DataView(buf).setInt32(ptr - 8, 1, true);
-    new DataView(buf).setInt32(ptr, encoded.length, true);
+    const dv = new DataView(buf);
+    dv.setInt32(ptr - 8, 1, true);
+    dv.setInt32(ptr, encoded.length, true);
     new Uint8Array(buf).set(encoded, ptr + 4);
     new Uint8Array(buf)[ptr + 4 + encoded.length] = 0;
     return ptr;
   };
   const alloc = (n: number): number => (instance!.exports.__vel_alloc as (n: number) => number)(n);
+  // View into Wasm memory (no copy); callers must finish reading before any allocation
+  // that can grow memory. Avoids copying the whole string on every byte_at/slice/index_of.
   const readBytes = (ptr: number): Uint8Array => {
     const buf = memory().buffer;
     const len = new DataView(buf).getInt32(ptr, true);
-    return new Uint8Array(buf, ptr + 4, len).slice();
+    return new Uint8Array(buf, ptr + 4, len);
   };
   const byteIndexOf = (hay: Uint8Array, needle: Uint8Array): number => {
     if (needle.length === 0) return 0;
@@ -277,6 +300,12 @@ export function instantiateWasm(
     return Number((x >> 11n) & mask) / 9007199254740992;
   };
   const env: Record<string, (...args: never[]) => unknown> = {
+    profile_gc_start: ((): void => {
+      gcStart = performance.now();
+    }) as never,
+    profile_gc_end: ((): void => {
+      profile.gcMs += performance.now() - gcStart;
+    }) as never,
     print_i64: ((v: bigint): void => onPrint("Int", v.toString())) as never,
     print_f64: ((v: number): void => onPrint("Float", formatG(v))) as never,
     print_bool: ((v: number): void => onPrint("Bool", v !== 0 ? "true" : "false")) as never,
@@ -320,7 +349,7 @@ export function instantiateWasm(
       const len = Number(dv.getBigInt64(listPtr, true));
       const data = dv.getInt32(listPtr + 16, true);
       const parts: string[] = [];
-      for (let i = 0; i < len; i++) parts.push(readString(new DataView(memory().buffer).getInt32(data + i * 8, true)));
+      for (let i = 0; i < len; i++) parts.push(readString(dv.getInt32(data + i * 8, true)));
       return writeString(parts.join(readString(sepPtr)));
     }) as never,
     str_trim: ((ptr: number): number => writeString(readString(ptr).replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, ""))) as never,
@@ -347,7 +376,7 @@ export function instantiateWasm(
       if ((bytes[i]! & 0xc0) === 0x80) return writeString("");
       let len = utf8Len(bytes[i]!);
       if (i + len > bytes.length) len = 1;
-      return writeString(new TextDecoder().decode(bytes.subarray(i, i + len)));
+      return writeString(decoder.decode(bytes.subarray(i, i + len)));
     }) as never,
     str_byte_at: ((ptr: number, idx: bigint): bigint => {
       const buf = memory().buffer;
@@ -368,7 +397,7 @@ export function instantiateWasm(
       if (s < 0) s = 0;
       if (e > bytes.length) e = bytes.length;
       if (s >= e) return writeString("");
-      return writeString(new TextDecoder().decode(bytes.subarray(s, e)));
+      return writeString(decoder.decode(bytes.subarray(s, e)));
     }) as never,
     list_index_of: ((listPtr: number, valueBits: bigint, kind: number): bigint => {
       const dv = new DataView(memory().buffer);
@@ -455,7 +484,7 @@ export function instantiateWasm(
   const imports = { env };
   const module = new WebAssembly.Module(bytes as unknown as BufferSource);
   instance = new WebAssembly.Instance(module, imports);
-  return { instance, readString, writeString };
+  return { instance, readString, writeString, profile };
 }
 
 /** Build a Wasm module and run it with host print imports that write to a callback. */

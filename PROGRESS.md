@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.23.0).
+Last update: 2026-12-22 (v0.24.0).
 
 ## Current phase
 
@@ -99,6 +99,38 @@ table updated.
 
 ## Done
 
+- v0.24.0: Wasm runtime performance fixes measured with real counters.
+  `scripts/profile-wasm.mjs` builds the three slow tasks with profiling
+  globals (alloc count/bytes, GC runs/time, string-copy bytes, Map
+  probe/hash/find counters) and prints before/after numbers. Fixed the Wasm
+  `map_hash` String offset bug (was hashing length-header bytes, causing
+  same-length-key collision cascades: 3,844,948,564 probes -> 4,420,430);
+  replaced whole-free-list best-fit with 512 size-class bins in low memory
+  (O(1) small-block reuse, size-checked large bin); changed the GC trigger
+  from 1,024 allocations to bytes since last GC with the next budget set to
+  2x marked-live heap bytes (min 64 KiB); and made driver host string reads
+  use views instead of copying the whole string on every `slice`/`char_at`.
+  Profile (profiled Wasm, one timed `main()`): wordfreq 18,410 -> 251 ms
+  (allocs 6,000,146 both; bytes 186,343,648 both; GC runs 5,859 -> 718; GC
+  time 265.7 -> 37.3 ms; string copies 14,187,193 both); stringjoin
+  105,166 -> 305 ms (allocs 1,200,062; bytes 57,826,720; GC 1,171 -> 17;
+  GC time 2,155.5 -> 20.8 ms; copies 13,133,432 both); jsonparse
+  30,401 -> 257 ms (allocs 868,568; bytes 28,111,336; GC 846 -> 34; GC time
+  575.7 -> 14.1 ms; copies 443,331 both). Benchmarks (native median of 3,
+  Wasm one timed `main()`): Wasm wordfreq 18,201.04 -> 246.76 ms (0.72x
+  native), stringjoin 106,214.27 -> 303.68 ms (3.78x native), jsonparse
+  31,420.44 -> 262.42 ms (3.78x native); all three target tasks are within
+  10x of native. Native moved by noise (wordfreq 334.27 -> 341.70 ms,
+  stringjoin 76.88 -> 80.32 ms, jsonparse 70.09 -> 69.43 ms). `docs/json.html`
+  output now wraps and scrolls vertically (`docs/style.css`); v0.23.0 ->
+  v0.24.0 table with Wasm on `docs/benchmarks.html`; `v024.test.ts` adds 3
+  tests (Map same-length keys, flat mixed-size/GC/string-view loop, all three
+  benchmark checksums in Wasm), 275 tests total. README/TASKS/PROGRESS/
+  CHANGELOG/DECISIONS D-0048/spec 04/07/17 updated; demos, Learn and
+  playground rebuilt; version 0.24.0. Live site and release checked from
+  outside: `https://opencodepers.github.io/velith/`, `benchmarks.html`,
+  `benchmarks-data.js`, `json.html`, `playground-compiler.js`, `velith.js`,
+  `wordfreq.html`, and the GitHub release assets.
 - v0.23.0: `std::json::parse_text` pure text on C and Wasm; native-only
   `stdlib/json_file.vel` (`read_text`, `parse_file`) and `parse` text alias;
   Wasm GC struct/enum literal evaluation-order fix; 1 MB JSON round trip on C

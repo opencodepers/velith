@@ -42,7 +42,9 @@ error[E0328]: Map keys must be `String`, `Int` or `Float`, found `Bool`
   = help: use a `String`, `Int` or `Float` key type; other types do not have a stable hash
 ```
 
-- `String` keys compare by UTF-8 bytes and value.
+- `String` keys compare by UTF-8 bytes and value. On Wasm the table hashes
+  those UTF-8 bytes in place (v0.24 fixed the offset to skip the 4-byte length
+  header) without copying the key.
 - `Int` keys compare by 64-bit value.
 - `Float` keys compare by 64-bit IEEE value (bit equality).
 - `Bool`, `Unit`, lists, maps, sets, enums and function values are rejected

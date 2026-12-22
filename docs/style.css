@@ -510,4 +510,5 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .wordfreq-input:focus{outline:none; border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent)}
 .wordfreq-actions{margin:12px 0 0}
 .wordfreq-actions .btn{min-height:44px}
-.wordfreq-output{white-space:pre-wrap; margin-top:12px}
+.wordfreq-output{white-space:pre-wrap; overflow-wrap:anywhere; max-height:420px; overflow-y:auto; margin-top:12px}
+.wordfreq-output code{white-space:pre-wrap; overflow-wrap:anywhere}
