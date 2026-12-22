@@ -99,6 +99,35 @@ when hardware is available.
   are 783 assertions; playground bundle rebuilt at 258,450 bytes. Registry
   is a git-backed index, not a hosted service;
   `remove`/`login`/`dev-dependencies`/foreign sources are not built yet.
+- Release v0.18.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.18.0
+  Assets: `velith-v0.18.0.tar.gz` (sha256 e301114e5c309105c2ee0f771cdace036daa299be0b71fb02e3de3f5a642a5a6),
+  `velith-v0.18.0.zip` (sha256 7f38456377c4f13eeacf166f6dc7100f6718520428b425a4b89e9cd047ad6c1f)
+  and `SHA256SUMS.txt`. PR #38 merged as `521067c`; tag `v0.18.0` is on
+  `521067c`. Pages build status `built` for `521067c`.
+  Live checks from outside: all 21 shipped HTML pages returned 200, including
+  new `packages.html` (12,738 bytes) and updated `index.html` (34,760);
+  `style.css` (25,131), `velith.js` (46,243), `playground.js` (16,556) and
+  `playground-compiler.js` (258,450 bytes, byte-identical to local) returned
+  200; `registry/index.json` (864 bytes), `registry/packages/velith-text-1.0.0.tar.gz`
+  (1,020 bytes) and `registry/packages/velith-stats-1.1.0.tar.gz` (867 bytes)
+  returned 200; `spec/08-package-manager.md` (14,492), `spec/18-native-memory.md`,
+  `spec/17-collections.md`, `spec/04-memory.md` and `spec/README.md` returned
+  200; all 26 `demos/*.wasm` files returned 200 with `application/wasm` and
+  were byte-identical to local, and all `demos/*.vel` returned 200. Latest
+  release is `v0.18.0` on `521067c`; all three release assets returned 200 and
+  were byte-identical to local archives; tag `v0.18.0` points at `521067c`.
+  External CLI check from `/tmp` outside the repo using the official raw
+  registry: `velith search text` and `velith info velith-text` showed
+  `velith-text 1.0.0`; `velith update` wrote source
+  `registry+https://github.com/opencodepers/velith`; after deleting cache,
+  `velith install` fetched 1 package; `velith build` and `velith run` printed
+  `live-registry-check` and `Hello Velith`; publishing the same version from
+  outside the repo failed with E0408 "version 1.0.0 of package `velith-text`
+  is already published". Local checks before release: 246 tests pass (236
+  existing + 10 new v0.18 tests), 783 demo assertions, typecheck, fmt check
+  (49 files), lint (25 known warnings) and repository lint pass; demo build
+  and playground build were rerun (bundle 258,450 bytes).
 - v0.17.0: native memory fixed with C reference counting for every heap
   type (strings, lists, maps/sets, closures and captured environments, enum
   payloads, structs holding heap values) via `Vel_Obj` headers and per-type
