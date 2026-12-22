@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Benchmarks · Velith</title>
+  <meta name="description" content="Honest one-machine benchmarks: Velith native vs gcc -O2 C vs Node.js on matrix multiply, word frequency, string joining, sorting, recursion and JSON parse.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .bm-page { max-width: 1180px; }
+    .bm-disclaimer {
+      margin: 16px 0 18px;
+      padding: 12px 14px;
+      border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
+      border-radius: var(--r-3);
+      background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .bm-facts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0 0 18px;
+    }
+    .bm-fact {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-3);
+      padding: 10px 12px;
+      min-width: 0;
+    }
+    .bm-fact span { display: block; font: 500 9.5px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+    .bm-fact strong { display: block; font: 500 12px/1.4 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+    .bm-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-4);
+      padding: 16px 16px 12px;
+      margin: 0 0 16px;
+      min-width: 0;
+      box-shadow: var(--shadow-2);
+    }
+    .bm-card h2 { margin: 0 0 4px; font: 400 26px/1.1 var(--serif); letter-spacing: -.01em; }
+    .bm-card .bm-sub { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .bm-table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px 4px; }
+    .bm-table { width: 100%; border-collapse: collapse; min-width: 780px; font-size: 12.5px; }
+    .bm-table th, .bm-table td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--line); }
+    .bm-table th { font: 500 10px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+    .bm-table tr:last-child td { border-bottom: 0; }
+    .bm-task { min-width: 210px; }
+    .bm-task strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
+    .bm-task span { display: block; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+    .bm-run { display: block; font: 500 14px/1.2 var(--mono); color: var(--text); white-space: nowrap; }
+    .bm-detail { display: block; margin-top: 3px; font: 400 10.5px/1.45 var(--mono); color: var(--faint); white-space: nowrap; }
+    .bm-out { display: block; margin-top: 5px; font: 400 10.5px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+    .bm-slow { color: var(--accent); font-weight: 500; }
+    .bm-fast { color: var(--ok); font-weight: 500; }
+    .bm-notes { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+    .bm-notes strong { color: var(--text); font-weight: 600; }
+    .bm-notes code { font: 500 11.5px var(--mono); color: var(--text); }
+    .bm-method { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+    .bm-method strong { color: var(--text); font-weight: 600; }
+    .bm-empty { padding: 14px; color: var(--bad); font: 500 12px/1.5 var(--mono); }
+    @media (max-width: 900px) { .bm-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .bm-facts { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the benchmarks</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>benchmarks · one machine</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page bm-page" tabindex="-1">
+    <p class="kicker">Benchmarks / Measured, not marketed</p>
+    <h1 class="display">Real programs, <em>real gaps.</em></h1>
+    <p class="lead">Velith native against <code>gcc -O2</code> C and Node.js on the same six programs. Every output is checked to match across all three languages before a number is recorded here.</p>
+    <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/scripts/bench.mjs">scripts/bench.mjs</a> · <a href="https://github.com/opencodepers/velith/tree/main/benchmarks">benchmarks/</a> · <a href="learn.html">Learn Velith</a> · <a href="sheets.html">Velith Sheets</a></p>
+    <div class="bm-disclaimer" id="bm-disclaimer">These are one machine's numbers and not a general claim about Velith, C or Node.js.</div>
+    <div class="bm-facts" id="bm-facts"></div>
+
+    <section class="bm-card" aria-labelledby="bm-native-title">
+      <h2 id="bm-native-title">Native comparison</h2>
+      <p class="bm-sub">Velith native only (compiled through the Velith driver's C backend) against C and Node.js. Runtime is the median of three whole-process runs in milliseconds; lower is faster. Build time covers one clean build. Memory is peak RSS in KiB for the whole process.</p>
+      <div class="bm-table-wrap"><div id="bm-native"><div class="bm-empty">Loading benchmark data...</div></div></div>
+    </section>
+
+    <section class="bm-card" aria-labelledby="bm-wasm-title">
+      <h2 id="bm-wasm-title">WebAssembly, kept separate</h2>
+      <p class="bm-sub">The same Velith benchmark sources compiled to WebAssembly. Shown separately from the native comparison: no Wasm runtime or memory number is claimed here, and Wasm is not compared to C.</p>
+      <div class="bm-table-wrap"><div id="bm-wasm"></div></div>
+    </section>
+
+    <section class="bm-card" aria-labelledby="bm-why-title">
+      <h2 id="bm-why-title">Why Velith is slower where it is</h2>
+      <ul class="bm-notes">
+        <li><strong>List sort:</strong> Velith's built-in <code>sort</code> is an insertion sort in the runtime, O(n²) on random data. C uses <code>qsort</code> and Node uses TimSort, both O(n log n). This is the largest gap and it is a runtime implementation choice, not a property of the language.</li>
+        <li><strong>JSON parse:</strong> Velith's <code>std::json</code> builds a full <code>Json</code> tree and allocates strings through <code>char_at</code>; Node uses native <code>JSON.parse</code>. The C number is not a like-for-like library comparison: it is a compact hand-written streaming parser for this document shape, kept only as a floor for the same file and checksum.</li>
+        <li><strong>Matrix multiply:</strong> Velith computes the same i-j-k dot products over <code>List&lt;Float&gt;</code> with bounds-checked indexing; C gets flat <code>double</code> arrays under <code>gcc -O2</code>. The gap is roughly the cost of the general list representation and index checks.</li>
+        <li><strong>Word frequency:</strong> Velith's general <code>Map&lt;String, Int&gt;</code> is compared with a tiny open-addressing C table that reuses a stack buffer for keys. Velith still finishes ahead of Node's <code>Map</code> here.</li>
+        <li><strong>Recursion:</strong> Naive Fibonacci is dominated by call overhead. Velith is slower than C and faster than Node on this workload.</li>
+        <li><strong>String build and join:</strong> Building a list of short strings and joining once is close to C and Node; no repeated string concatenation is hidden inside the measured loop.</li>
+      </ul>
+    </section>
+
+    <section class="bm-card" aria-labelledby="bm-method-title">
+      <h2 id="bm-method-title">Machine, flags and method</h2>
+      <div id="bm-method"></div>
+    </section>
+
+    <footer class="foot">
+      <span>velith benchmarks · one machine, plain numbers</span>
+      <span><a href="learn.html">Learn</a> · <a href="playground.html">Playground</a> · <a href="sheets.html">Sheets</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="velith.js"></script>
+  <script src="benchmarks-data.js"></script>
+  <script>
+    (function () {
+      if (window.Velith && typeof window.Velith.initTheme === "function") window.Velith.initTheme();
+      var data = window.VELITH_BENCH;
+      var nativeEl = document.getElementById("bm-native");
+      var wasmEl = document.getElementById("bm-wasm");
+      var factsEl = document.getElementById("bm-facts");
+      var methodEl = document.getElementById("bm-method");
+      if (!data || !Array.isArray(data.tasks)) {
+        nativeEl.innerHTML = '<div class="bm-empty">Benchmark data did not load. Run node scripts/bench.mjs to generate it.</div>';
+        return;
+      }
+      function esc(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+      function fmtMs(n) { return Number(n).toFixed(2) + " ms"; }
+      function fmtBuild(n) { return n == null ? "no build step" : Number(n).toFixed(1) + " ms build"; }
+      function fmtRss(kb) {
+        if (kb >= 1024) return (kb / 1024).toFixed(1) + " MB RSS";
+        return kb + " KB RSS";
+      }
+      function ratioText(v, c) {
+        var cls = v >= 1 ? "bm-slow" : "bm-fast";
+        return '<span class="' + cls + '">' + (v === 1 ? "same" : v.toFixed(2) + "x") + '</span>';
+      }
+      document.getElementById("bm-disclaimer").textContent = data.disclaimer || "These are one machine's numbers and not a general claim.";
+      var m = data.machine || {};
+      var facts = [
+        ["CPU", m.cpu || "unknown"],
+        ["Online CPUs / RAM", (m.cores || "?") + " vCPU · " + m.memoryGiB + " GiB RAM"],
+        ["OS", m.os || "unknown"],
+        ["gcc / Node / Velith", (m.gcc || "?") + " · Node " + (m.node || "?") + " · Velith " + (m.velith || "?")],
+      ];
+      factsEl.innerHTML = facts.map(function (f) {
+        return '<div class="bm-fact"><span>' + esc(f[0]) + '</span><strong>' + esc(f[1]) + '</strong></div>';
+      }).join("");
+
+      var rows = data.tasks.map(function (t) {
+        var v = t.native.velith, c = t.native.c, n = t.native.node;
+        return '<tr>' +
+          '<td class="bm-task"><strong>' + esc(t.title) + '</strong><span>' + esc(t.work) + '</span><span class="bm-out">' + esc(t.output) + '</span></td>' +
+          '<td><span class="bm-run">' + fmtMs(v.runMs) + '</span><span class="bm-detail">' + fmtBuild(v.buildMs) + '</span><span class="bm-detail">' + fmtRss(v.rssKb) + '</span><span class="bm-detail">runs ' + v.runs.map(function (x) { return x.toFixed(2); }).join(" / ") + ' ms</span></td>' +
+          '<td><span class="bm-run">' + fmtMs(c.runMs) + '</span><span class="bm-detail">' + fmtBuild(c.buildMs) + '</span><span class="bm-detail">' + fmtRss(c.rssKb) + '</span><span class="bm-detail">runs ' + c.runs.map(function (x) { return x.toFixed(2); }).join(" / ") + ' ms</span></td>' +
+          '<td><span class="bm-run">' + fmtMs(n.runMs) + '</span><span class="bm-detail">' + fmtBuild(n.buildMs) + '</span><span class="bm-detail">' + fmtRss(n.rssKb) + '</span><span class="bm-detail">runs ' + n.runs.map(function (x) { return x.toFixed(2); }).join(" / ") + ' ms</span></td>' +
+          '<td><span class="bm-run">' + ratioText(t.ratios.velithVsC) + '</span><span class="bm-detail">Velith / C</span><span class="bm-run" style="margin-top:6px">' + ratioText(t.ratios.velithVsNode) + '</span><span class="bm-detail">Velith / Node</span></td>' +
+          '</tr>';
+      }).join("");
+      nativeEl.innerHTML = '<table class="bm-table"><thead><tr><th>Task and work</th><th>Velith native</th><th>C · gcc -O2</th><th>Node.js</th><th>Velith ratio</th></tr></thead><tbody>' + rows + '</tbody></table>';
+
+      var wrows = data.tasks.map(function (t) {
+        var w = t.wasm || {};
+        var note = w.status === "built" ? "built" : ("build failed: " + (w.error || "unknown"));
+        return '<tr><td class="bm-task"><strong>' + esc(t.title) + '</strong><span>' + esc(t.work) + '</span></td>' +
+          '<td><span class="bm-run">' + (w.buildMs != null ? Number(w.buildMs).toFixed(1) + " ms" : "—") + '</span><span class="bm-detail">' + (w.status === "built" ? "wasm build" : "not built") + '</span></td>' +
+          '<td><span class="bm-run">' + (w.bytes != null ? Number(w.bytes).toLocaleString("en-US") + " B" : "—") + '</span><span class="bm-detail">module size</span></td>' +
+          '<td><span class="bm-detail" style="white-space:normal">' + esc(note) + '</span></td></tr>';
+      }).join("");
+      wasmEl.innerHTML = '<table class="bm-table"><thead><tr><th>Task</th><th>Wasm build time</th><th>Wasm module size</th><th>Status</th></tr></thead><tbody>' + wrows + '</tbody></table>';
+
+      var methods = data.methods || {};
+      var flags = data.flags || {};
+      methodEl.innerHTML =
+        '<p class="bm-method"><strong>Hardware:</strong> ' + esc(m.cpu) + ', ' + esc(m.cores) + ' online vCPUs, ' + esc(m.memoryGiB) + ' GiB RAM, ' + esc(m.os) + '. One shared cloud VM; no CPU pinning, turbo or thermal control.</p>' +
+        '<p class="bm-method"><strong>Versions:</strong> ' + esc(m.gcc) + '; Node.js ' + esc(m.node) + '; Velith ' + esc(m.velith) + '.</p>' +
+        '<p class="bm-method"><strong>Flags:</strong> Velith native: <code>' + esc(flags.velithNative) + '</code>. C: <code>' + esc(flags.c) + '</code>. Node.js: <code>' + esc(flags.node) + '</code>. Wasm: <code>' + esc(flags.wasm) + '</code>.</p>' +
+        '<p class="bm-method"><strong>Runtime:</strong> ' + esc(methods.runtime) + '</p>' +
+        '<p class="bm-method"><strong>Memory:</strong> ' + esc(methods.memory) + '</p>' +
+        '<p class="bm-method"><strong>Build time:</strong> ' + esc(methods.build) + '</p>' +
+        '<p class="bm-method"><strong>WebAssembly:</strong> ' + esc(methods.wasm) + '</p>' +
+        '<p class="bm-method"><strong>Correctness check:</strong> Each program prints a checksum; the run fails if Velith, C and Node.js outputs differ. Generated: ' + esc(data.generated) + '.</p>';
+    })();
+  </script>
+</body>
+</html>

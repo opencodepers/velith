@@ -2,6 +2,81 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0044: Learn tutorial, honest benchmarks, Sheets polish and pointer APIs (v0.21)
+
+Date: 2026-12-22. Status: accepted. Implemented in `examples/learn/*.vel`,
+`scripts/build_learn.mjs`, `docs/learn.html`, `docs/learn.js`,
+`docs/learn-data.js`, `docs/playground.js`, `benchmarks/*`,
+`benchmarks/runner.c`, `scripts/bench.mjs`, `docs/benchmarks.html`,
+`docs/benchmarks-data.js`, `demos/sheets_engine.vel`, `demos/sheets.vel`,
+`demos/sheets_test.vel`, `docs/sheets.html`, `compiler/src/web.ts`,
+`demos/velith.js`, `scripts/check_demos.mjs` and `compiler/tests/v021.test.ts`.
+
+**Why.** A visitor who tried Sheets had no clear next step to writing their
+own program, benchmarks were not published as plain numbers, and the flagship
+app lacked the spreadsheet gestures people expect. All three are addressed
+without hosted services or money.
+
+**Learn.** Each step is a real file in `examples/learn/` shown on its own
+screen in the existing rail/section pattern. `scripts/build_learn.mjs` runs
+the same `compileProject` bundle the playground uses and executes the Wasm
+with a no-DOM loader and an in-memory store; it writes verified outputs into
+`docs/learn-data.js` and exits non-zero if any snippet fails to compile or
+run. `docs/learn.js` repeats that compile+run in the page, keeps a check on
+the output console and offers `playground.html?source=<base64url>&run=1` for
+the same snippet. The page itself does not scroll: body height is `100dvh`
+with hidden overflow, content scrolls in panels, and Back/Next live in a
+fixed footer. One snippet uses `web::on` with a target button supplied by the
+step; the storage step uses an in-memory store in the runner so nothing is
+left in localStorage.
+
+**Benchmarks.** `scripts/bench.mjs` builds matched programs in three
+languages for six tasks and runs each three times through
+`benchmarks/runner.c`, which measures wall time with `CLOCK_MONOTONIC` and
+peak child RSS with `wait4` (a tiny C runner avoids the ~15 MB Python fork
+baseline in RSS). The script verifies all three outputs are identical before
+writing `docs/benchmarks-data.js`; it never estimates or rounds to favour
+Velith. Build time is one clean build (Velith includes Node compiler startup
+and gcc; Node has no build step). Runtime includes process startup (about
+1-2 ms native, ~40 ms Node). The C JSON program is a compact streaming
+parser for the generated document shape, not a general tree library, and the
+page says so. Velith's `sort` is an insertion sort in the runtime and
+`std::json` builds a full tree with per-character string allocations; the page
+explains both gaps. Wasm is compiled for every task and reported separately
+with build time and module size only; no Wasm runtime or memory claim is made
+because trial Wasm runs of the Map/JSON programs were much slower than native
+and are not a useful headline.
+
+**Sheets polish.** The engine `Sheet` gains a `Map<String,String>` of style
+flags (`b`, `i`, `r`, `t`, `f`) per address, persisted as `!addr<TAB>style`
+snapshot lines and cleared with the sheet. `style_toggle` and
+`style_set_number` edit flags without recording undo; the app records one
+undo snapshot per toolbar action. `get_display` stays plain for engine/CSV
+tests; `get_display_styled` applies `t` (thousands) and `f` (fixed 2
+decimals, rounded half away from zero via `floor(x * 100 + 0.5)` on the
+absolute value) while leaving text and errors alone. `rewrite_formula`
+shifts relative refs and preserves `$` anchors, leaves string literals
+alone, and emits `#REF!` for out-of-bounds results; the lexer accepts
+`#...!` as an error literal parsed to `Expr::Bad`. `fill_rect` tiles a source
+rectangle down/right over the target bounding box (skipping the source),
+rewrites formulas relative to each destination, and pushes undo;
+`paste_tsv_from` does the same for internal clipboard pastes and pushes undo.
+The app tracks the copied rectangle and only rewrites when the pasted text
+equals the current range TSV, so external clipboard text pastes unchanged.
+Layout widths/heights live in `velith-sheets-layout-v1` as comma lists.
+
+**Pointer APIs and events.** `web` gains `event_x`/`event_y` (rounded
+`clientX`/`clientY`), `capture` (`setPointerCapture` with the current
+`pointerId` in a try/catch) and `element_at` (`document.elementFromPoint`,
+falling back to body) so drag fill and resize work with touch implicit
+capture and captured resize drags. `web::on` now passes `ev.target` as the
+handler node (falling back to currentTarget), which lets one grid listener
+dispatch header grips, the fill handle and cells; `element_at` is used on
+fill move/up to find the cell under the pointer. Column widths clamp to
+40-360 px and row heights to 18-140 px. The seeded sample styles make headers
+bold, D2:D4 and D6 fixed 2 decimals; engine/CSV tests still use plain
+`get_display`.
+
 ## D-0043: Velith Sheets flagship app, language/compiler support and app limits (v0.20)
 
 Date: 2026-12-22. Status: accepted. Implemented in `demos/sheets_engine.vel`,

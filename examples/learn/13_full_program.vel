@@ -1,0 +1,68 @@
+// Step 13: a small program that combines the pieces.
+enum Status {
+    Pass,
+    Fail,
+}
+
+struct Student {
+    name: String,
+    score: Int,
+}
+
+fn (s: Student) status() -> Status {
+    if s.score >= 60 {
+        return Status::Pass
+    }
+    return Status::Fail
+}
+
+fn parse_score(text: String) -> Result<Int, String> {
+    let n = parse_int(text)?
+    if n < 0 || n > 100 {
+        return Result::Err("score out of range: " + text)
+    }
+    return Result::Ok(n)
+}
+
+fn label(s: Status) -> String {
+    return match s {
+        Status::Pass => "pass",
+        Status::Fail => "fail",
+    }
+}
+
+fn main() {
+    let rows: List<tuple<String, String>> = [
+        ("Ada", "92"),
+        ("Grace", "71"),
+        ("Linus", "58"),
+        ("Bad", "x"),
+    ]
+    let students: List<Student> = []
+    let bad: List<String> = []
+    for (name, raw) in rows {
+        match parse_score(raw) {
+            Result::Ok(score) => push(students, Student { name: name, score: score }),
+            Result::Err(_) => push(bad, raw),
+        }
+    }
+    let counts: Map<String, Int> = Map::new()
+    var total = 0
+    for s in students {
+        total = total + s.score
+        let key = label(s.status())
+        counts.insert(key, counts.get_or(key, 0) + 1)
+    }
+    let average = total / len(students)
+    print("students=" + from_int(len(students)) + " errors=" + from_int(len(bad)))
+    print("average=" + from_int(average))
+    print(
+        "pass=" + from_int(counts.get_or("pass", 0)) + " fail=" + from_int(counts.get_or("fail", 0)),
+    )
+    let names = students.map(
+        fn (s: Student) -> String {
+            return s.name
+        },
+    )
+    print("names=" + join(names, ", "))
+}

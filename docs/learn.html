@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Learn Velith · Guided tutorial</title>
+  <meta name="description" content="Learn Velith by doing: thirteen short steps from hello world to a full program. Every step compiles and runs in the page with the real Velith compiler.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html:has(body.learn-page) { height: 100%; overflow: hidden; }
+    body.learn-page {
+      height: 100dvh;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    body.learn-page .top { flex: none; }
+    .lr-shell {
+      flex: 1;
+      min-height: 0;
+      height: auto;
+      width: 100%;
+      max-width: 1400px;
+    }
+    .lr-rail {
+      position: static;
+      height: 100%;
+      min-height: 0;
+      padding-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .lr-progress {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 0 6px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .lr-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .lr-progress-row .label { color: var(--accent); }
+    .lr-count { font: 500 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+    .lr-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+    }
+    .lr-bar i {
+      display: block;
+      height: 100%;
+      width: 7.7%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width var(--t-2) var(--ease-soft);
+    }
+    .lr-steps { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+    .lr-steps button { min-height: 38px; padding: 6px 10px; font-size: 13px; }
+    .lr-steps button .n { width: 22px; }
+    .lr-steps button[aria-current="true"] .n { color: var(--accent); }
+    .lr-main {
+      height: 100%;
+      min-height: 0;
+      min-width: 0;
+      padding: 20px clamp(16px, 3vw, 40px) 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .lr-panel {
+      height: 100%;
+      min-height: 0;
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .lr-head {
+      flex: none;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .lr-head .kicker { margin-bottom: 6px; }
+    .lr-title {
+      margin: 0;
+      font: 400 clamp(30px, 4.2vw, 52px)/1 var(--serif);
+      letter-spacing: -.015em;
+    }
+    .lr-head-actions { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+    .lr-head-actions .btn, .lr-foot .btn, .lr-actions .btn { min-height: 38px; padding: 0 13px; font-size: 12.5px; text-decoration: none; }
+    .lr-lead { flex: none; margin: 2px 0 0; font-size: 15px; line-height: 1.5; max-width: 74ch; }
+    .lr-body { flex: none; margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); max-width: 82ch; }
+    .lr-body code { font: 500 12px var(--mono); color: var(--text); }
+    .lr-workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+      gap: 12px;
+      align-items: stretch;
+      overflow: hidden;
+    }
+    .lr-code-card, .lr-run-card {
+      min-height: 0;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: var(--r-4);
+      padding: 0;
+    }
+    .lr-code-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+    }
+    .lr-code-card .bar { flex: none; }
+    .lr-code-card pre {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 14px 16px;
+      overflow: auto;
+      font: 400 12.5px/1.55 var(--mono);
+      color: var(--text);
+      tab-size: 4;
+    }
+    .lr-run-card { padding: 14px 16px; }
+    .lr-run-card .stage-head { margin-bottom: 10px; }
+    .lr-output {
+      flex: 1;
+      min-height: 80px;
+      margin: 0;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--r-3);
+      background: var(--bg);
+      color: var(--text);
+      font: 400 12.5px/1.6 var(--mono);
+      white-space: pre-wrap;
+      overflow: auto;
+    }
+    .lr-error {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border: 1px solid color-mix(in srgb, var(--bad) 55%, var(--line));
+      border-radius: var(--r-3);
+      background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+      color: var(--text);
+      font: 500 12px/1.5 var(--mono);
+      white-space: pre-wrap;
+    }
+    .lr-actions { flex: none; margin-top: 10px; }
+    .lr-target {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 0 14px;
+      margin-bottom: 8px;
+      border: 1px solid var(--accent);
+      border-radius: var(--r-2);
+      background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+      color: var(--text);
+      font: 500 12.5px/1 var(--sans);
+      cursor: pointer;
+    }
+    .lr-target:hover { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+    .lr-foot {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--line);
+      flex-wrap: wrap;
+    }
+    .lr-hint { font: 400 10.5px/1.4 var(--mono); color: var(--faint); text-align: center; }
+    .lr-hint b { color: var(--muted); font-weight: 500; }
+    .lr-foot .btn[disabled] { opacity: .35; }
+    @media (max-width: 900px) {
+      .lr-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+      .lr-rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 6px; overflow: hidden; }
+      .lr-progress { flex-direction: row; align-items: center; gap: 10px; padding: 0; border-bottom: 0; }
+      .lr-progress-row { flex: none; gap: 6px; }
+      .lr-progress-row .label { display: none; }
+      .lr-bar { flex: 1; min-width: 40px; }
+      .lr-steps { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 4px; padding-bottom: 2px; }
+      .lr-steps button { flex: none; min-height: 34px; white-space: nowrap; padding: 5px 9px; font-size: 12px; width: auto; }
+      .lr-steps button .lr-step-label { display: none; }
+      .lr-steps button .n { width: auto; }
+      .lr-rail .rail-foot { display: none; }
+      .lr-main { padding: 12px 12px 10px; }
+      .lr-workspace { grid-template-columns: 1fr; overflow: auto; }
+      .lr-code-card, .lr-run-card { overflow: visible; }
+      .lr-code-card pre { max-height: 260px; }
+      .lr-output { min-height: 120px; max-height: 260px; }
+      .lr-head-actions { display: none; }
+      .lr-body { font-size: 12.5px; }
+    }
+  </style>
+</head>
+<body class="learn-page">
+  <a class="skip" href="#lr-code">Skip to the lesson</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>learn · guided tutorial</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell lr-shell">
+    <aside class="rail lr-rail" aria-label="Tutorial steps">
+      <div class="lr-progress">
+        <div class="lr-progress-row">
+          <span class="label">Progress</span>
+          <span class="lr-count" id="lr-count">Step 1 of 13</span>
+        </div>
+        <div class="lr-bar" aria-hidden="true"><i id="lr-bar-fill"></i></div>
+      </div>
+      <nav class="lr-steps" id="lr-steps" aria-label="Steps"></nav>
+      <div class="rail-foot">
+        Every snippet compiles and runs here with the real compiler.<br>
+        <a href="playground.html">Playground</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="sheets.html">Velith Sheets</a> · <a href="index.html">Demos</a>
+      </div>
+    </aside>
+
+    <main id="main" class="lr-main" tabindex="-1">
+      <section class="lr-panel" aria-labelledby="lr-title">
+        <div class="lr-head">
+          <div>
+            <p class="kicker" id="lr-kicker">01 / First run</p>
+            <h1 class="lr-title" id="lr-title">Hello, Velith.</h1>
+          </div>
+          <div class="lr-head-actions">
+            <a class="btn ghost" id="lr-open" href="playground.html">Open in playground</a>
+            <button class="btn ghost" id="lr-copy" type="button">Copy code</button>
+          </div>
+        </div>
+        <p class="lead lr-lead" id="lr-lead">A program is a main function.</p>
+        <p class="lr-body" id="lr-body"></p>
+
+        <div class="workspace lr-workspace">
+          <div class="lr-code-card">
+            <div class="bar"><a id="lr-file" href="examples/learn/01_hello.vel">01_hello.vel</a><button class="copy" id="lr-copy2" type="button" aria-label="Copy step source">Copy</button></div>
+            <pre><code id="lr-code">Loading the step...</code></pre>
+          </div>
+          <div class="stage lr-run-card">
+            <div class="stage-head"><span class="label">Real run in your browser</span><span class="meta" id="lr-status">Ready</span></div>
+            <div id="lr-target-slot"></div>
+            <pre id="lr-output" class="lr-output" tabindex="0" aria-label="Program output"></pre>
+            <div id="lr-error" class="lr-error" role="alert" hidden></div>
+            <div class="actions lr-actions">
+              <button id="lr-run" class="btn accent" type="button">Run again</button>
+              <a id="lr-open2" class="btn ghost" href="playground.html">Open in playground</a>
+              <button id="lr-copy3" class="btn ghost" type="button">Copy code</button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="lr-foot">
+          <button id="lr-prev" class="btn ghost" type="button">← Back</button>
+          <span class="lr-hint">Step <b id="lr-stepnum">1</b> of 13 · next and back stay on this screen</span>
+          <button id="lr-next" class="btn accent" type="button">Next →</button>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script src="playground-compiler.js"></script>
+  <script src="learn-data.js"></script>
+  <script src="learn.js"></script>
+</body>
+</html>

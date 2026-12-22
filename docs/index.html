@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Velith demos · Prose that runs</title>
-  <meta name="description" content="Velith Sheets, a working spreadsheet in Velith compiled to WebAssembly, plus eleven small Velith programs running in this page.">
+  <meta name="description" content="Velith Sheets, a working spreadsheet in Velith compiled to WebAssembly, a guided Learn tutorial, honest benchmarks, and eleven small Velith programs running in this page.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,6 +32,8 @@
     </a>
     <div class="top-right">
       <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
       <a class="pill-btn wide-only" href="app.html">Tasks app</a>
       <a class="pill-btn wide-only" href="budget.html">Budget app</a>
       <a class="pill-btn wide-only" href="weather.html">Weather</a>
@@ -53,7 +55,7 @@
       <a class="rail-feature" href="sheets.html" aria-label="Open Velith Sheets, the flagship spreadsheet app">
         <span class="rf-kicker">Featured app</span>
         <span class="rf-title">Velith Sheets</span>
-        <span class="rf-sub">A real spreadsheet, compiled to Wasm in Velith. Formulas, ranges, CSV &rarr;</span>
+        <span class="rf-sub">The flagship app: formulas, formatting, fill handle, resizable rows &amp; columns, CSV &rarr;</span>
       </a>
       <nav aria-label="Demos">
         <button type="button" data-demo="calculator" aria-current="true"><span class="n" aria-hidden="true">01</span>Calculator</button>
@@ -70,7 +72,7 @@
       </nav>
       <div class="rail-foot">
         Press <kbd>1</kbd> to <kbd>9</kbd> or click a demo to switch.<br>
-        <a href="sheets.html"><strong>Velith Sheets</strong></a> · <a href="app.html">Tasks app</a> · <a href="budget.html">Budget app</a> · <a href="weather.html">Weather</a> · <a href="todo.html">Todo CLI</a> · <a href="errors.html">Error handling</a> · <a href="language-v019.html">Language v0.19</a> · <a href="wordfreq.html">Word frequency</a> · <a href="playground.html">Playground</a><br>
+        <a href="sheets.html"><strong>Velith Sheets</strong></a> · <a href="learn.html">Learn</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="app.html">Tasks app</a> · <a href="budget.html">Budget app</a> · <a href="weather.html">Weather</a> · <a href="todo.html">Todo CLI</a> · <a href="errors.html">Error handling</a> · <a href="language-v019.html">Language v0.19</a> · <a href="wordfreq.html">Word frequency</a> · <a href="playground.html">Playground</a><br>
         <a href="packages.html">Packages</a> · <a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
@@ -82,7 +84,8 @@
         <p class="kicker">01 / Run in your browser</p>
         <h1 class="display" id="title-calculator">Small things, <em>compiled.</em></h1>
         <p class="lead">Eleven small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers, or open the flagship app.</p>
-        <p class="flagship"><a href="sheets.html"><span class="fl-kicker">Featured app</span><strong>Velith Sheets</strong> &mdash; a working spreadsheet with formulas, ranges, CSV and browser storage, written in Velith and compiled to WebAssembly. <span class="fl-go">Open Velith Sheets &rarr;</span></a></p>
+        <p class="flagship"><a href="sheets.html"><span class="fl-kicker">Start here · Featured app</span><strong>Velith Sheets</strong> &mdash; the flagship spreadsheet written in Velith and compiled to WebAssembly: formulas, ranges, bold/italic/right-align, number formats, a fill handle that rewrites relative references, drag-to-resize rows and columns, copy/paste rewriting, CSV and browser storage. <span class="fl-go">Open Velith Sheets &rarr;</span></a></p>
+        <p class="flagship"><a href="learn.html"><span class="fl-kicker">New · Guided path</span><strong>Learn Velith</strong> &mdash; thirteen short steps that compile and run in the page, from hello world to a full program. <span class="fl-go">Start the tutorial &rarr;</span></a> <a href="benchmarks.html" style="margin-top:8px"><span class="fl-kicker">Measured</span><strong>Benchmarks</strong> &mdash; Velith native vs gcc -O2 C vs Node.js on one machine, with the gaps shown plainly. <span class="fl-go">See the numbers &rarr;</span></a></p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/calculator.vel">calculator.vel source</a> · <a href="calculator.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">

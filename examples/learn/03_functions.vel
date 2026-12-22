@@ -1,0 +1,13 @@
+// Step 3: functions take typed values and return a typed result.
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+fn greet(name: String) -> String {
+    return "Hello, " + name + "!"
+}
+
+fn main() {
+    print("add(2, 3) = " + from_int(add(2, 3)))
+    print(greet("Velith"))
+}

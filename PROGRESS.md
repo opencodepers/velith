@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.20.0).
+Last update: 2026-12-22 (v0.21.0).
 
 ## Current phase
 
@@ -73,8 +73,27 @@ formula engine (`=` formulas, refs, ranges, functions, propagating errors,
 TSV copy/paste, localStorage and undo/redo, plus ten `web` APIs, enum `_`
 placeholders, `-lm`, a Wasm `Map`/`Set` struct-clone fix and an eleventh
 playground preset.
+v0.21 gives the site a path after Sheets: a 13-step guided **Learn** page
+whose snippets are compiled and run by a build script, **honest benchmarks**
+on one machine with build/run/RSS numbers and plain explanations of the gaps,
+and **Sheets polish** (bold/italic/right-align, number formats, fill handle
+with relative rewriting, drag row/column resizing, copy/paste rewriting and
+a saved layout).
+
 
 ## Done
+
+- v0.21.0: guided Learn tutorial (`docs/learn.html`, `docs/learn.js`,
+  `docs/learn-data.js`, 13 `examples/learn/*.vel`, `scripts/build_learn.mjs`),
+  playground `?source=` loading, honest one-machine benchmarks
+  (`docs/benchmarks.html`, `scripts/bench.mjs`, `benchmarks/` matching
+  Velith/C/Node programs plus `runner.c`; every output verified equal;
+  Wasm kept separate) and Sheets polish: engine style flags and number
+  formats, `rewrite_formula`, `fill_rect`, `paste_tsv_from`, `#REF!` literals,
+  app formatting toolbar, fill handle, resizable headers with
+  `velith-sheets-layout-v1`, copy/paste relative rewriting; `web` pointer
+  APIs `event_x`, `event_y`, `capture`, `element_at`; 15 engine tests,
+  `v021.test.ts` (3 tests) and extended demo checks.
 
 - v0.20.0: flagship **Velith Sheets** spreadsheet app. Pure Velith engine in
   `demos/sheets_engine.vel`: recursive-descent formula parser and evaluator

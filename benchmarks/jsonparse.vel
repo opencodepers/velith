@@ -1,0 +1,40 @@
+// Parse the generated JSON document and checksum selected fields, 3 passes.
+import std::io as io
+import std::json as json
+
+fn main() {
+    let text = io::read_file("benchmarks/bench_input.json").expect("read bench_input.json")
+    let reps = 3
+    var checksum = 0
+    var records = 0
+    var rep = 0
+    while rep < reps {
+        let doc = json::parse(text).expect("parse bench_input.json")
+        let items = match doc {
+            json::Json::Array(xs) => xs,
+            json::Json::Null => [],
+            json::Json::Bool(_) => [],
+            json::Json::Number(_) => [],
+            json::Json::String(_) => [],
+            json::Json::Object(_) => [],
+        }
+        records = len(items)
+        var i = 0
+        while i < records {
+            let item = items[i]
+            let id = int(json::as_number(json::get(item, "id")))
+            let score = int(json::as_number(json::get(item, "score")))
+            let name = json::as_string(json::get(item, "name"))
+            let active = json::as_bool(json::get(item, "active"))
+            let tags = json::get(item, "tags")
+            var flag = 0
+            if active {
+                flag = 1
+            }
+            checksum = (checksum + id + score + len(name) + flag + json::length(tags)) % 1000000007
+            i = i + 1
+        }
+        rep = rep + 1
+    }
+    print("jsonparse records={records * reps} checksum={checksum}")
+}

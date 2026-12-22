@@ -1,0 +1,4 @@
+// Step 1: every Velith program starts at main.
+fn main() {
+    print("Hello, Velith!")
+}

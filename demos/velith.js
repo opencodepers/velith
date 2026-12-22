@@ -457,7 +457,7 @@
             return;
           }
           lastEvent = ev || null;
-          var targetEl = (ev && ev.currentTarget) ? ev.currentTarget : el;
+          var targetEl = (ev && ev.target) ? ev.target : ((ev && ev.currentTarget) ? ev.currentTarget : el);
           var targetHandle = handleFor(targetEl);
           if (fn.length >= 1) fn(targetHandle);
           else fn();
@@ -504,6 +504,26 @@
       },
       web_event_alt: function () {
         return lastEvent && lastEvent.altKey ? 1 : 0;
+      },
+      web_event_x: function () {
+        return BigInt(lastEvent && lastEvent.clientX != null ? Math.round(Number(lastEvent.clientX)) : 0);
+      },
+      web_event_y: function () {
+        return BigInt(lastEvent && lastEvent.clientY != null ? Math.round(Number(lastEvent.clientY)) : 0);
+      },
+      web_capture: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        try {
+          if (el && typeof el.setPointerCapture === "function" && lastEvent && lastEvent.pointerId != null) el.setPointerCapture(lastEvent.pointerId);
+        } catch (e) {}
+      },
+      web_element_at: function (x, y) {
+        var el = null;
+        try {
+          if (doc && typeof doc.elementFromPoint === "function") el = doc.elementFromPoint(Number(x), Number(y));
+        } catch (e) {}
+        if (!el && doc && doc.body) el = doc.body;
+        return handleFor(el);
       },
       web_prevent_default: function () {
         if (lastEvent && typeof lastEvent.preventDefault === "function") lastEvent.preventDefault();

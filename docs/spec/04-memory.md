@@ -16,6 +16,13 @@ its leak harness are in [18-native-memory.md](18-native-memory.md). The
 automatic manager description below is the original phase 2 design and is
 marked planned where not yet built.
 
+v0.21 adds no new memory rules. Sheets cell styles are a
+`Map<String, String>` on the existing `Sheet` struct and the new
+`rewrite_formula`/`fill_rect`/`paste_tsv_from` helpers build and replace
+ordinary Velith strings and lists; `web::capture` and `web::element_at` only
+look up existing `Node` handles in the loader table. The same reference
+counting and free rules apply on both back ends.
+
 ## Principles
 
 1. **Safe by default.** Safe Velith code cannot read freed memory, read past

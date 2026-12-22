@@ -76,26 +76,46 @@ fn rect_bounds(ui: List<Int>) -> List<Int> {
     return [r1, c1, r2, c2]
 }
 
-fn paint_cell_class(r: Int, c: Int, isActive: Bool) {
-    let node = web::by_id("cell-" + se::cell_name(c, r + 1))
-    if isActive {
-        web::set_attr(node, "class", "sh-cell sh-sel sh-active")
-    } else {
-        web::set_attr(node, "class", "sh-cell sh-sel")
-    }
+fn is_in_rect(ui: List<Int>, r: Int, c: Int) -> Bool {
+    let b = rect_bounds(ui)
+    return r >= b[0] && r <= b[2] && c >= b[1] && c <= b[3]
 }
 
-fn clear_rect(r1: Int, c1: Int, r2: Int, c2: Int) {
-    var r = r1
-    while r <= r2 {
-        var c = c1
-        while c <= c2 {
-            let node = web::by_id("cell-" + se::cell_name(c, r + 1))
-            web::set_attr(node, "class", "sh-cell")
-            c = c + 1
-        }
-        r = r + 1
+fn cell_class(sheet: se::Sheet, ui: List<Int>, r: Int, c: Int) -> String {
+    let addr = se::cell_name(c, r + 1)
+    let st = se::style_of(sheet, addr)
+    var cls = "sh-cell"
+    if contains(st, "b") {
+        cls = cls + " sh-b"
     }
+    if contains(st, "i") {
+        cls = cls + " sh-i"
+    }
+    if contains(st, "r") {
+        cls = cls + " sh-r"
+    }
+    if is_in_rect(ui, r, c) {
+        cls = cls + " sh-sel"
+        if r == ui[0] && c == ui[1] {
+            cls = cls + " sh-active"
+        }
+    }
+    return cls
+}
+
+fn paint_cell_class(sheet: se::Sheet, ui: List<Int>, r: Int, c: Int) {
+    let node = web::by_id("cell-" + se::cell_name(c, r + 1))
+    web::set_attr(node, "class", cell_class(sheet, ui, r, c))
+}
+
+fn num_label(style: String) -> String {
+    if contains(style, "f") {
+        return "0.00"
+    }
+    if contains(style, "t") {
+        return "#,##0"
+    }
+    return "General"
 }
 
 fn apply_selection(sheet: se::Sheet, ui: List<Int>) {
@@ -103,19 +123,27 @@ fn apply_selection(sheet: se::Sheet, ui: List<Int>) {
     let oldC1 = ui[5]
     let oldR2 = ui[6]
     let oldC2 = ui[7]
-    if oldR1 >= 0 {
-        clear_rect(oldR1, oldC1, oldR2, oldC2)
-    }
     let b = rect_bounds(ui)
     let r1 = b[0]
     let c1 = b[1]
     let r2 = b[2]
     let c2 = b[3]
+    if oldR1 >= 0 {
+        var r = oldR1
+        while r <= oldR2 {
+            var c = oldC1
+            while c <= oldC2 {
+                paint_cell_class(sheet, ui, r, c)
+                c = c + 1
+            }
+            r = r + 1
+        }
+    }
     var r = r1
     while r <= r2 {
         var c = c1
         while c <= c2 {
-            paint_cell_class(r, c, r == ui[0] && c == ui[1])
+            paint_cell_class(sheet, ui, r, c)
             c = c + 1
         }
         r = r + 1
@@ -138,6 +166,29 @@ fn apply_selection(sheet: se::Sheet, ui: List<Int>) {
             start + ":" + end + " · " + from_int(count) + " cells",
         )
     }
+    let handle = web::by_id("sheet-fill-handle")
+    web::set_attr(
+        handle,
+        "style",
+        "grid-column: " + from_int(ui[1] + 2) + "; grid-row: " + from_int(ui[0] + 2) + ";",
+    )
+    let st = se::style_of(sheet, activeAddr)
+    if contains(st, "b") {
+        web::set_attr(web::by_id("sheet-bold"), "class", "sh-btn on")
+    } else {
+        web::set_attr(web::by_id("sheet-bold"), "class", "sh-btn")
+    }
+    if contains(st, "i") {
+        web::set_attr(web::by_id("sheet-italic"), "class", "sh-btn on")
+    } else {
+        web::set_attr(web::by_id("sheet-italic"), "class", "sh-btn")
+    }
+    if contains(st, "r") {
+        web::set_attr(web::by_id("sheet-align"), "class", "sh-btn on")
+    } else {
+        web::set_attr(web::by_id("sheet-align"), "class", "sh-btn")
+    }
+    web::set_text(web::by_id("sheet-numfmt"), "Number: " + num_label(st))
 }
 
 fn focus_active(ui: List<Int>) {
@@ -146,14 +197,15 @@ fn focus_active(ui: List<Int>) {
     web::select(node)
 }
 
-fn paint_grid(sheet: se::Sheet) {
+fn paint_grid(sheet: se::Sheet, ui: List<Int>) {
     var r = 1
     while r <= rows() {
         var c = 0
         while c < cols() {
             let addr = se::cell_name(c, r)
             let node = web::by_id("cell-" + addr)
-            web::set_value(node, se::get_display(sheet, addr))
+            web::set_value(node, se::get_display_styled(sheet, addr))
+            web::set_attr(node, "class", cell_class(sheet, ui, r - 1, c))
             c = c + 1
         }
         r = r + 1
@@ -165,14 +217,14 @@ fn commit_cell(target: Node, sheet: se::Sheet, ui: List<Int>) -> Bool {
     if addr == "" {
         return false
     }
-    let oldDisplay = se::get_display(sheet, addr)
+    let oldDisplay = se::get_display_styled(sheet, addr)
     let entered = web::get_value(target)
     if entered == oldDisplay {
         return false
     }
     se::set_cell(sheet, addr, entered)
     set_save_state(sheet)
-    paint_grid(sheet)
+    paint_grid(sheet, ui)
     set_status("Edited " + addr + " · " + from_int(se::sheet_cell_count(sheet)) + " filled cells")
     return true
 }
@@ -203,7 +255,7 @@ fn goto_last_used(sheet: se::Sheet, ui: List<Int>, extend: Bool) {
 fn do_undo(sheet: se::Sheet, ui: List<Int>) {
     if se::undo_sheet(sheet) {
         set_save_state(sheet)
-        paint_grid(sheet)
+        paint_grid(sheet, ui)
         apply_selection(sheet, ui)
         set_status("Undo")
     } else {
@@ -214,7 +266,7 @@ fn do_undo(sheet: se::Sheet, ui: List<Int>) {
 fn do_redo(sheet: se::Sheet, ui: List<Int>) {
     if se::redo_sheet(sheet) {
         set_save_state(sheet)
-        paint_grid(sheet)
+        paint_grid(sheet, ui)
         apply_selection(sheet, ui)
         set_status("Redo")
     } else {
@@ -226,8 +278,15 @@ fn copy_selection(sheet: se::Sheet, ui: List<Int>) {
     let b = rect_bounds(ui)
     let count = (b[2] - b[0] + 1) * (b[3] - b[1] + 1)
     let tsv = se::range_tsv(sheet, b[0], b[1], b[2], b[3])
+    list_set(ui, 8, b[0])
+    list_set(ui, 9, b[1])
+    list_set(ui, 10, 1)
+    list_set(ui, 22, b[0])
+    list_set(ui, 23, b[1])
+    list_set(ui, 24, b[2])
+    list_set(ui, 25, b[3])
     if web::copy_text(tsv) {
-        set_status("Copied " + from_int(count) + " cells as tab-separated text")
+        set_status("Copied " + from_int(count) + " cells · relative refs rewrite on paste")
     } else {
         set_status("Clipboard write was blocked; CSV export is available")
     }
@@ -265,7 +324,13 @@ fn apply_paste(sheet: se::Sheet, ui: List<Int>, text: String) {
     }
     let startR = ui[0]
     let startC = ui[1]
-    se::paste_tsv(sheet, startR, startC, text)
+    let copied = se::range_tsv(sheet, ui[22], ui[23], ui[24], ui[25])
+    if ui[10] == 1 && text == copied {
+        se::paste_tsv_from(sheet, ui[8], ui[9], startR, startC, text)
+    } else {
+        se::paste_tsv(sheet, startR, startC, text)
+    }
+    list_set(ui, 10, 0)
     let size = tsv_size(text)
     let endR = clamp_row(startR + size[0] - 1)
     let endC = clamp_col(startC + size[1] - 1)
@@ -274,7 +339,7 @@ fn apply_paste(sheet: se::Sheet, ui: List<Int>, text: String) {
     list_set(ui, 0, endR)
     list_set(ui, 1, endC)
     set_save_state(sheet)
-    paint_grid(sheet)
+    paint_grid(sheet, ui)
     apply_selection(sheet, ui)
     focus_active(ui)
     set_status("Pasted " + from_int(size[0]) + " rows × " + from_int(size[1]) + " columns")
@@ -369,7 +434,7 @@ fn handle_cell_key(target: Node, sheet: se::Sheet, ui: List<Int>) {
     if key == "Escape" {
         web::prevent_default
         let addr = web::get_attr(target, "data-addr")
-        web::set_value(target, se::get_display(sheet, addr))
+        web::set_value(target, se::get_display_styled(sheet, addr))
         apply_selection(sheet, ui)
         return
     }
@@ -437,7 +502,7 @@ fn handle_formula_key(target: Node, sheet: se::Sheet, ui: List<Int>) {
         if val != se::get_raw(sheet, addr) {
             se::set_cell(sheet, addr, val)
             set_save_state(sheet)
-            paint_grid(sheet)
+            paint_grid(sheet, ui)
             set_status("Edited " + addr + " from the formula bar")
         }
         apply_selection(sheet, ui)
@@ -455,7 +520,7 @@ fn handle_formula_change(target: Node, sheet: se::Sheet, ui: List<Int>) {
     if val != se::get_raw(sheet, addr) {
         se::set_cell(sheet, addr, val)
         set_save_state(sheet)
-        paint_grid(sheet)
+        paint_grid(sheet, ui)
         apply_selection(sheet, ui)
         set_status("Edited " + addr + " from the formula bar")
     }
@@ -464,7 +529,7 @@ fn handle_formula_change(target: Node, sheet: se::Sheet, ui: List<Int>) {
 fn do_new(sheet: se::Sheet, ui: List<Int>) {
     se::clear_sheet(sheet)
     set_save_state(sheet)
-    paint_grid(sheet)
+    paint_grid(sheet, ui)
     list_set(ui, 0, 0)
     list_set(ui, 1, 0)
     list_set(ui, 2, 0)
@@ -516,7 +581,7 @@ fn do_import_csv(sheet: se::Sheet, ui: List<Int>) {
     se::push_undo(sheet)
     se::import_csv(sheet, text)
     set_save_state(sheet)
-    paint_grid(sheet)
+    paint_grid(sheet, ui)
     list_set(ui, 0, 0)
     list_set(ui, 1, 0)
     list_set(ui, 2, 0)
@@ -537,6 +602,288 @@ fn do_copy_csv_text() {
     } else {
         set_status("Clipboard write was blocked; select the text and copy it")
     }
+}
+
+fn layout_key() -> String {
+    return "velith-sheets-layout-v1"
+}
+
+fn default_col_w() -> List<Int> {
+    let xs: List<Int> = []
+    var i = 0
+    while i < cols() {
+        push(xs, 88)
+        i = i + 1
+    }
+    return xs
+}
+
+fn default_row_h() -> List<Int> {
+    let xs: List<Int> = []
+    var i = 0
+    while i < rows() {
+        push(xs, 28)
+        i = i + 1
+    }
+    return xs
+}
+
+fn clamp_col_size(n: Int) -> Int {
+    if n < 40 {
+        return 40
+    }
+    if n > 360 {
+        return 360
+    }
+    return n
+}
+
+fn clamp_row_size(n: Int) -> Int {
+    if n < 18 {
+        return 18
+    }
+    if n > 140 {
+        return 140
+    }
+    return n
+}
+
+fn apply_layout(grid: Node, colW: List<Int>, rowH: List<Int>) {
+    var css = "grid-template-columns: 46px"
+    for w in colW {
+        css = css + " " + from_int(w) + "px"
+    }
+    css = css + "; grid-template-rows: 28px"
+    for h in rowH {
+        css = css + " " + from_int(h) + "px"
+    }
+    web::set_attr(grid, "style", css)
+}
+
+fn save_layout(colW: List<Int>, rowH: List<Int>) {
+    var widths = ""
+    var i = 0
+    while i < len(colW) {
+        if i > 0 {
+            widths = widths + ","
+        }
+        widths = widths + from_int(colW[i])
+        i = i + 1
+    }
+    var heights = ""
+    i = 0
+    while i < len(rowH) {
+        if i > 0 {
+            heights = heights + ","
+        }
+        heights = heights + from_int(rowH[i])
+        i = i + 1
+    }
+    web::storage_set(layout_key(), widths + "\n" + heights)
+}
+
+fn load_layout(colW: List<Int>, rowH: List<Int>) {
+    let saved = web::storage_get(layout_key())
+    if saved == "" {
+        return
+    }
+    let lines = split(saved, "\n")
+    if len(lines) >= 2 {
+        let ws = split(lines[0], ",")
+        var i = 0
+        while i < len(ws) && i < cols() {
+            let n = clamp_col_size(parse_int_or(ws[i], 88))
+            list_set(colW, i, n)
+            i = i + 1
+        }
+        let hs = split(lines[1], ",")
+        i = 0
+        while i < len(hs) && i < rows() {
+            let n = clamp_row_size(parse_int_or(hs[i], 28))
+            list_set(rowH, i, n)
+            i = i + 1
+        }
+    }
+}
+
+fn format_toggle(sheet: se::Sheet, ui: List<Int>, flag: String, label: String) {
+    let b = rect_bounds(ui)
+    se::push_undo(sheet)
+    var r = b[0]
+    while r <= b[2] {
+        var c = b[1]
+        while c <= b[3] {
+            se::style_toggle(sheet, se::cell_name(c, r + 1), flag)
+            c = c + 1
+        }
+        r = r + 1
+    }
+    set_save_state(sheet)
+    paint_grid(sheet, ui)
+    apply_selection(sheet, ui)
+    set_status(label + " applied to " + from_int((b[2] - b[0] + 1) * (b[3] - b[1] + 1)) + " cells")
+}
+
+fn format_number(sheet: se::Sheet, ui: List<Int>) {
+    let activeAddr = se::cell_name(ui[1], ui[0] + 1)
+    let st = se::style_of(sheet, activeAddr)
+    var next = 0
+    if contains(st, "t") {
+        next = 2
+    } else if contains(st, "f") {
+        next = 0
+    } else {
+        next = 1
+    }
+    let b = rect_bounds(ui)
+    se::push_undo(sheet)
+    var r = b[0]
+    while r <= b[2] {
+        var c = b[1]
+        while c <= b[3] {
+            se::style_set_number(sheet, se::cell_name(c, r + 1), next)
+            c = c + 1
+        }
+        r = r + 1
+    }
+    set_save_state(sheet)
+    paint_grid(sheet, ui)
+    apply_selection(sheet, ui)
+    let label = if next == 2 {
+        "Fixed 2 decimals"
+    } else {
+        if next == 1 { "Thousands separators" } else { "General" }
+    }
+    set_status("Number format: " + label)
+}
+
+fn handle_grid_down(
+    target: Node,
+    sheet: se::Sheet,
+    ui: List<Int>,
+    colW: List<Int>,
+    rowH: List<Int>,
+) {
+    if ui[15] == 1 || ui[18] != 0 {
+        return
+    }
+    let resize = web::get_attr(target, "data-resize")
+    if resize != "" {
+        let idx = parse_int_or(web::get_attr(target, "data-index"), 0)
+        if resize == "col" && idx >= 0 && idx < cols() {
+            list_set(ui, 18, 1)
+            list_set(ui, 19, idx)
+            list_set(ui, 20, web::event_x)
+            list_set(ui, 21, colW[idx])
+            web::capture(target)
+            set_status("Drag to resize column " + se::col_name(idx))
+        } else if resize == "row" && idx >= 0 && idx < rows() {
+            list_set(ui, 18, 2)
+            list_set(ui, 19, idx)
+            list_set(ui, 20, web::event_y)
+            list_set(ui, 21, rowH[idx])
+            web::capture(target)
+            set_status("Drag to resize row " + from_int(idx + 1))
+        }
+        return
+    }
+    if web::get_attr(target, "data-fill") == "1" {
+        let b = rect_bounds(ui)
+        list_set(ui, 11, b[0])
+        list_set(ui, 12, b[1])
+        list_set(ui, 13, b[2])
+        list_set(ui, 14, b[3])
+        list_set(ui, 15, 1)
+        list_set(ui, 16, b[2])
+        list_set(ui, 17, b[3])
+        set_status("Drag over cells to fill; relative references rewrite")
+    }
+}
+
+fn handle_grid_move(
+    target: Node,
+    sheet: se::Sheet,
+    ui: List<Int>,
+    colW: List<Int>,
+    rowH: List<Int>,
+) {
+    if ui[18] == 1 {
+        let nw = clamp_col_size(ui[21] + web::event_x - ui[20])
+        list_set(colW, ui[19], nw)
+        apply_layout(web::by_id("sheet-grid"), colW, rowH)
+        set_status("Column " + se::col_name(ui[19]) + " width " + from_int(nw) + "px")
+        return
+    }
+    if ui[18] == 2 {
+        let nh = clamp_row_size(ui[21] + web::event_y - ui[20])
+        list_set(rowH, ui[19], nh)
+        apply_layout(web::by_id("sheet-grid"), colW, rowH)
+        set_status("Row " + from_int(ui[19] + 1) + " height " + from_int(nh) + "px")
+        return
+    }
+    if ui[15] == 1 {
+        let hit = web::element_at(web::event_x, web::event_y)
+        let addr = web::get_attr(hit, "data-addr")
+        let canon = se::parse_ref(addr)
+        if canon != "" {
+            let parts = se::ref_parts(canon)
+            list_set(ui, 16, parts.1 - 1)
+            list_set(ui, 17, parts.0)
+            set_status("Fill to " + canon + " · release to apply")
+        }
+    }
+}
+
+fn handle_grid_up(target: Node, sheet: se::Sheet, ui: List<Int>, colW: List<Int>, rowH: List<Int>) {
+    if ui[18] != 0 {
+        let kind = ui[18]
+        let idx = ui[19]
+        list_set(ui, 18, 0)
+        apply_layout(web::by_id("sheet-grid"), colW, rowH)
+        save_layout(colW, rowH)
+        if kind == 1 {
+            set_status(
+                "Column " + se::col_name(idx) + " width " + from_int(colW[idx]) + "px · saved",
+            )
+        } else {
+            set_status("Row " + from_int(idx + 1) + " height " + from_int(rowH[idx]) + "px · saved")
+        }
+        return
+    }
+    if ui[15] != 1 {
+        return
+    }
+    list_set(ui, 15, 0)
+    let hit = web::element_at(web::event_x, web::event_y)
+    let addr = web::get_attr(hit, "data-addr")
+    let canon = se::parse_ref(addr)
+    if canon == "" {
+        set_status("Fill cancelled")
+        return
+    }
+    let parts = se::ref_parts(canon)
+    let dr = parts.1 - 1
+    let dc = parts.0
+    let sR1 = ui[11]
+    let sC1 = ui[12]
+    let sR2 = ui[13]
+    let sC2 = ui[14]
+    if dr < sR1 || dc < sC1 || dr <= sR2 && dc <= sC2 {
+        set_status("Fill cancelled: drag down or right past the selection")
+        return
+    }
+    let tR2 = max_i(sR2, clamp_row(dr))
+    let tC2 = max_i(sC2, clamp_col(dc))
+    let filled = se::fill_rect(sheet, sR1, sC1, sR2, sC2, sR1, sC1, tR2, tC2)
+    list_set(ui, 2, sR1)
+    list_set(ui, 3, sC1)
+    list_set(ui, 0, tR2)
+    list_set(ui, 1, tC2)
+    set_save_state(sheet)
+    paint_grid(sheet, ui)
+    apply_selection(sheet, ui)
+    focus_active(ui)
+    set_status("Filled " + from_int(filled) + " cells with rewritten references")
 }
 
 fn seed_demo(sheet: se::Sheet) {
@@ -565,6 +912,14 @@ fn seed_demo(sheet: se::Sheet) {
     se::set_cell(sheet, "A9", "Order 10+?")
     se::set_cell(sheet, "D9", "=IF(D6>=10, \"yes\", \"no\")")
     se::set_cell(sheet, "A11", "Tip: edit a cell, type =SUM(D2:D4) or press Ctrl+C / Ctrl+V")
+    se::style_set_raw(sheet, "A1", "b")
+    se::style_set_raw(sheet, "B1", "b")
+    se::style_set_raw(sheet, "C1", "b")
+    se::style_set_raw(sheet, "D1", "b")
+    se::style_set_raw(sheet, "D2", "f")
+    se::style_set_raw(sheet, "D3", "f")
+    se::style_set_raw(sheet, "D4", "f")
+    se::style_set_raw(sheet, "D6", "bf")
     se::clear_history(sheet)
     se::recalc_all(sheet)
 }
@@ -644,11 +999,44 @@ fn sheets_bench_edit(cell_count: Int, edits: Int) -> Int {
 
 fn main() {
     let sheet = se::new_sheet
-    // ui: [activeR, activeC, anchorR, anchorC, prevR1, prevC1, prevR2, prevC2]
-    let ui: List<Int> = [0, 0, 0, 0, -1, -1, -1, -1]
+    // ui: [activeR, activeC, anchorR, anchorC, prevR1, prevC1, prevR2, prevC2,
+    //      copySrcR, copySrcC, internalCopy, fillSrcR1, fillSrcC1, fillSrcR2, fillSrcC2,
+    //      fillDrag, fillDstR, fillDstC, resizeKind, resizeIndex, resizeStartPos, resizeStartSize]
+    let ui: List<Int> = [
+        0,
+        0,
+        0,
+        0,
+        -1,
+        -1,
+        -1,
+        -1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ]
+    let colW = default_col_w()
+    let rowH = default_row_h()
+    load_layout(colW, rowH)
     load_sheet(sheet)
     let grid = web::by_id("sheet-grid")
     web::clear_children(grid)
+    apply_layout(grid, colW, rowH)
     let corner = web::create("div")
     web::set_attr(corner, "class", "sh-corner")
     web::append(grid, corner)
@@ -656,7 +1044,16 @@ fn main() {
     while c < cols() {
         let head = web::create("div")
         web::set_attr(head, "class", "sh-col")
-        web::set_text(head, se::col_name(c))
+        web::set_attr(head, "data-col", from_int(c))
+        let label = web::create("span")
+        web::set_text(label, se::col_name(c))
+        web::append(head, label)
+        let grip = web::create("i")
+        web::set_attr(grip, "class", "sh-grip sh-grip-x")
+        web::set_attr(grip, "data-resize", "col")
+        web::set_attr(grip, "data-index", from_int(c))
+        web::set_attr(grip, "aria-hidden", "true")
+        web::append(head, grip)
         web::append(grid, head)
         c = c + 1
     }
@@ -667,7 +1064,16 @@ fn main() {
     while r <= rows() {
         let rh = web::create("div")
         web::set_attr(rh, "class", "sh-rh")
-        web::set_text(rh, from_int(r))
+        web::set_attr(rh, "data-row", from_int(r - 1))
+        let rlabel = web::create("span")
+        web::set_text(rlabel, from_int(r))
+        web::append(rh, rlabel)
+        let rgrip = web::create("i")
+        web::set_attr(rgrip, "class", "sh-grip sh-grip-y")
+        web::set_attr(rgrip, "data-resize", "row")
+        web::set_attr(rgrip, "data-index", from_int(r - 1))
+        web::set_attr(rgrip, "aria-hidden", "true")
+        web::append(rh, rgrip)
         web::append(grid, rh)
         var cc = 0
         while cc < cols() {
@@ -688,7 +1094,19 @@ fn main() {
         }
         r = r + 1
     }
-    paint_grid(sheet)
+    let fillHandle = web::create("div")
+    web::set_attr(fillHandle, "id", "sheet-fill-handle")
+    web::set_attr(fillHandle, "class", "sh-fill-handle")
+    web::set_attr(fillHandle, "data-fill", "1")
+    web::set_attr(fillHandle, "aria-label", "Fill handle: drag down or right to fill cells")
+    web::append(grid, fillHandle)
+    let on_grid_down = fn (target: Node) { handle_grid_down(target, sheet, ui, colW, rowH) }
+    let on_grid_move = fn (target: Node) { handle_grid_move(target, sheet, ui, colW, rowH) }
+    let on_grid_up = fn (target: Node) { handle_grid_up(target, sheet, ui, colW, rowH) }
+    web::on(grid, "pointerdown", on_grid_down)
+    web::on(grid, "pointermove", on_grid_move)
+    web::on(grid, "pointerup", on_grid_up)
+    paint_grid(sheet, ui)
     apply_selection(sheet, ui)
     // Toolbar and formula bar handlers.
     let on_new = fn (target: Node) { do_new(sheet, ui) }
@@ -703,6 +1121,10 @@ fn main() {
     let on_io_close = fn (target: Node) { hide_io() }
     let on_formula_key = fn (target: Node) { handle_formula_key(target, sheet, ui) }
     let on_formula_change = fn (target: Node) { handle_formula_change(target, sheet, ui) }
+    let on_bold = fn (target: Node) { format_toggle(sheet, ui, "b", "Bold") }
+    let on_italic = fn (target: Node) { format_toggle(sheet, ui, "i", "Italic") }
+    let on_align = fn (target: Node) { format_toggle(sheet, ui, "r", "Right align") }
+    let on_numfmt = fn (target: Node) { format_number(sheet, ui) }
     web::on(web::by_id("sheet-new"), "click", on_new)
     web::on(web::by_id("sheet-undo"), "click", on_undo)
     web::on(web::by_id("sheet-redo"), "click", on_redo)
@@ -715,6 +1137,10 @@ fn main() {
     web::on(web::by_id("sheet-io-close"), "click", on_io_close)
     web::on(web::by_id("sheet-formula"), "keydown", on_formula_key)
     web::on(web::by_id("sheet-formula"), "change", on_formula_change)
+    web::on(web::by_id("sheet-bold"), "click", on_bold)
+    web::on(web::by_id("sheet-italic"), "click", on_italic)
+    web::on(web::by_id("sheet-align"), "click", on_align)
+    web::on(web::by_id("sheet-numfmt"), "click", on_numfmt)
     set_save_state(sheet)
     set_status("Ready · 80 rows × 26 columns · click a cell or use arrows")
 }

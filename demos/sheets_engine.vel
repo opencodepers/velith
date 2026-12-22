@@ -47,6 +47,7 @@ struct Sheet {
     undo: List<String>,
     redo: List<String>,
     deps: Map<String, String>,
+    styles: Map<String, String>,
 }
 
 struct PState {
@@ -148,6 +149,7 @@ fn new_sheet() -> Sheet {
     let undo: List<String> = []
     let redo: List<String> = []
     let deps: Map<String, String> = Map::new()
+    let styles: Map<String, String> = Map::new()
     return Sheet {
         raws: raws,
         roots: roots,
@@ -157,6 +159,7 @@ fn new_sheet() -> Sheet {
         undo: undo,
         redo: redo,
         deps: deps,
+        styles: styles,
     }
 }
 
@@ -496,6 +499,16 @@ fn lex_formula(src: String) -> List<Token> {
             let text = slice(src, start, i)
             let value = parse_float_or(text, 0.0)
             push(toks, Token::TokNum(value))
+        } else if ch == "#" {
+            let start = i
+            i = i + 1
+            while i < n && char_at(src, i) != "!" {
+                i = i + 1
+            }
+            if i < n {
+                i = i + 1
+            }
+            push(toks, Token::TokOp(slice(src, start, i)))
         } else if is_ident_char(ch) {
             let start = i
             while i < n && is_ident_char(char_at(src, i)) {
@@ -637,6 +650,10 @@ fn p_primary(p: PState) -> Int {
     }
     if kind == 4 {
         let o = tok_op(tok)
+        if starts_with(o, "#") {
+            p_advance(p)
+            return p_push(p, Expr::Bad(o))
+        }
         if o == "(" {
             p_advance(p)
             let inner = p_expr(p)
@@ -1373,6 +1390,10 @@ fn serialize_sheet(sheet: Sheet) -> String {
         let raw = sheet.raws.get_or(addr, "")
         out = out + addr + "\t" + escape_field(raw) + "\n"
     }
+    for addr in sheet.styles.keys() {
+        let style = sheet.styles.get_or(addr, "")
+        out = out + "!" + addr + "\t" + escape_field(style) + "\n"
+    }
     return out
 }
 
@@ -1432,6 +1453,7 @@ fn restore_snapshot(sheet: Sheet, text: String) {
     sheet.values.clear()
     sheet.status.clear()
     sheet.deps.clear()
+    sheet.styles.clear()
     if text == "" {
         return
     }
@@ -1440,10 +1462,18 @@ fn restore_snapshot(sheet: Sheet, text: String) {
         if line != "" {
             let tab = index_of(line, "\t")
             if tab > 0 {
-                let addr = slice(line, 0, tab)
-                let raw = unescape_field(slice(line, tab + 1, len(line)))
-                if raw != "" && parse_ref(addr) != "" {
-                    set_raw_internal(sheet, addr, raw)
+                if starts_with(line, "!") {
+                    let addr = slice(line, 1, tab)
+                    let style = unescape_field(slice(line, tab + 1, len(line)))
+                    if style != "" && parse_ref(addr) != "" {
+                        sheet.styles.insert(addr, style)
+                    }
+                } else {
+                    let addr = slice(line, 0, tab)
+                    let raw = unescape_field(slice(line, tab + 1, len(line)))
+                    if raw != "" && parse_ref(addr) != "" {
+                        set_raw_internal(sheet, addr, raw)
+                    }
                 }
             }
         }
@@ -1467,6 +1497,7 @@ fn clear_sheet(sheet: Sheet) {
     sheet.values.clear()
     sheet.status.clear()
     sheet.deps.clear()
+    sheet.styles.clear()
     clear_strings(sheet.undo)
     clear_strings(sheet.redo)
 }
@@ -1669,6 +1700,7 @@ fn import_csv(sheet: Sheet, text: String) {
     sheet.values.clear()
     sheet.status.clear()
     sheet.deps.clear()
+    sheet.styles.clear()
     var r = 0
     for row in rows {
         let rowNum = r + 1
@@ -1710,22 +1742,292 @@ fn range_tsv(sheet: Sheet, r1: Int, c1: Int, r2: Int, c2: Int) -> String {
     return out
 }
 
-fn paste_tsv(sheet: Sheet, startRow: Int, startCol: Int, text: String) {
+// ---------- formatting and number display (v0.21) ----------
+fn style_of(sheet: Sheet, addr: String) -> String {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return ""
+    }
+    return sheet.styles.get_or(canon, "")
+}
+
+fn style_set_raw(sheet: Sheet, addr: String, style: String) {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return
+    }
+    if style == "" {
+        sheet.styles.remove(canon)
+    } else {
+        sheet.styles.insert(canon, style)
+    }
+}
+
+fn style_toggle(sheet: Sheet, addr: String, flag: String) -> String {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return ""
+    }
+    var st = sheet.styles.get_or(canon, "")
+    if contains(st, flag) {
+        st = replace(st, flag, "")
+    } else {
+        st = st + flag
+    }
+    style_set_raw(sheet, canon, st)
+    return st
+}
+
+fn style_set_number(sheet: Sheet, addr: String, mode: Int) -> String {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return ""
+    }
+    var st = replace(replace(sheet.styles.get_or(canon, ""), "t", ""), "f", "")
+    if mode == 1 {
+        st = st + "t"
+    } else if mode == 2 {
+        st = st + "f"
+    }
+    style_set_raw(sheet, canon, st)
+    return st
+}
+
+fn group_digits(digits: String) -> String {
+    let n = len(digits)
+    var out = ""
+    var i = 0
+    while i < n {
+        if i > 0 && (n - i) % 3 == 0 {
+            out = out + ","
+        }
+        out = out + char_at(digits, i)
+        i = i + 1
+    }
+    return out
+}
+
+fn format_thousands(x: Float) -> String {
+    let neg = x < 0.0
+    let text = num_text(abs(x))
+    let dot = index_of(text, ".")
+    var whole = text
+    var frac = ""
+    if dot >= 0 {
+        whole = slice(text, 0, dot)
+        frac = slice(text, dot, len(text))
+    }
+    var out = group_digits(whole) + frac
+    if neg {
+        out = "-" + out
+    }
+    return out
+}
+
+fn format_fixed(x: Float) -> String {
+    let neg = x < 0.0
+    let total = int(round(abs(x) * 100.0))
+    let whole = total / 100
+    let frac = total % 100
+    var fracText = from_int(frac)
+    if frac < 10 {
+        fracText = "0" + fracText
+    }
+    var out = group_digits(from_int(whole)) + "." + fracText
+    if neg && total != 0 {
+        out = "-" + out
+    }
+    return out
+}
+
+fn styled_value_text(v: Value, mode: Int) -> String {
+    return match v {
+        Value::Num(n) => if mode == 2 { format_fixed(n) } else { format_thousands(n) },
+        Value::Empty => "",
+        Value::Text(s) => s,
+        Value::Bool(b) => if b { "TRUE" } else { "FALSE" },
+        Value::Err(e) => e,
+    }
+}
+
+fn get_display_styled(sheet: Sheet, addr: String) -> String {
+    let st = style_of(sheet, addr)
+    if contains(st, "f") {
+        return styled_value_text(get_value(sheet, addr), 2)
+    }
+    if contains(st, "t") {
+        return styled_value_text(get_value(sheet, addr), 1)
+    }
+    return get_display(sheet, addr)
+}
+
+// ---------- relative reference rewriting (v0.21) ----------
+fn is_alpha_char(ch: String) -> Bool {
+    return len(ch) == 1 && contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", ch)
+}
+
+fn rewrite_formula(raw: String, dRow: Int, dCol: Int) -> String {
+    if !starts_with(raw, "=") || dRow == 0 && dCol == 0 {
+        return raw
+    }
+    let n = len(raw)
+    var out = "="
+    var i = 1
+    while i < n {
+        let ch = char_at(raw, i)
+        if ch == "\"" {
+            out = out + ch
+            i = i + 1
+            var closed = false
+            while i < n {
+                let c = char_at(raw, i)
+                out = out + c
+                i = i + 1
+                if c == "\"" {
+                    if i < n && char_at(raw, i) == "\"" {
+                        out = out + "\""
+                        i = i + 1
+                    } else {
+                        closed = true
+                        break
+                    }
+                }
+            }
+            if !closed {
+                return raw
+            }
+        } else if ch == "$" || is_alpha_char(ch) {
+            let start = i
+            var colAbs = false
+            var rowAbs = false
+            if char_at(raw, i) == "$" {
+                colAbs = true
+                i = i + 1
+            }
+            let letterStart = i
+            while i < n && is_alpha_char(char_at(raw, i)) {
+                i = i + 1
+            }
+            let letters = i - letterStart
+            if letters == 1 {
+                if i < n && char_at(raw, i) == "$" {
+                    rowAbs = true
+                    i = i + 1
+                }
+                let digitStart = i
+                while i < n && is_digit_char(char_at(raw, i)) {
+                    i = i + 1
+                }
+                let digits = i - digitStart
+                let boundary = i >= n ||
+                    char_at(raw, i) != "_" && char_at(raw, i) != "$" &&
+                        !is_alpha_char(char_at(raw, i)) &&
+                        !is_digit_char(char_at(raw, i))
+                if digits > 0 && boundary {
+                    let col = index_of(
+                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                        upper(slice(raw, letterStart, letterStart + 1)),
+                    )
+                    let row = parse_int_or(slice(raw, digitStart, i), 0)
+                    if col >= 0 && row >= 1 {
+                        let newCol = col + (if colAbs { 0 } else { dCol })
+                        let newRow = row + (if rowAbs { 0 } else { dRow })
+                        if newCol < 0 || newCol >= max_cols() || newRow < 1 || newRow > max_rows() {
+                            out = out + "#REF!"
+                        } else {
+                            if colAbs {
+                                out = out + "$"
+                            }
+                            out = out + col_name(newCol)
+                            if rowAbs {
+                                out = out + "$"
+                            }
+                            out = out + from_int(newRow)
+                        }
+                    } else {
+                        out = out + slice(raw, start, i)
+                    }
+                } else {
+                    out = out + slice(raw, start, i)
+                }
+            } else {
+                out = out + slice(raw, start, i)
+            }
+        } else {
+            out = out + ch
+            i = i + 1
+        }
+    }
+    return out
+}
+
+fn fill_rect(
+    sheet: Sheet,
+    sR1: Int,
+    sC1: Int,
+    sR2: Int,
+    sC2: Int,
+    tR1: Int,
+    tC1: Int,
+    tR2: Int,
+    tC2: Int,
+) -> Int {
+    let w = sC2 - sC1 + 1
+    let h = sR2 - sR1 + 1
+    if w <= 0 || h <= 0 {
+        return 0
+    }
+    push_undo(sheet)
+    var count = 0
+    var r = tR1
+    while r <= tR2 {
+        var c = tC1
+        while c <= tC2 {
+            if r < sR1 || r > sR2 || c < sC1 || c > sC2 {
+                let sr = sR1 + (r - sR1) % h
+                let sc = sC1 + (c - sC1) % w
+                let raw = get_raw(sheet, cell_name(sc, sr + 1))
+                if starts_with(raw, "=") {
+                    set_raw_internal(
+                        sheet,
+                        cell_name(c, r + 1),
+                        rewrite_formula(raw, r - sr, c - sc),
+                    )
+                } else {
+                    set_raw_internal(sheet, cell_name(c, r + 1), raw)
+                }
+                count = count + 1
+            }
+            c = c + 1
+        }
+        r = r + 1
+    }
+    recalc_all(sheet)
+    return count
+}
+
+fn paste_tsv_from(sheet: Sheet, srcRow: Int, srcCol: Int, dstRow: Int, dstCol: Int, text: String) {
     if text == "" {
         return
     }
+    let dRow = dstRow - srcRow
+    let dCol = dstCol - srcCol
     push_undo(sheet)
     let rowTexts = split(replace(text, "\r\n", "\n"), "\n")
     var r = 0
     for line in rowTexts {
-        let targetRow = startRow + r + 1
+        let targetRow = dstRow + r + 1
         if targetRow <= max_rows() {
             let cells = split(line, "\t")
             var c = 0
             for field in cells {
-                let targetCol = startCol + c
+                let targetCol = dstCol + c
                 if targetCol < max_cols() {
-                    set_raw_internal(sheet, cell_name(targetCol, targetRow), field)
+                    var raw = field
+                    if starts_with(raw, "=") && (dRow != 0 || dCol != 0) {
+                        raw = rewrite_formula(raw, dRow, dCol)
+                    }
+                    set_raw_internal(sheet, cell_name(targetCol, targetRow), raw)
                     c = c + 1
                 }
             }
@@ -1733,6 +2035,10 @@ fn paste_tsv(sheet: Sheet, startRow: Int, startCol: Int, text: String) {
         r = r + 1
     }
     recalc_all(sheet)
+}
+
+fn paste_tsv(sheet: Sheet, startRow: Int, startCol: Int, text: String) {
+    paste_tsv_from(sheet, startRow, startCol, startRow, startCol, text)
 }
 
 fn clear_history(sheet: Sheet) {

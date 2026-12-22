@@ -1,0 +1,22 @@
+// Step 9: tuples return several values; destructuring names them.
+fn min_max(xs: List<Int>) -> tuple<Int, Int> {
+    var lo = xs[0]
+    var hi = xs[0]
+    for x in xs {
+        if x < lo {
+            lo = x
+        }
+        if x > hi {
+            hi = x
+        }
+    }
+    return (lo, hi)
+}
+
+fn main() {
+    let (lo, hi) = min_max([4, 9, 1, 7])
+    print("min={lo} max={hi}")
+    let pair = ("score", 42)
+    let (label, value) = pair
+    print("{label}={value}")
+}

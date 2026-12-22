@@ -13,6 +13,64 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.21.0] - 2026-12-22
+
+A clear path from trying Sheets to writing Velith: a guided tutorial whose
+snippets are compiled and run by the build, honest one-machine benchmarks,
+and Sheets polish that makes the flagship app feel finished.
+
+### Added
+
+- Guided tutorial `docs/learn.html`: 13 one-screen steps in the rail/section
+  pattern with a progress bar, Back/Next (no page scroll), real code, an
+  embedded compiler run with live output or diagnostics, copy, and
+  "Open in playground" links. Snippets live in `examples/learn/*.vel`;
+  `scripts/build_learn.mjs` compiles and runs every snippet with the bundled
+  playground compiler and writes `docs/learn-data.js`, so a broken snippet
+  fails the build.
+- Playground `?source=<base64url>` loading so Learn links open the exact
+  snippet, and `?run=1` runs it immediately.
+- Benchmarks: `docs/benchmarks.html`, `scripts/bench.mjs`,
+  `benchmarks/runner.c` and matched Velith/C/Node programs for matrix
+  multiply, Map-heavy word frequency, string build/join, list sort, recursive
+  Fibonacci and JSON parse of a generated document. Every output is verified
+  equal across the three languages. The page reports hardware, versions,
+  flags, one-clean-build time, median of three whole-process run times, peak
+  RSS, ratios, the exact method, and a plain one-machine disclaimer; Wasm
+  build time and module size are kept in a separate table with no Wasm
+  runtime claim. Slowdowns are explained (insertion-sort `sort`, full-tree
+  JSON vs a C streaming parser, bounds-checked list indexing).
+- Velith Sheets formatting: per-cell bold, italic, right-align and a number
+  format cycling General → thousands separators → fixed 2 decimals, stored
+  as style flags on the engine `Sheet` and persisted in the snapshot as
+  `!addr<TAB>style` lines; `get_display_styled` formats numbers without
+  changing plain engine/CSV displays.
+- Velith Sheets fill handle and relative references: `rewrite_formula`
+  shifts relative cell references (preserving `$` anchors), returns `#REF!`
+  for out-of-bounds refs, leaves string literals alone; `fill_rect` tiles a
+  selection down/right with rewritten formulas and records undo;
+  `paste_tsv_from` rewrites relative refs when pasting internal copies.
+- Velith Sheets drag-to-resize column widths and row heights with header
+  grips, persisted under `velith-sheets-layout-v1`; seeded sample styles;
+  formatting toolbar buttons and fill handle placed on the active cell.
+- `web` pointer APIs for Wasm: `event_x() -> Int`, `event_y() -> Int`,
+  `capture(Node) -> Unit` and `element_at(Int, Int) -> Node` (host imports
+  `web_event_x`, `web_event_y`, `web_capture`, `web_element_at`). `web::on`
+  now passes the event target (`ev.target`) as the handler node.
+- `compiler/tests/v021.test.ts` (3 tests) for pointer APIs, Learn data/page
+  and benchmark data/page. Engine tests grew from 12 to 15 in
+  `demos/sheets_test.vel` (relative rewriting, fill, styles/formats,
+  persistence). `check_demos.mjs` adds Sheets v0.21, Learn, benchmark and
+  index assertions.
+
+### Changed
+
+- `docs/index.html` features Velith Sheets as the main thing to try and adds
+  Learn and Benchmarks links in the top bar, flagship block and rail.
+- `docs/sheets.html` documents the finished features, adds formatting
+  buttons/grips/fill-handle CSS and sticky-header layout notes.
+- Version bumped to 0.21.0.
+
 ## [0.20.0] - 2026-12-22
 
 The flagship app: **Velith Sheets**, a working spreadsheet written in Velith

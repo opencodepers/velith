@@ -1,0 +1,18 @@
+// Step 11: the web module reaches the page and binds event handlers.
+import web
+
+fn main() {
+    let target = web::by_id("learn-event-target")
+    let clicks: List<Int> = [0]
+    fn on_click() {
+        let n = clicks[0] + 1
+        remove_at(clicks, 0)
+        insert(clicks, 0, n)
+        web::set_text(target, "Clicked " + from_int(n) + " times")
+        print("click " + from_int(n))
+    }
+    web::on(target, "click", on_click)
+    web::set_text(target, "Click the learn target")
+    print("Bound a click handler to #learn-event-target.")
+    print("Click the target button to see the handler print.")
+}

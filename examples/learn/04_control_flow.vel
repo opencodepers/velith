@@ -1,0 +1,29 @@
+// Step 4: if, while and for choose what runs and how often.
+fn classify(n: Int) -> String {
+    var label = "positive"
+    if n < 0 {
+        label = "negative"
+    } else if n == 0 {
+        label = "zero"
+    }
+    return label
+}
+
+fn main() {
+    var total = 0
+    var i = 1
+    while i <= 5 {
+        total = total + i
+        i = i + 1
+    }
+    print("sum 1..5 = " + from_int(total))
+    let items: List<Int> = [3, 7, 10]
+    for item in items {
+        if item > 5 {
+            print(from_int(item) + " is big")
+        } else {
+            print(from_int(item) + " is small")
+        }
+    }
+    print("classify(-2) = " + classify(-2))
+}

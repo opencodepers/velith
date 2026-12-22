@@ -88,6 +88,27 @@ preset **Sheets formula engine** bundles `demos/sheets_engine.vel` beside
 `examples/playground/sheets.vel` as a two-file project; the preset count is
 now eleven.
 
+## Pointer APIs and the event target (v0.21)
+
+Drag handles and column/row resizing in Sheets need pointer coordinates and
+pointer capture:
+
+| Function | Signature | Job |
+| --- | --- | --- |
+| `event_x` | `event_x() -> Int` | Rounded `clientX` of the current event (0 when absent). |
+| `event_y` | `event_y() -> Int` | Rounded `clientY` of the current event (0 when absent). |
+| `capture` | `capture(node: Node) -> Unit` | Call `setPointerCapture(pointerId)` on the node; failures are ignored. |
+| `element_at` | `element_at(x: Int, y: Int) -> Node` | `document.elementFromPoint(x, y)`, falling back to `document.body` or handle 0. |
+
+Imports are `env.web_event_x`, `web_event_y`, `web_capture` and
+`web_element_at`, emitted only when used. `web::on` passes `ev.target` as the
+handler node when present (falling back to `currentTarget`), so a listener on
+a grid can dispatch clicks on header grips, the fill handle and cells.
+`docs/learn.html` and `docs/benchmarks.html` are static pages in the same
+design system; the Learn page embeds `playground-compiler.js` and the Wasm
+loader like the playground, and the playground accepts
+`?source=<base64url>&run=1` for the Open in playground links.
+
 ## DOM app on the site (v0.7)
 
 `demos/tasks.vel` is a small task list app compiled to `docs/demos/tasks.wasm`.

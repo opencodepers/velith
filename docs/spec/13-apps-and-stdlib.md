@@ -148,3 +148,19 @@ with different seeds to get a sequence.
   runtime error on both back ends.
 - Since v0.17 the C back end frees heap memory and collects cycles (chapter
   18, D-0040); Wasm reference cycles are still not collected.
+
+## Velith Sheets engine v0.21 additions
+
+The Sheets engine (`demos/sheets_engine.vel`) adds per-cell style flags in a
+`Map<String, String>` on `Sheet` (`b` bold, `i` italic, `r` right align, `t`
+thousands separators, `f` fixed 2 decimals), serialized as `!addr<TAB>style`
+lines and cleared with the sheet. `get_display` remains plain for engine and
+CSV tests; `get_display_styled` formats numeric values with `t`/`f` and
+leaves text and errors alone. `rewrite_formula(raw, dRow, dCol)` shifts
+relative cell references, keeps `$` anchors and string literals, and returns
+`#REF!` for out-of-bounds results. `fill_rect` tiles a selection down/right
+with rewritten references and pushes undo; `paste_tsv_from` rewrites relative
+references for internal clipboard pastes and pushes undo. The app
+(`demos/sheets.vel`) exposes bold/italic/right-align and number format
+buttons, a fill handle on the active cell, header drag grips for column widths
+and row heights, and layout persistence under `velith-sheets-layout-v1`.
