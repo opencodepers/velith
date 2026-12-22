@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.43.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.44.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -523,8 +523,44 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.43.0)
+## What works today (v0.44.0)
 
+- WebSockets (v0.44.0): `stdlib/ws.vel` (`std/ws`) implements RFC 6455 in
+  Velith, shared by server and client: SHA-1/base64 accept, version 13 only,
+  `Connection`/`Upgrade` validation, one `Sec-WebSocket-Protocol`, 7/16/64-bit
+  frame lengths, client masking required and server masking rejected,
+  text/binary/continuation fragmentation with a 1 MiB default cap, control
+  frames <= 125 bytes and never fragmented, ping/pong, close code + reason,
+  strict UTF-8 including fragmented text, and fail-closed close codes
+  (`1002`/`1007`/`1009`/`1000`). `std/http` adds `http::websocket(req)` and
+  `server.ws("/ws", handler)` on the existing keep-alive server (plain and
+  HTTPS): the `101` is written on the same socket, the HTTP parser stops
+  reading it, the request log reports `101`, the 64-connection cap stays,
+  event handlers get `recv`, `send_text`, `send_binary`, `ping`, `close`,
+  `conn.id`, `send_to` and `broadcast_text`, and per-connection queues are
+  capped at 64 frames / 256 KiB so a slow client cannot stall the poll loop.
+  `ws::connect(url, headers)` is a synchronous `ws://`/`wss://` client; wss
+  uses `std/tls_client` with full certificate checks and no bypass
+  (`connect_with_trust` accepts a local trust store for tests); Wasm wss
+  fails with `E0401` naming the native-only call. Browser Wasm pages use
+  `web::ws_open`, `web::ws_send_text`, `web::ws_send_binary`, `web::ws_close`
+  and `web::ws_ready_state` with live closures and no JS object in Velith
+  memory; the playground has a `ws` preset that says it needs a local server.
+  `examples/chat-server/main.vel` is one binary that serves the UI at `/`
+  and `/ws` (rooms, names, last 200 messages in memory, join/leave notices,
+  ping keep-alive, queue cap, optional TLS); `demos/chat.vel` compiles to
+  `docs/chat.html` with rooms, name entry, messages, status, reconnect and
+  keyboard send, and an honest cannot-connect state with the two local
+  commands. `scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 31
+  checks) covers two clients in one room, history replay, rename, close 1000
+  + reason, ping/pong, binary echo, wss with a generated cert, bad accept,
+  unmasked frame, oversized -> 1009, invalid UTF-8 -> 1007, control > 125 ->
+  1002, fragmented reassembly, RSV -> 1002, fragmented control -> 1002 and
+  silent-client idle timeout. `docs/ws.html` is the rail page; the two-tab
+  screenshot is `docs/assets/chat-two-tabs.png`. Limits: no
+  permessage-deflate, no HTTP/2 or HTTP/3, no SSE, no origin checking,
+  single-threaded poll loop with the shared 64 cap, no clustering, no auth
+  or persistence, memory-only history and one subprotocol only.
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
   HMAC-SHA256 (`hmac_sha256`, `hmac_sha256_hex`), `constant_time_eq`,
@@ -1020,7 +1056,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   text/path. The default lookup checks `VELITH_CA_BUNDLE`, then
   `stdlib/ca-bundle.pem`, `../stdlib/ca-bundle.pem`,
   `../../stdlib/ca-bundle.pem`, then
-  `$HOME/.velith/share/velith-0.43.0/stdlib/ca-bundle.pem`. An empty trust
+  `$HOME/.velith/share/velith-0.44.0/stdlib/ca-bundle.pem`. An empty trust
   store or missing bundle is refused before any connection. `std/x509` also
   verifies P-384 ECDSA SHA-384/512 certificate signatures (needed for public
   P-384 chains such as example.com); TLS key exchange remains X25519/P-256.

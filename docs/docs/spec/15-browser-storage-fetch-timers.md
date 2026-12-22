@@ -198,3 +198,24 @@ lines. The bundle also keeps the `stdlib/json.vel` source.
   in the background. There are no promises or `async`/`await` in Velith yet;
   callbacks are the async model.
 - macOS, Windows, clang and iOS remain UNVERIFIED for the whole toolchain.
+
+## Browser WebSockets in the Wasm web runtime (v0.44.0, D-0068)
+
+The `web` module adds `web::ws_open(url, protocol, on_open, on_message,
+on_error, on_close) -> Int`, `web::ws_send_text(id, text) -> Bool`,
+`web::ws_send_binary(id, bytes) -> Bool`, `web::ws_close(id, code, reason)`
+and `web::ws_ready_state(id) -> Int`. Callbacks are `fn() -> Unit`,
+`fn(String) -> Unit`, `fn(String) -> Unit` and `fn(Int) -> Unit`; captured
+state works like `web::fetch`. Binary messages are decoded as UTF-8 for
+`on_message`; ready states are browser values 0 open, 1 connecting,
+2 closing, 3 closed/unknown. The loader owns the JS `WebSocket` in a map keyed
+by the numeric id; no JS object enters Velith memory. Closures move to the
+loader and are dropped after they run or when the socket closes, and the map
+entry is deleted on close. Missing `WebSocket` or constructor errors go to
+`on_error` with a clear message. The playground has a `ws` preset that tries
+`ws://127.0.0.1:8787/ws` and says honestly that it needs the local chat
+server. Limits: no binary callback (decoded text only), no custom headers in
+the browser API (the protocol argument only), one `on_message`/`on_error`
+per socket, and same-origin/CORS rules of the browser apply as usual. Tested
+by `compiler/tests/v044.test.ts`, `scripts/check_demos.mjs`, and the
+two-tab `docs/chat.html` browser check.

@@ -2076,6 +2076,30 @@ class Checker {
       this.webCalls.set(e, webOp);
       return UNIT;
     }
+    if (webOp === "ws_open") {
+      const display = "web::ws_open";
+      if (e.args.length !== 6) {
+        throw err("E0303", `\`${display}\` takes 6 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, "the signature is `web::ws_open(url, protocol, on_open, on_message, on_error, on_close) -> Int`");
+      }
+      this.unify(STRING, this.checkExpr(e.args[0]!, STRING), e.args[0]!.pos, `argument 1 of \`${display}\` has type \`String\``);
+      this.unify(STRING, this.checkExpr(e.args[1]!, STRING), e.args[1]!.pos, `argument 2 of \`${display}\` has type \`String\``);
+      this.checkWebCallback(e.args[2]!, [], display, "on_open");
+      this.checkWebCallback(e.args[3]!, ["String"], display, "on_message");
+      this.checkWebCallback(e.args[4]!, ["String"], display, "on_error");
+      this.checkWebCallback(e.args[5]!, ["Int"], display, "on_close");
+      this.webCalls.set(e, webOp);
+      return INT;
+    }
+    if (webOp === "ws_send_binary") {
+      const display = "web::ws_send_binary";
+      if (e.args.length !== 2) {
+        throw err("E0303", `\`${display}\` takes 2 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, "the signature is `web::ws_send_binary(id, bytes) -> Bool`");
+      }
+      this.unify(INT, this.checkExpr(e.args[0]!, INT), e.args[0]!.pos, `argument 1 of \`${display}\` has type \`Int\``);
+      this.unify(listType(INT), this.checkExpr(e.args[1]!), e.args[1]!.pos, `argument 2 of \`${display}\` has type \`List<Int>\``);
+      this.webCalls.set(e, webOp);
+      return BOOL;
+    }
     if (webOp !== null) {
       const spec = WEB_FUNCTIONS[webOp]!;
       const display = `web::${webOp}`;

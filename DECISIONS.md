@@ -2,6 +2,57 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0068: WebSockets in std/ws, std/http and the Wasm web runtime, plus the chat app (v0.44.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/ws.vel`,
+`stdlib/http.vel`, `compiler/src/modules.ts`, `compiler/src/web.ts`,
+`compiler/src/checker.ts`, `compiler/src/codegen_wasm.ts`,
+`compiler/src/net.ts`, `compiler/src/c_runtime.ts`,
+`compiler/src/codegen_c.ts`, `demos/velith.js`,
+`examples/chat-server/main.vel`, `demos/chat.vel`, `docs/chat.html`,
+`docs/ws.html`, `examples/playground/ws.vel`, `scripts/test_ws.mjs`,
+`compiler/tests/v044.test.ts` and spec chapter 21 plus chapters 06/07/13/14/15.
+
+- **One RFC 6455 library, two uses.** `std/ws` owns handshake validation, the
+  incremental `Stream` decoder/`feed`, frame writers and the synchronous
+  `Client`, so the server upgrade path and `ws::connect` share the same
+  rules. Handshake rejections are clear `WsError`/`Err` values and the
+  server answers bad upgrades with HTTP 400 + the reason. Frames fail closed
+  with the close code first: 1002 protocol error (RSV, masking, control rules,
+  fragmentation, bad close payload), 1007 invalid UTF-8, 1009 over the cap
+  (default 1 MiB, stream-configurable), 1000 normal.
+- **Event-style server handlers.** `server.ws(path, handler)` takes
+  `fn(WsConn) -> Unit`; the poll loop invokes it on connect, on each complete
+  text/binary message and once on close (`conn.is_closed()`), because a
+  blocking per-connection loop would stop the single-threaded server from
+  serving other clients. A `WsHub` owns peers, outboxes and streams; `WsConn`
+  methods resolve the peer by id, so chat can broadcast to a room. Outboxes
+  are capped at 64 frames / 256 KiB (slow client dropped), the server pings
+  every 2 s, idle clients close with 1001 after 5 s and the 64-connection cap
+  still covers HTTP and WebSocket sockets. Plain flushes use the new
+  nonblocking `net::try_write_bytes`; HTTPS flushes use `ts::tls_server_send`.
+  Upgrades on HTTPS reuse the same hub code as plain HTTP.
+- **Client trust is never bypassed.** `ws::connect` uses `std/tls_client` +
+  the shipped CA bundle or `VELITH_CA_BUNDLE`; `connect_with_trust` exists
+  only to run the same checks with an explicit local certificate for tests.
+  Wasm wss fails with E0401 naming the native-only networking call.
+- **Browser closure model.** `web::ws_open` takes four callbacks following
+  `web::fetch` rules (live closures, captured state); the loader stores the
+  JS socket in a `Map<Int, entry>`, never in Velith memory, and drops every
+  closure after use/close and deletes the map entry on close. `on_close`
+  takes the code as `Int` to reuse the existing closure glue;
+  `on_message` decodes binary as UTF-8 text.
+- **Chat as proof, honest on Pages.** The server is one binary with an
+  embedded HTML UI plus `/ws`, and `demos/chat.vel` is a Wasm client that
+  reads the server URL from the page (default `ws://127.0.0.1:8787/ws`,
+  `wss://<host>/ws` on HTTPS). GitHub Pages has no server, so the page shows
+  a visible cannot-connect state and the exact two local commands instead of
+  failing silently. Room history is memory only (last 200).
+- **Limits recorded, not hidden.** No permessage-deflate/extensions, no
+  HTTP/2 or HTTP/3, no SSE, no origin checking, single-threaded poll loop with
+  the shared 64 cap, no clustering, no auth/persistence, memory-only history
+  and one subprotocol only. Self-signed certs are local only.
+
 ## D-0067: Keep-alive in std/http, static `velith serve`, path safety and the light-theme code-block fix (v0.43.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/http.vel`,

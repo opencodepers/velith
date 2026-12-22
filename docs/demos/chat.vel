@@ -1,0 +1,368 @@
+// chat: a browser chat client compiled to WebAssembly (v0.44).
+//
+// It runs in docs/chat.html and talks to examples/chat-server/main.vel over
+// web::ws_open / ws_send_text. GitHub Pages has no server, so the page shows
+// the exact local commands and a clear cannot-connect state. Run locally:
+//
+//   velith run examples/chat-server/main.vel
+//   python3 -m http.server 3000 --directory docs
+//
+// Then open http://localhost:3000/chat.html in two tabs.
+import web
+import std::json as json
+
+fn server_url() -> String {
+    let input = web::by_id("chat-server-url")
+    let configured = trim(web::get_value(input))
+    if len(configured) > 0 {
+        return configured
+    }
+    return "ws://127.0.0.1:8787/ws"
+}
+
+fn status_node() -> Node {
+    return web::by_id("chat-status")
+}
+
+fn messages_node() -> Node {
+    return web::by_id("chat-messages")
+}
+
+fn rooms_node() -> Node {
+    return web::by_id("chat-rooms")
+}
+
+fn jget_str(value: json::Json, key: String) -> String {
+    return match json::get(value, key) {
+        json::Json::String(text) => text,
+        json::Json::Bool(flag) => "",
+        json::Json::Number(number) => "",
+        json::Json::Array(items) => "",
+        json::Json::Object(fields) => "",
+        json::Json::Null => "",
+    }
+}
+
+fn set_status(text: String, bad: Bool) {
+    let node = status_node()
+    web::set_text(node, text)
+    if bad {
+        web::set_attr(node, "class", "chat-status bad")
+    } else {
+        web::set_attr(node, "class", "chat-status")
+    }
+}
+
+fn clear_node(node: Node) {
+    web::clear_children(node)
+}
+
+fn append_system(text: String) {
+    let row = web::create("div")
+    web::set_attr(row, "class", "chat-msg system")
+    web::set_text(row, text)
+    web::append(messages_node(), row)
+}
+
+fn append_message(from: String, text: String) {
+    let row = web::create("div")
+    web::set_attr(row, "class", "chat-msg")
+    let who = web::create("b")
+    web::set_text(who, from)
+    let body = web::create("span")
+    web::set_text(body, text)
+    web::append(row, who)
+    web::append(row, body)
+    web::append(messages_node(), row)
+}
+
+fn append_room(room: String, current: String, names: List<String>) {
+    let button = web::create("button")
+    web::set_attr(button, "type", "button")
+    if room == current {
+        web::set_attr(button, "class", "chat-room on")
+    } else {
+        web::set_attr(button, "class", "chat-room")
+    }
+    web::set_attr(button, "data-room", room)
+    var label = "# " + room
+    var i = 0
+    while i < len(names) {
+        if i == 0 {
+            label = label + " · "
+        } else {
+            label = label + ", "
+        }
+        label = label + names[i]
+        i = i + 1
+    }
+    web::set_text(button, label)
+    web::append(rooms_node(), button)
+}
+
+fn main() {
+    var socketId = 0
+    var currentRoom = "lobby"
+    var myName = "guest"
+    var joined = false
+    var rooms: List<String> = ["general", "lobby"]
+    var roomPeople: List<String> = []
+    fn send_json(payload: String) {
+        if socketId > 0 && web::ws_ready_state(socketId) == 1 {
+            let ok = web::ws_send_text(socketId, payload)
+        }
+    }
+    fn join_payload(room: String, name: String) -> String {
+        let obj = json::object
+        let with_type = json::set(obj, "type", json::string("join"))
+        let with_room = json::set(with_type, "room", json::string(room))
+        return json::serialize(json::set(with_room, "name", json::string(name)))
+    }
+    fn names_text() -> String {
+        if len(roomPeople) == 0 {
+            return ""
+        }
+        var text = "Here: "
+        var i = 0
+        while i < len(roomPeople) {
+            if i > 0 {
+                text = text + ", "
+            }
+            text = text + roomPeople[i]
+            i = i + 1
+        }
+        return text
+    }
+    fn render_rooms() {
+        clear_node(rooms_node())
+        var i = 0
+        while i < len(rooms) {
+            append_room(rooms[i], currentRoom, roomPeople)
+            i = i + 1
+        }
+    }
+    fn join_current() {
+        let nameInput = web::by_id("chat-name")
+        let rawName = trim(web::get_value(nameInput))
+        var name = rawName
+        if len(name) == 0 {
+            name = "guest"
+        }
+        myName = name
+        joined = false
+        clear_node(messages_node())
+        set_status("Joining #" + currentRoom + " as " + name + "...", false)
+        send_json(join_payload(currentRoom, name))
+    }
+    fn on_room_click(target: Node) {
+        let room = web::get_attr(target, "data-room")
+        if len(room) == 0 || room == currentRoom {
+            return
+        }
+        currentRoom = room
+        roomPeople = []
+        render_rooms()
+        join_current()
+    }
+    fn send_message() {
+        let input = web::by_id("chat-input")
+        let text = trim(web::get_value(input))
+        if len(text) == 0 {
+            return
+        }
+        if !joined {
+            set_status("Not connected. Press Reconnect or start the local server.", true)
+            return
+        }
+        let obj = json::object
+        let with_type = json::set(obj, "type", json::string("message"))
+        let payload = json::serialize(json::set(with_type, "text", json::string(text)))
+        send_json(payload)
+        web::set_value(input, "")
+    }
+    fn on_send_click(target: Node) {
+        send_message()
+    }
+    fn on_input_key(target: Node) {
+        if web::event_key == "Enter" {
+            send_message()
+        }
+    }
+    fn on_name_change(target: Node) {
+        let raw = trim(web::get_value(web::by_id("chat-name")))
+        if len(raw) == 0 {
+            return
+        }
+        myName = raw
+        if joined {
+            let obj = json::object
+            let with_type = json::set(obj, "type", json::string("name"))
+            send_json(json::serialize(json::set(with_type, "name", json::string(raw))))
+        }
+    }
+    fn on_open() {
+        set_status("Connected to " + server_url() + ". Joining #" + currentRoom + "...", false)
+        let ignored = web::ws_send_text(socketId, join_payload(currentRoom, myName))
+    }
+    fn on_error(message: String) {
+        joined = false
+        set_status(
+            "Cannot connect to " + server_url() +
+                ". GitHub Pages has no WebSocket server: run `velith run examples/chat-server/main.vel` and serve `docs/` locally, then press Reconnect.",
+            true,
+        )
+    }
+    fn on_close(code: Int) {
+        joined = false
+        if code == 1000 {
+            set_status("Disconnected. Press Reconnect to join again.", true)
+        } else {
+            set_status(
+                "Disconnected (code " + from_int(code) +
+                    "). The server is not reachable: start `velith run examples/chat-server/main.vel`, then press Reconnect.",
+                true,
+            )
+        }
+    }
+    fn on_message(text: String) {
+        let parsed = json::parse_text(text)
+        if parsed.is_err() {
+            return
+        }
+        let value = match parsed {
+            Result::Ok(v) => v,
+            Result::Err(_) => json::null_value,
+        }
+        let kind = jget_str(value, "type")
+        if kind == "welcome" {
+            let declared = json::get(value, "rooms")
+            let list = match declared {
+                json::Json::Array(items) => items,
+                json::Json::Bool(flag) => [],
+                json::Json::Number(number) => [],
+                json::Json::String(single) => [],
+                json::Json::Object(fields) => [],
+                json::Json::Null => [],
+            }
+            var i = 0
+            while i < len(list) {
+                let name = match list[i] {
+                    json::Json::String(s) => s,
+                    json::Json::Bool(flag) => "",
+                    json::Json::Number(number) => "",
+                    json::Json::Array(items) => "",
+                    json::Json::Object(fields) => "",
+                    json::Json::Null => "",
+                }
+                if len(name) > 0 {
+                    var found = false
+                    var j = 0
+                    while j < len(rooms) {
+                        if rooms[j] == name {
+                            found = true
+                        }
+                        j = j + 1
+                    }
+                    if !found {
+                        push(rooms, name)
+                    }
+                }
+                i = i + 1
+            }
+            render_rooms()
+        } else if kind == "history" {
+            clear_node(messages_node())
+            let declared = json::get(value, "messages")
+            let list = match declared {
+                json::Json::Array(items) => items,
+                json::Json::Bool(flag) => [],
+                json::Json::Number(number) => [],
+                json::Json::String(single) => [],
+                json::Json::Object(fields) => [],
+                json::Json::Null => [],
+            }
+            var i = 0
+            while i < len(list) {
+                let from = jget_str(list[i], "from")
+                let body = jget_str(list[i], "text")
+                append_message(from, body)
+                i = i + 1
+            }
+            if len(list) == 0 {
+                append_system("No messages yet in #" + currentRoom + ". Say hello.")
+            }
+        } else if kind == "message" {
+            let room = jget_str(value, "room")
+            if room == currentRoom {
+                append_message(jget_str(value, "from"), jget_str(value, "text"))
+            }
+        } else if kind == "system" {
+            let room = jget_str(value, "room")
+            if room == currentRoom {
+                append_system(jget_str(value, "text"))
+            }
+        } else if kind == "names" {
+            let room = jget_str(value, "room")
+            if room == currentRoom {
+                let declared = json::get(value, "names")
+                let list = match declared {
+                    json::Json::Array(items) => items,
+                    json::Json::Bool(flag) => [],
+                    json::Json::Number(number) => [],
+                    json::Json::String(single) => [],
+                    json::Json::Object(fields) => [],
+                    json::Json::Null => [],
+                }
+                roomPeople = []
+                var i = 0
+                while i < len(list) {
+                    let name = match list[i] {
+                        json::Json::String(s) => s,
+                        json::Json::Bool(flag) => "",
+                        json::Json::Number(number) => "",
+                        json::Json::Array(items) => "",
+                        json::Json::Object(fields) => "",
+                        json::Json::Null => "",
+                    }
+                    if len(name) > 0 {
+                        push(roomPeople, name)
+                    }
+                    i = i + 1
+                }
+                joined = true
+                let people = names_text()
+                if len(people) > 0 {
+                    set_status(
+                        "Connected to #" + currentRoom + " as " + myName + ". " + people,
+                        false,
+                    )
+                } else {
+                    set_status("Connected to #" + currentRoom + " as " + myName + ".", false)
+                }
+                render_rooms()
+            }
+        } else if kind == "error" {
+            append_system("Server: " + jget_str(value, "message"))
+        }
+    }
+    fn connect() {
+        set_status("Connecting to " + server_url() + "...", false)
+        joined = false
+        let previous = socketId
+        if previous > 0 && web::ws_ready_state(previous) < 2 {
+            web::ws_close(previous, 1000, "reconnect")
+        }
+        socketId = web::ws_open(server_url(), "", on_open, on_message, on_error, on_close)
+    }
+    fn on_reconnect_click(target: Node) {
+        connect()
+    }
+    render_rooms()
+    web::set_text(status_node(), "Connecting to " + server_url() + "...")
+    web::on(rooms_node(), "click", on_room_click)
+    web::on(web::by_id("chat-send"), "click", on_send_click)
+    web::on(web::by_id("chat-input"), "keydown", on_input_key)
+    web::on(web::by_id("chat-name"), "change", on_name_change)
+    web::on(web::by_id("chat-reconnect"), "click", on_reconnect_click)
+    connect()
+}

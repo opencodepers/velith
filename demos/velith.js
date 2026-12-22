@@ -219,6 +219,51 @@
       var msgPtr = writeString(message);
       instance.exports.__vel_call_closure1s(ptr, msgPtr);
     }
+    function callClosure1i(ptr, value) {
+      if (!instance || typeof instance.exports.__vel_call_closure1 !== "function") return;
+      instance.exports.__vel_call_closure1(ptr, BigInt(value));
+    }
+    var wsSockets = new Map();
+    var wsSeq = 0;
+    function wsScheduleError(entry, message) {
+      var schedule = timerSetTimeout || function (fn) { return setTimeout(fn, 0); };
+      schedule(function () {
+        if (entry.closures && entry.closures.error) {
+          var ptr = entry.closures.error;
+          entry.closures.error = 0;
+          try { callClosure1s(ptr, message); } finally { dropClosure(ptr); }
+        }
+        wsDropAll(entry);
+      }, 0);
+    }
+    function wsDropAll(entry) {
+      if (!entry.closures) return;
+      var c = entry.closures;
+      entry.closures = null;
+      [c.open, c.message, c.error, c.close].forEach(function (ptr) {
+        if (ptr) dropClosure(ptr);
+      });
+    }
+    function wsDecodeData(data, done) {
+      if (typeof data === "string") { done(data); return; }
+      if (typeof Blob === "function" && data instanceof Blob) {
+        data.arrayBuffer().then(function (buf) {
+          done(new TextDecoder().decode(new Uint8Array(buf)));
+        }).catch(function () { done(""); });
+        return;
+      }
+      if (data instanceof ArrayBuffer) {
+        done(new TextDecoder().decode(new Uint8Array(data)));
+        return;
+      }
+      if (data && data.buffer instanceof ArrayBuffer) {
+        done(new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset || 0, data.byteLength)));
+        return;
+      }
+      done(String(data == null ? "" : data));
+    }
+
+    var WebSocketCtor = typeof opts.WebSocket === "function" ? opts.WebSocket : (typeof WebSocket === "function" ? WebSocket : null);
 
     var env = {
       print_i64: function (v) {
@@ -662,6 +707,94 @@
           }
         }
         schedule(function () { deliver(""); }, 0);
+      },
+      // Browser WebSockets (v0.44). The JS socket never leaves the loader:
+      // Velith holds an Int id, and the loader owns every closure and drops it
+      // here (on error, on close, or when the socket cannot be created).
+      web_ws_open: function (urlPtr, protoPtr, openPtr, messagePtr, errorPtr, closePtr) {
+        var url = readString(urlPtr);
+        var proto = readString(protoPtr);
+        var id = ++wsSeq;
+        var entry = { socket: null, closures: { open: openPtr, message: messagePtr, error: errorPtr, close: closePtr } };
+        wsSockets.set(id, entry);
+        var Ctor = WebSocketCtor;
+        if (!Ctor) {
+          wsScheduleError(entry, "WebSocket is not available in this browser");
+          return BigInt(id);
+        }
+        var socket;
+        try {
+          socket = proto ? new Ctor(url, proto) : new Ctor(url);
+        } catch (e) {
+          wsScheduleError(entry, "WebSocket open failed: " + (e && e.message ? e.message : String(e)));
+          return BigInt(id);
+        }
+        entry.socket = socket;
+        try { socket.binaryType = "arraybuffer"; } catch (e) {}
+        socket.onopen = function () {
+          if (!entry.closures || !entry.closures.open) return;
+          var ptr = entry.closures.open;
+          entry.closures.open = 0;
+          try { callClosure0(ptr); } finally { dropClosure(ptr); }
+        };
+        socket.onmessage = function (ev) {
+          if (!entry.closures || !entry.closures.message) return;
+          wsDecodeData(ev ? ev.data : "", function (text) {
+            if (!entry.closures || !entry.closures.message) return;
+            try { callClosure1s(entry.closures.message, text); } catch (e) {
+              if (typeof console !== "undefined" && console.error) console.error(e);
+            }
+          });
+        };
+        socket.onerror = function () {
+          if (!entry.closures || !entry.closures.error) return;
+          var ptr = entry.closures.error;
+          entry.closures.error = 0;
+          try { callClosure1s(ptr, "WebSocket connection error"); } finally { dropClosure(ptr); }
+        };
+        socket.onclose = function (ev) {
+          var c = entry.closures;
+          wsSockets.delete(id);
+          if (!c) return;
+          if (c.close) {
+            var ptr = c.close;
+            c.close = 0;
+            var code = ev && typeof ev.code === "number" ? ev.code : 1006;
+            try { callClosure1i(ptr, code); } finally { dropClosure(ptr); }
+          }
+          wsDropAll(entry);
+        };
+        return BigInt(id);
+      },
+      web_ws_send_text: function (idBits, textPtr) {
+        var entry = wsSockets.get(Number(idBits));
+        if (!entry || !entry.socket || entry.socket.readyState !== 1) return 0;
+        try { entry.socket.send(readString(textPtr)); return 1; } catch (e) { return 0; }
+      },
+      web_ws_send_binary: function (idBits, bytesPtr) {
+        var entry = wsSockets.get(Number(idBits));
+        if (!entry || !entry.socket || entry.socket.readyState !== 1) return 0;
+        try {
+          var bytes = readBytes(bytesPtr);
+          entry.socket.send(bytes.slice());
+          return 1;
+        } catch (e) { return 0; }
+      },
+      web_ws_close: function (idBits, codeBits, reasonPtr) {
+        var entry = wsSockets.get(Number(idBits));
+        if (!entry || !entry.socket) return;
+        try {
+          var code = Number(codeBits);
+          var reason = readString(reasonPtr);
+          if (code >= 1000 && code <= 4999) entry.socket.close(code, reason);
+          else entry.socket.close();
+        } catch (e) {}
+      },
+      web_ws_ready_state: function (idBits) {
+        var entry = wsSockets.get(Number(idBits));
+        if (!entry) return BigInt(3);
+        if (!entry.socket) return BigInt(3);
+        return BigInt(entry.socket.readyState);
       },
       web_log: function (ptr) {
         var text = readString(ptr);

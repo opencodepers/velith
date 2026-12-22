@@ -704,3 +704,36 @@ rules, proof, tests and what it is not (local only, no ACME, no HTTP/2, no
 compression for ranges, no caching proxy, no virtual hosts, no CGI, no process
 manager, single-threaded event loop so one slow client can hold the loop, no
 directory listing, no auth; self-signed certificates stay local).
+
+## WebSockets (v0.44.0, D-0068)
+
+`stdlib/ws.vel` implements RFC 6455 in pure Velith: SHA-1/base64 accept key,
+version-13 handshake validation, single subprotocol negotiation, masked and
+unmasked frame writers, 7/16/64-bit lengths, fragmentation with a default
+1 MiB cap, control-frame rules, ping/pong, close code + reason, strict UTF-8
+including fragmented text, and fail-closed close codes (`1002`, `1007`,
+`1009`, `1000`). `std/http` adds `http::websocket(req)`,
+`http::websocket_with_protocol`, `server.ws` / `server.ws_protocol` on both
+the plain and HTTPS servers; the upgrade writes `101` on the same socket and
+moves it to a `WsHub` outside the HTTP parser, logged as `101` with the
+connection id and `tls=yes|no`. Handlers are event-style (`conn.recv()`,
+`send_text`, `send_binary`, `ping`, `close`, `send_to`, `broadcast_text`,
+`conn.id`, `conn.is_closed()`), with a 64-frame / 256 KiB per-connection
+outbox cap, 2 s keep-alive pings, a 5 s idle timeout (`1001`) and the
+existing 64-connection cap. `ws::connect` / `ws::connect_with_trust` is a
+synchronous `ws://`/`wss://` client using `std/tls_client` with full
+certificate checking (no bypass); Wasm `wss://` fails with `E0401` naming the
+native-only call. Wasm pages use `web::ws_open`, `ws_send_text`,
+`ws_send_binary`, `ws_close` and `ws_ready_state`; the JS socket stays in the
+loader map and closures are dropped on close. `examples/chat-server/main.vel`
+serves the UI and `/ws` with rooms, names, last-200 history, notices, ping,
+queue cap and optional TLS; `demos/chat.vel` is `docs/chat.html`. Tests:
+`scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 31 checks) with real
+`velith run examples/chat-server/main.vel` processes, Node WebSocket clients,
+raw frames and a generated-cert `wss://` server; `compiler/tests/v044.test.ts`;
+`docs/ws.html`. Limits: no permessage-deflate/extensions, no HTTP/2 or
+HTTP/3, no SSE, no origin check, single-threaded poll loop with the shared
+64 cap, no clustering, no auth/persistence, memory-only history and one
+subprotocol only; self-signed certificates are local only. Honest gaps: CI
+push blocked by token workflow scope; Windows/macOS builds not run; the
+badssl.com alert-40 caveat from v0.41 remains.

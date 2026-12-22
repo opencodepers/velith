@@ -625,3 +625,21 @@ certificates stay local. Honest gaps: CI push is blocked by token workflow
 scope and Windows/macOS builds were not run; the badssl.com alert-40 caveat
 from v0.41 remains (badssl refuses TLS 1.3 before ServerHello, so the live
 negative rows prove handshake refusal, not certificate rejection).
+
+## WebSockets (v0.44.0, D-0068)
+
+Wasm `web` host imports `web_ws_open`, `web_ws_send_text`, `web_ws_send_binary`,
+`web_ws_close` and `web_ws_ready_state`; `ws_open` uses closure glue
+`__vel_call_closure0`, `__vel_call_closure1` and `__vel_call_closure1s` and
+`ws_send_binary` passes a `List<Int>` pointer. Native `std/ws` adds SHA-1,
+masking helpers and `net::try_write_bytes` (nonblocking write for the WS
+outbox; `MSG_DONTWAIT`, returns Ok(0) on EAGAIN). `stdlib/http` upgrades
+sockets in both plain and HTTPS loops. `scripts/test_ws.mjs` (`npm run
+test:ws`, in `npm test`) checks 31 items with real `velith run
+examples/chat-server/main.vel` processes, Node 24 WebSocket, raw frames,
+generated-cert `wss://` and idle timeout; `docs/ws.html` is the docs page.
+Limits: no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, no origin check,
+single-threaded poll loop with the 64-connection cap, no clustering, no auth
+or persistence, memory-only history and one subprotocol only. Honest gaps:
+CI push is blocked by token workflow scope; Windows/macOS builds were not
+run; the badssl.com alert-40 caveat from v0.41 remains.

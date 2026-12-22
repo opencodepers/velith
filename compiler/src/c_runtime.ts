@@ -1585,6 +1585,37 @@ static bool vel_net_write_all_bytes(int64_t fd, Vel_List data, int64_t* out_coun
     return true;
 }
 
+static bool vel_net_try_write_bytes(int64_t fd, Vel_List data, int64_t* out_count, const char** err) {
+    int64_t len = data ? data->len : 0;
+    if (len == 0) {
+        *out_count = 0;
+        return true;
+    }
+    unsigned char* buf = (unsigned char*)VEL_ALLOC((size_t)len);
+    if (!buf) vel_oom();
+    for (int64_t i = 0; i < len; i++) {
+        int64_t b = *(int64_t*)vel_list_at(data, i);
+        buf[i] = (unsigned char)(b & 0xFF);
+    }
+    ssize_t n;
+    do {
+        n = send((int)fd, buf, (size_t)len, MSG_NOSIGNAL | MSG_DONTWAIT);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) {
+        int saved = errno;
+        VEL_FREE(buf);
+        if (saved == EAGAIN || saved == EWOULDBLOCK) {
+            *out_count = 0;
+            return true;
+        }
+        *err = vel_net_error("try_write_bytes", saved);
+        return false;
+    }
+    VEL_FREE(buf);
+    *out_count = (int64_t)n;
+    return true;
+}
+
 static bool vel_net_set_timeout(int64_t fd, int64_t ms, const char** err) {
     struct timeval tv;
     if (ms <= 0) {

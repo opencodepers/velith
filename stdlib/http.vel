@@ -18,6 +18,7 @@ import std::io as io
 import std::tls as tls
 import std::tls_client as tc
 import std::tls_server as ts
+import std::ws as ws
 
 struct Request {
     method: String,
@@ -44,6 +45,7 @@ struct Server {
     host: String,
     port: Int,
     routes: List<Route>,
+    ws_routes: List<WsRoute>,
     keep_alive: Bool,
 }
 
@@ -53,6 +55,7 @@ struct HttpsServer {
     cert_path: String,
     key_path: String,
     routes: List<Route>,
+    ws_routes: List<WsRoute>,
     keep_alive: Bool,
 }
 
@@ -72,6 +75,567 @@ struct ClientResponse {
     bytes_sent: Int,
     bytes_received: Int,
     elapsed_ms: Int,
+}
+
+// ---- WebSocket server side (v0.44) ----
+// `server.ws(path, handler)` registers an upgrade route on the existing
+// keep-alive server. After the 101 response the socket moves into a WsHub and
+// the HTTP parser never reads it again. The single-threaded poll loop reads
+// frames for every WebSocket client, queues outgoing frames per connection
+// (bounded; a slow client is dropped) and calls the handler on connect, on
+// each complete message and once when the connection closes. Handlers are
+// event-style: `conn.recv()` returns the current message, and handlers return
+// quickly so other clients keep working.
+enum WsPeerTransport {
+    Plain(Int),
+    Tls(ts::TlsServerConnection),
+}
+
+struct WsHub {
+    peers: List<WsPeer>,
+    next_id: List<Int>,
+}
+
+struct WsPeer {
+    id: Int,
+    transport: WsPeerTransport,
+    path: String,
+    protocol: String,
+    inbox: List<ws::Message>,
+    outbox: List<List<Int>>,
+    queued: List<Int>,
+    closing: List<Bool>,
+    closed: List<Bool>,
+    closing_at: List<Int>,
+    stream: ws::Stream,
+    seen: List<Int>,
+    last_ping: List<Int>,
+}
+
+struct WsConn {
+    id: Int,
+    inbox: List<ws::Message>,
+    hub: WsHub,
+    closed: List<Bool>,
+    path: String,
+}
+
+struct WsRoute {
+    path: String,
+    protocol: String,
+    handler: fn(WsConn) -> Unit,
+}
+
+fn http_set_bool(xs: List<Bool>, i: Int, v: Bool) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn http_set_int(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn http_drop_front(bytes: List<Int>, n: Int) {
+    var i = 0
+    while i < n && len(bytes) > 0 {
+        remove_at(bytes, 0)
+        i = i + 1
+    }
+}
+
+fn ws_hub_new() -> WsHub {
+    return WsHub { peers: [], next_id: [1] }
+}
+
+fn ws_transport_fd(t: WsPeerTransport) -> Int {
+    return match t {
+        WsPeerTransport::Plain(fd) => fd,
+        WsPeerTransport::Tls(conn) => conn.fd,
+    }
+}
+
+fn ws_transport_read(t: WsPeerTransport, max_bytes: Int) -> Result<List<Int>, String> {
+    return match t {
+        WsPeerTransport::Plain(fd) => net::read_bytes(fd, max_bytes),
+        WsPeerTransport::Tls(conn) => ts::tls_server_read(conn),
+    }
+}
+
+fn ws_transport_write_all(t: WsPeerTransport, bytes: List<Int>) -> Result<Int, String> {
+    return match t {
+        WsPeerTransport::Plain(fd) => net::write_all_bytes(fd, bytes),
+        WsPeerTransport::Tls(conn) => ts::tls_server_send(conn, bytes),
+    }
+}
+
+fn ws_transport_try_write(t: WsPeerTransport, bytes: List<Int>) -> Result<Int, String> {
+    return match t {
+        WsPeerTransport::Plain(fd) => net::try_write_bytes(fd, bytes),
+        WsPeerTransport::Tls(conn) => ts::tls_server_send(conn, bytes),
+    }
+}
+
+fn ws_close_plain_fd(fd: Int) -> Bool {
+    let closed = net::close(fd)
+    return match closed {
+        Result::Ok(_) => true,
+        Result::Err(_) => false,
+    }
+}
+
+fn ws_close_tls_conn(conn: ts::TlsServerConnection) -> Bool {
+    let closed = ts::tls_server_close(conn)
+    return match closed {
+        Result::Ok(_) => true,
+        Result::Err(_) => false,
+    }
+}
+
+fn ws_transport_close(t: WsPeerTransport) -> Bool {
+    return match t {
+        WsPeerTransport::Plain(fd) => ws_close_plain_fd(fd),
+        WsPeerTransport::Tls(conn) => ws_close_tls_conn(conn),
+    }
+}
+
+fn ws_peer_index(hub: WsHub, id: Int) -> Int {
+    var i = 0
+    while i < len(hub.peers) {
+        if hub.peers[i].id == id {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn ws_peer_by_fd(hub: WsHub, fd: Int) -> Int {
+    var i = 0
+    while i < len(hub.peers) {
+        if !hub.peers[i].closed[0] && ws_transport_fd(hub.peers[i].transport) == fd {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn ws_route_index(routes: List<WsRoute>, path: String) -> Int {
+    var i = 0
+    while i < len(routes) {
+        if routes[i].path == path {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn ws_queue_cap_frames() -> Int {
+    return 64
+}
+
+fn ws_queue_cap_bytes() -> Int {
+    return 262144
+}
+
+fn ws_peer_enqueue(hub: WsHub, idx: Int, frame: List<Int>) -> Bool {
+    if idx < 0 || idx >= len(hub.peers) {
+        return false
+    }
+    let peer = hub.peers[idx]
+    if peer.closed[0] || peer.closing[0] {
+        return false
+    }
+    if len(peer.outbox) >= ws_queue_cap_frames() ||
+        peer.queued[0] + len(frame) > ws_queue_cap_bytes() {
+        print("http: ws slow client id=" + from_int(peer.id) + " dropped (send queue cap)")
+        http_set_bool(peer.closed, 0, true)
+        http_set_bool(peer.closing, 0, true)
+        return false
+    }
+    push(peer.outbox, frame)
+    http_set_int(peer.queued, 0, peer.queued[0] + len(frame))
+    return true
+}
+
+fn ws_peer_queue_close(hub: WsHub, idx: Int, code: Int, reason: String) -> Bool {
+    if idx < 0 || idx >= len(hub.peers) {
+        return false
+    }
+    let peer = hub.peers[idx]
+    if peer.closed[0] {
+        return false
+    }
+    var short_reason = reason
+    if len(short_reason) > 100 {
+        short_reason = slice(short_reason, 0, 100)
+    }
+    let frame = ws::encode_close_frame(code, short_reason, false)
+    push(peer.outbox, frame)
+    http_set_int(peer.queued, 0, peer.queued[0] + len(frame))
+    http_set_bool(peer.closing, 0, true)
+    if peer.closing_at[0] == 0 {
+        http_set_int(peer.closing_at, 0, time::now_ms)
+    }
+    return true
+}
+
+fn ws_make_conn(hub: WsHub, id: Int) -> WsConn {
+    let idx = ws_peer_index(hub, id)
+    if idx < 0 {
+        return WsConn { id: id, inbox: [], hub: hub, closed: [true], path: "" }
+    }
+    let peer = hub.peers[idx]
+    return WsConn { id: id, inbox: peer.inbox, hub: hub, closed: peer.closed, path: peer.path }
+}
+
+fn ws_invoke(routes: List<WsRoute>, hub: WsHub, id: Int) {
+    let idx = ws_peer_index(hub, id)
+    if idx < 0 {
+        return
+    }
+    let path = hub.peers[idx].path
+    let r = ws_route_index(routes, path)
+    if r < 0 {
+        return
+    }
+    let conn = ws_make_conn(hub, id)
+    routes[r].handler(conn)
+}
+
+/// Handler helpers: send one frame, ping, close, broadcast or read the
+/// message that caused this event.
+fn (conn: WsConn) recv() -> Result<ws::Message, String> {
+    if len(conn.inbox) > 0 {
+        let message = conn.inbox[0]
+        remove_at(conn.inbox, 0)
+        return Result::Ok(message)
+    }
+    if conn.closed[0] {
+        return Result::Err("ws: connection is closed")
+    }
+    return Result::Err("ws: no message")
+}
+
+fn (conn: WsConn) send_to(id: Int, text: String) -> Bool {
+    let idx = ws_peer_index(conn.hub, id)
+    if idx < 0 {
+        return false
+    }
+    return ws_peer_enqueue(conn.hub, idx, ws::encode_text_frame(text, false))
+}
+
+fn (conn: WsConn) close_peer(id: Int, code: Int, reason: String) -> Bool {
+    let idx = ws_peer_index(conn.hub, id)
+    if idx < 0 {
+        return false
+    }
+    return ws_peer_queue_close(conn.hub, idx, code, reason)
+}
+
+fn (conn: WsConn) is_closed() -> Bool {
+    return conn.closed[0]
+}
+
+fn (conn: WsConn) send_text(text: String) -> Result<Bool, String> {
+    let idx = ws_peer_index(conn.hub, conn.id)
+    if idx < 0 {
+        return Result::Ok(false)
+    }
+    return Result::Ok(ws_peer_enqueue(conn.hub, idx, ws::encode_text_frame(text, false)))
+}
+
+fn (conn: WsConn) send_binary(bytes: List<Int>) -> Result<Bool, String> {
+    let idx = ws_peer_index(conn.hub, conn.id)
+    if idx < 0 {
+        return Result::Ok(false)
+    }
+    return Result::Ok(ws_peer_enqueue(conn.hub, idx, ws::encode_binary_frame(bytes, false)))
+}
+
+fn (conn: WsConn) ping(payload: String) -> Result<Bool, String> {
+    let idx = ws_peer_index(conn.hub, conn.id)
+    if idx < 0 {
+        return Result::Ok(false)
+    }
+    return Result::Ok(
+        ws_peer_enqueue(conn.hub, idx, ws::encode_ping_frame(c::bytes_from_string(payload), false)),
+    )
+}
+
+fn (conn: WsConn) close(code: Int, reason: String) -> Result<Bool, String> {
+    let idx = ws_peer_index(conn.hub, conn.id)
+    if idx < 0 {
+        return Result::Ok(false)
+    }
+    return Result::Ok(ws_peer_queue_close(conn.hub, idx, code, reason))
+}
+
+fn (conn: WsConn) broadcast_text(text: String) -> Int {
+    var sent = 0
+    var i = 0
+    while i < len(conn.hub.peers) {
+        let peer = conn.hub.peers[i]
+        if !peer.closed[0] && !peer.closing[0] {
+            if ws_peer_enqueue(conn.hub, i, ws::encode_text_frame(text, false)) {
+                sent = sent + 1
+            }
+        }
+        i = i + 1
+    }
+    return sent
+}
+
+/// Validate a Request as a WebSocket upgrade (no subprotocol). Returns the
+/// accept value and the response header builder on success.
+fn websocket(request: Request) -> Result<ws::Handshake, String> {
+    let result = ws::server_handshake(request.method, request.version, request.headers, "")
+    return match result {
+        Result::Ok(h) => Result::Ok(h),
+        Result::Err(e) => Result::Err(e.message),
+    }
+}
+
+fn websocket_with_protocol(request: Request, protocol: String) -> Result<ws::Handshake, String> {
+    let result = ws::server_handshake(request.method, request.version, request.headers, protocol)
+    return match result {
+        Result::Ok(h) => Result::Ok(h),
+        Result::Err(e) => Result::Err(e.message),
+    }
+}
+
+fn ws_try_upgrade(
+    routes: List<WsRoute>,
+    hub: WsHub,
+    transport: WsPeerTransport,
+    request: Request,
+    scheme: String,
+) -> Int {
+    let r = ws_route_index(routes, request.path)
+    if r < 0 {
+        return 0
+    }
+    let route = routes[r]
+    let hs_res = ws::server_handshake(
+        request.method,
+        request.version,
+        request.headers,
+        route.protocol,
+    )
+    if hs_res.is_err() {
+        let message = match hs_res {
+            Result::Ok(_) => "",
+            Result::Err(e) => e.message,
+        }
+        print(scheme + ": ws upgrade rejected " + request.path + ": " + message)
+        let resp = serialize_response_mode(error_response(400, message), false, request.method)
+        let ignored = ws_transport_write_all(transport, c::bytes_from_string(resp))
+        return 2
+    }
+    let hs = match hs_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => ws::Handshake { accept: "", protocol: "" },
+    }
+    let sent = ws_transport_write_all(transport, c::bytes_from_string(ws::handshake_response(hs)))
+    if sent.is_err() {
+        let message = match sent {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print(scheme + ": ws handshake write failed: " + message)
+        return 2
+    }
+    let id = hub.next_id[0]
+    http_set_int(hub.next_id, 0, id + 1)
+    let now = time::now_ms
+    let peer = WsPeer {
+        id: id,
+        transport: transport,
+        path: request.path,
+        protocol: hs.protocol,
+        inbox: [],
+        outbox: [],
+        queued: [0],
+        closing: [false],
+        closed: [false],
+        closing_at: [0],
+        stream: ws::stream_new(true, ws::default_max_bytes),
+        seen: [now],
+        last_ping: [now],
+    }
+    push(hub.peers, peer)
+    let tls_flag = ws_tls_flag(transport)
+    var proto_part = ""
+    if len(hs.protocol) > 0 {
+        proto_part = " protocol=" + hs.protocol
+    }
+    print(
+        scheme + ": 101 Switching Protocols " + request.path + " (websocket id=" + from_int(id) +
+            ", tls=" +
+            tls_flag +
+            proto_part +
+            ")",
+    )
+    // Connect event: the handler can send history and broadcast a join notice.
+    ws_invoke(routes, hub, id)
+    return 1
+}
+
+fn ws_tls_flag(t: WsPeerTransport) -> String {
+    return match t {
+        WsPeerTransport::Plain(_) => "no",
+        WsPeerTransport::Tls(_) => "yes",
+    }
+}
+
+fn ws_handle_chunk(routes: List<WsRoute>, hub: WsHub, fd: Int, chunk: List<Int>, scheme: String) {
+    let idx = ws_peer_by_fd(hub, fd)
+    if idx < 0 {
+        return
+    }
+    let now = time::now_ms
+    let peer = hub.peers[idx]
+    http_set_int(peer.seen, 0, now)
+    let fed = ws::feed(peer.stream, chunk)
+    if fed.is_err() {
+        let failure = match fed {
+            Result::Ok(_) => ws::WsError { code: 1002, message: "" },
+            Result::Err(e) => e,
+        }
+        print(
+            scheme + ": ws protocol error id=" + from_int(peer.id) + ": " + failure.message +
+                " (close code " +
+                from_int(failure.code) +
+                ")",
+        )
+        let queued = ws_peer_queue_close(hub, idx, failure.code, failure.message)
+        if !queued {
+            http_set_bool(peer.closed, 0, true)
+        }
+        return
+    }
+    let messages = match fed {
+        Result::Ok(value) => value,
+        Result::Err(_) => [],
+    }
+    var mi = 0
+    while mi < len(messages) {
+        let msg = messages[mi]
+        let current = ws_peer_by_fd(hub, fd)
+        if current < 0 {
+            return
+        }
+        let p = hub.peers[current]
+        if msg.kind == "ping" {
+            let ignored = ws_peer_enqueue(hub, current, ws::encode_pong_frame(msg.binary, false))
+        } else if msg.kind == "pong" {
+            // ignore
+        } else if msg.kind == "close" {
+            print(
+                scheme + ": ws close id=" + from_int(p.id) + " code=" + from_int(msg.code) +
+                    " reason=" +
+                    msg.reason,
+            )
+            let queued = ws_peer_queue_close(hub, current, msg.code, msg.reason)
+            if !queued {
+                http_set_bool(p.closed, 0, true)
+            }
+        } else {
+            push(p.inbox, msg)
+            ws_invoke(routes, hub, p.id)
+            // If the handler did not call recv(), drop the unread message so
+            // the inbox stays bounded.
+            while len(p.inbox) > 0 {
+                remove_at(p.inbox, 0)
+            }
+        }
+        mi = mi + 1
+    }
+}
+
+fn ws_service(routes: List<WsRoute>, hub: WsHub, scheme: String) {
+    let now = time::now_ms
+    var i = 0
+    while i < len(hub.peers) {
+        let peer = hub.peers[i]
+        if !peer.closed[0] {
+            if !peer.closing[0] && now - peer.seen[0] >= connection_read_timeout_ms() {
+                print(scheme + ": ws idle timeout id=" + from_int(peer.id))
+                let ignored = ws_peer_queue_close(hub, i, 1001, "idle timeout")
+            } else if !peer.closing[0] && now - peer.last_ping[0] >= 2000 {
+                let ignored = ws_peer_enqueue(hub, i, ws::encode_ping_frame([], false))
+                http_set_int(peer.last_ping, 0, now)
+            }
+            if peer.closing[0] && peer.closing_at[0] == 0 {
+                http_set_int(peer.closing_at, 0, now)
+            }
+            if peer.closing[0] && now - peer.closing_at[0] > 300 {
+                http_set_bool(peer.closed, 0, true)
+            }
+        }
+        i = i + 1
+    }
+    ws_flush(routes, hub, scheme)
+}
+
+fn ws_flush(routes: List<WsRoute>, hub: WsHub, scheme: String) {
+    var i = 0
+    while i < len(hub.peers) {
+        let peer = hub.peers[i]
+        var failed = false
+        if !peer.closed[0] {
+            var wrote_block = false
+            while len(peer.outbox) > 0 && !failed && !wrote_block {
+                let frame = peer.outbox[0]
+                let res = ws_transport_try_write(peer.transport, frame)
+                if res.is_err() {
+                    let message = match res {
+                        Result::Ok(_) => "",
+                        Result::Err(e) => e,
+                    }
+                    print(scheme + ": ws write failed id=" + from_int(peer.id) + ": " + message)
+                    failed = true
+                } else {
+                    let n = match res {
+                        Result::Ok(value) => value,
+                        Result::Err(_) => 0,
+                    }
+                    if n <= 0 {
+                        wrote_block = true
+                    } else if n >= len(frame) {
+                        remove_at(peer.outbox, 0)
+                        http_set_int(peer.queued, 0, peer.queued[0] - len(frame))
+                    } else {
+                        http_drop_front(frame, n)
+                        http_set_int(peer.queued, 0, peer.queued[0] - n)
+                        wrote_block = true
+                    }
+                }
+            }
+        }
+        let should_drop = peer.closed[0] || failed || peer.closing[0] && len(peer.outbox) == 0
+        if should_drop {
+            http_set_bool(peer.closed, 0, true)
+            ws_invoke(routes, hub, peer.id)
+            let ignored = ws_transport_close(peer.transport)
+            remove_at(hub.peers, i)
+        } else {
+            i = i + 1
+        }
+    }
+}
+
+fn close_all_ws_clients(hub: WsHub) {
+    var i = 0
+    while i < len(hub.peers) {
+        let ignored = ws_transport_close(hub.peers[i].transport)
+        i = i + 1
+    }
+    while len(hub.peers) > 0 {
+        remove_at(hub.peers, 0)
+    }
 }
 
 fn empty_headers() -> Map<String, String> {
@@ -418,18 +982,34 @@ fn send_response(stream: Int, resp: Response) -> Result<Bool, String> {
 
 fn server(host: String, port: Int) -> Server {
     let routes: List<Route> = []
-    return Server { host: host, port: port, routes: routes, keep_alive: true }
+    let ws_routes: List<WsRoute> = []
+    return Server { host: host, port: port, routes: routes, ws_routes: ws_routes, keep_alive: true }
 }
 
 /// The old one-request-per-connection server: each response sends
 /// `connection: close` and the connection is closed after the response.
 fn server_once(host: String, port: Int) -> Server {
     let routes: List<Route> = []
-    return Server { host: host, port: port, routes: routes, keep_alive: false }
+    let ws_routes: List<WsRoute> = []
+    return Server {
+        host: host,
+        port: port,
+        routes: routes,
+        ws_routes: ws_routes,
+        keep_alive: false,
+    }
 }
 
 fn (s: Server) route(method: String, path: String, handler: fn(Request) -> Response) {
     push(s.routes, Route { method: upper(method), path: path, handler: handler })
+}
+
+fn (s: Server) ws(path: String, handler: fn(WsConn) -> Unit) {
+    push(s.ws_routes, WsRoute { path: path, protocol: "", handler: handler })
+}
+
+fn (s: Server) ws_protocol(path: String, protocol: String, handler: fn(WsConn) -> Unit) {
+    push(s.ws_routes, WsRoute { path: path, protocol: protocol, handler: handler })
 }
 
 fn (s: Server) dispatch(request: Request) -> Response {
@@ -555,6 +1135,7 @@ fn (s: Server) accept_client(
 
 fn plain_handle_buffer(
     s: Server,
+    hub: WsHub,
     streams: List<Int>,
     buffers: List<String>,
     seen: List<Int>,
@@ -642,6 +1223,23 @@ fn plain_handle_buffer(
     if s.keep_alive {
         keep = request_wants_keep_alive(complete)
     }
+    let ws_outcome = ws_try_upgrade(
+        s.ws_routes,
+        hub,
+        WsPeerTransport::Plain(streams[idx]),
+        complete,
+        "http",
+    )
+    if ws_outcome == 1 {
+        remove_at(streams, idx)
+        remove_at(buffers, idx)
+        remove_at(seen, idx)
+        return
+    }
+    if ws_outcome == 2 {
+        drop_client(streams, buffers, seen, idx)
+        return
+    }
     let resp = s.dispatch(complete)
     let payload = serialize_response_mode(resp, keep, complete.method)
     let write_result = net::write_all(streams[idx], payload)
@@ -687,10 +1285,12 @@ fn (s: Server) serve() -> Result<Bool, String> {
     var streams: List<Int> = []
     var buffers: List<String> = []
     var seen: List<Int> = []
+    let hub = ws_hub_new()
     while true {
         if net::interrupted {
             print("http server shutting down on signal")
             close_all_clients(streams)
+            close_all_ws_clients(hub)
             close_stream(listener)
             return Result::Ok(true)
         }
@@ -703,13 +1303,25 @@ fn (s: Server) serve() -> Result<Bool, String> {
                 i = i + 1
             }
         }
+        ws_service(s.ws_routes, hub, "http")
+        var wait_ms = poll_wait
+        if len(hub.peers) > 0 {
+            wait_ms = 20
+        }
         var watch: List<Int> = [listener]
         var w = 0
         while w < len(streams) {
             push(watch, streams[w])
             w = w + 1
         }
-        let poll_result = net::poll(watch, poll_wait)
+        var ww = 0
+        while ww < len(hub.peers) {
+            if !hub.peers[ww].closed[0] {
+                push(watch, ws_transport_fd(hub.peers[ww].transport))
+            }
+            ww = ww + 1
+        }
+        let poll_result = net::poll(watch, wait_ms)
         if poll_result.is_err() {
             let message = match poll_result {
                 Result::Ok(_) => "poll failed",
@@ -738,28 +1350,48 @@ fn (s: Server) serve() -> Result<Bool, String> {
                     return Result::Err(message)
                 }
             } else {
-                let idx = find_client(streams, fd)
-                if idx >= 0 {
-                    let chunk_result = net::read(fd, 8192)
-                    if chunk_result.is_err() {
-                        drop_client(streams, buffers, seen, idx)
+                let ws_idx = ws_peer_by_fd(hub, fd)
+                if ws_idx >= 0 {
+                    let peer = hub.peers[ws_idx]
+                    let ws_read = ws_transport_read(peer.transport, 8192)
+                    if ws_read.is_err() {
+                        http_set_bool(peer.closed, 0, true)
                     } else {
-                        let chunk = chunk_result.unwrap_or("")
+                        let chunk = match ws_read {
+                            Result::Ok(value) => value,
+                            Result::Err(_) => [],
+                        }
                         if len(chunk) == 0 {
+                            http_set_bool(peer.closed, 0, true)
+                        } else {
+                            ws_handle_chunk(s.ws_routes, hub, fd, chunk, "http")
+                        }
+                    }
+                } else {
+                    let idx = find_client(streams, fd)
+                    if idx >= 0 {
+                        let chunk_result = net::read(fd, 8192)
+                        if chunk_result.is_err() {
                             drop_client(streams, buffers, seen, idx)
                         } else {
-                            let updated = buffers[idx] + chunk
-                            remove_at(buffers, idx)
-                            insert(buffers, idx, updated)
-                            remove_at(seen, idx)
-                            insert(seen, idx, time::now_ms)
-                            plain_handle_buffer(s, streams, buffers, seen, idx, updated)
+                            let chunk = chunk_result.unwrap_or("")
+                            if len(chunk) == 0 {
+                                drop_client(streams, buffers, seen, idx)
+                            } else {
+                                let updated = buffers[idx] + chunk
+                                remove_at(buffers, idx)
+                                insert(buffers, idx, updated)
+                                remove_at(seen, idx)
+                                insert(seen, idx, time::now_ms)
+                                plain_handle_buffer(s, hub, streams, buffers, seen, idx, updated)
+                            }
                         }
                     }
                 }
             }
             r = r + 1
         }
+        ws_flush(s.ws_routes, hub, "http")
     }
     return Result::Ok(true)
 }
@@ -2196,12 +2828,14 @@ fn https_post_default(
 /// Call `.route(...)` and `.serve()`.
 fn https_server(host: String, port: Int, cert_path: String, key_path: String) -> HttpsServer {
     let routes: List<Route> = []
+    let ws_routes: List<WsRoute> = []
     return HttpsServer {
         host: host,
         port: port,
         cert_path: cert_path,
         key_path: key_path,
         routes: routes,
+        ws_routes: ws_routes,
         keep_alive: true,
     }
 }
@@ -2210,18 +2844,28 @@ fn https_server(host: String, port: Int, cert_path: String, key_path: String) ->
 /// `connection: close` and the TLS connection is closed after the response.
 fn https_server_once(host: String, port: Int, cert_path: String, key_path: String) -> HttpsServer {
     let routes: List<Route> = []
+    let ws_routes: List<WsRoute> = []
     return HttpsServer {
         host: host,
         port: port,
         cert_path: cert_path,
         key_path: key_path,
         routes: routes,
+        ws_routes: ws_routes,
         keep_alive: false,
     }
 }
 
 fn (s: HttpsServer) route(method: String, path: String, handler: fn(Request) -> Response) {
     push(s.routes, Route { method: upper(method), path: path, handler: handler })
+}
+
+fn (s: HttpsServer) ws(path: String, handler: fn(WsConn) -> Unit) {
+    push(s.ws_routes, WsRoute { path: path, protocol: "", handler: handler })
+}
+
+fn (s: HttpsServer) ws_protocol(path: String, protocol: String, handler: fn(WsConn) -> Unit) {
+    push(s.ws_routes, WsRoute { path: path, protocol: protocol, handler: handler })
 }
 
 fn (s: HttpsServer) dispatch(request: Request) -> Response {
@@ -2307,6 +2951,7 @@ fn https_reply_and_drop(
 
 fn https_handle_buffer(
     server: HttpsServer,
+    hub: WsHub,
     conns: List<ts::TlsServerConnection>,
     buffers: List<String>,
     seen: List<Int>,
@@ -2394,6 +3039,23 @@ fn https_handle_buffer(
     if server.keep_alive {
         keep = request_wants_keep_alive(complete)
     }
+    let ws_outcome = ws_try_upgrade(
+        server.ws_routes,
+        hub,
+        WsPeerTransport::Tls(conns[idx]),
+        complete,
+        "https",
+    )
+    if ws_outcome == 1 {
+        remove_at(conns, idx)
+        remove_at(buffers, idx)
+        remove_at(seen, idx)
+        return
+    }
+    if ws_outcome == 2 {
+        drop_https_client(conns, buffers, seen, idx)
+        return
+    }
     let resp = server.dispatch(complete)
     let payload = serialize_response_mode(resp, keep, complete.method)
     let sent = ts::tls_server_send(conns[idx], c::bytes_from_string(payload))
@@ -2443,10 +3105,12 @@ fn (s: HttpsServer) serve() -> Result<Bool, String> {
     var conns: List<ts::TlsServerConnection> = []
     var buffers: List<String> = []
     var seen: List<Int> = []
+    let hub = ws_hub_new()
     while true {
         if net::interrupted {
             print("https server shutting down on signal")
             close_all_https_clients(conns, buffers, seen)
+            close_all_ws_clients(hub)
             close_stream(listener)
             return Result::Ok(true)
         }
@@ -2459,13 +3123,25 @@ fn (s: HttpsServer) serve() -> Result<Bool, String> {
                 i = i + 1
             }
         }
+        ws_service(s.ws_routes, hub, "https")
+        var wait_ms = poll_wait
+        if len(hub.peers) > 0 {
+            wait_ms = 20
+        }
         var watch: List<Int> = [listener]
         var w = 0
         while w < len(conns) {
             push(watch, conns[w].fd)
             w = w + 1
         }
-        let poll_result = net::poll(watch, poll_wait)
+        var ww = 0
+        while ww < len(hub.peers) {
+            if !hub.peers[ww].closed[0] {
+                push(watch, ws_transport_fd(hub.peers[ww].transport))
+            }
+            ww = ww + 1
+        }
+        let poll_result = net::poll(watch, wait_ms)
         if poll_result.is_err() {
             let message = match poll_result {
                 Result::Ok(_) => "poll failed",
@@ -2521,31 +3197,51 @@ fn (s: HttpsServer) serve() -> Result<Bool, String> {
                     }
                 }
             } else {
-                let idx = https_find_client(conns, fd)
-                if idx >= 0 {
-                    let chunk_result = ts::tls_server_read(conns[idx])
-                    if chunk_result.is_err() {
-                        drop_https_client(conns, buffers, seen, idx)
+                let ws_idx = ws_peer_by_fd(hub, fd)
+                if ws_idx >= 0 {
+                    let peer = hub.peers[ws_idx]
+                    let ws_read = ws_transport_read(peer.transport, 8192)
+                    if ws_read.is_err() {
+                        http_set_bool(peer.closed, 0, true)
                     } else {
-                        let chunk = match chunk_result {
+                        let chunk = match ws_read {
                             Result::Ok(value) => value,
                             Result::Err(_) => [],
                         }
                         if len(chunk) == 0 {
+                            http_set_bool(peer.closed, 0, true)
+                        } else {
+                            ws_handle_chunk(s.ws_routes, hub, fd, chunk, "https")
+                        }
+                    }
+                } else {
+                    let idx = https_find_client(conns, fd)
+                    if idx >= 0 {
+                        let chunk_result = ts::tls_server_read(conns[idx])
+                        if chunk_result.is_err() {
                             drop_https_client(conns, buffers, seen, idx)
                         } else {
-                            let updated = buffers[idx] + tls::ascii_to_string(chunk)
-                            remove_at(buffers, idx)
-                            insert(buffers, idx, updated)
-                            remove_at(seen, idx)
-                            insert(seen, idx, time::now_ms)
-                            https_handle_buffer(s, conns, buffers, seen, idx, updated)
+                            let chunk = match chunk_result {
+                                Result::Ok(value) => value,
+                                Result::Err(_) => [],
+                            }
+                            if len(chunk) == 0 {
+                                drop_https_client(conns, buffers, seen, idx)
+                            } else {
+                                let updated = buffers[idx] + tls::ascii_to_string(chunk)
+                                remove_at(buffers, idx)
+                                insert(buffers, idx, updated)
+                                remove_at(seen, idx)
+                                insert(seen, idx, time::now_ms)
+                                https_handle_buffer(s, hub, conns, buffers, seen, idx, updated)
+                            }
                         }
                     }
                 }
             }
             r = r + 1
         }
+        ws_flush(s.ws_routes, hub, "https")
     }
     return Result::Ok(true)
 }
