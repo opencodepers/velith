@@ -63,7 +63,7 @@ fn main() {
 
 test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.39.0");
+  assert.equal(pkg.version, "0.40.0");
   assert.equal(pkg.scripts["test:sig"], "node ../scripts/test_sig.mjs");
   assert.match(pkg.scripts.test, /test_sig\.mjs/);
 
@@ -99,26 +99,26 @@ test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
     "v0.39.0", "stdlib/sig.vel", "scripts/test_sig.mjs", "RFC 8448", "249", "Ed25519", "ECDSA",
     "RSA-PSS", "PKCS#1", "0x0403", "0x0807", "0x0804", "0x0809", "0x0401",
     "What a signature proves", "MAC cannot replace", "69 ms", "155 ms", "1024",
-    "Certificate parsing lives in std/x509", "Trust store exists only in std/x509", "not safe to connect", "class=\"rail\"",
+    "Certificate parsing lives in std/x509", "Trust store exists only in std/x509", "not a general-purpose TLS client", "class=\"rail\"",
     "href=\"crypto.html\"", "href=\"tls.html\"", "href=\"index.html\"",
   ]) {
     assert.ok(page.includes(needle), `signatures.html contains ${needle}`);
   }
   const cryptoHtml = read("docs/crypto.html");
   assert.ok(cryptoHtml.includes('href="signatures.html"'), "crypto.html links signatures.html");
-  assert.ok(cryptoHtml.includes("Still needed, handshake certificate wiring"), "crypto.html still lists handshake certificate wiring as needed");
+  assert.ok(cryptoHtml.includes("Handshake certificate wiring now exists in std/tls_client"), "crypto.html documents handshake certificate wiring in std/tls_client");
   assert.ok(!cryptoHtml.includes("Still needed, signature verification"), "crypto.html no longer lists signature verification as needed");
   const tlsHtml = read("docs/tls.html");
   assert.ok(tlsHtml.includes('href="signatures.html"'), "tls.html links signatures.html");
   assert.ok(tlsHtml.includes("CertificateVerify input (v0.39.0)"), "tls.html documents the CertificateVerify input");
-  assert.ok(tlsHtml.includes("NO signature wiring yet"), "tls.html states signature verification is not wired");
-  assert.ok(tlsHtml.includes("NO certificate parsing or chain check inside std/tls yet"), "tls.html still lists handshake certificate parsing as missing");
+  assert.ok(tlsHtml.includes("Signature wiring is in std/tls_client, not std/tls"), "tls.html documents signature wiring in std/tls_client");
+  assert.ok(tlsHtml.includes("Low-level codecs keep Certificate/CertificateVerify opaque, but the client does not"), "tls.html documents certificate wiring in std/tls_client");
   assert.ok(tlsHtml.includes("std/x509") && tlsHtml.includes("313"), "tls.html documents std/x509 and its checks");
   const index = read("docs/index.html");
   assert.ok(index.includes('href="signatures.html"'), "index rail links signatures.html");
 
   const readme = read("README.md");
-  for (const needle of ["v0.39.0", "std/sig", "test:sig", "249", "docs/signatures.html", "SHA-512"]) {
+  for (const needle of ["v0.40.0", "std/sig", "test:sig", "249", "docs/signatures.html", "SHA-512"]) {
     assert.ok(readme.includes(needle), `README contains ${needle}`);
   }
   assert.match(read("CHANGELOG.md"), /## \[0\.38\.0\] - 2026-12-22/);
@@ -139,7 +139,7 @@ test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   }
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.39.0");
+  assert.equal(builtData.version, "0.40.0");
   const cryptoEntry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "stdlib/sig.vel"));
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "scripts/test_sig.mjs"));

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TLS 1.3 handshake layer · Velith std/tls</title>
-  <meta name="description" content="Velith std/tls in v0.39.0: a pure-Velith TLS 1.3 handshake layer on std/crypto with record protection, key schedule, handshake message and extension codecs, transcript hashing, HelloRetryRequest and CertificateVerify input construction, proved against RFC 8448 vectors, plus std/sig signature verification and std/x509 certificate parsing, hostname/validity checks and trust-store chain verification, with an honest status: no handshake wiring and no https:// in std/http.">
+  <title>TLS 1.3 handshake layer and client · Velith std/tls</title>
+  <meta name="description" content="Velith std/tls and std/tls_client in v0.40.0: a pure-Velith TLS 1.3 handshake layer on std/crypto proved against RFC 8448, plus a real TLS 1.3 client over std/net that verifies the server chain with std/x509, checks CertificateVerify with std/sig and connects to real Node TLS 1.3 servers, with an honest status: no https:// in std/http, no public internet server tests yet, no CRL/OCSP and no P-384/P-521.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -54,26 +54,27 @@
         <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">06</span>Honest status</a>
         <a class="rail-btn" href="signatures.html"><span class="n" aria-hidden="true">07</span>Signature verification</a>
         <a class="rail-btn" href="#x509"><span class="n" aria-hidden="true">08</span>X.509 certificates</a>
+        <a class="rail-btn" href="#client"><span class="n" aria-hidden="true">09</span>TLS 1.3 client</a>
       </nav>
       <div class="rail-foot">
-        A handshake layer, not a TLS client.<br>
+        A handshake layer plus a real TLS 1.3 client over <code>std/net</code>.<br>
         Signature verification is on the <a href="signatures.html">signatures page</a>.<br>
-        X.509 parsing, hostname matching, validity and trust-store chain verification are in <code>std/x509</code> (<a href="#x509">v0.39.0</a>).<br>
+        X.509 parsing, hostname matching, validity and trust-store chain verification are in <code>std/x509</code> (<a href="#x509">v0.39.0</a>); the client state machine is <code>std/tls_client</code> (<a href="#client">v0.40.0</a>).<br>
         <a href="crypto.html">Cryptography</a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
         <a href="server.html">HTTP server</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / TLS 1.3 · v0.39.0</p>
-      <h1 class="display">A handshake layer, <em>not yet a client.</em></h1>
-      <p class="lead"><code>std/tls</code> adds the TLS 1.3 handshake machinery on top of <code>std/crypto</code>, in pure Velith with no network calls: the record layer, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case. It uses TLS_AES_128_GCM_SHA256 and SHA-256. Published RFC 8448 handshake traces are checked by <code>npm run test:tls</code> (181 checks). v0.39.0 adds the RFC 8446 section 4.4.3 CertificateVerify input helper and <code>std/sig</code>; v0.39.0 also adds <code>std/x509</code>: strict DER reading, X.509 certificate parsing, RSA PKCS#1 SHA-256/384/512, ECDSA P-256 SHA-256 and Ed25519 certificate signatures, RFC 6125 hostname/IP matching, caller-time validity with skew, chain building and verification against a caller-supplied PEM/DER trust store (<code>npm run test:x509</code>, 313 checks on native and Wasm). It is still not safe to connect anywhere: Certificate and CertificateVerify stay opaque in the handshake codec, the state machine does not call <code>std/x509</code> or <code>std/sig</code> yet, and there is no network code, no <code>https://</code> in <code>std/http</code>, no CRL/OCSP and no P-384/P-521 certificates.</p>
-      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/x509.vel">stdlib/x509.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls.mjs">scripts/test_tls.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_x509.mjs">scripts/test_x509.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_sig.mjs">scripts/test_sig.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/rfc8448_vectors.mjs">rfc8448_vectors.mjs</a> · <a href="crypto.html">std/crypto page</a> · <a href="signatures.html">signatures page</a></p>
+      <p class="kicker">Docs / TLS 1.3 · v0.40.0</p>
+      <h1 class="display">A real TLS 1.3 client, <em>in pure Velith.</em></h1>
+      <p class="lead"><code>std/tls</code> adds the TLS 1.3 handshake machinery on top of <code>std/crypto</code>, in pure Velith with no network calls: the record layer, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case. It uses TLS_AES_128_GCM_SHA256 and SHA-256. Published RFC 8448 handshake traces are checked by <code>npm run test:tls</code> (181 checks). <code>std/sig</code> verifies Ed25519, ECDSA P-256 and RSA signatures, and <code>std/x509</code> parses certificates, matches hostnames/IPs, checks validity and verifies a chain against a caller-supplied PEM/DER trust store (<code>npm run test:x509</code>, 313 checks on native and Wasm). v0.40.0 adds <code>std/tls_client</code>: a real TLS 1.3 client state machine over <code>std/net</code> that sends ClientHello, checks ServerHello, decrypts EncryptedExtensions, Certificate, CertificateVerify and Finished, verifies the chain, hostname and signature with <code>std/x509</code> and <code>std/sig</code>, sends its own Finished and exchanges application data. <code>npm run test:tlsclient</code> (152 checks, native only) connects it to real Node <code>tls.createServer</code> TLS 1.3 servers and checks failure cases. Still open: no <code>https://</code> in <code>std/http</code>, no public internet server tests yet, no CRL/OCSP revocation, no P-384/P-521 or SHA-384/512 TLS schemes, and no KeyUpdate rotation.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/x509.vel">stdlib/x509.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls.mjs">scripts/test_tls.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls_client.mjs">scripts/test_tls_client.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/tls-client/transcript.txt">examples/tls-client/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_x509.mjs">scripts/test_x509.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_sig.mjs">scripts/test_sig.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/rfc8448_vectors.mjs">rfc8448_vectors.mjs</a> · <a href="crypto.html">std/crypto page</a> · <a href="signatures.html">signatures page</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
-          <span class="label" id="overview-title">What std/tls adds (v0.37.0 handshake, v0.39.0 CertificateVerify input, v0.39.0 X.509)</span>
-          <span class="meta">pure Velith · no network · 181 RFC 8448 checks</span>
+          <span class="label" id="overview-title">What std/tls adds (v0.37.0 handshake, v0.39.0 CertificateVerify input, v0.39.0 X.509, v0.40.0 client)</span>
+          <span class="meta">pure Velith · std/tls has no network · std/tls_client uses std/net · 181 + 313 + 152 checks</span>
         </div>
         <p class="app-hint"><strong>One layer above the primitives.</strong> <code>std/crypto</code> keeps its SHA-256, HMAC-SHA256, HKDF-SHA256, X25519 and AES-128/256-GCM functions. <code>std/tls</code> imports them and adds the TLS 1.3 structures around them. The codec handles the handshake messages and extensions needed for the RFC 8448 traces; it keeps certificate and CertificateVerify payloads as opaque bytes on purpose.</p>
         <ul class="app-notes">
@@ -237,7 +238,7 @@ record = 17030302a2d1ff334a56f5bff6594a07cc87b580233f500f45e489e7f33af35e
           <span class="label" id="x509-title">X.509 certificates and the trust chain</span>
           <span class="meta">v0.39.0 · std/x509 · 313 checks · pure Velith</span>
         </div>
-        <p class="app-hint"><strong>Certificates are no longer opaque to the library.</strong> v0.39.0 adds <code>std/x509</code> (<code>stdlib/x509.vel</code>), pure Velith on native C and Wasm: a strict DER reader, X.509 certificate parser, certificate signature checks through <code>std/sig</code>, RFC 6125 hostname matching, validity checks against a caller-supplied Unix time with explicit clock skew, chain building and verification, and a PEM/DER trust-store loader. The TLS handshake state machine does not call it yet, and no network test exists yet.</p>
+        <p class="app-hint"><strong>Certificates are no longer opaque to the library.</strong> v0.39.0 adds <code>std/x509</code> (<code>stdlib/x509.vel</code>), pure Velith on native C and Wasm: a strict DER reader, X.509 certificate parser, certificate signature checks through <code>std/sig</code>, RFC 6125 hostname matching, validity checks against a caller-supplied Unix time with explicit clock skew, chain building and verification, and a PEM/DER trust-store loader. The v0.40.0 <code>std/tls_client</code> state machine calls <code>std/x509</code> in a live handshake and has network tests against local Node TLS 1.3 servers; see <a href="#client">the client section</a>.</p>
         <ul class="app-notes">
           <li><strong>Strict DER reader:</strong> definite-length TLV only; indefinite lengths, non-minimal lengths and tags, leading-zero long lengths, length overruns and nesting beyond 16 are rejected with <code>Result</code> errors. Hostile bytes cannot panic.</li>
           <li><strong>Certificate fields:</strong> version, serial, inner/outer signature algorithm OID, issuer and subject (raw DER bytes kept for exact issuer/subject matching), strict UTCTime/GeneralizedTime validity, SubjectPublicKeyInfo (RSA with NULL params, EC P-256 named curve, Ed25519), and extensions basicConstraints (CA, pathLen), keyUsage, extendedKeyUsage (serverAuth), subjectAltName (dNSName, iPAddress; malformed values rejected), SKI and AKI.</li>
@@ -276,13 +277,67 @@ negative cases: tampered TBS, mismatched outer/inner algorithm, wrong issuer, ou
 missing intermediate, non-CA issuer, CA leaf, pathLen exceeded, 1024-bit RSA rejected by policy,
 trailing bytes, huge lengths, deep nesting, malformed SAN, unsupported critical extension · rejected
 timing (single warm run): parse leaf 1 ms native / 1 ms Wasm; verify 3-cert chain 76 ms native / 193 ms Wasm</code></pre>
-        <p class="app-hint"><strong>What is still missing from certificate validation:</strong> no CRL or OCSP revocation checking (a revoked but otherwise valid certificate is accepted); no P-384/P-521 keys or ECDSA SHA-384/512 certificate signatures (only P-256/SHA-256 ECDSA, Ed25519 and RSA PKCS#1 SHA-256/384/512 are implemented); no nameConstraints, policyConstraints, CRLDistributionPoints or AIA parsing (unknown critical extensions are rejected, unknown non-critical ones ignored); SAN supports only dNSName and iPAddress (other GeneralName kinds are rejected); no Certificate Transparency/SCT checks; no signing, key generation or private-key operations; the caller supplies the Unix time, clock skew and trust store; and the handshake state machine over <code>std/net</code> does not call any of this yet.</p>
+        <p class="app-hint"><strong>What is still missing from certificate validation:</strong> no CRL or OCSP revocation checking (a revoked but otherwise valid certificate is accepted); no P-384/P-521 keys or ECDSA SHA-384/512 certificate signatures (only P-256/SHA-256 ECDSA, Ed25519 and RSA PKCS#1 SHA-256/384/512 are implemented); no nameConstraints, policyConstraints, CRLDistributionPoints or AIA parsing (unknown critical extensions are rejected, unknown non-critical ones ignored); SAN supports only dNSName and iPAddress (other GeneralName kinds are rejected); no Certificate Transparency/SCT checks; no signing, key generation or private-key operations; the caller supplies the Unix time, clock skew and trust store; and the v0.40.0 <code>std/tls_client</code> state machine over <code>std/net</code> calls <code>verify_certificate_chain</code>, <code>match_hostname</code>/<code>match_ip_address</code> and <code>verify_certificate_verify</code> during a live handshake.</p>
+      </section>
+
+      <section class="tool-card" id="client" aria-labelledby="client-title">
+        <div class="tool-head">
+          <span class="label" id="client-title">Real TLS 1.3 client (v0.40.0, std/tls_client)</span>
+          <span class="meta">std/net · TLS_AES_128_GCM_SHA256 · X25519 · 152 live checks</span>
+        </div>
+        <p class="app-hint"><code>std/tls_client</code> (<code>stdlib/tls_client.vel</code>, import as <code>std::tls_client</code>) is the TLS 1.3 client state machine over blocking <code>std/net</code> sockets. It is native only: on Wasm the build fails with E0401 saying TLS networking and <code>std/net</code> need the native target. It offers only TLS 1.3 (<code>supported_versions</code> 0x0304), only <code>TLS_AES_128_GCM_SHA256</code> (0x1301), only the X25519 key share (0x001d), SNI for DNS names, ALPN <code>http/1.1</code> and the signature schemes <code>0x0403</code>, <code>0x0807</code>, <code>0x0804</code> and <code>0x0401</code>. It fails closed on any unoffered version, cipher suite, group, extension or signature scheme, on missing/duplicate/out-of-order handshake messages, wrong transcript, bad record MAC, unexpected plaintext after ServerHello (only the exact compatibility ChangeCipherSpec record is accepted), server alerts, truncated streams, wrong lengths, records over 16640 bytes and handshake messages over 1 MiB.</p>
+        <p class="app-hint">Certificate verification is not optional: the Certificate entries are parsed with <code>std/x509</code>, verified against the caller's PEM or DER trust store, matched against the DNS name or IPv4 SAN, checked for validity at the caller-supplied Unix time and skew, and the leaf key must match the server's chosen signature scheme (RSA at least 2048 bits, P-256 or Ed25519). CertificateVerify is checked with <code>std/sig::verify_dispatched</code> over <code>server_certificate_verify_input(transcript_hash)</code>; the server Finished MAC is checked, a real client Finished is sent, application traffic secrets are derived, application data is decrypted and <code>close_notify</code> is sent on close. HelloRetryRequest is handled only for X25519 (any other requested group gives a clear Err), NewSessionTicket is validated and ignored, and KeyUpdate is refused with a clear Err.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Captured TLS 1.3 client session">
+          <table>
+            <thead><tr><th>Field</th><th>Captured session (rsa)</th></tr></thead>
+            <tbody>
+              <tr><td>server</td><td>Node <code>tls.createServer</code>, min/max TLSv1.3, ALPN http/1.1, RSA-2048 leaf chain</td></tr>
+              <tr><td>cipher suite</td><td>0x1301 TLS_AES_128_GCM_SHA256</td></tr>
+              <tr><td>key share group</td><td>0x001d X25519</td></tr>
+              <tr><td>CertificateVerify scheme</td><td>rsa_pss_rsae_sha256 (0x0804)</td></tr>
+              <tr><td>certificate subject / issuer</td><td>CN=localhost / CN=Velith Interop Intermediate</td></tr>
+              <tr><td>SAN match / trust store</td><td>DNS localhost / PEM bundle root (leaf -> intermediate -> root verified)</td></tr>
+              <tr><td>ALPN</td><td>http/1.1</td></tr>
+              <tr><td>records sent / received</td><td>3 / 10 (application bytes 54 / 110)</td></tr>
+              <tr><td>response line</td><td>HTTP/1.1 200 OK</td></tr>
+              <tr><td>response body</td><td>velith tls 1.3 interop ok</td></tr>
+              <tr><td>close</td><td>server close_notify received, client close_notify sent</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre class="code-block"><code>session rsa (Node tls.createServer, TLS 1.3 only, ALPN http/1.1)
+  suite=0x1301  group=0x001d  sig=rsa_pss_rsae_sha256 0x0804
+  subject=CN=localhost  issuer=CN=Velith Interop Intermediate
+  alpn=http/1.1  handshake_complete=true
+  records_sent=3  records_received=10  bytes_sent=54  bytes_received=110
+  response=HTTP/1.1 200 OK | Content-Type: text/plain | Content-Length: 30 | Connection: close |  | velith tls 1.3 interop ok
+  close=ok
+
+live sessions in the same run (real Node TLS 1.3 servers, fresh OpenSSL 3 chains):
+  rsa      sig=rsa_pss_rsae_sha256 0x0804   subject=CN=localhost  server_name=localhost  trust=PEM bundle
+  ecdsa    sig=ecdsa_secp256r1_sha256 0x0403 subject=CN=localhost  server_name=localhost  trust=PEM bundle
+  ed25519  sig=ed25519 0x0807             subject=CN=localhost  server_name=localhost  trust=PEM bundle
+  ipv4-san sig=rsa_pss_rsae_sha256 0x0804   subject=CN=localhost  server_name=127.0.0.1 (no SNI, IP SAN)
+  der-trust sig=ecdsa_secp256r1_sha256 0x0403 subject=CN=localhost  trust=DER bytes
+
+failures in the same run (all return Err, no session completes):
+  empty trust store      tls_client: trust store is empty; pass PEM or DER trust anchors
+  wrong hostname         tls_client: server certificate does not match wrong.example
+  expired certificate    tls_client: server certificate chain rejected: x509: certificate expired
+  TLS 1.2-only server    alert protocol_version (never downgraded)
+  close mid-handshake    connection closed before end of TLS record
+  plaintext alert        server sent alert before ServerHello: level 2 description 70 (protocol_version)
+  tampered Certificate   relay flips a tag byte of the encrypted Certificate record: tls: record authentication failed
+  HRR P-256 requested    HelloRetryRequest requested unsupported group 0x0017 (only X25519 key_share is supported)
+  Wasm build             E0401: TLS networking and std/net need the native target</code></pre>
+        <p class="app-hint"><strong>Interop proof:</strong> <code>npm run test:tlsclient</code> (<code>scripts/test_tls_client.mjs</code>, native only, also in <code>npm test</code>) generates a fresh root/intermediate/leaf chain with OpenSSL at test time, starts real Node <code>tls.createServer</code> TLS 1.3 servers on 127.0.0.1, compiles the Velith client, checks the decrypted HTTP response and fails the required negative cases, including a relay that tampers the encrypted Certificate record in flight. It skips cleanly in Wasm-only runs and checks that a Wasm build of <code>std/tls_client</code> gives E0401. The captured transcript is committed at <a href="https://github.com/opencodepers/velith/blob/main/examples/tls-client/transcript.txt">examples/tls-client/transcript.txt</a>.</p>
+        <p class="app-hint"><strong>What is still missing from the client:</strong> no tests against public internet servers yet (only local Node TLS 1.3 servers); no <code>https://</code> in <code>std/http</code>; no CRL or OCSP revocation; no P-384/P-521 keys or SHA-384/512 TLS signature schemes; no KeyUpdate key rotation (refused with a clear Err); no PSK resumption or 0-RTT; no client certificates; no AES-GCM per-key usage limits; server_name handles DNS names and IPv4 SANs only (no IPv6 literal); one blocking connection at a time; and no name constraints or Certificate Transparency.</p>
       </section>
 
       <section class="tool-card" id="status" aria-labelledby="status-title">
         <div class="tool-head">
           <span class="label" id="status-title">Honest status</span>
-          <span class="meta">works vs still missing · not safe to connect</span>
+          <span class="meta">works vs still missing · local interop verified</span>
         </div>
         <p class="app-hint"><strong>What works and is tested:</strong></p>
         <ul class="app-notes">
@@ -291,23 +346,24 @@ timing (single warm run): parse leaf 1 ms native / 1 ms Wasm; verify 3-cert chai
           <li><strong>Handshake codecs:</strong> ClientHello, ServerHello, HRR detection and message_hash, EncryptedExtensions, Certificate, CertificateVerify, Finished, NewSessionTicket, KeyUpdate; supported_versions, supported_groups, signature_algorithms, key_share, server_name and ALPN; pre_shared_key decode stub.</li>
           <li><strong>CertificateVerify input (v0.39.0):</strong> <code>certificate_verify_input</code>, <code>server_certificate_verify_input</code> and <code>client_certificate_verify_input</code> build the RFC 8446 section 4.4.3 signed bytes and reject non-32-byte transcript hashes; tested against RFC 8448 in <code>npm run test:sig</code>. Signature verification itself is in <code>std/sig</code> (Ed25519, ECDSA P-256, RSA-PSS, RSA PKCS#1 v1.5); see <a href="signatures.html">the signatures page</a>.</li>
           <li><strong>X.509 certificates (v0.39.0, separate <code>std/x509</code>):</strong> strict DER reader, certificate fields/extensions, RSA PKCS#1 SHA-256/384/512, ECDSA P-256 SHA-256 and Ed25519 signature verification, RFC 6125 hostname and IP SAN matching, validity with caller time and skew, chain building/verification (CA flag, pathLen, AKI/SKI preference, max depth 8) and PEM/DER trust-store loading. <code>npm run test:x509</code> checks 313 assertions on native and Wasm, including a committed root/intermediate/leaf chain, real public DER roots (ISRG Root X1, GTS Root R1, DigiCert Global Root G2) and all required negative cases.</li>
+          <li><strong>Real TLS 1.3 client (v0.40.0, <code>std/tls_client</code>):</strong> native-only state machine over <code>std/net</code>: ClientHello, ServerHello validation, X25519 key exchange, encrypted EncryptedExtensions, Certificate, CertificateVerify and Finished, mandatory <code>std/x509</code> chain/hostname/validity verification against a caller PEM/DER trust store, <code>std/sig::verify_dispatched</code> CertificateVerify, server Finished MAC, client Finished, application data and <code>close_notify</code>; fails closed on downgrade, unoffered parameters, out-of-order messages, bad MAC, plaintext after ServerHello, alerts, truncation and oversized records; unsupported HelloRetryRequest groups and KeyUpdate give clear Errs. <code>npm run test:tlsclient</code> checks 152 assertions against real Node TLS 1.3 servers with RSA-PSS, ECDSA P-256 and Ed25519 certificates, IPv4 SAN and DER trust store, plus failure cases and Wasm E0401.</li>
           <li><strong>Proof:</strong> <code>npm run test:tls</code> runs 181 checks against RFC 8448: the full simple 1-RTT handshake and the HelloRetryRequest handshake, intermediate secrets, byte-for-byte encrypted records, Finished verify_data for both sides, message and extension round-trips, and negative record tests (tampered ciphertext, tampered tag, wrong sequence number, replay, wrong inner type, missing inner type, truncated/trailing records, bad version/type, sequence exhaustion). <code>npm run test:sig</code> adds 249 checks including the RFC 8448 section 3 CertificateVerify signature against the public key in the RFC's certificate bytes.</li>
         </ul>
-        <p class="app-hint"><strong>What is still missing — do not treat std/tls as a TLS client yet:</strong></p>
+        <p class="app-hint"><strong>What is still missing from the overall TLS stack:</strong></p>
         <ul class="app-notes">
-          <li><strong>NO certificate parsing or chain check inside std/tls yet (parsing/verification exists in std/x509 v0.39.0):</strong> Certificate entries are still opaque bytes in the <code>std/tls</code> codec and the handshake state machine does not call <code>std/x509</code>. <code>std/x509</code> parses certificates, checks hostname/validity, builds chains against a caller trust store and verifies signatures, but has no CRL/OCSP revocation, no P-384/P-521 or ECDSA SHA-384/512 certificates, and no nameConstraints.</li>
-          <li><strong>NO signature wiring yet (signature verification exists in std/sig v0.39.0, RSA SHA-384/512 in v0.39.0):</strong> CertificateVerify is still decoded as an algorithm number and opaque signature bytes. <code>std/tls</code> can build the signed input, and <code>std/sig::verify_dispatched</code> can verify Ed25519, ECDSA P-256, RSA-PSS and PKCS#1 v1.5 over SHA-256, but the handshake state machine does not call it yet; TLS SignatureScheme dispatch still has no P-384/P-521 or SHA-384/512 scheme (SHA-384/512 are wired only for RSA X.509 certificate signatures).</li>
-          <li><strong>NO protocol handshake trust policy yet:</strong> trust-store loading exists in <code>std/x509</code> (PEM/DER supplied by the caller, no hardcoded roots, no accept-anything mode), but <code>std/tls</code> has no built-in root policy, pinning, revocation check or certificate-transparency check, and the handshake does not consult a trust store.</li>
+          <li><strong>Low-level codecs keep Certificate/CertificateVerify opaque, but the client does not:</strong> <code>std/tls_client</code> parses Certificate entries with <code>std/x509</code>, checks the chain, hostname/IP, validity and leaf key, and verifies CertificateVerify with <code>std/sig</code>. Still missing: CRL/OCSP revocation, P-384/P-521 and ECDSA SHA-384/512 certificates, nameConstraints and Certificate Transparency.</li>
+          <li><strong>Signature wiring is in std/tls_client, not std/tls:</strong> the client checks the server CertificateVerify with <code>std/sig::verify_dispatched</code> for schemes 0x0403, 0x0807, 0x0804 and 0x0401. TLS SignatureScheme dispatch still has no P-384/P-521 or SHA-384/512 scheme (SHA-384/512 are wired only for RSA X.509 certificate signatures), and there is no client-certificate signing path.</li>
+          <li><strong>NO built-in trust policy, pinning or revocation:</strong> the client requires a caller-supplied PEM/DER trust store (no hardcoded roots, no accept-anything mode) and checked it live against the generated test root. It has no outbound CA bundle, pinning, revocation check or Certificate Transparency check.</li>
           <li><strong>NO P-256 ECDH wiring:</strong> X25519 key agreement works through <code>std/crypto</code>; P-256 scalar multiplication, public-key derivation and ECDH now exist in <code>std/sig</code> (RFC 5903 vectors), but secp256r1 key_share in <code>std/tls</code> is still only encoded and decoded and the handshake does not call it. P-384, P-521 and ffdhe groups are not implemented.</li>
           <li><strong>NO PSK resumption or 0-RTT:</strong> pre_shared_key is a decode stub only. The <code>resumption_psk</code> derivation is tested, but there is no PSK handshake, ticket storage or early data.</li>
           <li><strong>NO KeyUpdate state or AEAD key-usage limits:</strong> the KeyUpdate message codec exists, but traffic keys are not rotated and the AES-GCM per-key record limit (2^24.5 full-size records) is not enforced; the sequence cap fails closed at 2^63-1 instead.</li>
-          <li><strong>NO network and NO https:// in std/http:</strong> this is a pure handshake layer with no socket code. <code>std/http</code> still cannot make an <code>https://</code> request. There is no interop test against OpenSSL or Node <code>tls</code> yet.</li>
+          <li><strong>NO https:// in std/http and no public internet tests yet:</strong> <code>std/tls_client</code> uses blocking <code>std/net</code> sockets and is tested only against local Node <code>tls.createServer</code> TLS 1.3 servers (not public internet servers, not OpenSSL CLI). <code>std/http</code> still cannot make an <code>https://</code> request and has no TLS dialer wired in yet.</li>
         </ul>
-        <p class="app-hint"><strong>Bottom line:</strong> <code>std/tls</code> can reproduce recorded TLS 1.3 cryptography from RFC 8448 and build the CertificateVerify signed input; <code>std/sig</code> can verify the signatures a server uses; and <code>std/x509</code> can parse certificates, match hostnames, check validity and verify a chain against a trust store supplied by the caller. It still cannot authenticate a server in a handshake because the state machine keeps Certificate/CertificateVerify opaque and no network connection exists. It is <strong>not safe to connect anywhere yet</strong>. The remaining work is wiring <code>std/x509</code> and <code>std/sig</code> into the handshake state machine over <code>std/net</code>, then KeyUpdate/usage limits, P-256 ECDH key_share wiring if HRR needs it, CRL/OCSP, P-384/P-521 and name constraints, and real interop tests before <code>std/http</code> gets an HTTPS path.</p>
+        <p class="app-hint"><strong>Bottom line:</strong> <code>std/tls</code> reproduces recorded TLS 1.3 cryptography from RFC 8448, <code>std/sig</code> verifies the signatures a server uses, <code>std/x509</code> parses certificates and verifies a chain against a caller trust store, and <code>std/tls_client</code> now completes real TLS 1.3 handshakes over <code>std/net</code> with three live certificate/signature paths (RSA-PSS, ECDSA P-256, Ed25519) against real Node TLS 1.3 servers and rejects all tested failure cases. It is still not a general-purpose TLS client: it has no public internet test coverage yet, no <code>https://</code> in <code>std/http</code>, no revocation (CRL/OCSP), no P-384/P-521 or SHA-384/512 TLS schemes, no KeyUpdate rotation, no PSK resumption and no client certificates. Do not use it as your only security boundary yet.</p>
       </section>
 
       <footer class="foot">
-        <span>velith std/tls · handshake layer, not a TLS client</span>
+        <span>velith std/tls + std/tls_client · handshake layer and real TLS 1.3 client</span>
         <span><a href="crypto.html">Cryptography</a> · <a href="signatures.html">Signatures</a> · <a href="#x509">X.509</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>

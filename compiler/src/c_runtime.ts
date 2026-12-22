@@ -1496,6 +1496,66 @@ static bool vel_net_write_all(int64_t fd, const char* data, int64_t* out_count, 
     return true;
 }
 
+static bool vel_net_read_bytes(int64_t fd, int64_t max_bytes, Vel_List* out, const char** err) {
+    size_t cap = max_bytes <= 0 ? 16384 : (max_bytes > 1048576 ? 1048576 : (size_t)max_bytes);
+    unsigned char* buf = (unsigned char*)VEL_ALLOC(cap + 1);
+    if (!buf) vel_oom();
+    ssize_t n;
+    do {
+        n = recv((int)fd, buf, cap, 0);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) {
+        int saved = errno;
+        VEL_FREE(buf);
+        *err = vel_net_error("read_bytes", saved);
+        return false;
+    }
+    Vel_List res = vel_list_new(&vel_ops_Int);
+    for (ssize_t i = 0; i < n; i++) {
+        int64_t b = (int64_t)buf[i];
+        vel_list_push(res, &b);
+    }
+    VEL_FREE(buf);
+    *out = res;
+    return true;
+}
+
+static bool vel_net_write_all_bytes(int64_t fd, Vel_List data, int64_t* out_count, const char** err) {
+    int64_t len = data ? data->len : 0;
+    if (len == 0) {
+        *out_count = 0;
+        return true;
+    }
+    unsigned char* buf = (unsigned char*)VEL_ALLOC((size_t)len);
+    if (!buf) vel_oom();
+    for (int64_t i = 0; i < len; i++) {
+        int64_t b = *(int64_t*)vel_list_at(data, i);
+        buf[i] = (unsigned char)(b & 0xFF);
+    }
+    int64_t sent = 0;
+    while (sent < len) {
+        ssize_t n;
+        do {
+            n = send((int)fd, buf + sent, (size_t)(len - sent), MSG_NOSIGNAL);
+        } while (n < 0 && errno == EINTR);
+        if (n < 0) {
+            int saved = errno;
+            VEL_FREE(buf);
+            *err = vel_net_error("write_all_bytes", saved);
+            return false;
+        }
+        if (n == 0) {
+            VEL_FREE(buf);
+            *err = vel_copy_bytes("net::write_all_bytes: connection closed", strlen("net::write_all_bytes: connection closed"));
+            return false;
+        }
+        sent += (int64_t)n;
+    }
+    VEL_FREE(buf);
+    *out_count = sent;
+    return true;
+}
+
 static bool vel_net_set_timeout(int64_t fd, int64_t ms, const char** err) {
     struct timeval tv;
     if (ms <= 0) {

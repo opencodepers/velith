@@ -71,7 +71,7 @@ Then load the extension folder:
    ```
 
 3. Or package it into a `.vsix` with `vsce package` in `editors/vscode` and
-   install that file with `code --install-extension velith-0.39.0.vsix`.
+   install that file with `code --install-extension velith-0.40.0.vsix`.
    `vsce` is not required for the plain folder.
 
 Open any `.vel` file. You get colour, snippets, compiler errors in the

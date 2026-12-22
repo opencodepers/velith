@@ -1,0 +1,37 @@
+# Real TLS 1.3 client interop transcript (v0.40.0)
+# Recorded by: node scripts/test_tls_client.mjs
+# Server: real Node tls.createServer (minVersion/maxVersion TLSv1.3, ALPN http/1.1)
+# Client: compiled Velith native program using std/tls_client
+# Certificates: fresh RSA-2048 root -> RSA-2048 intermediate -> leaf, generated with OpenSSL 3.0.13
+# Test time: current Unix time (caller-supplied); trust store: generated root.pem or root DER bytes
+
+session rsa (Node tls.createServer, RSA 2048 leaf chain)
+  cipher suite: 0x1301 TLS_AES_128_GCM_SHA256
+  key share group: 0x001d X25519
+  CertificateVerify: rsa_pss_rsae_sha256 (0x0804)
+  server certificate subject: CN=localhost
+  server certificate issuer: CN=Velith Interop Intermediate
+  SAN match: DNS localhost (trust store PEM bundle, chain leaf -> intermediate -> root verified)
+  ALPN: http/1.1
+  records sent: 3; records received: 10; application bytes sent: 54; received: 110
+  response line: HTTP/1.1 200 OK
+  response body: velith tls 1.3 interop ok
+  close_notify: received from server, sent by client
+
+all live sessions from the same run:
+  rsa: suite=0x1301 group=0x001d sig=rsa_pss_rsae_sha256 0x0804 subject=CN=localhost issuer=CN=Velith Interop Intermediate alpn=http/1.1 server_name=localhost trust=PEM bundle response="HTTP/1.1 200 OK" body="velith tls 1.3 interop ok" records_sent=3 records_received=10 bytes_sent=54 bytes_received=110
+  ecdsa: suite=0x1301 group=0x001d sig=ecdsa_secp256r1_sha256 0x0403 subject=CN=localhost issuer=CN=Velith Interop Intermediate alpn=http/1.1 server_name=localhost trust=PEM bundle response="HTTP/1.1 200 OK" body="velith tls 1.3 interop ok" records_sent=3 records_received=10 bytes_sent=54 bytes_received=110
+  ed25519: suite=0x1301 group=0x001d sig=ed25519 0x0807 subject=CN=localhost issuer=CN=Velith Interop Intermediate alpn=http/1.1 server_name=localhost trust=PEM bundle response="HTTP/1.1 200 OK" body="velith tls 1.3 interop ok" records_sent=3 records_received=10 bytes_sent=54 bytes_received=110
+  ipv4-san: suite=0x1301 group=0x001d sig=rsa_pss_rsae_sha256 0x0804 subject=CN=localhost issuer=CN=Velith Interop Intermediate alpn=http/1.1 server_name=127.0.0.1 trust=PEM bundle response="HTTP/1.1 200 OK" body="velith tls 1.3 interop ok" records_sent=3 records_received=10 bytes_sent=54 bytes_received=110
+  der-trust: suite=0x1301 group=0x001d sig=ecdsa_secp256r1_sha256 0x0403 subject=CN=localhost issuer=CN=Velith Interop Intermediate alpn=http/1.1 server_name=localhost trust=DER bytes response="HTTP/1.1 200 OK" body="velith tls 1.3 interop ok" records_sent=3 records_received=10 bytes_sent=54 bytes_received=110
+
+failure cases (same run; each returns Err with the quoted substring, no session completed):
+  empty trust store: "trust store is empty"
+  wrong hostname: "does not match wrong.example"
+  expired certificate (caller time 2100-01-01): "certificate expired"
+  TLS 1.2-only server: alert with "protocol_version", never downgraded
+  server closes mid-handshake: "connection closed"
+  plaintext fatal alert (level 2 description 70): "alert", "protocol_version"
+  tampered encrypted Certificate record in flight (relay flips tag byte): "record authentication failed"
+  HelloRetryRequest for P-256: "HelloRetryRequest", "unsupported group", "0x0017"
+  Wasm build: E0401 message says TLS networking and std/net need the native target

@@ -2,6 +2,43 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0064: Real TLS 1.3 client in std/tls_client over std/net (v0.40.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/tls_client.vel`,
+`stdlib/net.vel` support through `compiler/src/net.ts`, `c_runtime.ts`,
+`codegen_c.ts`, `codegen_wasm.ts`, `compiler/src/modules.ts`,
+`compiler/src/analysis.ts`, `scripts/test_tls_client.mjs`,
+`examples/tls-client/transcript.txt`, `docs/tls.html`, `docs/crypto.html`,
+`docs/signatures.html`, `docs/index.html`, and spec chapters 06/07/13/14.
+
+Reason: v0.37-v0.39 produced a handshake layer, signature verification and
+X.509 parsing, but the state machine kept Certificate/CertificateVerify
+opaque and had no network code. v0.40 connects them into the first real TLS
+1.3 client while keeping the safety properties visible and testable.
+
+The client offers only TLS 1.3, `TLS_AES_128_GCM_SHA256`, X25519 key_share,
+SNI for DNS names, ALPN `http/1.1` and the signature schemes `std/sig` can
+verify (0x0403, 0x0807, 0x0804, 0x0401). It fails closed on unoffered
+version/suite/group/scheme, missing/duplicate/out-of-order messages, changed
+ServerHello/transcript, bad record MAC, unexpected plaintext, alerts,
+truncation, wrong lengths and oversized records. Certificate verification is
+mandatory via `std/x509` against a caller PEM/DER trust store with hostname/IP
+matching, caller time + skew and leaf-key checks; CertificateVerify uses
+`std/sig::verify_dispatched` over `server_certificate_verify_input`; server
+Finished is verified before client Finished is sent. X25519 HRR is supported;
+other HRR groups and KeyUpdate return clear Errs. `std/net` gains byte-safe
+`read_bytes`/`write_all_bytes` because the existing C-string-based `read`/
+`write` corrupt NUL bytes in TLS records. Wasm remains unsupported for
+networking with E0401 telling the user TLS networking needs the native target.
+
+The interop test (`npm run test:tlsclient`, 152 checks) uses real Node
+`tls.createServer` TLS 1.3 servers on 127.0.0.1 with fresh OpenSSL test
+chains (RSA-PSS, ECDSA P-256, Ed25519, IPv4 SAN, DER trust store) and checks
+required failure cases including a relay that tampers the encrypted
+Certificate record. Not covered: public internet servers, `https://` in
+`std/http`, CRL/OCSP revocation, P-384/P-521 or SHA-384/512 TLS schemes,
+KeyUpdate rotation, PSK/0-RTT and client certificates.
+
 ## D-0063: X.509 certificates in std/x509 and scroll-box table guard (v0.39.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/x509.vel`,

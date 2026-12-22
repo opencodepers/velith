@@ -72,7 +72,7 @@ fn main() {
 
 test("v0.37 tls docs, check_site guard, tracking and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.39.0");
+  assert.equal(pkg.version, "0.40.0");
   assert.equal(pkg.scripts["test:tls"], "node ../scripts/test_tls.mjs");
   assert.match(pkg.scripts.test, /test_tls\.mjs/);
 
@@ -94,9 +94,9 @@ test("v0.37 tls docs, check_site guard, tracking and spec are wired", () => {
   const page = read("docs/tls.html");
   for (const needle of [
     "v0.39.0", "stdlib/tls.vel", "scripts/test_tls.mjs", "RFC 8448", "181", "message_hash",
-    "fsm-step", "17030302a2", "tls13 ", "P-256", "NO signature wiring yet", "NO certificate parsing or chain check inside std/tls yet",
-    "NO protocol handshake trust policy yet", "NO https:// in std/http",
-    "not safe to connect anywhere yet", "KeyUpdate", "close_notify", "RFC 8446 section 7.1",
+    "fsm-step", "17030302a2", "tls13 ", "P-256", "Signature wiring is in std/tls_client, not std/tls", "Low-level codecs keep Certificate/CertificateVerify opaque, but the client does not",
+    "NO built-in trust policy, pinning or revocation", "NO https:// in std/http",
+    "not a general-purpose TLS client", "KeyUpdate", "close_notify", "RFC 8446 section 7.1",
     "class=\"rail\"", "href=\"crypto.html\"", "href=\"index.html\"",
   ]) {
     assert.ok(page.includes(needle), `tls.html contains ${needle}`);
@@ -116,7 +116,7 @@ test("v0.37 tls docs, check_site guard, tracking and spec are wired", () => {
   assert.match(css, /\.fsm-step/);
 
   const readme = read("README.md");
-  assert.match(readme, /v0\.39\.0/);
+  assert.match(readme, /v0\.40\.0/);
   assert.match(readme, /std\/tls/);
   assert.match(readme, /RFC 8448/);
   const changelog = read("CHANGELOG.md");
@@ -136,7 +136,7 @@ test("v0.37 tls docs, check_site guard, tracking and spec are wired", () => {
   }
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.39.0");
+  assert.equal(builtData.version, "0.40.0");
   const cryptoEntry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "stdlib/tls.vel"));
 });

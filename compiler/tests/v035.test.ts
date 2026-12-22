@@ -110,7 +110,7 @@ fn main() {
 
 test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.39.0");
+  assert.equal(pkg.version, "0.40.0");
   assert.equal(pkg.scripts["test:crypto"], "node ../scripts/test_crypto.mjs");
   assert.match(pkg.scripts.test, /test_crypto\.mjs/);
 
@@ -180,14 +180,14 @@ test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired",
 
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.39.0");
+  assert.equal(builtData.version, "0.40.0");
   const entry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(entry, "built-data has the crypto entry");
   assert.equal(entry.live.href, "crypto.html");
   assert.ok(entry.sources.some((s: { path: string }) => s.path === "stdlib/crypto.vel"));
   assert.ok(entry.compilations.some((c: { kind: string; bytes: number }) => c.kind === "Wasm" && c.bytes > 0));
 
-  assert.match(read("README.md"), /v0\.39\.0/);
+  assert.match(read("README.md"), /v0\.40\.0/);
   assert.match(read("README.md"), /std\/crypto/);
   for (const file of ["docs/spec/06-modules.md", "docs/spec/07-toolchain.md", "docs/spec/13-apps-and-stdlib.md", "docs/spec/14-cli-packages-and-native-stdlib.md"]) {
     const spec = read(file);

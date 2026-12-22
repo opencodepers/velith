@@ -70,7 +70,7 @@ fn main() {
 
 test("v0.39 x509 docs, table guard, tracking, tests and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.39.0");
+  assert.equal(pkg.version, "0.40.0");
   assert.equal(pkg.scripts["test:x509"], "node ../scripts/test_x509.mjs");
   assert.match(pkg.scripts.test, /test_x509\.mjs/);
 
@@ -122,13 +122,13 @@ test("v0.39 x509 docs, table guard, tracking, tests and spec are wired", () => {
     assert.ok(signaturesPage.includes(needle), `signatures.html contains ${needle}`);
   }
   const cryptoHtml = read("docs/crypto.html");
-  assert.ok(cryptoHtml.includes("Still needed, handshake certificate wiring"), "crypto.html lists handshake certificate wiring");
+  assert.ok(cryptoHtml.includes("Handshake certificate wiring now exists in std/tls_client"), "crypto.html lists handshake certificate wiring");
   assert.ok(cryptoHtml.includes("SHA-384"), "crypto.html mentions SHA-384");
   const index = read("docs/index.html");
   assert.ok(index.includes("tls.html#x509"), "index rail links tls.html#x509");
 
   const readme = read("README.md");
-  for (const needle of ["v0.39.0", "std/x509", "test:x509", "313", "SHA-384", "rsa_pkcs1_verify_sha384"]) {
+  for (const needle of ["v0.40.0", "std/x509", "test:x509", "313", "SHA-384", "rsa_pkcs1_verify_sha384"]) {
     assert.ok(readme.includes(needle), `README contains ${needle}`);
   }
   const changelog = read("CHANGELOG.md");
@@ -153,7 +153,7 @@ test("v0.39 x509 docs, table guard, tracking, tests and spec are wired", () => {
   }
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.39.0");
+  assert.equal(builtData.version, "0.40.0");
   const cryptoEntry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "stdlib/x509.vel"));
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "scripts/test_x509.mjs"));

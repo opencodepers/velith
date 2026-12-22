@@ -218,7 +218,7 @@ function load(name) {
   const cryptoHtml = readFileSync(join(root, "docs", "crypto.html"), "utf8");
   for (const needle of [
     "stdlib/crypto.vel", "demos/crypto.wasm", "pw-record", "sig-output", "not encryption", "not</strong> password-grade",
-    "No TLS", "No ChaCha20-Poly1305", "X.509 parsing and chain verification live in std/x509", "Public-key signatures live in std/sig", "no TLS client yet",
+    "No TLS", "No ChaCha20-Poly1305", "X.509 parsing and chain verification live in std/x509", "Public-key signatures live in std/sig", "no https:// in std/http",
     "RFC 7748", "RFC 5869", "RFC 7914", "SP 800-38D", "TLS 1.3", "X25519", "AES-128-GCM", "AES-256-GCM",
     "HKDF-SHA256", "PBKDF2-HMAC-SHA256", "velith-pbkdf2-sha256$2000$", "legacy",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -239,9 +239,11 @@ function load(name) {
   const tlsHtml = readFileSync(join(root, "docs", "tls.html"), "utf8");
   for (const needle of [
     "stdlib/tls.vel", "scripts/test_tls.mjs", "RFC 8448", "181", "message_hash", "fsm-step", "17030302a2",
-    "tls13 ", "P-256", "NO signature wiring yet", "NO certificate parsing or chain check inside std/tls yet", "NO protocol handshake trust policy yet",
-    "NO https:// in std/http", "not safe to connect anywhere yet", "KeyUpdate", "close_notify", "record authentication failed",
+    "tls13 ", "P-256", "NO https:// in std/http", "KeyUpdate", "close_notify", "record authentication failed",
     "CertificateVerify input (v0.39.0)", "signatures.html", "X.509 certificates (v0.39.0", "std/x509", "313",
+    "std/tls_client", "stdlib/tls_client.vel", "scripts/test_tls_client.mjs", "test:tlsclient", "152", "0x1301", "0x001d",
+    "rsa_pss_rsae_sha256", "ecdsa_secp256r1_sha256", "ed25519", "velith tls 1.3 interop ok", "tampered Certificate",
+    "HelloRetryRequest requested unsupported group", "E0401", "not a general-purpose TLS client", "examples/tls-client/transcript.txt",
   ]) {
     assert.ok(tlsHtml.includes(needle), `tls.html contains ${needle}`);
     checks++;

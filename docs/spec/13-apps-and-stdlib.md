@@ -397,6 +397,43 @@ wiring.
 
 ### TLS 1.3 handshake layer (`std::tls`, v0.37, D-0061)
 
+`std/tls_client` (`stdlib/tls_client.vel`, import `std::tls_client`, native only)
+is the TLS 1.3 client state machine over blocking `std/net` sockets. It imports
+only `std::net`, `std::crypto`, `std::tls`, `std::sig` and `std::x509`. Options
+come from `tls_client_options(connect_host, port, server_name, trust_pem,
+trust_der, unix_time, skew_seconds, timeout_ms)`; `tls_client_connect(opts)`
+returns `Result<TlsClientConnection, String>`. The client offers only TLS 1.3
+(0x0304), `TLS_AES_128_GCM_SHA256` (0x1301), X25519 key_share (0x001d), SNI for
+DNS names, ALPN `http/1.1` and signature schemes 0x0403, 0x0807, 0x0804 and
+0x0401. It runs ClientHello -> strict ServerHello -> EncryptedExtensions ->
+Certificate -> CertificateVerify -> Finished, checks the chain with
+`std/x509` against the caller PEM/DER trust store, matches hostname or IPv4
+SAN, checks validity at the caller time + skew and the leaf key for the
+negotiated scheme, verifies CertificateVerify with `std/sig::verify_dispatched`
+over `server_certificate_verify_input`, verifies the server Finished MAC, sends
+a real client Finished, derives application traffic secrets, decrypts
+application data and sends `close_notify` on close. It fails closed on
+unoffered version/suite/group/scheme, missing/duplicate/out-of-order messages,
+changed ServerHello/transcript, bad record MAC, plaintext after ServerHello
+(except the exact compatibility ChangeCipherSpec), alerts, truncation, bad
+lengths and oversized records. X25519 HelloRetryRequest is handled; other
+groups and KeyUpdate return clear Errs. API: `tls_client_send`,
+`tls_client_send_text`, `tls_client_read`/`tls_client_receive`,
+`tls_client_read_to_close`, `tls_client_close`, `tls_client_peer_closed`,
+`tls_client_records_sent`, `tls_client_records_received`,
+`tls_client_scheme_name`. `std/net` adds `read_bytes(fd, max)` and
+`write_all_bytes(fd, bytes)` so NUL bytes survive TLS records. On Wasm, TLS
+networking gives E0401 saying TLS networking and `std/net` need the native
+target. Proof: `scripts/test_tls_client.mjs` (`npm run test:tlsclient`, also in
+`npm test`, native only, skips cleanly in Wasm-only runs) checks 152 assertions
+against real Node `tls.createServer` TLS 1.3 servers with RSA-PSS, ECDSA
+P-256 and Ed25519 certificates, IPv4 SAN, DER trust store and required
+failures; real transcript in `examples/tls-client/transcript.txt`. Limits: no
+public internet server tests yet, no `https://` in `std/http`, no CRL/OCSP, no
+P-384/P-521 or SHA-384/512 TLS schemes, no KeyUpdate rotation, no PSK/0-RTT, no
+client certificates, no IPv6 server_name, one blocking connection at a time,
+no AES-GCM usage limits.
+
 `std/tls` (`stdlib/tls.vel`) is pure Velith on C and Wasm on top of
 `std::crypto`, with no network calls. It adds:
 
