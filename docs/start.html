@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Get started · Velith in five minutes</title>
+  <meta name="description" content="Install Velith, make a project with velith new, run it, and build for the browser. Real commands for Linux, macOS and Windows manual steps.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    html:has(body.start-page) { height: 100%; overflow: hidden; }
+    body.start-page {
+      height: 100dvh;
+      min-height: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    body.start-page .top { flex: none; }
+    .st-shell {
+      flex: 1;
+      min-height: 0;
+      height: auto;
+      width: 100%;
+      max-width: 1360px;
+    }
+    .st-rail {
+      position: static;
+      height: 100%;
+      min-height: 0;
+      padding-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .st-progress {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 0 6px 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .st-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .st-progress-row .label { color: var(--accent); }
+    .st-count { font: 500 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+    .st-bar { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .st-bar i {
+      display: block;
+      height: 100%;
+      width: 20%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width var(--t-2) var(--ease-soft);
+    }
+    .st-steps { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+    .st-steps button { min-height: 38px; padding: 6px 10px; font-size: 13px; }
+    .st-steps button .n { width: 22px; }
+    .st-steps button[aria-current="true"] .n { color: var(--accent); }
+    .st-main {
+      height: 100%;
+      min-height: 0;
+      min-width: 0;
+      padding: var(--s-5) clamp(var(--s-4), 3vw, var(--s-7)) var(--s-4);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-3);
+    }
+    .st-panels { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+    .st-panel { display: none; max-width: 82ch; }
+    .st-panel.on { display: block; animation: rise var(--t-4) var(--ease) both; }
+    .st-panel .kicker { margin-bottom: 6px; }
+    .st-title {
+      margin: 0 0 8px;
+      font: 400 clamp(30px, 4.2vw, 52px)/1 var(--serif);
+      letter-spacing: -.015em;
+    }
+    .st-title em { font-style: italic; color: var(--accent); }
+    .st-lead { margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: var(--muted); max-width: 72ch; }
+    .st-note { margin: 10px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 74ch; }
+    .st-note code, .st-panel p code { font: 500 12px var(--mono); color: var(--text); }
+    .st-panel .code { margin: 12px 0 0; }
+    .st-panel .code pre { max-height: none; }
+    .st-out {
+      margin: 8px 0 0;
+      padding: var(--s-3) var(--s-4);
+      border: 1px solid var(--line);
+      border-radius: var(--r-3);
+      background: var(--surface);
+      color: var(--text);
+      font: 400 12.5px/1.65 var(--mono);
+      white-space: pre-wrap;
+    }
+    .st-list { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .st-list li { margin: 4px 0; }
+    .st-foot {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--s-3);
+      padding-top: var(--s-3);
+      border-top: 1px solid var(--line);
+    }
+    .st-foot .btn { min-height: 38px; padding: 0 13px; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
+    .st-foot .btn[disabled] { opacity: .35; }
+    .st-hint {
+      min-width: 0;
+      font: 400 10.5px/1.4 var(--mono);
+      color: var(--faint);
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+    .st-hint b { color: var(--muted); font-weight: 500; }
+    .st-panel .copy { color: #A7A49C; }
+    .st-panel .copy:hover { color: #fff; }
+    @media (max-width: 900px) {
+      .st-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+      .st-rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 6px; overflow: hidden; }
+      .st-progress { flex-direction: row; align-items: center; gap: 10px; padding: 0; border-bottom: 0; }
+      .st-progress-row { flex: none; gap: 6px; }
+      .st-progress-row .label { display: none; }
+      .st-bar { flex: 1; min-width: 40px; }
+      .st-steps { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 4px; padding-bottom: 2px; }
+      .st-steps button { flex: none; min-height: 34px; white-space: nowrap; padding: 5px 9px; font-size: 12px; width: auto; }
+      .st-steps button .n { width: auto; }
+      .st-rail .rail-foot { display: none; }
+      .st-main { padding: var(--s-3) var(--s-4) var(--s-3); }
+      .st-lead { font-size: 13.5px; }
+    }
+  </style>
+</head>
+<body class="start-page">
+  <a class="skip" href="#main">Skip to getting started</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>start · five minutes</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html" aria-current="page">Start</a>
+      <a class="pill-btn wide-only" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell st-shell">
+    <aside class="rail st-rail" aria-label="Getting started steps">
+      <div class="st-progress">
+        <div class="st-progress-row">
+          <span class="label">Get started</span>
+          <span class="st-count" id="st-count">Step 1 of 5</span>
+        </div>
+        <div class="st-bar" aria-hidden="true"><i id="st-bar"></i></div>
+      </div>
+      <nav class="st-steps" id="st-steps" aria-label="Steps">
+        <button type="button" class="st-step" data-step="0" aria-current="true"><span class="n">01</span>Install</button>
+        <button type="button" class="st-step" data-step="1"><span class="n">02</span>Windows</button>
+        <button type="button" class="st-step" data-step="2"><span class="n">03</span>Make a project</button>
+        <button type="button" class="st-step" data-step="3"><span class="n">04</span>Run it</button>
+        <button type="button" class="st-step" data-step="4"><span class="n">05</span>Browser</button>
+      </nav>
+      <div class="rail-foot">
+        Five short steps. Use the rail or Back and Next.<br>
+        <a href="learn.html">Learn Velith</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="st-main" tabindex="-1">
+      <div class="st-panels">
+        <section class="st-panel on" data-panel="0" aria-labelledby="st-title-0">
+          <p class="kicker">01 / Install · Linux and macOS</p>
+          <h1 class="st-title" id="st-title-0">From nothing to <em>running.</em></h1>
+          <p class="st-lead">Install Node.js 24 or newer and a C compiler (clang or gcc). Then install Velith into <code>~/.velith/bin</code> with one command.</p>
+          <div class="code">
+            <div class="bar"><span>terminal · Linux and macOS</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash
+export PATH="$HOME/.velith/bin:$PATH"
+velith --version</code></pre>
+          </div>
+          <p class="st-note">The installer downloads the v0.26.0 release archive and prints the PATH line. The last command prints <code>velith 0.26.0</code>. On macOS, <code>clang</code> comes with the Xcode command line tools. On Linux, install <code>gcc</code> or <code>clang</code> with your package manager. Web builds do not need a C compiler.</p>
+        </section>
+
+        <section class="st-panel" data-panel="1" aria-labelledby="st-title-1">
+          <p class="kicker">02 / Manual steps · Windows</p>
+          <h1 class="st-title" id="st-title-1">Windows is <em>not tested.</em></h1>
+          <p class="st-lead">These are plain manual steps. Windows is not tested in this release, so small path or shell differences may exist.</p>
+          <ul class="st-list">
+            <li>Install Node.js 24 or newer from <a href="https://nodejs.org/">nodejs.org</a>.</li>
+            <li>Download <code>velith-v0.26.0.zip</code> from the <a href="https://github.com/opencodepers/velith/releases/tag/v0.26.0">v0.26.0 release</a> and extract it.</li>
+            <li>For native builds, put a C compiler such as <code>clang</code> or <code>gcc</code> on PATH. Browser builds do not need one.</li>
+            <li>Open PowerShell in the extracted folder that contains <code>compiler</code>.</li>
+          </ul>
+          <div class="code">
+            <div class="bar"><span>PowerShell · in the extracted velith-v0.26.0 folder</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>node .\compiler\src\cli.ts --version
+node .\compiler\src\cli.ts new hello
+cd hello
+node ..\compiler\src\cli.ts run</code></pre>
+          </div>
+          <p class="st-note">The same compiler works with the other steps: use <code>node ..\compiler\src\cli.ts</code> in place of <code>velith</code>. For the browser template, run <code>node ..\compiler\src\cli.ts new hello-web --template web</code>, then <code>node ..\compiler\src\cli.ts build --target wasm</code> inside <code>hello-web</code>, and start the page with <code>node serve.mjs</code>.</p>
+        </section>
+
+        <section class="st-panel" data-panel="2" aria-labelledby="st-title-2">
+          <p class="kicker">03 / Make a project</p>
+          <h1 class="st-title" id="st-title-2">A folder, a manifest, <em>a main.</em></h1>
+          <p class="st-lead"><code>velith new</code> writes <code>velith.toml</code>, <code>src/main.vel</code> and a README, then prints the exact next commands.</p>
+          <div class="code">
+            <div class="bar"><span>terminal</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>velith new hello
+cd hello</code></pre>
+          </div>
+          <p class="st-note">The default template is <code>cli</code>. Use <code>velith new mylib --template lib</code> for <code>src/lib.vel</code>, or <code>velith new hello-web --template web</code> for <code>index.html</code>. The command refuses to write into a folder that is not empty.</p>
+          <div class="code">
+            <div class="bar"><span>terminal · list the templates</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>velith new --list</code></pre>
+          </div>
+        </section>
+
+        <section class="st-panel" data-panel="3" aria-labelledby="st-title-3">
+          <p class="kicker">04 / Run it</p>
+          <h1 class="st-title" id="st-title-3">Run the <em>program.</em></h1>
+          <p class="st-lead"><code>velith run</code> compiles the project in <code>velith.toml</code> with the C back end and runs it right away.</p>
+          <div class="code">
+            <div class="bar"><span>terminal · inside hello</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>velith run</code></pre>
+          </div>
+          <pre class="st-out" aria-label="Run output">Hello, world! This is hello.</pre>
+          <div class="code">
+            <div class="bar"><span>terminal · build a binary and run it</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>velith build
+./dist/hello</code></pre>
+          </div>
+          <pre class="st-out" aria-label="Build output">wrote dist/hello (compiled with gcc)
+Hello, world! This is hello.</pre>
+          <p class="st-note">Edit <code>src/main.vel</code> and run the same commands again. Your compiler line may say clang instead of gcc. Arguments after <code>--</code> reach the program, for example <code>velith run -- Velith</code>. The <code>lib</code> template runs <code>velith test</code> too.</p>
+        </section>
+
+        <section class="st-panel" data-panel="4" aria-labelledby="st-title-4">
+          <p class="kicker">05 / Build for the browser</p>
+          <h1 class="st-title" id="st-title-4">One language, <em>a page.</em></h1>
+          <p class="st-lead">The <code>web</code> template includes an <code>index.html</code> that loads <code>dist/hello-web.wasm</code> and shows the program output.</p>
+          <div class="code">
+            <div class="bar"><span>terminal · new web project</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>cd
+velith new hello-web --template web
+cd hello-web
+velith build --target wasm</code></pre>
+          </div>
+          <div class="code">
+            <div class="bar"><span>terminal · serve the folder (Ctrl+C stops it)</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>node serve.mjs</code></pre>
+          </div>
+          <p class="st-note">Open <a href="http://localhost:8080/">http://localhost:8080/</a> and the page shows <code>Hello from hello-web!</code>. The template includes a small server, <code>serve.mjs</code>, and uses only Node. Do not double-click <code>index.html</code>, because browsers block <code>fetch</code> from <code>file://</code>. Stop the server with Ctrl+C. <code>velith run</code> also runs the same program in the terminal.</p>
+        </section>
+      </div>
+
+      <footer class="st-foot">
+        <button id="st-prev" class="btn ghost" type="button" disabled>← Back</button>
+        <span class="st-hint">Step <b id="st-stepnum">1</b> of 5 · <span id="st-hint-text">Install</span></span>
+        <button id="st-next" class="btn accent" type="button">Next →</button>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var panels = Array.prototype.slice.call(document.querySelectorAll(".st-panel"));
+      var buttons = Array.prototype.slice.call(document.querySelectorAll(".st-step"));
+      var prev = document.getElementById("st-prev");
+      var next = document.getElementById("st-next");
+      var count = document.getElementById("st-count");
+      var bar = document.getElementById("st-bar");
+      var stepnum = document.getElementById("st-stepnum");
+      var hint = document.getElementById("st-hint-text");
+      var current = 0;
+
+      function show(index) {
+        current = Math.max(0, Math.min(panels.length - 1, index));
+        panels.forEach(function (panel, i) {
+          panel.classList.toggle("on", i === current);
+        });
+        buttons.forEach(function (btn, i) {
+          if (i === current) btn.setAttribute("aria-current", "true");
+          else btn.removeAttribute("aria-current");
+        });
+        prev.disabled = current === 0;
+        next.disabled = current === panels.length - 1;
+        count.textContent = "Step " + (current + 1) + " of " + panels.length;
+        bar.style.width = ((current + 1) / panels.length * 100) + "%";
+        stepnum.textContent = String(current + 1);
+        hint.textContent = buttons[current].textContent.replace(/^\d+\s*/, "");
+      }
+
+      buttons.forEach(function (btn, i) {
+        btn.addEventListener("click", function () { show(i); });
+      });
+      prev.addEventListener("click", function () { show(current - 1); });
+      next.addEventListener("click", function () { show(current + 1); });
+      document.addEventListener("keydown", function (e) {
+        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+        var t = e.target;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+        if (e.key === "ArrowLeft") show(current - 1);
+        else if (e.key === "ArrowRight") show(current + 1);
+      });
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+        }
+        return Promise.resolve(false);
+      }
+      Array.prototype.slice.call(document.querySelectorAll("[data-copy]")).forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var pre = btn.closest(".code").querySelector("pre code");
+          if (!pre) return;
+          var original = btn.textContent;
+          copyText(pre.textContent).then(function (ok) {
+            btn.textContent = ok ? "Copied" : "Copy failed";
+            setTimeout(function () { btn.textContent = original; }, 1200);
+          });
+        });
+      });
+
+      var h = parseInt((location.hash || "").replace("#step", ""), 10);
+      if (h >= 1 && h <= panels.length) show(h - 1);
+      show(current);
+    })();
+  </script>
+</body>
+</html>

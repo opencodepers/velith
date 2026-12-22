@@ -12,6 +12,47 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
   visibility and more standard library modules.
 
+## [0.26.0] - 2026-12-22
+
+A beginner path from nothing to a running program in five minutes.
+
+### Added
+
+- `velith new <name> [--template cli|web|lib]`: make a folder with
+  `velith.toml`, `src/main.vel` (or `src/lib.vel` for `lib`), and a README.
+  Default is `cli`. The `web` template adds `index.html` and copies the
+  `velith.js` browser loader, plus `serve.mjs`; the page loads
+  `dist/<name>.wasm` and shows the program output. Generated sources are already formatted, build and run
+  immediately, and each template prints the exact next commands. A non-empty
+  folder is refused with E0407 and stays untouched.
+- `velith new --list`: list the three templates with one line each.
+- `scripts/install.sh` for Linux and macOS: downloads the v0.26.0 release
+  archive, checks Node.js 24 or newer, installs the compiler under
+  `~/.velith/share/velith-0.26.0`, writes the `~/.velith/bin/velith` wrapper,
+  and prints the line to add to PATH. It warns when no C compiler is found.
+- `docs/start.html`: one-screen getting started page with a step rail, real
+  copyable install, `velith new`, `velith run` and browser commands, and
+  plain manual Windows steps marked as not tested. Linked next to Learn in
+  the site header and from the first line of README.
+- `compiler/tests/v026.test.ts` (5 tests): `--list`, cli/lib/web template
+  creation, run, test, native and Wasm build, formatting check, exact next
+  commands, and refusal on a non-empty folder or existing file. 287 tests
+  total.
+
+### Changed
+
+- Version 0.26.0. README, TASKS, PROGRESS, DECISIONS D-0050, spec chapters
+  07 and 14, spec index, and the packages page header updated for the new
+  starter projects and getting started page.
+- `docs/packages.html` header shows v0.26.0.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows steps on the getting started page are manual and untested. GPU is
+  BLOCKED.
+
 ## [0.25.0] - 2026-12-22
 
 Completes the package manager: `velith remove`, dev dependencies, login and a

@@ -2,6 +2,56 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0050: Starter projects and the five-minute beginner path (v0.26.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/new.ts`,
+`compiler/src/cli.ts`, `scripts/install.sh`, `docs/start.html`,
+`compiler/tests/v026.test.ts`, `README.md`, `docs/spec/07-toolchain.md` and
+`docs/spec/14-cli-packages-and-native-stdlib.md`.
+
+- **`velith new`:** `velith new <name> [--template cli|web|lib]` creates a
+  new folder (or an empty one) with `velith.toml`, `README.md` and
+  `src/main.vel` (or `src/lib.vel` for `lib`). Names use the manifest rule
+  `[A-Za-z0-9_-]+`. An existing file or non-empty folder is refused with
+  E0407 before any write, matching `velith init`. The command prints each
+  created file and the exact next commands for that template.
+- **Templates:** `cli` (default) uses `std::io` args and prints a greeting;
+  `lib` exposes `greet(who: String) -> String`, has a small `main` so it runs
+  immediately, and includes one `#[test]`; `web` prints a greeting from a
+  source with no native-only imports, so the same file runs with `velith run`,
+  `velith build` and `velith build --target wasm`. Generated `.vel` files are
+  formatter-clean. `velith new --list` prints one line per template.
+- **Web page:** `web` also writes `index.html`, copies `demos/velith.js`
+  into `velith.js`, and adds `serve.mjs` (a tiny Node static server), so the
+  generated project is self-contained with no network assets, no extra Python
+  dependency and no build step. `index.html` calls `Velith.load` on
+  `dist/<name>.wasm`, shows printed lines in `#output` and in `#app`, and
+  reports load errors on the page. It must be served over HTTP because
+  browsers block `fetch` from `file://`; next steps print
+  `node serve.mjs` and `http://localhost:8080/`.
+- **Getting started page:** `docs/start.html` is a fixed one-screen page in
+  the site design system with a five-step rail and copy buttons. Every
+  command block is a command that was run in a clean temp folder. The
+  Windows step is plain manual steps using `node .\compiler\src\cli.ts`
+  from the extracted release zip, and says plainly that Windows is not
+  tested. Start is linked next to Learn in site headers and from README line
+  one.
+- **Installer:** `scripts/install.sh` supports Linux and macOS, requires
+  Node.js 24 or newer, downloads
+  `releases/download/v<version>/velith-v<version>.tar.gz`, extracts it under
+  `~/.velith/share/velith-<version>`, writes a `~/.velith/bin/velith` wrapper
+  that runs `compiler/src/cli.ts` with Node, checks the installed version and
+  prints the PATH line. No `npm install` is needed: Node 24 runs the
+  TypeScript sources directly and the CLI uses only Node built-ins. It warns
+  when no `clang`/`gcc`/`cc` is found. `VELITH_ARCHIVE` can point to a local
+  archive for testing. The script is tested on Linux; macOS remains
+  UNVERIFIED.
+- **Tests and limits:** `v026.test.ts` adds 5 tests (287 total): list output,
+  each template's files and run/build/test path, formatter cleanliness, web
+  index references and loader size, and refusal on non-empty folders and
+  files. CI remains BLOCKED; macOS, Windows, clang and iOS remain UNVERIFIED;
+  GPU remains BLOCKED.
+
 ## D-0049: Package manager completion: remove, dev deps, login, pre-releases and publish tests (v0.25.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in

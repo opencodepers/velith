@@ -345,7 +345,7 @@ export function loadProject(startDir: string = process.cwd()): Project {
       join(resolve(startDir), "velith.toml"),
       1,
       `no velith.toml found in \`${resolve(startDir)}\` or its parent folders`,
-      "run `velith init <name>` to make a project, or pass a source file to build or run",
+      "run `velith new <name>` to make a project, or pass a source file to build or run",
     );
   }
   const root = readManifest(file);

@@ -159,6 +159,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Release v0.24.0
 - [x] v0.25.0 package manager completion: `velith remove [--dev] <name>` deletes manifest/lock/cache entries and refuses with the requester's name when another package still needs it; `[dev-dependencies]` with `velith add --dev`/`remove --dev` (project-only, never resolved for a package that depends on it); lockfile version 2 with `dev = true` and automatic version 1 migration; `velith login`/`logout` storing the token in `~/.velith/config/credentials` mode 600 (never in project), publish refusing without a token and never printing it; publish runs `velith test` in the package folder first with `--skip-tests` warning; pre-release semver versions and `--pre` gating; `v025.test.ts` (7 CLI/semver tests); README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0049/spec 08/14/docs/packages.html updated; version 0.25.0 (v0.25)
 - [x] Release v0.25.0
+- [x] v0.26.0 beginner path: `velith new <name> [--template cli|web|lib]` and `velith new --list`; starter templates with manifest, entry, README, web `index.html` and `velith.js`, refusal on non-empty folders and exact next commands; `scripts/install.sh` for Linux/macOS; fixed one-screen `docs/start.html` with copyable commands and honest Windows manual steps; Start link next to Learn in site headers and README first-line link; `v026.test.ts` (5 tests), 287 tests total; README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0050/spec 07/14 updated; version 0.26.0 (v0.26)
+- [x] Release v0.26.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -170,6 +172,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [ ] Language server
 - [ ] Editor extension (VS Code)
 - [x] Package manager: manifest `velith.toml`, lockfile, path/git/registry sources, `add`/`remove`/`install`/`update`/`login`/`logout`/`publish`/`search`/`info`, git-backed test registry, real packages and site page (v0.13 manifest + path deps; v0.18 lockfile, registry, git, publish, add/install/update, packages page; v0.25 remove, dev-dependencies, login/logout, pre-releases, package tests before publish, lockfile v2 + migration). Still open: foreign sources and mirrors
+- [x] Starter projects and beginner path: `velith new` templates (`cli`, `lib`, `web`), `--list`, `scripts/install.sh`, `docs/start.html` (v0.26)
 - [x] Real CLI app in Velith (`examples/todo/`, v0.13)
 
 ## Phase 3: Web and desktop targets

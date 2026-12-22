@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.25.0).
+Last update: 2026-12-22 (v0.26.0).
 
 ## Current phase
 
@@ -95,11 +95,32 @@ and the 1 MB round-trip test runs on C and Wasm. Map gains `get_or_insert` and
 called directly), and `compiler/src/loop_bounds.ts` removes bounds checks for
 proven `i < len(xs)` loops while keeping all other checks. Benchmarks now run
 Wasm modules alongside native where a task compiles, with the before/after
-table updated.
-
+table updated. v0.26 gives a beginner path from nothing to a running program:
+`velith new` with `cli`, `lib` and `web` templates, `--list`, exact next
+commands and refusal on non-empty folders; `scripts/install.sh` for Linux and
+macOS; a fixed one-screen `docs/start.html` with copyable commands and
+honest Windows manual steps.
 
 ## Done
 
+- v0.26.0: beginner path and starter projects. `velith new <name>
+  [--template cli|web|lib]` creates a folder with `velith.toml`, a formatted
+  `src/main.vel` (or `src/lib.vel` for `lib`) and a README; the web template
+  adds `index.html` and copies the `velith.js` loader, and the page loads
+  `dist/<name>.wasm` and shows program output. Every template builds and runs
+  immediately and prints the exact next commands. Non-empty folders and
+  existing files are refused with E0407. `velith new --list` shows the three
+  templates with one line each. `scripts/install.sh` installs the v0.26.0
+  release archive into `~/.velith/share/velith-0.26.0` with a
+  `~/.velith/bin/velith` wrapper on Linux and macOS and prints the PATH line.
+  `docs/start.html` is a fixed one-screen five-step page in the site design
+  system with copyable install/new/run/browser commands and manual Windows
+  steps marked untested. Start is linked next to Learn in site headers and
+  from README line one. `v026.test.ts` adds 5 tests (287 total), covering
+  `--list`, each template's files, run/build/test path, formatter cleanliness,
+  web loader copy and refusal on non-empty folders. README, TASKS, PROGRESS,
+  CHANGELOG, DECISIONS D-0050, spec chapters 07/14 and the packages page
+  header updated; version 0.26.0. Live site and release checked from outside.
 - v0.25.0: package manager completion. `velith remove [--dev] <name>` removes
   a manifest line, resolves the rest, writes `velith.lock`, removes cached
   files for packages nothing else needs, and refuses with E0408 naming the
