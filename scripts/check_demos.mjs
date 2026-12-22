@@ -1681,6 +1681,31 @@ for (const needle of [
   }
   assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes('href="packages.html"'), "index rail links packages");
   checks++;
+  // v0.26 getting started page, Start header link and README first-line link.
+  const startHtml = readFileSync(join(root, "docs", "start.html"), "utf8");
+  for (const needle of [
+    "velith new hello",
+    "velith run",
+    "velith new --list",
+    "velith new hello-web --template web",
+    "velith build --target wasm",
+    "node serve.mjs",
+    "Hello, world! This is hello.",
+    "Hello from hello-web!",
+    "curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash",
+    "Windows is not tested",
+    "data-copy",
+    "st-rail",
+    "st-panel",
+  ]) {
+    assert.ok(startHtml.includes(needle), `start.html contains ${needle}`);
+    checks++;
+  }
+  const indexStart = readFileSync(join(root, "docs", "index.html"), "utf8");
+  assert.ok(/href="start\.html">Start<\/a>\s*<a class="pill-btn wide-only" href="learn\.html">Learn<\/a>/.test(indexStart), "index header links Start next to Learn");
+  checks++;
+  assert.ok(readFileSync(join(root, "README.md"), "utf8").split("\n")[0].includes("https://opencodepers.github.io/velith/start.html"), "README first line links the getting started page");
+  checks++;
 }
 
 console.log(`demo checks passed (${checks} assertions).`);

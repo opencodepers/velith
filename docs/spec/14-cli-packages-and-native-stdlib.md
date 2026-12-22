@@ -1,7 +1,8 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.25 (D-0049).
-This chapter covers `velith.toml` projects, `velith init`, project-mode
+Status: **implemented in v0.13** (D-0036), updated through v0.26 (D-0050).
+This chapter covers `velith.toml` projects, `velith new` starter templates,
+`velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
 `std/json_file` (v0.23), the `from_codepoint` built-in and the
 `examples/todo/` CLI app. The registry, lockfile, package commands and dev
@@ -54,9 +55,43 @@ Rules (implemented in `compiler/src/manifest.ts`):
   `remove`, `install`, `update`, `login`, `logout`, `publish`, `search`,
   `info`) are implemented; see chapter 08.
 
-`velith init <name>` creates `<name>/velith.toml` and `<name>/src/main.vel`
-with a hello-world `main` that prints `Hello from <name>!`. It refuses a
-folder that already exists and is not empty (E0407).
+## Starter projects: `velith new`
+
+`velith new <name> [--template cli|web|lib]` creates a new folder (or fills
+an empty one) with a manifest, entry file and README, then prints the exact
+next commands. The default template is `cli`. Names use letters, digits, `_`
+and `-`. An existing file or non-empty folder is refused with E0407 before
+anything is written. Generated `.vel` files are already formatter-clean.
+
+| Template | Entry | Files | Next commands |
+| --- | --- | --- | --- |
+| `cli` (default) | `src/main.vel` | `velith.toml`, `src/main.vel`, `README.md` | `velith run`, `velith build` |
+| `lib` | `src/lib.vel` | `velith.toml`, `src/lib.vel`, `README.md` | `velith run`, `velith test`, `velith build` |
+| `web` | `src/main.vel` | `velith.toml`, `src/main.vel`, `README.md`, `index.html`, `velith.js`, `serve.mjs` | `velith run`, `velith build --target wasm`, `node serve.mjs` |
+
+- `cli` reads optional program arguments with `std::io` and prints a
+  greeting. `velith run -- Velith` passes `Velith` to the program.
+- `lib` exposes `greet(who: String) -> String`, has a small `main` so
+  `velith run` and `velith build` work at once, and includes one `#[test]`
+  for `velith test`.
+- `web` prints a greeting with no native-only imports, so the same entry
+  runs natively and compiles with `--target wasm`. `index.html` loads
+  `dist/<name>.wasm` through the copied `velith.js` loader (from
+  `demos/velith.js`), adds `serve.mjs` for a local static server, and shows the
+  output in the page. Serve the folder over HTTP with `node serve.mjs`;
+  browsers block `fetch` from `file://`.
+
+`velith new --list` prints one line for each template.
+
+`velith init <name>` remains the older minimal project: it creates
+`<name>/velith.toml` and `<name>/src/main.vel` with a hello-world `main` that
+prints `Hello from <name>!`, and refuses a non-empty folder (E0407).
+
+Installation for Linux and macOS is `scripts/install.sh`: it downloads the
+release archive, checks Node.js 24 or newer, unpacks the compiler into
+`~/.velith/share/velith-<version>`, writes a `~/.velith/bin/velith` wrapper
+and prints the `PATH` line. The manual Windows steps are on `docs/start.html`
+and are UNVERIFIED.
 
 ## Project mode and the CLI
 
@@ -78,7 +113,7 @@ Package commands (`velith add [--dev] [--pre]`, `velith remove [--dev]`,
 `velith publish [--skip-tests]`, `velith search`, `velith info`) are specified
 in [08-package-manager.md](08-package-manager.md).
 
-A missing manifest gives E0407 with the help text to run `velith init <name>`
+A missing manifest gives E0407 with the help text to run `velith new <name>`
 or pass a source file. A broken manifest also gives E0407 with the manifest
 location and source line. Native project builds also pass the program
 arguments to `main` as `argc`/`argv`; `io::args()` returns `argv[1..]` so the

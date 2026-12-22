@@ -15,12 +15,15 @@ import { loginToken, logoutToken } from "./pkg/auth.ts";
 import { publishProject } from "./pkg/publish.ts";
 import { configuredRegistry, readRegistryIndex } from "./pkg/registry.ts";
 import { sortVersionsDescending } from "./pkg/semver.ts";
+import { createProject, isNewTemplate, templateListText } from "./new.ts";
 import { runTestFile } from "./test_runner.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
 Usage:
-  velith init <name>                              Make a new project with velith.toml
+  velith new <name> [--template cli|web|lib]      Make a starter project (default cli)
+  velith new --list                               List the starter templates
+  velith init <name>                              Make a minimal project with velith.toml
   velith check [file.vel]                         Type-check a program or the current project
   velith run [file.vel] [-- args...]              Build and run a native program or project
   velith build [file.vel] [-o <out>]              Build a native binary or project
@@ -67,6 +70,8 @@ Packages:
   registry with the saved token. Package names with '-' are imported with '_'.
 
 Options:
+  --template <name> For new: cli (default), lib or web
+  --list           For new: show the templates with one line each
   --check          For fmt: list files that would change and exit 1 (no writes)
   --deny           For lint: treat warnings as errors (exit 1)
   --filter <text>  For test: run only tests whose name contains text
@@ -85,6 +90,8 @@ interface Options {
   dev: boolean;
   pre: boolean;
   skipTests: boolean;
+  list: boolean;
+  template?: string;
   filter?: string;
   programArgs: string[];
   help: boolean;
@@ -92,7 +99,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, programArgs: [], help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, programArgs: [], help: false, version: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -107,7 +114,14 @@ function parseArgs(argv: string[]): Options {
     else if (a === "--dev") opts.dev = true;
     else if (a === "--pre") opts.pre = true;
     else if (a === "--skip-tests") opts.skipTests = true;
-    else if (a === "--filter") {
+    else if (a === "--list") opts.list = true;
+    else if (a === "--template") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--template` needs a value", pos(), 10, "for example `--template web`; run `velith new --list`");
+      opts.template = v;
+    } else if (a.startsWith("--template=")) {
+      opts.template = a.slice("--template=".length);
+    } else if (a === "--filter") {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", "option `--filter` needs a value", pos(), 8, "for example `--filter add`");
       opts.filter = v;
@@ -188,11 +202,12 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
 
+  if (opts.command === "new") return runNew(opts);
   if (opts.command === "init") return runInit(opts);
   if (opts.command === "fmt") return runFmt(opts);
   if (opts.command === "lint") return runLint(opts);
@@ -442,6 +457,31 @@ async function runInfo(opts: Options): Promise<number> {
       process.stdout.write(`  ${v}  ${entry.checksum}  deps: ${deps.length > 0 ? deps.join(", ") : "none"}\n`);
     }
     process.stdout.write(`install:\n  velith add ${pkg.name}@^${latest}\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+function runNew(opts: Options): number {
+  if (opts.list) {
+    process.stdout.write(templateListText());
+    return 0;
+  }
+  if (opts.paths.length !== 1) {
+    return fail(err("E0405", "`velith new` needs one project name", pos(), 4, "for example `velith new hello`; run `velith new --list` to see the templates"), null);
+  }
+  const raw = opts.paths[0]!;
+  const template = opts.template ?? "cli";
+  if (!isNewTemplate(template)) {
+    return fail(err("E0405", `unknown template \`${template}\``, pos(), template.length, "use `cli`, `lib` or `web`; run `velith new --list`"), null);
+  }
+  try {
+    const result = createProject(raw, template);
+    for (const rel of result.files) process.stdout.write(`created ${displayPath(join(result.dir, rel))}\n`);
+    process.stdout.write("\nNext steps:\n");
+    for (const cmd of result.nextCommands) process.stdout.write(`  ${cmd}\n`);
+    if (result.webUrl !== null) process.stdout.write(`Then open ${result.webUrl} in your browser.\n`);
     return 0;
   } catch (e) {
     return fail(e, null);

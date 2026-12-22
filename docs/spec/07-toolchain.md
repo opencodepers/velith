@@ -179,7 +179,9 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 
 | Command | Job | Status |
 | --- | --- | --- |
-| `velith init <name>` | Create `<name>/velith.toml` and `<name>/src/main.vel`. | Implemented (v0.13) |
+| `velith new <name> [--template cli\|lib\|web]` | Create a starter project: `velith.toml`, `src/main.vel` or `src/lib.vel`, README, and for `web` `index.html` plus `velith.js`. Refuse a non-empty folder and print the exact next commands. | Implemented (v0.26) |
+| `velith new --list` | List the three starter templates with one line each. | Implemented (v0.26) |
+| `velith init <name>` | Create the minimal `<name>/velith.toml` and `<name>/src/main.vel`. | Implemented (v0.13) |
 | `velith check [<file>]` | Lex, parse and type-check. With no file, use the closest `velith.toml` entry. Print errors. No output files. | Implemented |
 | `velith run [<file>] [-- args...]` | Build for the host and run. With no file, use the project entry; arguments after `--` reach `io::args()`. | Implemented (project mode v0.13) |
 | `velith build [<file>] [-o <out>]` | Build a native binary. With no file, write `dist/<name>` from the manifest. | Implemented (project mode v0.13) |
@@ -188,8 +190,12 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 | `velith fmt [--check] [file\|dir ...]` | Format source files in place; `--check` lists files that would change and exits 1 without writing. | Implemented (v0.8) |
 | `velith lint [--deny] [file\|dir ...]` | Report warnings with code, line, column and message; `--deny` makes them errors (exit 1). | Implemented (v0.8) |
 | `velith test [--filter <text>] [file\|dir ...]` | Find `#[test]` functions and run each on both back ends. | Implemented (v0.8) |
-| `velith add`, `remove`, `install`, `publish` | Package manager commands. | Planned (phase 2) |
+| `velith add`, `remove`, `install`, `update`, `login`, `logout`, `publish`, `search`, `info` | Package manager commands. | Implemented (v0.18, completed v0.25) |
 | `velith repl` | Interactive prompt. | Planned (phase 2) |
+
+`scripts/install.sh` installs the compiler from a GitHub release archive on
+Linux and macOS into `~/.velith/bin` and prints the PATH line; the Windows
+manual steps live on `docs/start.html` and are UNVERIFIED.
 
 `check`, `run`, `build` and `emit-c` take an optional root `.vel` file. With
 no file they read the closest `velith.toml` upward from the current folder

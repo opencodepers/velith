@@ -1,10 +1,10 @@
-# Velith
+# Velith · [Get started in five minutes](https://opencodepers.github.io/velith/start.html)
 
 Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.25.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.26.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -133,6 +133,26 @@ from one codebase.
 > fix for `Map`/`Set` fields. The playground has an eleventh preset, **Sheets
 > formula engine**, using the real engine in a two-file project.
 > Syntax and features can change before v1.0.
+
+## Get started in five minutes
+
+On Linux or macOS, install Node.js 24 or newer and a C compiler (`clang` or
+`gcc`), then run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash
+export PATH="$HOME/.velith/bin:$PATH"
+velith new hello
+cd hello
+velith run
+```
+
+`velith new` makes a project from the default `cli` template, `lib`, or
+`web`; `velith new --list` shows all three. The `web` template builds with
+`velith build --target wasm` and its `index.html` loads the built Wasm. The
+[getting started page](https://opencodepers.github.io/velith/start.html) has
+the browser steps and manual Windows steps. Windows and macOS are not tested
+in this environment.
 
 ## Live demos
 
@@ -289,7 +309,7 @@ node compiler/src/cli.ts test --filter add tests-project
 node compiler/src/cli.ts test demos/sheets_test.vel
 
 # Make a project with velith.toml and build it from the manifest
-node compiler/src/cli.ts init myapp
+node compiler/src/cli.ts new myapp
 (cd myapp && node ../compiler/src/cli.ts build && node ../compiler/src/cli.ts run)
 
 # Publish a package, add a dependency, install from the lockfile and run
@@ -367,7 +387,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.25.0)
+## What works today (v0.26.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -375,8 +395,14 @@ title, then done items. Ids are 1-based and move down after `remove`.
   cycles and missing files/exports give E0406. A multi-file project builds
   from its root file in the CLI and both back ends.
 - Projects and manifests (v0.13): `velith.toml` has `name`, `version`,
-  `entry` and `[dependencies]`. `velith init <name>` creates a ready project
-  with `velith.toml` and `src/main.vel`. `velith build`, `velith run` and
+  `entry` and `[dependencies]`. `velith new <name> [--template cli|web|lib]`
+  creates a starter project with `velith.toml`, `src/main.vel` (or
+  `src/lib.vel`), a README, and for `web` an `index.html` plus `velith.js`
+  loader plus `serve.mjs`; it refuses a non-empty folder and prints the exact next commands.
+  `velith new --list` lists the templates with one line each. `velith init
+  <name>` remains as the minimal hello project. `scripts/install.sh` installs
+  the compiler from a release archive into `~/.velith/bin` on Linux and
+  macOS. `velith build`, `velith run` and
   `velith check` read the closest manifest when no file is given and write
   native builds to `dist/<name>` (`.wasm` with `--target wasm`). Local path
   dependencies use `greet = { path = "../lib" }`; `import greet` loads that
