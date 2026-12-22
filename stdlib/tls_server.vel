@@ -1388,6 +1388,39 @@ fn tls_server_send(conn: TlsServerConnection, data: List<Int>) -> Result<Int, St
     return Result::Ok(len(data))
 }
 
+/// Encrypt application data into TLS records without writing them. The
+/// WebSocket layer queues the returned bytes and flushes them with a
+/// nonblocking write when the socket is writable, so a slow client never
+/// blocks the poll loop. Same record limit and rekey rules as tls_server_send.
+fn tls_server_encrypt(conn: TlsServerConnection, data: List<Int>) -> Result<List<Int>, String> {
+    if conn.local_closed[0] == 1 {
+        return Result::Err("tls_server: connection is already closed locally")
+    }
+    if conn.socket_open[0] != 1 {
+        return Result::Err("tls_server: socket is closed")
+    }
+    var out: List<Int> = []
+    var offset = 0
+    while offset < len(data) {
+        let rekeyed = tls_server_maybe_rekey(conn)?
+        let remaining = len(data) - offset
+        var take = remaining
+        if take > 16383 {
+            take = 16383
+        }
+        let chunk = slice(data, offset, offset + take)
+        let rec = tls::record_encrypt(conn.server_app, tls::content_type_application_data, chunk, 0)?
+        tls::set_at(conn.records_sent, 0, conn.records_sent[0] + 1)
+        var i = 0
+        while i < len(rec) {
+            push(out, rec[i])
+            i = i + 1
+        }
+        offset = offset + take
+    }
+    return Result::Ok(out)
+}
+
 fn tls_server_send_text(conn: TlsServerConnection, text: String) -> Result<Int, String> {
     return tls_server_send(conn, c::bytes_from_string(text))
 }

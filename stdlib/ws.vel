@@ -13,6 +13,7 @@ import std::net as net
 import std::time as time
 import std::tls_client as tc
 import std::io as io
+import std::text as text
 
 struct WsError {
     code: Int,
@@ -66,11 +67,17 @@ fn byte_at_or(bytes: List<Int>, i: Int, fallback: Int) -> Int {
 }
 
 fn drop_front(bytes: List<Int>, n: Int) {
-    var i = 0
-    while i < n {
-        remove_at(bytes, 0)
-        i = i + 1
+    let total = len(bytes)
+    if n <= 0 {
+        return
     }
+    if n >= total {
+        clear_ints(bytes)
+        return
+    }
+    let rest = slice(bytes, n, total)
+    clear_ints(bytes)
+    append_bytes(bytes, rest)
 }
 
 fn append_bytes(out: List<Int>, bytes: List<Int>) {
@@ -303,7 +310,7 @@ fn set_bool(xs: List<Bool>, i: Int, v: Bool) {
 
 fn clear_ints(xs: List<Int>) {
     while len(xs) > 0 {
-        remove_at(xs, 0)
+        let ignored = pop(xs)
     }
 }
 
@@ -415,30 +422,45 @@ fn utf8_decode(bytes: List<Int>) -> Result<String, WsError> {
     if !utf8_valid(bytes) {
         return Result::Err(WsError { code: 1007, message: "ws: invalid UTF-8 in text message" })
     }
-    var out = ""
+    let out = text::Builder { parts: [] }
+    var run = ""
     var i = 0
     while i < len(bytes) {
         let b = bytes[i] % 256
         if b < 128 {
-            out = out + from_codepoint(b)
+            run = run + from_codepoint(b)
+            if len(run) >= 256 {
+                out.push(run)
+                run = ""
+            }
             i = i + 1
-        } else if b <= 223 {
-            let cp = (b - 192) * 64 + (bytes[i + 1] % 256 - 128)
-            out = out + from_codepoint(cp)
-            i = i + 2
-        } else if b <= 239 {
-            let cp = (b - 224) * 4096 + (bytes[i + 1] % 256 - 128) * 64 + (bytes[i + 2] % 256 - 128)
-            out = out + from_codepoint(cp)
-            i = i + 3
         } else {
-            let cp = (b - 240) * 262144 + (bytes[i + 1] % 256 - 128) * 4096 +
-                (bytes[i + 2] % 256 - 128) * 64 +
-                (bytes[i + 3] % 256 - 128)
-            out = out + from_codepoint(cp)
-            i = i + 4
+            if len(run) > 0 {
+                out.push(run)
+                run = ""
+            }
+            if b <= 223 {
+                let cp = (b - 192) * 64 + (bytes[i + 1] % 256 - 128)
+                out.push_char(from_codepoint(cp))
+                i = i + 2
+            } else if b <= 239 {
+                let cp = (b - 224) * 4096 + (bytes[i + 1] % 256 - 128) * 64 +
+                    (bytes[i + 2] % 256 - 128)
+                out.push_char(from_codepoint(cp))
+                i = i + 3
+            } else {
+                let cp = (b - 240) * 262144 + (bytes[i + 1] % 256 - 128) * 4096 +
+                    (bytes[i + 2] % 256 - 128) * 64 +
+                    (bytes[i + 3] % 256 - 128)
+                out.push_char(from_codepoint(cp))
+                i = i + 4
+            }
         }
     }
-    return Result::Ok(out)
+    if len(run) > 0 {
+        out.push(run)
+    }
+    return Result::Ok(out.to_string())
 }
 
 // ---- handshake ----
@@ -771,11 +793,13 @@ fn feed(stream: Stream, bytes: List<Int>) -> Result<List<Message>, WsError> {
                 }
                 var payload = stream_take(stream, payload_len)
                 if masked {
+                    var unmasked: List<Int> = []
                     var mi = 0
                     while mi < len(payload) {
-                        set_int(payload, mi, xor_byte(payload[mi], key[mi % 4]))
+                        push(unmasked, xor_byte(payload[mi], key[mi % 4]))
                         mi = mi + 1
                     }
+                    payload = unmasked
                 }
                 if opcode == 8 {
                     let parsed = parse_close_payload(payload)?
@@ -1507,4 +1531,85 @@ fn find_header_end(bytes: List<Int>) -> Int {
         i = i + 1
     }
     return -1
+}
+
+// ---- Origin checking helpers (v0.45) ----
+// Extract the hostname from an authority like "127.0.0.1:8787" or
+// "[::1]:8787". Returns lowercase without a port.
+fn origin_host_part(authority: String) -> String {
+    let cleaned = trim(authority)
+    if len(cleaned) == 0 {
+        return ""
+    }
+    if slice(cleaned, 0, 1) == "[" {
+        let end = index_of(cleaned, "]")
+        if end > 0 {
+            return lower(slice(cleaned, 1, end))
+        }
+    }
+    let colon = index_of(cleaned, ":")
+    if colon >= 0 {
+        return lower(slice(cleaned, 0, colon))
+    }
+    return lower(cleaned)
+}
+
+// Extract the hostname from an Origin value like "https://example.com:8443".
+// Returns "" for "null" or a malformed value.
+fn origin_value_host(origin: String) -> String {
+    let cleaned = trim(origin)
+    let scheme_end = index_of(cleaned, "://")
+    if scheme_end < 0 {
+        return ""
+    }
+    var rest = slice(cleaned, scheme_end + 3, len(cleaned))
+    let slash = index_of(rest, "/")
+    if slash >= 0 {
+        rest = slice(rest, 0, slash)
+    }
+    let at = index_of(rest, "@")
+    if at >= 0 {
+        rest = slice(rest, at + 1, len(rest))
+    }
+    return origin_host_part(rest)
+}
+
+// True when an Origin header is allowed for a request whose Host header is
+// `host`. Empty/absent Origin is allowed (non-browser clients do not send it).
+// Same-host origins are allowed by default (localhost included), plus any
+// entry in `allowlist` (an exact origin like "https://app.example.com" or a
+// hostname). Any other origin is refused with HTTP 403 before the 101.
+fn origin_allowed(origin: String, host: String, allowlist: List<String>) -> Bool {
+    let raw = trim(origin)
+    if len(raw) == 0 {
+        return true
+    }
+    let request_host = origin_host_part(host)
+    let origin_host = origin_value_host(raw)
+    let lowered = lower(raw)
+    if origin_host == "localhost" || origin_host == "127.0.0.1" || origin_host == "::1" {
+        // Localhost origins are allowed only when the request itself is for
+        // the same hostname; a page on localhost talking to 127.0.0.1 is a
+        // different origin and must be allowed explicitly.
+        if origin_host == request_host {
+            return true
+        }
+    }
+    if len(origin_host) > 0 && origin_host == request_host {
+        return true
+    }
+    var i = 0
+    while i < len(allowlist) {
+        let entry = lower(trim(allowlist[i]))
+        if len(entry) > 0 {
+            if lowered == entry || origin_host == entry {
+                return true
+            }
+            if entry == "*" {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
 }

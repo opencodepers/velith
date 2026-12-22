@@ -1464,6 +1464,68 @@ static Vel_List vel_net_poll_list(Vel_List fds, int64_t timeout_ms, bool* ok, co
     return out;
 }
 
+static Vel_List vel_net_poll_write_list(Vel_List fds, int64_t timeout_ms, bool* ok, const char** err) {
+    int64_t count = fds ? fds->len : 0;
+    struct pollfd* pfds = NULL;
+    if (count > 0) {
+        pfds = (struct pollfd*)VEL_ALLOC((size_t)count * sizeof(struct pollfd));
+        if (!pfds) vel_oom();
+        for (int64_t i = 0; i < count; i++) {
+            int64_t fd = *(int64_t*)vel_list_at(fds, i);
+            if (fd < 0 || fd > INT_MAX) {
+                VEL_FREE(pfds);
+                *err = vel_copy_bytes("net::poll_write: invalid socket", strlen("net::poll_write: invalid socket"));
+                return NULL;
+            }
+            pfds[i].fd = (int)fd;
+            pfds[i].events = POLLOUT;
+            pfds[i].revents = 0;
+        }
+    }
+    int timeout = timeout_ms < 0 ? -1 : (timeout_ms > INT_MAX ? INT_MAX : (int)timeout_ms);
+    if (vel_net_interrupted_flag) {
+        if (pfds) VEL_FREE(pfds);
+        *ok = true;
+        return vel_list_new(&vel_ops_Int);
+    }
+    int ready;
+    for (;;) {
+        ready = poll(pfds, (nfds_t)count, timeout);
+        if (ready < 0 && errno == EINTR) {
+            if (vel_net_interrupted_flag) {
+                if (pfds) VEL_FREE(pfds);
+                *ok = true;
+                return vel_list_new(&vel_ops_Int);
+            }
+            continue;
+        }
+        break;
+    }
+    if (ready < 0) {
+        int saved = errno;
+        if (pfds) VEL_FREE(pfds);
+        *err = vel_net_error("poll_write", saved);
+        return NULL;
+    }
+    for (int64_t i = 0; i < count; i++) {
+        if (pfds[i].revents & POLLNVAL) {
+            if (pfds) VEL_FREE(pfds);
+            *err = vel_copy_bytes("net::poll_write: invalid socket", strlen("net::poll_write: invalid socket"));
+            return NULL;
+        }
+    }
+    Vel_List out = vel_list_new(&vel_ops_Int);
+    for (int64_t i = 0; i < count; i++) {
+        if (pfds[i].revents & (POLLOUT | POLLHUP | POLLERR)) {
+            int64_t fd = (int64_t)pfds[i].fd;
+            vel_list_push(out, &fd);
+        }
+    }
+    if (pfds) VEL_FREE(pfds);
+    *ok = true;
+    return out;
+}
+
 static bool vel_net_read(int64_t fd, int64_t max_bytes, const char** out, const char** err) {
     size_t cap = max_bytes <= 0 ? 65536 : (max_bytes > 1048576 ? 1048576 : (size_t)max_bytes);
     char* buf = (char*)VEL_ALLOC(cap + 1);
@@ -1722,6 +1784,15 @@ static bool vel_io_file_exists(const char* path) {
 
 static void vel_io_remove_file(const char* path) {
     if (remove(path) != 0) vel_io_fail("remove_file", path);
+}
+
+static bool vel_io_try_rename_file(const char* from, const char* to, const char** err) {
+    if (rename(from, to) != 0) {
+        *err = vel_str_concat("io::rename_file: ", strerror(errno));
+        return false;
+    }
+    *err = NULL;
+    return true;
 }
 
 static void vel_io_make_dir(const char* path) {

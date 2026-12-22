@@ -1,0 +1,57 @@
+# Real deploy transcript (v0.45.0)
+# Machine:
+$ uname -a
+Linux kfdkgin5b7 7.0.0-38-generic #38-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep  4 09:10:14 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+$ date -u
+Tue Dec 22 17:41:01 UTC 2026
+# Repository root: /workspace/chats/50d6a12ebc753f89ceb345a5 (Velith compiler run with node compiler/src/cli.ts).
+# Every command below was run on this machine; output is copied verbatim.
+
+$ node compiler/src/cli.ts cert self-signed   # run in /tmp/velith-deploy-demo
+wrote certificate: cert.pem
+wrote private key: key.pem (mode 600)
+subject: CN=localhost
+SANs: localhost, 127.0.0.1, ::1
+key type: p256
+valid until: 2027-01-21T17:41:02.082Z
+leaf SHA-256 fingerprint: C1:0D:EF:CA:17:9E:41:AB:B6:64:F7:E3:74:1F:89:00:6A:CB:15:8F:62:54:BC:9A:11:F6:F2:7B:6E:40:C6:D2
+
+$ node compiler/src/cli.ts build examples/chat-server/main.vel -o /tmp/velith-deploy-demo/velith-chat
+wrote ../../../tmp/velith-deploy-demo/velith-chat (compiled with gcc)
+
+$ ./velith-chat --port 9443 --cert cert.pem --key key.pem --data ./chat-data &
+chat server: no saved state at ./chat-data/chat-state.json (starting fresh)
+chat server listening on https://127.0.0.1:9443 (wss endpoint /ws, cert=cert.pem, data=./chat-data)
+https server listening on 0.0.0.0:9443
+
+$ curl -sS -D - --cacert cert.pem https://localhost:9443/healthz
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 71
+connection: keep-alive
+
+{"status":"ok","connections":0,"rooms":2,"messages":0,"persisted":true}
+$ NODE_EXTRA_CA_CERTS=cert.pem node wss-smoke.mjs wss://localhost:9443/ws
+{"type":"message","room":"deploy","from":"ada","text":"hello over wss"}
+closed with code 1000 after 6 frames
+
+$ kill "$(cat server.pid)" && cat server.log
+--- server.log ---
+chat server: no saved state at ./chat-data/chat-state.json (starting fresh)
+chat server listening on https://127.0.0.1:9443 (wss endpoint /ws, cert=cert.pem, data=./chat-data)
+https server listening on 0.0.0.0:9443
+https: 101 Switching Protocols /ws (websocket id=1, tls=yes)
+https: ws close id=1 code=1000 reason=done
+https server shutting down on signal
+chat server stopped
+--- end transcript ---
+# Behind nginx: UNVERIFIED on this machine.
+$ command -v nginx docker systemctl || true
+$ nginx -v
+/bin/bash: line 1: nginx: command not found
+$ docker --version
+/bin/bash: line 1: docker: command not found
+# Reason: nginx, docker and systemctl are not installed in this container and the
+# session user is not root, so nginx -t, the nginx rel='proxy' path and the
+# systemd/Docker files could not be executed here. The config files were reviewed
+# but no output from them is claimed.

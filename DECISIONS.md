@@ -2,6 +2,47 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0069: Non-blocking writes, Origin checking, configurable caps, chat persistence and the deploy story (v0.45.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/http.vel`,
+`stdlib/ws.vel`, `stdlib/tls_server.vel`, `stdlib/crypto.vel`,
+`compiler/src/io.ts`, `compiler/src/net.ts`, `compiler/src/codegen_c.ts`,
+`compiler/src/c_runtime.ts`, `examples/chat-server/main.vel`, `docs/chat.html`,
+`docs/ws.html`, `docs/deploy.html`, `examples/chat-server/transcript.txt`,
+`deploy/nginx/velith-chat.conf`, `deploy/systemd/velith-chat.service`,
+`deploy/Dockerfile`, `scripts/test_ws.mjs`, `scripts/test_persist.mjs`,
+`compiler/tests/v045.test.ts` and spec chapter 22.
+
+- **Writes go through an outbound queue.** A broadcast only enqueues wire
+  bytes; the poll loop writes them when `net::poll_write` (`POLLOUT`) says the
+  socket is writable. TLS peers queue `ts::tls_server_encrypt` ciphertext so
+  the TLS record sequence advances even while the queue waits. A partial write
+  keeps `WsPeer.out_offset` instead of re-slicing the frame, `ws_flush` runs
+  after every decoded message, and a stalled closing peer is dropped after
+  300 ms. This replaces v0.44's synchronous write inside the loop, which let
+  one non-reading client stall every other connection.
+- **The cap stays, but is configurable.** Defaults stay 64 frames / 256 KiB;
+  `ws_queue_cap(frames, bytes)` changes them per server. Overflow keeps the
+  v0.44 fail-closed behaviour: discard queued data, close `1008` with reason
+  `send queue full`, log and drop the slow peer.
+- **Origin is checked before the 101.** Default policy is same host name and
+  matching localhost; an allowlist adds exact origins, bare hosts or `"*"`.
+  Absent Origin is allowed because non-browser clients do not send it. This is
+  a browser anti-cross-site policy, not authentication. Refusals are HTTP 403
+  before any upgrade, with one log line.
+- **Persistence is a versioned JSON file written atomically.** The chat
+  example keeps rooms, names and the last 200 messages per room in
+  `<data>/chat-state.json`, written to `.tmp` with `io::write_file` then
+  renamed with the new `io::rename_file`; a crash never leaves a partial main
+  file. `--data`/`VELITH_CHAT_DATA` selects the directory. The generic
+  `std/http` server stays stateless. `/healthz` answers JSON status and a live
+  connection count on plain and HTTPS.
+- **Deploy files are real, transcript rows are honest.** nginx, systemd and
+  Docker files are checked into `deploy/`; the capture environment has none of
+  those tools and is non-root, so those rows are marked UNVERIFIED with the
+  captured `command not found` output. Only the direct Velith HTTPS + curl +
+  wss run is claimed as verified.
+
 ## D-0068: WebSockets in std/ws, std/http and the Wasm web runtime, plus the chat app (v0.44.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/ws.vel`,

@@ -1,0 +1,176 @@
+# 22. Production server behaviour (v0.45.0)
+
+Status: **Implemented** in v0.45.0 (D-0069). This chapter covers the changes
+that make the `std/http` + `std/ws` server safe for a real deployment: the
+non-blocking write queue, Origin checking, configurable caps, persistence and
+`/healthz` in the chat example, and the deploy files shipped in `deploy/`.
+
+## Non-blocking writes and the send queue
+
+Before v0.45 a broadcast wrote directly to each peer socket inside the poll
+loop; a socket whose peer stopped reading could stall the loop for every other
+client. In v0.45 every WebSocket connection has an outbound queue:
+
+- `WsPeer.outbox` holds complete wire frames waiting to be written. For a
+  plain `ws://` connection the frame bytes are queued directly; for a
+  `wss://` connection `ts::tls_server_encrypt(conn, frame)` produces the TLS
+  application-data record and the ciphertext is queued (record sequence
+  counters advance at queue time).
+- `ws_flush` asks `net::poll_write(pending, 0)` which connections are writable
+  right now, calls `net::try_write_bytes` on those only, and keeps a
+  partial-write offset `WsPeer.out_offset` so a large frame makes O(1)
+  progress per poll instead of being re-sliced from the start.
+- `ws_handle_chunk` runs `ws_flush` after each decoded message, so a burst of
+  small messages cannot fill a healthy client's queue before the poll loop
+  runs. The main loop calls `ws_flush` on every iteration.
+- A peer that is closing with an empty queue is dropped; a peer whose close
+  frame cannot be drained within 300 ms is dropped anyway.
+
+### Caps and close 1008
+
+The per-connection caps keep their v0.44 defaults but are now configurable per
+server:
+
+- `WsHub.cap_frames` defaults to 64 frames; `WsHub.cap_bytes` defaults to
+  262144 bytes (256 KiB). `server.ws_queue_cap(frames, bytes)` sets both on a
+  plain `Server` or an `HttpsServer` before `serve()`.
+- Enqueueing a frame that would exceed either cap discards the peer's queued
+  data, queues a close frame with code `1008` and reason `send queue full`,
+  marks the peer closing, and logs
+  `http: ws slow client id=N dropped (send queue cap, close 1008)`.
+- Other peers are unaffected: the broadcast returns immediately after
+  enqueueing, and the poll loop writes only to sockets that are writable.
+
+### Measured slow-client test
+
+`scripts/test_ws.mjs` (`npm run test:ws`, 48 checks) starts a real server with
+`ws_queue_cap(256, 1048576)`, connects three raw clients, pauses one client's
+socket (`sock.pause()`), and broadcasts 128 KiB messages until the slow
+client is dropped (23 fill messages in the captured run). It then sends one
+measured broadcast:
+
+- healthy client A received the 128 KiB broadcast in **23 ms**;
+- healthy client B received the 128 KiB broadcast in **23 ms**;
+- the paused client was dropped by the cap (`close 1008`, reason
+  `send queue full`) and received close `1008` when it resumed reading;
+- both healthy clients received the complete 128 KiB payload.
+
+The test asserts both healthy latencies are below 100 ms.
+
+## Origin checking on WebSocket upgrades
+
+`ws::origin_allowed(server, allowlist)` / `server.ws_origin_allowed(allowlist)`
+sets the policy on a plain or HTTPS server before `serve()` (default empty
+allowlist). The upgrade check runs before the `101 Switching Protocols`
+response and has these rules:
+
+- **Absent `Origin`:** allowed. Non-browser clients (curl, Velith `ws::connect`,
+  Node) often send no Origin; Origin checking is not authentication.
+- **Same host name:** allowed. The host part of the Origin is compared with
+  the host part of the request `Host` header, ignoring scheme and port, so
+  `https://chat.example.com` on `Host: chat.example.com` passes behind a TLS
+  proxy as well as `http://localhost:3000` on `Host: localhost:8787`.
+- **localhost and loopback:** `localhost`, `127.0.0.1` and `::1` are allowed
+  only when they match the request `Host` host name; `Origin: https://localhost`
+  does not pass for `Host: chat.example.com`.
+- **Allowlist:** each entry may be an exact origin (`https://app.example`), a
+  bare host name (`app.example`), or `"*"` (allow every Origin). The comparison
+  is case-insensitive on the host and lower-cases the Origin scheme and host.
+- **Anything else:** refused with HTTP `403` body `origin not allowed` before
+  the upgrade; the server logs
+  `ws upgrade refused /ws (origin not allowed: <origin>)`. The peers and
+  connection count are unchanged.
+
+Tests in `scripts/test_ws.mjs` cover: an allowlisted Origin gets `101`; another
+Origin gets `403` with no `101`; a same-host Origin gets `101`; an absent
+Origin gets `101`; `Origin: null` gets `403`; a loopback Origin on a
+non-loopback Host gets `403`. A browser check in Chromium (2026-12-22) opened
+a same-host socket (`101`, close `1000`) and, when the test proxy presented
+the server under another host name, the browser's real `Origin` was refused
+with `403` before any `101` (browser `error`, close `1006`).
+
+## Chat persistence and `/healthz`
+
+`examples/chat-server/main.vel` is now a persistent app:
+
+- **Data directory:** `--data <dir>` or `VELITH_CHAT_DATA`; default
+  `.velith-chat`. The file is `<dir>/chat-state.json`.
+- **What is saved:** rooms, used names and message history as one JSON
+  document. Each room's history is pruned to the last 200 messages before
+  saving (`while len(state.history) > 200` per room).
+- **Atomic write:** `save_state` serializes the state, writes
+  `<dir>/chat-state.json.tmp` with `io::write_file`, then renames it over the
+  real file with the new `io::rename_file` (`rename(2)` on POSIX; a fallback
+  copy-and-remove on Windows). A crash before the rename leaves the previous
+  file intact and never a half-written `chat-state.json`.
+- **Load on start:** the server reads the file if present, rebuilds rooms,
+  names and history, and logs loaded counts; a missing file logs the starting
+  fresh line. Saves happen after join, rename and each accepted message.
+- **`/healthz`:** both the plain and HTTPS chat servers answer
+  `GET /healthz` with `200`, `content-type: application/json` and a body like
+  `{"status":"ok","connections":1,"rooms":5,"messages":203,"persisted":true}`.
+  `connections` is the count of live WebSocket clients tracked on join and
+  leave.
+- **Pages:** `docs/chat.html` keeps the honest "needs the local server" state
+  for GitHub Pages and now says plainly that history survives a restart and
+  that the file is `chat-state.json` in the `--data` directory (default
+  `.velith-chat`). It also follows the page host name for local HTTP so the
+  browser Origin matches the server Host.
+
+### Measured restart test
+
+`scripts/test_persist.mjs` (`npm run test:persist`, in `npm test`, 26 checks)
+compiles the chat server once, starts it with `--data`, writes rooms, names
+and messages, sends 205 messages in a room to prove the 200 cap, checks
+`/healthz`, sends `SIGKILL`, inspects the file and restarts on the same data
+directory:
+
+- restart load (spawn to listening) took **2 ms** in the captured run;
+- kill-to-verified restart flow took **197 ms**;
+- the restarted server restored **5 rooms and 203 messages**; the bulk room
+  held exactly the last 200 (`bulk-5`..`bulk-204`);
+- `chat-state.json` existed after `SIGKILL`, no `.tmp` file was left, and
+  `/healthz` reported `connections: 1` for the new client.
+
+## Deploy files and transcript
+
+- `deploy/nginx/velith-chat.conf`: nginx server blocks with an HTTP-to-HTTPS
+  `301` redirect, TLS certificate paths, `proxy_http_version 1.1`,
+  `Host $host`, `Upgrade`/`Connection` headers from an `$http_upgrade` map,
+  `proxy_read_timeout 3600s`/`proxy_send_timeout 3600s`, `proxy_buffering off`
+  for `/ws`, and a shorter timeout for normal requests.
+- `deploy/systemd/velith-chat.service`: unprivileged `velith` user,
+  `ExecStart=/opt/velith/velith-chat --port 8787 --data /var/lib/velith-chat`,
+  `Restart=on-failure`, `RestartSec=2`, `ReadWritePaths` for the data
+  directory and basic hardening.
+- `deploy/Dockerfile`: multistage Node 24 + gcc build to a minimal Debian
+  runtime, unprivileged uid 10001, `/data` volume, default
+  `--port 8787 --data /data`, with the run command
+  `docker run --rm -p 8787:8787 -v velith-chat-data:/data velith-chat`.
+- `examples/chat-server/transcript.txt`: captured on 2026-12-22
+  (`Linux kfdkgin5b7 7.0.0-38-generic #38-Ubuntu ... x86_64`) and records the
+  real `cert self-signed`, native `build`, HTTPS chat server, curl
+  `--cacert cert.pem https://localhost:9443/healthz` (200 JSON), and a
+  `wss://` Node client sending `hello over wss` (server log `101 ... tls=yes`,
+  close `1000`). The nginx row is marked **UNVERIFIED** because `nginx` is not
+  installed and the user is not root; `nginx -v` printed `command not found`.
+  Docker and the systemd unit are likewise **UNVERIFIED** (`docker` and
+  `systemctl` are absent).
+- `docs/deploy.html` is the rail page that links the files, beginner steps
+  for all three paths, the real transcript excerpt and the verified/unverified
+  status of every row. It is linked from the site rail and from
+  `serve.html`, `https.html`, `https-server.html`, `ws.html` and `chat.html`.
+
+## What this is not
+
+- One process owns one `chat-state.json`; there is no clustering, shared
+  store or multi-writer locking. Do not point two servers at one data
+  directory.
+- Origin checking is a browser policy, not authentication. There are no
+  accounts, tokens or rate limits, and a non-browser client can omit Origin.
+- The generic `std/http` WebSocket server does not persist application
+  messages; persistence is in the chat example.
+- `velith cert` still issues self-signed localhost certificates only; use
+  certbot or your own certificate on a public VPS.
+- nginx, Docker and systemd were not executed in the capture environment;
+  only the direct Velith HTTPS + curl + wss path is verified there.

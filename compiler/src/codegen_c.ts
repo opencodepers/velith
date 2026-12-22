@@ -843,13 +843,14 @@ class CFunction {
         this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
         return res;
       }
-      if (op === "poll") {
+      if (op === "poll" || op === "poll_write") {
         const out = this.temp();
         const errv = this.temp();
         const ok = this.temp();
+        const fn = op === "poll" ? "vel_net_poll_list" : "vel_net_poll_write_list";
         this.emit(`const char* ${errv} = NULL;`);
         this.emit(`bool ${ok} = false;`);
-        this.emit(`Vel_List ${out} = vel_net_poll_list(${vals[0]!.c}, ${vals[1]!.c}, &${ok}, &${errv});`);
+        this.emit(`Vel_List ${out} = ${fn}(${vals[0]!.c}, ${vals[1]!.c}, &${ok}, &${errv});`);
         this.dropAll(vals);
         const res = this.zeroTemp(e.type);
         this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
@@ -1642,6 +1643,16 @@ class CFunction {
             this.emit(`vel_io_remove_file(${a[0]!.c});`);
             this.dropAll(a);
             return { c: "((void)0)", type: "Unit" };
+          case "rename_file": {
+            const errv = this.temp();
+            this.emit(`const char* ${errv} = NULL;`);
+            const found = this.temp();
+            this.emit(`bool ${found} = vel_io_try_rename_file(${a[0]!.c}, ${a[1]!.c}, &${errv});`);
+            this.dropAll(a);
+            const res = this.zeroTemp(e.type);
+            this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+            return res;
+          }
           case "make_dir":
             this.emit(`vel_io_make_dir(${a[0]!.c});`);
             this.dropAll(a);
