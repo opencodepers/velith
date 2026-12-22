@@ -162,7 +162,13 @@ function parseArgs(argv: string[]): Options {
     }
   }
   if (opts.command === "" && positional.length > 0) opts.command = positional.shift()!;
-  opts.paths = positional;
+  if (opts.command === "run" && opts.programArgs.length === 0 && positional.length > 1) {
+    // `velith run file.vel arg...` passes the extra positionals to the program.
+    opts.programArgs = positional.slice(1);
+    opts.paths = positional.slice(0, 1);
+  } else {
+    opts.paths = positional;
+  }
   return opts;
 }
 

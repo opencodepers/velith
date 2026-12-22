@@ -556,3 +556,53 @@ references for internal clipboard pastes and pushes undo. The app
 (`demos/sheets.vel`) exposes bold/italic/right-align and number format
 buttons, a fill handle on the active cell, header drag grips for column widths
 and row heights, and layout persistence under `velith-sheets-layout-v1`.
+
+
+## HTTPS client v0.41 additions (D-0065)
+
+`std/http` (`stdlib/http.vel`, native only) adds an HTTPS request path over
+`std/tls_client` and `std/net`. API: `https_get(url,
+trust_store_pem_or_path)`, `https_get_default(url)`, `https_get_pinned(url,
+trust_store, kind, hex)`, `https_get_default_pinned(url, kind, hex)`,
+`https_post(url, headers, body, trust_store)`,
+`https_post_default(url, headers, body)`, `https_request(method, url,
+headers, body, opts)`, `https_options(trust_store)`,
+`https_options_default()`, `https_with_timeout`, `https_with_redirects`,
+`https_with_max_response_bytes`, `https_with_user_agent`, `https_with_pin` and
+`https_options_post`. The URL is split into host, port and path; GET and POST
+carry headers and a body; `Host` includes non-default ports; redirects follow
+the existing method rules with a default limit of 10 (maximum 20);
+`Transfer-Encoding: chunked`, `Content-Length` and close-delimited bodies are
+decoded; headers cap at 64 KiB, request bodies at 1 MiB and responses at
+4 MiB by default (8 MiB maximum); timeout defaults to 15 s (1..600000 ms).
+Errors are clear `https:` `Err` values for TLS failure, bad status line,
+oversized response, timeout, empty trust store, pin mismatch and redirects to
+`http://` (downgrade refused, never an option to disable verification).
+`ClientResponse` adds `final_url`, `redirects`, `cipher_suite`, `group`,
+`cert_subject`, `cert_issuer`, `chain_length`, `cert_sha256`, `spki_sha256`,
+`bytes_sent`, `bytes_received` and `elapsed_ms`.
+
+Trust store: `stdlib/ca-bundle.pem` is the shipped bundle (113 certificates
+from `https://curl.se/ca/cacert.pem`, Mozilla data `Thu Dec 3 04:12:02 2026
+GMT`, fetched 2026-12-22), produced by `scripts/update_ca_bundle.mjs` with
+source/date/count in the header. No roots are hardcoded; callers replace the
+file, set `VELITH_CA_BUNDLE`, or pass PEM text/path. Default lookup checks
+`VELITH_CA_BUNDLE`, `stdlib/ca-bundle.pem`, `../stdlib/ca-bundle.pem`,
+`../../stdlib/ca-bundle.pem`, then
+`$HOME/.velith/share/velith-0.41.0/stdlib/ca-bundle.pem`. Pinning verifies
+the leaf SPKI or certificate SHA-256 in addition to normal verification.
+
+TLS gaps closed in v0.41.0: P-256 key_share and secp256r1 HelloRetryRequest
+using `std::sig::p256_ecdh`; server KeyUpdate processing and key rotation
+with optional response; `tls_client_key_update` client update API; automatic
+rekey at 2^20 records by default and before the AES-GCM per-key usage limit
+(RFC 8446 section 5.5); unoffered groups/schemes/suites/versions fail closed.
+Proof: `scripts/test_tls_client.mjs` (252 checks, native only) and
+`scripts/test_https.mjs` (`npm run test:https`, native only, skip flags/env)
+with live positives (example.com, api.github.com JSON, chunked server,
+redirect chain), pin/empty-trust/downgrade checks and badssl.com refusals.
+`examples/https-get/main.vel` is the CLI demo with transcript
+`examples/https-get/transcript.txt`; `docs/https.html` documents it.
+Not covered: no HTTP/2, no P-384/P-521 TLS key exchange, no revocation
+(CRL/OCSP), no IPv6 host names, no proxy support, no cookie jar, no PSK
+resumption/0-RTT and no client certificates.

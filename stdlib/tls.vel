@@ -334,6 +334,36 @@ fn record_state_seq(state: RecordState) -> Int {
     return state.seq[0]
 }
 
+/// RFC 8446 section 7.2: next traffic secret after a KeyUpdate.
+fn update_traffic_secret(secret: List<Int>) -> Result<List<Int>, String> {
+    if len(secret) != 32 {
+        return Result::Err("tls: traffic secret must be 32 bytes")
+    }
+    return hkdf_expand_label(secret, "traffic upd", [], 32)
+}
+
+fn replace_list_in_place(target: List<Int>, source: List<Int>) {
+    while len(target) > 0 {
+        remove_at(target, len(target) - 1)
+    }
+    var i = 0
+    while i < len(source) {
+        push(target, source[i])
+        i = i + 1
+    }
+}
+
+/// Rotate the traffic keys for a direction after a KeyUpdate and reset seq to 0.
+fn record_state_rotate(state: RecordState) -> Result<Bool, String> {
+    let next = update_traffic_secret(state.keys.secret)?
+    let keys = traffic_keys(next)?
+    replace_list_in_place(state.keys.secret, keys.secret)
+    replace_list_in_place(state.keys.key, keys.key)
+    replace_list_in_place(state.keys.iv, keys.iv)
+    set_at(state.seq, 0, 0)
+    return Result::Ok(true)
+}
+
 fn record_encrypt(
     state: RecordState,
     inner_type: Int,

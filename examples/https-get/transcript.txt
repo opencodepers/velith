@@ -1,0 +1,83 @@
+# Real HTTPS client transcript (v0.41.0)
+# Captured on 2026-12-22 with: velith run examples/https-get/main.vel <url>
+# The default trust store is stdlib/ca-bundle.pem. Errors go to stderr.
+
+$ velith run examples/https-get/main.vel https://example.com/
+status: 200
+final_url: https://example.com/
+redirects: 0
+cipher_suite: 0x1301 group: 0x001d
+cert_subject: CN=example.com
+cert_issuer: C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3
+chain_length: 4
+cert_sha256: 56986996436e5efd8e9355479c92c97ac3a5c1d25699783239674cb44d0c5220
+spki_sha256: 01774d8f83b69231dbc81514fdcd1c6944c82844298acfef7750581ad6a2e668
+bytes_sent: 123 bytes_received: 932 elapsed_ms: 1326
+headers:
+date: Tue, 22 Dec 2026 13:36:33 GMT
+content-type: text/html; charset=utf-8
+transfer-encoding: chunked
+connection: close
+server: cloudflare
+last-modified: Mon, 21 Dec 2026 18:01:55 GMT
+allow: GET, HEAD
+accept-ranges: bytes
+age: 12875
+cf-cache-status: HIT
+cf-ray: a6df841f7f752763-SEA
+alt-svc: h3=":443"; ma=86400
+
+body:
+  <!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><meta name=viewport content="width=device-width,initial-scale=1"><title>Example Domain</title><style>html{color-scheme:light dark;background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;max-width:26em;margin:auto;padding:25vh 2em 2em;text-align:center}</style></head><body><p>This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.</p><script src=/s.js></script></body></html>
+
+$ velith run examples/https-get/main.vel https://api.github.com/zen
+status: 200
+final_url: https://api.github.com/zen
+redirects: 0
+cipher_suite: 0x1301 group: 0x001d
+cert_subject: CN=*.github.com
+cert_issuer: C=GB, O=Sectigo Limited, CN=Sectigo Public Server Authentication CA DV E36
+chain_length: 3
+cert_sha256: 30988ded7e78994b5c3fc151977c0205cb15ee1eb247639751c5334f2b630e32
+spki_sha256: 3f9e37ec0e9fe5ed8e9ee9cf3b3361455da259e384d5719337dc6c910e77c939
+bytes_sent: 129 bytes_received: 1134 elapsed_ms: 1405
+headers:
+date: Tue, 22 Dec 2026 13:36:33 GMT
+content-type: text/plain;charset=utf-8
+content-length: 19
+x-github-api-version-selected: 2022-11-28
+access-control-expose-headers: ETag, Link, Location, Retry-After, X-GitHub-OTP, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Used, X-RateLimit-Resource, X-RateLimit-Reset, X-OAuth-Scopes, X-Accepted-OAuth-Scopes, X-Poll-Interval, X-GitHub-Media-Type, X-GitHub-SSO, X-GitHub-Request-Id, Deprecation, Sunset, Warning
+access-control-allow-origin: *
+strict-transport-security: max-age=31536000; includeSubdomains; preload
+x-frame-options: deny
+x-content-type-options: nosniff
+x-xss-protection: 0
+referrer-policy: origin-when-cross-origin, strict-origin-when-cross-origin
+content-security-policy: default-src 'none'
+vary: Accept-Encoding, Accept, X-Requested-With
+server: github.com
+accept-ranges: bytes
+x-ratelimit-limit: 60
+x-ratelimit-remaining: 53
+x-ratelimit-used: 7
+x-ratelimit-resource: core
+x-ratelimit-reset: 1797949007
+x-github-request-id: 839C:3DD9D2:40F21A:67EEBE:6B2A7CE1
+x-github-edge-region: westus2
+connection: close
+
+body:
+Accessible for all.
+
+$ velith run examples/https-get/main.vel https://expired.badssl.com/
+https-get: error: https: TLS failure: tls_client: server sent alert before ServerHello: level 2 description 40 (handshake_failure)
+
+$ velith run examples/https-get/main.vel https://self-signed.badssl.com/
+https-get: error: https: TLS failure: tls_client: server sent alert before ServerHello: level 2 description 40 (handshake_failure)
+
+$ velith run examples/https-get/main.vel https://untrusted-root.badssl.com/
+https-get: error: https: TLS failure: tls_client: server sent alert before ServerHello: level 2 description 40 (handshake_failure)
+
+$ velith run examples/https-get/main.vel --pin-spki 0000000000000000000000000000000000000000000000000000000000000000 https://example.com/
+https-get: error: https: certificate pin mismatch (spki expected 0000000000000000000000000000000000000000000000000000000000000000, got 01774d8f83b69231dbc81514fdcd1c6944c82844298acfef7750581ad6a2e668)
+

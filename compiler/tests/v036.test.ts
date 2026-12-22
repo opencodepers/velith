@@ -88,7 +88,7 @@ test("v0.36 X25519, AES-GCM, HKDF and PBKDF2 agree with published vectors on nat
 
 test("v0.36 crypto docs, phone wrap guard, version and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.40.0");
+  assert.equal(pkg.version, "0.41.0");
   const html = read("docs/crypto.html");
   for (const needle of [
     "v0.39.0",
@@ -103,11 +103,11 @@ test("v0.36 crypto docs, phone wrap guard, version and spec are wired", () => {
     "PBKDF2-HMAC-SHA256",
     "velith-pbkdf2-sha256$2000$",
     "legacy",
-    "No TLS",
+    "HTTPS in std/http since v0.41.0",
+    "stdlib/ca-bundle.pem",
     "No ChaCha20-Poly1305",
     "X.509 parsing and chain verification live in std/x509",
     "Public-key signatures live in std/sig",
-    "no https:// in std/http",
     "record layer",
     "handshake",
     "chain building with CA/pathLen/AKI-SKI checks",
@@ -129,7 +129,7 @@ test("v0.36 crypto docs, phone wrap guard, version and spec are wired", () => {
   const transcript = read("examples/crypto/transcript.txt");
   assert.match(transcript, /^stored record: velith-pbkdf2-sha256\$2000\$[0-9a-f]{32}\$[0-9a-f]{64}$/m);
   const readme = read("README.md");
-  assert.match(readme, /v0\.40\.0/);
+  assert.match(readme, /v0\.41\.0/);
   assert.match(readme, /X25519/);
   assert.match(readme, /AES-128-GCM/);
   assert.match(readme, /HKDF-SHA256/);

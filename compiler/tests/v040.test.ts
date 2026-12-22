@@ -48,7 +48,7 @@ test("v0.40 tls_client module, byte-safe net builtins and Wasm E0401 are wired",
 
 test("v0.40 client interop script, transcript and docs are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.40.0");
+  assert.equal(pkg.version, "0.41.0");
   assert.equal(pkg.scripts["test:tlsclient"], "node ../scripts/test_tls_client.mjs");
   assert.match(pkg.scripts.test, /test_tls_client\.mjs/);
   assert.equal(pkg.scripts["test:x509"], "node ../scripts/test_x509.mjs");
@@ -73,9 +73,9 @@ test("v0.40 client interop script, transcript and docs are wired", () => {
   const tlsHtml = read("docs/tls.html");
   for (const needle of [
     "id=\"client\"", "std/tls_client", "stdlib/tls_client.vel", "scripts/test_tls_client.mjs", "test:tlsclient",
-    "152", "0x1301", "0x001d", "rsa_pss_rsae_sha256", "ecdsa_secp256r1_sha256", "ed25519",
+    "252", "0x1301", "0x001d", "rsa_pss_rsae_sha256", "ecdsa_secp256r1_sha256", "ed25519",
     "CN=Velith Interop Intermediate", "velith tls 1.3 interop ok", "tampered Certificate",
-    "NO https:// in std/http", "public internet server tests", "not a general-purpose TLS client",
+    "HTTPS in std/http with live public tests", "https.html", "not a general-purpose TLS client",
     "P-384/P-521", "CRL", "OCSP", "KeyUpdate", "examples/tls-client/transcript.txt", "E0401",
   ]) {
     assert.ok(tlsHtml.includes(needle), `tls.html contains ${needle}`);
@@ -90,7 +90,7 @@ test("v0.40 client interop script, transcript and docs are wired", () => {
     assert.ok(html.includes("std/http") && html.includes("https://"), `${page} keeps the honest HTTPS limit`);
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.40.0"), "built-data version is 0.40.0");
+  assert.ok(builtData.includes("0.41.0"), "built-data version is 0.41.0");
   assert.ok(builtData.includes("stdlib/tls_client.vel"), "built-data lists tls_client.vel");
   assert.ok(builtData.includes("live Node TLS 1.3 interop"), "built-data lists live interop feature");
 });
@@ -98,10 +98,10 @@ test("v0.40 client interop script, transcript and docs are wired", () => {
 test("v0.40 release metadata, README, CHANGELOG, tracking and spec are wired", () => {
   const readme = read("README.md");
   for (const needle of [
-    "v0.40.0", "std/tls_client", "tls_client_options", "tls_client_connect",
+    "v0.41.0", "std/tls_client", "tls_client_options", "tls_client_connect",
     "TLS 1.3 client (v0.40)", "test:tlsclient", "152", "examples/tls-client/transcript.txt",
     "docs/tls.html#client", "read_bytes", "write_all_bytes", "E0401",
-    "no tests against public internet servers yet", "no `https://` in `std/http`", "no CRL/OCSP",
+    "HTTPS client (v0.41)", "scripts/test_https.mjs", "no CRL/OCSP",
     "no P-384/P-521", "KeyUpdate rotation", "no PSK resumption/0-RTT",
   ]) {
     assert.ok(readme.includes(needle), `README contains ${needle}`);
@@ -115,7 +115,7 @@ test("v0.40 release metadata, README, CHANGELOG, tracking and spec are wired", (
   assert.match(tasks, /v0\.40\.0 TLS 1\.3 client/);
   assert.ok(tasks.includes("Release v0.40.0"));
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-22 (v0.40.0)"));
+  assert.ok(progress.includes("Last update: 2026-12-22 (v0.41.0)"));
   assert.match(progress, /v0\.40\.0: real TLS 1\.3 client/);
   const decisions = read("DECISIONS.md");
   assert.match(decisions, /## D-0064: Real TLS 1\.3 client/);

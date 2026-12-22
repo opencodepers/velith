@@ -1,0 +1,146 @@
+// examples/https-get: fetch one URL over HTTPS and print status, headers, body.
+// Native only (uses std/http over std/tls_client). Certificate verification is
+// always on. The default trust store is the shipped stdlib/ca-bundle.pem (or
+// VELITH_CA_BUNDLE if set).
+//
+//   velith run examples/https-get/main.vel <url>
+//   velith run examples/https-get/main.vel --trust <pem-or-path> <url>
+//   velith run examples/https-get/main.vel --pin-spki <sha256-hex> <url>
+//   velith run examples/https-get/main.vel --pin-cert <sha256-hex> <url>
+import std::http as http
+import std::io as io
+import std::crypto as c
+
+fn usage() {
+    print(
+        "usage: velith run examples/https-get/main.vel [--trust <pem-or-path>] [--pin-spki <hex> | --pin-cert <hex>] <https-url>\n",
+    )
+}
+
+fn main() {
+    let args = io::args
+    var url = ""
+    var trust = ""
+    var use_default = true
+    var pin_kind = ""
+    var pin_hex = ""
+    var bad = ""
+    var i = 0
+    while i < len(args) {
+        let arg = args[i]
+        if arg == "--trust" && i + 1 < len(args) {
+            trust = args[i + 1]
+            use_default = false
+            i = i + 2
+        } else if arg == "--pin-spki" && i + 1 < len(args) {
+            pin_kind = "spki"
+            pin_hex = args[i + 1]
+            i = i + 2
+        } else if arg == "--pin-cert" && i + 1 < len(args) {
+            pin_kind = "cert"
+            pin_hex = args[i + 1]
+            i = i + 2
+        } else if starts_with(arg, "-") {
+            if len(bad) == 0 {
+                bad = arg
+            }
+            i = i + 1
+        } else if len(url) == 0 {
+            url = arg
+            i = i + 1
+        } else {
+            if len(bad) == 0 {
+                bad = arg
+            }
+            i = i + 1
+        }
+    }
+    if len(bad) > 0 {
+        io::eprintln("https-get: error: unexpected or incomplete argument `" + bad + "`")
+        usage()
+        return
+    }
+    if len(url) == 0 {
+        usage()
+        return
+    }
+    var opts = http::https_options(trust)
+    if use_default {
+        let loaded = http::https_options_default
+        if loaded.is_err() {
+            let message = match loaded {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            io::eprintln("https-get: error: " + message)
+            return
+        }
+        opts = match loaded {
+            Result::Ok(value) => value,
+            Result::Err(_) => opts,
+        }
+    }
+    if len(pin_kind) > 0 {
+        opts = http::https_with_pin(opts, pin_kind, pin_hex)
+    }
+    let headers: Map<String, String> = Map::new()
+    let result = http::https_request("GET", url, headers, "", opts)
+    if result.is_err() {
+        let message = match result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        io::eprintln("https-get: error: " + message)
+        return
+    }
+    let resp = match result {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::ClientResponse {
+            status: 0,
+            headers: headers,
+            body: "",
+            final_url: "",
+            redirects: 0,
+            cipher_suite: 0,
+            group: 0,
+            cert_subject: "",
+            cert_issuer: "",
+            chain_length: 0,
+            cert_sha256: "",
+            spki_sha256: "",
+            bytes_sent: 0,
+            bytes_received: 0,
+            elapsed_ms: 0,
+        },
+    }
+    print("status: " + from_int(resp.status))
+    print("final_url: " + resp.final_url)
+    print("redirects: " + from_int(resp.redirects))
+    print(
+        "cipher_suite: 0x" + c::hex_encode([resp.cipher_suite / 256, resp.cipher_suite % 256]) +
+            " group: 0x" +
+            c::hex_encode([resp.group / 256, resp.group % 256]),
+    )
+    print("cert_subject: " + resp.cert_subject)
+    print("cert_issuer: " + resp.cert_issuer)
+    print("chain_length: " + from_int(resp.chain_length))
+    print("cert_sha256: " + resp.cert_sha256)
+    print("spki_sha256: " + resp.spki_sha256)
+    print(
+        "bytes_sent: " + from_int(resp.bytes_sent) + " bytes_received: " +
+            from_int(resp.bytes_received) +
+            " elapsed_ms: " +
+            from_int(resp.elapsed_ms),
+    )
+    print("headers:")
+    for key in resp.headers.keys() {
+        print(key + ": " + resp.headers.get_or(key, ""))
+    }
+    print("")
+    print("body:")
+    if ends_with(resp.body, "\n") {
+        print(slice(resp.body, 0, len(resp.body) - 1))
+    } else {
+        print(resp.body)
+    }
+}

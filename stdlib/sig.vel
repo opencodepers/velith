@@ -1108,6 +1108,387 @@ fn ecdsa_p256_verify_sha256(
     return ecdsa_p256_verify_digest(public_key, c::sha256(message), signature)
 }
 
+// ---- P-384 (secp384r1): certificate and ECDSA verification ----
+// Used by std::x509 to verify P-384 certificate chains (KeyUpdate/ECDH TLS
+// key exchange stays X25519/P-256). P-384 verification is not used for private
+// keys and is not constant-time.
+struct P384Ctx {
+    p: Mont,
+    n: Mont,
+    b_m: List<Int>,
+    three_m: List<Int>,
+    two_m: List<Int>,
+    eight_m: List<Int>,
+    gx: List<Int>,
+    gy: List<Int>,
+}
+
+struct P384FieldPoint {
+    x: List<Int>,
+    y: List<Int>,
+    z: List<Int>,
+}
+
+struct P384Affine {
+    x: List<Int>,
+    y: List<Int>,
+    inf: Bool,
+}
+
+fn p384_p_hex() -> String {
+    return "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
+}
+
+fn p384_n_hex() -> String {
+    return "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+}
+
+fn p384_b_hex() -> String {
+    return "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef"
+}
+
+fn p384_gx_hex() -> String {
+    return "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7"
+}
+
+fn p384_gy_hex() -> String {
+    return "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f"
+}
+
+fn p384_ctx_new() -> P384Ctx {
+    let p_bi = bi_from_hex_be(p384_p_hex())
+    let p = mont_new(p_bi)
+    let n = mont_new(bi_from_hex_be(p384_n_hex()))
+    let b = bi_from_hex_be(p384_b_hex())
+    return P384Ctx {
+        p: p,
+        n: n,
+        b_m: mont_to(p, b),
+        three_m: f_small(p, 3),
+        two_m: f_small(p, 2),
+        eight_m: f_small(p, 8),
+        gx: bi_from_hex_be(p384_gx_hex()),
+        gy: bi_from_hex_be(p384_gy_hex()),
+    }
+}
+
+fn p384_inf() -> P384FieldPoint {
+    return P384FieldPoint { x: [], y: [], z: [] }
+}
+
+fn p384_is_inf(p: P384FieldPoint) -> Bool {
+    return bi_is_zero(p.z)
+}
+
+fn p384_make(ctx: P384Ctx, x: List<Int>, y: List<Int>) -> P384FieldPoint {
+    return P384FieldPoint { x: mont_to(ctx.p, x), y: mont_to(ctx.p, y), z: ctx.p.one }
+}
+
+fn p384_double(ctx: P384Ctx, p: P384FieldPoint) -> P384FieldPoint {
+    if p384_is_inf(p) || bi_is_zero(p.y) {
+        return p384_inf()
+    }
+    let f = ctx.p
+    let delta = f_mul(f, p.z, p.z)
+    let gamma = f_mul(f, p.y, p.y)
+    let beta = f_mul(f, p.x, gamma)
+    let alpha = f_mul(f, ctx.three_m, f_mul(f, f_sub(f, p.x, delta), f_add(f, p.x, delta)))
+    let two_beta = f_add(f, beta, beta)
+    let four_beta = f_add(f, two_beta, two_beta)
+    let eight_beta = f_add(f, four_beta, four_beta)
+    let x3 = f_sub(f, f_mul(f, alpha, alpha), eight_beta)
+    let yz = f_add(f, p.y, p.z)
+    let z3 = f_sub(f, f_sub(f, f_mul(f, yz, yz), gamma), delta)
+    let g2 = f_mul(f, gamma, gamma)
+    let g2_2 = f_add(f, g2, g2)
+    let g2_4 = f_add(f, g2_2, g2_2)
+    let g2_8 = f_add(f, g2_4, g2_4)
+    let y3 = f_sub(f, f_mul(f, alpha, f_sub(f, four_beta, x3)), g2_8)
+    return P384FieldPoint { x: x3, y: y3, z: z3 }
+}
+
+fn p384_add(ctx: P384Ctx, p: P384FieldPoint, q: P384FieldPoint) -> P384FieldPoint {
+    if p384_is_inf(p) {
+        return q
+    }
+    if p384_is_inf(q) {
+        return p
+    }
+    let f = ctx.p
+    let z1z1 = f_mul(f, p.z, p.z)
+    let z2z2 = f_mul(f, q.z, q.z)
+    let u1 = f_mul(f, p.x, z2z2)
+    let u2 = f_mul(f, q.x, z1z1)
+    let s1 = f_mul(f, f_mul(f, p.y, q.z), z2z2)
+    let s2 = f_mul(f, f_mul(f, q.y, p.z), z1z1)
+    let h = f_sub(f, u2, u1)
+    let r = f_sub(f, s2, s1)
+    if bi_is_zero(h) {
+        if bi_is_zero(r) {
+            return p384_double(ctx, p)
+        }
+        return p384_inf()
+    }
+    let hh = f_mul(f, h, h)
+    let hhh = f_mul(f, h, hh)
+    let v = f_mul(f, u1, hh)
+    let x3 = f_sub(f, f_sub(f, f_mul(f, r, r), hhh), f_add(f, v, v))
+    let y3 = f_sub(f, f_mul(f, r, f_sub(f, v, x3)), f_mul(f, s1, hhh))
+    let z3 = f_mul(f, f_mul(f, p.z, q.z), h)
+    return P384FieldPoint { x: x3, y: y3, z: z3 }
+}
+
+fn p384_scalar_mul(ctx: P384Ctx, scalar_be: List<Int>, point: P384FieldPoint) -> P384FieldPoint {
+    var r = p384_inf()
+    var i = 0
+    while i < 384 {
+        r = p384_double(ctx, r)
+        let bit = scalar_be[i / 8] / sig_bit_pow2(7 - i % 8) % 2
+        if bit == 1 {
+            r = p384_add(ctx, r, point)
+        }
+        i = i + 1
+    }
+    return r
+}
+
+fn p384_double_scalar(
+    ctx: P384Ctx,
+    k1: List<Int>,
+    p1: P384FieldPoint,
+    k2: List<Int>,
+    p2: P384FieldPoint,
+) -> P384FieldPoint {
+    let psum = p384_add(ctx, p1, p2)
+    var r = p384_inf()
+    var i = 0
+    while i < 384 {
+        r = p384_double(ctx, r)
+        let b1 = k1[i / 8] / sig_bit_pow2(7 - i % 8) % 2
+        let b2 = k2[i / 8] / sig_bit_pow2(7 - i % 8) % 2
+        if b1 == 1 && b2 == 1 {
+            r = p384_add(ctx, r, psum)
+        } else if b1 == 1 {
+            r = p384_add(ctx, r, p1)
+        } else if b2 == 1 {
+            r = p384_add(ctx, r, p2)
+        }
+        i = i + 1
+    }
+    return r
+}
+
+fn p384_affine_from_jac(ctx: P384Ctx, p: P384FieldPoint) -> P384Affine {
+    if p384_is_inf(p) || bi_is_zero(p.z) {
+        return P384Affine { x: [], y: [], inf: true }
+    }
+    let f = ctx.p
+    let zinv = mont_inv(f, p.z)
+    let zinv2 = f_mul(f, zinv, zinv)
+    let zinv3 = f_mul(f, zinv2, zinv)
+    let x = mont_from(f, f_mul(f, p.x, zinv2))
+    let y = mont_from(f, f_mul(f, p.y, zinv3))
+    return P384Affine { x: x, y: y, inf: false }
+}
+
+fn p384_on_curve(ctx: P384Ctx, x: List<Int>, y: List<Int>) -> Bool {
+    let f = ctx.p
+    let xm = mont_to(f, x)
+    let ym = mont_to(f, y)
+    let lhs = f_mul(f, ym, ym)
+    let x2 = f_mul(f, xm, xm)
+    let x3 = f_mul(f, x2, xm)
+    let rhs = f_add(f, f_sub(f, x3, f_mul(f, ctx.three_m, xm)), ctx.b_m)
+    return bi_cmp(lhs, rhs) == 0
+}
+
+fn p384_decode_public(ctx: P384Ctx, public_key: List<Int>) -> Result<P384FieldPoint, String> {
+    if len(public_key) != 97 {
+        return Result::Err("sig: P-384 public key must be 97 bytes (uncompressed)")
+    }
+    if public_key[0] != 4 {
+        return Result::Err("sig: P-384 public key must be uncompressed (0x04)")
+    }
+    var xb: List<Int> = []
+    var yb: List<Int> = []
+    var i = 0
+    while i < 48 {
+        push(xb, public_key[1 + i])
+        push(yb, public_key[49 + i])
+        i = i + 1
+    }
+    let x = bi_from_bytes_be(xb)
+    let y = bi_from_bytes_be(yb)
+    if bi_cmp(x, ctx.p.m) >= 0 || bi_cmp(y, ctx.p.m) >= 0 {
+        return Result::Err("sig: P-384 point coordinates out of range")
+    }
+    if !p384_on_curve(ctx, x, y) {
+        return Result::Err("sig: P-384 point is not on curve")
+    }
+    return Result::Ok(p384_make(ctx, x, y))
+}
+
+fn p384_public_key(public_key: List<Int>) -> Result<List<Int>, String> {
+    let ctx = p384_ctx_new()
+    let pt = p384_decode_public(ctx, public_key)?
+    return Result::Ok(public_key)
+}
+
+fn ecdsa_p384_parse_der_int(sig: List<Int>, start: Int, total: Int) -> Result<DerValue, String> {
+    if start >= total || sig[start] != 2 {
+        return Result::Err("sig: invalid DER signature (expected INTEGER)")
+    }
+    let lp = start + 1
+    if lp >= total {
+        return Result::Err("sig: invalid DER signature (truncated INTEGER length)")
+    }
+    let l = sig[lp]
+    if l == 0 {
+        return Result::Err("sig: invalid DER signature (zero-length INTEGER)")
+    }
+    if l >= 128 {
+        return Result::Err("sig: invalid DER signature (long form INTEGER length)")
+    }
+    if lp + 1 + l > total {
+        return Result::Err("sig: invalid DER signature (truncated INTEGER)")
+    }
+    let data_start = lp + 1
+    let first = sig[data_start]
+    if first >= 128 {
+        return Result::Err("sig: invalid DER signature (negative INTEGER)")
+    }
+    if l > 1 && first == 0 && sig[data_start + 1] < 128 {
+        return Result::Err("sig: invalid DER signature (non-minimal INTEGER)")
+    }
+    if l > 49 {
+        return Result::Err("sig: invalid DER signature (INTEGER too long for P-384)")
+    }
+    var real_start = data_start
+    if l > 1 && first == 0 {
+        real_start = data_start + 1
+    }
+    var bytes: List<Int> = []
+    var i = real_start
+    while i < data_start + l {
+        push(bytes, sig[i])
+        i = i + 1
+    }
+    return Result::Ok(DerValue { value: bi_from_bytes_be(bytes), next: data_start + l })
+}
+
+fn ecdsa_p384_parse_der(sig: List<Int>) -> Result<List<Int>, String> {
+    let total = len(sig)
+    if total < 8 {
+        return Result::Err("sig: invalid DER signature (too short)")
+    }
+    if sig[0] != 48 {
+        return Result::Err("sig: invalid DER signature (missing SEQUENCE)")
+    }
+    let l = sig[1]
+    if l >= 128 {
+        return Result::Err("sig: invalid DER signature (long form SEQUENCE length)")
+    }
+    if total != 2 + l {
+        return Result::Err("sig: invalid DER signature (length mismatch)")
+    }
+    let rv = ecdsa_p384_parse_der_int(sig, 2, total)?
+    let sv = ecdsa_p384_parse_der_int(sig, rv.next, total)?
+    if sv.next != total {
+        return Result::Err("sig: invalid DER signature (trailing bytes)")
+    }
+    let rb = bi_to_bytes_be(rv.value, 48)
+    let sb = bi_to_bytes_be(sv.value, 48)
+    var out: List<Int> = []
+    var i = 0
+    while i < 48 {
+        push(out, rb[i])
+        i = i + 1
+    }
+    i = 0
+    while i < 48 {
+        push(out, sb[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn ecdsa_p384_decode_rs(signature: List<Int>) -> Result<List<Int>, String> {
+    if len(signature) == 96 {
+        var out: List<Int> = []
+        var i = 0
+        while i < 96 {
+            push(out, signature[i])
+            i = i + 1
+        }
+        return Result::Ok(out)
+    }
+    if len(signature) >= 2 && signature[0] == 48 {
+        return ecdsa_p384_parse_der(signature)
+    }
+    if len(signature) < 8 {
+        return Result::Err("sig: invalid DER signature (too short)")
+    }
+    return Result::Err("sig: invalid DER signature (missing SEQUENCE)")
+}
+
+/// ECDSA P-384 verification over a 48-byte SHA-384 digest, DER or raw r||s.
+fn ecdsa_p384_verify_digest(
+    public_key: List<Int>,
+    digest: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    if len(digest) != 48 {
+        return Result::Err("sig: ECDSA P-384 digest must be 48 bytes (SHA-384)")
+    }
+    let ctx = p384_ctx_new()
+    let q = p384_decode_public(ctx, public_key)?
+    let rs = ecdsa_p384_decode_rs(signature)?
+    var rb: List<Int> = []
+    var sb: List<Int> = []
+    var i = 0
+    while i < 48 {
+        push(rb, rs[i])
+        push(sb, rs[i + 48])
+        i = i + 1
+    }
+    let r = bi_from_bytes_be(rb)
+    let s = bi_from_bytes_be(sb)
+    let order = ctx.n.m
+    if bi_is_zero(r) || bi_cmp(r, order) >= 0 {
+        return Result::Err("sig: ECDSA r out of range")
+    }
+    if bi_is_zero(s) || bi_cmp(s, order) >= 0 {
+        return Result::Err("sig: ECDSA s out of range")
+    }
+    let nctx = ctx.n
+    let z = bi_reduce_mod(bi_from_bytes_be(digest), order)
+    let sm = mont_to(nctx, s)
+    let wm = mont_inv(nctx, sm)
+    let u1 = mont_from(nctx, f_mul(nctx, mont_to(nctx, z), wm))
+    let u2 = mont_from(nctx, f_mul(nctx, mont_to(nctx, r), wm))
+    let u1b = bi_to_bytes_be(u1, 48)
+    let u2b = bi_to_bytes_be(u2, 48)
+    let g = p384_make(ctx, ctx.gx, ctx.gy)
+    let rp = p384_double_scalar(ctx, u1b, g, u2b, q)
+    let aff = p384_affine_from_jac(ctx, rp)
+    if aff.inf {
+        return Result::Ok(false)
+    }
+    var x = aff.x
+    while bi_cmp(x, order) >= 0 {
+        x = bi_sub(x, order)
+    }
+    return Result::Ok(bi_cmp(x, r) == 0)
+}
+
+fn ecdsa_p384_verify_sha384(
+    public_key: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    return ecdsa_p384_verify_digest(public_key, c::sha384(message), signature)
+}
+
 // ---- RSA public operations, PSS (SHA-256) and PKCS#1 v1.5 (SHA-256) ----
 struct RsaCtx {
     n: List<Int>,

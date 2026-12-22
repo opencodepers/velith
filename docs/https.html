@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTTPS client · Velith std/http</title>
+  <meta name="description" content="Velith HTTPS client in v0.41.0: real https:// requests from std/http over std/tls_client and std/net, with a shipped CA bundle, certificate and SPKI pinning, KeyUpdate and rekey limits, P-256 HelloRetryRequest, live public tests and an honest list of what is still missing.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to HTTPS</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>https</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only" href="tls.html">TLS 1.3</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="HTTPS sections">
+      <nav aria-label="HTTPS sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#api"><span class="n" aria-hidden="true">02</span>API and limits</a>
+        <a class="rail-btn" href="#trust"><span class="n" aria-hidden="true">03</span>Trust store</a>
+        <a class="rail-btn" href="#pinning"><span class="n" aria-hidden="true">04</span>Replacing and pinning</a>
+        <a class="rail-btn" href="#transcript"><span class="n" aria-hidden="true">05</span>Real transcript</a>
+        <a class="rail-btn" href="#negatives"><span class="n" aria-hidden="true">06</span>Negative cases</a>
+        <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">07</span>Honest status</a>
+        <a class="rail-btn" href="tls.html#client"><span class="n" aria-hidden="true">08</span>TLS 1.3 client</a>
+      </nav>
+      <div class="rail-foot">
+        <code>https://</code> from <code>std/http</code> over <code>std/tls_client</code> and <code>std/net</code>.<br>
+        The shipped CA bundle is <code>stdlib/ca-bundle.pem</code>.<br>
+        <a href="tls.html#client">TLS 1.3 client</a> · <a href="tls.html">TLS 1.3</a> · <a href="crypto.html">Cryptography</a> · <a href="index.html">Demos</a><br>
+        <a href="server.html">HTTP server</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / HTTPS client · v0.41.0</p>
+      <h1 class="display">Real HTTPS, <em>from stdlib.</em></h1>
+      <p class="lead"><code>std/http</code> now makes real <code>https://</code> requests on native builds. It parses the URL, opens a TLS 1.3 connection with <code>std/tls_client</code> over <code>std/net</code>, verifies the server chain and hostname against a caller-supplied trust store, sends HTTP/1.1 and decodes the response. The trust store is a file the caller can replace, never roots compiled into source. Pinning adds a specific certificate or SPKI SHA-256 check on top of normal verification.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ca-bundle.pem">stdlib/ca-bundle.pem</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/update_ca_bundle.mjs">scripts/update_ca_bundle.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_https.mjs">scripts/test_https.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-get/main.vel">examples/https-get/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-get/transcript.txt">transcript.txt</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">What works in v0.41.0</span>
+          <span class="meta">native only · TLS 1.3 · certificate checks always on</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>One request path:</strong> URL string -> host/port/path split -> <code>std::tls_client</code> handshake over <code>std::net</code> -> HTTP/1.1 request -> response parser. <code>GET</code> and <code>POST</code> support caller headers and a body; <code>Host</code> includes a non-default port; the connection sends <code>Connection: close</code>.</li>
+          <li><strong>Responses:</strong> <code>Content-Length</code>, <code>Transfer-Encoding: chunked</code> (including trailers), and close-delimited bodies. Redirects are followed only with the same method rules as the HTTP client (301/302/303 change POST to GET, 307/308 preserve it), with a default limit of 10. Response bytes, header size and request body size are capped; requests have a timeout.</li>
+          <li><strong>TLS gaps filled:</strong> X25519 and P-256 key shares with secp256r1 HelloRetryRequest (P-256 ECDH from <code>std/sig</code>), server and client KeyUpdate with key rotation, and automatic rekeying before the AES-GCM per-key record limit. Unoffered groups, suites, versions and schemes still fail closed.</li>
+          <li><strong>Errors are Results:</strong> TLS failures, bad status lines, oversized responses, timeouts, empty trust stores, HTTP downgrade redirects and pin mismatches return clear <code>https:</code> errors. There is no option that disables certificate checks.</li>
+          <li><strong>Wasm:</strong> <code>std/http</code> still compiles for Wasm, but TLS networking calls are refused by the compiler with <code>E0401</code> saying TLS networking and <code>std/net</code> need the native target.</li>
+        </ul>
+        <p class="app-hint"><strong>Quick start:</strong> <code>velith run examples/https-get/main.vel https://example.com/</code> prints status, headers and body. The same fetched URL can be called from code with <code>http::https_get_default(url)</code>, or with your own trust store using <code>http::https_get(url, trust_store_pem_or_path)</code>.</p>
+      </section>
+
+      <section class="tool-card" id="api" aria-labelledby="api-title">
+        <div class="tool-head">
+          <span class="label" id="api-title">API, options and limits</span>
+          <span class="meta">stdlib/http.vel · struct HttpsOptions</span>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="HTTPS API functions">
+          <table>
+            <thead><tr><th>Function</th><th>Behaviour</th></tr></thead>
+            <tbody>
+              <tr><td><code>https_get(url, trust_store)</code></td><td>GET with a PEM string or a file path; empty string is refused as an empty trust store.</td></tr>
+              <tr><td><code>https_get_default(url)</code></td><td>GET using the shipped bundle (or <code>VELITH_CA_BUNDLE</code>).</td></tr>
+              <tr><td><code>https_request(method, url, headers, body, opts)</code></td><td>GET or POST with options; returns the extended <code>ClientResponse</code>.</td></tr>
+              <tr><td><code>https_post(url, headers, body, trust_store)</code></td><td>POST convenience wrapper.</td></tr>
+              <tr><td><code>https_get_pinned(url, trust_store, kind, hex)</code></td><td>GET plus a <code>spki</code> or <code>cert</code> SHA-256 pin check.</td></tr>
+              <tr><td><code>https_options(trust_store)</code> / <code>https_options_default()</code></td><td>Default options: 15 s timeout, redirects on, limit 10, response cap 4 MiB, User-Agent <code>velith/0.41.0</code>.</td></tr>
+              <tr><td><code>https_with_timeout</code>, <code>https_with_redirects</code>, <code>https_with_max_response_bytes</code>, <code>https_with_user_agent</code>, <code>https_with_pin</code>, <code>https_options_post</code></td><td>Build a modified options value (values are copied).</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Limits:</strong> request body 1 MiB, response headers 64 KiB, default response cap 4 MiB (option cap up to 8 MiB), redirects 0 to 20, timeout 1 ms to 600000 ms. Large bodies fail with a clear <code>https: response too large</code> or <code>https: request body too large</code> error.</li>
+          <li><strong>Response fields:</strong> <code>ClientResponse</code> keeps <code>status</code>, <code>headers</code> and <code>body</code>, and adds <code>final_url</code>, <code>redirects</code>, <code>cipher_suite</code>, <code>group</code>, <code>cert_subject</code>, <code>cert_issuer</code>, <code>chain_length</code>, <code>cert_sha256</code>, <code>spki_sha256</code>, <code>bytes_sent</code>, <code>bytes_received</code> and <code>elapsed_ms</code>.</li>
+          <li><strong>URL rules:</strong> only <code>https://</code> URLs are accepted; userinfo (<code>user@host</code>) and IPv6 literal hosts are refused with clear errors. Hostnames are lowercased; a non-default port is written into <code>Host</code>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="trust" aria-labelledby="trust-title">
+        <div class="tool-head">
+          <span class="label" id="trust-title">The trust store story</span>
+          <span class="meta">file, not compiled-in roots</span>
+        </div>
+        <p class="app-hint"><strong>The bundle is data, not source.</strong> <code>stdlib/ca-bundle.pem</code> ships with the toolchain and contains 113 real CA certificates from curl's CA bundle, which is extracted from Mozilla's CA database. It is generated by <code>node scripts/update_ca_bundle.mjs</code>, which downloads <code>https://curl.se/ca/cacert.pem</code>, checks the certificate count and writes a header with the source URL, the Mozilla data date, the fetch date and the certificate count. The current header says Mozilla data <code>Thu Dec 3 04:12:02 2026 GMT</code>, fetched <code>2026-12-22</code>, 113 certificates. There are no roots in <code>stdlib/http.vel</code> or any other Velith source file.</p>
+        <ul class="app-notes">
+          <li><strong>Default lookup:</strong> <code>VELITH_CA_BUNDLE</code> environment variable first, then <code>stdlib/ca-bundle.pem</code>, <code>../stdlib/ca-bundle.pem</code>, <code>../../stdlib/ca-bundle.pem</code>, then <code>$HOME/.velith/share/velith-0.41.0/stdlib/ca-bundle.pem</code>. The installer exports <code>VELITH_CA_BUNDLE</code> to the installed bundle.</li>
+          <li><strong>Caller-supplied:</strong> <code>https_get(url, pem_text)</code> and <code>https_get(url, "/path/to/bundle.pem")</code> both work. A file with no certificates, a missing path or an empty string gives a clear error before any connection is made.</li>
+          <li><strong>What is checked:</strong> the full chain must lead to a byte-identical trust anchor in the store, every link signature is verified, validity is checked with caller time plus skew, the leaf must not be a CA and the hostname or IP SAN must match. The x509 layer skips trust anchors whose algorithms it cannot verify (fail closed for that root, other roots still work). Public P-384 certificate chains such as example.com's Cloudflare chain are verified by the added P-384 ECDSA certificate verification; TLS key exchange still uses X25519 or P-256 only.</li>
+          <li><strong>What is not checked:</strong> revocation (CRL or OCSP), Certificate Transparency, name constraints and certificate policy. See the honest list at the end.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="pinning" aria-labelledby="pinning-title">
+        <div class="tool-head">
+          <span class="label" id="pinning-title">Replacing the bundle and pinning</span>
+          <span class="meta">normal verification still runs</span>
+        </div>
+        <p class="app-hint"><strong>To replace the bundle:</strong> overwrite <code>stdlib/ca-bundle.pem</code> with your own PEM bundle, or point <code>VELITH_CA_BUNDLE</code> at a file, or pass the PEM text/path to <code>https_get</code>. The live tests use the shipped bundle by default and also fetch example.com with an explicit <code>stdlib/ca-bundle.pem</code> path.</p>
+        <div class="code-block"><code>import std::http as http
+import std::io as io
+
+let trust = io::read_file("corp-bundle.pem")
+let pem = match trust { Result::Ok(v) =&gt; v, Result::Err(e) =&gt; "" }
+let resp = http::https_get("https://example.com/", pem)
+
+let opts = http::https_options_default()
+let pinned = http::https_with_pin(opts, "spki", "01774d8f...a2e668")
+let resp2 = http::https_request("GET", "https://example.com/", headers, "", pinned)</code></div>
+        <ul class="app-notes">
+          <li><strong>Pinning:</strong> <code>https_with_pin(opts, "spki", sha256_hex)</code> or <code>"cert"</code> verifies the SHA-256 of the leaf SPKI DER or the leaf certificate DER, accepting 64 hex characters with optional colons/spaces. Normal chain, validity and hostname checks still run; a mismatch refuses the connection before the request is sent. The CLI exposes <code>--pin-spki &lt;hex&gt;</code> and <code>--pin-cert &lt;hex&gt;</code>.</li>
+          <li><strong>Refusals in the transcript:</strong> a zero SPKI pin on example.com returns <code>https: certificate pin mismatch ...</code> with the actual SPKI hash, not a connection.</li>
+          <li><strong>Downgrade refusal:</strong> a redirect to <code>http://</code> is rejected with <code>https: redirect to http:// refused (HTTPS downgrade)</code>. There is no option to allow it.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
+        <div class="tool-head">
+          <span class="label" id="transcript-title">Real transcript</span>
+          <span class="meta">2026-12-22 · examples/https-get/transcript.txt</span>
+        </div>
+        <p class="app-hint">Captured from <code>/tmp/https-get</code> built from <code>examples/https-get/main.vel</code> against real public servers. The full transcript with all headers and refusals is committed at <code>examples/https-get/transcript.txt</code>; this is an excerpt.</p>
+        <div class="code-block"><code>$ velith run examples/https-get/main.vel https://example.com/
+status: 200
+final_url: https://example.com/
+redirects: 0
+cipher_suite: 0x1301 group: 0x001d
+cert_subject: CN=example.com
+cert_issuer: C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3
+chain_length: 4
+bytes_sent: 123 bytes_received: 932 elapsed_ms: 1326
+headers:
+content-type: text/html; charset=utf-8
+transfer-encoding: chunked
+connection: close
+body:
+&lt;!doctype html&gt;...&lt;title&gt;Example Domain&lt;/title&gt;...
+
+$ velith run examples/https-get/main.vel https://api.github.com/zen
+status: 200
+cipher_suite: 0x1301 group: 0x001d
+cert_subject: CN=*.github.com
+chain_length: 3
+body:
+Accessible for all.
+
+$ velith run examples/https-get/main.vel https://expired.badssl.com/
+https-get: error: https: TLS failure: tls_client: server sent alert before ServerHello: level 2 description 40 (handshake_failure)
+
+$ velith run examples/https-get/main.vel https://self-signed.badssl.com/
+https-get: error: https: TLS failure: tls_client: server sent alert before ServerHello: level 2 description 40 (handshake_failure)
+
+$ velith run examples/https-get/main.vel --pin-spki 0000000000000000000000000000000000000000000000000000000000000000 https://example.com/
+https-get: error: https: certificate pin mismatch (spki expected 000...000, got 01774d8f...a2e668)</code></div>
+      </section>
+
+      <section class="tool-card" id="negatives" aria-labelledby="negatives-title">
+        <div class="tool-head">
+          <span class="label" id="negatives-title">Live tests and negative cases</span>
+          <span class="meta">scripts/test_https.mjs · npm run test:https</span>
+        </div>
+        <p class="app-hint"><strong>Run the live suite:</strong> <code>npm run test:https</code> (or <code>node scripts/test_https.mjs</code> from the repository root). It is native only: Wasm reports skipped. When the network is unavailable, or when <code>--skip-network</code>, <code>--offline</code>, <code>VELITH_SKIP_NETWORK=1</code> or <code>VELITH_SKIP_HTTPS_NETWORK=1</code> is set, it prints <code>https live tests SKIPPED ...</code> and exits 0 without claiming any pass. If a public host is unreachable, that row is marked <code>SKIP</code> and reported plainly; it is never counted as a pass.</p>
+        <ul class="app-notes">
+          <li><strong>Positive live cases:</strong> <code>https://example.com/</code> (body contains "Example Domain"), <code>https://api.github.com/</code> (JSON parsed, <code>current_user_url</code> checked), a chunked endpoint (<code>httpbin.org/stream/1</code>, fallback <code>httpbingo.org/stream/1</code>) checked for the <code>Transfer-Encoding: chunked</code> header and clean JSON body, and a redirect chain (<code>httpbin.org/redirect/2</code>, fallback <code>httpbingo.org/redirect/2</code>) checked for 2 redirects and final <code>/get</code>.</li>
+          <li><strong>Real refusals:</strong> <code>expired.badssl.com</code>, <code>wrong.host.badssl.com</code>, <code>self-signed.badssl.com</code>, <code>untrusted-root.badssl.com</code> and <code>tls-v1-2.badssl.com</code> must each fail with a clear Err and never return a response.</li>
+          <li><strong>Badssl TLS 1.3 note:</strong> on 2026-12-22 these badssl.com names refuse TLS 1.3 with a plaintext <code>handshake_failure</code> alert before ServerHello (they answer TLS 1.2). The client therefore refuses them at the TLS 1.3 handshake, before any certificate is seen; the transcript shows that exact error. Expired, wrong-host, self-signed, untrusted-root and tampered-certificate failures with a TLS 1.3 server are covered by the local Node interop tests in <code>scripts/test_tls_client.mjs</code>. No refusal is faked as a pass.</li>
+          <li><strong>Table:</strong> the suite prints URL, Suite/Group, Cert subject, Chain, Result, Bytes and Time for each row, plus refusal details. It also checks empty trust store, HTTP downgrade refusal, a successful SPKI pin and a wrong-pin mismatch. Local <code>npm test</code> covers the HTTP semantics (POST headers/body, Host with port, chunked decode, Content-Length, close-delimited body, redirect limit, response cap, timeout, bad status line).</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="status" aria-labelledby="status-title">
+        <div class="tool-head">
+          <span class="label" id="status-title">Honest status: what is still missing</span>
+          <span class="meta">v0.41.0 limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>no HTTP/2:</strong> HTTP/1.1 only; ALPN offers <code>http/1.1</code> and nothing else.</li>
+          <li><strong>no P-384/P-521 TLS key exchange or CertificateVerify schemes:</strong> TLS key_share and CertificateVerify use X25519/P-256 and the listed signature schemes; P-384 certificate signatures are verified only in <code>std/x509</code> so public P-384 certificate chains can be checked. There is no P-521 support.</li>
+          <li><strong>no revocation:</strong> no CRL, no OCSP and no stapling; a revoked but otherwise valid certificate is accepted.</li>
+          <li><strong>no IPv6 host names:</strong> IPv6 literal hosts in URLs are refused; IPv4 literals and DNS names work.</li>
+          <li><strong>no proxy support:</strong> no HTTP CONNECT or SOCKS proxy; the client connects directly.</li>
+          <li><strong>no cookie jar:</strong> cookies are ordinary headers you set or read yourself; responses are not stored or replayed.</li>
+          <li><strong>Also not covered:</strong> no PSK resumption or 0-RTT, no client certificates, no Certificate Transparency, no name constraints, no WebSocket upgrade, no gzip/deflate decompression (the client sends <code>Accept-Encoding: identity</code>), one blocking connection at a time, and no way to disable certificate verification.</li>
+        </ul>
+        <p class="app-hint"><strong>Verification:</strong> <code>npm run test:https</code> (live public requests plus refusals, skippable offline), <code>npm run test:tlsclient</code> (252 checks against local Node TLS 1.3 servers, including P-256 HRR, KeyUpdate, auto rekey, tampered records and certificate failures), and <code>npm test</code> (full suite including x509, TLS and Wasm E0401 checks).</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith std/http HTTPS · real requests, replaceable trust store, honest limits</span>
+        <span><a href="tls.html#client">TLS 1.3 client</a> · <a href="tls.html">TLS 1.3</a> · <a href="crypto.html">Cryptography</a> · <a href="signatures.html">Signatures</a> · <a href="server.html">HTTP server</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
