@@ -66,6 +66,11 @@ for (const [sel, label] of [[".stage{", ".stage"], [".tool-card{", ".tool-card"]
 const bm = fs.readFileSync(path.join(docs, "benchmarks.html"), "utf8");
 ok(/padding:\s*var\(--s-/.test(block(bm, ".bm-card")), "docs/benchmarks.html", ".bm-card padding does not use --s-* tokens");
 ok(/\.bm-table-wrap\s*\{[^}]*overflow-x:\s*auto/.test(bm), "docs/benchmarks.html", "table wrapper does not scroll horizontally");
+const codeBlock = block(css, ".code-block{");
+ok(/overflow-x:\s*auto/.test(codeBlock), "docs/style.css", "guide code blocks do not scroll long lines");
+ok(/font:[^;]*var\(--mono\)/.test(codeBlock), "docs/style.css", "guide code blocks do not use the mono font");
+ok(/\.brand\{[^}]*flex:\s*none/.test(css), "docs/style.css", "brand can collapse in the header");
+ok(/@media \(max-width:980px\)\s*\{\s*\.wide-only\{display:none\}/.test(css), "docs/style.css", "wide header links are not hidden before they overflow");
 
 // Learn-specific rules.
 const learn = fs.readFileSync(path.join(docs, "learn.html"), "utf8");
