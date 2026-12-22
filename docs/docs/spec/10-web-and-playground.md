@@ -1,7 +1,10 @@
 # 10. Web DOM API, tasks app and browser playground
 
 Status: implemented in v0.7.0 (Wasm back end only); stateful `web::on`
-closure handlers and the budget app were added in v0.12 (spec 13). v0.14
+closure handlers and the budget app were added in v0.12 (spec 13). v0.29
+adds `docs/made.html`, a whole page whose interface is created by Velith
+through the `web` module, and `docs/built.html`, the generated gallery of
+real Velith apps. v0.14
 adds browser storage, `web::fetch` with callbacks and timeout, and timers
 with cancel to the same module; see
 [15-browser-storage-fetch-timers.md](15-browser-storage-fetch-timers.md). The C back
@@ -192,5 +195,31 @@ separate landing page.
   selector, no form submit helper and no fetch API yet.
 - There is no async event handler and no event object beyond the target
   node. Stateful handlers use a function value with shared list cells since
-  v0.12; there is still no mutable capture by reference, no event object
-  beyond the target node, and no fetch helper.
+  v0.12 or captured mutable `var` cells since v0.28. Fetch, timers and
+  storage are separate host APIs (spec 15), not part of the DOM set.
+
+## Whole page from Velith (v0.29)
+
+`docs/made.html` is a nearly empty HTML file: a mount point
+(`#made-root`), the site stylesheet and a loader script that fetches
+`docs/demos/made.wasm`. The Wasm module built from `demos/made.vel` creates
+the skip link, header, brand, nav links, theme button, rail, content cards,
+proof list and footer with `web::create`, `web::append`, `web::set_attr`,
+`web::set_text` and `web::set_value`. It attaches `web::on` closures to the
+list rows and buttons and uses exported top-level handlers for rail panel
+switching. All layout uses the same `style.css` tokens and `shell`/`rail`
+classes as the rest of the site, so the phone rules apply unchanged.
+`scripts/build_demos.mjs` builds `made.vel` with the other demos.
+
+`docs/built.html` is the **Built with Velith** gallery, linked from the
+header of every full site page. `scripts/build_built.mjs` regenerates
+`docs/built-data.js` from the real repository files: source paths, line
+counts and bytes are read from the source; compiled sizes come from the
+built `docs/demos/*.wasm` files, native builds of the todo and packages
+report CLIs, or a Wasm build of non-demo sources such as the Learn examples
+and playground presets. Each entry states what it is, its source files,
+compiled size, features, live link and what it proves. Entries that cannot
+run live in a browser (the native todo and packages report CLIs) say why and
+link to their recorded walkthrough instead. `scripts/check_site.mjs`
+recomputes the data and fails when `docs/built-data.js` is stale, when a
+live target is missing, or when an entry without a live link has no reason.

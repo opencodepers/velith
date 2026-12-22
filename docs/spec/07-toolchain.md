@@ -401,7 +401,13 @@ written.
   output. String programs are run on both back ends and compared.
 - Demo checks: `node scripts/build_demos.mjs` builds every demo to
   `docs/demos/*.wasm`; `node scripts/check_demos.mjs` loads each module with
-  `demos/velith.js` and checks the demo results.
+  `demos/velith.js` and checks the demo results. `docs/demos/made.wasm` is
+  built from `demos/made.vel` the same way.
+- Gallery checks: `node scripts/build_built.mjs` regenerates
+  `docs/built-data.js` from real source and build output;
+  `node scripts/check_site.mjs` recomputes it, validates that every gallery
+  entry and live target exists and checks that `docs/made.html` has only a
+  mount point and loader script.
 - Tool checks: `cd compiler && npm run fmt:check`, `npm run lint` and
   `npm run test:velith` run the formatter, linter and test runner on the
   repository's own `.vel` files. `node scripts/lint_repo.mjs` runs them too.

@@ -2,6 +2,46 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0053: Built with Velith gallery, generated data and a whole page built by Velith (v0.29.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `scripts/built_data.mjs`,
+`scripts/build_built.mjs`, `scripts/check_site.mjs`, `docs/built.html`,
+`docs/built-data.js`, `docs/made.html`, `demos/made.vel`,
+`docs/demos/made.wasm`, `docs/style.css`, the site headers,
+`compiler/tests/v029.test.ts`, `README.md`, `CHANGELOG.md`, `TASKS.md`,
+`PROGRESS.md` and spec chapters 07 and 10.
+
+- **One gallery, rail layout:** `docs/built.html` uses the same `shell`,
+  `rail` and `tool-grid` classes and design tokens as the rest of the site,
+  with one rail entry per real program and a detail panel showing what it is,
+  source file, compiled size, features, live link and a "proves this" line.
+  No stacked marketing cards are added.
+- **Real numbers at build time:** `scripts/build_built.mjs` writes
+  `docs/built-data.js` from `scripts/built_data.mjs`. Source bytes and line
+  counts come from the files; compiled sizes come from `docs/demos/*.wasm`,
+  fresh native builds of the todo and packages report CLIs, or fresh Wasm
+  builds for non-demo sources (Learn examples, playground presets and the
+  JSON tool). No compiled size is typed by hand. `scripts/check_site.mjs`
+  recomputes the data and fails if `docs/built-data.js` differs, if a source
+  or local live target is missing, or if an entry without a live link has no
+  reason.
+- **Honest gaps:** the native todo and packages report CLIs cannot run in a
+  browser because they need std::io files/arguments and package resolution.
+  Their entries say so on the page and link to the recorded transcript pages
+  instead of hiding them. Live weather and training demos note their network
+  or runtime needs.
+- **Whole page from Velith:** `docs/made.html` contains only a mount point
+  (`#made-root`), site stylesheet/fonts and a loader script that runs
+  `docs/demos/made.wasm`. `demos/made.vel` creates the skip link, header,
+  brand, nav links, theme button, rail, panels, proof checklist, list rows
+  and footer with `web::create`/`web::append`/`web::set_attr`/`web::set_text`.
+  The proof list uses a `Proof` struct and method, a shared list cell,
+  `web::on` closures and exported top-level handlers for rail panel
+  switching. It reuses the site `style.css` tokens and responsive `shell`/
+  `rail` rules, including the phone breakpoints. `scripts/build_demos.mjs`
+  builds it with the other demos, and the gallery shows it with the line
+  "The whole page came out of Velith."
+
 ## D-0052: generic function values, shared mutable closures and Option/Result methods (v0.28.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/parser.ts`,

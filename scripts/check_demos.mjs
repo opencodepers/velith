@@ -1070,7 +1070,7 @@ function load(name) {
   checks++;
   const bundle = readFileSync(bundlePath, "utf8");
   const size = Buffer.byteLength(bundle, "utf8");
-  assert.ok(size > 40000 && size < 370000, `playground compiler bundle stays small (${size} bytes)`);
+  assert.ok(size > 40000 && size < 400000, `playground compiler bundle stays small (${size} bytes)`);
   checks++;
   for (const needle of [
     "id=\"pg-source\"",

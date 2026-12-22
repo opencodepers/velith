@@ -6,6 +6,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { buildBuiltData, builtDataJs } from "./built_data.mjs";
 
 const docs = "docs";
 const files = fs.readdirSync(docs).filter((f) => f.endsWith(".html")).sort();
@@ -118,6 +119,32 @@ for (const name of files) {
     continue;
   }
   pages++;
+  if (name === "made.html") {
+    ok(/^<!doctype html>/i.test(html), name, "missing doctype");
+    ok(/<html lang="en" data-theme="dark">/.test(html), name, "missing dark/light theme root");
+    ok(/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(html), name, "missing viewport meta");
+    ok(/<link[^>]+style\.css/.test(html), name, "missing site stylesheet");
+    ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing design system fonts");
+    const bodyStart = html.indexOf("<body>");
+    const body = html.slice(bodyStart);
+    ok(bodyStart >= 0 && /id="made-root"/.test(body), name, "missing Velith mount point made-root");
+    const bodyUi = body
+      .replace(/<script[\s\S]*?<\/script>/g, "")
+      .replace(/<body>/, "")
+      .replace(/<div id="made-root"><\/div>/, "")
+      .replace(/<\/body>|<\/html>/g, "")
+      .trim();
+    ok(bodyUi === "", name, `hand-written interface markup left in body: ${bodyUi.slice(0, 60)}`);
+    ok(/fetch\("demos\/made\.wasm"\)/.test(html), name, "page does not load demos/made.wasm");
+    ok(/Velith\.instantiate\(/.test(html) && /program\.run\("main"\)/.test(html), name, "page does not run made.wasm through Velith");
+    ok(/Velith\.initTheme\(\)/.test(html), name, "made page does not bind the theme control it builds");
+    const madeSrc = fs.readFileSync(path.join(docs, "demos", "made.vel"), "utf8");
+    for (const marker of ['el("header"', 'el("nav"', 'el("main"', 'el("footer"', 'el("ul"', "web::on(", "web::create("]) {
+      ok(madeSrc.includes(marker), "docs/demos/made.vel", `made page source does not create ${marker}`);
+    }
+    ok(fs.existsSync(path.join(docs, "demos", "made.wasm")), "docs/demos/made.wasm", "made wasm is missing");
+    continue;
+  }
   ok(/^<!doctype html>/i.test(html), name, "missing doctype");
   ok(/<html lang="en" data-theme="dark">/.test(html), name, "missing dark/light theme root");
   ok(/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(html), name, "missing viewport meta");
@@ -126,6 +153,9 @@ for (const name of files) {
   ok(/class="top(?:\s|")/.test(html) && /class="brand"/.test(html) && /id="themeBtn"/.test(html), name, "inconsistent header or theme control");
   ok(/class="skip"/.test(html), name, "missing skip link");
   ok(/id="main"/.test(html), name, "missing main landmark");
+  const headerStart = html.indexOf("<header");
+  const headerEnd = html.indexOf("</header>", headerStart);
+  ok(headerStart >= 0 && /href="built\.html"/.test(html.slice(headerStart, headerEnd)), name, "header has no Built with Velith link");
 
   // Token set: linked style.css or inline design-system tokens.
   const tokenSource = name === "design-system.html" ? html : css;
@@ -150,6 +180,57 @@ for (const name of files) {
     ok(/overflow:\s*hidden/.test(html), name, "fixed Sheets page does not hide page overflow");
   }
 }
+
+// Built with Velith gallery: generated data must match the real files.
+const root = path.resolve(".");
+const builtDataSrc = fs.readFileSync(path.join(docs, "built-data.js"), "utf8");
+const freshBuiltData = builtDataJs(buildBuiltData(root));
+ok(builtDataSrc === freshBuiltData, "docs/built-data.js", "gallery data is stale; run node scripts/build_built.mjs");
+let builtData = null;
+try {
+  builtData = JSON.parse(builtDataSrc.slice(builtDataSrc.indexOf("{"), builtDataSrc.lastIndexOf(";")));
+} catch (e) {
+  ok(false, "docs/built-data.js", "gallery data is not valid JSON");
+}
+if (builtData) {
+  const ids = builtData.entries.map((e) => e.id);
+  ok(builtData.entryCount === builtData.entries.length, "docs/built-data.js", "entryCount does not match entries");
+  ok(new Set(ids).size === ids.length, "docs/built-data.js", "duplicate gallery entry id");
+  for (const required of ["made", "sheets", "tasks", "budget", "weather", "wordfreq", "json", "todo", "report", "learn", "playground"]) {
+    ok(ids.includes(required), "docs/built-data.js", `missing required gallery entry ${required}`);
+  }
+  for (const entry of builtData.entries) {
+    ok(typeof entry.description === "string" && entry.description.length > 20, "docs/built-data.js", `${entry.id}: description is too short`);
+    ok(typeof entry.proves === "string" && entry.proves.length > 20, "docs/built-data.js", `${entry.id}: proves line is too short`);
+    ok(Array.isArray(entry.features) && entry.features.length > 0, "docs/built-data.js", `${entry.id}: no features`);
+    ok(Array.isArray(entry.sources) && entry.sources.length > 0, "docs/built-data.js", `${entry.id}: no sources`);
+    ok(Array.isArray(entry.compilations) && entry.compilations.length > 0, "docs/built-data.js", `${entry.id}: no compiled size`);
+    for (const src of entry.sources || []) {
+      ok(src.bytes > 0 && src.lines > 0, "docs/built-data.js", `${entry.id}: bad source size for ${src.path}`);
+      ok(fs.existsSync(path.join(root, src.path)), "docs/built-data.js", `${entry.id}: source file missing ${src.path}`);
+    }
+    for (const c of entry.compilations || []) {
+      ok(Number.isFinite(c.bytes) && c.bytes > 0, "docs/built-data.js", `${entry.id}: bad compiled size`);
+      ok(c.kind === "Wasm" || c.kind === "Native", "docs/built-data.js", `${entry.id}: bad compiled kind ${c.kind}`);
+    }
+    if (entry.live) {
+      ok(typeof entry.live.href === "string" && entry.live.href.length > 0, "docs/built-data.js", `${entry.id}: live link missing`);
+      if (!/^https?:/.test(entry.live.href)) {
+        const target = entry.live.href.split("#")[0];
+        ok(fs.existsSync(path.join(docs, target)), "docs/built-data.js", `${entry.id}: live target missing ${target}`);
+      }
+    } else {
+      ok(typeof entry.liveNote === "string" && entry.liveNote.length > 20, "docs/built-data.js", `${entry.id}: no live link needs a reason on its entry`);
+    }
+  }
+  const made = builtData.entries.find((e) => e.id === "made");
+  ok(made && made.live && made.live.href === "made.html", "docs/built-data.js", "made entry does not link made.html");
+  ok(made && /whole page came out of Velith/i.test(made.tagline || ""), "docs/built-data.js", "made entry has no line saying the whole page came out of Velith");
+}
+const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
+ok(/src="built-data\.js"/.test(builtHtml), "docs/built.html", "built page does not load built-data.js");
+ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
+ok(/class="shell"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
 
 // Dynamic controls in the other scripts.
 const pgJs = fs.readFileSync(path.join(docs, "playground.js"), "utf8");
