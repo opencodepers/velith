@@ -392,10 +392,10 @@ try {
 
   const users = JSON.parse(readFileSync(usersPath, "utf8"));
   check(users.users.length === 22 && users.users[0].username === "alice" && users.users.some((u) => u.username === "bulkuser21"), "users.json stores the accounts");
-  check(users.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "users.json stores a PBKDF2 record with algorithm and iterations");
+  check(users.users[0].hash.startsWith("$argon2id$v=19$m=65536,t=3,p=1$"), "users.json stores an Argon2id PHC record with parameters");
   check(!JSON.stringify(users).includes("correct-horse-1"), "users.json has no plaintext password");
   const hashParts = users.users[0].hash.split("$");
-  check(hashParts.length === 4 && hashParts[2].length === 32 && hashParts[3].length === 64, "saved password record has fixed hex salt and hash lengths");
+  check(hashParts.length === 6 && hashParts[1] === "argon2id" && hashParts[2] === "v=19" && hashParts[3] === "m=65536,t=3,p=1" && hashParts[4].length === 22 && hashParts[5].length === 43, "saved password record has fixed base64 salt and hash lengths");
   check(!("sessions" in users), "users.json no longer stores sessions");
   const sessions = JSON.parse(readFileSync(sessionsPath, "utf8"));
   check(sessions.sessions.length >= 1, "sessions.json stores sessions");

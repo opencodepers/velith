@@ -1588,6 +1588,377 @@ static Vel_List vel_crypto_pbkdf2_hmac_sha256(Vel_List password, Vel_List salt, 
     return out;
 }
 
+/* ---- Argon2 v1.3 (RFC 9106) and Blake2b, native fast path (v0.49) ---- */
+typedef struct VelArgonBlock { uint64_t v[128]; } VelArgonBlock;
+
+static uint32_t vel_argon_load32(const unsigned char* p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static void vel_argon_store32(unsigned char* p, uint32_t x) {
+    p[0] = (unsigned char)x; p[1] = (unsigned char)(x >> 8); p[2] = (unsigned char)(x >> 16); p[3] = (unsigned char)(x >> 24);
+}
+static uint64_t vel_argon_load64(const unsigned char* p) {
+    return (uint64_t)vel_argon_load32(p) | ((uint64_t)vel_argon_load32(p + 4) << 32);
+}
+static void vel_argon_store64(unsigned char* p, uint64_t x) {
+    vel_argon_store32(p, (uint32_t)x); vel_argon_store32(p + 4, (uint32_t)(x >> 32));
+}
+static uint64_t vel_rotr64(uint64_t x, unsigned n) {
+    return (x >> n) | (x << (64u - n));
+}
+
+typedef struct VelBlake2bCtx {
+    uint64_t h[8];
+    uint64_t t[2];
+    uint64_t f[2];
+    unsigned char buf[128];
+    size_t buflen;
+    size_t outlen;
+} VelBlake2bCtx;
+
+static const uint64_t vel_blake2b_iv[8] = {
+    0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,
+    0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL, 0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL
+};
+static const unsigned char vel_blake2b_sigma[12][16] = {
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+    {14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3},
+    {11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4},
+    {7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8},
+    {9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13},
+    {2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9},
+    {12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11},
+    {13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10},
+    {6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5},
+    {10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0},
+    {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15},
+    {14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3}
+};
+
+static void vel_blake2b_compress(VelBlake2bCtx* c, const unsigned char* block, int last) {
+    uint64_t m[16], v[16];
+    for (int i = 0; i < 16; i++) m[i] = vel_argon_load64(block + i * 8);
+    for (int i = 0; i < 8; i++) { v[i] = c->h[i]; v[i + 8] = vel_blake2b_iv[i]; }
+    v[12] ^= c->t[0];
+    v[13] ^= c->t[1];
+    if (last) { v[14] ^= ~c->f[0]; }
+    for (int r = 0; r < 12; r++) {
+        const unsigned char* s = vel_blake2b_sigma[r];
+#define VEL_B2B_G(a, b, cc, d, x, y) do { \
+            v[a] = v[a] + v[b] + m[x]; v[d] = vel_rotr64(v[d] ^ v[a], 32); \
+            v[cc] = v[cc] + v[d]; v[b] = vel_rotr64(v[b] ^ v[cc], 24); \
+            v[a] = v[a] + v[b] + m[y]; v[d] = vel_rotr64(v[d] ^ v[a], 16); \
+            v[cc] = v[cc] + v[d]; v[b] = vel_rotr64(v[b] ^ v[cc], 63); \
+        } while (0)
+        VEL_B2B_G(0, 4, 8, 12, s[0], s[1]);
+        VEL_B2B_G(1, 5, 9, 13, s[2], s[3]);
+        VEL_B2B_G(2, 6, 10, 14, s[4], s[5]);
+        VEL_B2B_G(3, 7, 11, 15, s[6], s[7]);
+        VEL_B2B_G(0, 5, 10, 15, s[8], s[9]);
+        VEL_B2B_G(1, 6, 11, 12, s[10], s[11]);
+        VEL_B2B_G(2, 7, 8, 13, s[12], s[13]);
+        VEL_B2B_G(3, 4, 9, 14, s[14], s[15]);
+#undef VEL_B2B_G
+    }
+    for (int i = 0; i < 8; i++) c->h[i] ^= v[i] ^ v[i + 8];
+}
+
+static void vel_blake2b_init(VelBlake2bCtx* c, size_t outlen) {
+    for (int i = 0; i < 8; i++) c->h[i] = vel_blake2b_iv[i];
+    c->h[0] ^= 0x01010000ULL ^ (uint64_t)outlen;
+    c->t[0] = 0; c->t[1] = 0; c->f[0] = 0; c->f[1] = 0;
+    c->buflen = 0; c->outlen = outlen;
+}
+
+static void vel_blake2b_update(VelBlake2bCtx* c, const unsigned char* data, size_t len) {
+    while (len > 0) {
+        if (c->buflen == 0 && len > 128) {
+            c->t[0] += 128;
+            if (c->t[0] < 128) c->t[1]++;
+            vel_blake2b_compress(c, data, 0);
+            data += 128; len -= 128;
+        } else {
+            size_t take = 128 - c->buflen;
+            if (take > len) take = len;
+            memcpy(c->buf + c->buflen, data, take);
+            c->buflen += take; data += take; len -= take;
+            if (c->buflen == 128 && len > 0) {
+                c->t[0] += 128;
+                if (c->t[0] < 128) c->t[1]++;
+                vel_blake2b_compress(c, c->buf, 0);
+                c->buflen = 0;
+            }
+        }
+    }
+}
+
+static void vel_blake2b_final(VelBlake2bCtx* c, unsigned char* out) {
+    c->t[0] += (uint64_t)c->buflen;
+    if (c->t[0] < (uint64_t)c->buflen) c->t[1]++;
+    if (c->buflen < 128) memset(c->buf + c->buflen, 0, 128 - c->buflen);
+    vel_blake2b_compress(c, c->buf, 1);
+    unsigned char full[64];
+    for (int i = 0; i < 8; i++) vel_argon_store64(full + i * 8, c->h[i]);
+    memcpy(out, full, c->outlen);
+}
+
+static void vel_blake2b_hash(unsigned char* out, size_t outlen, const unsigned char* in, size_t inlen) {
+    VelBlake2bCtx c;
+    vel_blake2b_init(&c, outlen);
+    if (inlen > 0) vel_blake2b_update(&c, in, inlen);
+    vel_blake2b_final(&c, out);
+}
+
+/* H' variable-length hash from RFC 9106 section 3.3. */
+static void vel_argon2_hprime(unsigned char* out, size_t outlen, const unsigned char* in, size_t inlen) {
+    unsigned char lenbuf[4];
+    vel_argon_store32(lenbuf, (uint32_t)outlen);
+    if (outlen <= 64) {
+        VelBlake2bCtx c;
+        vel_blake2b_init(&c, outlen);
+        vel_blake2b_update(&c, lenbuf, 4);
+        vel_blake2b_update(&c, in, inlen);
+        vel_blake2b_final(&c, out);
+        return;
+    }
+    unsigned char inbuf[128];
+    unsigned char outbuf[64];
+    VelBlake2bCtx c;
+    vel_blake2b_init(&c, 64);
+    vel_blake2b_update(&c, lenbuf, 4);
+    vel_blake2b_update(&c, in, inlen);
+    vel_blake2b_final(&c, outbuf);
+    memcpy(out, outbuf, 32);
+    size_t pos = 32;
+    size_t remaining = outlen - 32;
+    while (remaining > 64) {
+        memcpy(inbuf, outbuf, 64);
+        vel_blake2b_hash(outbuf, 64, inbuf, 64);
+        memcpy(out + pos, outbuf, 32);
+        pos += 32;
+        remaining -= 32;
+    }
+    memcpy(inbuf, outbuf, 64);
+    vel_blake2b_hash(out + pos, remaining, inbuf, 64);
+}
+
+static void vel_argon2_g(uint64_t* a, uint64_t* b, uint64_t* c, uint64_t* d) {
+    *a = *a + *b + 2ULL * (uint64_t)(uint32_t)(*a) * (uint64_t)(uint32_t)(*b);
+    *d = vel_rotr64(*d ^ *a, 32);
+    *c = *c + *d + 2ULL * (uint64_t)(uint32_t)(*c) * (uint64_t)(uint32_t)(*d);
+    *b = vel_rotr64(*b ^ *c, 24);
+    *a = *a + *b + 2ULL * (uint64_t)(uint32_t)(*a) * (uint64_t)(uint32_t)(*b);
+    *d = vel_rotr64(*d ^ *a, 16);
+    *c = *c + *d + 2ULL * (uint64_t)(uint32_t)(*c) * (uint64_t)(uint32_t)(*d);
+    *b = vel_rotr64(*b ^ *c, 63);
+}
+
+#define VEL_ARGON_G16(v0,v1,v2,v3,v4,v5,v6,v7,v8,v9,v10,v11,v12,v13,v14,v15) do { \
+    vel_argon2_g(&(v0), &(v4), &(v8), &(v12)); \
+    vel_argon2_g(&(v1), &(v5), &(v9), &(v13)); \
+    vel_argon2_g(&(v2), &(v6), &(v10), &(v14)); \
+    vel_argon2_g(&(v3), &(v7), &(v11), &(v15)); \
+    vel_argon2_g(&(v0), &(v5), &(v10), &(v15)); \
+    vel_argon2_g(&(v1), &(v6), &(v11), &(v12)); \
+    vel_argon2_g(&(v2), &(v7), &(v8), &(v13)); \
+    vel_argon2_g(&(v3), &(v4), &(v9), &(v14)); \
+} while (0)
+
+static void vel_argon2_fill_block(const VelArgonBlock* prev, const VelArgonBlock* ref, VelArgonBlock* next, int with_xor) {
+    VelArgonBlock blockR, block_tmp;
+    for (int i = 0; i < 128; i++) blockR.v[i] = prev->v[i] ^ ref->v[i];
+    for (int i = 0; i < 128; i++) block_tmp.v[i] = blockR.v[i] ^ (with_xor ? next->v[i] : 0ULL);
+    for (int i = 0; i < 8; i++) {
+        uint64_t* w = &blockR.v[16 * i];
+        VEL_ARGON_G16(w[0],w[1],w[2],w[3],w[4],w[5],w[6],w[7],w[8],w[9],w[10],w[11],w[12],w[13],w[14],w[15]);
+    }
+    for (int i = 0; i < 8; i++) {
+        int j = 2 * i;
+        VEL_ARGON_G16(blockR.v[j],blockR.v[j+1],blockR.v[j+16],blockR.v[j+17],
+                      blockR.v[j+32],blockR.v[j+33],blockR.v[j+48],blockR.v[j+49],
+                      blockR.v[j+64],blockR.v[j+65],blockR.v[j+80],blockR.v[j+81],
+                      blockR.v[j+96],blockR.v[j+97],blockR.v[j+112],blockR.v[j+113]);
+    }
+    for (int i = 0; i < 128; i++) next->v[i] = block_tmp.v[i] ^ blockR.v[i];
+}
+#undef VEL_ARGON_G16
+
+static void vel_argon2_next_addresses(VelArgonBlock* address_block, VelArgonBlock* input_block, VelArgonBlock* zero_block) {
+    input_block->v[6]++;
+    vel_argon2_fill_block(zero_block, input_block, address_block, 0);
+    vel_argon2_fill_block(zero_block, address_block, address_block, 0);
+}
+
+static uint32_t vel_argon2_index_alpha(uint32_t pass, uint32_t slice, uint32_t index, uint32_t pseudo_rand, int same_lane, uint32_t lane_len, uint32_t segment_len) {
+    uint32_t ref_area_size;
+    uint32_t start_position = 0;
+    if (pass == 0) {
+        if (slice == 0) {
+            ref_area_size = index - 1;
+        } else if (same_lane) {
+            ref_area_size = slice * segment_len + index - 1;
+        } else {
+            ref_area_size = slice * segment_len + (index == 0 ? 0xFFFFFFFFu : 0u);
+        }
+    } else {
+        if (same_lane) {
+            ref_area_size = lane_len - segment_len + index - 1;
+        } else {
+            ref_area_size = lane_len - segment_len + (index == 0 ? 0xFFFFFFFFu : 0u);
+        }
+        start_position = (slice == 3) ? 0 : (slice + 1) * segment_len;
+    }
+    uint64_t rel = pseudo_rand;
+    rel = (rel * rel) >> 32;
+    rel = ref_area_size - 1 - (((uint64_t)ref_area_size * rel) >> 32);
+    return (uint32_t)((start_position + rel) % lane_len);
+}
+
+static void vel_argon2_fill_segment(VelArgonBlock* mem, uint32_t pass, uint32_t lane, uint32_t slice, uint32_t m_blocks, uint32_t iterations, uint32_t type, uint32_t lanes, uint32_t lane_len, uint32_t seg_len) {
+    int data_ind = (type == 1) || (type == 2 && pass == 0 && slice < 2);
+    VelArgonBlock zero_block, input_block, address_block;
+    memset(&zero_block, 0, sizeof(zero_block));
+    memset(&input_block, 0, sizeof(input_block));
+    memset(&address_block, 0, sizeof(address_block));
+    input_block.v[0] = pass;
+    input_block.v[1] = lane;
+    input_block.v[2] = slice;
+    input_block.v[3] = m_blocks;
+    input_block.v[4] = iterations;
+    input_block.v[5] = type;
+    if (data_ind && pass == 0 && slice == 0) {
+        vel_argon2_next_addresses(&address_block, &input_block, &zero_block);
+    }
+    uint32_t starting_index = (pass == 0 && slice == 0) ? 2 : 0;
+    uint32_t curr_offset = lane * lane_len + slice * seg_len + starting_index;
+    for (uint32_t i = starting_index; i < seg_len; i++, curr_offset++) {
+        uint32_t prev_offset;
+        if (curr_offset % lane_len == 0) {
+            prev_offset = curr_offset + lane_len - 1;
+        } else {
+            prev_offset = curr_offset - 1;
+        }
+        uint64_t pseudo_rand;
+        if (data_ind) {
+            if (i % 128 == 0) vel_argon2_next_addresses(&address_block, &input_block, &zero_block);
+            pseudo_rand = address_block.v[i % 128];
+        } else {
+            pseudo_rand = mem[prev_offset].v[0];
+        }
+        uint32_t ref_lane = (uint32_t)((pseudo_rand >> 32) % lanes);
+        if (pass == 0 && slice == 0) ref_lane = lane;
+        uint32_t ref_index = vel_argon2_index_alpha(pass, slice, i, (uint32_t)(pseudo_rand & 0xFFFFFFFFu), ref_lane == lane, lane_len, seg_len);
+        const VelArgonBlock* prev_block = &mem[prev_offset];
+        const VelArgonBlock* ref_block = &mem[ref_lane * lane_len + ref_index];
+        VelArgonBlock* curr_block = &mem[curr_offset];
+        vel_argon2_fill_block(prev_block, ref_block, curr_block, (pass == 0) ? 0 : 1);
+    }
+}
+
+static Vel_List vel_crypto_argon2_native(Vel_List password, Vel_List salt, Vel_List secret, Vel_List ad, int64_t memory_kib, int64_t iterations, int64_t parallelism, int64_t tag_len, int64_t variant, bool* ok, const char** err) {
+    *ok = false;
+    if (variant < 0 || variant > 2) {
+        *err = vel_copy_bytes("crypto::argon2: variant must be 0 (argon2d), 1 (argon2i) or 2 (argon2id)", strlen("crypto::argon2: variant must be 0 (argon2d), 1 (argon2i) or 2 (argon2id)"));
+        return NULL;
+    }
+    if (parallelism < 1 || parallelism > 16) {
+        *err = vel_copy_bytes("crypto::argon2: parallelism must be 1..16", strlen("crypto::argon2: parallelism must be 1..16"));
+        return NULL;
+    }
+    if (iterations < 1 || iterations > 64) {
+        *err = vel_copy_bytes("crypto::argon2: iterations must be 1..64", strlen("crypto::argon2: iterations must be 1..64"));
+        return NULL;
+    }
+    if (tag_len < 4 || tag_len > 64) {
+        *err = vel_copy_bytes("crypto::argon2: tag length must be 4..64 bytes", strlen("crypto::argon2: tag length must be 4..64 bytes"));
+        return NULL;
+    }
+    if (memory_kib < 8 * parallelism || memory_kib > 1048576) {
+        *err = vel_copy_bytes("crypto::argon2: memory cost must be at least 8*parallelism KiB and at most 1048576 KiB", strlen("crypto::argon2: memory cost must be at least 8*parallelism KiB and at most 1048576 KiB"));
+        return NULL;
+    }
+    int64_t plen = password ? password->len : 0;
+    int64_t slen = salt ? salt->len : 0;
+    int64_t klen = secret ? secret->len : 0;
+    int64_t xlen = ad ? ad->len : 0;
+    if (plen > 1024 || slen > 1024 || klen > 1024 || xlen > 1024) {
+        *err = vel_copy_bytes("crypto::argon2: password, salt, secret and associated data must each be at most 1024 bytes", strlen("crypto::argon2: password, salt, secret and associated data must each be at most 1024 bytes"));
+        return NULL;
+    }
+    unsigned char* pwd = (unsigned char*)VEL_ALLOC((size_t)(plen > 0 ? plen : 1));
+    unsigned char* sn = (unsigned char*)VEL_ALLOC((size_t)(slen > 0 ? slen : 1));
+    unsigned char* sec = (unsigned char*)VEL_ALLOC((size_t)(klen > 0 ? klen : 1));
+    unsigned char* assoc = (unsigned char*)VEL_ALLOC((size_t)(xlen > 0 ? xlen : 1));
+    if (!pwd || !sn || !sec || !assoc) vel_oom();
+    for (int64_t i = 0; i < plen; i++) pwd[i] = (unsigned char)(*(int64_t*)vel_list_at(password, i) & 255);
+    for (int64_t i = 0; i < slen; i++) sn[i] = (unsigned char)(*(int64_t*)vel_list_at(salt, i) & 255);
+    for (int64_t i = 0; i < klen; i++) sec[i] = (unsigned char)(*(int64_t*)vel_list_at(secret, i) & 255);
+    for (int64_t i = 0; i < xlen; i++) assoc[i] = (unsigned char)(*(int64_t*)vel_list_at(ad, i) & 255);
+    VelBlake2bCtx hc;
+    vel_blake2b_init(&hc, 64);
+    unsigned char le[4];
+    vel_argon_store32(le, (uint32_t)parallelism); vel_blake2b_update(&hc, le, 4);
+    vel_argon_store32(le, (uint32_t)tag_len); vel_blake2b_update(&hc, le, 4);
+    vel_argon_store32(le, (uint32_t)memory_kib); vel_blake2b_update(&hc, le, 4);
+    vel_argon_store32(le, (uint32_t)iterations); vel_blake2b_update(&hc, le, 4);
+    vel_argon_store32(le, 0x13u); vel_blake2b_update(&hc, le, 4);
+    vel_argon_store32(le, (uint32_t)variant); vel_blake2b_update(&hc, le, 4);
+    vel_argon_store32(le, (uint32_t)plen); vel_blake2b_update(&hc, le, 4);
+    if (plen > 0) vel_blake2b_update(&hc, pwd, (size_t)plen);
+    vel_argon_store32(le, (uint32_t)slen); vel_blake2b_update(&hc, le, 4);
+    if (slen > 0) vel_blake2b_update(&hc, sn, (size_t)slen);
+    vel_argon_store32(le, (uint32_t)klen); vel_blake2b_update(&hc, le, 4);
+    if (klen > 0) vel_blake2b_update(&hc, sec, (size_t)klen);
+    vel_argon_store32(le, (uint32_t)xlen); vel_blake2b_update(&hc, le, 4);
+    if (xlen > 0) vel_blake2b_update(&hc, assoc, (size_t)xlen);
+    unsigned char h0[64];
+    vel_blake2b_final(&hc, h0);
+    VEL_FREE(pwd); VEL_FREE(sn); VEL_FREE(sec); VEL_FREE(assoc);
+
+    uint32_t lanes = (uint32_t)parallelism;
+    uint32_t m_blocks = (uint32_t)(4 * parallelism * (memory_kib / (4 * parallelism)));
+    uint32_t lane_len = m_blocks / lanes;
+    uint32_t seg_len = lane_len / 4;
+    VelArgonBlock* mem = (VelArgonBlock*)VEL_CALLOC((size_t)m_blocks, sizeof(VelArgonBlock));
+    if (!mem) vel_oom();
+    unsigned char block_bytes[1024];
+    for (uint32_t lane = 0; lane < lanes; lane++) {
+        for (uint32_t j = 0; j < 2; j++) {
+            unsigned char in[72];
+            memcpy(in, h0, 64);
+            vel_argon_store32(in + 64, j);
+            vel_argon_store32(in + 68, lane);
+            vel_argon2_hprime(block_bytes, 1024, in, 72);
+            VelArgonBlock* b = &mem[lane * lane_len + j];
+            for (int w = 0; w < 128; w++) b->v[w] = vel_argon_load64(block_bytes + w * 8);
+        }
+    }
+    for (uint32_t pass = 0; pass < (uint32_t)iterations; pass++) {
+        for (uint32_t slice = 0; slice < 4; slice++) {
+            for (uint32_t lane = 0; lane < lanes; lane++) {
+                vel_argon2_fill_segment(mem, pass, lane, slice, m_blocks, (uint32_t)iterations, (uint32_t)variant, lanes, lane_len, seg_len);
+            }
+        }
+    }
+    VelArgonBlock final_block;
+    memset(&final_block, 0, sizeof(final_block));
+    for (uint32_t lane = 0; lane < lanes; lane++) {
+        VelArgonBlock* last = &mem[lane * lane_len + lane_len - 1];
+        for (int w = 0; w < 128; w++) final_block.v[w] ^= last->v[w];
+    }
+    VEL_FREE(mem);
+    for (int w = 0; w < 128; w++) vel_argon_store64(block_bytes + w * 8, final_block.v[w]);
+    unsigned char tag[64];
+    vel_argon2_hprime(tag, (size_t)tag_len, block_bytes, 1024);
+    Vel_List out = vel_list_new(&vel_ops_Int);
+    for (int64_t i = 0; i < tag_len; i++) {
+        int64_t b = (int64_t)tag[i];
+        vel_list_push(out, &b);
+    }
+    *ok = true;
+    return out;
+}
+
 static bool vel_net_peer_addr(int64_t fd, const char** out, const char** err) {
     struct sockaddr_storage ss;
     socklen_t slen = sizeof(ss);

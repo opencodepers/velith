@@ -22,6 +22,12 @@ export const CRYPTO_FUNCTIONS: Record<string, CryptoSpec> = {
     params: ["List<Int>", "List<Int>", "Int", "Int"],
     ret: "Result<List<Int>, String>",
   },
+  // Native Argon2 v1.3 (v0.49): password, salt, secret, ad, memory KiB,
+  // iterations, parallelism, tag length, variant (0=d, 1=i, 2=id).
+  argon2_native: {
+    params: ["List<Int>", "List<Int>", "List<Int>", "List<Int>", "Int", "Int", "Int", "Int", "Int"],
+    ret: "Result<List<Int>, String>",
+  },
 };
 
 export const CRYPTO_FUNCTION_ORDER = Object.keys(CRYPTO_FUNCTIONS);

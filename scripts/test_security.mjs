@@ -666,7 +666,7 @@ try {
 
     const users = JSON.parse(readFileSync(path.join(data, "users.json"), "utf8"));
     const findUser = (name) => users.users.find((u) => u.username === name);
-    check(users.version === 3, "users.json is version 3");
+    check(users.version === 4, "users.json is version 4");
     check(findUser("admincli").role === "admin" && findUser("adminfile").role === "admin", "CLI and JSON file admins get role admin");
     check(findUser("secondcli").role === "admin", "repeatable --admin flag gives admin role");
     check(findUser("bob").role === "user" && findUser("bob").banned === false, "normal account has role user and banned false");

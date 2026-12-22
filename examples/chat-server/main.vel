@@ -57,6 +57,9 @@ import std::io as io
 import std::json as json
 import std::ws as ws
 import std::auth as auth
+import std::argon2 as argon2
+import std::totp as totp
+import std::qr as qr
 import std::time as time
 
 struct ChatMessage {
@@ -80,6 +83,11 @@ struct Account {
     role: String,
     banned: Bool,
     last_seen: Int,
+    totp_enabled: Bool,
+    totp_secret: String,
+    totp_pending: String,
+    totp_last_step: Int,
+    recovery_hashes: List<String>,
 }
 
 struct RateBucket {
@@ -473,6 +481,86 @@ fn room_has_member(state: ChatState, username: String, room: String) -> Bool {
     return membership_index(state, username, room) >= 0
 }
 
+fn account_copy(a: Account) -> Account {
+    return Account {
+        username: a.username,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: a.totp_enabled,
+        totp_secret: a.totp_secret,
+        totp_pending: a.totp_pending,
+        totp_last_step: a.totp_last_step,
+        recovery_hashes: a.recovery_hashes,
+    }
+}
+
+fn account_with_pending(a: Account, pending: String) -> Account {
+    return Account {
+        username: a.username,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: a.totp_enabled,
+        totp_secret: a.totp_secret,
+        totp_pending: pending,
+        totp_last_step: a.totp_last_step,
+        recovery_hashes: a.recovery_hashes,
+    }
+}
+
+fn account_with_enabled(a: Account, hashes: List<String>, step: Int) -> Account {
+    return Account {
+        username: a.username,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: true,
+        totp_secret: a.totp_pending,
+        totp_pending: "",
+        totp_last_step: step,
+        recovery_hashes: hashes,
+    }
+}
+
+fn account_with_disabled(a: Account) -> Account {
+    return Account {
+        username: a.username,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: false,
+        totp_secret: "",
+        totp_pending: "",
+        totp_last_step: -1,
+        recovery_hashes: [],
+    }
+}
+
+fn account_with_2fa_use(a: Account, step: Int, hashes: List<String>) -> Account {
+    return Account {
+        username: a.username,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: time::now_ms,
+        totp_enabled: a.totp_enabled,
+        totp_secret: a.totp_secret,
+        totp_pending: a.totp_pending,
+        totp_last_step: step,
+        recovery_hashes: hashes,
+    }
+}
+
 fn lock_users(state: ChatState) -> Result<Int, String> {
     io::make_dir(state.data_dir)
     return io::lock_file(state.users_path[0] + ".lock", 2000)
@@ -495,7 +583,41 @@ fn write_accounts(state: ChatState) -> Result<Bool, String> {
         )
         let with_role = json::set(with_created, "role", json::string(state.accounts[i].role))
         let with_banned = json::set(with_role, "banned", json::boolean(state.accounts[i].banned))
-        let full = json::set(with_banned, "last_seen", json::integer(state.accounts[i].last_seen))
+        let with_seen = json::set(
+            with_banned,
+            "last_seen",
+            json::integer(state.accounts[i].last_seen),
+        )
+        let with_totp = json::set(
+            with_seen,
+            "totp_enabled",
+            json::boolean(state.accounts[i].totp_enabled),
+        )
+        let with_secret = json::set(
+            with_totp,
+            "totp_secret",
+            json::string(state.accounts[i].totp_secret),
+        )
+        let with_pending = json::set(
+            with_secret,
+            "totp_pending",
+            json::string(state.accounts[i].totp_pending),
+        )
+        let with_step = json::set(
+            with_pending,
+            "totp_last_step",
+            json::integer(state.accounts[i].totp_last_step),
+        )
+        var recovery_json = json::array
+        var ri = 0
+        while ri < len(state.accounts[i].recovery_hashes) {
+            recovery_json = json::array_push(
+                recovery_json,
+                json::string(state.accounts[i].recovery_hashes[ri]),
+            )
+            ri = ri + 1
+        }
+        let full = json::set(with_step, "recovery_hashes", recovery_json)
         users = json::array_push(users, full)
         i = i + 1
     }
@@ -513,7 +635,7 @@ fn write_accounts(state: ChatState) -> Result<Bool, String> {
         banned_ids = json::array_push(banned_ids, json::string(state.banned_sessions[i]))
         i = i + 1
     }
-    let doc = json::set(json::object, "version", json::integer(3))
+    let doc = json::set(json::object, "version", json::integer(4))
     let with_users = json::set(doc, "users", users)
     let with_members = json::set(with_users, "memberships", memberships)
     let full_doc = json::set(with_members, "banned_sessions", banned_ids)
@@ -592,6 +714,30 @@ fn refresh_accounts(state: ChatState) -> Bool {
         }
         let banned = json_bool_field(users[i], "banned")
         let seen = json_int_field(users[i], "last_seen")
+        let totp_enabled = json_bool_field(users[i], "totp_enabled")
+        let totp_secret = json_string_field(users[i], "totp_secret")
+        let totp_pending = json_string_field(users[i], "totp_pending")
+        var totp_step = json_int_field(users[i], "totp_last_step")
+        if !totp_enabled && totp_step == 0 {
+            totp_step = -1
+        }
+        var recovery_hashes: List<String> = []
+        let saved_recovery = json_items(users[i], "recovery_hashes")
+        var rj = 0
+        while rj < len(saved_recovery) {
+            let rh = match saved_recovery[rj] {
+                json::Json::String(item) => item,
+                json::Json::Bool(_) => "",
+                json::Json::Number(_) => "",
+                json::Json::Array(_) => "",
+                json::Json::Object(_) => "",
+                json::Json::Null => "",
+            }
+            if len(rh) > 0 {
+                push(recovery_hashes, rh)
+            }
+            rj = rj + 1
+        }
         var duplicate = false
         var j = 0
         while j < len(accounts) {
@@ -610,6 +756,11 @@ fn refresh_accounts(state: ChatState) -> Bool {
                     role: role,
                     banned: banned,
                     last_seen: seen,
+                    totp_enabled: totp_enabled,
+                    totp_secret: totp_secret,
+                    totp_pending: totp_pending,
+                    totp_last_step: totp_step,
+                    recovery_hashes: recovery_hashes,
                 },
             )
         }
@@ -724,6 +875,8 @@ fn load_accounts(state: ChatState) {
                                 created_at: created,
                                 last_seen: last_seen,
                                 expires_at: expires,
+                                pending_user: "",
+                                pending_expires: 0,
                             },
                         )
                     }
@@ -1215,7 +1368,9 @@ fn sessions_json(store: auth::SessionStore) -> String {
         let with_csrf = json::set(with_user, "csrf", json::string(s.csrf))
         let with_created = json::set(with_csrf, "created_at", json::integer(s.created_at))
         let with_seen = json::set(with_created, "last_seen", json::integer(s.last_seen))
-        let full = json::set(with_seen, "expires_at", json::integer(s.expires_at))
+        let with_expires = json::set(with_seen, "expires_at", json::integer(s.expires_at))
+        let with_pending = json::set(with_expires, "pending_user", json::string(s.pending_user))
+        let full = json::set(with_pending, "pending_expires", json::integer(s.pending_expires))
         arr = json::array_push(arr, full)
         i = i + 1
     }
@@ -1285,6 +1440,8 @@ fn read_sessions_unlocked(state: ChatState) -> Result<auth::SessionStore, String
         let created = json_int_field(rows[i], "created_at")
         let last_seen = json_int_field(rows[i], "last_seen")
         let expires = json_int_field(rows[i], "expires_at")
+        let pending_user = json_string_field(rows[i], "pending_user")
+        let pending_expires = json_int_field(rows[i], "pending_expires")
         if len(id) > 0 && len(csrf) > 0 {
             push(
                 store.entries,
@@ -1295,6 +1452,8 @@ fn read_sessions_unlocked(state: ChatState) -> Result<auth::SessionStore, String
                     created_at: created,
                     last_seen: last_seen,
                     expires_at: expires,
+                    pending_user: pending_user,
+                    pending_expires: pending_expires,
                 },
             )
         }
@@ -1451,6 +1610,185 @@ fn store_create_session(
         return Result::Err(error)
     }
     return Result::Ok(SessionCreated { token: token, csrf: csrf })
+}
+
+struct PendingView {
+    found: Bool,
+    username: String,
+    csrf: String,
+}
+
+fn pending_cookie_header(
+    state: ChatState,
+    request: http::Request,
+    token: String,
+    max_age: Int,
+) -> String {
+    let built = http::cookie("velith_2fa", token).with_secure(request_is_https(state, request)).with_max_age(max_age).with_same_site("Lax").header()
+    if built.is_err() {
+        let message = match built {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: pending cookie build failed: " + message)
+        return ""
+    }
+    return built.unwrap_or("")
+}
+
+fn store_mark_pending(
+    state: ChatState,
+    token: String,
+    username: String,
+    ttl_ms: Int,
+) -> Result<Bool, String> {
+    let now = time::now_ms
+    if !state.persist {
+        let idx = auth::lookup_session_index(state.sessions, token, now)
+        if idx < 0 {
+            return Result::Err("pending session missing")
+        }
+        let s = state.sessions.entries[idx]
+        remove_at(state.sessions.entries, idx)
+        insert(
+            state.sessions.entries,
+            idx,
+            auth::Session {
+                id: s.id,
+                username: s.username,
+                csrf: s.csrf,
+                created_at: s.created_at,
+                last_seen: s.last_seen,
+                expires_at: s.expires_at,
+                pending_user: username,
+                pending_expires: now + ttl_ms,
+            },
+        )
+        return Result::Ok(true)
+    }
+    let fd = sessions_lock(state)?
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let idx = auth::lookup_session_index(store, token, now)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return Result::Err("pending session missing")
+    }
+    let s = store.entries[idx]
+    remove_at(store.entries, idx)
+    insert(
+        store.entries,
+        idx,
+        auth::Session {
+            id: s.id,
+            username: s.username,
+            csrf: s.csrf,
+            created_at: s.created_at,
+            last_seen: s.last_seen,
+            expires_at: s.expires_at,
+            pending_user: username,
+            pending_expires: now + ttl_ms,
+        },
+    )
+    let saved = save_sessions_unlocked(state, store)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        let error = match saved {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    return Result::Ok(true)
+}
+
+fn store_create_pending(
+    state: ChatState,
+    username: String,
+    ttl_ms: Int,
+) -> Result<SessionCreated, String> {
+    let created = store_create_session(state, "", true)?
+    let marked = store_mark_pending(state, created.token, username, ttl_ms)
+    if marked.is_err() {
+        let error = match marked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        let ignored = store_destroy_session(state, created.token)
+        return Result::Err(error)
+    }
+    return Result::Ok(created)
+}
+
+/// Look up a pending 2FA login challenge by its raw cookie token. A pending
+/// challenge is a guest session with pending_user set and its own 5 minute
+/// expiry; it never grants a logged-in session.
+fn pending_lookup(state: ChatState, token: String) -> PendingView {
+    let none = PendingView { found: false, username: "", csrf: "" }
+    if len(token) < 32 || len(token) > 128 {
+        return none
+    }
+    let now = time::now_ms
+    if !state.persist {
+        let idx = auth::lookup_session_index(state.sessions, token, now)
+        if idx < 0 {
+            return none
+        }
+        let entry = state.sessions.entries[idx]
+        if len(entry.pending_user) == 0 || now >= entry.pending_expires {
+            return none
+        }
+        return PendingView { found: true, username: entry.pending_user, csrf: entry.csrf }
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "pending lookup", error)
+        return none
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        locked_sessions_error(state, "pending lookup", error)
+        io::unlock_file(fd)
+        return none
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let idx = auth::lookup_session_index(store, token, now)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return none
+    }
+    let entry = store.entries[idx]
+    var view = none
+    if len(entry.pending_user) > 0 && now < entry.pending_expires {
+        view = PendingView { found: true, username: entry.pending_user, csrf: entry.csrf }
+        let saved = save_sessions_unlocked(state, store)
+        if saved.is_err() {
+            let error = match saved {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            print("chat: pending session save failed: " + error)
+        }
+    }
+    io::unlock_file(fd)
+    return view
 }
 
 fn store_rotate_session(
@@ -2211,6 +2549,11 @@ fn admin_ban_post(request: http::Request, state: ChatState) -> http::Response {
             role: old.role,
             banned: true,
             last_seen: old.last_seen,
+            totp_enabled: old.totp_enabled,
+            totp_secret: old.totp_secret,
+            totp_pending: old.totp_pending,
+            totp_last_step: old.totp_last_step,
+            recovery_hashes: old.recovery_hashes,
         },
     )
     let saved = write_accounts(state)
@@ -2311,6 +2654,11 @@ fn admin_unban_post(request: http::Request, state: ChatState) -> http::Response 
             role: old.role,
             banned: false,
             last_seen: old.last_seen,
+            totp_enabled: old.totp_enabled,
+            totp_secret: old.totp_secret,
+            totp_pending: old.totp_pending,
+            totp_last_step: old.totp_last_step,
+            recovery_hashes: old.recovery_hashes,
         },
     )
     let saved = write_accounts(state)
@@ -2424,6 +2772,11 @@ fn account_page(state: ChatState, account: String, csrf: String, message: String
     page = replace(page, "@@USERNAME@@", http::escape_html(account))
     page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
     page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(
+        page,
+        "<p>Rooms:",
+        "<p><a href=\"/account/2fa\">Two-factor authentication</a></p><p>Rooms:",
+    )
     page = replace(page, "@@ROOMS@@", account_rooms_html(state, account))
     page = replace(page, "@@RECENT@@", account_recent_html(state, account))
     return page
@@ -2560,6 +2913,11 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
                 role: new_role,
                 banned: false,
                 last_seen: now,
+                totp_enabled: false,
+                totp_secret: "",
+                totp_pending: "",
+                totp_last_step: -1,
+                recovery_hashes: [],
             },
         )
         let saved = write_accounts(state)
@@ -2701,6 +3059,11 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
                     role: old_account.role,
                     banned: old_account.banned,
                     last_seen: old_account.last_seen,
+                    totp_enabled: old_account.totp_enabled,
+                    totp_secret: old_account.totp_secret,
+                    totp_pending: old_account.totp_pending,
+                    totp_last_step: old_account.totp_last_step,
+                    recovery_hashes: old_account.recovery_hashes,
                 },
             )
             let saved = write_accounts(state)
@@ -2735,6 +3098,36 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         print("chat: login failed ip=" + ip + " failures_left=" + from_int(failed.failures_left))
         return form_page(request, state, login_template(), "Wrong username or password.", 401)
     }
+    if idx >= 0 && state.accounts[idx].totp_enabled {
+        let pending_created = store_create_pending(state, username, 300000)
+        if pending_created.is_err() {
+            let error = match pending_created {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            print("chat: login 2fa pending session failed: " + error)
+            return message_response(
+                503,
+                "Login failed",
+                "The server could not start a session. Try again shortly.",
+            )
+        }
+        let pending = match pending_created {
+            Result::Ok(value) => value,
+            Result::Err(_) => SessionCreated { token: "", csrf: "" },
+        }
+        print("chat: login password ok, 2fa required user=" + username + " ip=" + ip)
+        return pending_page(
+            state,
+            request,
+            twofa_login_template(),
+            pending.csrf,
+            username,
+            "",
+            200,
+            pending.token,
+        )
+    }
     rate_login_success(state, username)
     let marked = lock_users(state)
     if marked.is_ok() {
@@ -2754,6 +3147,11 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
                     role: old_seen.role,
                     banned: old_seen.banned,
                     last_seen: now,
+                    totp_enabled: old_seen.totp_enabled,
+                    totp_secret: old_seen.totp_secret,
+                    totp_pending: old_seen.totp_pending,
+                    totp_last_step: old_seen.totp_last_step,
+                    recovery_hashes: old_seen.recovery_hashes,
                 },
             )
             let saved_seen = write_accounts(state)
@@ -2786,6 +3184,691 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         "/",
         session_cookie_header(state, request, created.token, session_max_age()),
     )
+}
+
+fn pending_page(
+    state: ChatState,
+    request: http::Request,
+    template: String,
+    csrf: String,
+    username: String,
+    message: String,
+    status: Int,
+    pending_token: String,
+) -> http::Response {
+    var page = replace(template, "@@USERNAME@@", http::escape_html(username))
+    page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
+    let resp = http::with_header(
+        http::response(status, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+    let cookie = pending_cookie_header(state, request, pending_token, 300)
+    if len(cookie) > 0 {
+        return http::with_cookie(resp, cookie)
+    }
+    return resp
+}
+
+fn clear_pending_cookie(
+    state: ChatState,
+    request: http::Request,
+    resp: http::Response,
+) -> http::Response {
+    let cookie = pending_cookie_header(state, request, "", 0)
+    if len(cookie) > 0 {
+        return http::with_cookie(resp, cookie)
+    }
+    return resp
+}
+
+fn html_custom_response(page: String, status: Int) -> http::Response {
+    return http::with_header(
+        http::response(status, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+}
+
+fn twofa_enroll_page(account: String, csrf: String, message: String, secret: String) -> String {
+    var page = twofa_enroll_template()
+    page = replace(page, "@@USERNAME@@", http::escape_html(account))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
+    page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@SECRET@@", http::escape_html(secret))
+    return page
+}
+
+fn twofa_enabled_page(
+    account: String,
+    csrf: String,
+    message: String,
+    recovery_left: Int,
+) -> String {
+    var page = twofa_enabled_template()
+    page = replace(page, "@@USERNAME@@", http::escape_html(account))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
+    page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@RECOVERY_LEFT@@", from_int(recovery_left))
+    return page
+}
+
+fn recovery_codes_html(codes: List<String>) -> String {
+    var out = "<ul class=\"recovery-codes\">"
+    var i = 0
+    while i < len(codes) {
+        out = out + "<li><code>" + http::escape_html(codes[i]) + "</code></li>"
+        i = i + 1
+    }
+    out = out + "</ul>"
+    return out
+}
+
+fn twofa_recovery_page(
+    account: String,
+    csrf: String,
+    message: String,
+    codes: List<String>,
+) -> String {
+    var page = twofa_recovery_template()
+    page = replace(page, "@@USERNAME@@", http::escape_html(account))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
+    page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@CODES@@", recovery_codes_html(codes))
+    return page
+}
+
+fn login_2fa_get(request: http::Request, state: ChatState) -> http::Response {
+    let token = request.cookie("velith_2fa")
+    let pending = pending_lookup(state, token)
+    if !pending.found {
+        return redirect_response("/login", "")
+    }
+    return pending_page(
+        state,
+        request,
+        twofa_login_template(),
+        pending.csrf,
+        pending.username,
+        "",
+        200,
+        token,
+    )
+}
+
+fn account_2fa_get(request: http::Request, state: ChatState) -> http::Response {
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: 2fa page failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let account = account_copy(state.accounts[idx])
+    if account.totp_enabled {
+        let left = len(account.recovery_hashes)
+        io::unlock_file(fd)
+        return html_custom_response(twofa_enabled_page(view.username, view.csrf, "", left), 200)
+    }
+    var secret = account.totp_pending
+    if len(secret) == 0 {
+        let generated = totp::generate_secret
+        if generated.is_err() {
+            let error = match generated {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            io::unlock_file(fd)
+            print("chat: 2fa secret generation failed: " + error)
+            return message_response(
+                500,
+                "Two-factor authentication",
+                "The server could not start enrolment.",
+            )
+        }
+        secret = generated.unwrap_or("")
+        remove_at(state.accounts, idx)
+        insert(state.accounts, idx, account_with_pending(account, secret))
+        let saved = write_accounts(state)
+        if saved.is_err() {
+            io::unlock_file(fd)
+            print("chat: 2fa enrolment save failed")
+            return message_response(
+                500,
+                "Two-factor authentication",
+                "The server could not save the enrolment.",
+            )
+        }
+        print("chat: 2fa enrolment started user=" + view.username)
+    }
+    io::unlock_file(fd)
+    return html_custom_response(twofa_enroll_page(view.username, view.csrf, "", secret), 200)
+}
+
+fn account_2fa_confirm_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "2fa confirm")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "2fa confirm")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    if form.count("code") != 1 {
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Enter the 6-digit code from your authenticator app.",
+        )
+    }
+    let code = trim(form.first("code"))
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: 2fa confirm failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let account = account_copy(state.accounts[idx])
+    if account.totp_enabled {
+        let left = len(account.recovery_hashes)
+        io::unlock_file(fd)
+        return html_custom_response(
+            twofa_enabled_page(
+                view.username,
+                view.csrf,
+                "Two-factor authentication is already on.",
+                left,
+            ),
+            200,
+        )
+    }
+    if len(account.totp_pending) == 0 {
+        io::unlock_file(fd)
+        return redirect_response("/account/2fa", "")
+    }
+    let check = totp::verify_code(account.totp_pending, code, time::now_secs, 30, 6, "SHA1", -1)
+    var ok = false
+    var step = -1
+    if check.is_ok() {
+        let tr = check.unwrap_or(totp::TotpResult { ok: false, step: -1, delta: 0 })
+        ok = tr.ok
+        step = tr.step
+    }
+    if !ok {
+        io::unlock_file(fd)
+        print("chat: 2fa confirm rejected user=" + view.username)
+        return html_custom_response(
+            twofa_enroll_page(
+                view.username,
+                view.csrf,
+                "Wrong code. Check the time on your phone and try again.",
+                account.totp_pending,
+            ),
+            401,
+        )
+    }
+    let generated = totp::generate_recovery_codes(10)
+    if generated.is_err() {
+        let error = match generated {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        print("chat: 2fa recovery generation failed: " + error)
+        return message_response(
+            500,
+            "Two-factor authentication",
+            "The server could not create recovery codes.",
+        )
+    }
+    let codes = generated.unwrap_or([])
+    var hashes: List<String> = []
+    var ci = 0
+    while ci < len(codes) {
+        push(hashes, totp::hash_recovery_code(view.username, codes[ci]))
+        ci = ci + 1
+    }
+    remove_at(state.accounts, idx)
+    insert(state.accounts, idx, account_with_enabled(account, hashes, step))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: 2fa enable save failed")
+        return message_response(
+            500,
+            "Two-factor authentication",
+            "The server could not save the account.",
+        )
+    }
+    print("chat: 2fa enabled user=" + view.username + " recovery_codes=10")
+    return html_custom_response(
+        twofa_recovery_page(
+            view.username,
+            view.csrf,
+            "Two-factor authentication is on. Save these recovery codes now; they are shown once.",
+            codes,
+        ),
+        200,
+    )
+}
+
+fn account_2fa_qr_get(request: http::Request, state: ChatState) -> http::Response {
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return http::text_response(404, "not found")
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        return http::text_response(503, "busy")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return http::text_response(404, "not found")
+    }
+    let secret = state.accounts[idx].totp_pending
+    io::unlock_file(fd)
+    if len(secret) == 0 {
+        return http::text_response(404, "not found")
+    }
+    let uri = totp::otpauth_uri("Velith", view.username, secret, "SHA1", 6, 30)
+    let svg = qr::qr_svg(uri, 4, 4)
+    if svg.is_err() {
+        return http::text_response(500, "qr failed")
+    }
+    return http::with_header(
+        http::response(200, svg.unwrap_or("")),
+        "content-type",
+        "image/svg+xml; charset=utf-8",
+    )
+}
+
+fn account_2fa_disable_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "2fa disable")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "2fa disable")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    if form.count("password") != 1 || form.count("code") != 1 {
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Turning off two-factor authentication needs your password and a current code.",
+        )
+    }
+    let password = form.first("password")
+    let code = trim(form.first("code"))
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: 2fa disable failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let account = account_copy(state.accounts[idx])
+    if !account.totp_enabled {
+        io::unlock_file(fd)
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Two-factor authentication is not on.",
+        )
+    }
+    let pw_check = auth::verify_password(password, account.stored_hash)
+    var password_ok = false
+    if pw_check.is_ok() {
+        password_ok = pw_check.unwrap_or(auth::VerifyResult { ok: false, needs_rehash: false }).ok
+    }
+    var mode = ""
+    var new_step = account.totp_last_step
+    var new_hashes = account.recovery_hashes
+    if password_ok {
+        let totp_res = totp::verify_code(
+            account.totp_secret,
+            code,
+            time::now_secs,
+            30,
+            6,
+            "SHA1",
+            account.totp_last_step,
+        )
+        if totp_res.is_ok() {
+            let tr = totp_res.unwrap_or(totp::TotpResult { ok: false, step: -1, delta: 0 })
+            if tr.ok {
+                mode = "totp"
+                new_step = tr.step
+            }
+        }
+        if len(mode) == 0 {
+            let ri = totp::find_recovery_hash(view.username, code, account.recovery_hashes)
+            if ri >= 0 {
+                mode = "recovery"
+                remove_at(new_hashes, ri)
+            }
+        }
+    }
+    if len(mode) == 0 {
+        io::unlock_file(fd)
+        print("chat: 2fa disable rejected user=" + view.username)
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            403,
+            "Password or code is wrong; two-factor authentication stays on.",
+        )
+    }
+    remove_at(state.accounts, idx)
+    insert(state.accounts, idx, account_with_disabled(account))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: 2fa disable save failed user=" + view.username)
+        return message_response(
+            500,
+            "Two-factor authentication",
+            "The server could not save the account.",
+        )
+    }
+    print("chat: 2fa disabled user=" + view.username + " mode=" + mode)
+    return account_response(
+        request,
+        state,
+        view.username,
+        view.csrf,
+        200,
+        "Two-factor authentication disabled.",
+    )
+}
+
+fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "login 2fa")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let token = request.cookie("velith_2fa")
+    let pending = pending_lookup(state, token)
+    if !pending.found {
+        let resp = message_response(400, "Login code expired", "Start again from the login page.")
+        return clear_pending_cookie(state, request, resp)
+    }
+    var provided = ""
+    if form.count("csrf_token") == 1 {
+        provided = form.first("csrf_token")
+    }
+    if !auth::verify_csrf_token(pending.csrf, provided) {
+        print("chat: login 2fa csrf rejected user=" + pending.username)
+        return pending_page(
+            state,
+            request,
+            twofa_login_template(),
+            pending.csrf,
+            pending.username,
+            "The form token is missing or wrong. Reload and try again.",
+            403,
+            token,
+        )
+    }
+    if form.count("code") != 1 {
+        return pending_page(
+            state,
+            request,
+            twofa_login_template(),
+            pending.csrf,
+            pending.username,
+            "Enter a code.",
+            400,
+            token,
+        )
+    }
+    let username = pending.username
+    let ip = short_ip(client_ip(request))
+    let now = time::now_ms
+    let attempt_limit = rate_count(state, "login-attempt-ip:" + ip, 60000, 20, now)
+    if len(attempt_limit.error) > 0 {
+        print("chat: login 2fa rate limit failed ip=" + ip + ": " + attempt_limit.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !attempt_limit.allowed {
+        let seconds = (attempt_limit.retry_after_ms + 999) / 1000
+        print("chat: login 2fa rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        var resp = message_response(
+            429,
+            "Too many attempts",
+            "Too many login attempts from this address. Try again in " + from_int(seconds) +
+                " seconds.",
+        )
+        resp = http::with_header(resp, "retry-after", from_int(seconds))
+        return clear_pending_cookie(state, request, resp)
+    }
+    let checked = rate_login_locked(state, ip, username, now)
+    if len(checked.error) > 0 {
+        print("chat: login 2fa lock check failed ip=" + ip + ": " + checked.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !checked.allowed {
+        let seconds = (checked.retry_after_ms + 999) / 1000
+        let ignored = store_destroy_session(state, token)
+        print(
+            "chat: login 2fa locked user=" + username + " ip=" + ip + " retry_after=" +
+                from_int(seconds) +
+                "s",
+        )
+        var resp = message_response(
+            429,
+            "Too many attempts",
+            "Too many failed logins. Try again in " + from_int(seconds) + " seconds.",
+        )
+        resp = http::with_header(resp, "retry-after", from_int(seconds))
+        return clear_pending_cookie(state, request, resp)
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: login 2fa failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        let ignored_tok = store_destroy_session(state, token)
+        let resp = message_response(400, "Login code expired", "Start again from the login page.")
+        return clear_pending_cookie(state, request, resp)
+    }
+    let account = account_copy(state.accounts[idx])
+    if account.banned {
+        io::unlock_file(fd)
+        let ignored_tok = store_destroy_session(state, token)
+        print("chat: login 2fa refused: banned user=" + username + " ip=" + ip)
+        let resp = message_response(403, "Account banned", "This account is banned.")
+        return clear_pending_cookie(state, request, resp)
+    }
+    if !account.totp_enabled {
+        io::unlock_file(fd)
+        let ignored_tok = store_destroy_session(state, token)
+        return clear_pending_cookie(state, request, redirect_response("/login", ""))
+    }
+    let code = trim(form.first("code"))
+    let totp_res = totp::verify_code(
+        account.totp_secret,
+        code,
+        time::now_secs,
+        30,
+        6,
+        "SHA1",
+        account.totp_last_step,
+    )
+    var mode = ""
+    var used_step = account.totp_last_step
+    var recovery_index = -1
+    if totp_res.is_ok() {
+        let tr = totp_res.unwrap_or(totp::TotpResult { ok: false, step: -1, delta: 0 })
+        if tr.ok {
+            mode = "totp"
+            used_step = tr.step
+        }
+    }
+    if len(mode) == 0 {
+        let ri = totp::find_recovery_hash(username, code, account.recovery_hashes)
+        if ri >= 0 {
+            mode = "recovery"
+            recovery_index = ri
+        }
+    }
+    if len(mode) == 0 {
+        io::unlock_file(fd)
+        let failed = rate_login_failure(state, ip, username, now)
+        if len(failed.error) > 0 {
+            print("chat: login 2fa failure record failed ip=" + ip + ": " + failed.error)
+            return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+        }
+        if !failed.allowed {
+            let seconds = (failed.retry_after_ms + 999) / 1000
+            let ignored_tok = store_destroy_session(state, token)
+            print(
+                "chat: login 2fa locked user=" + username + " ip=" + ip + " retry_after=" +
+                    from_int(seconds) +
+                    "s",
+            )
+            var resp = message_response(
+                429,
+                "Too many attempts",
+                "Too many failed logins. Try again in " + from_int(seconds) + " seconds.",
+            )
+            resp = http::with_header(resp, "retry-after", from_int(seconds))
+            return clear_pending_cookie(state, request, resp)
+        }
+        print(
+            "chat: login 2fa failed user=" + username + " ip=" + ip + " failures_left=" +
+                from_int(failed.failures_left),
+        )
+        return pending_page(
+            state,
+            request,
+            twofa_login_template(),
+            pending.csrf,
+            username,
+            "Wrong code.",
+            401,
+            token,
+        )
+    }
+    var new_hashes = account.recovery_hashes
+    if recovery_index >= 0 {
+        remove_at(new_hashes, recovery_index)
+    }
+    remove_at(state.accounts, idx)
+    insert(state.accounts, idx, account_with_2fa_use(account, used_step, new_hashes))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: login 2fa account save failed user=" + username)
+        return message_response(
+            503,
+            "Login failed",
+            "The server could not save the account. Try again shortly.",
+        )
+    }
+    let ignored_tok = store_destroy_session(state, token)
+    let created_res = store_create_session(state, username, false)
+    if created_res.is_err() {
+        let error = match created_res {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: login 2fa session failed: " + error)
+        return message_response(
+            503,
+            "Login failed",
+            "The server could not start a session. Try again shortly.",
+        )
+    }
+    let created = match created_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionCreated { token: "", csrf: "" },
+    }
+    rate_login_success(state, username)
+    print("chat: login 2fa ok user=" + username + " mode=" + mode + " ip=" + ip)
+    print("chat: login ok user=" + username)
+    var resp = http::with_header(http::response(303, ""), "location", "/")
+    resp = http::with_cookie(
+        resp,
+        session_cookie_header(state, request, created.token, session_max_age()),
+    )
+    resp = clear_pending_cookie(state, request, resp)
+    return resp
 }
 
 fn logout_post(request: http::Request, state: ChatState) -> http::Response {
@@ -2944,6 +4027,11 @@ fn account_password_post(request: http::Request, state: ChatState) -> http::Resp
             role: old_account.role,
             banned: old_account.banned,
             last_seen: old_account.last_seen,
+            totp_enabled: old_account.totp_enabled,
+            totp_secret: old_account.totp_secret,
+            totp_pending: old_account.totp_pending,
+            totp_last_step: old_account.totp_last_step,
+            recovery_hashes: old_account.recovery_hashes,
         },
     )
     let saved = write_accounts(state)
@@ -3553,7 +4641,7 @@ fn configured_data_dir() -> String {
 }
 
 fn dummy_hash() -> String {
-    return "pbkdf2-sha256$210000$00000000000000000000000000000000$66cbd6a429fb1bb5bb942f87d5810538267b98077b42e2d769f4cfeeca53538a"
+    return "$argon2id$v=19$m=65536,t=3,p=1$wCBNRpXv3EBAt7HnerjMqA$uF2u0qi6oYWlYPlyCY71bCxe3rP9YKt6MUZcnDw3pHM"
 }
 
 fn health(request: http::Request, state: ChatState) -> http::Response {
@@ -3721,6 +4809,24 @@ fn main() {
     fn account_delete_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, account_delete_post(request, state))
     }
+    fn login_2fa_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, login_2fa_get(request, state))
+    }
+    fn login_2fa_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, login_2fa_post(request, state))
+    }
+    fn account_2fa_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_2fa_get(request, state))
+    }
+    fn account_2fa_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_2fa_confirm_post(request, state))
+    }
+    fn account_2fa_qr(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_2fa_qr_get(request, state))
+    }
+    fn account_2fa_disable_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_2fa_disable_post(request, state))
+    }
     fn admin_page_get(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_get(request, state))
     }
@@ -3778,6 +4884,12 @@ fn main() {
         s.route("POST", "/account/password", account_password_submit)
         s.route("POST", "/account/logout-all", account_logout_all_submit)
         s.route("POST", "/account/delete", account_delete_submit)
+        s.route("GET", "/account/2fa", account_2fa_page)
+        s.route("POST", "/account/2fa", account_2fa_submit)
+        s.route("GET", "/account/2fa/qr.svg", account_2fa_qr)
+        s.route("POST", "/account/2fa/disable", account_2fa_disable_submit)
+        s.route("GET", "/login/2fa", login_2fa_page)
+        s.route("POST", "/login/2fa", login_2fa_submit)
         s.route("GET", "/admin", admin_page_get)
         s.route("POST", "/admin/ban", admin_ban_submit)
         s.route("POST", "/admin/unban", admin_unban_submit)
@@ -3817,6 +4929,12 @@ fn main() {
     s.route("POST", "/account/password", account_password_submit)
     s.route("POST", "/account/logout-all", account_logout_all_submit)
     s.route("POST", "/account/delete", account_delete_submit)
+    s.route("GET", "/account/2fa", account_2fa_page)
+    s.route("POST", "/account/2fa", account_2fa_submit)
+    s.route("GET", "/account/2fa/qr.svg", account_2fa_qr)
+    s.route("POST", "/account/2fa/disable", account_2fa_disable_submit)
+    s.route("GET", "/login/2fa", login_2fa_page)
+    s.route("POST", "/login/2fa", login_2fa_submit)
     s.route("GET", "/admin", admin_page_get)
     s.route("POST", "/admin/ban", admin_ban_submit)
     s.route("POST", "/admin/unban", admin_unban_submit)
@@ -3861,8 +4979,24 @@ fn account_template() -> String {
     return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Account · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Account: @@USERNAME@@</h1>\n <p class=\"msg\">@@MESSAGE@@</p>\n <p>Rooms: @@ROOMS@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Sessions and CSRF tokens are stored in sessions.json.</p>\n <section>\n  <h2>Change password</h2>\n  <p>You must prove your current password. Other sessions are logged out; this session stays signed in.</p>\n  <form method=\"post\" action=\"/account/password\">\n   @@CSRF@@\n   <label for=\"current_password\">Current password</label>\n   <input id=\"current_password\" name=\"current_password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"new_password\">New password</label>\n   <input id=\"new_password\" name=\"new_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <label for=\"confirm_password\">Confirm new password</label>\n   <input id=\"confirm_password\" name=\"confirm_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <button type=\"submit\">Change password</button>\n  </form>\n </section>\n <section>\n  <h2>Log out everywhere</h2>\n  <p>Ends every session for this account, including this one, on every server process that shares this data directory.</p>\n  <form method=\"post\" action=\"/account/logout-all\">\n   @@CSRF@@\n   <button type=\"submit\" class=\"ghost\">Log out everywhere</button>\n  </form>\n </section>\n <section>\n  <h2>Delete account</h2>\n  <p><b>Deleting removes your account, all sessions, room memberships, and removes your messages from the room history.</b> This cannot be undone.</p>\n  <form method=\"post\" action=\"/account/delete\">\n   @@CSRF@@\n   <label for=\"delete_password\">Confirm your password</label>\n   <input id=\"delete_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <button type=\"submit\" class=\"danger\">Delete account</button>\n  </form>\n </section>\n <section>\n  <h2>Your recent messages</h2>\n  @@RECENT@@\n </section>\n <div class=\"links\"><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
+fn twofa_login_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor code · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor code</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. Enter the 6-digit code from your authenticator app, or one of your single-use recovery codes.</p>\n <form method=\"post\" action=\"/login/2fa\">\n  @@CSRF@@\n  <label for=\"code\">Authenticator code or recovery code</label>\n  <input id=\"code\" name=\"code\" maxlength=\"32\" autocomplete=\"one-time-code\" autofocus required>\n  <button type=\"submit\">Verify and log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">This code step has its own short-lived session. It expires in 5 minutes. Wrong codes count toward the same login rate limits as a wrong password.</p>\n <div class=\"links\"><a href=\"/login\">Start over</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn twofa_enroll_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor authentication · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor authentication</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Set up an authenticator app</h2>\n  <p>Add this account to your authenticator app by scanning the QR code, or enter the secret by hand. Then enter the 6-digit code the app shows to confirm.</p>\n  <p>Secret: <code>@@SECRET@@</code></p>\n  <img src=\"/account/2fa/qr.svg\" alt=\"QR code for the Velith two-factor authenticator secret\" width=\"196\" height=\"196\">\n  <form method=\"post\" action=\"/account/2fa\">\n   @@CSRF@@\n   <label for=\"code\">6-digit code</label>\n   <input id=\"code\" name=\"code\" maxlength=\"12\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required>\n   <button type=\"submit\">Turn on two-factor authentication</button>\n  </form>\n </section>\n <p class=\"note\">The secret is stored in users.json on the server. Recovery codes are shown once after you confirm, and only their hashes are stored. If you lose your authenticator and recovery codes you cannot log in; there is no password reset or account recovery yet.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn twofa_enabled_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor authentication · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor authentication</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Two-factor authentication is on</h2>\n  <p>Logging in needs your password and then a 6-digit code from your authenticator app, or one of your single-use recovery codes.</p>\n  <p>Unused recovery codes: <b>@@RECOVERY_LEFT@@</b></p>\n </section>\n <section>\n  <h2>Turn off two-factor authentication</h2>\n  <p>This needs both proofs: your password and a current authenticator code or an unused recovery code.</p>\n  <form method=\"post\" action=\"/account/2fa/disable\">\n   @@CSRF@@\n   <label for=\"disable_password\">Password</label>\n   <input id=\"disable_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"disable_code\">Current code or recovery code</label>\n   <input id=\"disable_code\" name=\"code\" maxlength=\"32\" autocomplete=\"one-time-code\" required>\n   <button type=\"submit\" class=\"danger\">Turn off two-factor authentication</button>\n  </form>\n </section>\n <p class=\"note\">Recovery codes are the only way back in if you lose your phone, and each works once. There is no email verification and no password reset yet.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn twofa_recovery_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Recovery codes · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Recovery codes</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Your recovery codes</h2>\n  <p>Each code works once at the login code step. They are shown only on this page, only this time. Store them somewhere safe and offline.</p>\n  @@CODES@@\n </section>\n <p class=\"note\">Only hashes of the recovery codes are stored on the server. If you do not save them now you must turn two-factor authentication off and on again to get new ones.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
 fn admin_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no audit trail yet, no role editing, no password reset, no email verification and no 2FA.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no audit trail yet, no role editing, no password reset and no email verification. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {

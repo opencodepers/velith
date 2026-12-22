@@ -1,0 +1,328 @@
+// std/argon2: Argon2 v1.3 (RFC 9106) password records (v0.49).
+//
+// Native builds only: the compression function runs in the native C runtime
+// fast path (crypto::argon2_native). On Wasm the import compiles and the first
+// call that needs it gives E0401, like PBKDF2 password hashing.
+//
+// Public format (PHC string):
+//   $argon2id$v=19$m=65536,t=3,p=1$<salt b64>$<hash b64>
+// Default parameters: 64 MiB memory, 3 iterations, parallelism 1, 32-byte
+// tag, 16-byte random salt. Argon2i and Argon2d records also verify when the
+// record names them; new records are always Argon2id.
+import std::crypto as c
+
+fn default_memory_kib() -> Int {
+    return 65536
+}
+
+fn default_iterations() -> Int {
+    return 3
+}
+
+fn default_parallelism() -> Int {
+    return 1
+}
+
+fn default_tag_len() -> Int {
+    return 32
+}
+
+fn default_salt_len() -> Int {
+    return 16
+}
+
+fn password_max_length() -> Int {
+    return 1024
+}
+
+fn variant_id() -> Int {
+    return 2
+}
+
+fn variant_id_to_name(variant: Int) -> String {
+    if variant == 0 {
+        return "argon2d"
+    }
+    if variant == 1 {
+        return "argon2i"
+    }
+    if variant == 2 {
+        return "argon2id"
+    }
+    return ""
+}
+
+fn variant_name_to_id(name: String) -> Int {
+    if name == "argon2id" {
+        return 2
+    }
+    if name == "argon2i" {
+        return 1
+    }
+    if name == "argon2d" {
+        return 0
+    }
+    return -1
+}
+
+fn b64_no_pad(data: List<Int>) -> String {
+    var text = c::base64_encode(data)
+    while len(text) > 0 && slice(text, len(text) - 1, len(text)) == "=" {
+        text = slice(text, 0, len(text) - 1)
+    }
+    return text
+}
+
+fn b64_pad_decode(text: String) -> Result<List<Int>, String> {
+    let n = len(text)
+    if n == 0 {
+        return Result::Err("argon2: empty base64 field")
+    }
+    var i = 0
+    while i < n {
+        let code = byte_at(text, i)
+        let ok = code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 ||
+            code == 43 ||
+            code == 47
+        if !ok {
+            return Result::Err("argon2: invalid base64 character in PHC record")
+        }
+        i = i + 1
+    }
+    if n % 4 == 1 {
+        return Result::Err("argon2: invalid base64 length in PHC record")
+    }
+    var padded = text
+    while len(padded) % 4 != 0 {
+        padded = padded + "="
+    }
+    return c::base64_decode(padded)
+}
+
+/// Raw Argon2 bytes. variant: 0 = Argon2d, 1 = Argon2i, 2 = Argon2id.
+fn hash_raw(
+    password: List<Int>,
+    salt: List<Int>,
+    secret: List<Int>,
+    ad: List<Int>,
+    memory_kib: Int,
+    iterations: Int,
+    parallelism: Int,
+    tag_len: Int,
+    variant: Int,
+) -> Result<List<Int>, String> {
+    return c::argon2_native(
+        password,
+        salt,
+        secret,
+        ad,
+        memory_kib,
+        iterations,
+        parallelism,
+        tag_len,
+        variant,
+    )
+}
+
+/// Encode a PHC string from explicit raw inputs. Used by tests and tools.
+fn phc_encode(
+    variant: Int,
+    memory_kib: Int,
+    iterations: Int,
+    parallelism: Int,
+    salt: List<Int>,
+    tag: List<Int>,
+) -> Result<String, String> {
+    let name = variant_id_to_name(variant)
+    if len(name) == 0 {
+        return Result::Err("argon2: variant must be 0 (argon2d), 1 (argon2i) or 2 (argon2id)")
+    }
+    return Result::Ok(
+        "$" + name + "$v=19$m=" + from_int(memory_kib) + ",t=" + from_int(iterations) + ",p=" +
+            from_int(parallelism) +
+            "$" +
+            b64_no_pad(salt) +
+            "$" +
+            b64_no_pad(tag),
+    )
+}
+
+struct Argon2Verify {
+    ok: Bool,
+    needs_rehash: Bool,
+}
+
+struct ParsedArgon2 {
+    variant: Int,
+    memory_kib: Int,
+    iterations: Int,
+    parallelism: Int,
+    salt: List<Int>,
+    tag: List<Int>,
+}
+
+fn parse_uint_field(text: String, prefix: String) -> Result<Int, String> {
+    if !starts_with(text, prefix) {
+        return Result::Err("argon2: bad parameter `" + text + "` in PHC record")
+    }
+    let raw = slice(text, len(prefix), len(text))
+    if len(raw) == 0 {
+        return Result::Err("argon2: empty integer in PHC record")
+    }
+    var i = 0
+    while i < len(raw) {
+        let code = byte_at(raw, i)
+        if code < 48 || code > 57 {
+            return Result::Err("argon2: bad integer `" + raw + "` in PHC record")
+        }
+        i = i + 1
+    }
+    let parsed = parse_int(raw)
+    if parsed.is_err() {
+        return Result::Err("argon2: bad integer `" + raw + "` in PHC record")
+    }
+    return Result::Ok(parsed.unwrap_or(0))
+}
+
+fn parse_phc(stored: String) -> Result<ParsedArgon2, String> {
+    let parts = split(stored, "$")
+    if len(parts) != 6 || len(parts[0]) != 0 {
+        return Result::Err(
+            "auth: unknown password format (expected PHC $argon2id$v=19$m=...,t=...,p=...$salt$hash)",
+        )
+    }
+    let variant = variant_name_to_id(parts[1])
+    if variant < 0 {
+        return Result::Err("auth: unknown password algorithm `" + parts[1] + "`")
+    }
+    if parts[2] != "v=19" {
+        return Result::Err("argon2: unsupported version `" + parts[2] + "` (only v=19)")
+    }
+    let params = split(parts[3], ",")
+    if len(params) != 3 {
+        return Result::Err("argon2: expected m=...,t=...,p=... parameters")
+    }
+    let memory = parse_uint_field(params[0], "m=")?
+    let iterations = parse_uint_field(params[1], "t=")?
+    let parallelism = parse_uint_field(params[2], "p=")?
+    let salt = b64_pad_decode(parts[4])?
+    let tag = b64_pad_decode(parts[5])?
+    if len(salt) < 8 || len(salt) > 64 {
+        return Result::Err("argon2: salt length out of range in PHC record")
+    }
+    if len(tag) < 4 || len(tag) > 64 {
+        return Result::Err("argon2: hash length out of range in PHC record")
+    }
+    return Result::Ok(
+        ParsedArgon2 {
+            variant: variant,
+            memory_kib: memory,
+            iterations: iterations,
+            parallelism: parallelism,
+            salt: salt,
+            tag: tag,
+        },
+    )
+}
+
+/// Hash a password with Argon2id and the server default cost (m=64 MiB, t=3, p=1).
+/// Returns a PHC string: $argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>.
+fn hash_password(password: String) -> Result<String, String> {
+    if len(password) > password_max_length() {
+        return Result::Err(
+            "auth: password is longer than " + from_int(password_max_length()) + " bytes",
+        )
+    }
+    let salt = c::random_bytes(default_salt_len())?
+    let derived = hash_raw(
+        c::bytes_from_string(password),
+        salt,
+        [],
+        [],
+        default_memory_kib(),
+        default_iterations(),
+        default_parallelism(),
+        default_tag_len(),
+        variant_id(),
+    )?
+    return phc_encode(
+        variant_id(),
+        default_memory_kib(),
+        default_iterations(),
+        default_parallelism(),
+        salt,
+        derived,
+    )
+}
+
+/// Hash with explicit salt and parameters. Mostly for tests and offline tools.
+fn hash_password_params(
+    password: String,
+    salt: List<Int>,
+    memory_kib: Int,
+    iterations: Int,
+    parallelism: Int,
+    variant: Int,
+) -> Result<String, String> {
+    if len(password) > password_max_length() {
+        return Result::Err(
+            "auth: password is longer than " + from_int(password_max_length()) + " bytes",
+        )
+    }
+    if len(salt) < 8 || len(salt) > 64 {
+        return Result::Err("argon2: salt must be 8..64 bytes")
+    }
+    let derived = hash_raw(
+        c::bytes_from_string(password),
+        salt,
+        [],
+        [],
+        memory_kib,
+        iterations,
+        parallelism,
+        default_tag_len(),
+        variant,
+    )?
+    return phc_encode(variant, memory_kib, iterations, parallelism, salt, derived)
+}
+
+fn needs_rehash(parsed: ParsedArgon2) -> Bool {
+    if parsed.variant != variant_id() {
+        return true
+    }
+    if parsed.memory_kib < default_memory_kib() {
+        return true
+    }
+    if parsed.iterations < default_iterations() {
+        return true
+    }
+    if parsed.parallelism != default_parallelism() {
+        return true
+    }
+    if len(parsed.tag) != default_tag_len() {
+        return true
+    }
+    return false
+}
+
+/// Verify a PHC Argon2 record. Unknown formats are Result::Err; a wrong
+/// password is Result::Ok with ok=false. The compare is constant-time.
+fn verify_password(password: String, stored: String) -> Result<Argon2Verify, String> {
+    let parsed = parse_phc(stored)?
+    if len(password) > password_max_length() {
+        return Result::Ok(Argon2Verify { ok: false, needs_rehash: false })
+    }
+    let derived = hash_raw(
+        c::bytes_from_string(password),
+        parsed.salt,
+        [],
+        [],
+        parsed.memory_kib,
+        parsed.iterations,
+        parsed.parallelism,
+        len(parsed.tag),
+        parsed.variant,
+    )?
+    let ok = c::constant_time_eq(derived, parsed.tag)
+    return Result::Ok(Argon2Verify { ok: ok, needs_rehash: ok && needs_rehash(parsed) })
+}

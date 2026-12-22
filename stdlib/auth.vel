@@ -1,4 +1,4 @@
-// std/auth: password hashing, sessions, CSRF tokens and login rate limits (v0.47).
+// std/auth: password hashing, sessions, CSRF tokens and login rate limits (v0.49).
 //
 // Native builds only for password hashing and session tokens: they need
 // crypto::random_bytes (the operating system random source) and the native
@@ -29,6 +29,7 @@
 // through a locked file, not a database. No password reset, email or 2FA. See
 // docs/auth.html and docs/spec/23-auth.md.
 import std::crypto as c
+import std::argon2 as a2
 
 // ---- password hashing ----
 /// Default PBKDF2-HMAC-SHA256 iteration count for new password records.
@@ -53,10 +54,11 @@ fn iterations_max() -> Int {
     return 10000000
 }
 
-/// Hash a password with a fresh random salt and the default iteration count.
-/// Stored format: "pbkdf2-sha256$<iterations>$<salt hex>$<hash hex>".
+/// Hash a password with the default Argon2id record (v0.49):
+/// "$argon2id$v=19$m=65536,t=3,p=1$<salt>$<hash>". PBKDF2 records still
+/// verify and report needs_rehash so login can upgrade them.
 fn hash_password(password: String) -> Result<String, String> {
-    return hash_password_with(password, default_iterations())
+    return a2::hash_password(password)
 }
 
 /// Hash a password with an explicit iteration count (tests and rehash paths).
@@ -133,6 +135,10 @@ fn parse_password_record(stored: String) -> Result<ParsedPassword, String> {
 /// any length does the same hash work. needs_rehash is true when the password
 /// matched and the stored iteration count is below default_iterations().
 fn verify_password(password: String, stored: String) -> Result<VerifyResult, String> {
+    if starts_with(stored, "$argon2") {
+        let checked = a2::verify_password(password, stored)?
+        return Result::Ok(VerifyResult { ok: checked.ok, needs_rehash: checked.needs_rehash })
+    }
     let record = parse_password_record(stored)?
     if len(password) > password_max_length() {
         return Result::Ok(VerifyResult { ok: false, needs_rehash: false })
@@ -144,9 +150,8 @@ fn verify_password(password: String, stored: String) -> Result<VerifyResult, Str
         hash_bytes(),
     )?
     let ok = c::constant_time_eq(derived, record.hash)
-    return Result::Ok(
-        VerifyResult { ok: ok, needs_rehash: ok && record.iterations < default_iterations() },
-    )
+    // PBKDF2 records always ask for a rehash now: the default is Argon2id.
+    return Result::Ok(VerifyResult { ok: ok, needs_rehash: ok })
 }
 
 // ---- base64url tokens ----
@@ -212,6 +217,8 @@ struct Session {
     created_at: Int,
     last_seen: Int,
     expires_at: Int,
+    pending_user: String,
+    pending_expires: Int,
 }
 
 /// A fresh 256-bit base64url token (43 characters) from OS random bytes.
@@ -323,6 +330,8 @@ fn create_session(store: SessionStore, username: String, now_ms: Int) -> Result<
             created_at: now_ms,
             last_seen: now_ms,
             expires_at: now_ms + store.absolute_ms[0],
+            pending_user: "",
+            pending_expires: 0,
         },
     )
     return Result::Ok(token)
@@ -362,6 +371,8 @@ fn lookup_session_index(store: SessionStore, token: String, now_ms: Int) -> Int 
                     created_at: session.created_at,
                     last_seen: now_ms,
                     expires_at: session.expires_at,
+                    pending_user: session.pending_user,
+                    pending_expires: session.pending_expires,
                 },
             )
             return i
