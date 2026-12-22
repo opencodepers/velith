@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HTTPS server · Velith std/http</title>
-  <meta name="description" content="Velith HTTPS server in v0.45.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
+  <meta name="description" content="Velith HTTPS server in v0.46.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -60,24 +60,25 @@
         <a class="rail-btn" href="https.html"><span class="n" aria-hidden="true">09</span>HTTPS client</a>
         <a class="rail-btn" href="serve.html"><span class="n" aria-hidden="true">10</span>velith serve</a>
         <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">11</span>Deploy guide</a>
+        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">12</span>Accounts and auth</a>
       </nav>
       <div class="rail-foot">
         <code>velith cert self-signed</code> then <code>std/http</code> over <code>std/tls_server</code> and <code>std/net</code>.<br>
         Self-signed certificates are for localhost only. Other machines will not trust them.<br>
         <a href="https.html">HTTPS client</a> · <a href="tls.html#server">TLS 1.3 server</a> · <a href="tls.html">TLS 1.3</a> · <a href="crypto.html">Cryptography</a> · <a href="index.html">Demos</a><br>
-        <a href="server.html">HTTP server</a> · <a href="serve.html">velith serve</a> · <a href="ws.html">WebSockets</a> · <a href="deploy.html">Deploy guide</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+        <a href="server.html">HTTP server</a> · <a href="serve.html">velith serve</a> · <a href="ws.html">WebSockets</a> · <a href="deploy.html">Deploy guide</a> · <a href="auth.html">Accounts and auth</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / HTTPS server · v0.45.0</p>
+      <p class="kicker">Docs / HTTPS server · v0.46.0</p>
       <h1 class="display">Serve HTTPS, <em>locally.</em></h1>
       <p class="lead">Velith can now serve <code>https://localhost</code> as well as fetch it. <code>velith cert self-signed</code> writes a localhost certificate and key, <code>std/tls_server</code> runs a strict TLS 1.3 handshake over blocking <code>std/net</code>, and <code>std/http</code> reuses the plain HTTP parser and response serializer behind that handshake. One Velith program, three commands, and curl or a browser trusts it after you add the generated certificate.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_server.vel">stdlib/tls_server.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls_server.mjs">scripts/test_tls_server.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/main.vel">examples/https-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/transcript.txt">transcript.txt</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.45.0</span>
+          <span class="label" id="overview-title">What works in v0.46.0</span>
           <span class="meta">server side, native builds</span>
         </div>
         <ul class="app-notes">
@@ -167,6 +168,7 @@ fn main() {
           <li><strong>TLS layer:</strong> <code>tls_server_load_credentials(cert_path, key_path)</code>, <code>tls_server_accept(fd, creds)</code>, <code>tls_server_read</code>, <code>tls_server_send</code>, <code>tls_server_close</code>, and KeyUpdate helpers. Cipher suite 0x1301 only; groups X25519 (0x001d) and P-256 (0x0017) with HelloRetryRequest; signature schemes 0x0403 or 0x0807 according to the key; ALPN <code>http/1.1</code> only when offered.</li>
           <li><strong>HTTP limits:</strong> same as plain HTTP: connection cap 64 (extra connections are closed before the handshake), 5 s idle timeout, keep-alive by default with sequential requests (no pipelining; <code>https_server_once</code> restores one request per connection), and a closing response sends TLS <code>close_notify</code>. Malformed requests get a 400 and a clear <code>https: malformed request:</code> log line.</li>
           <li><strong>Native only:</strong> the HTTPS server path uses sockets through <code>std/net</code>; Wasm builds fail with E0401 naming the native-only call.</li>
+          <li><strong>Cookies and accounts on HTTPS:</strong> <code>std/http</code> parses <code>Cookie</code> headers, builds <code>Set-Cookie</code> with <code>HttpOnly</code>/<code>Secure</code>/<code>SameSite</code>/<code>Path</code>/<code>Max-Age</code>/<code>Domain</code>, and parses urlencoded forms; <code>std/auth</code> adds PBKDF2 password hashing, hashed session tokens and login rate limits. The chat server uses all of them and marks its session cookie <code>Secure</code> when served over HTTPS. See <a href="auth.html">Accounts and auth</a> for what is protected and what is not.</li>
         </ul>
       </section>
 
@@ -226,10 +228,10 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
       <section class="tool-card" id="not" aria-labelledby="not-title">
         <div class="tool-head">
           <span class="label" id="not-title">What it is NOT</span>
-          <span class="meta">v0.45.0 limits</span>
+          <span class="meta">v0.46.0 limits</span>
         </div>
         <ul class="app-notes">
-          <li><strong>Not public-internet hosting:</strong> this is a local development/server tool. It has no process manager, no privilege drop, no rate limiting beyond the 64-connection cap, and no reverse-proxy hardening. Put a real server and a real CA in front of anything public.</li>
+          <li><strong>Not public-internet hosting:</strong> this is a local development/server tool. It has no process manager, no privilege drop, no rate limiting beyond the 64-connection cap, and no reverse-proxy hardening. The chat example has accounts and an in-memory login lockout (see <a href="auth.html">Accounts and auth</a>), but no CSRF tokens, password reset, 2FA or multi-process sessions. Put a real server and a real CA in front of anything public.</li>
           <li><strong>No ACME / Let's Encrypt:</strong> <code>velith cert</code> only issues self-signed localhost certificates. It does not perform domain validation, ACME challenges or renewal.</li>
           <li><strong>No client certificates:</strong> the server does not request or verify client certificates.</li>
           <li><strong>No HTTP/2:</strong> ALPN selects <code>http/1.1</code> only; <code>h2</code> is never offered.</li>

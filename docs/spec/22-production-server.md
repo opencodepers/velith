@@ -1,9 +1,12 @@
-# 22. Production server behaviour (v0.45.0)
+# 22. Production server behaviour (v0.45.0, accounts in v0.46.0)
 
-Status: **Implemented** in v0.45.0 (D-0069). This chapter covers the changes
-that make the `std/http` + `std/ws` server safe for a real deployment: the
-non-blocking write queue, Origin checking, configurable caps, persistence and
-`/healthz` in the chat example, and the deploy files shipped in `deploy/`.
+Status: **Implemented** in v0.45.0 (D-0069), extended in v0.46.0 (D-0070).
+This chapter covers the changes that make the `std/http` + `std/ws` server safe
+for a real deployment: the non-blocking write queue, Origin checking,
+configurable caps, persistence and `/healthz` in the chat example, the deploy
+files shipped in `deploy/`, and the v0.46 account-backed chat server with
+session cookies. Cookie, form, password, session and rate-limit details are in
+chapter 23; this chapter records how they change the server and deployment.
 
 ## Non-blocking writes and the send queue
 
@@ -43,14 +46,17 @@ server:
 
 ### Measured slow-client test
 
-`scripts/test_ws.mjs` (`npm run test:ws`, 48 checks) starts a real server with
+`scripts/test_ws.mjs` (`npm run test:ws`, 48 checks in v0.45 and 51 checks in
+v0.46) starts a real server with
 `ws_queue_cap(256, 1048576)`, connects three raw clients, pauses one client's
 socket (`sock.pause()`), and broadcasts 128 KiB messages until the slow
 client is dropped (23 fill messages in the captured run). It then sends one
 measured broadcast:
 
-- healthy client A received the 128 KiB broadcast in **23 ms**;
-- healthy client B received the 128 KiB broadcast in **23 ms**;
+- healthy client A received the 128 KiB broadcast in **23 ms** (v0.46 runs
+  measured 25 ms and 26 ms);
+- healthy client B received the 128 KiB broadcast in **23 ms** (v0.46 runs
+  measured 26 ms and 25 ms);
 - the paused client was dropped by the cap (`close 1008`, reason
   `send queue full`) and received close `1008` when it resumed reading;
 - both healthy clients received the complete 128 KiB payload.
@@ -119,26 +125,90 @@ with `403` before any `101` (browser `error`, close `1006`).
 
 ### Measured restart test
 
-`scripts/test_persist.mjs` (`npm run test:persist`, in `npm test`, 26 checks)
-compiles the chat server once, starts it with `--data`, writes rooms, names
-and messages, sends 205 messages in a room to prove the 200 cap, checks
-`/healthz`, sends `SIGKILL`, inspects the file and restarts on the same data
+`scripts/test_persist.mjs` (`npm run test:persist`, in `npm test`, 26 checks in
+v0.45 and 39 checks in v0.46) compiles the chat server once, starts it with
+`--data`, signs up an account, joins a room and writes rooms, names and
+messages, sends 205 messages in a room to prove the 200 cap, checks
+`/healthz`, sends `SIGKILL`, inspects the files and restarts on the same data
 directory:
 
-- restart load (spawn to listening) took **2 ms** in the captured run;
-- kill-to-verified restart flow took **197 ms**;
-- the restarted server restored **5 rooms and 203 messages**; the bulk room
-  held exactly the last 200 (`bulk-5`..`bulk-204`);
-- `chat-state.json` existed after `SIGKILL`, no `.tmp` file was left, and
-  `/healthz` reported `connections: 1` for the new client.
+- restart load (spawn to listening) took **2 ms** in the v0.45 run and **3 ms**
+  in the v0.46 run;
+- kill-to-verified restart flow took **197 ms** in v0.45 and **218 ms** in
+  v0.46;
+- v0.45 restored **5 rooms and 203 messages**; v0.46 restored **1 account,
+  1 session, 5 rooms and 202 messages**; the bulk room held exactly the last
+  200 (`bulk-5`..`bulk-204`);
+- `chat-state.json` and `users.json` existed after `SIGKILL`, no `.tmp` file
+  was left, and `/healthz` reported `connections: 1` for the new client plus
+  `accounts` and `sessions` counts.
+
+## Accounts, sessions and cookies in the chat server (v0.46)
+
+`examples/chat-server/main.vel` is now an account-backed app served by the same
+binary:
+
+- **Pages and routes:** `GET /signup` and `GET /login` return HTML forms;
+  `POST /signup`, `POST /login` and `POST /logout` handle accounts and
+  sessions with the `std/http` urlencoded form parser (`request.form` with a
+  cap) and `std/auth`. Malformed forms get `400` with the reason text and a
+  `chat: malformed form on ...` log line. Unknown usernames run a dummy
+  PBKDF2 verification so login timing matches a wrong password.
+- **Cookie:** `velith_session=<43 base64url chars>; Path=/; Max-Age=604800;
+  HttpOnly; SameSite=Lax`; `Secure` is added when the server runs with
+  `--cert/--key`, or when the loopback proxy sends `X-Forwarded-Proto: https`.
+  Logout clears the cookie with `Max-Age=0` and destroys the session; every
+  login creates a fresh token.
+- **Storage:** `<data>/users.json` holds accounts (PBKDF2 records with
+  algorithm and iterations), sessions (only the SHA-256 of the token as `id`,
+  with `expires_at` and `last_seen`) and per-room memberships. It is written
+  to a `.tmp` file and renamed with `io::rename_file`, like
+  `chat-state.json`. Both files load on start; a restart keeps accounts,
+  sessions (everyone stays signed in) and history. Expired sessions are
+  removed at load and logged.
+- **WebSocket:** the upgrade captures headers; the chat server reads the
+  session cookie during the handshake and sends an `account` frame after
+  `welcome`. Signed-in joins use the account name and save membership; posting
+  requires a signed-in member of the room. Guests join as read-only `guest`,
+  can read history and live messages, and get `log in to post` on a post
+  attempt. The old anonymous quick-try with a chosen name was dropped because
+  it weakened the link between names and accounts. `{"type":"name"}` returns
+  an error: names come from accounts. Sessions are revalidated on every
+  message, so logout or expiry revokes posting on an open socket.
+- **Rate limit:** 5 failed logins in 15 minutes lock that IP or username for
+  15 minutes. The lockout response is `429` with `Retry-After: 900` and a
+  page stating the seconds left; the log records `chat: login locked ...`.
+  The limiter is in memory per process and resets on restart. The proxy must
+  overwrite `X-Forwarded-For` with `$remote_addr`; the server trusts the first
+  X-Forwarded-For value only from a loopback peer.
+- **Health:** `/healthz` adds `accounts` and `sessions` to the existing JSON.
+- **Pages:** `docs/chat.html` now presents the account-backed server: the
+  Wasm client in the page is a read-only guest because the login cookie
+  belongs to the server origin; signup/login/posting happen on the server's
+  own UI at `http://127.0.0.1:8787/`. `docs/auth.html` is the new rail page
+  with what is protected and what is not.
+
+Measured in `scripts/test_auth.mjs` (107 checks): default password hash
+133 ms (156 ms in another run); timing for a 1-byte and 200-byte wrong
+password 30 ms vs 30 ms; 200 of 200 guessed tokens rejected; HTTP lockout
+statuses `401,401,401,401,429` with `Retry-After: 900` and the correct
+password refused during the lock; restart after `SIGKILL` restored 2 accounts
+and 4 sessions in 2 ms (kill-to-verified 72 ms); a seeded 1000-iteration
+password record was rehashed to 210000 on login in 133 ms. A real Chromium
+browser on the preview origin signed up, received the HttpOnly cookie, saw
+`document.cookie === ""`, rendered `Signed in as browseruser` from the server,
+and posted a message through the WebSocket handshake carrying that cookie.
+Full rules and the honest limits are in chapter 23.
 
 ## Deploy files and transcript
 
 - `deploy/nginx/velith-chat.conf`: nginx server blocks with an HTTP-to-HTTPS
   `301` redirect, TLS certificate paths, `proxy_http_version 1.1`,
-  `Host $host`, `Upgrade`/`Connection` headers from an `$http_upgrade` map,
-  `proxy_read_timeout 3600s`/`proxy_send_timeout 3600s`, `proxy_buffering off`
-  for `/ws`, and a shorter timeout for normal requests.
+  `Host $host`, `X-Forwarded-For $remote_addr` (overwrite, not append, so the
+  login IP cannot be spoofed), `X-Forwarded-Proto $scheme` (Secure cookie
+  behind TLS termination), `Upgrade`/`Connection` headers from an
+  `$http_upgrade` map, `proxy_read_timeout 3600s`/`proxy_send_timeout 3600s`,
+  `proxy_buffering off` for `/ws`, and a shorter timeout for normal requests.
 - `deploy/systemd/velith-chat.service`: unprivileged `velith` user,
   `ExecStart=/opt/velith/velith-chat --port 8787 --data /var/lib/velith-chat`,
   `Restart=on-failure`, `RestartSec=2`, `ReadWritePaths` for the data
@@ -160,14 +230,20 @@ directory:
   for all three paths, the real transcript excerpt and the verified/unverified
   status of every row. It is linked from the site rail and from
   `serve.html`, `https.html`, `https-server.html`, `ws.html` and `chat.html`.
+  `docs/auth.html` is the accounts rail page linked from those rails and the
+  deploy/ws/https-server/chat pages.
 
 ## What this is not
 
 - One process owns one `chat-state.json`; there is no clustering, shared
   store or multi-writer locking. Do not point two servers at one data
   directory.
-- Origin checking is a browser policy, not authentication. There are no
-  accounts, tokens or rate limits, and a non-browser client can omit Origin.
+- Origin checking is a browser policy, not authentication. A non-browser
+  client can omit Origin. The chat example now has accounts, session cookies
+  and a login rate limit (chapter 23), but no CSRF tokens beyond SameSite=Lax,
+  no email verification, no password reset or recovery, no 2FA, no HTTPS
+  enforcement beyond the TLS flag/trusted proxy headers, no multi-process
+  session sharing, and the login limiter is in memory per process.
 - The generic `std/http` WebSocket server does not persist application
   messages; persistence is in the chat example.
 - `velith cert` still issues self-signed localhost certificates only; use

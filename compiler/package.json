@@ -1,6 +1,6 @@
 {
   "name": "@velith/compiler",
-  "version": "0.45.0",
+  "version": "0.46.0",
   "private": true,
   "description": "The Velith programming language compiler",
   "type": "module",
@@ -9,7 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "test": "node --test \"tests/*.test.ts\" && node ../scripts/test_crypto.mjs && node ../scripts/test_tls.mjs && node ../scripts/test_sig.mjs && node ../scripts/test_x509.mjs && node ../scripts/test_tls_client.mjs && node ../scripts/test_tls_server.mjs && node ../scripts/test_https.mjs && node ../scripts/test_serve.mjs && node ../scripts/test_ws.mjs && node ../scripts/test_persist.mjs",
+    "test": "node --test \"tests/*.test.ts\" && node ../scripts/test_crypto.mjs && node ../scripts/test_tls.mjs && node ../scripts/test_sig.mjs && node ../scripts/test_x509.mjs && node ../scripts/test_tls_client.mjs && node ../scripts/test_tls_server.mjs && node ../scripts/test_https.mjs && node ../scripts/test_serve.mjs && node ../scripts/test_ws.mjs && node ../scripts/test_persist.mjs && node ../scripts/test_auth.mjs",
     "typecheck": "tsc --noEmit",
     "velith": "node src/cli.ts",
     "fmt:check": "node src/cli.ts fmt --check ../examples ../demos ../tests-project ../benchmarks ../stdlib ../packages",
@@ -26,7 +26,8 @@
     "test:httpsserver": "node ../scripts/test_tls_server.mjs",
     "test:serve": "node ../scripts/test_serve.mjs",
     "test:ws": "node ../scripts/test_ws.mjs",
-    "test:persist": "node ../scripts/test_persist.mjs"
+    "test:persist": "node ../scripts/test_persist.mjs",
+    "test:auth": "node ../scripts/test_auth.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

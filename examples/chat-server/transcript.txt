@@ -55,3 +55,32 @@ $ docker --version
 # session user is not root, so nginx -t, the nginx rel='proxy' path and the
 # systemd/Docker files could not be executed here. The config files were reviewed
 # but no output from them is claimed.
+
+# ---- v0.46 account flow (same machine, 2026-12-22) ----
+# Captured in /tmp/velith-auth-demo with the v0.46 chat binary, a fresh velith cert and ./chat-data.
+# (The session token in the Set-Cookie line is shortened to <43 base64url chars> here; it was a throwaway local session.)
+$ ./velith-chat --port 9444 --cert cert.pem --key key.pem --data ./chat-data &
+chat server: no saved state at ./chat-data/chat-state.json (starting fresh)
+chat server: no accounts file at ./chat-data/users.json (starting with no accounts)
+chat server listening on https://127.0.0.1:9444 (wss endpoint /ws, cert=cert.pem, data=./chat-data)
+https server listening on 0.0.0.0:9444
+
+$ curl -sS -D - --cacert cert.pem -X POST -H "content-type: application/x-www-form-urlencoded" --data "username=ada&password=correct-horse-1" https://localhost:9444/signup
+HTTP/1.1 303 See Other
+content-type: text/plain; charset=utf-8
+location: /
+set-cookie: velith_session=<43 base64url chars>; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax
+content-length: 0
+connection: keep-alive
+
+$ curl -sS --cacert cert.pem https://localhost:9444/healthz
+{"status":"ok","connections":0,"rooms":2,"messages":0,"persisted":true,"accounts":1,"sessions":1}
+
+$ curl -sS -D - --cacert cert.pem -X POST -H "content-type: application/x-www-form-urlencoded" --data "username=no-such-user&password=wrong-password" https://localhost:9444/login
+HTTP/1.1 401 Unauthorized
+content-type: text/html; charset=utf-8
+content-length: 2280
+connection: keep-alive
+
+$ cat chat-data/users.json   # shape; one account, hash names the algorithm and iterations, session id is SHA-256 only
+{"version":1,"users":[{"username":"ada","hash":"pbkdf2-sha256$210000$<32 hex salt>$<64 hex hash>","created_at":1797967171173}],"sessions":[{"id":"<64 hex SHA-256>","username":"ada","created_at":1797967171173,"last_seen":1797967171173,"expires_at":1798571971173}],"memberships":[]}

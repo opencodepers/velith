@@ -16,6 +16,12 @@ export interface CryptoSpec {
 /** Native-only operating-system random bytes. */
 export const CRYPTO_FUNCTIONS: Record<string, CryptoSpec> = {
   random_bytes: { params: ["Int"], ret: "Result<List<Int>, String>" },
+  // Native fast path (v0.46): the pure Velith version is Wasm-compatible but
+  // ~500x slower, too slow for real password hashing iteration counts.
+  pbkdf2_hmac_sha256_native: {
+    params: ["List<Int>", "List<Int>", "Int", "Int"],
+    ret: "Result<List<Int>, String>",
+  },
 };
 
 export const CRYPTO_FUNCTION_ORDER = Object.keys(CRYPTO_FUNCTIONS);

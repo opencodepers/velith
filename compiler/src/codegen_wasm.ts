@@ -2525,7 +2525,8 @@ function rejectUnsupported(mod: IrModule): void {
         }
         if (e.name.startsWith("__crypto__")) {
           const op = e.name.slice("__crypto__".length);
-          throw err("E0401", `the \`crypto::${op}\` function works only in native builds`, e.pos, 1, "build or run this program with the default native target (crypto::random_bytes reads the operating system; the pure sha256, hmac_sha256, base64 and hex functions work on Wasm, so `import std::crypto` compiles there)");
+          const authNote = op === "random_bytes" ? " (std/auth password hashing starts with random salt bytes here)" : "";
+          throw err("E0401", `the \`crypto::${op}\` function${authNote} works only in native builds`, e.pos, 1, "build or run this program with the default native target (crypto::random_bytes reads /dev/urandom; the pure sha256, hmac_sha256, base64 and hex functions work on Wasm, so `import std::crypto` and `import std::auth` compile there; std/auth password hashing needs OS randomness and the native PBKDF2 path, so hash passwords only in native builds)");
         }
         ensure(e.type, e.pos);
         for (const t of e.argTypes) ensure(t, e.pos);

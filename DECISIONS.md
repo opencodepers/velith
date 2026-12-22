@@ -2,6 +2,64 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0070: Accounts, cookies, forms, `std/auth` and the account-backed chat server (v0.46.0)
+
+Date: 2026-12-22. Status: accepted.
+
+- `std/http` gains cookie and form handling: `parse_cookie_header` (first
+  value wins, quotes trimmed, pairs without `=` ignored), a `Cookie` builder
+  (`cookie(name, value)` defaults to `Path=/; HttpOnly; SameSite=Lax`, chain
+  `with_http_only`, `with_secure`, `with_same_site("Lax"|"Strict")`,
+  `with_path`, `with_domain`, `with_max_age`, validated `header()`),
+  `with_cookie` storing multiple values newline-separated under
+  `set-cookie` so `Response` keeps its shape while the serializer emits one
+  line per cookie, and `parse_form`/`request.form(cap)` with a 16 KiB default
+  cap, strict percent decode, `+` as space, UTF-8 validation, NUL rejection,
+  repeated keys preserved and clear error strings. Status text adds
+  301/302/303/401/409/429.
+- PBKDF2-HMAC-SHA256 is added as a native C fast path
+  (`crypto::pbkdf2_hmac_sha256_native`, iterations 1..10,000,000, length
+  0..1024) because the pure Velith implementation takes about 0.26 ms per
+  iteration (100k would take 25 s). The pure Velith function stays and is
+  tested on Wasm. `std/auth` stores
+  `pbkdf2-sha256$<iterations>$<salt hex>$<hash hex>` with 16 random salt
+  bytes from `crypto::random_bytes`, 32-byte output and default 210000
+  iterations (~130 ms measured). Unknown algorithms, bad field counts, bad
+  hex/lengths and out-of-range iterations are errors. Verify is
+  constant-time, returns `VerifyResult { ok, needs_rehash }` and
+  `needs_rehash` is true only for a correct password below the default count,
+  so login can rehash. Wasm calls to password hashing fail E0401 naming
+  `crypto::random_bytes` and saying std/auth needs OS randomness and the
+  native PBKDF2 path.
+- Sessions use 32 random bytes base64url (43 chars as the cookie value) and
+  store only `session_id(token) = SHA-256 hex` as the session id. Defaults
+  are written on the store and here: 24 h sliding idle and 7-day absolute
+  lifetime, 1000-entry cap, cleanup of expired entries on create/lookup.
+  Rate limiting is per IP and per username: 5 failures in a 15-minute window
+  lock that key for 15 minutes; success clears the username counter and keeps
+  the IP counter. It is in memory, per process, and documented as such.
+- `net::peer_addr(fd)` (getpeername + inet_ntop) fills `Request.remote_addr`.
+  The chat server trusts the first `X-Forwarded-For` value only from a
+  loopback peer, and marks the session cookie `Secure` on direct TLS or when
+  a loopback proxy sends `X-Forwarded-Proto: https`. nginx overwrites
+  `X-Forwarded-For $remote_addr` (append would let a public client choose its
+  rate-limit key) and sends `X-Forwarded-Proto $scheme`.
+- The chat server becomes an account-backed app: `GET/POST /signup`,
+  `/login`, `POST /logout`, accounts/sessions/memberships in atomic
+  `<data>/users.json` beside `chat-state.json`, names tied to accounts,
+  per-room membership for posting, guests read-only with error `log in to
+  post`. The anonymous quick-try with a chosen name and the WS `name` rename
+  are dropped because they would let anyone post as any name. Open WebSocket
+  connections revalidate the session on every message. A restart keeps
+  accounts, sessions and history. The old account UI replaced the plain
+  chat; the Wasm page is now a read-only guest reader.
+- Limits are explicit in `docs/auth.html` and spec chapter 23: no CSRF token
+  beyond SameSite=Lax, no email verification, no password reset or recovery,
+  no 2FA, no HTTPS enforcement beyond the TLS flag/trusted proxy headers, no
+  multi-process session sharing, in-memory per-process rate limits that reset
+  on restart, PBKDF2 is not memory-hard, usernames are enumerable via signup
+  409, and there is no account management or moderation.
+
 ## D-0069: Non-blocking writes, Origin checking, configurable caps, chat persistence and the deploy story (v0.45.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/http.vel`,

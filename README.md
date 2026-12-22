@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.45.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.46.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -523,9 +523,9 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.45.0)
+## What works today (v0.46.0)
 
-- WebSockets and the production server (v0.44.0, v0.45.0): `stdlib/ws.vel`
+- WebSockets and the production server (v0.44.0, v0.46.0): `stdlib/ws.vel`
   (`std/ws`) implements RFC 6455 in Velith, shared by server and client:
   SHA-1/base64 accept, version 13 only, `Connection`/`Upgrade` validation,
   one `Sec-WebSocket-Protocol`, 7/16/64-bit frame lengths, masking rules,
@@ -580,6 +580,49 @@ title, then done items. Ids are 1-based and move down after `remove`.
   no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, single-threaded poll
   loop with the shared 64-connection cap, one subprotocol only, and
   self-signed certificates are local only.
+- Accounts, cookies and forms (v0.46.0): `std/http` parses a `Cookie` header
+  into a map (`request.cookie(name)`, `parse_cookie_header`) and builds
+  `Set-Cookie` with `http::cookie(name, value)` (`HttpOnly`, `Secure`,
+  `SameSite=Lax|Strict`, `Path`, `Domain`, `Max-Age`), validates attributes,
+  and supports multiple `Set-Cookie` lines via `with_cookie`; it parses
+  `application/x-www-form-urlencoded` bodies with a size cap (default 16384),
+  strict percent decoding, `+` as space, UTF-8 validation and repeated keys
+  (`request.form(cap)`, `Form.first/values/count/has`). Malformed input gives a
+  clear `400` and a logged reason. New `stdlib/auth.vel` (`std/auth`):
+  PBKDF2-HMAC-SHA256 with a 16-byte random salt from `random_bytes`, stored as
+  `pbkdf2-sha256$<iterations>$<salt hex>$<hash hex>` (default 210000
+  iterations, native C fast path via `crypto::pbkdf2_hmac_sha256_native`),
+  unknown algorithms/formats rejected, constant-time verify,
+  `VerifyResult.needs_rehash` when iterations are below the default and a
+  rehash-on-login path; 256-bit base64url session tokens (43 chars) stored
+  only as their SHA-256, store with written 24 h sliding idle and 7-day
+  absolute lifetimes, cleanup, single/all-session destroy; per-IP plus
+  per-username rate limiter (default 5 failures in 15 min -> 15 min lockout)
+  with expiry, reset rules and real lockout. New native `net::peer_addr` fills
+  `Request.remote_addr`. `examples/chat-server/main.vel` is now an
+  account-backed app: signup/login pages from the same binary, session cookie
+  on HTTP and on the WebSocket handshake, accounts/sessions/memberships in
+  atomic `<data>/users.json`, names tied to accounts, guests read only (`log
+  in to post`), per-room membership, logout revokes an open socket, restart
+  keeps accounts, sessions and history, `/healthz` adds `accounts` and
+  `sessions`. The old anonymous quick-try with a chosen guest name was
+  dropped. `scripts/test_auth.mjs` (`npm run test:auth`, in `npm test`, **107
+  checks**) covers PBKDF2 vectors, wrong password, tampered hash, unknown
+  formats, timing (30 ms vs 30 ms), token guessing (200/200 rejected),
+  sliding/absolute expiry, lockout, Wasm E0401, the full HTTP + raw WebSocket
+  flow, restart with accounts/sessions and rehash-on-login; measured restart
+  loaded 2 ms, kill-to-verified 72 ms, HTTP lockout `401,401,401,401,429` with
+  `Retry-After: 900`. `test:http` grows to 99 assertions, `test:ws` to 51
+  checks, `test:persist` to 39 checks. New rail page `docs/auth.html` (what is
+  protected, what is NOT, beginner checklist before the open internet), linked
+  from the rail and deploy/ws/https-server/chat; spec chapter 23 plus updated
+  chapter 22; `deploy/nginx/velith-chat.conf` overwrites `X-Forwarded-For`
+  with `$remote_addr` and sends `X-Forwarded-Proto $scheme` (Secure cookie
+  behind TLS termination). Limits: no CSRF tokens beyond SameSite=Lax, no
+  email verification, no password reset/recovery, no 2FA, no HTTPS enforcement
+  beyond the TLS flag/trusted proxy headers, no multi-process session sharing,
+  login rate limit is in memory per process and resets on restart; see
+  `docs/auth.html` and spec chapter 23.
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
   HMAC-SHA256 (`hmac_sha256`, `hmac_sha256_hex`), `constant_time_eq`,
@@ -1075,7 +1118,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   text/path. The default lookup checks `VELITH_CA_BUNDLE`, then
   `stdlib/ca-bundle.pem`, `../stdlib/ca-bundle.pem`,
   `../../stdlib/ca-bundle.pem`, then
-  `$HOME/.velith/share/velith-0.45.0/stdlib/ca-bundle.pem`. An empty trust
+  `$HOME/.velith/share/velith-0.46.0/stdlib/ca-bundle.pem`. An empty trust
   store or missing bundle is refused before any connection. `std/x509` also
   verifies P-384 ECDSA SHA-384/512 certificate signatures (needed for public
   P-384 chains such as example.com); TLS key exchange remains X25519/P-256.

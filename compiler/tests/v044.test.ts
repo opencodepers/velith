@@ -118,7 +118,7 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
   for (const needle of [
     "demos/chat.wasm",
     "id=\"chat-rooms\"",
-    "id=\"chat-name\"",
+    "auth.html",
     "id=\"chat-messages\"",
     "id=\"chat-status\"",
     "id=\"chat-reconnect\"",
@@ -126,7 +126,7 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
     "id=\"chat-send\"",
     "velith run examples/chat-server/main.vel",
     "python3 -m http.server 3000 --directory docs",
-    "assets/chat-two-tabs.png",
+    "assets/chat-accounts.png",
     "cannot connect",
     "scrollbar",
   ]) {
@@ -134,7 +134,7 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
   }
   const wsPage = read("docs/ws.html");
   for (const needle of [
-    "v0.45.0",
+    "v0.46.0",
     "web::ws_open",
     "web::ws_send_text",
     "web::ws_send_binary",
@@ -147,15 +147,15 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
     "ws::connect",
     "velith run examples/chat-server/main.vel",
     "python3 -m http.server 3000 --directory docs",
-    "assets/chat-two-tabs.png",
+    "assets/chat-accounts.png",
     "What it is NOT",
     "No permessage-deflate",
     "No HTTP/2 or HTTP/3",
     "No SSE",
     "Origin checking is host-based, not auth.",
     "Single-threaded poll loop",
-    "No clustering or shared state",
-    "No auth; persistence is one file",
+    "No clustering or shared sessions",
+    "Accounts are a baseline, not a full identity system",
     "One subprotocol only",
     "1002",
     "1007",
@@ -169,25 +169,25 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
   }
   assert.ok(read("docs/index.html").includes("chat.html"), "index links chat.html");
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.45.0");
+  assert.equal(pkg.version, "0.46.0");
   assert.equal(pkg.scripts["test:ws"], "node ../scripts/test_ws.mjs");
   assert.ok(pkg.scripts.test.includes("test_ws.mjs"), "npm test includes test_ws.mjs");
   const driver = read("compiler/src/driver.ts");
-  assert.ok(driver.includes('VERSION = "0.45.0"'), "driver VERSION is 0.45.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.45.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.45.0"), "install.sh version is 0.45.0");
-  assert.ok(read("scripts/install.ps1").includes("0.45.0"), "install.ps1 version is 0.45.0");
+  assert.ok(driver.includes('VERSION = "0.46.0"'), "driver VERSION is 0.46.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.46.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.46.0"), "install.sh version is 0.46.0");
+  assert.ok(read("scripts/install.ps1").includes("0.46.0"), "install.ps1 version is 0.46.0");
 
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.44.0] - 2026-12-22"), "CHANGELOG has 0.44.0 section");
   assert.ok(changelog.includes("## [0.43.0] - 2026-12-22"), "CHANGELOG keeps 0.43.0");
-  assert.ok(read("README.md").includes("v0.45.0"), "README is v0.45.0");
+  assert.ok(read("README.md").includes("v0.46.0"), "README is v0.46.0");
   assert.ok(read("README.md").includes("48"), "README records the test:ws count");
   const tasks = read("TASKS.md");
   assert.ok(tasks.includes("v0.44.0 WebSockets"), "TASKS records v0.44 work");
   assert.ok(tasks.includes("Release v0.44.0"), "TASKS records Release v0.44.0");
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-22 (v0.45.0)"), "PROGRESS is v0.44.0");
+  assert.ok(progress.includes("Last update: 2026-12-22 (v0.46.0)"), "PROGRESS is v0.44.0");
   assert.ok(progress.includes("v0.44.0: WebSockets"), "PROGRESS records v0.44 work");
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0068:"), "DECISIONS records D-0068");
@@ -211,9 +211,9 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
     }
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.45.0"), "built-data.js version is 0.45.0");
+  assert.ok(builtData.includes("0.46.0"), "built-data.js version is 0.46.0");
   assert.ok(builtData.includes('"chat"'), "built-data.js has the chat entry");
-  assert.ok(read("docs/start.html").includes("v0.45.0"), "start page is v0.45.0");
+  assert.ok(read("docs/start.html").includes("v0.46.0"), "start page is v0.46.0");
 
   // Wasm rejects a wss:// native client attempt with E0401 naming the native-only call.
   const dir = mkdtempSync(join(tmpdir(), "velith-v044-"));
