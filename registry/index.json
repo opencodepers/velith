@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "packages": {
+    "velith-stats": {
+      "name": "velith-stats",
+      "description": "Mean, median and percentile helpers for lists of Int values",
+      "license": "MIT",
+      "versions": {
+        "1.1.0": {
+          "archive": "packages/velith-stats-1.1.0.tar.gz",
+          "checksum": "sha256:a3eb10a1290b2fc51b8df265cda3dc28172b1098c9760a9bfc9037196be30bcc",
+          "dependencies": {}
+        }
+      }
+    },
+    "velith-text": {
+      "name": "velith-text",
+      "description": "Small text helpers for Velith: slugify, words, title_case and truncate",
+      "license": "MIT",
+      "versions": {
+        "1.0.0": {
+          "archive": "packages/velith-text-1.0.0.tar.gz",
+          "checksum": "sha256:b3b35cf1918fda27cc1baf9b3b8c526f4d0449bf6d6266bf4950d25faf72b2a7",
+          "dependencies": {}
+        }
+      }
+    }
+  }
+}

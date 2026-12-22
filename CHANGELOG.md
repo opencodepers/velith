@@ -9,8 +9,91 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ### Planned
 
-- Registry packages, lockfile, debugger, language server, `pub` visibility
-  and more standard library modules.
+- `velith remove`, `velith login`, `dev-dependencies`, foreign pip/npm/cargo
+  packages, mirrors, debugger, language server, `pub` visibility and more
+  standard library modules.
+
+## [0.18.0] - 2026-12-22
+
+Phase 6 starts with a real package ecosystem: lockfile, git and registry
+sources, `add`/`install`/`update`/`publish`/`search`/`info`, a git-backed
+test registry, two published packages and the `report` CLI.
+
+### Added
+
+- `velith.lock` written by `velith add`, `velith update` and `velith install`:
+  each package has exact `version`, `source`, SHA-256 `checksum` and sorted
+  `dependencies`; a `lock_hash` covers the ordered entries. `velith build`,
+  `run` and `check` honor the lockfile and fail with E0408 when the manifest
+  and lockfile disagree (missing/extra dependency, changed source or git ref,
+  locked version outside range, bad hash, changed path content or registry
+  checksum). `velith update` re-resolves from scratch (D-0041, spec
+  `docs/spec/08-package-manager.md`).
+- Manifest dependencies: path (v0.13), git with `tag`, `rev` or `branch`
+  (locked to a full commit), and registry semver ranges (`^`, `~`,
+  comparisons, `*`, `||`); optional `[package]` `description`, `license`,
+  `files` and `authors`; package names with `-` import with `_` (for example
+  `velith-text` -> `import velith_text`).
+- Resolution picks the highest matching registry version across all ranges,
+  handles transitive dependencies, reports conflicts naming each requester
+  and detects cycles (`dependency cycle: a -> b -> a`). Git mirrors and
+  checkouts plus verified registry extraction live in `~/.velith/cache`
+  (or `VELITH_HOME`), never inside the project.
+- Commands: `velith add <name>[@range]` (defaults to `^<latest>`), `velith
+  install` (idempotent restore from the lockfile on a clean cache), `velith
+  update`, `velith publish`, `velith search <term>` and `velith info <name>`.
+- Publish validates lowercase package names, strict semver
+  `MAJOR.MINOR.PATCH`, an SPDX license from the allow list and registry-only
+  dependencies, rejects a version already published, and packs source files
+  only per the manifest `files` list or the default source rule (never
+  `dist`, `build`, `out`, `target`, `.git`, `.velith`, `node_modules` or
+  hidden paths). Deterministic `.tar.gz` writer/reader in pure TypeScript;
+  `registry/index.json` format `1` plus `registry/packages/*.tar.gz` form a
+  git-backed test registry. Local registry folders are written directly
+  (this repo's `registry/`); official remote publish commits through the
+  GitHub API with `GITHUB_TOKEN` and never stores the token.
+- Real packages and app: `packages/velith-text` 1.0.0 (slugify, words,
+  title_case, truncate), `packages/velith-stats` 1.1.0 (total, mean,
+  median, percentile), `examples/packages/report` depending on both through a
+  committed lockfile, and `examples/packages/transcript.txt` captured from a
+  real publish -> add -> delete cache -> install -> build -> run session.
+- `docs/packages.html`: one-screen page in the Velith design system that
+  reads `registry/index.json` live, shows packages, versions, descriptions,
+  copyable `velith add` lines and honest limits; linked from the site rail.
+- `compiler/src/pkg/`: semver, deterministic archives, registry/index code,
+  home cache (git mirrors/worktrees and registry extraction), lockfile
+  parser/validator/hash, resolver, project commands and publish validation.
+- Tests: `v018.test.ts` (10 tests) covers semver ranges, archive rules,
+  publish validation and version-taken rejection, add/update/install and
+  clean-cache restore, transitive highest-match selection and conflicts,
+  cycle detection, git tag/rev/branch commits, lockfile mismatch and bad-hash
+  errors, path content hashes and changed archive checksums.
+
+### Changed
+
+- `velith check`, `build` and `run` in project mode load the lockfile and
+  materialize locked packages; a path-only project without a lockfile keeps
+  the v0.13 behavior.
+- Demo build copies `registry/` to `docs/registry/` so the site serves the
+  index; demo checks cover the packages page, registry copy and transcript.
+- Version `0.18.0` in compiler driver, package manifest and lockfile;
+  playground bundle rebuilt at 258,450 bytes after the module-loader alias
+  change; demo assertions updated to 783.
+
+### Known limits
+
+- The registry is a git-backed static JSON index and archives in this repo,
+  not a hosted service: no upload server, accounts, moderation, signatures,
+  revocation or mirrors. Remote publishing races on `main`; other remote
+  URLs are read-only for publishing. Publish validates metadata and packing
+  but does not run package tests or compile the entry automatically.
+- Not built yet: `velith remove`, `velith login`, `dev-dependencies`, foreign
+  pip/npm/cargo packages, pre-release versions, multiple versions of one
+  package name in a build and install scripts. One version per package name
+  is selected per build.
+- macOS, Windows, clang and iOS remain UNVERIFIED; Wasm reference cycles
+  remain a documented limit; GPU and CI workflow pushes remain BLOCKED
+  (`.github/workflows/` is not staged).
 
 ## [0.17.0] - 2026-12-22
 

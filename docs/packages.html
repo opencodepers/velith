@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Packages · Velith</title>
+  <meta name="description" content="The Velith test package registry: a git-backed JSON index of Velith packages, with live versions, descriptions and velith add commands.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .pkg-list{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:22px}
+    .pkg-card{display:flex; flex-direction:column; gap:10px; animation:rise var(--t-4) var(--ease) both}
+    .pkg-card h2{margin:0; font:500 22px/1.2 var(--mono); letter-spacing:-.02em; overflow-wrap:anywhere}
+    .pkg-card p{margin:0; color:var(--muted); font-size:13.5px}
+    .pkg-meta{display:flex; flex-wrap:wrap; gap:8px}
+    .pkg-tag{font:500 10.5px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border:1px solid var(--line-strong); border-radius:var(--r-full); padding:6px 10px}
+    .pkg-tag.accent{color:var(--accent); border-color:var(--accent)}
+    .pkg-versions{font:500 11.5px/1.7 var(--mono); color:var(--faint)}
+    .pkg-add{display:flex; align-items:center; gap:8px; margin-top:auto; padding-top:8px}
+    .pkg-add code{flex:1; min-width:0; overflow:auto; white-space:nowrap; font:500 12px/1.5 var(--mono); background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-2); padding:9px 10px; color:var(--text)}
+    .pkg-copy{border:1px solid var(--line-strong); background:transparent; border-radius:var(--r-2); min-height:38px; padding:0 11px; font:500 11.5px/1 var(--mono); cursor:pointer; color:var(--muted); transition:background var(--t-1), color var(--t-1), border-color var(--t-1)}
+    .pkg-copy:hover{background:var(--surface-2); color:var(--text); border-color:var(--text)}
+    .pkg-copy:active{transform:scale(.97)}
+    .pkg-empty{color:var(--muted); padding:18px; border:1px dashed var(--line-strong); border-radius:var(--r-4); background:var(--surface)}
+    @media (prefers-reduced-motion:reduce){.pkg-card{animation:none}}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to packages</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>packages</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="todo.html">Todo CLI</a>
+      <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith/blob/main/docs/spec/08-package-manager.md">Spec</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page" tabindex="-1">
+    <p class="kicker">Packages / Git-backed test registry · v0.18.0</p>
+    <h1 class="display">Small packages, <em>plain index.</em></h1>
+    <p class="lead">This page reads <code>registry/index.json</code> live. The Velith test registry is a <strong>git-backed JSON index plus archives</strong> in the opencodepers/velith repository. It is not a hosted service: no server, no account, no fee. Each card shows the real versions and a copyable <code>velith add</code> line from the index.</p>
+    <p class="built">Built in Velith. <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith/tree/main/registry">registry folder</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/packages/transcript.txt">real session transcript</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
+
+    <p class="app-hint" id="pkg-status" role="status" aria-live="polite">Loading registry/index.json...</p>
+
+    <section aria-label="Registry packages">
+      <div class="pkg-list" id="pkg-list"></div>
+    </section>
+
+    <div class="tool-grid app-layout" style="margin-top:22px">
+      <section class="tool-card" aria-labelledby="pkg-how-title">
+        <div class="tool-head">
+          <span class="label" id="pkg-how-title">How the registry works</span>
+          <span class="meta">docs/spec/08-package-manager.md</span>
+        </div>
+        <ul class="app-notes">
+          <li><code>velith publish</code> checks the name, strict <code>MAJOR.MINOR.PATCH</code> version, license and registry-only dependencies, then packs source files only (never <code>dist</code>, <code>build</code> or hidden files). It writes <code>registry/packages/&lt;name&gt;-&lt;version&gt;.tar.gz</code> and updates <code>registry/index.json</code>.</li>
+          <li><code>velith.lock</code> records exact versions, sources, SHA-256 checksums and the dependency graph, plus a <code>lock_hash</code>. <code>velith build</code> and <code>velith run</code> honor it and fail clearly when the manifest and lockfile disagree.</li>
+          <li><code>velith add &lt;name&gt;[@range]</code> writes the manifest entry, resolves the highest matching version, updates the lockfile and reports changes. <code>velith install</code> restores locked packages into <code>~/.velith/cache</code>; the cache is never inside the project.</li>
+          <li>Git dependencies support <code>tag</code>, <code>rev</code> or <code>branch</code> and lock to a full commit. Registry dependencies use semver ranges (<code>^</code>, <code>~</code>, comparisons, <code>*</code>, <code>||</code>). Transitive deps and cycles are handled with clear errors.</li>
+          <li><code>velith search &lt;term&gt;</code> and <code>velith info &lt;name&gt;</code> read this same index.</li>
+        </ul>
+      </section>
+
+      <aside class="tool-card app-side" aria-labelledby="pkg-limits-title">
+        <div class="tool-head">
+          <span class="label" id="pkg-limits-title">Honest limits</span>
+          <span class="meta">not a service</span>
+        </div>
+        <ul class="app-notes">
+          <li>This is a static, git-backed test registry in a public repo, not a hosted registry. There is no upload server, account system, moderation, signature or revocation.</li>
+          <li>Remote publishing commits through the GitHub API with <code>GITHUB_TOKEN</code>; the token is never stored in files, locks, logs or transcripts. Local registry publishes write files for you to commit.</li>
+          <li>Publishing checks metadata and packing, but does not run package tests or compile the entry automatically. Versions are immutable once published.</li>
+          <li>One version per package name is selected per build; pre-release versions, <code>velith remove</code>, <code>velith login</code>, <code>dev-dependencies</code>, foreign pip/npm/cargo packages and mirrors are not built yet.</li>
+          <li>macOS, Windows, clang and iOS are UNVERIFIED; Wasm reference cycles remain a documented limit; GPU and CI workflow pushes are BLOCKED.</li>
+        </ul>
+      </aside>
+    </div>
+
+    <footer class="foot">
+      <span>velith packages · prose that runs</span>
+      <span><a href="index.html">Demos</a> · <a href="playground.html">Playground</a> · <a href="todo.html">Todo CLI</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+    </footer>
+  </main>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("pkg-status");
+      var list = document.getElementById("pkg-list");
+      function el(tag, cls, text) {
+        var node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined) node.textContent = text;
+        return node;
+      }
+      function latestVersion(versions) {
+        return Object.keys(versions).sort(function (a, b) {
+          var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+          for (var i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pb[i] || 0) - (pa[i] || 0); }
+          return 0;
+        })[0] || "0.0.0";
+      }
+      function render(index) {
+        var names = Object.keys(index.packages || {}).sort();
+        list.textContent = "";
+        if (names.length === 0) {
+          list.appendChild(el("p", "pkg-empty", "The registry index has no packages yet."));
+          status.textContent = "Loaded registry/index.json: 0 packages.";
+          return;
+        }
+        names.forEach(function (name) {
+          var pkg = index.packages[name];
+          var versions = Object.keys(pkg.versions || {});
+          var latest = latestVersion(pkg.versions || {});
+          var card = el("article", "tool-card pkg-card");
+          var head = el("div", "tool-head");
+          head.appendChild(el("h2", "", pkg.name));
+          head.appendChild(el("span", "pkg-tag accent", "v" + latest));
+          card.appendChild(head);
+          if (pkg.description) card.appendChild(el("p", "", pkg.description));
+          var meta = el("div", "pkg-meta");
+          meta.appendChild(el("span", "pkg-tag", pkg.license || "license: unknown"));
+          meta.appendChild(el("span", "pkg-tag", versions.length + (versions.length === 1 ? " version" : " versions")));
+          card.appendChild(meta);
+          var latestDeps = (pkg.versions[latest] && pkg.versions[latest].dependencies) || {};
+          var depNames = Object.keys(latestDeps).sort();
+          var versionLine = versions.map(function (v) {
+            var deps = pkg.versions[v].dependencies || {};
+            var names2 = Object.keys(deps).sort();
+            return "v" + v + (names2.length ? " -> " + names2.map(function (d) { return d + " " + deps[d]; }).join(", ") : "");
+          }).join(" · ");
+          card.appendChild(el("p", "pkg-versions", versionLine));
+          var add = el("div", "pkg-add");
+          var code = el("code", "", "velith add " + pkg.name + "@^" + latest);
+          var copy = el("button", "pkg-copy", "Copy");
+          copy.type = "button";
+          copy.setAttribute("aria-label", "Copy " + code.textContent);
+          copy.addEventListener("click", function () {
+            var text = code.textContent;
+            function done(ok) {
+              copy.textContent = ok ? "Copied" : "Select";
+              status.textContent = ok ? "Copied: " + text : "Select the command and copy it.";
+              setTimeout(function () { copy.textContent = "Copy"; }, 1600);
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+            } else {
+              done(false);
+            }
+          });
+          add.appendChild(code);
+          add.appendChild(copy);
+          card.appendChild(add);
+          list.appendChild(card);
+          void depNames;
+        });
+        status.textContent = "Loaded registry/index.json live: " + names.length + " package(s).";
+      }
+      fetch("registry/index.json", { cache: "no-store" })
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })
+        .then(render)
+        .catch(function (err) {
+          status.textContent = "Could not load registry/index.json: " + (err && err.message ? err.message : String(err));
+          list.textContent = "";
+          list.appendChild(el("p", "pkg-empty", "The registry index did not load. Run `velith publish` or check the page network request."));
+        });
+    })();
+  </script>
+</body>
+</html>

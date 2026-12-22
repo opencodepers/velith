@@ -1,0 +1,24 @@
+// report: a small CLI that uses the published velith-text and velith-stats packages (v0.18).
+import std::io
+import velith_stats
+import velith_text
+
+fn main() {
+    let text = trim(join(io::args, " "))
+    if len(text) == 0 {
+        print("usage: report <some words>")
+        return
+    }
+    let parts = velith_text::words(text)
+    var lengths: List<Int> = []
+    for part in parts {
+        push(lengths, len(part))
+    }
+    print("slug: " + velith_text::slugify(text))
+    print("title: " + velith_text::title_case(text))
+    print("short: " + velith_text::truncate(text, 24))
+    print("words: " + from_int(len(parts)))
+    print("mean length: " + from_float(velith_stats::mean(lengths)))
+    print("median length: " + from_float(velith_stats::median(lengths)))
+    print("p90 length: " + from_float(velith_stats::percentile(lengths, 90.0)))
+}

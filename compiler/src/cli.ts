@@ -9,8 +9,11 @@ import type { CCompiler } from "./driver.ts";
 import { collectVelithFiles } from "./files.ts";
 import { formatSource } from "./formatter.ts";
 import { formatLintDiagnostic, lintSource } from "./linter.ts";
-import { loadProject, projectForFile } from "./manifest.ts";
 import type { ModuleLoadOptions } from "./modules.ts";
+import { addDependency, installProject, loadProjectResolved, projectForFileResolved, updateProject } from "./pkg/packages.ts";
+import { publishProject } from "./pkg/publish.ts";
+import { configuredRegistry, readRegistryIndex } from "./pkg/registry.ts";
+import { sortVersionsDescending } from "./pkg/semver.ts";
 import { runTestFile } from "./test_runner.ts";
 
 const USAGE = `Velith compiler v${VERSION}
@@ -26,6 +29,12 @@ Usage:
   velith fmt [--check] [file|dir ...]             Format Velith files in place
   velith lint [--deny] [file|dir ...]             Report lint warnings
   velith test [--filter <text>] [file|dir ...]    Run #[test] functions on both back ends
+  velith add <name>[@range]                       Add a registry dependency and update velith.lock
+  velith install                                  Restore every locked package into the cache
+  velith update                                   Re-resolve dependencies and update velith.lock
+  velith publish                                  Pack this package and publish it to the registry
+  velith search <term>                            Search the registry index
+  velith info <name>                              Show registry package details
   velith --version                                Print the version
   velith --help                                   Show this help
 
@@ -34,8 +43,18 @@ Project mode:
   a parent folder. The entry file comes from the manifest and build writes
   dist/<name> (or dist/<name>.wasm for --target wasm) in the project folder.
   Path dependencies from [dependencies] resolve imports by package name and
-  from each dependency entry folder. Arguments after -- go to the program
-  when you run with: velith run -- args...
+  from each dependency entry folder. Registry and git dependencies need
+  velith.lock: velith add, velith update and velith install write or use it.
+  Arguments after -- go to the program when you run with: velith run -- args...
+
+Packages:
+  velith.lock records exact versions, sources, checksums and dependencies.
+  Packages live in ~/.velith/cache (override with VELITH_HOME), never in the
+  project. The official test registry is the registry/ folder in this repo,
+  read from GitHub raw outside the repo; set VELITH_REGISTRY to a local
+  registry folder or another registry URL. Publishing in this repo writes
+  registry/; elsewhere it commits to the official GitHub registry with
+  GITHUB_TOKEN. Package names with '-' are imported with '_'.
 
 Options:
   --check          For fmt: list files that would change and exit 1 (no writes)
@@ -135,7 +154,7 @@ function singleFile(opts: Options): string | null {
   return opts.paths[0]!;
 }
 
-function main(argv: string[]): number {
+async function main(argv: string[]): Promise<number> {
   let opts: Options;
   try {
     opts = parseArgs(argv);
@@ -150,7 +169,7 @@ function main(argv: string[]): number {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["init", "check", "run", "build", "emit-c", "fmt", "lint", "test"];
+  const known = ["init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "add", "install", "update", "publish", "search", "info"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -159,6 +178,12 @@ function main(argv: string[]): number {
   if (opts.command === "fmt") return runFmt(opts);
   if (opts.command === "lint") return runLint(opts);
   if (opts.command === "test") return runTest(opts);
+  if (opts.command === "add") return await runAdd(opts);
+  if (opts.command === "install") return await runInstall(opts);
+  if (opts.command === "update") return await runUpdate(opts);
+  if (opts.command === "publish") return await runPublish(opts);
+  if (opts.command === "search") return await runSearch(opts);
+  if (opts.command === "info") return await runInfo(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;
@@ -168,7 +193,7 @@ function main(argv: string[]): number {
   try {
     if (opts.paths.length === 0) {
       // Project mode: read velith.toml from the current folder or a parent.
-      const project = loadProject(process.cwd());
+      const project = await loadProjectResolved(process.cwd());
       file = project.root.entry;
       modules = project.modules;
       projectName = project.root.name;
@@ -177,7 +202,7 @@ function main(argv: string[]): number {
       const fileOpt = singleFile(opts);
       if (fileOpt === null) return 1;
       file = fileOpt;
-      modules = projectForFile(file)?.modules;
+      modules = (await projectForFileResolved(file))?.modules;
     }
     source = readSource(file);
     switch (opts.command) {
@@ -215,6 +240,130 @@ function main(argv: string[]): number {
     return 0;
   } catch (e) {
     return fail(e, source);
+  }
+}
+
+async function runAdd(opts: Options): Promise<number> {
+  if (opts.paths.length !== 1) {
+    return fail(err("E0405", "`velith add` needs one package name", pos(), 4, "for example `velith add velith-text` or `velith add velith-text@^1.0.0`"), null);
+  }
+  try {
+    const result = await addDependency(process.cwd(), opts.paths[0]!);
+    const existed = new RegExp(`^\\s*${result.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`, "m").test(result.oldManifestText);
+    process.stdout.write(`${existed ? "updated" : "added"} ${result.name} = "${result.range}" in velith.toml\n`);
+    process.stdout.write(`resolved ${result.resolution.lock.packages.length} package(s); ${result.name} ${result.version}\n`);
+    const lines: string[] = [];
+    for (const a of result.diff.added) lines.push(`  + ${a.name} ${a.version}`);
+    for (const c of result.diff.changed) lines.push(`  ~ ${c.name} ${c.from} -> ${c.to}`);
+    for (const r of result.diff.removed) lines.push(`  - ${r.name} ${r.version}`);
+    if (lines.length === 0) process.stdout.write("velith.lock unchanged\n");
+    else process.stdout.write(`velith.lock changed:\n${lines.join("\n")}\n`);
+    process.stdout.write(`wrote ${displayPath(result.lockFile)}\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+async function runUpdate(opts: Options): Promise<number> {
+  if (opts.paths.length !== 0) {
+    return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith update` takes no arguments"), null);
+  }
+  try {
+    const result = await updateProject(process.cwd());
+    process.stdout.write(`resolved ${result.resolution.lock.packages.length} package(s)\n`);
+    const lines: string[] = [];
+    for (const a of result.diff.added) lines.push(`  + ${a.name} ${a.version}`);
+    for (const c of result.diff.changed) lines.push(`  ~ ${c.name} ${c.from} -> ${c.to}`);
+    for (const r of result.diff.removed) lines.push(`  - ${r.name} ${r.version}`);
+    if (lines.length === 0) process.stdout.write("velith.lock unchanged\n");
+    else process.stdout.write(`velith.lock changed:\n${lines.join("\n")}\n`);
+    process.stdout.write(`wrote ${displayPath(result.lockFile)}\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+async function runInstall(opts: Options): Promise<number> {
+  if (opts.paths.length !== 0) {
+    return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith install` takes no arguments"), null);
+  }
+  try {
+    const result = await installProject(process.cwd());
+    process.stdout.write(`installed ${result.packageCount} package(s) from velith.lock (fetched ${result.fetched}, cached ${result.cached})\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+async function runPublish(opts: Options): Promise<number> {
+  if (opts.paths.length !== 0) {
+    return fail(err("E0405", `unexpected argument \`${opts.paths[0]}\``, pos(), opts.paths[0]!.length, "`velith publish` publishes the package in the current folder"), null);
+  }
+  try {
+    const result = await publishProject(process.cwd());
+    const m = result.manifest;
+    process.stdout.write(`packed ${m.name} ${m.version} (${result.files.length} file(s), ${result.archiveBytes} bytes, ${result.checksum})\n`);
+    process.stdout.write(`published ${m.name} ${m.version} to registry+${result.registry.id}\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+async function runSearch(opts: Options): Promise<number> {
+  if (opts.paths.length !== 1) {
+    return fail(err("E0405", "`velith search` needs one search term", pos(), 6, "for example `velith search text`"), null);
+  }
+  const term = opts.paths[0]!;
+  try {
+    const config = configuredRegistry(process.cwd());
+    const index = await readRegistryIndex(config);
+    const lower = term.toLowerCase();
+    const hits = Object.values(index.packages)
+      .filter((p) => p.name.toLowerCase().includes(lower) || (p.description ?? "").toLowerCase().includes(lower))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const p of hits) {
+      const latest = sortVersionsDescending(Object.keys(p.versions))[0] ?? "0.0.0";
+      process.stdout.write(`${p.name} ${latest} - ${p.description || "(no description)"}\n`);
+    }
+    if (hits.length === 0) process.stdout.write(`no packages match "${term}"\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
+  }
+}
+
+async function runInfo(opts: Options): Promise<number> {
+  if (opts.paths.length !== 1) {
+    return fail(err("E0405", "`velith info` needs one package name", pos(), 4, "for example `velith info velith-text`"), null);
+  }
+  const name = opts.paths[0]!;
+  try {
+    const config = configuredRegistry(process.cwd());
+    const index = await readRegistryIndex(config);
+    const pkg = index.packages[name];
+    if (!pkg) {
+      return fail(err("E0408", `package \`${name}\` is not in the registry \`${config.id}\``, { file: "<cli>", line: 1, col: 1, offset: 0 }, name.length, "use `velith search <term>` to find packages"), null);
+    }
+    const versions = sortVersionsDescending(Object.keys(pkg.versions));
+    const latest = versions[0] ?? "0.0.0";
+    process.stdout.write(`${pkg.name} ${latest}\n`);
+    if (pkg.description) process.stdout.write(`${pkg.description}\n`);
+    process.stdout.write(`license: ${pkg.license || "unknown"}\n`);
+    process.stdout.write(`source: registry+${config.id}\n`);
+    process.stdout.write("versions:\n");
+    for (const v of versions) {
+      const entry = pkg.versions[v]!;
+      const deps = Object.entries(entry.dependencies ?? {}).map(([d, r]) => `${d} ${r}`).sort();
+      process.stdout.write(`  ${v}  ${entry.checksum}  deps: ${deps.length > 0 ? deps.join(", ") : "none"}\n`);
+    }
+    process.stdout.write(`install:\n  velith add ${pkg.name}@^${latest}\n`);
+    return 0;
+  } catch (e) {
+    return fail(e, null);
   }
 }
 
@@ -379,4 +528,6 @@ function runTest(opts: Options): number {
   return failed > 0 ? 1 : 0;
 }
 
-process.exitCode = main(process.argv.slice(2));
+main(process.argv.slice(2)).then((code) => {
+  process.exitCode = code;
+});

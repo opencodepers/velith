@@ -1,0 +1,82 @@
+// velith-text: small text helpers for Velith (v0.18).
+fn slugify(text: String) -> String {
+    let low = lower(trim(text))
+    var out = ""
+    var pending_dash = false
+    var i = 0
+    while i < len(low) {
+        let ch = char_at(low, i)
+        if len(ch) == 0 {
+            i = i + 1
+        } else {
+            if contains("abcdefghijklmnopqrstuvwxyz0123456789", ch) {
+                if pending_dash && len(out) > 0 {
+                    out = out + "-"
+                }
+                out = out + ch
+                pending_dash = false
+            } else {
+                pending_dash = true
+            }
+            i = i + len(ch)
+        }
+    }
+    return out
+}
+
+fn words(text: String) -> List<String> {
+    var out: List<String> = []
+    var current = ""
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        if len(ch) == 0 {
+            if len(current) > 0 {
+                push(out, current)
+                current = ""
+            }
+            i = i + 1
+        } else {
+            if ch == " " || ch == "\n" || ch == "\t" || ch == "\r" {
+                if len(current) > 0 {
+                    push(out, current)
+                    current = ""
+                }
+            } else {
+                current = current + ch
+            }
+            i = i + len(ch)
+        }
+    }
+    if len(current) > 0 {
+        push(out, current)
+    }
+    return out
+}
+
+fn title_case(text: String) -> String {
+    let parts = words(text)
+    var out = ""
+    for part in parts {
+        let first = char_at(part, 0)
+        let rest = slice(part, len(first), len(part))
+        if len(out) > 0 {
+            out = out + " "
+        }
+        out = out + upper(first) + rest
+    }
+    return out
+}
+
+fn truncate(text: String, max_len: Int) -> String {
+    if max_len < 1 {
+        return ""
+    }
+    if len(text) <= max_len {
+        return text
+    }
+    if max_len <= 3 {
+        return slice(text, 0, max_len)
+    }
+    return slice(text, 0, max_len - 3) + "..."
+}

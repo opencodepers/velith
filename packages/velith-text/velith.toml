@@ -1,0 +1,7 @@
+[package]
+name = "velith-text"
+version = "1.0.0"
+description = "Small text helpers for Velith: slugify, words, title_case and truncate"
+license = "MIT"
+entry = "src/main.vel"
+files = ["src", "README.md"]

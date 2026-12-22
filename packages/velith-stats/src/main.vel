@@ -1,0 +1,61 @@
+// velith-stats: mean, median and percentile helpers (v0.18).
+fn total(values: List<Int>) -> Int {
+    var sum = 0
+    for value in values {
+        sum = sum + value
+    }
+    return sum
+}
+
+fn mean(values: List<Int>) -> Float {
+    if len(values) == 0 {
+        return 0.0
+    }
+    return float(total(values)) / float(len(values))
+}
+
+fn sorted_copy(values: List<Int>) -> List<Int> {
+    var copy: List<Int> = []
+    for value in values {
+        push(copy, value)
+    }
+    let sorted = sort(copy)
+    return sorted
+}
+
+fn median(values: List<Int>) -> Float {
+    let count = len(values)
+    if count == 0 {
+        return 0.0
+    }
+    let sorted = sorted_copy(values)
+    if count % 2 == 1 {
+        return float(sorted[count / 2])
+    }
+    return (float(sorted[count / 2 - 1]) + float(sorted[count / 2])) / 2.0
+}
+
+fn percentile(values: List<Int>, p: Float) -> Float {
+    let count = len(values)
+    if count == 0 {
+        return 0.0
+    }
+    if count == 1 {
+        return float(values[0])
+    }
+    var clamped = p
+    if clamped < 0.0 {
+        clamped = 0.0
+    }
+    if clamped > 100.0 {
+        clamped = 100.0
+    }
+    let sorted = sorted_copy(values)
+    let rank = clamped / 100.0 * float(count - 1)
+    let low_index = int(rank)
+    if low_index >= count - 1 {
+        return float(sorted[count - 1])
+    }
+    let fraction = rank - float(low_index)
+    return float(sorted[low_index]) * (1.0 - fraction) + float(sorted[low_index + 1]) * fraction
+}
