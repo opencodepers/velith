@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deploy a Velith server · nginx, systemd, Docker</title>
+  <meta name="description" content="Deploy a Velith chat server in v0.45.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo plus a real captured transcript with Velith TLS, curl, wss and an honest UNVERIFIED nginx row.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to deploy guide</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>deploy</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="https-server.html">HTTPS server</a>
+      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Deploy guide sections">
+      <nav aria-label="Deploy guide sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#vps"><span class="n" aria-hidden="true">02</span>VPS + nginx</a>
+        <a class="rail-btn" href="#systemd"><span class="n" aria-hidden="true">03</span>systemd unit</a>
+        <a class="rail-btn" href="#docker"><span class="n" aria-hidden="true">04</span>Docker</a>
+        <a class="rail-btn" href="#transcript"><span class="n" aria-hidden="true">05</span>Real transcript</a>
+        <a class="rail-btn" href="#files"><span class="n" aria-hidden="true">06</span>Files in the repo</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">07</span>Tests</a>
+        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">08</span>What it is NOT</a>
+        <a class="rail-btn" href="serve.html"><span class="n" aria-hidden="true">09</span>velith serve</a>
+        <a class="rail-btn" href="ws.html"><span class="n" aria-hidden="true">10</span>WebSockets</a>
+      </nav>
+      <div class="rail-foot">
+        <code>velith build examples/chat-server/main.vel -o velith-chat</code> makes one native binary.<br>
+        VPS path: nginx terminates TLS and proxies HTTP + WebSocket to <code>127.0.0.1:8787</code>.<br>
+        <a href="chat.html">Chat app</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="ws.html">WebSockets</a> · <a href="index.html">Demos</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Deploy · v0.45.0</p>
+      <h1 class="display">From your terminal <em>to a server.</em></h1>
+      <p class="lead">This guide shows three real ways to run the Velith chat server (<code>examples/chat-server/main.vel</code>) outside your laptop: a VPS with nginx and systemd, just the systemd service, or a Docker container. Every config file is in the repository under <code>deploy/</code>. The transcript below was captured from a real run with a <code>velith cert</code> certificate, curl over TLS, and a <code>wss://</code> client. nginx and Docker are not installed in the capture environment, so those rows are marked UNVERIFIED.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">What you are deploying</span>
+          <span class="meta">one native binary</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Build once:</strong> <code>velith build examples/chat-server/main.vel -o velith-chat</code> produces one native executable. It serves the chat UI at <code>/</code>, JSON status at <code>/healthz</code> and the WebSocket endpoint at <code>/ws</code>.</li>
+          <li><strong>State lives on disk:</strong> rooms, names and the last 200 messages per room are written atomically to <code>chat-state.json</code> in the data directory. Use <code>--data /var/lib/velith-chat</code> (or <code>VELITH_CHAT_DATA</code>). Keep that directory across restarts and container upgrades.</li>
+          <li><strong>Choose one TLS path:</strong> either Velith terminates TLS itself with <code>--cert cert.pem --key key.pem</code>, or nginx terminates TLS and proxies plain HTTP/WebSocket to <code>127.0.0.1:8787</code>. Do not do both on the same port.</li>
+          <li><strong>Origin checking stays on:</strong> a browser sends <code>Origin</code> on every WebSocket upgrade. Velith allows the same host name (and localhost when it matches <code>Host</code>); other origins get <code>403</code> before the upgrade. Behind nginx, pass <code>Host $host</code> so the public host name matches the browser Origin.</li>
+          <li><strong>Health check:</strong> <code>curl https://chat.example.com/healthz</code> returns <code>{"status":"ok","connections":N,...}</code> on both the plain and HTTPS server.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="vps" aria-labelledby="vps-title">
+        <div class="tool-head">
+          <span class="label" id="vps-title">Path 1: VPS with nginx</span>
+          <span class="meta">Debian/Ubuntu, beginner steps</span>
+        </div>
+        <p class="app-hint">Assumptions: a small VPS with a public IP, a domain name whose DNS A/AAAA record points at it, and root or sudo access. Replace <code>chat.example.com</code> with your domain everywhere.</p>
+        <div class="code-block"><code># 1. Install the tools on the VPS (Ubuntu/Debian)
+sudo apt update
+sudo apt install -y nginx certbot python3-certbot-nginx git
+
+# 2. Get the certificate for your domain (certbot edits nginx itself)
+sudo certbot --nginx -d chat.example.com
+
+# 3. Build the server binary on the VPS (or build locally on the same CPU arch and copy it)
+git clone https://github.com/opencodepers/velith.git
+cd velith
+velith build examples/chat-server/main.vel -o velith-chat
+
+# 4. Install the binary and create the data directory + service user
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin velith
+sudo install -d -o velith -g velith /opt/velith /var/lib/velith-chat
+sudo install -m 755 velith-chat /opt/velith/velith-chat
+
+# 5. Install and start the systemd unit (see section 03)
+sudo cp deploy/systemd/velith-chat.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now velith-chat
+systemctl status velith-chat --no-pager
+
+# 6. Install the nginx reverse proxy
+sudo cp deploy/nginx/velith-chat.conf /etc/nginx/sites-available/velith-chat
+# Edit server_name and the ssl_certificate paths in that file first.
+sudo ln -s /etc/nginx/sites-available/velith-chat /etc/nginx/sites-enabled/velith-chat
+sudo nginx -t
+sudo systemctl reload nginx
+
+# 7. Check from your laptop
+curl https://chat.example.com/healthz</code></div>
+        <ul class="app-notes">
+          <li><strong>HTTP to HTTPS redirect:</strong> the port 80 server block returns <code>301 https://$host$request_uri</code> for every path.</li>
+          <li><strong>WebSocket headers:</strong> <code>location /ws</code> sends <code>Upgrade $http_upgrade</code> and <code>Connection $connection_upgrade</code> (mapped from the client's Upgrade header), uses <code>proxy_http_version 1.1</code>, turns <code>proxy_buffering off</code>, and sets <code>proxy_read_timeout 3600s</code> / <code>proxy_send_timeout 3600s</code> so an idle chat socket is not killed.</li>
+          <li><strong>Origin and Host:</strong> <code>proxy_set_header Host $host;</code> keeps the public host name, so <code>Origin: https://chat.example.com</code> matches the Host header seen by Velith.</li>
+          <li><strong>Firewall:</strong> allow ports 80 and 443 only. The chat server listens on <code>127.0.0.1:8787</code> behind nginx; port 8787 should not be exposed publicly.</li>
+          <li><strong>Close the backend port:</strong> the chat server listens on all interfaces on port 8787. Behind nginx, block port 8787 with the firewall (<code>sudo ufw deny 8787</code>, or allow only 22/80/443) so all public traffic goes through nginx.</li>
+        </ul>
+        <div class="code-block"><code># deploy/nginx/velith-chat.conf (key parts; full file is in the repo)
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+server {
+    listen 80;
+    listen [::]:80;
+    server_name chat.example.com;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name chat.example.com;
+    ssl_certificate     /etc/letsencrypt/live/chat.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/chat.example.com/privkey.pem;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    location /ws {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_read_timeout 60s;
+    }
+}</code></div>
+      </section>
+
+      <section class="tool-card" id="systemd" aria-labelledby="systemd-title">
+        <div class="tool-head">
+          <span class="label" id="systemd-title">Path 2: systemd unit</span>
+          <span class="meta">restarts on failure</span>
+        </div>
+        <div class="code-block"><code># deploy/systemd/velith-chat.service (full file is in the repo)
+[Unit]
+Description=Velith chat server (std/http + std/ws)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=velith
+Group=velith
+WorkingDirectory=/opt/velith
+Environment=VELITH_CHAT_DATA=/var/lib/velith-chat
+ExecStart=/opt/velith/velith-chat --port 8787 --data /var/lib/velith-chat
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/velith-chat
+
+[Install]
+WantedBy=multi-user.target</code></div>
+        <ul class="app-notes">
+          <li><strong>Restart on failure:</strong> <code>Restart=on-failure</code> with <code>RestartSec=2</code> starts the server again if it exits with an error or is killed; a clean stop from <code>systemctl stop</code> is not restarted.</li>
+          <li><strong>Data survives restarts:</strong> history and rooms are written to <code>/var/lib/velith-chat/chat-state.json</code>. The service runs as <code>velith</code> and can only write that directory (<code>ReadWritePaths</code>).</li>
+          <li><strong>Useful commands:</strong> <code>systemctl status velith-chat</code>, <code>journalctl -u velith-chat -f</code>, <code>sudo systemctl restart velith-chat</code>.</li>
+          <li><strong>TLS on one box without nginx:</strong> put <code>--cert /etc/velith/cert.pem --key /etc/velith/key.pem</code> on <code>ExecStart</code> and use <code>velith cert self-signed --host chat.example.com</code> (or your own certificate files). Browsers will still warn for a self-signed certificate; nginx + certbot is the normal public path.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="docker" aria-labelledby="docker-title">
+        <div class="tool-head">
+          <span class="label" id="docker-title">Path 3: Docker</span>
+          <span class="meta">one image, named volume</span>
+        </div>
+        <div class="code-block"><code># From the repository root:
+docker build -f deploy/Dockerfile -t velith-chat .
+docker run --rm -p 8787:8787 -v velith-chat-data:/data velith-chat</code></div>
+        <p class="app-hint">Open <code>http://localhost:8787/</code>, or connect a <code>wss://</code>/<code>ws://</code> client to <code>ws://localhost:8787/ws</code>. The container runs as the unprivileged <code>velith</code> user (uid 10001), stores state in <code>/data/chat-state.json</code>, and listens on port 8787.</p>
+        <div class="code-block"><code># deploy/Dockerfile (full file is in the repo)
+FROM node:24-bookworm AS build
+RUN apt-get update \
+    &amp;&amp; apt-get install -y --no-install-recommends gcc libc6-dev \
+    &amp;&amp; rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY compiler/package.json compiler/package-lock.json ./compiler/
+RUN npm ci --prefix compiler
+COPY compiler ./compiler
+COPY stdlib ./stdlib
+COPY examples/chat-server ./examples/chat-server
+RUN node compiler/src/cli.ts build examples/chat-server/main.vel -o /out/velith-chat
+
+FROM debian:bookworm-slim
+RUN useradd --system --no-create-home --shell /usr/sbin/nologin --uid 10001 velith \
+    &amp;&amp; mkdir -p /data \
+    &amp;&amp; chown velith:velith /data
+COPY --from=build /out/velith-chat /usr/local/bin/velith-chat
+USER velith
+EXPOSE 8787
+VOLUME ["/data"]
+ENTRYPOINT ["/usr/local/bin/velith-chat"]
+CMD ["--port", "8787", "--data", "/data"]</code></div>
+        <ul class="app-notes">
+          <li><strong>History across container restarts:</strong> the named volume <code>velith-chat-data</code> keeps <code>/data/chat-state.json</code>. Without <code>-v</code>, state disappears when the container is removed.</li>
+          <li><strong>Multistage build:</strong> the first stage needs Node 24 and gcc to compile the native binary; the final image only has the binary and a minimal Debian runtime.</li>
+          <li><strong>Docker is UNVERIFIED here:</strong> Docker is not installed in the capture environment (<code>docker --version</code> returned <code>command not found</code>), so the image build and run command were not executed in this transcript.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
+        <div class="tool-head">
+          <span class="label" id="transcript-title">Real end-to-end transcript</span>
+          <span class="meta">2026-12-22 · Ubuntu 7.0.0 x86_64</span>
+        </div>
+        <p class="app-hint">Captured on <code>Linux kfdkgin5b7 7.0.0-38-generic #38-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep 4 09:10:14 UTC 2026 x86_64 GNU/Linux</code> on <code>Tue Dec 22 17:41:01 UTC 2026</code>. The Velith compiler was run from the repository root as <code>node compiler/src/cli.ts</code>, which is the same command the installed <code>velith</code> wrapper calls. Full file: <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a>.</p>
+        <div class="code-block"><code>$ node compiler/src/cli.ts cert self-signed   # run in /tmp/velith-deploy-demo
+wrote certificate: cert.pem
+wrote private key: key.pem (mode 600)
+subject: CN=localhost
+SANs: localhost, 127.0.0.1, ::1
+key type: p256
+valid until: 2027-01-21T17:41:02.082Z
+leaf SHA-256 fingerprint: C1:0D:EF:CA:17:9E:41:AB:B6:64:F7:E3:74:1F:89:00:6A:CB:15:8F:62:54:BC:9A:11:F6:F2:7B:6E:40:C6:D2
+
+$ node compiler/src/cli.ts build examples/chat-server/main.vel -o /tmp/velith-deploy-demo/velith-chat
+wrote ../../../tmp/velith-deploy-demo/velith-chat (compiled with gcc)
+
+$ ./velith-chat --port 9443 --cert cert.pem --key key.pem --data ./chat-data &amp;
+chat server: no saved state at ./chat-data/chat-state.json (starting fresh)
+chat server listening on https://127.0.0.1:9443 (wss endpoint /ws, cert=cert.pem, data=./chat-data)
+https server listening on 0.0.0.0:9443
+
+$ curl -sS -D - --cacert cert.pem https://localhost:9443/healthz
+HTTP/1.1 200 OK
+content-type: application/json
+content-length: 71
+connection: keep-alive
+
+{"status":"ok","connections":0,"rooms":2,"messages":0,"persisted":true}
+
+$ NODE_EXTRA_CA_CERTS=cert.pem node wss-smoke.mjs wss://localhost:9443/ws
+{"type":"message","room":"deploy","from":"ada","text":"hello over wss"}
+closed with code 1000 after 6 frames
+
+$ kill "$(cat server.pid)" &amp;&amp; cat server.log
+--- server.log ---
+chat server: no saved state at ./chat-data/chat-state.json (starting fresh)
+chat server listening on https://127.0.0.1:9443 (wss endpoint /ws, cert=cert.pem, data=./chat-data)
+https server listening on 0.0.0.0:9443
+https: 101 Switching Protocols /ws (websocket id=1, tls=yes)
+https: ws close id=1 code=1000 reason=done
+https server shutting down on signal
+chat server stopped</code></div>
+        <ul class="app-notes">
+          <li><strong>Velith HTTPS server + <code>velith cert</code>:</strong> VERIFIED above. The self-signed <code>localhost</code> certificate was generated by the Velith CLI and used directly by the chat server with <code>--cert</code>/<code>--key</code>.</li>
+          <li><strong>curl over TLS:</strong> VERIFIED above. <code>curl --cacert cert.pem https://localhost:9443/healthz</code> returned HTTP 200 with JSON status, connection count 0, rooms 2, messages 0 and <code>persisted:true</code>.</li>
+          <li><strong><code>wss://</code> client through it:</strong> VERIFIED above. A Node WebSocket client trusting <code>cert.pem</code> joined room <code>deploy</code> as <code>ada</code>, sent <code>hello over wss</code>, got the broadcast back, closed with code 1000, and the server log shows <code>101 Switching Protocols /ws ... tls=yes</code>.</li>
+          <li><strong>Same flow behind nginx:</strong> UNVERIFIED on this machine. <code>command -v nginx</code> printed nothing and <code>nginx -v</code> returned <code>/bin/bash: line 1: nginx: command not found</code>; the session user is not root. The config in <code>deploy/nginx/velith-chat.conf</code> was not executed with <code>nginx -t</code>, so no nginx proxy output is claimed.</li>
+          <li><strong>systemd unit and Docker build:</strong> UNVERIFIED on this machine. <code>systemctl</code> is not available in this container and <code>docker --version</code> returned <code>/bin/bash: line 1: docker: command not found</code>. The unit and Dockerfile are in the repo but were not started here.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="files" aria-labelledby="files-title">
+        <div class="tool-head">
+          <span class="label" id="files-title">Files in the repository</span>
+          <span class="meta">deploy/</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a>:</strong> nginx server blocks for port 80 (HTTP to HTTPS redirect) and 443 (TLS, WebSocket upgrade headers, long read/send timeouts, no buffering on <code>/ws</code>).</li>
+          <li><strong><a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a>:</strong> unprivileged service unit with <code>Restart=on-failure</code>, <code>RestartSec=2</code>, a persistent data directory and basic hardening.</li>
+          <li><strong><a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a>:</strong> multistage build from Node 24 + gcc to a slim Debian image, with <code>/data</code> as a volume.</li>
+          <li><strong><a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a>:</strong> the full captured transcript including the machine, date, certificate output, curl headers, wss client output and the UNVERIFIED rows with their reasons.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests covering the server</span>
+          <span class="meta">v0.45.0 sweep</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Persistence:</strong> <code>npm --prefix compiler run test:persist</code> compiles the real chat server once, writes rooms/names/history, sends 205 messages to prove the 200-message cap, kills the process with <code>SIGKILL</code>, restarts it on the same <code>--data</code> directory and checks rooms, names and history come back, plus <code>/healthz</code> JSON and the atomic file (no <code>.tmp</code> left).</li>
+          <li><strong>WebSocket slow client and Origin:</strong> <code>npm --prefix compiler run test:ws</code> covers three clients with one paused reader, queue-cap drop with close 1008, healthy broadcast latency under 100 ms, Origin allowed/refused/absent and <code>/healthz</code> on plain and HTTPS servers.</li>
+          <li><strong>Site checks:</strong> <code>node scripts/check_site.mjs</code> validates the HTML links, rail and version labels across all docs pages including this one; every new page is checked at 390 px in a browser (<code>scrollWidth == clientWidth</code>).</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="not" aria-labelledby="not-title">
+        <div class="tool-head">
+          <span class="label" id="not-title">What it is NOT</span>
+          <span class="meta">honest limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>No nginx/Docker/systemd run in this environment:</strong> those tools are absent and the session user is not root, so only the direct Velith HTTPS + curl + wss path is verified by a real run. Treat the nginx, systemd and Docker rows as UNVERIFIED until you run them on a machine that has those tools.</li>
+          <li><strong>No ACME here:</strong> <code>velith cert</code> makes self-signed localhost certificates only. For a public domain use certbot or your certificate provider, either with nginx or by passing <code>--cert</code>/<code>--key</code> to the chat server.</li>
+          <li><strong>No automatic hostname binding in the provided systemd unit:</strong> the binary listens on all interfaces (<code>0.0.0.0</code>) on port 8787. Behind nginx, block port 8787 at the firewall so only nginx is reachable.</li>
+          <li><strong>No clustering or shared state:</strong> one process owns one <code>chat-state.json</code>. Do not run two instances against the same data directory.</li>
+          <li><strong>No auth, no TLS client certs, no rate limiting:</strong> anyone who can reach the chat page can join a room. This guide is about getting the server running, not about abuse protection.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith docs · prose that runs</span>
+        <span><a href="serve.html">velith serve</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="ws.html">WebSockets</a> · <a href="chat.html">Chat app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

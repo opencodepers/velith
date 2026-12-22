@@ -32,6 +32,7 @@ export const NET_FUNCTIONS: Record<string, NetSpec> = {
   try_write_bytes: { params: ["Int", "List<Int>"], ret: "Result<Int, String>" },
   set_timeout: { params: ["Int", "Int"], ret: "Result<Bool, String>" },
   poll: { params: ["List<Int>", "Int"], ret: "Result<List<Int>, String>" },
+  poll_write: { params: ["List<Int>", "Int"], ret: "Result<List<Int>, String>" },
   close: { params: ["Int"], ret: "Result<Bool, String>" },
   interrupted: { params: [], ret: "Bool" },
 };

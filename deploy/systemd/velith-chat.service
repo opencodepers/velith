@@ -1,0 +1,44 @@
+# /etc/systemd/system/velith-chat.service
+#
+# Run the Velith chat server as an unprivileged service and restart it if it
+# exits unexpectedly.
+#
+# Build the server binary first (as a normal user, from the repository root):
+#   velith build examples/chat-server/main.vel -o velith-chat
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin velith
+#   sudo install -d -o velith -g velith /opt/velith /var/lib/velith-chat
+#   sudo install -m 755 velith-chat /opt/velith/velith-chat
+#
+# Install the unit:
+#   sudo cp deploy/systemd/velith-chat.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now velith-chat
+#   systemctl status velith-chat
+#
+# The data directory holds chat-state.json and survives restarts.
+
+[Unit]
+Description=Velith chat server (std/http + std/ws)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=velith
+Group=velith
+WorkingDirectory=/opt/velith
+Environment=VELITH_CHAT_DATA=/var/lib/velith-chat
+ExecStart=/opt/velith/velith-chat --port 8787 --data /var/lib/velith-chat
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+
+# Basic hardening: the service only writes its data directory.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/velith-chat
+
+[Install]
+WantedBy=multi-user.target

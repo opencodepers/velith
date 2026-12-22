@@ -16,6 +16,7 @@ export const IO_FUNCTIONS: Record<string, IoSpec> = {
   append_file: { params: ["String", "String"], ret: "Unit" },
   file_exists: { params: ["String"], ret: "Bool" },
   remove_file: { params: ["String"], ret: "Unit" },
+  rename_file: { params: ["String", "String"], ret: "Result<Bool, String>" },
   make_dir: { params: ["String"], ret: "Unit" },
   list_dir: { params: ["String"], ret: "List<String>" },
   args: { params: [], ret: "List<String>" },

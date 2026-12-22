@@ -1,10 +1,12 @@
 // chat-server: a real multi-user chat in Velith (v0.44).
 //
-// One binary serves the UI at / and a WebSocket endpoint at /ws using
-// std/http + std/ws. State is memory only. Run natively:
+// One binary serves the UI at /, /healthz and a WebSocket endpoint at /ws
+// using std/http + std/ws. Rooms, the last 200 messages per room and used
+// names are saved atomically to <data>/chat-state.json (default .velith-chat)
+// and loaded on start. Run natively:
 //
 //   velith run examples/chat-server/main.vel
-//   velith run examples/chat-server/main.vel -- --port 8787
+//   velith run examples/chat-server/main.vel -- --port 8787 --data ./chat-data
 //   velith run examples/chat-server/main.vel -- --cert cert.pem --key key.pem
 //
 // Protocol (JSON text messages):
@@ -45,6 +47,256 @@ struct ChatState {
     history: List<ChatMessage>,
     members: List<Member>,
     rooms: List<String>,
+    names: List<String>,
+    conns: List<Int>,
+    data_dir: String,
+    persist: Bool,
+    state_path: List<String>,
+}
+
+fn list_has_string(items: List<String>, value: String) -> Bool {
+    var i = 0
+    while i < len(items) {
+        if items[i] == value {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn add_unique_string(items: List<String>, value: String) {
+    if len(value) == 0 || list_has_string(items, value) {
+        return
+    }
+    push(items, value)
+    while len(items) > 200 {
+        remove_at(items, 0)
+    }
+}
+
+fn list_has_int(items: List<Int>, value: Int) -> Bool {
+    var i = 0
+    while i < len(items) {
+        if items[i] == value {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn track_connection(state: ChatState, id: Int) {
+    if !list_has_int(state.conns, id) {
+        push(state.conns, id)
+    }
+}
+
+fn untrack_connection(state: ChatState, id: Int) {
+    var i = 0
+    while i < len(state.conns) {
+        if state.conns[i] == id {
+            remove_at(state.conns, i)
+            return
+        }
+        i = i + 1
+    }
+}
+
+fn json_items(value: json::Json, key: String) -> List<json::Json> {
+    return match json::get(value, key) {
+        json::Json::Array(items) => items,
+        json::Json::Bool(_) => [],
+        json::Json::Number(_) => [],
+        json::Json::String(_) => [],
+        json::Json::Object(_) => [],
+        json::Json::Null => [],
+    }
+}
+
+fn json_string_field(value: json::Json, key: String) -> String {
+    return match json::get(value, key) {
+        json::Json::String(text) => text,
+        json::Json::Bool(_) => "",
+        json::Json::Number(_) => "",
+        json::Json::Array(_) => "",
+        json::Json::Object(_) => "",
+        json::Json::Null => "",
+    }
+}
+
+fn prune_room_history(state: ChatState, room: String) {
+    var count = 0
+    var i = 0
+    while i < len(state.history) {
+        if state.history[i].room == room {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    while count > 200 {
+        var j = 0
+        var removed = false
+        while j < len(state.history) && !removed {
+            if state.history[j].room == room {
+                remove_at(state.history, j)
+                removed = true
+                count = count - 1
+            } else {
+                j = j + 1
+            }
+        }
+        if !removed {
+            count = 0
+        }
+    }
+}
+
+fn save_state(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    io::make_dir(state.data_dir)
+    var rooms = json::array
+    var i = 0
+    while i < len(state.rooms) {
+        rooms = json::array_push(rooms, json::string(state.rooms[i]))
+        i = i + 1
+    }
+    var names = json::array
+    i = 0
+    while i < len(state.names) {
+        names = json::array_push(names, json::string(state.names[i]))
+        i = i + 1
+    }
+    var messages = json::array
+    i = 0
+    while i < len(state.history) {
+        let item = json::set(json::object, "room", json::string(state.history[i].room))
+        let with_from = json::set(item, "from", json::string(state.history[i].from))
+        let full = json::set(with_from, "text", json::string(state.history[i].text))
+        messages = json::array_push(messages, full)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(1))
+    let with_rooms = json::set(doc, "rooms", rooms)
+    let with_names = json::set(with_rooms, "names", names)
+    let full_doc = json::set(with_names, "history", messages)
+    let text = json::serialize(full_doc) + "\n"
+    let path = state.state_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, text)
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: save failed: " + message)
+        return
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: rename failed: " + message)
+    }
+}
+
+fn load_state(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    let path = state.state_path[0]
+    if !io::file_exists(path) {
+        print("chat server: no saved state at " + path + " (starting fresh)")
+        return
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let message = match read {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: load failed: " + message)
+        return
+    }
+    let text = match read {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    let parsed = json::parse_text(text)
+    if parsed.is_err() {
+        print("chat server: saved state is not valid JSON; starting fresh")
+        return
+    }
+    let value = match parsed {
+        Result::Ok(v) => v,
+        Result::Err(_) => json::null_value,
+    }
+    let rooms = json_items(value, "rooms")
+    var i = 0
+    while i < len(rooms) {
+        let room = match rooms[i] {
+            json::Json::String(item) => item,
+            json::Json::Bool(_) => "",
+            json::Json::Number(_) => "",
+            json::Json::Array(_) => "",
+            json::Json::Object(_) => "",
+            json::Json::Null => "",
+        }
+        if len(room) > 0 && !list_has_string(state.rooms, room) {
+            push(state.rooms, room)
+        }
+        i = i + 1
+    }
+    let names = json_items(value, "names")
+    i = 0
+    while i < len(names) {
+        let name = match names[i] {
+            json::Json::String(item) => item,
+            json::Json::Bool(_) => "",
+            json::Json::Number(_) => "",
+            json::Json::Array(_) => "",
+            json::Json::Object(_) => "",
+            json::Json::Null => "",
+        }
+        if len(name) > 0 && !list_has_string(state.names, name) {
+            push(state.names, name)
+        }
+        i = i + 1
+    }
+    let saved = json_items(value, "history")
+    i = 0
+    while i < len(saved) {
+        let room = json_string_field(saved[i], "room")
+        let from = json_string_field(saved[i], "from")
+        let body = json_string_field(saved[i], "text")
+        if len(room) > 0 {
+            push(state.history, ChatMessage { room: room, from: from, text: body })
+            prune_room_history(state, room)
+        }
+        i = i + 1
+    }
+    print(
+        "chat server: loaded " + from_int(len(state.rooms)) + " rooms, " +
+            from_int(len(state.history)) +
+            " messages from " +
+            path,
+    )
+}
+
+fn healthz_json(state: ChatState) -> json::Json {
+    let obj = json::set(json::object, "status", json::string("ok"))
+    let with_conn = json::set(obj, "connections", json::integer(len(state.conns)))
+    let with_rooms = json::set(with_conn, "rooms", json::integer(len(state.rooms)))
+    let with_msgs = json::set(with_rooms, "messages", json::integer(len(state.history)))
+    return json::set(with_msgs, "persisted", json::boolean(state.persist))
+}
+
+fn healthz_payload(state: ChatState) -> String {
+    return json::serialize(healthz_json(state))
 }
 
 fn parse_port(text: String, fallback: Int) -> Int {
@@ -246,6 +498,8 @@ fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String, name_raw:
         push(state.rooms, room)
     }
     set_member(state, conn.id, room, name)
+    add_unique_string(state.names, name)
+    save_state(state)
     let ignored = conn.send_to(conn.id, welcome_payload(state))
     let ignored2 = conn.send_to(conn.id, history_payload(state, room))
     broadcast_room(conn, state, room, system_payload(room, name + " joined #" + room))
@@ -271,6 +525,8 @@ fn handle_name(conn: http::WsConn, state: ChatState, name_raw: String) {
         return
     }
     set_member(state, conn.id, room, name)
+    add_unique_string(state.names, name)
+    save_state(state)
     broadcast_room(conn, state, room, system_payload(room, old + " is now " + name))
     broadcast_names(conn, state, room)
 }
@@ -291,9 +547,8 @@ fn handle_chat_message(conn: http::WsConn, state: ChatState, raw_text: String) {
     let room = state.members[idx].room
     let from = state.members[idx].name
     push(state.history, ChatMessage { room: room, from: from, text: text })
-    while len(state.history) > 200 {
-        remove_at(state.history, 0)
-    }
+    prune_room_history(state, room)
+    save_state(state)
     broadcast_room(conn, state, room, message_payload(room, from, text))
 }
 
@@ -338,15 +593,18 @@ fn chat_dispatch(conn: http::WsConn, state: ChatState) {
     let result = conn.recv()
     if result.is_err() {
         if conn.is_closed() {
+            untrack_connection(state, conn.id)
             handle_client_close(conn, state)
             return
         }
+        track_connection(state, conn.id)
         let idx = member_index(state, conn.id)
         if idx < 0 {
             let ignored = conn.send_to(conn.id, welcome_payload(state))
         }
         return
     }
+    track_connection(state, conn.id)
     let msg = match result {
         Result::Ok(value) => value,
         Result::Err(_) => ws::Message { kind: "", text: "", binary: [], code: 0, reason: "" },
@@ -368,23 +626,52 @@ fn health(request: http::Request) -> http::Response {
     return http::text_response(200, "ok")
 }
 
+fn configured_data_dir() -> String {
+    let from_flag = trim(arg_value("--data"))
+    if len(from_flag) > 0 {
+        return from_flag
+    }
+    let from_env = trim(io::env("VELITH_CHAT_DATA"))
+    if len(from_env) > 0 {
+        return from_env
+    }
+    return ".velith-chat"
+}
+
 fn main() {
-    let state = ChatState { history: [], members: [], rooms: ["general", "lobby"] }
+    let data_dir = configured_data_dir()
+    let state = ChatState {
+        history: [],
+        members: [],
+        rooms: ["general", "lobby"],
+        names: [],
+        conns: [],
+        data_dir: data_dir,
+        persist: true,
+        state_path: [data_dir + "/chat-state.json"],
+    }
+    load_state(state)
     let port = configured_port()
     let cert = arg_value("--cert")
     let key = arg_value("--key")
     fn on_socket(conn: http::WsConn) {
         chat_dispatch(conn, state)
     }
+    fn healthz(request: http::Request) -> http::Response {
+        return http::json_response(200, healthz_json(state))
+    }
     if len(cert) > 0 && len(key) > 0 {
         let s = http::https_server("0.0.0.0", port, cert, key)
         s.route("GET", "/", ui_index)
         s.route("GET", "/health", health)
+        s.route("GET", "/healthz", healthz)
         s.ws("/ws", on_socket)
         print(
             "chat server listening on https://127.0.0.1:" + from_int(port) +
                 " (wss endpoint /ws, cert=" +
                 cert +
+                ", data=" +
+                data_dir +
                 ")",
         )
         let result = s.serve()
@@ -394,8 +681,13 @@ fn main() {
     let s = http::server("0.0.0.0", port)
     s.route("GET", "/", ui_index)
     s.route("GET", "/health", health)
+    s.route("GET", "/healthz", healthz)
     s.ws("/ws", on_socket)
-    print("chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws)")
+    print(
+        "chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws, data=" +
+            data_dir +
+            ")",
+    )
     let result = s.serve()
     print("chat server stopped")
 }

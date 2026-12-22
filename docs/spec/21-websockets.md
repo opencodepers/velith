@@ -1,6 +1,7 @@
 # 21. WebSockets (v0.44.0)
 
-Status: **Implemented** in v0.44.0. Native server and client, and browser
+Status: **Implemented** in v0.44.0; the production write queue, Origin policy and
+configurable caps added in v0.45.0 are in [22-production-server.md](22-production-server.md). Native server and client, and browser
 WebSockets in the Wasm web runtime.
 
 ## What a WebSocket is

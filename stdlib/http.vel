@@ -47,6 +47,9 @@ struct Server {
     routes: List<Route>,
     ws_routes: List<WsRoute>,
     keep_alive: Bool,
+    ws_cap_frames: List<Int>,
+    ws_cap_bytes: List<Int>,
+    ws_allow_origins: List<String>,
 }
 
 struct HttpsServer {
@@ -57,6 +60,9 @@ struct HttpsServer {
     routes: List<Route>,
     ws_routes: List<WsRoute>,
     keep_alive: Bool,
+    ws_cap_frames: List<Int>,
+    ws_cap_bytes: List<Int>,
+    ws_allow_origins: List<String>,
 }
 
 struct ClientResponse {
@@ -94,6 +100,8 @@ enum WsPeerTransport {
 struct WsHub {
     peers: List<WsPeer>,
     next_id: List<Int>,
+    cap_frames: Int,
+    cap_bytes: Int,
 }
 
 struct WsPeer {
@@ -103,6 +111,7 @@ struct WsPeer {
     protocol: String,
     inbox: List<ws::Message>,
     outbox: List<List<Int>>,
+    out_offset: List<Int>,
     queued: List<Int>,
     closing: List<Bool>,
     closed: List<Bool>,
@@ -136,6 +145,17 @@ fn http_set_int(xs: List<Int>, i: Int, v: Int) {
     insert(xs, i, v)
 }
 
+fn contains_fd(fds: List<Int>, fd: Int) -> Bool {
+    var i = 0
+    while i < len(fds) {
+        if fds[i] == fd {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
 fn http_drop_front(bytes: List<Int>, n: Int) {
     var i = 0
     while i < n && len(bytes) > 0 {
@@ -144,8 +164,16 @@ fn http_drop_front(bytes: List<Int>, n: Int) {
     }
 }
 
-fn ws_hub_new() -> WsHub {
-    return WsHub { peers: [], next_id: [1] }
+fn ws_hub_new(cap_frames: Int, cap_bytes: Int) -> WsHub {
+    var frames = cap_frames
+    var bytes = cap_bytes
+    if frames < 1 {
+        frames = 64
+    }
+    if bytes < 1 {
+        bytes = 262144
+    }
+    return WsHub { peers: [], next_id: [1], cap_frames: frames, cap_bytes: bytes }
 }
 
 fn ws_transport_fd(t: WsPeerTransport) -> Int {
@@ -172,7 +200,17 @@ fn ws_transport_write_all(t: WsPeerTransport, bytes: List<Int>) -> Result<Int, S
 fn ws_transport_try_write(t: WsPeerTransport, bytes: List<Int>) -> Result<Int, String> {
     return match t {
         WsPeerTransport::Plain(fd) => net::try_write_bytes(fd, bytes),
-        WsPeerTransport::Tls(conn) => ts::tls_server_send(conn, bytes),
+        WsPeerTransport::Tls(conn) => net::try_write_bytes(conn.fd, bytes),
+    }
+}
+
+// Turn one WebSocket frame into bytes ready for the socket. Plain sockets
+// queue the frame as-is; TLS encrypts it into records now and queues the
+// ciphertext, so the poll loop only does nonblocking socket writes.
+fn ws_transport_prepare_out(t: WsPeerTransport, frame: List<Int>) -> Result<List<Int>, String> {
+    return match t {
+        WsPeerTransport::Plain(_) => Result::Ok(frame),
+        WsPeerTransport::Tls(conn) => ts::tls_server_encrypt(conn, frame),
     }
 }
 
@@ -240,6 +278,37 @@ fn ws_queue_cap_bytes() -> Int {
     return 262144
 }
 
+// A slow client that fills its outbox is failed closed with close code 1008
+// (policy violation). Already-queued data is discarded so memory is freed;
+// the close frame gets one short chance to flush before the socket is closed.
+fn ws_peer_overflow_close(hub: WsHub, idx: Int) {
+    if idx < 0 || idx >= len(hub.peers) {
+        return
+    }
+    let peer = hub.peers[idx]
+    if peer.closed[0] {
+        return
+    }
+    print("http: ws slow client id=" + from_int(peer.id) + " dropped (send queue cap, close 1008)")
+    while len(peer.outbox) > 0 {
+        remove_at(peer.outbox, 0)
+    }
+    http_set_int(peer.out_offset, 0, 0)
+    http_set_int(peer.queued, 0, 0)
+    let frame = ws::encode_close_frame(1008, "send queue full", false)
+    let prepared = ws_transport_prepare_out(peer.transport, frame)
+    if prepared.is_ok() {
+        let wire = match prepared {
+            Result::Ok(value) => value,
+            Result::Err(_) => [],
+        }
+        push(peer.outbox, wire)
+        http_set_int(peer.queued, 0, len(wire))
+    }
+    http_set_bool(peer.closing, 0, true)
+    http_set_int(peer.closing_at, 0, time::now_ms)
+}
+
 fn ws_peer_enqueue(hub: WsHub, idx: Int, frame: List<Int>) -> Bool {
     if idx < 0 || idx >= len(hub.peers) {
         return false
@@ -248,15 +317,23 @@ fn ws_peer_enqueue(hub: WsHub, idx: Int, frame: List<Int>) -> Bool {
     if peer.closed[0] || peer.closing[0] {
         return false
     }
-    if len(peer.outbox) >= ws_queue_cap_frames() ||
-        peer.queued[0] + len(frame) > ws_queue_cap_bytes() {
-        print("http: ws slow client id=" + from_int(peer.id) + " dropped (send queue cap)")
+    let prepared = ws_transport_prepare_out(peer.transport, frame)
+    if prepared.is_err() {
+        print("http: ws encrypt failed id=" + from_int(peer.id))
         http_set_bool(peer.closed, 0, true)
-        http_set_bool(peer.closing, 0, true)
         return false
     }
-    push(peer.outbox, frame)
-    http_set_int(peer.queued, 0, peer.queued[0] + len(frame))
+    let wire = match prepared {
+        Result::Ok(value) => value,
+        Result::Err(_) => [],
+    }
+    if len(peer.outbox) >= hub.cap_frames || peer.queued[0] + len(wire) > hub.cap_bytes {
+        ws_peer_overflow_close(hub, idx)
+        return false
+    }
+    push(peer.outbox, wire)
+    push(peer.out_offset, 0)
+    http_set_int(peer.queued, 0, peer.queued[0] + len(wire))
     return true
 }
 
@@ -273,8 +350,18 @@ fn ws_peer_queue_close(hub: WsHub, idx: Int, code: Int, reason: String) -> Bool 
         short_reason = slice(short_reason, 0, 100)
     }
     let frame = ws::encode_close_frame(code, short_reason, false)
-    push(peer.outbox, frame)
-    http_set_int(peer.queued, 0, peer.queued[0] + len(frame))
+    let prepared = ws_transport_prepare_out(peer.transport, frame)
+    if prepared.is_err() {
+        http_set_bool(peer.closed, 0, true)
+        return false
+    }
+    let wire = match prepared {
+        Result::Ok(value) => value,
+        Result::Err(_) => [],
+    }
+    push(peer.outbox, wire)
+    push(peer.out_offset, 0)
+    http_set_int(peer.queued, 0, peer.queued[0] + len(wire))
     http_set_bool(peer.closing, 0, true)
     if peer.closing_at[0] == 0 {
         http_set_int(peer.closing_at, 0, time::now_ms)
@@ -412,12 +499,28 @@ fn ws_try_upgrade(
     transport: WsPeerTransport,
     request: Request,
     scheme: String,
+    allow_origins: List<String>,
 ) -> Int {
     let r = ws_route_index(routes, request.path)
     if r < 0 {
         return 0
     }
     let route = routes[r]
+    let origin = request.headers.get_or("origin", "")
+    let host = request.headers.get_or("host", "")
+    if !ws::origin_allowed(origin, host, allow_origins) {
+        print(
+            scheme + ": ws upgrade refused " + request.path + " (origin not allowed: " + origin +
+                ")",
+        )
+        let resp = serialize_response_mode(
+            error_response(403, "origin not allowed"),
+            false,
+            request.method,
+        )
+        let ignored = ws_transport_write_all(transport, c::bytes_from_string(resp))
+        return 2
+    }
     let hs_res = ws::server_handshake(
         request.method,
         request.version,
@@ -457,6 +560,7 @@ fn ws_try_upgrade(
         protocol: hs.protocol,
         inbox: [],
         outbox: [],
+        out_offset: [0],
         queued: [0],
         closing: [false],
         closed: [false],
@@ -545,6 +649,9 @@ fn ws_handle_chunk(routes: List<WsRoute>, hub: WsHub, fd: Int, chunk: List<Int>,
         } else {
             push(p.inbox, msg)
             ws_invoke(routes, hub, p.id)
+            // Flush after each message so a burst of small messages cannot
+            // fill a healthy client's frame queue before the poll loop runs.
+            ws_flush(routes, hub, scheme)
             // If the handler did not call recv(), drop the unread message so
             // the inbox stays bounded.
             while len(p.inbox) > 0 {
@@ -581,15 +688,43 @@ fn ws_service(routes: List<WsRoute>, hub: WsHub, scheme: String) {
 }
 
 fn ws_flush(routes: List<WsRoute>, hub: WsHub, scheme: String) {
+    // Ask the poll layer which sockets with queued bytes are writable now.
+    var pending: List<Int> = []
+    var p = 0
+    while p < len(hub.peers) {
+        let candidate = hub.peers[p]
+        if !candidate.closed[0] && len(candidate.outbox) > 0 {
+            push(pending, ws_transport_fd(candidate.transport))
+        }
+        p = p + 1
+    }
+    var writable: List<Int> = []
+    if len(pending) > 0 {
+        let polled = net::poll_write(pending, 0)
+        writable = match polled {
+            Result::Ok(list) => list,
+            Result::Err(_) => [],
+        }
+    }
     var i = 0
     while i < len(hub.peers) {
         let peer = hub.peers[i]
         var failed = false
-        if !peer.closed[0] {
+        let fd = ws_transport_fd(peer.transport)
+        let can_write = contains_fd(writable, fd)
+        if !peer.closed[0] && len(peer.outbox) > 0 && can_write {
             var wrote_block = false
             while len(peer.outbox) > 0 && !failed && !wrote_block {
                 let frame = peer.outbox[0]
-                let res = ws_transport_try_write(peer.transport, frame)
+                let off = peer.out_offset[0]
+                let slice_len = len(frame) - off
+                if slice_len <= 0 {
+                    remove_at(peer.outbox, 0)
+                    remove_at(peer.out_offset, 0)
+                    continue
+                }
+                let chunk = if off == 0 { frame } else { slice(frame, off, len(frame)) }
+                let res = ws_transport_try_write(peer.transport, chunk)
                 if res.is_err() {
                     let message = match res {
                         Result::Ok(_) => "",
@@ -604,11 +739,12 @@ fn ws_flush(routes: List<WsRoute>, hub: WsHub, scheme: String) {
                     }
                     if n <= 0 {
                         wrote_block = true
-                    } else if n >= len(frame) {
+                    } else if off + n >= len(frame) {
                         remove_at(peer.outbox, 0)
-                        http_set_int(peer.queued, 0, peer.queued[0] - len(frame))
+                        remove_at(peer.out_offset, 0)
+                        http_set_int(peer.queued, 0, peer.queued[0] - n)
                     } else {
-                        http_drop_front(frame, n)
+                        http_set_int(peer.out_offset, 0, off + n)
                         http_set_int(peer.queued, 0, peer.queued[0] - n)
                         wrote_block = true
                     }
@@ -655,6 +791,9 @@ fn status_text(code: Int) -> String {
     }
     if code == 400 {
         return "Bad Request"
+    }
+    if code == 403 {
+        return "Forbidden"
     }
     if code == 404 {
         return "Not Found"
@@ -983,7 +1122,17 @@ fn send_response(stream: Int, resp: Response) -> Result<Bool, String> {
 fn server(host: String, port: Int) -> Server {
     let routes: List<Route> = []
     let ws_routes: List<WsRoute> = []
-    return Server { host: host, port: port, routes: routes, ws_routes: ws_routes, keep_alive: true }
+    let allow_origins: List<String> = []
+    return Server {
+        host: host,
+        port: port,
+        routes: routes,
+        ws_routes: ws_routes,
+        keep_alive: true,
+        ws_cap_frames: [ws_queue_cap_frames()],
+        ws_cap_bytes: [ws_queue_cap_bytes()],
+        ws_allow_origins: allow_origins,
+    }
 }
 
 /// The old one-request-per-connection server: each response sends
@@ -991,12 +1140,16 @@ fn server(host: String, port: Int) -> Server {
 fn server_once(host: String, port: Int) -> Server {
     let routes: List<Route> = []
     let ws_routes: List<WsRoute> = []
+    let allow_origins: List<String> = []
     return Server {
         host: host,
         port: port,
         routes: routes,
         ws_routes: ws_routes,
         keep_alive: false,
+        ws_cap_frames: [ws_queue_cap_frames()],
+        ws_cap_bytes: [ws_queue_cap_bytes()],
+        ws_allow_origins: allow_origins,
     }
 }
 
@@ -1010,6 +1163,31 @@ fn (s: Server) ws(path: String, handler: fn(WsConn) -> Unit) {
 
 fn (s: Server) ws_protocol(path: String, protocol: String, handler: fn(WsConn) -> Unit) {
     push(s.ws_routes, WsRoute { path: path, protocol: protocol, handler: handler })
+}
+
+/// Set the per-connection outgoing queue cap for WebSocket peers. A peer that
+/// exceeds either limit is failed closed with code 1008. Defaults: 64 frames
+/// and 262144 bytes.
+fn (s: Server) ws_queue_cap(frames: Int, bytes: Int) {
+    if frames > 0 {
+        http_set_int(s.ws_cap_frames, 0, frames)
+    }
+    if bytes > 0 {
+        http_set_int(s.ws_cap_bytes, 0, bytes)
+    }
+}
+
+/// Allow extra WebSocket origins in addition to same-host / localhost.
+/// Entries are exact origins like "https://app.example.com" or hostnames.
+fn (s: Server) ws_origin_allowed(allowlist: List<String>) {
+    while len(s.ws_allow_origins) > 0 {
+        remove_at(s.ws_allow_origins, 0)
+    }
+    var i = 0
+    while i < len(allowlist) {
+        push(s.ws_allow_origins, allowlist[i])
+        i = i + 1
+    }
 }
 
 fn (s: Server) dispatch(request: Request) -> Response {
@@ -1229,6 +1407,7 @@ fn plain_handle_buffer(
         WsPeerTransport::Plain(streams[idx]),
         complete,
         "http",
+        s.ws_allow_origins,
     )
     if ws_outcome == 1 {
         remove_at(streams, idx)
@@ -1285,7 +1464,7 @@ fn (s: Server) serve() -> Result<Bool, String> {
     var streams: List<Int> = []
     var buffers: List<String> = []
     var seen: List<Int> = []
-    let hub = ws_hub_new()
+    let hub = ws_hub_new(s.ws_cap_frames[0], s.ws_cap_bytes[0])
     while true {
         if net::interrupted {
             print("http server shutting down on signal")
@@ -2829,6 +3008,7 @@ fn https_post_default(
 fn https_server(host: String, port: Int, cert_path: String, key_path: String) -> HttpsServer {
     let routes: List<Route> = []
     let ws_routes: List<WsRoute> = []
+    let allow_origins: List<String> = []
     return HttpsServer {
         host: host,
         port: port,
@@ -2837,6 +3017,9 @@ fn https_server(host: String, port: Int, cert_path: String, key_path: String) ->
         routes: routes,
         ws_routes: ws_routes,
         keep_alive: true,
+        ws_cap_frames: [ws_queue_cap_frames()],
+        ws_cap_bytes: [ws_queue_cap_bytes()],
+        ws_allow_origins: allow_origins,
     }
 }
 
@@ -2845,6 +3028,7 @@ fn https_server(host: String, port: Int, cert_path: String, key_path: String) ->
 fn https_server_once(host: String, port: Int, cert_path: String, key_path: String) -> HttpsServer {
     let routes: List<Route> = []
     let ws_routes: List<WsRoute> = []
+    let allow_origins: List<String> = []
     return HttpsServer {
         host: host,
         port: port,
@@ -2853,6 +3037,9 @@ fn https_server_once(host: String, port: Int, cert_path: String, key_path: Strin
         routes: routes,
         ws_routes: ws_routes,
         keep_alive: false,
+        ws_cap_frames: [ws_queue_cap_frames()],
+        ws_cap_bytes: [ws_queue_cap_bytes()],
+        ws_allow_origins: allow_origins,
     }
 }
 
@@ -2866,6 +3053,29 @@ fn (s: HttpsServer) ws(path: String, handler: fn(WsConn) -> Unit) {
 
 fn (s: HttpsServer) ws_protocol(path: String, protocol: String, handler: fn(WsConn) -> Unit) {
     push(s.ws_routes, WsRoute { path: path, protocol: protocol, handler: handler })
+}
+
+/// Set the per-connection outgoing queue cap for WebSocket peers (code 1008
+/// when exceeded). Defaults: 64 frames and 262144 bytes.
+fn (s: HttpsServer) ws_queue_cap(frames: Int, bytes: Int) {
+    if frames > 0 {
+        http_set_int(s.ws_cap_frames, 0, frames)
+    }
+    if bytes > 0 {
+        http_set_int(s.ws_cap_bytes, 0, bytes)
+    }
+}
+
+/// Allow extra WebSocket origins in addition to same-host / localhost.
+fn (s: HttpsServer) ws_origin_allowed(allowlist: List<String>) {
+    while len(s.ws_allow_origins) > 0 {
+        remove_at(s.ws_allow_origins, 0)
+    }
+    var i = 0
+    while i < len(allowlist) {
+        push(s.ws_allow_origins, allowlist[i])
+        i = i + 1
+    }
 }
 
 fn (s: HttpsServer) dispatch(request: Request) -> Response {
@@ -3045,6 +3255,7 @@ fn https_handle_buffer(
         WsPeerTransport::Tls(conns[idx]),
         complete,
         "https",
+        server.ws_allow_origins,
     )
     if ws_outcome == 1 {
         remove_at(conns, idx)
@@ -3105,7 +3316,7 @@ fn (s: HttpsServer) serve() -> Result<Bool, String> {
     var conns: List<ts::TlsServerConnection> = []
     var buffers: List<String> = []
     var seen: List<Int> = []
-    let hub = ws_hub_new()
+    let hub = ws_hub_new(s.ws_cap_frames[0], s.ws_cap_bytes[0])
     while true {
         if net::interrupted {
             print("https server shutting down on signal")

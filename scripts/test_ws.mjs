@@ -7,6 +7,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import net from "node:net";
+import https from "node:https";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -199,7 +200,7 @@ class RawWs {
   }
 }
 
-function rawConnect(port, reqPath = "/ws") {
+function rawConnect(port, reqPath = "/ws", extraHeaders = "") {
   return new Promise((resolve, reject) => {
     const sock = net.connect({ host: "127.0.0.1", port });
     let data = Buffer.alloc(0);
@@ -210,7 +211,7 @@ function rawConnect(port, reqPath = "/ws") {
     const key = "dGhlIHNhbXBsZSBub25jZQ==";
     sock.on("connect", () => {
       sock.write(
-        `GET ${reqPath} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+        `GET ${reqPath} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n${extraHeaders}\r\n`,
       );
     });
     const onData = (d) => {
@@ -332,6 +333,85 @@ async function buildProbe(dir, name, source) {
   return exe;
 }
 
+function startExe(exe, args, expected, timeoutMs = 30000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, args, { cwd: root, env: { ...process.env } });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGKILL");
+      reject(new Error(`probe server did not start in time\nstdout:\n${stdout}\nstderr:\n${stderr}`));
+    }, timeoutMs);
+    child.stdout.on("data", (d) => {
+      stdout += d.toString();
+      if (!settled && stdout.includes(expected)) {
+        settled = true;
+        clearTimeout(timer);
+        resolve({ child, getStdout: () => stdout, getStderr: () => stderr });
+      }
+    });
+    child.stderr.on("data", (d) => (stderr += d.toString()));
+    child.once("exit", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`probe server exited early (code ${code}, signal ${signal})\nstdout:\n${stdout}\nstderr:\n${stderr}`));
+    });
+  });
+}
+
+function httpsGet(port, reqPath, caPath) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      { host: "localhost", port, path: reqPath, ca: readFileSync(caPath), headers: { host: `localhost:${port}` } },
+      (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      },
+    );
+    req.on("error", reject);
+    req.setTimeout(5000, () => req.destroy(new Error("https get timeout")));
+  });
+}
+
+const LOAD_SERVER = `import std::http as http
+import std::io as io
+import std::ws as ws
+
+fn main() {
+    let args = io::args
+    let port = match parse_int(args[0]) {
+        Result::Ok(value) => value,
+        Result::Err(_) => 8790,
+    }
+    let s = http::server("127.0.0.1", port)
+    s.ws_queue_cap(256, 1048576)
+    s.ws_origin_allowed(["https://allowed.example"])
+    fn on_socket(conn: http::WsConn) {
+        let result = conn.recv()
+        if result.is_err() {
+            return
+        }
+        let msg = match result {
+            Result::Ok(value) => value,
+            Result::Err(_) => ws::Message { kind: "", text: "", binary: [], code: 0, reason: "" },
+        }
+        if len(msg.kind) == 0 {
+            return
+        }
+        if msg.kind == "text" {
+            let sent = conn.broadcast_text(msg.text)
+        }
+    }
+    s.ws("/ws", on_socket)
+    let result = s.serve()
+}
+`;
+
 const CLIENT_PROBE = `import std::ws as ws
 import std::io as io
 
@@ -398,12 +478,19 @@ const servers = [];
 try {
   // ---- chat server (plain) ----
   const port = await freePort();
-  const server = await startChat(["--port", String(port)], "http server listening on 0.0.0.0:" + port);
+  const server = await startChat(
+    ["--port", String(port), "--data", path.join(dir, "data-main")],
+    "http server listening on 0.0.0.0:" + port,
+  );
   servers.push(server);
   const base = `ws://127.0.0.1:${port}/ws`;
 
   const health = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.text());
   check(health === "ok", "chat server /health returns ok");
+  const hzRes = await fetch(`http://127.0.0.1:${port}/healthz`);
+  const hz = await hzRes.json();
+  check(hzRes.status === 200 && (hzRes.headers.get("content-type") || "").includes("application/json"), "/healthz returns JSON");
+  check(hz.status === "ok" && hz.connections === 0 && hz.persisted === true, "/healthz reports status, connections and persistence");
   const ui = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text());
   check(ui.includes("<!doctype html>") && ui.includes("new WebSocket"), "chat server / serves the chat UI");
   // two clients in one room
@@ -436,6 +523,8 @@ try {
   const hist = asJson(carol.got).find((m) => m.type === "history");
   check(hist && hist.messages.some((x) => x.from === "alice" && x.text === "hello from alice"), "history replays for a new client");
   check(!hist.messages.some((x) => x.text.includes("general")), "history is scoped to the room");
+  const hzBusy = await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.json());
+  check(hzBusy.connections >= 3, "healthz connection count tracks live WebSocket clients");
 
   // app ping/pong
   carol.got.length = 0;
@@ -568,6 +657,120 @@ try {
     c.sock.destroy();
   }
 
+  // ---- origin checking ----
+  {
+    const refused = await rawConnect(port, "/ws", "Origin: https://evil.example\r\n");
+    check(refused.head.startsWith("HTTP/1.1 403"), "mismatched Origin is refused with 403 before 101");
+    check(!refused.head.includes("101 Switching Protocols"), "refused Origin gets no 101");
+    refused.sock.destroy();
+    check(server.getStdout().includes("ws upgrade refused /ws (origin not allowed"), "server logs the refused Origin");
+    const sameHost = await rawConnect(port, "/ws", "Origin: http://127.0.0.1:3000\r\n");
+    check(sameHost.head.startsWith("HTTP/1.1 101"), "same-host Origin is allowed");
+    sameHost.ws.send(OP_CLOSE, Buffer.from([0x03, 0xe8]));
+    sameHost.sock.destroy();
+    const absent = await rawConnect(port, "/ws");
+    check(absent.head.startsWith("HTTP/1.1 101"), "absent Origin is allowed");
+    absent.ws.send(OP_CLOSE, Buffer.from([0x03, 0xe8]));
+    absent.sock.destroy();
+    const nullOrigin = await rawConnect(port, "/ws", "Origin: null\r\n");
+    check(nullOrigin.head.startsWith("HTTP/1.1 403"), "opaque Origin null is refused");
+    nullOrigin.sock.destroy();
+  }
+
+  // ---- slow client: outbound queue + writable flush + 1008 ----
+  {
+    const loadExe = await buildProbe(dir, "ws_load_server", LOAD_SERVER);
+    const loadPort = await freePort();
+    const loadServer = await startExe(loadExe, [String(loadPort)], "http server listening on 127.0.0.1:" + loadPort);
+    servers.push(loadServer);
+    const healthyA = await rawConnect(loadPort);
+    const healthyB = await rawConnect(loadPort);
+    const slow = await rawConnect(loadPort);
+    check(healthyA.head.startsWith("HTTP/1.1 101"), "load server upgrade 101");
+    slow.sock.pause();
+    const allowed = await rawConnect(loadPort, "/ws", "Origin: https://allowed.example\r\n");
+    check(allowed.head.startsWith("HTTP/1.1 101"), "allowlisted Origin is allowed");
+    allowed.ws.send(OP_CLOSE, Buffer.from([0x03, 0xe8]));
+    allowed.sock.destroy();
+
+    // One background reader per healthy client records the arrival time of each text frame.
+    const arrivalsA = [];
+    const arrivalsB = [];
+    const sizesA = [];
+    const sizesB = [];
+    let reading = true;
+    const readLoop = async (client, arrivals, sizes) => {
+      while (reading) {
+        let frame;
+        try {
+          frame = await client.ws.nextFrame(4000);
+        } catch {
+          return;
+        }
+        if (frame.opcode === OP_TEXT) {
+          arrivals.push(Date.now());
+          sizes.push(frame.payload.length);
+        }
+        if (frame.opcode === OP_CLOSE) return;
+      }
+    };
+    readLoop(healthyA, arrivalsA, sizesA);
+    readLoop(healthyB, arrivalsB, sizesB);
+    const payload = "x".repeat(128 * 1024);
+    const sentA = [];
+    const sentB = [];
+    let fill = 0;
+    // Fill the stalled client's kernel buffer and outbox until the queue cap drops it.
+    while (fill < 80) {
+      fill++;
+      healthyA.ws.send(OP_TEXT, payload);
+      sentA.push(Date.now());
+      sentB.push(Date.now());
+      await waitFor(() => sizesA.length >= fill && sizesB.length >= fill, `healthy receive fill ${fill}`, 4000);
+      if (loadServer.getStdout().includes("slow client id=3 dropped (send queue cap, close 1008)")) break;
+    }
+    check(
+      loadServer.getStdout().includes("slow client id=3 dropped (send queue cap, close 1008)"),
+      "slow client is dropped with close 1008 when the configurable queue cap is exceeded",
+    );
+    // Give the close frame a chance to go out while the slow socket is still paused, then
+    // send one measured broadcast to all peers while the slow client is closing.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const beforeA = sizesA.length;
+    const beforeB = sizesB.length;
+    const probeSent = Date.now();
+    healthyA.ws.send(OP_TEXT, payload);
+    await waitFor(() => sizesA.length > beforeA && sizesB.length > beforeB, "both healthy clients receive the probe broadcast", 2000);
+    const healthyAMs = arrivalsA[beforeA] - probeSent;
+    const healthyBMs = arrivalsB[beforeB] - probeSent;
+    check(healthyAMs < 100 && healthyBMs < 100, `healthy clients receive the broadcast in ${healthyAMs} ms and ${healthyBMs} ms while the slow client is dropped`);
+    check(sizesA[beforeA] === payload.length && sizesB[beforeB] === payload.length, "the measured broadcast is complete on both healthy clients");
+    reading = false;
+
+    slow.sock.resume();
+    let slowClose = 0;
+    const slowStart = Date.now();
+    while (Date.now() - slowStart < 3000) {
+      let frame;
+      try {
+        frame = await slow.ws.nextFrame(1500);
+      } catch {
+        break;
+      }
+      if (frame.opcode === OP_CLOSE) {
+        slowClose = closeCodeOf(frame);
+        break;
+      }
+    }
+    check(slowClose === 1008, `slow client receives close 1008 when its queue overflows (got ${slowClose})`);
+    slow.sock.destroy();
+    healthyA.sock.destroy();
+    healthyB.sock.destroy();
+    const slowStats = { payloadBytes: payload.length, fillMessages: fill, healthyAMs, healthyBMs, slowClose };
+    console.log("slow-client test: " + JSON.stringify(slowStats));
+    await stopServer(loadServer);
+  }
+
   // ---- bad accept client check ----
   const probe = await buildProbe(dir, "ws_client_probe", CLIENT_PROBE);
   {
@@ -601,7 +804,7 @@ try {
 
   const tlsPort = await freePort();
   const tlsServer = await startChat(
-    ["--port", String(tlsPort), "--cert", certPath, "--key", keyPath],
+    ["--port", String(tlsPort), "--cert", certPath, "--key", keyPath, "--data", path.join(dir, "data-tls")],
     "https server listening on 0.0.0.0:" + tlsPort,
   );
   servers.push(tlsServer);
@@ -614,6 +817,10 @@ try {
     "wss upgrade logs 101 with tls=yes",
   );
   check(true, "wss upgrade logs 101 with tls=yes");
+  const tlsHz = await httpsGet(tlsPort, "/healthz", certPath);
+  const tlsHzJson = JSON.parse(tlsHz.body);
+  check(tlsHz.status === 200 && tlsHzJson.status === "ok", "HTTPS /healthz returns JSON status ok");
+  check(typeof tlsHzJson.connections === "number" && tlsHzJson.persisted === true, "HTTPS /healthz reports connections and persistence");
 
   console.log(`websocket tests passed: ${checks} checks`);
 } finally {

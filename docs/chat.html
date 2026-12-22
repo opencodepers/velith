@@ -58,6 +58,7 @@
     </a>
     <div class="top-right">
       <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
       <a class="pill-btn wide-only" href="index.html">Demos</a>
       <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
       <a class="pill-btn wide-only" href="editors.html">Editors</a>
@@ -78,7 +79,7 @@
       <aside class="tool-card chat-side" aria-labelledby="rooms-title">
         <div class="tool-head">
           <span class="label" id="rooms-title">Rooms</span>
-          <span class="meta">In memory</span>
+          <span class="meta">Saved to disk</span>
         </div>
         <div class="chat-field">
           <label for="chat-name">Your name</label>
@@ -86,7 +87,7 @@
         </div>
         <div id="chat-rooms" class="chat-rooms" role="group" aria-label="Chat rooms"></div>
         <button id="chat-reconnect" class="btn ghost" type="button">Reconnect</button>
-        <p class="app-hint">Messages are kept in the server's memory (last 200). Nothing is saved to disk. A slow client is dropped after 64 queued frames.</p>
+        <p class="app-hint">Rooms, names and the last 200 messages per room are saved to disk in <code>chat-state.json</code> inside the data directory: <code>--data &lt;dir&gt;</code> (default <code>.velith-chat</code>). History survives a server restart. A slow client is dropped after 64 queued frames or 256 KiB.</p>
       </aside>
 
       <section class="tool-card chat-main" aria-labelledby="chat-title">
@@ -110,17 +111,17 @@
         <span class="label" id="local-title">Run it locally</span>
         <span class="meta">GitHub Pages has no server</span>
       </div>
-      <p class="app-hint" style="margin-top:0">This page is served from GitHub Pages, which cannot run the WebSocket server, so the socket cannot connect here. In the terminal, from the repository root, run these two commands and open the local URL in two tabs:</p>
+      <p class="app-hint" style="margin-top:0">This page needs the local server: it is served from GitHub Pages, which cannot run the WebSocket server, so the socket cannot connect here. In the terminal, from the repository root, run these two commands and open the local URL in two tabs:</p>
       <pre class="chat-commands"><code>velith run examples/chat-server/main.vel
 python3 -m http.server 3000 --directory docs</code></pre>
-      <p class="app-hint">Then open <code>http://localhost:3000/chat.html</code> in two tabs. The server listens on <code>ws://127.0.0.1:8787/ws</code> and also serves a plain HTML chat at <code>http://127.0.0.1:8787/</code>.</p>
+      <p class="app-hint">Then open <code>http://localhost:3000/chat.html</code> in two tabs. The server listens on <code>ws://127.0.0.1:8787/ws</code> and also serves a plain HTML chat at <code>http://127.0.0.1:8787/</code>. Rooms, names and the last 200 messages per room are stored in <code>.velith-chat/chat-state.json</code> (change it with <code>--data &lt;dir&gt;</code>); they are loaded when the server starts, so history survives a restart. <code>GET /healthz</code> returns JSON status with the current connection count.</p>
       <img class="chat-shot" src="assets/chat-two-tabs.png" alt="Two browser tabs of the Velith chat app: one sends a message and the other shows it in the same room." loading="lazy">
       <p class="app-hint">Screenshot: two browser tabs connected to the local <code>examples/chat-server/main.vel</code> server, captured by the Playwright test.</p>
     </section>
 
     <footer class="foot">
       <span>velith app · prose that runs</span>
-      <span><a href="ws.html">WebSockets</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS server</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      <span><a href="ws.html">WebSockets</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS server</a> · <a href="deploy.html">Deploy guide</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 
@@ -131,6 +132,10 @@ python3 -m http.server 3000 --directory docs</code></pre>
       var serverField = document.getElementById("chat-server-url");
       if (location.protocol === "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
         serverField.value = "wss://" + location.host + "/ws";
+      } else if (location.protocol === "http:" && location.hostname) {
+        // Use the same host name as this page so the browser Origin matches the
+        // server Host header (localhost or 127.0.0.1 both work).
+        serverField.value = "ws://" + location.hostname + ":8787/ws";
       }
       var status = document.getElementById("chat-status");
       function fail() {

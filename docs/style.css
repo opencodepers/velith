@@ -663,3 +663,4 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .fsm-step.alt .n{color:var(--warn)}
 .fsm-step strong{display:block; margin-top:4px; font:500 13.5px/1.4 var(--sans); color:var(--text)}
 .fsm-step .d{display:block; margin-top:3px; font-size:12px; line-height:1.55; color:var(--muted); max-width:100%; overflow-wrap:anywhere}
+.chat-shot{display:block; max-width:100%; height:auto; border:1px solid var(--line); border-radius:var(--r-2); margin-top:10px}

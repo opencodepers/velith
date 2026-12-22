@@ -241,7 +241,7 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Chat app + server",
       kind: "Native server + Web app",
       description:
-        "A two-tab chat: examples/chat-server/main.vel serves the UI and /ws with std/http and std/ws, and demos/chat.vel runs as chat.wasm in the page using the browser WebSocket APIs.",
+        "A two-tab chat: examples/chat-server/main.vel serves the UI, /healthz and /ws with std/http and std/ws, persists rooms and the last 200 messages per room to chat-state.json, and demos/chat.vel runs as chat.wasm in the page using the browser WebSocket APIs.",
       sources: ["examples/chat-server/main.vel", "demos/chat.vel", "stdlib/ws.vel", "stdlib/http.vel"],
       compilations: [
         {
@@ -254,7 +254,7 @@ export function buildBuiltData(root = defaultRoot) {
       ],
       features: ["std/ws RFC 6455", "server.ws upgrade", "web::ws_open", "JSON rooms & history", "closures", "wss/TLS"],
       liveNote:
-        "The page chat.html runs, but GitHub Pages cannot run the WebSocket server, so it shows a visible cannot-connect state with the two local commands. Run velith run examples/chat-server/main.vel and a local docs server to use two tabs.",
+        "The page chat.html runs, but GitHub Pages cannot run the WebSocket server, so it shows a visible cannot-connect state with the two local commands. Run velith run examples/chat-server/main.vel and a local docs server to use two tabs; history survives a restart in chat-state.json behind --data.",
       more: { href: "chat.html", label: "Open the chat page (needs the local server)" },
       proves:
         "Velith can host a real WebSocket server and a browser client written in the same language, with rooms, history and live messages between two tabs.",

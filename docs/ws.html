@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebSockets · Velith</title>
-  <meta name="description" content="WebSockets in Velith v0.44.0: an RFC 6455 handshake and frame library in std/ws, an upgrade path on the std/http server for ws:// and wss://, a synchronous client with full certificate checks, browser WebSocket APIs in the Wasm web runtime, and a real two-tab chat app.">
+  <meta name="description" content="WebSockets in Velith v0.45.0: an RFC 6455 handshake and frame library in std/ws, an upgrade path on the std/http server for ws:// and wss://, a synchronous client with full certificate checks, browser WebSocket APIs in the Wasm web runtime, and a real two-tab chat app.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -55,24 +55,25 @@
         <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">07</span>Tests</a>
         <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">08</span>What it is NOT</a>
         <a class="rail-btn" href="chat.html"><span class="n" aria-hidden="true">09</span>Open the chat app</a>
+        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">10</span>Deploy guide</a>
       </nav>
       <div class="rail-foot">
         <code>std/ws</code> is RFC 6455 in Velith. <code>std/http</code> upgrades a socket to WebSocket on <code>ws://</code> and <code>wss://</code>.<br>
         Native server and client; browser pages use <code>web::ws_open</code>.<br>
-        <a href="chat.html">Chat app</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="index.html">Demos</a><br>
+        <a href="chat.html">Chat app</a> · <a href="deploy.html">Deploy guide</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="index.html">Demos</a><br>
         <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / WebSockets · v0.44.0</p>
+      <p class="kicker">Docs / WebSockets · v0.45.0</p>
       <h1 class="display">Both sides, <em>live.</em></h1>
       <p class="lead">A WebSocket is one long-lived TCP connection that starts as an HTTP/1.1 upgrade (<code>101 Switching Protocols</code>) and then carries small framed messages in both directions without a new request each time. Velith now has RFC 6455 in the language: <code>std/ws</code> does the handshake and frames, <code>std/http</code> upgrades sockets on its existing poll-loop server for <code>ws://</code> and <code>wss://</code>, <code>ws::connect</code> is a synchronous client with full certificate checking, and the Wasm web runtime has real browser WebSocket APIs. The proof is a two-tab chat written in Velith.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ws.vel">stdlib/ws.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">demos/chat.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ws.mjs">scripts/test_ws.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/21-websockets.md">spec chapter 21</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.44.0</span>
+          <span class="label" id="overview-title">What works in v0.45.0</span>
           <span class="meta">RFC 6455 · server + client + browser</span>
         </div>
         <ul class="app-notes">
@@ -211,9 +212,11 @@ python3 -m http.server 3000 --directory docs</code></div>
         <ul class="app-notes">
           <li>Rooms: <code>general</code>, <code>lobby</code>, or any room name sent in a join message. Each room has a name list and scoped history.</li>
           <li>Messages are JSON text: join, message, rename, ping. Binary frames are echoed back unchanged.</li>
-          <li>History is the last 200 messages in memory. Join, leave and rename notices are broadcast to the room.</li>
-          <li>The server sends a protocol ping every 2 s; clients that send nothing are closed after 5 s. Outgoing queues are capped at 64 frames / 256 KiB per connection.</li>
-          <li>Optional TLS: <code>velith run examples/chat-server/main.vel -- --port 8787 --cert cert.pem --key key.pem</code> serves the same UI and <code>/ws</code> over HTTPS/<code>wss://</code>.</li>
+          <li>History is the last 200 messages per room, saved to <code>chat-state.json</code> in the data directory (<code>--data &lt;dir&gt;</code>, default <code>.velith-chat</code>) with an atomic temp-file + rename write and loaded on start, so rooms, names and history survive a restart. Join, leave and rename notices are broadcast to the room.</li>
+          <li>The server sends a protocol ping every 2 s; clients that send nothing are closed after 5 s. Each connection has an outbound queue flushed by the poll loop only when its socket is writable; the cap is configurable with <code>server.ws_queue_cap(frames, bytes)</code> (default 64 frames / 256 KiB). A client that exceeds it gets close <code>1008</code> <code>send queue full</code> and is dropped without stalling other clients.</li>
+          <li><code>GET /healthz</code> returns JSON status (for example <code>{"status":"ok","connections":1,...}</code>) on both the plain and HTTPS chat server.</li>
+          <li>Optional TLS: <code>velith run examples/chat-server/main.vel -- --port 8787 --cert cert.pem --key key.pem</code> serves the same UI, <code>/healthz</code> and <code>/ws</code> over HTTPS/<code>wss://</code>.</li>
+          <li>Origin checking is on by default: same host name and matching localhost are allowed, other origins are refused with <code>403</code> before the <code>101</code>. Add more with <code>server.ws_origin_allowed(["https://app.example"])</code>.</li>
         </ul>
         <img class="chat-shot" src="assets/chat-two-tabs.png" alt="Two browser tabs of the Velith chat app connected to the local chat server; both show the same messages in #lobby." loading="lazy">
         <p class="app-hint">Screenshot captured in a real browser against the local <code>examples/chat-server/main.vel</code> process: two tabs, both in <code>#lobby</code>, each message delivered live to the other. View the live page at <a href="chat.html">chat.html</a>.</p>
@@ -226,13 +229,14 @@ python3 -m http.server 3000 --directory docs</code></div>
         </div>
         <ul class="app-notes">
           <li><b>Handshake:</b> GET + HTTP/1.1, <code>Upgrade: websocket</code>, <code>Connection</code> with token <code>upgrade</code>, <code>Sec-WebSocket-Version: 13</code> only, a base64 <code>Sec-WebSocket-Key</code> that decodes to 16 bytes, and <code>Sec-WebSocket-Accept = base64(SHA-1(key + GUID))</code>. The client verifies the accept value. Bad handshakes get HTTP 400 with a clear reason, or a clear <code>Err</code> on the client.</li>
+          <li><b>Origin:</b> if <code>Origin</code> is present, its host name must match the request <code>Host</code> host name (localhost/loopback only when it matches <code>Host</code>), or appear in the server allowlist (<code>server.ws_origin_allowed([...])</code>, exact origin, host name or <code>"*"</code>). A mismatch gets HTTP <code>403 origin not allowed</code> before the upgrade; an absent Origin is allowed for non-browser clients.</li>
           <li><b>Subprotocols:</b> at most one offered/configured protocol. Multiple offers or a missing configured protocol are rejected; an unrequested protocol is echoed back when configured.</li>
           <li><b>Frames:</b> FIN, RSV1-3 and opcode are validated. Any RSV bit set is <code>1002</code> (no extensions are negotiated). 7-bit, 16-bit and 64-bit lengths are supported; the high bit of a 64-bit length must be 0.</li>
           <li><b>Masking:</b> client-to-server frames must be masked and server-to-client frames must not be masked; a violation is <code>1002</code>.</li>
           <li><b>Control frames:</b> must have FIN=1 and payload &le; 125 bytes; otherwise <code>1002</code>. Ping gets a pong with the same payload; pong is ignored.</li>
           <li><b>Fragmentation:</b> continuation frames must follow a started fragmented message and a new data frame cannot arrive mid-message; otherwise <code>1002</code>. The reassembled total is capped at 1 MiB by default (configurable per stream) and over-cap messages close with <code>1009</code>.</li>
           <li><b>Text:</b> strict UTF-8, including fragmented text checked after reassembly. Invalid UTF-8 closes with <code>1007</code>.</li>
-          <li><b>Close:</b> close frames carry a valid code (or none) and a &le; 123-byte reason. The handler echoes the close frame, then the server waits briefly for the peer close and drops the socket. Normal close is <code>1000</code>; idle timeout is <code>1001</code>. Every protocol error writes the close frame first, then fails closed.</li>
+          <li><b>Close:</b> close frames carry a valid code (or none) and a &le; 123-byte reason. The handler echoes the close frame, then the server waits briefly for the peer close and drops the socket. Normal close is <code>1000</code>; idle timeout is <code>1001</code>; a full send queue is <code>1008 send queue full</code>. Every protocol error writes the close frame first, then fails closed.</li>
         </ul>
       </section>
 
@@ -245,6 +249,8 @@ python3 -m http.server 3000 --directory docs</code></div>
           <li><code>scripts/test_ws.mjs</code> starts real <code>velith run examples/chat-server/main.vel</code> processes and uses Node 24's global <code>WebSocket</code>: two clients in one room see each other's messages, history replays, rename notices and name lists update, close <code>1000</code> with a reason echoes back, app and protocol ping/pong pass, binary echo is byte-exact, and a generated-cert <code>wss://</code> server works through <code>ws::connect_with_trust</code> while an untrusted connection fails closed.</li>
           <li>Raw TCP tests cover bad <code>Sec-WebSocket-Accept</code> rejection on the client, unmasked client frame -&gt; <code>1002</code>, 1 MiB + 1 oversized header -&gt; <code>1009</code>, invalid UTF-8 -&gt; <code>1007</code>, control frame &gt; 125 -&gt; <code>1002</code>, fragmented text reassembly, RSV bit -&gt; <code>1002</code>, fragmented control frame -&gt; <code>1002</code>, bad handshake version -&gt; HTTP 400, and an idle client closed with <code>1001</code> after keep-alive pings.</li>
           <li>The browser test loads <code>docs/chat.html</code> against the local server in two tabs, sends messages with the keyboard, checks that both tabs see them, and captures <a href="assets/chat-two-tabs.png">docs/assets/chat-two-tabs.png</a>.</li>
+          <li>Browser Origin check in v0.45: a real Chromium page on the preview origin opened a WebSocket to the same host and got <code>101</code> then close <code>1000</code>; when the test proxy presented the server under another host name (<code>other-origin.example</code>), the browser sent its real <code>Origin</code>, Velith answered <code>403 Forbidden</code> before any <code>101</code>, and the browser fired <code>error</code> and close <code>1006</code>. Server log: <code>ws upgrade refused /ws (origin not allowed: ...)</code>.</li>
+          <li><code>scripts/test_ws.mjs</code> now runs 48 checks: it adds Origin allowed/refused/absent and allowlist cases, the slow-client scenario (three clients, one paused reader, 23 x 128 KiB fills, measured healthy broadcast latency, close <code>1008</code>) and <code>/healthz</code> on both the plain and HTTPS chat server. <code>scripts/test_persist.mjs</code> adds 26 checks for the SIGKILL restart, history cap, names, rooms, atomic file and <code>/healthz</code>.</li>
           <li>All existing suites stay green: <code>test:http</code>, <code>test:serve</code>, <code>test:httpsserver</code>, the TypeScript tests, <code>check_site</code> and <code>check_demos</code>.</li>
         </ul>
         <div class="code-block"><code>npm --prefix compiler run test:ws</code></div>
@@ -259,10 +265,10 @@ python3 -m http.server 3000 --directory docs</code></div>
           <li><b>No permessage-deflate.</b> No extensions are negotiated; RSV bits are rejected.</li>
           <li><b>No HTTP/2 or HTTP/3.</b> The upgrade is HTTP/1.1 only, on the existing <code>std/http</code> HTTP/1.1 server.</li>
           <li><b>No SSE.</b> Server-Sent Events are not implemented; WebSocket is the push path.</li>
-          <li><b>No origin checking for you.</b> The server does not validate <code>Origin</code>; add your own policy in the app if you need one.</li>
+          <li><b>Origin checking is host-based, not auth.</b> The default policy allows the same host name (and matching localhost) and refuses other origins with 403; an allowlist adds exact origins or host names. It is not authentication and does not stop a non-browser client that omits <code>Origin</code>.</li>
           <li><b>Single-threaded poll loop.</b> The 64-connection cap applies to HTTP and WebSocket sockets together; handlers must return quickly.</li>
-          <li><b>No clustering or shared state.</b> One process, one event loop; rooms and history live in that process only.</li>
-          <li><b>No auth and no persistence.</b> There are no accounts, tokens or database. Message history is memory only (last 200) and disappears when the server stops.</li>
+          <li><b>No clustering or shared state.</b> One process, one event loop; rooms and history live in one <code>chat-state.json</code> owned by that process.</li>
+          <li><b>No auth; persistence is one file.</b> There are no accounts, tokens or database. The chat example persists rooms, names and the last 200 messages per room to <code>chat-state.json</code> (atomic temp file + rename), behind <code>--data &lt;dir&gt;</code>; the generic <code>std/http</code> WebSocket server itself does not persist application messages.</li>
           <li><b>One subprotocol only.</b> Multiple offers or a missing required protocol are rejected; there is no negotiation list.</li>
           <li><b>Local certificates only.</b> <code>wss://</code> tests use a generated self-signed certificate and <code>connect_with_trust</code>; nothing bypasses certificate checks.</li>
         </ul>
