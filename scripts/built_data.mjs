@@ -202,6 +202,19 @@ export function buildBuiltData(root = defaultRoot) {
         "An everyday app on the v0.32 stdlib: pow and rounding for the loan formula, decimal-safe money text, date helpers and a table built month by month.",
     },
     {
+      id: "crypto",
+      name: "Crypto and signer",
+      kind: "Web app + stdlib",
+      description:
+        "A password hashing and API request signing page built on std/crypto: salted 1000-round SHA-256 records, constant-time verify and HMAC-SHA256 over method, path and body.",
+      sources: ["demos/crypto.vel", "stdlib/crypto.vel", "examples/crypto/main.vel"],
+      compilations: [wasmArtifact("crypto")],
+      features: ["std/crypto", "SHA-256", "HMAC-SHA256", "base64 & hex", "constant-time compare", "native random_bytes", "web DOM"],
+      live: { href: "crypto.html", label: "Open the crypto demo and test vectors" },
+      proves:
+        "Velith can hash and sign in pure stdlib code on C and Wasm, check published FIPS/RFC vectors, and use OS randomness in native builds only.",
+    },
+    {
       id: "server",
       name: "HTTP todo server",
       kind: "Native server",

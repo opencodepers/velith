@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.34.0).
+Last update: 2026-12-22 (v0.35.0).
 
 ## Current phase
 
@@ -132,6 +132,31 @@ version labels on every page.
 
 ## Done
 
+- v0.35.0: Cryptography foundation. `stdlib/crypto.vel` implements SHA-256
+  (`sha256`, `sha256_hex`, `sha256_bytes_hex`), HMAC-SHA256 (`hmac_sha256`,
+  `hmac_sha256_hex`), `constant_time_eq`, standard base64
+  (`base64_encode`, `base64_decode` with padded/unpadded input and clear
+  errors), hex (`hex_encode`, `hex_decode`) and `bytes_from_string` in pure
+  Velith on C and Wasm. Bytes are `List<Int>` values 0..255 because `String`
+  is UTF-8 text and there is no raw byte-string type. `compiler/src/crypto.ts`
+  and `compiler/src/c_runtime.ts` add native-only `random_bytes(n)` from
+  `/dev/urandom` (limit 1 MiB) while Wasm compiles `import std::crypto` and
+  refuses only a real call with E0401. `scripts/test_crypto.mjs`
+  (`npm run test:crypto`, also in `npm test`) proves the code against
+  published FIPS 180-4 SHA-256 vectors (empty, `"abc"`, 448-bit, 896-bit),
+  RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and 7, RFC 4648 base64/hex vectors
+  (including unpadded decode), exact error messages, `constant_time_eq`,
+  native `random_bytes` and demo values: 111 assertions on native and Wasm.
+  `demos/crypto.vel` and `docs/crypto.html` show a real live Wasm password
+  hashing demo (salt + 1000 SHA-256 rounds, stored record, verify) and API
+  request signer (HMAC over method + path + body), plainly labelled hashing
+  and signing, not encryption, and not Argon2. `examples/crypto/main.vel`
+  records a native run with OS salt in `examples/crypto/transcript.txt`.
+  `docs/crypto.html` has the real test-vector tables, limits and a short
+  TLS 1.3 client plan; linked from the index rail and `docs/built-data.js`.
+  `compiler/tests/v035.test.ts` adds 2 tests (325 total); README, TASKS,
+  PROGRESS, CHANGELOG, DECISIONS D-0059 and spec 06/07/13/14 updated and
+  mirrored.
 - v0.34.0: Poll loop and rail chips. `std/net::poll(fds, timeout_ms) ->
   Result<List<Int>, String>` is a native-only compiler builtin over POSIX
   `poll` that returns readable descriptors in input order (`POLLIN`,

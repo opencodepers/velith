@@ -1,12 +1,13 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.34 (D-0050,
-D-0051, D-0057, D-0058).
+Status: **implemented in v0.13** (D-0036), updated through v0.35 (D-0050,
+D-0051, D-0057, D-0058, D-0059).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
-`std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in
-v0.34), the `from_codepoint` built-in and the `examples/todo/` CLI app. The registry,
+`std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in v0.34),
+`std/crypto` (v0.35), the `from_codepoint` built-in and the `examples/todo/`
+CLI app. The registry,
 lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
 
@@ -171,6 +172,44 @@ Standard module spellings:
 
 The linter treats all of these spellings as the import for W0501 unused
 import checks, and marks the import used by either the short or full path.
+
+## `std/crypto` (C and Wasm, native-only `random_bytes`, v0.35, D-0059)
+
+`import std::crypto` loads `stdlib/crypto.vel` with default alias `crypto`.
+Byte strings are `List<Int>` with values 0..255 because Velith `String` is
+UTF-8 text and has no raw byte-string type; `List<Int>` already runs on C and
+Wasm and carries NUL and high bytes safely. Pure Velith functions:
+`bytes_from_string`, `sha256`, `sha256_hex`, `sha256_bytes_hex`,
+`hmac_sha256`, `hmac_sha256_hex`, `constant_time_eq`, `base64_encode`,
+`base64_decode`, `hex_encode` and `hex_decode`. `base64_decode` accepts
+padded and unpadded standard-alphabet input and returns clear `Err(String)`
+messages for bad characters, invalid length, misplaced/long padding and
+non-zero trailing bits; `hex_decode` accepts lower or upper case and errors
+on odd length or bad characters. `constant_time_eq` has no early exit over
+the compared bytes and returns false for different lengths.
+
+`random_bytes(n: Int) -> Result<List<Int>, String>` is a native-only compiler
+builtin (`compiler/src/crypto.ts`, injected only for the stdlib `crypto`
+module) lowered to `vel_crypto_random_bytes` in `compiler/src/c_runtime.ts`,
+which reads `/dev/urandom` in a native build. It rejects negative sizes and
+sizes over 1 MiB, and `random_bytes(0)` returns an empty list. On Wasm,
+`import std::crypto` still compiles and all pure functions run, but a real
+`random_bytes` call gives E0401.
+
+Proof: `scripts/test_crypto.mjs` (`npm run test:crypto`, also part of
+`npm test`) checks published FIPS 180-4 SHA-256 vectors (empty, `"abc"`,
+448-bit and 896-bit messages), RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and
+7, RFC 4648 base64 vectors including padded encode and padded/unpadded
+decode, hex, exact error messages, `constant_time_eq`, native `random_bytes`
+and the demo values, on native C and on Wasm for the pure functions.
+`examples/crypto/main.vel` records a native run with an OS salt in
+`examples/crypto/transcript.txt`; `demos/crypto.vel` and `docs/crypto.html`
+show the real Wasm demo. Limits: no TLS, no AES or AEAD, no X25519, no
+certificate parsing, no public-key signatures, no SHA-1, no password-grade
+KDF (Argon2/scrypt/PBKDF2/HKDF), no secure memory zeroing. The demo is hashing
+and signing, not encryption, and its 1000-round SHA-256 password record is not
+Argon2. Plan for the next step: TLS 1.3 client pieces (HKDF, X25519, AES-GCM,
+minimal X.509 and signatures, then handshake and records).
 
 ## `std/net` and `std/http` (native only, v0.33, poll loop v0.34)
 
@@ -476,6 +515,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   planned.
 - `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
 - `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call (including `poll`) and `std/http` use fail with E0401. Their limits are deliberate: single-threaded poll loop, bounded connections (64), a slowloris client can hold a slot until the read timeout, no TLS, no async syntax, one request per connection, no HTTP/1.1 chunked bodies, no WebSockets.
+- `std/crypto` is pure Velith on C and Wasm for SHA-256, HMAC-SHA256, constant-time compare, base64 and hex; `random_bytes` is native only (`/dev/urandom`, limit 1 MiB) and gives E0401 on Wasm while `import std::crypto` still compiles. Limits: no TLS, no AES/AEAD, no X25519, no certificate parsing, no public-key signatures, no SHA-1, no Argon2/scrypt/PBKDF2/HKDF, no secure memory zeroing. Tested by `npm run test:crypto` against published FIPS 180-4, RFC 4231 and RFC 4648 vectors; see `docs/crypto.html`.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.
 - Missing object keys still return `Json::Null` (not `Option<Json>`), while

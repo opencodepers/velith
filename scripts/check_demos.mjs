@@ -170,6 +170,63 @@ function load(name) {
   check(report(10n, -1.0), "Use a learning rate above 0 and up to 2.", "train rejects negative learning rate");
 }
 
+// crypto demo (v0.35): password record, constant-time verify and API signer.
+{
+  class CryptoEl {
+    constructor(tag) {
+      this.tagName = tag;
+      this.textContent = "";
+      this.value = "";
+      this.attrs = new Map();
+      this.children = [];
+      this.firstChild = null;
+      this.listeners = new Map();
+    }
+    setAttribute(name, value) { this.attrs.set(name, String(value)); }
+    getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
+    appendChild(child) { this.children.push(child); this.firstChild = this.children[0] || null; return child; }
+    addEventListener(name, fn) { this.listeners.set(name, fn); }
+    dispatch(name) { const fn = this.listeners.get(name); if (fn) fn({ currentTarget: this, target: this }); }
+  }
+  const ids = [
+    "pw-input", "pw-salt", "pw-hash", "pw-verify", "pw-record", "pw-status",
+    "sig-secret", "sig-method", "sig-path", "sig-body", "sig-sign", "sig-output", "sig-status",
+  ];
+  const ce = {};
+  for (const id of ids) ce[id] = new CryptoEl("div");
+  const cdoc = { getElementById: (id) => ce[id] || null, createElement: (tag) => new CryptoEl(tag) };
+  const cbytes = readFileSync(join(root, "docs", "demos", "crypto.wasm"));
+  const cdirect = Velith.instantiate(cbytes, () => {}, { document: null });
+  const strPtr = (text) => cdirect.writeString(text);
+  const sig = cdirect.readString(cdirect.call("sign_request", strPtr("demo-api-secret"), strPtr("POST"), strPtr("/v1/todos"), strPtr('{"title":"Ship v0.35"}')));
+  check(sig, "918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449", "crypto Wasm sign_request matches the recorded API signature");
+  const header = cdirect.readString(cdirect.call("signature_header", strPtr("demo-api-secret"), strPtr("POST"), strPtr("/v1/todos"), strPtr('{"title":"Ship v0.35"}')));
+  check(header, "X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449", "crypto Wasm signature_header has the sha256 prefix");
+  const capp = Velith.instantiate(cbytes, () => {}, { document: cdoc });
+  assert.ok(capp.has("main"), "crypto: no main export");
+  capp.run("main");
+  check(ce["pw-record"].textContent, "velith-sha256$1000$00112233445566778899aabbccddeeff$89a2fe03f53bfadf36d4c99241f9b26f5eede363bd138aed30aadaacc5be8383", "crypto demo stores the 1000-round salted SHA-256 record");
+  check(ce["pw-status"].textContent, "Match: password verified in constant time.", "crypto demo verifies the seeded password");
+  check(ce["sig-output"].textContent, "X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449", "crypto demo signs the seeded API request");
+  check(ce["sig-status"].textContent, "Signed over: POST\n/v1/todos\n{\"title\":\"Ship v0.35\"}", "crypto demo shows the canonical method, path and body");
+  ce["pw-input"].value = "wrong password";
+  ce["pw-verify"].dispatch("click");
+  check(ce["pw-status"].textContent, "No match: wrong password or changed stored record.", "crypto demo rejects a wrong password");
+  ce["pw-salt"].value = "xyz";
+  ce["pw-hash"].dispatch("click");
+  check(ce["pw-status"].textContent, "Salt must be an even-length hex string.", "crypto demo explains a bad salt");
+  const cryptoHtml = readFileSync(join(root, "docs", "crypto.html"), "utf8");
+  for (const needle of [
+    "stdlib/crypto.vel", "demos/crypto.wasm", "pw-record", "sig-output", "not encryption", "not Argon2",
+    "No TLS", "No AES", "No X25519", "No certificate parsing", "No public-key signatures", "TLS 1.3",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", "Zm9vYmFy",
+  ]) {
+    assert.ok(cryptoHtml.includes(needle), `crypto.html contains ${needle}`);
+    checks++;
+  }
+}
+
 // loader helpers
 {
   const html = Velith.highlightVelith('fn calc(a: Float) -> String {\n    return "x" // note\n}');

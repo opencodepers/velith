@@ -21,6 +21,7 @@ import type {
 import { err } from "./diagnostics.ts";
 import { IO_FUNCTIONS, ioExportName, ioModuleName } from "./io.ts";
 import { MATH_CONSTANTS, MATH_FUNCTIONS, mathExportName, mathModuleName } from "./math.ts";
+import { CRYPTO_FUNCTIONS, cryptoExportName } from "./crypto.ts";
 import { NET_FUNCTIONS, netExportName } from "./net.ts";
 import { parseProgram } from "./parser.ts";
 import { WEB_FUNCTIONS, webExportName } from "./web.ts";
@@ -30,7 +31,7 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 // Standard library modules live at the repository root in stdlib/.
 // They get stable internal prefixes so the checker can recognize tensor ops.
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
-const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http"]);
+const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http", "crypto"]);
 
 export interface PackageInfo {
   /** Package name from its own velith.toml. */
@@ -279,6 +280,14 @@ class ModuleLoader {
       for (const op of Object.keys(NET_FUNCTIONS)) {
         const spec = NET_FUNCTIONS[op]!;
         own.set(op, { canonical: netExportName(op), kind: "fn", arity: spec.params.length });
+      }
+    }
+    // `std::crypto::random_bytes` is native-only and injected for the same reason:
+    // `import std::crypto` compiles on Wasm, and only a real call is refused.
+    if (stdlibName === "crypto") {
+      for (const op of Object.keys(CRYPTO_FUNCTIONS)) {
+        const spec = CRYPTO_FUNCTIONS[op]!;
+        own.set(op, { canonical: cryptoExportName(op), kind: "fn", arity: spec.params.length });
       }
     }
 

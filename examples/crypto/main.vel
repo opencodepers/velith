@@ -1,0 +1,110 @@
+// examples/crypto/main.vel: native transcript for std::crypto (v0.35).
+// Uses random_bytes from /dev/urandom for the salt, hashes a password with
+// 1000 SHA-256 rounds, verifies it and signs an API request with HMAC-SHA256.
+// Run with: velith run examples/crypto
+import std::crypto as crypto
+
+fn hash_password(password: String, salt: List<Int>, rounds: Int) -> List<Int> {
+    let pw = crypto::bytes_from_string(password)
+    var input: List<Int> = []
+    var i = 0
+    while i < len(salt) {
+        push(input, salt[i] % 256)
+        i = i + 1
+    }
+    i = 0
+    while i < len(pw) {
+        push(input, pw[i])
+        i = i + 1
+    }
+    var h = crypto::sha256(input)
+    var r = 1
+    while r < rounds {
+        let next: List<Int> = []
+        var j = 0
+        while j < len(h) {
+            push(next, h[j])
+            j = j + 1
+        }
+        j = 0
+        while j < len(pw) {
+            push(next, pw[j])
+            j = j + 1
+        }
+        h = crypto::sha256(next)
+        r = r + 1
+    }
+    return h
+}
+
+fn make_record(password: String, salt: List<Int>, rounds: Int) -> String {
+    var r = rounds
+    if r < 1 {
+        r = 1
+    }
+    let digest = hash_password(password, salt, r)
+    return "velith-sha256$" + from_int(r) + "$" + crypto::hex_encode(salt) + "$" +
+        crypto::hex_encode(digest)
+}
+
+fn verify_record(password: String, record: String) -> Bool {
+    let parts = split(record, "$")
+    if len(parts) != 4 {
+        return false
+    }
+    if parts[0] != "velith-sha256" {
+        return false
+    }
+    let roundsResult = parse_int(parts[1])
+    if !roundsResult.is_ok() {
+        return false
+    }
+    let rounds = roundsResult.unwrap()
+    if rounds < 1 {
+        return false
+    }
+    let saltResult = crypto::hex_decode(parts[2])
+    if !saltResult.is_ok() {
+        return false
+    }
+    let expectedResult = crypto::hex_decode(parts[3])
+    if !expectedResult.is_ok() {
+        return false
+    }
+    let actual = hash_password(password, saltResult.unwrap(), rounds)
+    return crypto::constant_time_eq(actual, expectedResult.unwrap())
+}
+
+fn sign_request(secret: String, method: String, path: String, body: String) -> String {
+    let canonical = method + "\n" + path + "\n" + body
+    return crypto::hmac_sha256_hex(
+        crypto::bytes_from_string(secret),
+        crypto::bytes_from_string(canonical),
+    )
+}
+
+fn run_with_salt(salt: List<Int>) {
+    print("salt source: operating system random_bytes(16), length " + from_int(len(salt)))
+    let record = make_record("correct horse battery staple", salt, 1000)
+    print("stored record: " + record)
+    print(
+        "verify correct password: " +
+            to_string(verify_record("correct horse battery staple", record)),
+    )
+    print("verify wrong password: " + to_string(verify_record("wrong password", record)))
+    print(
+        "api signature: " +
+            sign_request("demo-api-secret", "POST", "/v1/todos", "\{\"title\":\"Ship v0.35\"\}"),
+    )
+    print(
+        "api header: X-Velith-Signature: sha256=" +
+            sign_request("demo-api-secret", "POST", "/v1/todos", "\{\"title\":\"Ship v0.35\"\}"),
+    )
+}
+
+fn main() {
+    match crypto::random_bytes(16) {
+        Result::Ok(salt) => run_with_salt(salt),
+        Result::Err(message) => print("random_bytes failed: " + message),
+    }
+}

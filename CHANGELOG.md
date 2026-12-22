@@ -12,6 +12,47 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.35.0] - 2026-12-22
+
+The standard library gains the cryptographic building blocks a TLS client
+stands on, proved against published test vectors.
+
+### Added
+
+- `std/crypto` (`stdlib/crypto.vel`, pure Velith on C and Wasm): byte strings
+  are `List<Int>` with values 0..255 because `String` is UTF-8 text and Velith
+  has no raw byte-string type. `bytes_from_string`, `sha256(bytes)`,
+  `sha256_hex(string)`, `sha256_bytes_hex`, `hmac_sha256(key, message)` with
+  raw and hex output, `constant_time_eq`, `base64_encode`,
+  `base64_decode` (standard alphabet, padded or unpadded input, clear errors),
+  `hex_encode` and `hex_decode`. SHA-1 is deliberately omitted.
+- `random_bytes(n) -> Result<List<Int>, String>` (`compiler/src/crypto.ts`,
+  `compiler/src/c_runtime.ts`): native-only compiler builtin reading
+  `/dev/urandom`, limit 1 MiB, clear error for negative size; `random_bytes(0)`
+  is empty. `import std::crypto` still compiles on Wasm and all pure functions
+  run there; only a real `random_bytes` call gives E0401.
+- `scripts/test_crypto.mjs` and `npm run test:crypto` (also part of `npm test`):
+  111 assertions against published FIPS 180-4 SHA-256 vectors (empty, `"abc"`,
+  448-bit and 896-bit messages), RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and
+  7, RFC 4648 base64 vectors (padded encode, padded and unpadded decode), hex,
+  exact error messages, `constant_time_eq`, native `random_bytes` and the demo
+  values, on native and Wasm. A wrong implementation exits 1.
+- `demos/crypto.vel` + `docs/crypto.html`: a live Wasm demo with a password
+  record (`velith-sha256$rounds$salt$hash`, salt + 1000 SHA-256 rounds,
+  constant-time verify) and an API request signer (HMAC-SHA256 over
+  `method + "\n" + path + "\n" + body`). It states plainly that this is hashing
+  and signing, not encryption, and not password-grade like Argon2; the browser
+  demo uses a fixed editable salt while `examples/crypto/main.vel` records a
+  native run with OS `random_bytes` in `examples/crypto/transcript.txt`.
+  Page linked from the index rail and the generated `docs/built-data.js`
+  gallery entry.
+- `docs/crypto.html` includes the real test-vector tables, the demo, the
+  not-yet list (no TLS, no AES, no X25519, no certificate parsing, no
+  public-key signatures, no SHA-1, no Argon2/PBKDF2/scrypt/HKDF, no secure
+  memory zeroing) and a short honest plan for the TLS 1.3 client next.
+- `compiler/tests/v035.test.ts` (2 tests, 325 total); LSP and editor
+  intelligence list `std/crypto` members.
+
 ## [0.34.0] - 2026-12-22
 
 The HTTP server now serves many connections on one thread with `net::poll`,
