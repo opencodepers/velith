@@ -1,0 +1,485 @@
+// Made with Velith: the whole page interface is created by this Wasm module.
+// docs/made.html only has a mount point and the script that starts this file.
+import web
+
+struct Proof {
+    text: String,
+    done: Bool,
+}
+
+fn (p: Proof) status() -> String {
+    if p.done {
+        return "done"
+    }
+    return "open"
+}
+
+fn el(tag: String, cls: String) -> Node {
+    let node = web::create(tag)
+    if len(cls) > 0 {
+        web::set_attr(node, "class", cls)
+    }
+    return node
+}
+
+fn text_el(tag: String, cls: String, text: String) -> Node {
+    let node = el(tag, cls)
+    web::set_text(node, text)
+    return node
+}
+
+fn link_el(cls: String, href: String, text: String) -> Node {
+    let node = el("a", cls)
+    web::set_attr(node, "href", href)
+    web::set_text(node, text)
+    return node
+}
+
+fn build_header(root: Node) {
+    web::append(root, link_el("skip", "#main", "Skip to the proof"))
+    let header = el("header", "top")
+    let brand = el("a", "brand")
+    web::set_attr(brand, "href", "index.html")
+    web::set_attr(brand, "aria-label", "Velith home")
+    let glyph = text_el("span", "made-glyph", "V")
+    web::set_attr(glyph, "aria-hidden", "true")
+    web::append(brand, glyph)
+    web::append(brand, text_el("b", "", "velith"))
+    web::append(brand, text_el("small", "", "made in Velith"))
+    web::append(header, brand)
+    let right = el("div", "top-right")
+    web::append(right, link_el("pill-btn wide-only", "start.html", "Start"))
+    web::append(right, link_el("pill-btn wide-only", "learn.html", "Learn"))
+    web::append(right, link_el("pill-btn wide-only", "built.html", "Built with Velith"))
+    web::append(right, link_el("pill-btn wide-only", "index.html", "Demos"))
+    web::append(right, link_el("pill-btn wide-only", "playground.html", "Playground"))
+    let theme = el("button", "pill-btn")
+    web::set_attr(theme, "id", "themeBtn")
+    web::set_attr(theme, "type", "button")
+    web::set_attr(theme, "aria-label", "Switch to light theme")
+    let dot = el("span", "dot")
+    web::set_attr(dot, "aria-hidden", "true")
+    web::append(theme, dot)
+    let theme_text = text_el("span", "", "Dark")
+    web::set_attr(theme_text, "id", "themeTxt")
+    web::append(theme, theme_text)
+    web::append(right, theme)
+    web::append(header, right)
+    web::append(root, header)
+}
+
+fn nav_button(num: String, label: String, panel: String, handler: String, current: Bool) -> Node {
+    let btn = el("button", "rail-btn")
+    web::set_attr(btn, "type", "button")
+    web::set_attr(btn, "data-panel", panel)
+    web::set_attr(btn, "id", "nav-" + panel)
+    if current {
+        web::set_attr(btn, "aria-current", "true")
+    }
+    let n = text_el("span", "n", num)
+    web::set_attr(n, "aria-hidden", "true")
+    web::append(btn, n)
+    web::append(btn, text_el("span", "", label))
+    web::on(btn, "click", handler)
+    return btn
+}
+
+fn build_shell(root: Node) {
+    let shell = el("div", "shell")
+    let rail = el("aside", "rail")
+    web::set_attr(rail, "aria-label", "Made page sections")
+    let feature = el("a", "rail-feature")
+    web::set_attr(feature, "href", "built.html")
+    web::append(feature, text_el("span", "rf-kicker", "Made in Velith"))
+    web::append(feature, text_el("span", "rf-title", "Whole page, no HTML"))
+    web::append(feature, text_el("span", "rf-sub", "Header, rail, list and footer built by wasm."))
+    web::append(rail, feature)
+    let nav = el("nav", "")
+    web::set_attr(nav, "aria-label", "Sections")
+    web::append(nav, nav_button("01", "Proof checklist", "checklist", "show_checklist", true))
+    web::append(nav, nav_button("02", "How it works", "features", "show_features", false))
+    web::append(nav, nav_button("03", "Source", "source", "show_source", false))
+    web::append(rail, nav)
+    let rail_foot = el("div", "rail-foot")
+    web::set_text(rail_foot, "Every element here was created by demos/made.wasm at run time. ")
+    web::append(rail_foot, link_el("", "built.html", "See every real app"))
+    web::append(rail, rail_foot)
+    web::append(shell, rail)
+    let main = el("main", "")
+    web::set_attr(main, "id", "main")
+    web::set_attr(main, "tabindex", "-1")
+    build_checklist(main)
+    build_features(main)
+    build_source(main)
+    let foot = el("footer", "foot")
+    web::append(foot, text_el("span", "", "velith made page · prose that runs"))
+    let foot_links = el("span", "")
+    web::append(foot_links, link_el("", "built.html", "Built with Velith"))
+    web::append(foot_links, text_el("span", "", " · "))
+    web::append(foot_links, link_el("", "made.html", "Made page"))
+    web::append(foot_links, text_el("span", "", " · "))
+    web::append(
+        foot_links,
+        link_el("", "https://github.com/opencodepers/velith/blob/main/demos/made.vel", "made.vel"),
+    )
+    web::append(foot, foot_links)
+    web::append(main, foot)
+    web::append(shell, main)
+    web::append(root, shell)
+}
+
+fn note(parent: Node, text: String) {
+    web::append(parent, text_el("li", "", text))
+}
+
+fn build_checklist(main: Node) {
+    let panel = el("section", "panel on")
+    web::set_attr(panel, "id", "panel-checklist")
+    web::append(panel, text_el("p", "kicker", "Made in Velith · v0.29.0"))
+    let title = el("h1", "display")
+    web::set_text(title, "Whole page, ")
+    web::append(title, text_el("em", "", "out of Velith."))
+    web::append(panel, title)
+    web::append(
+        panel,
+        text_el(
+            "p",
+            "lead",
+            "No hand-written header, rail, list or footer. The HTML file is a mount point and a script; made.wasm builds every element on this page with the web DOM module.",
+        ),
+    )
+    let built = el("p", "built")
+    web::set_text(built, "Built in Velith · ")
+    web::append(
+        built,
+        link_el(
+            "",
+            "https://github.com/opencodepers/velith/blob/main/demos/made.vel",
+            "demos/made.vel",
+        ),
+    )
+    web::append(built, text_el("span", "", " · "))
+    web::append(built, link_el("", "built.html", "all real apps"))
+    web::append(panel, built)
+    let grid = el("div", "tool-grid app-layout")
+    let card = el("section", "tool-card")
+    web::set_attr(card, "aria-labelledby", "proof-title")
+    let head = el("div", "tool-head")
+    let label = text_el("span", "label", "Proof checklist")
+    web::set_attr(label, "id", "proof-title")
+    web::append(head, label)
+    web::append(head, text_el("span", "meta", "DOM built by made.wasm"))
+    web::append(card, head)
+    let add = el("div", "app-add")
+    let add_label = text_el("label", "", "Add a proof item")
+    web::set_attr(add_label, "for", "proof-input")
+    web::append(add, add_label)
+    let row = el("div", "app-row")
+    let input = el("input", "made-input")
+    web::set_attr(input, "id", "proof-input")
+    web::set_attr(input, "type", "text")
+    web::set_attr(input, "placeholder", "Type what this page proves")
+    web::set_attr(input, "autocomplete", "off")
+    web::append(row, input)
+    let add_btn = text_el("button", "btn accent", "Add proof")
+    web::set_attr(add_btn, "id", "add-proof")
+    web::set_attr(add_btn, "type", "button")
+    web::append(row, add_btn)
+    let reset_btn = text_el("button", "btn ghost", "Reset list")
+    web::set_attr(reset_btn, "id", "reset-proof")
+    web::set_attr(reset_btn, "type", "button")
+    web::append(row, reset_btn)
+    web::append(add, row)
+    web::append(card, add)
+    let status = text_el("p", "label app-meta", "Loading the proof list...")
+    web::set_attr(status, "id", "proof-status")
+    web::set_attr(status, "aria-live", "polite")
+    web::append(card, status)
+    let list = el("ul", "task-list")
+    web::set_attr(list, "id", "proof-list")
+    web::append(card, list)
+    web::append(
+        card,
+        text_el(
+            "p",
+            "app-hint",
+            "Press a row button to toggle it. Add proof appends a row. Reset clears the list on the same shared state.",
+        ),
+    )
+    web::append(grid, card)
+    let side = el("aside", "tool-card")
+    web::set_attr(side, "aria-labelledby", "built-where-title")
+    let side_head = el("div", "tool-head")
+    let side_label = text_el("span", "label", "What was built where")
+    web::set_attr(side_label, "id", "built-where-title")
+    web::append(side_head, side_label)
+    web::append(side_head, text_el("span", "meta", "web::create + web::on"))
+    web::append(side, side_head)
+    let notes = el("ul", "app-notes")
+    note(notes, "Header: the brand, nav links and theme button are created with web::create.")
+    note(notes, "Rail: three buttons switch panels with exported Velith functions.")
+    note(notes, "Content: headings, cards and text use web::set_text and web::set_attr.")
+    note(
+        notes,
+        "List: rows come from a Velith struct and method; each toggle is a closure over shared state.",
+    )
+    note(notes, "Footer: links to the gallery and source come from the same Wasm module.")
+    web::append(side, notes)
+    web::append(
+        side,
+        text_el(
+            "p",
+            "app-hint",
+            "View source on this page to see only the mount point and the script that starts demos/made.wasm.",
+        ),
+    )
+    web::append(grid, side)
+    web::append(panel, grid)
+    web::append(main, panel)
+}
+
+fn build_features(main: Node) {
+    let panel = el("section", "panel")
+    web::set_attr(panel, "id", "panel-features")
+    web::append(panel, text_el("p", "kicker", "Under the hood"))
+    let title = el("h1", "display")
+    web::set_text(title, "One module, ")
+    web::append(title, text_el("em", "", "every element."))
+    web::append(panel, title)
+    web::append(
+        panel,
+        text_el(
+            "p",
+            "lead",
+            "The page uses the same design tokens, fonts and one-screen rail layout as the rest of the site. Only the elements are different: Velith makes all of them at run time.",
+        ),
+    )
+    let card = el("section", "tool-card")
+    let head = el("div", "tool-head")
+    web::append(head, text_el("span", "label", "Language parts this page uses"))
+    web::append(head, text_el("span", "meta", "one Wasm module"))
+    web::append(card, head)
+    let notes = el("ul", "app-notes")
+    note(
+        notes,
+        "web DOM module: web::create, web::append, web::set_text, web::set_attr and web::on.",
+    )
+    note(
+        notes,
+        "Structs and methods: Proof has status(); the row builder calls it to label the toggle.",
+    )
+    note(
+        notes,
+        "Shared mutable closures: each row toggle and Add proof update one shared action counter cell.",
+    )
+    note(
+        notes,
+        "Lists: the proof list is a List<Proof>; Reset removes its items and Add proof pushes new ones.",
+    )
+    note(
+        notes,
+        "Top-level event handlers: rail buttons call show_checklist, show_features and show_source by exported name.",
+    )
+    note(
+        notes,
+        "String interpolation and Bool logic: the status line shows proven count, total rows and action count.",
+    )
+    web::append(card, notes)
+    web::append(
+        card,
+        text_el(
+            "p",
+            "app-hint",
+            "Built by scripts/build_demos.mjs to docs/demos/made.wasm and loaded by docs/made.html.",
+        ),
+    )
+    web::append(panel, card)
+    web::append(main, panel)
+}
+
+fn build_source(main: Node) {
+    let panel = el("section", "panel")
+    web::set_attr(panel, "id", "panel-source")
+    web::append(panel, text_el("p", "kicker", "Source"))
+    let title = el("h1", "display")
+    web::set_text(title, "Read the ")
+    web::append(title, text_el("em", "", "whole page."))
+    web::append(panel, title)
+    web::append(
+        panel,
+        text_el(
+            "p",
+            "lead",
+            "The source file contains the layout, the text, the colors through classes, the styles through CSS tokens, and the event handlers.",
+        ),
+    )
+    let card = el("section", "tool-card")
+    let head = el("div", "tool-head")
+    web::append(head, text_el("span", "label", "Files"))
+    web::append(head, text_el("span", "meta", "page + module"))
+    web::append(card, head)
+    let notes = el("ul", "app-notes")
+    let p1 = el("li", "")
+    web::set_text(p1, "Source: ")
+    web::append(
+        p1,
+        link_el(
+            "",
+            "https://github.com/opencodepers/velith/blob/main/demos/made.vel",
+            "demos/made.vel",
+        ),
+    )
+    web::append(notes, p1)
+    let p2 = el("li", "")
+    web::set_text(p2, "Build: ")
+    web::append(p2, text_el("code", "", "node scripts/build_demos.mjs"))
+    web::append(p2, text_el("span", "", " writes docs/demos/made.wasm."))
+    web::append(notes, p2)
+    let p3 = el("li", "")
+    web::set_text(p3, "Loader: ")
+    web::append(p3, text_el("code", "", "docs/made.html"))
+    web::append(p3, text_el("span", "", " has a mount point and starts the module."))
+    web::append(notes, p3)
+    let p4 = el("li", "")
+    web::set_text(p4, "Gallery: ")
+    web::append(p4, link_el("", "built.html", "Built with Velith"))
+    web::append(p4, text_el("span", "", " lists this page with every other real app."))
+    web::append(notes, p4)
+    web::append(card, notes)
+    web::append(panel, card)
+    web::append(main, panel)
+}
+
+fn set_panel_class(id: String, on: Bool) {
+    if on {
+        web::set_attr(web::by_id(id), "class", "panel on")
+    } else {
+        web::set_attr(web::by_id(id), "class", "panel")
+    }
+}
+
+fn set_nav_current(id: String, on: Bool) {
+    if on {
+        web::set_attr(web::by_id(id), "aria-current", "true")
+    } else {
+        web::set_attr(web::by_id(id), "aria-current", "false")
+    }
+}
+
+fn show_panel(which: String) {
+    set_panel_class("panel-checklist", which == "checklist")
+    set_panel_class("panel-features", which == "features")
+    set_panel_class("panel-source", which == "source")
+    set_nav_current("nav-checklist", which == "checklist")
+    set_nav_current("nav-features", which == "features")
+    set_nav_current("nav-source", which == "source")
+}
+
+fn show_checklist() {
+    show_panel("checklist")
+}
+
+fn show_features() {
+    show_panel("features")
+}
+
+fn show_source() {
+    show_panel("source")
+}
+
+fn bump(counter: List<Int>) {
+    let next = counter[0] + 1
+    remove_at(counter, 0)
+    insert(counter, 0, next)
+}
+
+fn proven_count(proofs: List<Proof>) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(proofs) {
+        if proofs[i].done {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn update_status(proofs: List<Proof>, actions: List<Int>) {
+    let proven = proven_count(proofs)
+    web::set_text(
+        web::by_id("proof-status"),
+        "Proven {proven} of {len(proofs)} · actions {actions[0]}",
+    )
+}
+
+fn make_row(p: Proof, idx: Int) -> Node {
+    let li = el("li", "task-row")
+    let toggle = el("button", "task-toggle")
+    web::set_attr(toggle, "type", "button")
+    web::set_attr(toggle, "id", "proof-toggle-" + from_int(idx))
+    web::set_attr(toggle, "aria-label", "Toggle proof status")
+    web::set_attr(toggle, "data-status", p.status())
+    web::set_text(toggle, p.status())
+    web::append(li, toggle)
+    web::append(li, text_el("span", "task-label", p.text))
+    return li
+}
+
+fn append_proof(proofs: List<Proof>, actions: List<Int>, text: String) {
+    let idx = len(proofs)
+    push(proofs, Proof { text: text, done: false })
+    web::append(web::by_id("proof-list"), make_row(proofs[idx], idx))
+    let toggle_node = web::by_id("proof-toggle-" + from_int(idx))
+    let on_toggle = fn (target: Node) {
+        bump(actions)
+        let old = proofs[idx]
+        let next = Proof { text: old.text, done: !old.done }
+        remove_at(proofs, idx)
+        insert(proofs, idx, next)
+        web::set_attr(target, "data-status", next.status())
+        web::set_text(target, next.status())
+        update_status(proofs, actions)
+    }
+    web::on(toggle_node, "click", on_toggle)
+}
+
+fn main() {
+    let root = web::by_id("made-root")
+    build_header(root)
+    build_shell(root)
+    let proofs: List<Proof> = []
+    let actions: List<Int> = [0]
+    append_proof(proofs, actions, "Header, rail and footer created by Velith")
+    append_proof(proofs, actions, "List row toggles through a closure")
+    append_proof(proofs, actions, "Shared action counter survives every click")
+    // Start with the first row already marked done, using the same toggle path.
+    let first = web::by_id("proof-toggle-0")
+    web::set_attr(first, "data-status", "done")
+    web::set_text(first, "done")
+    remove_at(proofs, 0)
+    insert(proofs, 0, Proof { text: proofs[0].text, done: true })
+    let on_add = fn () {
+        let input = web::by_id("proof-input")
+        let text = trim(web::get_value(input))
+        if len(text) == 0 {
+            web::set_text(web::by_id("proof-status"), "Type a proof item first.")
+            return
+        }
+        bump(actions)
+        append_proof(proofs, actions, text)
+        web::set_value(input, "")
+        update_status(proofs, actions)
+    }
+    web::on(web::by_id("add-proof"), "click", on_add)
+    let on_reset = fn () {
+        bump(actions)
+        while len(proofs) > 0 {
+            remove_at(proofs, 0)
+        }
+        web::clear_children(web::by_id("proof-list"))
+        update_status(proofs, actions)
+    }
+    web::on(web::by_id("reset-proof"), "click", on_reset)
+    update_status(proofs, actions)
+}

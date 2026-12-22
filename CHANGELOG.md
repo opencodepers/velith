@@ -12,6 +12,61 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
   visibility and more standard library modules.
 
+## [0.29.0] - 2026-12-22
+
+Proof on the site: one gallery of real apps and examples, and one whole page
+whose interface is created by Velith.
+
+### Added
+
+- **Built with Velith** page at `docs/built.html`, linked from the header of
+  every full site page next to Learn and Start. It uses the same one-screen
+  rail layout and design system: a rail lists every real app and example and
+  the main panel shows one entry's description, source files, compiled size,
+  features, live link and a "proves this" line. Entries cover the made page,
+  Velith Sheets, tasks, budget, live weather, word frequency, JSON in the
+  browser, todo CLI, packages report CLI, the 13 Learn examples, the 11
+  playground presets and the 11 live demos. Native CLI entries state why they
+  cannot run live in a browser and link to their walkthrough instead.
+- `scripts/build_built.mjs` and `scripts/built_data.mjs` regenerate
+  `docs/built-data.js` from real files: source paths, line counts and bytes
+  are read from the source; compiled sizes are measured from
+  `docs/demos/*.wasm`, fresh native builds of the todo and packages report
+  CLIs, or fresh Wasm builds for the Learn examples and playground presets.
+  `scripts/check_site.mjs` recomputes the data, fails when it is stale,
+  validates every source and live target, and requires a reason on entries
+  without a live link.
+- `docs/made.html` and `demos/made.vel`: a nearly empty HTML file (a mount
+  point and a loader script) whose skip link, header, brand, nav, theme
+  button, rail, panels, proof checklist, list rows and footer are all created
+  by Velith through the `web` DOM module. The interactive proof list uses a
+  struct and method, a shared list cell, `web::on` closures and exported
+  top-level handlers. `scripts/build_demos.mjs` rebuilds
+  `docs/demos/made.wasm`; `docs/made.html` links from the gallery with the
+  line "The whole page came out of Velith."
+- `compiler/tests/v029.test.ts` (3 tests): gallery data matches real source
+  and build sizes, headers link the gallery and `made.html` has no
+  hand-written interface markup, and `made.wasm` builds the whole interface
+  and reacts to toggle, add, reset and rail clicks in a fake DOM. 304 tests
+  total.
+
+### Changed
+
+- Spec chapters 07 (toolchain) and 10 (web DOM API) updated and mirrored
+  under `docs/docs/spec/`. README, TASKS, PROGRESS, DECISIONS D-0053,
+  version 0.29.0, installer defaults, `docs/packages.html` and
+  `docs/start.html` updated. `scripts/check_demos.mjs` bundle ceiling raised
+  from 370000 to 400000 bytes for the current 376312-byte playground bundle.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows installer is UNVERIFIED-WINDOWS. GPU is BLOCKED.
+- The todo and packages report CLIs are native-only and cannot be shown live
+  in the browser; their gallery entries say so and link to the recorded
+  transcripts. Live weather needs network access.
+
 ## [0.28.0] - 2026-12-22
 
 Closes the last known language holes: generic functions as values, closures

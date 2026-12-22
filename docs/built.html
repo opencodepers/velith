@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Built with Velith · Real apps and examples</title>
+  <meta name="description" content="A gallery of every real app and example built in Velith, with source files, compiled sizes read from files at build time, features, live links and what each one proves.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the gallery</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>built with Velith</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only" href="built.html" aria-current="page">Built with Velith</a>
+      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only" href="made.html">Made page</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Gallery entries">
+      <a class="rail-feature" href="made.html" aria-label="Open the page whose whole interface was built by Velith">
+        <span class="rf-kicker">Made in Velith</span>
+        <span class="rf-title">Whole page, no HTML</span>
+        <span class="rf-sub">Header, rail, list and footer built by wasm.</span>
+      </a>
+      <nav id="built-nav" aria-label="Built with Velith gallery"></nav>
+      <div class="rail-foot">
+        <span id="built-count">Loading entries...</span><br>
+        Sizes and source counts come from files at build time.<br>
+        <a href="sheets.html"><strong>Velith Sheets</strong></a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="made.html">Made page</a> · <a href="index.html">Demos</a> · <a href="playground.html">Playground</a>
+      </div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div class="built-intro">
+        <p class="kicker">Built with Velith · v0.29.0</p>
+        <h1 class="display">Real things, <em>one language.</em></h1>
+        <p class="lead">Every entry here is a real program or page in this repository. Pick one on the rail to see its source files, compiled size, features it uses, live link and what it proves.</p>
+        <p class="built">Source, lines and compiled sizes are read from the repository by <code>scripts/build_built.mjs</code>, not typed by hand.</p>
+      </div>
+      <div id="built-detail" aria-live="polite"></div>
+
+      <footer class="foot">
+        <span>velith guide · prose that runs</span>
+        <span><a href="made.html">Made page</a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="sheets.html">Sheets</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="built-data.js"></script>
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var data = window.VELITH_BUILT;
+      var nav = document.getElementById("built-nav");
+      var detail = document.getElementById("built-detail");
+      var count = document.getElementById("built-count");
+      if (!data || !Array.isArray(data.entries) || data.entries.length === 0) {
+        detail.textContent = "The gallery data did not load. Reload the page to try again.";
+        return;
+      }
+      count.textContent = data.entryCount + " real things, all in Velith.";
+
+      function el(tag, cls, text) {
+        var node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+      }
+
+      function sourceLink(path) {
+        var href = "https://github.com/opencodepers/velith/blob/main/" + path;
+        var a = el("a", "", path);
+        a.href = href;
+        return a;
+      }
+
+      function fmt(n) {
+        return Number(n).toLocaleString("en-US");
+      }
+
+      function fact(label) {
+        var li = el("li", "built-fact");
+        li.appendChild(el("span", "k", label));
+        return li;
+      }
+
+      function renderEntry(id) {
+        var index = 0;
+        var entry = null;
+        data.entries.forEach(function (item, i) {
+          if (item.id === id) { entry = item; index = i; }
+        });
+        if (!entry) {
+          entry = data.entries[0];
+          index = 0;
+        }
+        Array.prototype.forEach.call(nav.querySelectorAll("[data-built-id]"), function (btn) {
+          if (btn.getAttribute("data-built-id") === entry.id) btn.setAttribute("aria-current", "true");
+          else btn.removeAttribute("aria-current");
+        });
+        detail.textContent = "";
+        var article = el("article", "");
+        article.appendChild(el("p", "kicker", String(index + 1).padStart(2, "0") + " / " + entry.kind));
+        article.appendChild(el("h2", "built-title", entry.name));
+        if (entry.tagline) article.appendChild(el("p", "built-tagline", entry.tagline));
+        article.appendChild(el("p", "built-desc", entry.description));
+        var grid = el("div", "tool-grid app-layout");
+
+        var mainCard = el("section", "tool-card");
+        var mainHead = el("div", "tool-head");
+        mainHead.appendChild(el("span", "label", "What it proves"));
+        mainHead.appendChild(el("span", "meta", "features and proof"));
+        mainCard.appendChild(mainHead);
+        var proves = el("p", "built-proves");
+        proves.appendChild(el("strong", "", "Proves this"));
+        proves.appendChild(document.createTextNode(entry.proves));
+        mainCard.appendChild(proves);
+        var features = el("ul", "built-features");
+        entry.features.forEach(function (f) {
+          features.appendChild(el("li", "", f));
+        });
+        mainCard.appendChild(features);
+        mainCard.appendChild(el("p", "app-hint", "Source file paths link to the repository. Compiled sizes are measured from real build output."));
+        grid.appendChild(mainCard);
+
+        var side = el("aside", "tool-card");
+        var sideHead = el("div", "tool-head");
+        sideHead.appendChild(el("span", "label", "Facts from files"));
+        sideHead.appendChild(el("span", "meta", "source · size · live"));
+        side.appendChild(sideHead);
+        var facts = el("ul", "built-facts");
+
+        var srcFact = fact("Source files");
+        entry.sources.forEach(function (s) {
+          var row = el("div", "v");
+          row.appendChild(sourceLink(s.path));
+          row.appendChild(el("div", "sub", fmt(s.lines) + " lines · " + fmt(s.bytes) + " bytes"));
+          srcFact.appendChild(row);
+        });
+        facts.appendChild(srcFact);
+
+        var compiledFact = fact("Compiled size");
+        entry.compilations.forEach(function (c) {
+          var row = el("div", "v");
+          row.textContent = c.kind + " " + fmt(c.bytes) + " bytes";
+          row.appendChild(el("div", "sub", c.label + " · " + c.artifact));
+          compiledFact.appendChild(row);
+        });
+        facts.appendChild(compiledFact);
+
+        var liveFact = fact("Live");
+        if (entry.live && entry.live.href) {
+          var live = el("a", "built-live-link", entry.live.label || "Open live");
+          live.href = entry.live.href;
+          liveFact.appendChild(live);
+        }
+        if (entry.liveNote) {
+          liveFact.appendChild(el("span", entry.live && entry.live.href ? "sub" : "built-not-live", entry.liveNote));
+        }
+        if (!entry.live && entry.more && entry.more.href) {
+          var more = el("span", "built-more");
+          var link = el("a", "", entry.more.label || "More");
+          link.href = entry.more.href;
+          more.appendChild(link);
+          liveFact.appendChild(more);
+        }
+        facts.appendChild(liveFact);
+        side.appendChild(facts);
+        grid.appendChild(side);
+        article.appendChild(grid);
+        detail.appendChild(article);
+      }
+
+      data.entries.forEach(function (entry, i) {
+        var btn = el("button", "rail-btn");
+        btn.type = "button";
+        btn.setAttribute("data-built-id", entry.id);
+        btn.appendChild(el("span", "n", String(i + 1).padStart(2, "0"))).setAttribute("aria-hidden", "true");
+        btn.appendChild(el("span", "", entry.name));
+        btn.addEventListener("click", function () {
+          try { history.replaceState(null, "", "#" + entry.id); } catch (e) { location.hash = entry.id; }
+          renderEntry(entry.id);
+        });
+        nav.appendChild(btn);
+      });
+
+      var initial = location.hash ? location.hash.slice(1) : data.entries[0].id;
+      renderEntry(initial);
+      window.addEventListener("hashchange", function () {
+        renderEntry(location.hash ? location.hash.slice(1) : data.entries[0].id);
+      });
+    })();
+  </script>
+</body>
+</html>

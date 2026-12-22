@@ -1,0 +1,445 @@
+// Build the real data for docs/built.html from files in this repository.
+// Compiled sizes are measured from built Wasm files or compiled native binaries,
+// and source sizes/lines are read from the source files at build time.
+
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildNative, buildWasm } from "../compiler/src/driver.ts";
+
+const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function countLines(text) {
+  if (text.length === 0) return 0;
+  const trimmed = text.endsWith("\n") ? text.slice(0, -1) : text;
+  return trimmed.split(/\r?\n/).length;
+}
+
+export function buildBuiltData(root = defaultRoot) {
+  const abs = (rel) => join(root, rel);
+  const read = (rel) => readFileSync(abs(rel), "utf8");
+  const source = (rel) => {
+    const text = read(rel);
+    return { path: rel, bytes: statSync(abs(rel)).size, lines: countLines(text) };
+  };
+  const wasmArtifact = (name, label = `demos/${name}.vel`) => ({
+    label,
+    kind: "Wasm",
+    bytes: statSync(abs(`docs/demos/${name}.wasm`)).size,
+    artifact: `docs/demos/${name}.wasm`,
+  });
+  const compiledWasm = (rel, label = rel) => {
+    const bytes = buildWasm(rel, read(rel)).length;
+    return { label, kind: "Wasm", bytes, artifact: "compiled at build time" };
+  };
+  const nativeBytes = (rel, outName, extraModules) => {
+    const dir = mkdtempSync(join(tmpdir(), "velith-built-"));
+    try {
+      const exe = join(dir, process.platform === "win32" ? `${outName}.exe` : outName);
+      buildNative(rel, read(rel), exe, extraModules);
+      return statSync(exe).size;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  const stdlib = new Map(
+    readdirSync(abs("stdlib"))
+      .filter((f) => f.endsWith(".vel"))
+      .map((f) => [f.slice(0, -4), read(`stdlib/${f}`)]),
+  );
+  const learnFiles = [
+    "examples/learn/01_hello.vel",
+    "examples/learn/02_values.vel",
+    "examples/learn/03_functions.vel",
+    "examples/learn/04_control_flow.vel",
+    "examples/learn/05_lists_maps.vel",
+    "examples/learn/06_structs.vel",
+    "examples/learn/07_enums.vel",
+    "examples/learn/08_results.vel",
+    "examples/learn/09_tuples.vel",
+    "examples/learn/10_closures.vel",
+    "examples/learn/11_web_events.vel",
+    "examples/learn/12_storage.vel",
+    "examples/learn/13_full_program.vel",
+  ];
+  const learnCompilations = learnFiles.map((rel) => compiledWasm(rel));
+
+  const presetFiles = [
+    "examples/train_xor.vel",
+    "examples/playground/dom.vel",
+    "examples/playground/state.vel",
+    "examples/playground/types.vel",
+    "examples/playground/modules/main.vel",
+    "examples/playground/tensor_shapes.vel",
+    "examples/playground/json.vel",
+    "examples/playground/live.vel",
+    "examples/playground/errors.vel",
+    "examples/playground/collections.vel",
+  ];
+  const presetCompilations = presetFiles.map((rel) => compiledWasm(rel));
+  {
+    const files = new Map([
+      ["main.vel", read("examples/playground/sheets.vel")],
+      ["sheets_engine.vel", read("demos/sheets_engine.vel")],
+    ]);
+    const bytes = buildWasm("main.vel", files.get("main.vel"), { files, stdlib }).length;
+    presetCompilations.push({
+      label: "examples/playground/sheets.vel",
+      kind: "Wasm",
+      bytes,
+      artifact: "compiled at build time with demos/sheets_engine.vel",
+    });
+  }
+  const playgroundSources = [
+    ...new Set([...presetFiles, "demos/sheets_engine.vel"]),
+  ];
+
+  const packageModules = {
+    packages: new Map([
+      [
+        "velith-text",
+        {
+          name: "velith-text",
+          entry: resolve(abs("packages/velith-text/src/main.vel")),
+          dir: resolve(abs("packages/velith-text")),
+        },
+      ],
+      [
+        "velith-stats",
+        {
+          name: "velith-stats",
+          entry: resolve(abs("packages/velith-stats/src/main.vel")),
+          dir: resolve(abs("packages/velith-stats")),
+        },
+      ],
+    ]),
+  };
+
+  const entries = [
+    {
+      id: "made",
+      name: "Made with Velith page",
+      kind: "Whole page in Velith",
+      tagline: "The whole page came out of Velith.",
+      description:
+        "A complete page whose header, rail, content, proof checklist, list rows and footer are created at run time by Wasm code through the web DOM module.",
+      sources: ["demos/made.vel"],
+      compilations: [wasmArtifact("made")],
+      features: [
+        "web DOM creation",
+        "structs & methods",
+        "closures",
+        "shared list cell",
+        "exported event handlers",
+        "responsive CSS tokens",
+      ],
+      live: { href: "made.html", label: "Open made.html" },
+      liveNote: "docs/made.html has only a mount point and the script that starts demos/made.wasm.",
+      proves:
+        "Velith can create a whole responsive interface, not only fill a hand-written page: the HTML has no header, nav, list or footer.",
+    },
+    {
+      id: "sheets",
+      name: "Velith Sheets",
+      kind: "Web app",
+      description:
+        "A spreadsheet with a formula parser, ranges, formatting, resizable rows and columns, undo and CSV export, stored in browser storage.",
+      sources: ["demos/sheets.vel", "demos/sheets_engine.vel"],
+      compilations: [wasmArtifact("sheets")],
+      features: ["web DOM", "browser storage", "Map", "Set", "structs & methods", "closures", "keyboard events", "CSV download"],
+      live: { href: "sheets.html", label: "Open Velith Sheets" },
+      proves:
+        "A large stateful app on Wasm: formulas, collections, type-checked structs and methods, persistence and keyboard input in one codebase.",
+    },
+    {
+      id: "tasks",
+      name: "Tasks app",
+      kind: "Web app",
+      description:
+        "A small task list with sample rows, add, toggle and clear controls, built around a Task struct and Status enum.",
+      sources: ["demos/tasks.vel"],
+      compilations: [wasmArtifact("tasks")],
+      features: ["web DOM", "structs", "enums & match", "methods returning Node", "function values & fold", "event handlers"],
+      live: { href: "app.html", label: "Open the tasks app" },
+      proves:
+        "DOM rows come from Velith structs and methods; route events call exported Velith functions and read the input value.",
+    },
+    {
+      id: "budget",
+      name: "Budget app",
+      kind: "Web app",
+      description:
+        "An expense tracker with categories, filters, totals and saved state that loads and stores JSON in browser storage.",
+      sources: ["demos/budget.vel"],
+      compilations: [wasmArtifact("budget")],
+      features: [
+        "web DOM",
+        "browser storage",
+        "std::json",
+        "Result & ?",
+        "Option/Result methods",
+        "generic function values",
+        "shared mutable closures",
+      ],
+      live: { href: "budget.html", label: "Open the budget app" },
+      proves:
+        "v0.28 features in a real app: for_each_indexed::<Expense> is stored as a value and a visit closure updates captured totals; save/load uses Result.",
+    },
+    {
+      id: "weather",
+      name: "Live weather",
+      kind: "Web app",
+      description:
+        "A weather page that fetches current readings for several cities from Open-Meteo and keeps loading and error states clear.",
+      sources: ["demos/weather.vel"],
+      compilations: [wasmArtifact("weather")],
+      features: ["web::fetch & timeout", "std::json", "Result & match", "closures", "web DOM", "request token guard"],
+      live: { href: "weather.html", label: "Open live weather" },
+      liveNote: "The live page calls the Open-Meteo API, so it needs network access to show readings.",
+      proves:
+        "Network fetch, JSON parsing and stale-request handling with closures, plus honest loading and error states on Wasm.",
+    },
+    {
+      id: "wordfreq",
+      name: "Word frequency",
+      kind: "Browser tool",
+      description:
+        "A text tool that cleans words, counts them in a Map and Set, ranks them and prints the most common results.",
+      sources: ["demos/wordfreq.vel"],
+      compilations: [wasmArtifact("wordfreq")],
+      features: ["Map & Set", "std::text::Builder", "string helpers", "closures & function values", "web DOM"],
+      live: { href: "wordfreq.html", label: "Open word frequency" },
+      proves:
+        "Hash collections, custom sorting and byte-level text processing on real input, with output rendered back into the page.",
+    },
+    {
+      id: "json",
+      name: "JSON in the browser",
+      kind: "Browser tool",
+      description:
+        "Edit JSON text in the page; the real compiler bundle compiles docs/json source to Wasm and runs std::json parse and edit in the tab.",
+      sources: ["examples/playground/json.vel"],
+      compilations: [compiledWasm("examples/playground/json.vel")],
+      features: ["std::json", "Result & unwrap", "Wasm", "browser compiler"],
+      live: { href: "json.html", label: "Open JSON in the browser" },
+      liveNote: "The page compiles this source in your browser tab with docs/playground-compiler.js.",
+      proves:
+        "std::json parses and edits documents on Wasm, and the same compiler that builds native and Wasm runs in the browser.",
+    },
+    {
+      id: "todo",
+      name: "Todo CLI",
+      kind: "Native CLI",
+      description:
+        "A command-line todo list with add, list, done, remove, clear and help commands, stored as JSON in a file.",
+      sources: ["examples/todo/src/main.vel"],
+      compilations: [
+        {
+          label: "examples/todo/src/main.vel",
+          kind: "Native",
+          bytes: nativeBytes("examples/todo/src/main.vel", "todo"),
+          artifact: "compiled at build time",
+        },
+      ],
+      features: ["native CLI", "std/io", "std::json", "Result & ?", "Map", "argument parsing"],
+      live: null,
+      liveNote:
+        "Cannot be shown live in a browser: this is a native CLI that reads and writes todo.json with std/io and reads command-line arguments.",
+      more: { href: "todo.html", label: "Open the walkthrough and recorded terminal transcript" },
+      proves:
+        "A real CLI project with a manifest: file read/write with Result and ?, JSON errors with byte offsets, and Map lookup for ids.",
+    },
+    {
+      id: "report",
+      name: "Packages report CLI",
+      kind: "Native CLI example",
+      description:
+        "A small CLI project that depends on the published velith-text and velith-stats packages and prints word statistics.",
+      sources: [
+        "examples/packages/report/src/main.vel",
+        "packages/velith-text/src/main.vel",
+        "packages/velith-stats/src/main.vel",
+      ],
+      compilations: [
+        {
+          label: "examples/packages/report/src/main.vel + 2 packages",
+          kind: "Native",
+          bytes: nativeBytes("examples/packages/report/src/main.vel", "report", packageModules),
+          artifact: "compiled at build time",
+        },
+      ],
+      features: ["package manifest & lockfile", "registry packages", "native CLI", "std/io", "lists & sorting"],
+      live: null,
+      liveNote:
+        "Cannot be shown live in a browser: this native CLI resolves packages and reads text from command-line arguments with std/io.",
+      more: { href: "packages.html", label: "Open the packages page and recorded transcript" },
+      proves:
+        "The package manager end to end: add, lock, install, build and run a project against published packages.",
+    },
+    {
+      id: "learn",
+      name: "Learn Velith examples",
+      kind: "13 guided steps",
+      description:
+        "Thirteen small lessons from Hello, Velith to a full program, compiled to Wasm and run in the browser as you step through them.",
+      sources: learnFiles,
+      compilations: learnCompilations,
+      features: ["guided steps", "values & types", "control flow", "lists & maps", "structs & enums", "Result & ?", "tuples", "closures", "web events", "browser storage"],
+      live: { href: "learn.html", label: "Run all 13 steps in Learn" },
+      liveNote: "Each step is compiled to Wasm in the browser when you open it.",
+      proves:
+        "The guided language tour, with every example real Velith source, compiled to Wasm and runnable in the tab.",
+    },
+    {
+      id: "playground",
+      name: "Playground presets",
+      kind: "11 ready projects",
+      description:
+        "The browser playground's ready projects: XOR training, DOM panel, stateful handler, structs, two-file modules, tensors, JSON, storage/fetch, Result, collections and the Sheets formula engine.",
+      sources: playgroundSources,
+      compilations: presetCompilations,
+      features: ["browser compiler", "multi-file project", "editor", "clickable errors", "storage/fetch/timers", "tensors"],
+      live: { href: "playground.html", label: "Open the playground" },
+      liveNote: "Every preset is compiled in the browser tab by docs/playground-compiler.js.",
+      proves:
+        "The compiler bundle is the real Velith compiler: it compiles eleven projects, including multi-file ones, to Wasm in the page.",
+    },
+    {
+      id: "calculator",
+      name: "Calculator",
+      kind: "Demo",
+      description: "A two-number calculator that runs a Wasm function for add, subtract, multiply and divide.",
+      sources: ["demos/calculator.vel"],
+      compilations: [wasmArtifact("calculator")],
+      features: ["Float maths", "conditionals", "string conversion"],
+      live: { href: "index.html#calculator", label: "Open in the live demos" },
+      proves: "Form values cross into Wasm, return a formatted result and show a clear divide-by-zero message.",
+    },
+    {
+      id: "interest",
+      name: "Interest",
+      kind: "Demo",
+      description: "A compound interest calculator with rounded money output and input checks.",
+      sources: ["demos/interest.vel"],
+      compilations: [wasmArtifact("interest")],
+      features: ["while loop", "Float maths", "rounding"],
+      live: { href: "index.html#interest", label: "Open in the live demos" },
+      proves: "A loop and floating point maths run in Wasm and return formatted text to the page.",
+    },
+    {
+      id: "rps",
+      name: "Rock paper scissors",
+      kind: "Demo",
+      description: "A deterministic rock paper scissors round against a seeded computer move.",
+      sources: ["demos/rps.vel"],
+      compilations: [wasmArtifact("rps")],
+      features: ["modulo", "boolean logic", "seeded value"],
+      live: { href: "index.html#rps", label: "Open in the live demos" },
+      proves: "Branching logic and helper functions return a complete result string from Wasm.",
+    },
+    {
+      id: "guess",
+      name: "Guess the number",
+      kind: "Demo",
+      description: "A number guessing demo with range checks and high/low/correct messages.",
+      sources: ["demos/guess.vel"],
+      compilations: [wasmArtifact("guess")],
+      features: ["if chains", "range checks"],
+      live: { href: "index.html#guess", label: "Open in the live demos" },
+      proves: "Small typed functions take an integer from the page and return clear branch messages.",
+    },
+    {
+      id: "text",
+      name: "Text tool",
+      kind: "Demo",
+      description: "A small text demo that reports byte length and builds a shouted version of the input.",
+      sources: ["demos/text.vel"],
+      compilations: [wasmArtifact("text")],
+      features: ["strings", "len", "concatenation"],
+      live: { href: "index.html#text", label: "Open in the live demos" },
+      proves: "UTF-8 strings pass into Wasm, concatenate and return to the page.",
+    },
+    {
+      id: "collatz",
+      name: "Collatz steps",
+      kind: "Demo",
+      description: "A Collatz step counter for a chosen whole number.",
+      sources: ["demos/collatz.vel"],
+      compilations: [wasmArtifact("collatz")],
+      features: ["while loop", "integer arithmetic"],
+      live: { href: "index.html#collatz", label: "Open in the live demos" },
+      proves: "A loop with integer division and branching runs in Wasm and returns the step count.",
+    },
+    {
+      id: "stats",
+      name: "Square list",
+      kind: "Demo",
+      description: "A demo that builds a list of squares, pushes to it, sums it and formats the list.",
+      sources: ["demos/stats.vel"],
+      compilations: [wasmArtifact("stats")],
+      features: ["lists", "push", "for loop", "arithmetic"],
+      live: { href: "index.html#stats", label: "Open in the live demos" },
+      proves: "Lists are built in Wasm memory, returned from functions and read with for.",
+    },
+    {
+      id: "shapes",
+      name: "Shape match",
+      kind: "Demo",
+      description: "An enum shape calculator that matches circles, rectangles and squares and prints their areas.",
+      sources: ["demos/shapes.vel"],
+      compilations: [wasmArtifact("shapes")],
+      features: ["structs", "enums", "match", "Float area"],
+      live: { href: "index.html#shapes", label: "Open in the live demos" },
+      proves: "Enums with payloads and exhaustive match work in Wasm and produce formatted descriptions.",
+    },
+    {
+      id: "alloc",
+      name: "Alloc loop",
+      kind: "Demo",
+      description: "A stress demo that allocates strings and lists in a long loop and reports that memory is freed and reused.",
+      sources: ["demos/alloc.vel"],
+      compilations: [wasmArtifact("alloc")],
+      features: ["loop allocation", "strings", "lists", "memory reuse"],
+      live: { href: "index.html#alloc", label: "Open in the live demos" },
+      proves: "A long allocation loop stays bounded: Wasm reference counting and the allocator free and reuse memory.",
+    },
+    {
+      id: "ledger",
+      name: "Ledger report",
+      kind: "Demo",
+      description: "A formatted ledger report built from three Velith files with modules and a nested helper.",
+      sources: ["demos/ledger.vel", "demos/format.vel", "demos/mathx.vel"],
+      compilations: [wasmArtifact("ledger", "demos/ledger.vel + format.vel + mathx.vel")],
+      features: ["modules & import", "nested functions", "string interpolation", "if expressions"],
+      live: { href: "index.html#ledger", label: "Open in the live demos" },
+      proves: "A three-file project with modules, nested functions and aliases compiles to one Wasm module and runs.",
+    },
+    {
+      id: "train",
+      name: "Train XOR",
+      kind: "Demo",
+      description: "A tiny neural network trained live in the browser with tensor autodiff and SGD, printing loss checkpoints.",
+      sources: ["demos/train.vel"],
+      compilations: [wasmArtifact("train")],
+      features: ["tensor", "nn", "reverse-mode autodiff", "training loop", "Wasm"],
+      live: { href: "index.html#train", label: "Open in the live demos" },
+      liveNote: "Training runs in the browser tab and can take a few seconds to finish.",
+      proves: "Real CPU training inside Wasm: tensors, matrix maths, autodiff and SGD produce the checkpoints shown on the page.",
+    },
+  ];
+
+  return {
+    generatedBy: "scripts/build_built.mjs",
+    entryCount: entries.length,
+    entries: entries.map((entry) => ({
+      ...entry,
+      sources: entry.sources.map((rel) => source(rel)),
+    })),
+  };
+}
+
+export function builtDataJs(data) {
+  return `// Generated by scripts/build_built.mjs. Do not edit by hand.\nwindow.VELITH_BUILT = ${JSON.stringify(data, null, 2)};\n`;
+}
