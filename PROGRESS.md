@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.32.0).
+Last update: 2026-12-22 (v0.33.0).
 
 ## Current phase
 
@@ -132,6 +132,28 @@ version labels on every page.
 
 ## Done
 
+- v0.33.0: Networking. `compiler/src/net.ts` defines the low-level TCP
+  built-ins (`connect`, `connect_timeout`, `listen`, `accept`, `read`,
+  `write`, `write_all`, `set_timeout`, `close`) injected into `std::net`,
+  lowered to POSIX socket helpers in `compiler/src/c_runtime.ts` with `poll`
+  and `SO_RCVTIMEO`/`SO_SNDTIMEO` timeouts, `Result` errors and fd cleanup on
+  error paths. `stdlib/net.vel` adds `SocketAddr`, `socket_addr`, `parse_addr`
+  and `text()`. Wasm still compiles `import std::net` and refuses socket calls
+  with E0401. `stdlib/http.vel` is a pure Velith HTTP/1.1 server and client on
+  `std/net` and `std/json`: request line/header/body parsing, method/path
+  routing with JSON 404/405, response and JSON helpers, a blocking server with
+  `connection: close` and one request per connection, and client `get` with
+  headers and timeout plus `get_json`. `examples/server/` is an in-memory todo
+  JSON API (`GET /health`, `GET /todos`, `POST /todos`) run with
+  `velith run examples/server`; `scripts/test_http.mjs` (`npm run test:http`)
+  builds it, starts it on a free port, makes 10 real `fetch` requests with 28
+  assertions and records `examples/server/transcript.txt`. `docs/server.html`
+  shows the transcript, source, run commands and the GitHub Pages walkthrough
+  callout, linked from the index rail and `scripts/built_data.mjs`. Limits are
+  stated in the page and spec: no TLS, no async, one request per connection,
+  no HTTP/1.1 chunked bodies, no WebSockets. `v033.test.ts` adds 3 tests (321
+  total), `scripts/test_lsp.mjs` 74 assertions. README, TASKS, PROGRESS,
+  CHANGELOG, DECISIONS D-0057 and spec 06/07/13/14 updated and mirrored.
 - v0.32.0: Everyday app basics. `stdlib/time.vel` adds epoch clocks and
   elapsed helpers over hidden built-ins on C and Wasm, pure UTC date helpers
   (`days_from_date`, `date_from_days`, `weekday`, `iso_date`,

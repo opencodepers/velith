@@ -24,6 +24,7 @@ import { BUILTINS, checkProgram, type CheckResult, type FnSig } from "./checker.
 import { CompileError, type Pos } from "./diagnostics.ts";
 import { IO_FUNCTIONS, ioOpFromCanonical, type IoSpec } from "./io.ts";
 import { MATH_CONSTANTS, MATH_FUNCTIONS } from "./math.ts";
+import { NET_FUNCTIONS, type NetSpec } from "./net.ts";
 import { tokenize, type Token } from "./lexer.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 import { parseProgram } from "./parser.ts";
@@ -199,7 +200,7 @@ const MATH_MEMBERS: { name: string; kind: number; detail: string }[] = [
   })),
 ];
 
-const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time"];
+const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http"];
 
 function cleanPrefixes(text: string): string {
   return text
@@ -318,6 +319,10 @@ function formatIoSpec(op: string, spec: IoSpec): string {
   return `fn io::${op}(${spec.params.map((t, i) => `arg${i + 1}: ${t}`).join(", ")}) -> ${spec.ret}`;
 }
 
+function formatNetSpec(op: string, spec: NetSpec): string {
+  return `fn net::${op}(${spec.params.map((t, i) => `arg${i + 1}: ${t}`).join(", ")}) -> ${spec.ret}`;
+}
+
 function parseTypeExprText(te: TypeExpr): string {
   if (te.name === "fn") {
     return `fn(${te.args.map(parseTypeExprText).join(", ")}) -> ${te.fnReturn ? parseTypeExprText(te.fnReturn) : "Unit"}`;
@@ -387,7 +392,7 @@ function stdlibMembers(name: string): ModuleMember[] | null {
   if (!stdDeclCache) {
     stdDeclCache = new Map();
     const dir = fileURLToPath(new URL("../../stdlib/", import.meta.url));
-    for (const mod of ["json", "tensor", "text", "format", "time"]) {
+    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http"]) {
       try {
         const file = resolve(dir, `${mod}.vel`);
         const src = readFileSync(file, "utf8");
@@ -424,6 +429,15 @@ function stdlibModuleInfo(name: string, label: string): ModuleInfo | null {
   }
   if (name === "math") {
     return { label, members: MATH_MEMBERS };
+  }
+  if (name === "net") {
+    const sourceMembers = stdlibMembers(name) ?? [];
+    const builtins = Object.entries(NET_FUNCTIONS).map(([op, spec]) => ({
+      name: op,
+      kind: CompletionKind.Function,
+      detail: formatNetSpec(op, spec) + " (native only)",
+    }));
+    return { label, members: [...builtins, ...sourceMembers] };
   }
   const members = stdlibMembers(name);
   if (members) {

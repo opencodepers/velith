@@ -5,15 +5,26 @@ export const C_RUNTIME = `#define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <fcntl.h>
 #include <time.h>
+#include <unistd.h>
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 #ifdef VEL_COUNTING_ALLOC
 extern void* vel_count_malloc(size_t n);
@@ -523,6 +534,7 @@ static void vel_print_bool(bool v) {
 
 static void vel_print_str(const char* v) {
     puts(v);
+    fflush(stdout);
 }
 
 static void vel_assert(bool c, int64_t line, const char* msg) {
@@ -1154,6 +1166,270 @@ static const char* vel_io_read_file(const char* path) {
     const char* out = vel_copy_bytes(buf, len);
     VEL_FREE(buf);
     return out;
+}
+
+/* ---- std/net (v0.33): TCP sockets, native builds only ---- */
+
+static const char* vel_net_error(const char* op, int errnum) {
+    if (errnum == EAGAIN || errnum == EWOULDBLOCK || errnum == ETIMEDOUT) {
+        return vel_str_concat("net::", vel_str_concat(op, ": timed out"));
+    }
+    return vel_str_concat("net::", vel_str_concat(op, vel_str_concat(": ", strerror(errnum))));
+}
+
+static bool vel_net_connect_timeout(const char* host, int64_t port, int64_t timeout_ms, int64_t* out_fd, const char** err) {
+    if (!host || host[0] == '\\0') {
+        *err = vel_copy_bytes("net::connect: host is empty", strlen("net::connect: host is empty"));
+        return false;
+    }
+    if (port < 1 || port > 65535) {
+        *err = vel_copy_bytes("net::connect: port must be between 1 and 65535", strlen("net::connect: port must be between 1 and 65535"));
+        return false;
+    }
+    char service[16];
+    snprintf(service, sizeof(service), "%" PRId64, port);
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo* res = NULL;
+    int gai = getaddrinfo(host, service, &hints, &res);
+    if (gai != 0) {
+        *err = vel_str_concat("net::connect: ", gai_strerror(gai));
+        return false;
+    }
+    int last_errno = 0;
+    for (struct addrinfo* ai = res; ai != NULL; ai = ai->ai_next) {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) {
+            last_errno = errno;
+            continue;
+        }
+        if (timeout_ms > 0) {
+            int flags = fcntl(fd, F_GETFL, 0);
+            if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0) {
+                last_errno = errno;
+                close(fd);
+                continue;
+            }
+            int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+            if (rc < 0 && errno == EINPROGRESS) {
+                struct pollfd pfd;
+                pfd.fd = fd;
+                pfd.events = POLLOUT;
+                pfd.revents = 0;
+                int pr;
+                do {
+                    pr = poll(&pfd, 1, (int)timeout_ms);
+                } while (pr < 0 && errno == EINTR);
+                if (pr == 0) {
+                    last_errno = ETIMEDOUT;
+                    close(fd);
+                    continue;
+                }
+                if (pr < 0) {
+                    last_errno = errno;
+                    close(fd);
+                    continue;
+                }
+                int soerr = 0;
+                socklen_t slen = sizeof(soerr);
+                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0) {
+                    last_errno = errno;
+                    close(fd);
+                    continue;
+                }
+                if (soerr != 0) {
+                    last_errno = soerr;
+                    close(fd);
+                    continue;
+                }
+                fcntl(fd, F_SETFL, flags);
+                freeaddrinfo(res);
+                *out_fd = fd;
+                return true;
+            }
+            if (rc < 0) {
+                last_errno = errno;
+                close(fd);
+                continue;
+            }
+            fcntl(fd, F_SETFL, flags);
+        } else {
+            int rc;
+            do {
+                rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+            } while (rc < 0 && errno == EINTR);
+            if (rc < 0) {
+                last_errno = errno;
+                close(fd);
+                continue;
+            }
+        }
+        freeaddrinfo(res);
+        *out_fd = fd;
+        return true;
+    }
+    freeaddrinfo(res);
+    *err = vel_net_error("connect", last_errno ? last_errno : ECONNREFUSED);
+    return false;
+}
+
+static bool vel_net_connect(const char* host, int64_t port, int64_t* out_fd, const char** err) {
+    return vel_net_connect_timeout(host, port, -1, out_fd, err);
+}
+
+static bool vel_net_listen(const char* host, int64_t port, int64_t* out_fd, const char** err) {
+    if (!host) host = "";
+    if (port < 1 || port > 65535) {
+        *err = vel_copy_bytes("net::listen: port must be between 1 and 65535", strlen("net::listen: port must be between 1 and 65535"));
+        return false;
+    }
+    char service[16];
+    snprintf(service, sizeof(service), "%" PRId64, port);
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+    struct addrinfo* res = NULL;
+    int gai = getaddrinfo(host[0] == '\\0' ? NULL : host, service, &hints, &res);
+    if (gai != 0) {
+        *err = vel_str_concat("net::listen: ", gai_strerror(gai));
+        return false;
+    }
+    int last_errno = 0;
+    for (struct addrinfo* ai = res; ai != NULL; ai = ai->ai_next) {
+        int fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) {
+            last_errno = errno;
+            continue;
+        }
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        if (bind(fd, ai->ai_addr, ai->ai_addrlen) != 0) {
+            last_errno = errno;
+            close(fd);
+            continue;
+        }
+        if (listen(fd, 16) != 0) {
+            last_errno = errno;
+            close(fd);
+            continue;
+        }
+        freeaddrinfo(res);
+        *out_fd = fd;
+        return true;
+    }
+    freeaddrinfo(res);
+    *err = vel_net_error("listen", last_errno ? last_errno : EADDRINUSE);
+    return false;
+}
+
+static bool vel_net_accept(int64_t listener, int64_t* out_fd, const char** err) {
+    int fd;
+    do {
+        fd = accept((int)listener, NULL, NULL);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        *err = vel_net_error("accept", errno);
+        return false;
+    }
+    *out_fd = fd;
+    return true;
+}
+
+static bool vel_net_read(int64_t fd, int64_t max_bytes, const char** out, const char** err) {
+    size_t cap = max_bytes <= 0 ? 65536 : (max_bytes > 1048576 ? 1048576 : (size_t)max_bytes);
+    char* buf = (char*)VEL_ALLOC(cap + 1);
+    if (!buf) vel_oom();
+    ssize_t n;
+    do {
+        n = recv((int)fd, buf, cap, 0);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) {
+        int saved = errno;
+        VEL_FREE(buf);
+        *err = vel_net_error("read", saved);
+        return false;
+    }
+    *out = vel_copy_bytes(buf, (size_t)n);
+    VEL_FREE(buf);
+    return true;
+}
+
+static bool vel_net_write(int64_t fd, const char* data, int64_t* out_count, const char** err) {
+    if (!data) data = "";
+    size_t len = strlen(data);
+    if (len == 0) {
+        *out_count = 0;
+        return true;
+    }
+    ssize_t n;
+    do {
+        n = send((int)fd, data, len, MSG_NOSIGNAL);
+    } while (n < 0 && errno == EINTR);
+    if (n < 0) {
+        *err = vel_net_error("write", errno);
+        return false;
+    }
+    *out_count = (int64_t)n;
+    return true;
+}
+
+static bool vel_net_write_all(int64_t fd, const char* data, int64_t* out_count, const char** err) {
+    if (!data) data = "";
+    size_t len = strlen(data);
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t n;
+        do {
+            n = send((int)fd, data + sent, len - sent, MSG_NOSIGNAL);
+        } while (n < 0 && errno == EINTR);
+        if (n < 0) {
+            *err = vel_net_error("write_all", errno);
+            return false;
+        }
+        if (n == 0) {
+            *err = vel_copy_bytes("net::write_all: connection closed", strlen("net::write_all: connection closed"));
+            return false;
+        }
+        sent += (size_t)n;
+    }
+    *out_count = (int64_t)sent;
+    return true;
+}
+
+static bool vel_net_set_timeout(int64_t fd, int64_t ms, const char** err) {
+    struct timeval tv;
+    if (ms <= 0) {
+        tv.tv_sec = 0;
+        tv.tv_usec = 0;
+    } else {
+        tv.tv_sec = (time_t)(ms / 1000);
+        tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);
+    }
+    if (setsockopt((int)fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0) {
+        *err = vel_net_error("set_timeout", errno);
+        return false;
+    }
+    if (setsockopt((int)fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) {
+        *err = vel_net_error("set_timeout", errno);
+        return false;
+    }
+    return true;
+}
+
+static bool vel_net_close(int64_t fd, const char** err) {
+    if (fd < 0) {
+        *err = vel_copy_bytes("net::close: invalid socket", strlen("net::close: invalid socket"));
+        return false;
+    }
+    if (close((int)fd) != 0) {
+        *err = vel_net_error("close", errno);
+        return false;
+    }
+    return true;
 }
 
 static bool vel_io_try_read_file(const char* path, const char** out, const char** err) {

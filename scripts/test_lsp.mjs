@@ -374,6 +374,22 @@ try {
     return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 9 } });
   })();
   check(Array.isArray(formatItems) && formatItems.some((it) => it.label === "fmt::format_fixed" && it.kind === 3), "completion after fmt:: contains fmt::format_fixed");
+  const netItems = await (async () => {
+    const text = "import std::net as net\nfn main() {\n    net::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 32 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 9 } });
+  })();
+  check(Array.isArray(netItems) && netItems.some((it) => it.label === "net::connect" && it.kind === 3), "completion after net:: contains net::connect");
+  check(Array.isArray(netItems) && netItems.some((it) => it.label === "net::parse_addr" && it.kind === 3), "completion after net:: contains net::parse_addr");
+  const httpItems = await (async () => {
+    const text = "import std::http as http\nfn main() {\n    http::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 33 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 10 } });
+  })();
+  check(Array.isArray(httpItems) && httpItems.some((it) => it.label === "http::get_json" && it.kind === 3), "completion after http:: contains http::get_json");
+  check(Array.isArray(httpItems) && httpItems.some((it) => it.label === "http::server" && it.kind === 3), "completion after http:: contains http::server");
   const tensorItems = await (async () => {
     const text = "fn main() {\n    tensor::\n}\n";
     notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 4 }, contentChanges: [{ text }] });

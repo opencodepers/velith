@@ -1,0 +1,43 @@
+// std/net: TCP sockets (v0.33). Native builds only.
+// The low-level calls connect, connect_timeout, listen, accept, read, write,
+// write_all, set_timeout and close are provided by the compiler and runtime.
+// This file adds a small SocketAddr type and address helpers in pure Velith.
+struct SocketAddr {
+    host: String,
+    port: Int,
+}
+
+// Address from a host and a numeric port.
+fn socket_addr(host: String, port: Int) -> SocketAddr {
+    return SocketAddr { host: host, port: port }
+}
+
+// Parse "host:port". IPv6 literals with colons are not supported.
+fn parse_addr(text: String) -> Result<SocketAddr, String> {
+    let trimmed = trim(text)
+    let parts = split(trimmed, ":")
+    if len(parts) != 2 {
+        return Result::Err("socket address must look like host:port")
+    }
+    let host = trim(parts[0])
+    let port_text = trim(parts[1])
+    if len(host) == 0 {
+        return Result::Err("socket address needs a host")
+    }
+    if len(port_text) == 0 {
+        return Result::Err("socket address needs a port")
+    }
+    let parsed = parse_int(port_text)
+    let port = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => 0,
+    }
+    if port < 1 || port > 65535 {
+        return Result::Err("bad port `" + port_text + "`: expected a number from 1 to 65535")
+    }
+    return Result::Ok(SocketAddr { host: host, port: port })
+}
+
+fn (addr: SocketAddr) text() -> String {
+    return addr.host + ":" + from_int(addr.port)
+}

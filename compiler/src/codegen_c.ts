@@ -739,6 +739,74 @@ class CFunction {
       this.dropVal(arg);
       return { c: "((void)0)", type: "Unit" };
     }
+    if (name.startsWith("__net__")) {
+      const op = name.slice("__net__".length);
+      const vals = this.evalArgs(args);
+      if (op === "connect" || op === "connect_timeout" || op === "listen" || op === "accept") {
+        const out = this.temp();
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`int64_t ${out} = 0;`);
+        this.emit(`const char* ${errv} = NULL;`);
+        let call: string;
+        if (op === "connect") call = `vel_net_connect(${vals[0]!.c}, ${vals[1]!.c}, &${out}, &${errv})`;
+        else if (op === "connect_timeout") call = `vel_net_connect_timeout(${vals[0]!.c}, ${vals[1]!.c}, ${vals[2]!.c}, &${out}, &${errv})`;
+        else if (op === "listen") call = `vel_net_listen(${vals[0]!.c}, ${vals[1]!.c}, &${out}, &${errv})`;
+        else call = `vel_net_accept(${vals[0]!.c}, &${out}, &${errv})`;
+        this.emit(`bool ${ok} = ${call};`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
+      if (op === "read") {
+        const out = this.temp();
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`const char* ${out} = NULL;`);
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = vel_net_read(${vals[0]!.c}, ${vals[1]!.c}, &${out}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
+      if (op === "write" || op === "write_all") {
+        const out = this.temp();
+        const errv = this.temp();
+        const ok = this.temp();
+        const fn = op === "write" ? "vel_net_write" : "vel_net_write_all";
+        this.emit(`int64_t ${out} = 0;`);
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = ${fn}(${vals[0]!.c}, ${vals[1]!.c}, &${out}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
+      if (op === "set_timeout") {
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = vel_net_set_timeout(${vals[0]!.c}, ${vals[1]!.c}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
+      if (op === "close") {
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = vel_net_close(${vals[0]!.c}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
+      this.dropAll(vals);
+      throw new Error(`internal error: unknown net op ${op}`);
+    }
     switch (name) {
       case "split": {
         const vals = this.evalArgs(args);

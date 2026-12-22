@@ -1,0 +1,535 @@
+// std/http: a small HTTP/1.1 server and client in pure Velith (v0.33).
+// Native builds only: it uses std/net for TCP sockets.
+//
+// Limits, on purpose: no TLS, no async, one request per connection
+// (Connection: close is always sent), no HTTP/1.1 chunked bodies and no
+// WebSockets. Request and response bodies are plain strings, with JSON
+// helpers built on std/json.
+import std::json as json
+import std::net as net
+
+struct Request {
+    method: String,
+    path: String,
+    query: String,
+    version: String,
+    headers: Map<String, String>,
+    body: String,
+}
+
+struct Response {
+    status: Int,
+    headers: Map<String, String>,
+    body: String,
+}
+
+struct Route {
+    method: String,
+    path: String,
+    handler: fn(Request) -> Response,
+}
+
+struct Server {
+    host: String,
+    port: Int,
+    routes: List<Route>,
+}
+
+struct ClientResponse {
+    status: Int,
+    headers: Map<String, String>,
+    body: String,
+}
+
+fn empty_headers() -> Map<String, String> {
+    let headers: Map<String, String> = Map::new()
+    return headers
+}
+
+fn status_text(code: Int) -> String {
+    if code == 200 {
+        return "OK"
+    }
+    if code == 201 {
+        return "Created"
+    }
+    if code == 204 {
+        return "No Content"
+    }
+    if code == 400 {
+        return "Bad Request"
+    }
+    if code == 404 {
+        return "Not Found"
+    }
+    if code == 405 {
+        return "Method Not Allowed"
+    }
+    if code == 500 {
+        return "Internal Server Error"
+    }
+    return "OK"
+}
+
+fn collect_headers(lines: List<String>, start: Int) -> Result<Map<String, String>, String> {
+    let headers: Map<String, String> = Map::new()
+    var i = start
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let colon = index_of(line, ":")
+            if colon < 0 {
+                return Result::Err("bad header line: " + line)
+            }
+            let name = lower(trim(slice(line, 0, colon)))
+            let value = trim(slice(line, colon + 1, len(line)))
+            if len(name) == 0 {
+                return Result::Err("empty header name")
+            }
+            if headers.contains(name) {
+                headers.insert(name, headers.get_or(name, "") + ", " + value)
+            } else {
+                headers.insert(name, value)
+            }
+        }
+        i = i + 1
+    }
+    return Result::Ok(headers)
+}
+
+fn parse_head(head: String) -> Result<Request, String> {
+    let lines = split(replace(head, "\r\n", "\n"), "\n")
+    if len(lines) == 0 {
+        return Result::Err("empty request")
+    }
+    let parts = split(trim(lines[0]), " ")
+    if len(parts) != 3 {
+        return Result::Err("bad request line")
+    }
+    let method = upper(parts[0])
+    let target = parts[1]
+    let version = parts[2]
+    if !starts_with(version, "HTTP/") {
+        return Result::Err("bad HTTP version `" + version + "`")
+    }
+    var path = target
+    var query = ""
+    let mark = index_of(target, "?")
+    if mark >= 0 {
+        path = slice(target, 0, mark)
+        query = slice(target, mark + 1, len(target))
+    }
+    if !starts_with(path, "/") {
+        return Result::Err("request path must start with `/`")
+    }
+    let headers = collect_headers(lines, 1)?
+    return Result::Ok(
+        Request {
+            method: method,
+            path: path,
+            query: query,
+            version: version,
+            headers: headers,
+            body: "",
+        },
+    )
+}
+
+// Parse a full raw HTTP/1.1 request text (headers and body).
+fn parse_request(raw: String) -> Result<Request, String> {
+    let sep = index_of(raw, "\r\n\r\n")
+    if sep < 0 {
+        return Result::Err("request has no header terminator")
+    }
+    let head = slice(raw, 0, sep)
+    let body = slice(raw, sep + 4, len(raw))
+    let request = parse_head(head)?
+    return Result::Ok(
+        Request {
+            method: request.method,
+            path: request.path,
+            query: request.query,
+            version: request.version,
+            headers: request.headers,
+            body: body,
+        },
+    )
+}
+
+fn content_length(headers: Map<String, String>) -> Result<Int, String> {
+    if !headers.contains("content-length") {
+        return Result::Ok(0)
+    }
+    let text = trim(headers.get_or("content-length", ""))
+    let parsed = parse_int(text)
+    let length = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => -1,
+    }
+    if length < 0 {
+        return Result::Err("bad content-length header `" + text + "`")
+    }
+    if length > 1048576 {
+        return Result::Err("request body too large")
+    }
+    return Result::Ok(length)
+}
+
+fn read_request(stream: Int) -> Result<Request, String> {
+    var raw = ""
+    var header_end = -1
+    var failure = ""
+    while header_end < 0 && len(failure) == 0 {
+        if len(raw) > 65536 {
+            failure = "request headers too large"
+        } else {
+            let chunk_result = net::read(stream, 8192)
+            if chunk_result.is_err() {
+                failure = match chunk_result {
+                    Result::Ok(_) => "",
+                    Result::Err(message) => message,
+                }
+            } else {
+                let chunk = chunk_result.unwrap_or("")
+                if len(chunk) == 0 {
+                    if len(raw) == 0 {
+                        failure = "connection closed before request"
+                    } else {
+                        failure = "incomplete request headers"
+                    }
+                } else {
+                    raw = raw + chunk
+                    header_end = index_of(raw, "\r\n\r\n")
+                }
+            }
+        }
+    }
+    if len(failure) > 0 {
+        return Result::Err(failure)
+    }
+    let head = slice(raw, 0, header_end)
+    var rest = slice(raw, header_end + 4, len(raw))
+    let request = parse_head(head)?
+    let length = content_length(request.headers)?
+    var body_failure = ""
+    while len(rest) < length && len(body_failure) == 0 {
+        let chunk_result = net::read(stream, 8192)
+        if chunk_result.is_err() {
+            body_failure = match chunk_result {
+                Result::Ok(_) => "",
+                Result::Err(message) => message,
+            }
+        } else {
+            let chunk = chunk_result.unwrap_or("")
+            if len(chunk) == 0 {
+                body_failure = "request body ended early"
+            } else {
+                rest = rest + chunk
+            }
+        }
+    }
+    if len(body_failure) > 0 {
+        return Result::Err(body_failure)
+    }
+    if len(rest) < length {
+        return Result::Err("request body ended early")
+    }
+    let body = slice(rest, 0, length)
+    return Result::Ok(
+        Request {
+            method: request.method,
+            path: request.path,
+            query: request.query,
+            version: request.version,
+            headers: request.headers,
+            body: body,
+        },
+    )
+}
+
+fn (request: Request) header(name: String) -> String {
+    return request.headers.get_or(lower(trim(name)), "")
+}
+
+fn request_json(request: Request) -> Result<json::Json, String> {
+    return json::parse_text(request.body)
+}
+
+fn (request: Request) parse_json() -> Result<json::Json, String> {
+    return json::parse_text(request.body)
+}
+
+// A response with no headers; serialize adds Content-Type and Content-Length.
+fn response(status: Int, body: String) -> Response {
+    let headers: Map<String, String> = Map::new()
+    return Response { status: status, headers: headers, body: body }
+}
+
+fn with_header(resp: Response, name: String, value: String) -> Response {
+    resp.headers.insert(lower(trim(name)), trim(value))
+    return resp
+}
+
+fn text_response(status: Int, body: String) -> Response {
+    return with_header(response(status, body), "content-type", "text/plain; charset=utf-8")
+}
+
+fn json_response(status: Int, body: json::Json) -> Response {
+    return with_header(response(status, json::serialize(body)), "content-type", "application/json")
+}
+
+fn error_response(status: Int, message: String) -> Response {
+    let payload = json::set(json::object, "error", json::string(message))
+    return json_response(status, payload)
+}
+
+fn serialize_response(resp: Response) -> String {
+    var out = "HTTP/1.1 " + from_int(resp.status) + " " + status_text(resp.status) + "\r\n"
+    if !resp.headers.contains("content-type") {
+        out = out + "content-type: text/plain; charset=utf-8\r\n"
+    }
+    for key in resp.headers.keys() {
+        if key != "content-length" && key != "connection" {
+            out = out + key + ": " + resp.headers.get_or(key, "") + "\r\n"
+        }
+    }
+    out = out + "content-length: " + from_int(len(resp.body)) + "\r\n"
+    out = out + "connection: close\r\n\r\n"
+    out = out + resp.body
+    return out
+}
+
+fn send_response(stream: Int, resp: Response) -> Result<Bool, String> {
+    let payload = serialize_response(resp)
+    return match net::write_all(stream, payload) {
+        Result::Ok(_) => Result::Ok(true),
+        Result::Err(message) => Result::Err(message),
+    }
+}
+
+fn server(host: String, port: Int) -> Server {
+    let routes: List<Route> = []
+    return Server { host: host, port: port, routes: routes }
+}
+
+fn (s: Server) route(method: String, path: String, handler: fn(Request) -> Response) {
+    push(s.routes, Route { method: upper(method), path: path, handler: handler })
+}
+
+fn (s: Server) dispatch(request: Request) -> Response {
+    let routes = s.routes
+    var path_matched = false
+    var i = 0
+    while i < len(routes) {
+        let route = routes[i]
+        if route.path == request.path {
+            path_matched = true
+            if route.method == request.method {
+                return route.handler(request)
+            }
+        }
+        i = i + 1
+    }
+    if path_matched {
+        return error_response(405, "method not allowed")
+    }
+    return error_response(404, "not found")
+}
+
+fn close_stream(stream: Int) {
+    let closed = net::close(stream)
+    match closed {
+        Result::Ok(_) => 0,
+        Result::Err(_) => 0,
+    }
+}
+
+// Listen and answer requests one connection at a time, forever.
+// Each connection carries one request and is closed after the response.
+fn (s: Server) serve() -> Result<Bool, String> {
+    let listener = net::listen(s.host, s.port)?
+    print("http server listening on " + s.host + ":" + from_int(s.port))
+    while true {
+        let accept_result = net::accept(listener)
+        let stream = accept_result.unwrap_or(-1)
+        if stream < 0 {
+            let message = match accept_result {
+                Result::Ok(_) => "accept failed",
+                Result::Err(error) => error,
+            }
+            close_stream(listener)
+            return Result::Err(message)
+        }
+        let request_result = read_request(stream)
+        let resp = match request_result {
+            Result::Ok(request) => s.dispatch(request),
+            Result::Err(message) => error_response(400, message),
+        }
+        let send_result = send_response(stream, resp)
+        close_stream(stream)
+        if send_result.is_err() {
+            let message = match send_result {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            print("http: response write failed: " + message)
+        }
+    }
+    return Result::Ok(true)
+}
+
+// ---- client ----
+fn build_get(host: String, port: Int, path: String, headers: Map<String, String>) -> String {
+    var out = "GET " + path + " HTTP/1.1\r\n"
+    out = out + "host: " + host + ":" + from_int(port) + "\r\n"
+    for name in headers.keys() {
+        let key = lower(trim(name))
+        if key != "host" && key != "connection" {
+            out = out + key + ": " + trim(headers.get_or(name, "")) + "\r\n"
+        }
+    }
+    out = out + "connection: close\r\n\r\n"
+    return out
+}
+
+fn parse_response(raw: String) -> Result<ClientResponse, String> {
+    let sep = index_of(raw, "\r\n\r\n")
+    if sep < 0 {
+        return Result::Err("response has no header terminator")
+    }
+    let head = slice(raw, 0, sep)
+    var body = slice(raw, sep + 4, len(raw))
+    let lines = split(replace(head, "\r\n", "\n"), "\n")
+    if len(lines) == 0 {
+        return Result::Err("empty response")
+    }
+    let parts = split(trim(lines[0]), " ")
+    if len(parts) < 2 {
+        return Result::Err("bad status line")
+    }
+    let parsed = parse_int(parts[1])
+    let status = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => -1,
+    }
+    if status < 0 {
+        return Result::Err("bad status code `" + parts[1] + "`")
+    }
+    let headers = collect_headers(lines, 1)?
+    if headers.contains("content-length") {
+        let text = trim(headers.get_or("content-length", ""))
+        let parsed_length = parse_int(text)
+        let length = match parsed_length {
+            Result::Ok(value) => value,
+            Result::Err(_) => -1,
+        }
+        if length < 0 {
+            return Result::Err("bad content-length header `" + text + "`")
+        }
+        if length > len(body) {
+            return Result::Err("response body ended early")
+        }
+        body = slice(body, 0, length)
+    }
+    return Result::Ok(ClientResponse { status: status, headers: headers, body: body })
+}
+
+fn read_response_raw(stream: Int) -> Result<String, String> {
+    var raw = ""
+    var failure = ""
+    var done = false
+    while !done && len(failure) == 0 {
+        let chunk_result = net::read(stream, 8192)
+        if chunk_result.is_err() {
+            failure = match chunk_result {
+                Result::Ok(_) => "",
+                Result::Err(message) => message,
+            }
+        } else {
+            let chunk = chunk_result.unwrap_or("")
+            if len(chunk) == 0 {
+                done = true
+            } else {
+                raw = raw + chunk
+                if len(raw) > 1048576 {
+                    failure = "response too large"
+                } else {
+                    let sep = index_of(raw, "\r\n\r\n")
+                    if sep >= 0 && contains(lower(slice(raw, 0, sep)), "content-length") {
+                        let complete = parse_response(raw)
+                        if complete.is_ok() {
+                            done = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if len(failure) > 0 {
+        return Result::Err(failure)
+    }
+    return Result::Ok(raw)
+}
+
+fn get(
+    host: String,
+    port: Int,
+    path: String,
+    headers: Map<String, String>,
+    timeout_ms: Int,
+) -> Result<ClientResponse, String> {
+    if timeout_ms <= 0 {
+        return Result::Err("timeout_ms must be positive")
+    }
+    let stream = net::connect_timeout(host, port, timeout_ms)?
+    let timeout_result = net::set_timeout(stream, timeout_ms)
+    if timeout_result.is_err() {
+        let message = match timeout_result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        close_stream(stream)
+        return Result::Err(message)
+    }
+    let write_result = net::write_all(stream, build_get(host, port, path, headers))
+    if write_result.is_err() {
+        let message = match write_result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        close_stream(stream)
+        return Result::Err(message)
+    }
+    let raw_result = read_response_raw(stream)
+    close_stream(stream)
+    let raw = raw_result?
+    return parse_response(raw)
+}
+
+fn get_simple(
+    host: String,
+    port: Int,
+    path: String,
+    timeout_ms: Int,
+) -> Result<ClientResponse, String> {
+    return get(host, port, path, empty_headers(), timeout_ms)
+}
+
+fn get_json(
+    host: String,
+    port: Int,
+    path: String,
+    headers: Map<String, String>,
+    timeout_ms: Int,
+) -> Result<json::Json, String> {
+    let resp = get(host, port, path, headers, timeout_ms)?
+    return json::parse_text(resp.body)
+}
+
+fn (resp: ClientResponse) header(name: String) -> String {
+    return resp.headers.get_or(lower(trim(name)), "")
+}
+
+fn (resp: ClientResponse) parse_json() -> Result<json::Json, String> {
+    return json::parse_text(resp.body)
+}

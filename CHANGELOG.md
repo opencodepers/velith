@@ -12,6 +12,55 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.33.0] - 2026-12-22
+
+Networking: native TCP sockets in `std/net`, a pure Velith HTTP/1.1 server
+and client in `std/http`, and a real todo JSON server example proved with Node
+`fetch`.
+
+### Added
+
+- `std/net` (`compiler/src/net.ts`, `stdlib/net.vel`, native only, no
+  dependencies): `connect`, `connect_timeout`, `listen`, `accept`, `read`,
+  `write`, `write_all`, `set_timeout` and `close` over POSIX sockets, all
+  returning `Result` with `net::<op>: ...` errors. Failed connect, listen and
+  accept paths close their file descriptors before returning `Err`. Pure
+  Velith `SocketAddr`, `socket_addr(host, port)`, `parse_addr("host:port")`
+  (rejects bad or out-of-range ports) and `addr.text()`. On Wasm,
+  `import std::net` still compiles but a socket call fails with E0401.
+- `std/http` (`stdlib/http.vel`, pure Velith on `std/net` and `std/json`):
+  request line, header and `content-length` body parsing; routing by method
+  and path with JSON 404/405 answers; response builders with status, headers,
+  text/JSON bodies and JSON error helpers; a blocking `Server` loop that
+  always sends `connection: close` and handles one request per connection;
+  and a client with `get` (headers and timeout), `get_simple`, `get_json` and
+  `ClientResponse::parse_json()`.
+- Example server `examples/server/main.vel`: an in-memory todo JSON API with
+  `GET /health`, `GET /todos` and `POST /todos`, JSON 400 for malformed or
+  incomplete bodies and JSON 404 for unknown paths; `velith run
+  examples/server` starts it (also `PORT`, `HOST`, `--port`). The CLI now
+  accepts an explicit project folder for `run`, `build`, `check` and
+  `emit-c`.
+- Real HTTP test: `scripts/test_http.mjs`, wired as `npm run test:http` in
+  `compiler/`, builds the server, starts it on a free port, makes 10 real
+  `fetch` requests with 28 assertions (JSON responses, 404, bad-JSON 400,
+  `connection: close`, clean `SIGTERM` shutdown) and records
+  `examples/server/transcript.txt`.
+- Site: `docs/server.html` in the design system shows the recorded
+  transcript, the server source, how to run it and the limits, and says
+  plainly that GitHub Pages cannot host a TCP server so it is a walkthrough,
+  not a live demo. Linked from the index rail and the generated gallery
+  (`scripts/built_data.mjs` server entry with a `liveNote` explaining why
+  there is no live link).
+- Tests: `compiler/tests/v033.test.ts` (3 tests) covers native TCP echo and
+  error paths, Wasm E0401 with a compiling import, the HTTP client GET with
+  headers, timeout and JSON, and the docs/gallery/package wiring;
+  `scripts/test_lsp.mjs` adds `net::` and `http::` completion checks (74
+  assertions).
+- Known limits, stated in the docs page and spec chapters 06/07/13/14: no
+  TLS, no async, one request per connection, no HTTP/1.1 chunked bodies and
+  no WebSockets. `std/net` and `std/http` are native only.
+
 ## [0.32.0] - 2026-12-22
 
 Everyday app basics: time, real maths and decimal-safe number text, plus a

@@ -257,8 +257,17 @@ async function main(argv: string[]): Promise<number> {
     } else {
       const fileOpt = singleFile(opts);
       if (fileOpt === null) return 1;
-      file = fileOpt;
-      modules = (await projectForFileResolved(file))?.modules;
+      if (existsSync(fileOpt) && statSync(fileOpt).isDirectory() && existsSync(join(fileOpt, "velith.toml"))) {
+        // Explicit project folder: `velith run examples/server` behaves like running in that folder.
+        const project = await loadProjectResolved(resolve(fileOpt));
+        file = project.root.entry;
+        modules = project.modules;
+        projectName = project.root.name;
+        projectDir = project.root.dir;
+      } else {
+        file = fileOpt;
+        modules = (await projectForFileResolved(file))?.modules;
+      }
     }
     source = readSource(file);
     switch (opts.command) {

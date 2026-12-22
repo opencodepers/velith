@@ -1,0 +1,133 @@
+// server: a small in-memory todo JSON API using std/http and std/net (v0.33).
+//
+//   GET  /health  -> {"status":"ok","todos":N}
+//   GET  /todos   -> [{"id":1,"title":"...","done":false}]
+//   POST /todos   -> {"title":"..."} creates an item and returns 201
+//
+// Run it natively (it needs TCP sockets, so Wasm is refused):
+//   velith run examples/server
+//   PORT=9000 velith run examples/server -- --port 9000
+import std::http as http
+import std::io as io
+import std::json as json
+
+fn parse_port(text: String, fallback: Int) -> Int {
+    let cleaned = trim(text)
+    if len(cleaned) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(cleaned)
+    let value = match parsed {
+        Result::Ok(number) => number,
+        Result::Err(_) => fallback,
+    }
+    if value < 1 || value > 65535 {
+        return fallback
+    }
+    return value
+}
+
+fn configured_port() -> Int {
+    let args = io::args
+    var i = 0
+    while i < len(args) {
+        if args[i] == "--port" && i + 1 < len(args) {
+            return parse_port(args[i + 1], 8080)
+        }
+        i = i + 1
+    }
+    return parse_port(io::env("PORT"), 8080)
+}
+
+fn configured_host() -> String {
+    let host = trim(io::env("HOST"))
+    if len(host) == 0 {
+        return "127.0.0.1"
+    }
+    return host
+}
+
+fn todo_json(id: Int, title: String, done: Bool) -> json::Json {
+    let item = json::object
+    let with_id = json::set(item, "id", json::integer(id))
+    let with_title = json::set(with_id, "title", json::string(title))
+    return json::set(with_title, "done", json::boolean(done))
+}
+
+fn error_message(result: Result<json::Json, String>) -> String {
+    return match result {
+        Result::Ok(_) => "",
+        Result::Err(message) => message,
+    }
+}
+
+fn title_of(body: json::Json) -> Result<String, String> {
+    let field = json::get(body, "title")
+    let raw = match field {
+        json::Json::String(text) => text,
+        json::Json::Null => "",
+        json::Json::Bool(_) => "",
+        json::Json::Number(_) => "",
+        json::Json::Array(_) => "",
+        json::Json::Object(_) => "",
+    }
+    let title = trim(raw)
+    if len(title) == 0 {
+        return Result::Err("title must be a non-empty string")
+    }
+    return Result::Ok(title)
+}
+
+fn main() {
+    let todos: List<json::Json> = []
+    let next_id: List<Int> = [1]
+    fn health(request: http::Request) -> http::Response {
+        let payload = json::object
+        let with_status = json::set(payload, "status", json::string("ok"))
+        let with_count = json::set(with_status, "todos", json::integer(len(todos)))
+        return http::json_response(200, with_count)
+    }
+    fn list_todos(request: http::Request) -> http::Response {
+        var items = json::array
+        var i = 0
+        while i < len(todos) {
+            items = json::array_push(items, todos[i])
+            i = i + 1
+        }
+        return http::json_response(200, items)
+    }
+    fn create_todo(request: http::Request) -> http::Response {
+        let parsed = request.parse_json()
+        if parsed.is_err() {
+            return http::error_response(400, "invalid JSON: " + error_message(parsed))
+        }
+        let body = parsed.unwrap_or(json::null_value)
+        let title_result = title_of(body)
+        if title_result.is_err() {
+            let message = match title_result {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return http::error_response(400, message)
+        }
+        let title = title_result.unwrap_or("")
+        let id = next_id[0]
+        remove_at(next_id, 0)
+        insert(next_id, 0, id + 1)
+        let item = todo_json(id, title, false)
+        push(todos, item)
+        return http::json_response(201, item)
+    }
+    let srv = http::server(configured_host(), configured_port())
+    srv.route("GET", "/health", health)
+    srv.route("GET", "/todos", list_todos)
+    srv.route("POST", "/todos", create_todo)
+    let result = srv.serve()
+    if result.is_err() {
+        let message = match result {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        panic("server: " + message)
+    }
+}
