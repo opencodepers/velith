@@ -1,6 +1,7 @@
-// std/net: TCP sockets (v0.33). Native builds only.
+// std/net: TCP sockets (v0.33, readiness poll in v0.34). Native builds only.
 // The low-level calls connect, connect_timeout, listen, accept, read, write,
-// write_all, set_timeout and close are provided by the compiler and runtime.
+// write_all, set_timeout, poll and close are provided by the compiler and
+// runtime. poll(fds, timeout_ms) returns the descriptors that are readable.
 // This file adds a small SocketAddr type and address helpers in pure Velith.
 struct SocketAddr {
     host: String,

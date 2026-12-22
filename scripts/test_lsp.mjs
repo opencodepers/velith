@@ -382,6 +382,7 @@ try {
   })();
   check(Array.isArray(netItems) && netItems.some((it) => it.label === "net::connect" && it.kind === 3), "completion after net:: contains net::connect");
   check(Array.isArray(netItems) && netItems.some((it) => it.label === "net::parse_addr" && it.kind === 3), "completion after net:: contains net::parse_addr");
+  check(Array.isArray(netItems) && netItems.some((it) => it.label === "net::poll" && it.kind === 3), "completion after net:: contains net::poll");
   const httpItems = await (async () => {
     const text = "import std::http as http\nfn main() {\n    http::\n}\n";
     notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 33 }, contentChanges: [{ text }] });

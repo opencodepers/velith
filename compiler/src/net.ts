@@ -2,7 +2,16 @@
 // Shared by the module loader, checker, IR builder, C and Wasm code generators.
 // This file is pure: no Node.js imports, so the browser playground can bundle it.
 
-export type NetType = "String" | "Int" | "Bool" | "Unit" | "Result<Int, String>" | "Result<String, String>" | "Result<Bool, String>";
+export type NetType =
+  | "String"
+  | "Int"
+  | "Bool"
+  | "Unit"
+  | "List<Int>"
+  | "Result<Int, String>"
+  | "Result<String, String>"
+  | "Result<Bool, String>"
+  | "Result<List<Int>, String>";
 
 export interface NetSpec {
   params: NetType[];
@@ -19,6 +28,7 @@ export const NET_FUNCTIONS: Record<string, NetSpec> = {
   write: { params: ["Int", "String"], ret: "Result<Int, String>" },
   write_all: { params: ["Int", "String"], ret: "Result<Int, String>" },
   set_timeout: { params: ["Int", "Int"], ret: "Result<Bool, String>" },
+  poll: { params: ["List<Int>", "Int"], ret: "Result<List<Int>, String>" },
   close: { params: ["Int"], ret: "Result<Bool, String>" },
 };
 

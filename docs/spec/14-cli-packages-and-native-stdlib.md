@@ -1,12 +1,12 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.33 (D-0050,
-D-0051, D-0057).
+Status: **implemented in v0.13** (D-0036), updated through v0.34 (D-0050,
+D-0051, D-0057, D-0058).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
-`std/json_file` (v0.23), `std/net` and `std/http` (v0.33), the
-`from_codepoint` built-in and the `examples/todo/` CLI app. The registry,
+`std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in
+v0.34), the `from_codepoint` built-in and the `examples/todo/` CLI app. The registry,
 lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
 
@@ -167,12 +167,12 @@ Standard module spellings:
   Wasm, but calling a socket function is E0401.
 - `import std::http`, `import std/http` and `import http` load
   `stdlib/http.vel` with default alias `http` (v0.33, native only). It
-  imports `std::net` and `std::json`.
+  imports `std::net`, `std::json` and `std::time`.
 
 The linter treats all of these spellings as the import for W0501 unused
 import checks, and marks the import used by either the short or full path.
 
-## `std/net` and `std/http` (native only, v0.33)
+## `std/net` and `std/http` (native only, v0.33, poll loop v0.34)
 
 ### `std/net` (D-0057)
 
@@ -194,6 +194,7 @@ are not supported.
 | `write` | `(Int, String) -> Result<Int, String>` | One `send` of the string bytes; returns the count written. |
 | `write_all` | `(Int, String) -> Result<Int, String>` | Loop until every byte is sent; returns the total. |
 | `set_timeout` | `(Int, Int) -> Result<Bool, String>` | Set `SO_RCVTIMEO` and `SO_SNDTIMEO` in milliseconds (0 or less clears them). |
+| `poll` | `(List<Int>, Int) -> Result<List<Int>, String>` | Wait until any listed descriptor is readable, up to the timeout in ms (negative waits forever, 0 checks at once). Returns the readable descriptors in input order; a timeout returns `Ok([])`. `POLLHUP`/`POLLERR` count as ready so EOF is noticed. A negative or invalid descriptor returns `Err("net::poll: invalid socket")` (v0.34). |
 | `close` | `(Int) -> Result<Bool, String>` | Close a socket fd; a negative fd or a failed close returns `Err`. |
 
 Every call returns a `Result`; no failure is silent and failed
@@ -220,10 +221,14 @@ builds``.
   `http::server(host, port)` returns a `Server`; `srv.route(method, path,
   handler)` registers a `fn(Request) -> Response` (nested closures can capture
   state); `srv.dispatch(request)` routes by method and path and produces JSON
-  `404` and `405` responses; `srv.serve()` listens and handles one connection
-  at a time, answering with a JSON `400` for malformed requests and closing
-  each stream after the response. Errors from accept return `Err` after
-  closing the listener.
+  `404` and `405` responses; `srv.serve()` runs a single-threaded poll loop
+  over the listener and all open clients, accepts new connections while older
+  ones are still sending, and reads partial requests into per-client buffers
+  without blocking other clients. It answers malformed requests with JSON
+  `400`, keeps at most 64 clients open (a new client at the cap gets a JSON
+  `503` and is closed), closes a client after 5 s without activity, and closes
+  each stream after its one response. Errors from poll or accept return `Err`
+  after closing the listener and clients.
 - Client side: `ClientResponse { status, headers, body }` with
   `resp.header(name)` and `resp.parse_json()`; `get(host, port, path,
   headers, timeout_ms)` connects with a timeout, sets socket timeouts, sends
@@ -234,13 +239,19 @@ builds``.
   Non-positive timeouts return `Err`; connection and read timeouts surface as
   `net::connect: timed out` or `net::read: timed out`.
 
-**Limits (on purpose):** no TLS; no async (blocking, one connection at a
-time); one request per connection (keep-alive is off; `connection: close` is
-always sent and the stream is closed after the response); no HTTP/1.1 chunked
-bodies (request and response bodies use `content-length`); no WebSockets.
-There is also no cookie jar, session, auth, multipart upload, compression,
-HTTP/2 or redirect client. `std/http` is native only and the example server is
-not hardened for the public internet.
+**Limits (on purpose):** one single-threaded poll loop (no threads, no thread
+pool, no multi-core server parallelism); bounded connections (64 open at
+once, a 65th gets a JSON 503); a slowloris client can still hold a slot until
+the read timeout (5 s without activity); no TLS; no async syntax (handlers are
+plain `fn(Request) -> Response`, no `async`/`await`, future or event-loop
+library); one request per connection (keep-alive is off; `connection: close`
+is always sent and the stream is closed after the response); no HTTP/1.1
+chunked bodies (request and response bodies use `content-length`); no
+WebSockets. Response writes for a completed request are blocking, so a client
+that stops reading a response can only delay the loop until the socket write
+timeout. There is also no cookie jar, session, auth, multipart upload,
+compression, HTTP/2 or redirect client. `std/http` is native only and the
+example server is not hardened for the public internet.
 
 ### `examples/server/`
 
@@ -257,11 +268,16 @@ bind address).
 `examples/server` into a temporary folder, asks the OS for a free port,
 starts the binary, sends real HTTP requests with Node's `fetch`, checks the
 JSON, a 404, bad-JSON 400, no-title 400, `connection: close` and unchanged
-state, then stops the server with `SIGTERM` and asserts clean shutdown. The
-recorded run is `10 requests, 28 assertions, 0 failed` in
-`examples/server/transcript.txt`. `docs/server.html` shows the source, the
-transcript and these limits; it says plainly that GitHub Pages cannot host a
-server, so the page is a walkthrough, not a live demo.
+state. Since v0.34 it also opens a slow client that sends its request in
+pieces, fires 20 parallel `GET /health` requests while it is stalled and
+asserts all 20 return 200 with correct JSON quickly (about 10 ms on the test
+machine), finishes the slow client and asserts its 200 answer, then opens 64
+idle clients and asserts the 65th request gets a JSON `503`. It stops the
+server with `SIGTERM` and asserts clean shutdown. The recorded run is
+`32 requests, 97 assertions, 0 failed` in `examples/server/transcript.txt`.
+`docs/server.html` shows the source, the transcript and these limits; it says
+plainly that GitHub Pages cannot host a server, so the page is a walkthrough,
+not a live demo.
 
 ## `std/io` (native only)
 
@@ -459,7 +475,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   sources, mirrors, signing and multiple versions of one package name remain
   planned.
 - `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
-- `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call and `std/http` use fail with E0401. Their limits are deliberate: no TLS, no async, one request per connection, no HTTP/1.1 chunked bodies, no WebSockets.
+- `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call (including `poll`) and `std/http` use fail with E0401. Their limits are deliberate: single-threaded poll loop, bounded connections (64), a slowloris client can hold a slot until the read timeout, no TLS, no async syntax, one request per connection, no HTTP/1.1 chunked bodies, no WebSockets.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.
 - Missing object keys still return `Json::Null` (not `Option<Json>`), while

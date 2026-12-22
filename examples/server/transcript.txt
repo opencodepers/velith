@@ -96,4 +96,23 @@
 
 [{"id":1,"title":"Buy milk","done":false},{"id":2,"title":"Write docs","done":false}]
 
-HTTP test: 10 requests, 28 assertions, 0 failed
+> slow client: connect, then send GET /health one piece at a time
+> slow client: piece 1 ("GE")
+> slow client: piece 2 ("T /he")
+> parallel burst: 20 GET /health requests while the slow client is stalled
+< parallel burst: 20/20 responses 200 with correct JSON in 10 ms (limit 1000 ms)
+> slow client: piece 3 ("alth HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+> slow client: final piece ("Connection: close\r\n\r\n")
+< slow client: HTTP/1.1 200 OK with correct JSON in 221 ms after a 170 ms stall
+> cap test: open 64 idle clients to fill every connection slot
+> GET /health
+
+< HTTP/1.1 503 Service Unavailable
+< content-type: application/json
+< content-length: 50
+< connection: close
+
+{"error":"server busy: too many open connections"}
+
+< cap test: 64 idle clients open; 65th request got HTTP/1.1 503 with JSON error
+HTTP test: 32 requests, 97 assertions, 0 failed

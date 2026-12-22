@@ -64,7 +64,7 @@ new back ends easy to add.
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
 | C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins including `from_codepoint`, `if` expressions, interpolation lowered to string concatenation, nested/module functions, native `std/io`, native TCP built-ins for `std/net` (v0.33), `main(int argc, char** argv)` with program args) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13), `web` storage / fetch / timer host imports and closure callback wrappers (v0.14); `io::args()` is a host import (v0.27); other `std/io` calls are rejected with E0401; `import std::net` compiles but every `std/net` call is rejected with E0401 because Wasm has no TCP sockets (v0.33) |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13), `web` storage / fetch / timer host imports and closure callback wrappers (v0.14); `io::args()` is a host import (v0.27); other `std/io` calls are rejected with E0401; `import std::net` compiles but every `std/net` call (including `poll`) is rejected with E0401 because Wasm has no TCP sockets (v0.33/v0.34) |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -171,13 +171,17 @@ writing an LLVM IR emitter by hand. A direct LLVM IR back end comes in phase
   native `main(int argc, char** argv)`.
 - `std/net` low-level calls lower to `vel_net_*` helpers in the runtime
   header (v0.33): POSIX sockets with `getaddrinfo`, non-blocking connect plus
-  `poll` for `connect_timeout`, `SO_REUSEADDR` on listen, `SO_RCVTIMEO` and
-  `SO_SNDTIMEO` for timeouts, and `MSG_NOSIGNAL` writes. Every call returns a
-  `Result`; failures produce managed strings `net::<op>: ...`. Failed
-  connect/listen/accept paths close their file descriptors before returning
-  `Err`. The hidden built-ins are injected only for the stdlib `net` module,
-  so `import std::net` compiles on Wasm and only a real call fails E0401
-  (`the net::<op> function works only in native builds`).
+  `poll` for `connect_timeout`, `SO_REUSEADDR` on listen,   `SO_RCVTIMEO` and `SO_SNDTIMEO` for timeouts, and `MSG_NOSIGNAL` writes.
+  Since v0.34 `vel_net_poll_list` wraps POSIX `poll` over a `List<Int>` of
+  descriptors; it returns a new `List<Int>` with the readable ones (plus
+  `POLLHUP`/`POLLERR` so EOF is noticed), an empty list on timeout, and
+  `Err("net::poll: invalid socket")` for a negative or invalid descriptor.
+  Every call returns a `Result`; failures produce managed strings
+  `net::<op>: ...`. Failed connect/listen/accept paths close their file
+  descriptors before returning `Err`. The hidden built-ins are injected only
+  for the stdlib `net` module, so `import std::net` compiles on Wasm and only
+  a real call fails E0401 (`the net::<op> function works only in native
+  builds`).
 - `from_codepoint(n)` is emitted inline on C and shared with Wasm semantics:
   valid code point gives its UTF-8 bytes, otherwise `""`.
 - Generated C is C99. It compiles with `clang -O2` and `gcc -O2`.
@@ -511,7 +515,7 @@ compiler stops at the first error.
   cross-file and local definitions, and clean shutdown; v0.32 adds `math::exp`,
   `math::PI` as a constant, `time::now_ms`, `time::sleep_ms` and `fmt::format_fixed`;
   v0.33 adds `net::connect`, `net::parse_addr`, `http::get_json` and
-  `http::server` (74 assertions).
+  `http::server` and v0.34 `net::poll` (75 assertions).
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts` add tests for
   the extension files, server protocol, analysis facts, version labels,
   extension client contract, editors page/phone rail and CLI help.

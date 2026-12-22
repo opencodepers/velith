@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.33.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.34.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -176,6 +176,16 @@ from one codebase.
 > with headers and timeout). `examples/server/` is a real in-memory todo JSON
 > API proved by `npm run test:http` (10 real requests, 28 assertions) with its
 > transcript on `docs/server.html`; no TLS, no async, no chunked bodies and no
+> WebSockets.
+> v0.34 fixes phone rail chips that wrapped onto two lines, and makes the HTTP
+> server concurrent without threads or async syntax: `std/net::poll(fds,
+> timeout_ms) -> Result<List<Int>, String>` returns readable sockets, and
+> `std/http` now uses one **single-threaded poll loop** with bounded
+> connections (64; extra clients get a JSON 503) and a 5 s read timeout. The
+> real HTTP test stalls a slow client while 20 parallel requests finish, then
+> finishes the slow client; it now runs 32 requests, 97 assertions, 0 failed.
+> Limits: single-threaded poll loop, bounded connections, a slowloris client
+> can hold a slot until the read timeout, no TLS, no async syntax, no
 > WebSockets.
 > Syntax and features can change before v1.0.
 
@@ -463,8 +473,29 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.33.0)
+## What works today (v0.34.0)
 
+- Network server loop (v0.34): `std/net::poll(fds, timeout_ms) ->
+  Result<List<Int>, String>` waits on a list of socket descriptors and returns
+  the readable ones; invalid sockets give `net::poll: invalid socket`, timeout
+  returns an empty list, and on Wasm a call gives E0401 while `import
+  std::net` still compiles. `std/http`'s `srv.serve()` now accepts new
+  connections while older ones are still sending, using one single-threaded
+  poll loop (no threads, no async syntax). Each connection still carries one
+  request with `connection: close`, and there are still no chunked bodies or
+  WebSockets. At most 64 connections stay open; a new client at the cap gets a
+  JSON 503 (`{"error":"server busy: too many open connections"}`) and is
+  closed. A client with no activity for 5 s is closed by the read timeout; a
+  slowloris client can still hold a slot until then. The real test
+  (`npm run test:http`) stalls a slow client, fires 20 parallel requests that
+  all return 200 with correct JSON in about 10 ms, finishes the slow client
+  with 200, and checks the 65th connection gets 503: **32 requests, 97
+  assertions, 0 failed**. See `compiler/tests/v034.test.ts`. Limits: no TLS,
+  no async syntax, one request per connection, no HTTP/1.1 chunked bodies, no
+  WebSockets; response writes are blocking for a completed request. Phone rail
+  chips now share one non-wrapping, non-shrinking rule (`white-space: nowrap`,
+  `flex: 0 0 auto`) so every page's rail stays one scrolling line at 390 px;
+  `scripts/check_site.mjs` checks the rule.
 - Networking (v0.33): `std/net` is a native-only TCP API with no
   dependencies (`connect`, `connect_timeout`, `listen`, `accept`, `read`,
   `write`, `write_all`, `set_timeout`, `close`) returning `Result` values,
@@ -482,7 +513,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   JSON 400, then stops it cleanly (10 requests, 28 assertions, 0 failed).
   `docs/server.html` shows the transcript, the source, how to run
   `velith run examples/server`, and says plainly that GitHub Pages cannot host
-  a server, so it is a walkthrough. Limits: no TLS, no async, one request per
+  a server, so it is a walkthrough. Limits: no TLS, one request per
   connection, no HTTP/1.1 chunked bodies, no WebSockets. See
   `compiler/tests/v033.test.ts`.
 - Everyday stdlib for apps (v0.32): `std/time` gives `now_ms`, `now_secs`,
@@ -525,7 +556,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   clear message when the binary is missing. Version labels on every page are
   checked against `compiler/package.json`; `docs/built.html` renders its
   version from generated `VELITH_BUILT.version`. See
-  `scripts/test_lsp.mjs` (74 assertions on a real two-file project),
+  `scripts/test_lsp.mjs` (75 assertions on a real two-file project),
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts`.
 - Editors and language server (v0.30): `editors/vscode` is a plain VS Code
   extension folder with no build step and no dependencies. It adds the `velith`
@@ -681,17 +712,21 @@ title, then done items. Ids are 1-based and move down after `remove`.
   the v0.32 bullet above plus `PI` and `E`; the older math built-ins stay.
 - `std/time` (v0.32, C and Wasm): wall clock, elapsed helpers and pure date
   helpers; `sleep_ms` is native only.
-- `std/net` (v0.33, native only): low-level TCP sockets (`connect`,
+- `std/net` (v0.33/v0.34, native only): low-level TCP sockets (`connect`,
   `connect_timeout`, `listen`, `accept`, `read`, `write`, `write_all`,
-  `set_timeout`, `close`) returning `Result`, plus `stdlib/net.vel`
-  `SocketAddr`, `socket_addr`, `parse_addr` and `text()`. On Wasm an import
-  compiles and a call gives E0401.
-- `std/http` (v0.33, native only, pure Velith): `Request`, `Response`,
+  `set_timeout`, `poll`, `close`) returning `Result`, plus `stdlib/net.vel`
+  `SocketAddr`, `socket_addr`, `parse_addr` and `text()`. `poll(fds,
+  timeout_ms)` returns the readable descriptors as `Result<List<Int>, String>`.
+  On Wasm an import compiles and a call (including `poll`) gives E0401.
+- `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
-  method and path routing, response and JSON helpers, `srv.serve()` with one
-  request per connection, and client `get`/`get_simple`/`get_json` with
-  headers and timeout. Limits: no TLS, no async, one request per connection,
-  no HTTP/1.1 chunked bodies, no WebSockets.
+  method and path routing, response and JSON helpers, `srv.serve()` with a
+  single-threaded poll loop, bounded connections (64, JSON 503 when full), a
+  5 s read timeout and one request per connection, and client
+  `get`/`get_simple`/`get_json` with headers and timeout. Limits: single-threaded
+  poll loop, bounded connections, a slowloris client can hold a slot until the
+  read timeout, no TLS, no async syntax, one request per connection, no
+  HTTP/1.1 chunked bodies, no WebSockets; response writes are blocking.
 - `std::text` (v0.22, C and Wasm): `Builder { parts: List<String> }` with
   `push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`,
   `to_string()` and `length()`. `Builder` appends parts and joins once in
@@ -903,9 +938,10 @@ yet; the registry is a git-backed JSON index in this repo, not a hosted
 service; `velith remove`, `velith login`/`logout`, `dev-dependencies`,
 pre-releases and package tests before publish are built since v0.25;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
-writes compact JSON only; `std/net` and `std/http` are native only and have
-no TLS, no async, one request per connection, no HTTP/1.1 chunked bodies and
-no WebSockets; Wasm linear memory does not shrink after collection
+writes compact JSON only; `std/net` and `std/http` are native only and have a
+single-threaded poll loop, bounded connections (64), a slowloris risk until
+the read timeout, no TLS, no async syntax, one request per connection, no
+HTTP/1.1 chunked bodies and no WebSockets; Wasm linear memory does not shrink after collection
 (freed blocks are reused); host-created Wasm lists/maps are raw values outside
 the managed GC kind table while host-created strings are tracked; the DOM API has no query selector, style setter, event object or
 fetch helper; playground file names are flat `identifier.vel` names with no

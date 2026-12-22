@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.33.0).
+Last update: 2026-12-22 (v0.34.0).
 
 ## Current phase
 
@@ -132,6 +132,29 @@ version labels on every page.
 
 ## Done
 
+- v0.34.0: Poll loop and rail chips. `std/net::poll(fds, timeout_ms) ->
+  Result<List<Int>, String>` is a native-only compiler builtin over POSIX
+  `poll` that returns readable descriptors in input order (`POLLIN`,
+  `POLLHUP`, `POLLERR`); a timeout returns `Ok([])`, an invalid socket returns
+  `Err("net::poll: invalid socket")`, and Wasm still compiles `import std::net`
+  while rejecting a real call with E0401. `stdlib/http.vel`'s `srv.serve()`
+  now uses one single-threaded poll loop over the listener and all open
+  clients, accepts while older clients are still sending, buffers partial
+  requests per client, caps open connections at 64 with a JSON 503
+  (`{"error":"server busy: too many open connections"}`), and closes idle
+  clients after a 5 s read timeout, while keeping one `connection: close`
+  request per connection. `scripts/test_http.mjs` adds a slow client sending
+  request pieces, 20 parallel `GET /health` requests that all return 200 JSON
+  in about 10 ms, the slow client's completed 200 JSON response, and a 64-idle
+  / 65th-503 cap check; transcript is 32 requests, 97 assertions, 0 failed.
+  `docs/server.html` has the new transcript, poll API and limits (single-threaded
+  poll loop, bounded connections, slowloris can hold a slot until the read
+  timeout, no TLS, no async syntax, no WebSockets). Phone rail chips now share
+  `.rail button, .rail .rail-btn` with `white-space: nowrap` and mobile
+  `flex: 0 0 auto`; `scripts/check_site.mjs` fails if a chip can wrap or shrink.
+  `v034.test.ts` adds 2 tests (323 total, LSP 75 assertions). README, TASKS,
+  PROGRESS, CHANGELOG, DECISIONS D-0058 and spec 06/07/13/14 updated and
+  mirrored.
 - v0.33.0: Networking. `compiler/src/net.ts` defines the low-level TCP
   built-ins (`connect`, `connect_timeout`, `listen`, `accept`, `read`,
   `write`, `write_all`, `set_timeout`, `close`) injected into `std::net`,

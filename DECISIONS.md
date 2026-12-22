@@ -2,6 +2,63 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0058: std/net::poll, a single-threaded HTTP poll loop and one-line rail chips (v0.34.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/net.ts`,
+`compiler/src/checker.ts`, `compiler/src/codegen_c.ts`,
+`compiler/src/c_runtime.ts`, `stdlib/net.vel`, `stdlib/http.vel`,
+`scripts/test_http.mjs`, `scripts/check_site.mjs`, `scripts/test_lsp.mjs`,
+`docs/server.html`, `docs/style.css`, `docs/design-system.html`,
+`examples/server/transcript.txt`, `compiler/tests/v034.test.ts`, and spec
+chapters 06, 07, 13 and 14.
+
+- **`net::poll` is a small Result-shaped wrapper over POSIX `poll`:**
+  `poll(fds: List<Int>, timeout_ms: Int) -> Result<List<Int>, String>` takes a
+  list of descriptors and returns the readable ones in input order, treating
+  `POLLIN`, `POLLHUP` and `POLLERR` as ready so EOF is noticed. A timeout
+  returns `Ok([])` (not an error), negative timeout waits forever, and a
+  negative or invalid descriptor returns `Err("net::poll: invalid socket")`.
+  The runtime builds a real `Vel_List` of `Int`; the C code generator wraps it
+  in the concrete `Result<List<Int>, String>` enum. The built-in lives in the
+  same metadata table as the other `std/net` functions, so Wasm still compiles
+  `import std::net` and refuses a real `poll` call with E0401.
+- **One thread, many sockets, no async syntax:** `srv.serve()` keeps parallel
+  lists for client fds, partial request buffers and last-activity times. It
+  polls the listener plus every client every 100 ms, accepts new clients as
+  soon as the listener is readable, and reads one chunk per ready client,
+  completing or buffering the request without blocking other clients. This
+  fixes the v0.33 freeze where one slow client stopped every request while
+  keeping the language simple: handlers are still plain
+  `fn(Request) -> Response`, with no `async`/`await` or thread APIs.
+- **Bounded and honest limits:** at most 64 clients stay open; a new client at
+  the cap is accepted, sent a JSON `503` (`{"error":"server busy: too many
+  open connections"}`) with `connection: close`, and closed. A client with no
+  activity for 5 s is closed by the read timeout, so a slowloris client can
+  hold a slot until then but cannot block other clients. Each connection still
+  carries one request with `connection: close`; there are still no chunked
+  bodies, WebSockets, TLS or async syntax. Response writes for a completed
+  request are blocking and bounded by the socket write timeout. These limits
+  are stated on `docs/server.html`, in README and in spec chapters 06/07/13/14.
+- **Proof with real requests:** `scripts/test_http.mjs` opens a slow client and
+  sends `GET /health` in pieces, fires 20 parallel `GET /health` requests while
+  it is stalled and asserts all 20 return 200 with the correct JSON quickly
+  (limit 1000 ms, about 10 ms in the recorded run), finishes the slow client
+  and asserts its 200 JSON answer, then fills all 64 slots with idle clients
+  and asserts the 65th request gets the JSON 503. The recorded transcript is
+  32 requests, 97 assertions, 0 failed.
+- **Rail chips cannot wrap or shrink:** `.rail button, .rail .rail-btn` share
+  one base rule with `white-space: nowrap`; the 900 px phone rule adds
+  `flex: 0 0 auto`. Anchor chips on `server.html` and `money.html` now use the
+  same flex chip layout as buttons, so six longer labels stay on one 24 px
+  scrolling line under the fade mask at 390 px. `scripts/check_site.mjs`
+  checks the shared selector and that the phone chip rule contains both
+  `white-space: nowrap` and `flex: 0 0 auto`, so a regression fails the site
+  check.
+- **Tests:** `v034.test.ts` adds 2 tests for native `poll` filtering/timeout/
+  invalid socket, Wasm E0401 with a compiling import, and the transcript, docs,
+  README, spec mirror and CSS wiring; `scripts/test_lsp.mjs` grows to 75
+  assertions with `net::poll` completion.
+
 ## D-0057: std/net TCP sockets and a pure Velith HTTP server and client (v0.33.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/net.ts`,

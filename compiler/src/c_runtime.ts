@@ -4,6 +4,7 @@ export const C_RUNTIME = `#define _POSIX_C_SOURCE 200809L
 #include <dirent.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <math.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -1337,6 +1338,54 @@ static bool vel_net_accept(int64_t listener, int64_t* out_fd, const char** err) 
     }
     *out_fd = fd;
     return true;
+}
+
+static Vel_List vel_net_poll_list(Vel_List fds, int64_t timeout_ms, bool* ok, const char** err) {
+    int64_t count = fds ? fds->len : 0;
+    struct pollfd* pfds = NULL;
+    if (count > 0) {
+        pfds = (struct pollfd*)VEL_ALLOC((size_t)count * sizeof(struct pollfd));
+        if (!pfds) vel_oom();
+        for (int64_t i = 0; i < count; i++) {
+            int64_t fd = *(int64_t*)vel_list_at(fds, i);
+            if (fd < 0 || fd > INT_MAX) {
+                VEL_FREE(pfds);
+                *err = vel_copy_bytes("net::poll: invalid socket", strlen("net::poll: invalid socket"));
+                return NULL;
+            }
+            pfds[i].fd = (int)fd;
+            pfds[i].events = POLLIN;
+            pfds[i].revents = 0;
+        }
+    }
+    int timeout = timeout_ms < 0 ? -1 : (timeout_ms > INT_MAX ? INT_MAX : (int)timeout_ms);
+    int ready;
+    do {
+        ready = poll(pfds, (nfds_t)count, timeout);
+    } while (ready < 0 && errno == EINTR);
+    if (ready < 0) {
+        int saved = errno;
+        if (pfds) VEL_FREE(pfds);
+        *err = vel_net_error("poll", saved);
+        return NULL;
+    }
+    for (int64_t i = 0; i < count; i++) {
+        if (pfds[i].revents & POLLNVAL) {
+            if (pfds) VEL_FREE(pfds);
+            *err = vel_copy_bytes("net::poll: invalid socket", strlen("net::poll: invalid socket"));
+            return NULL;
+        }
+    }
+    Vel_List out = vel_list_new(&vel_ops_Int);
+    for (int64_t i = 0; i < count; i++) {
+        if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+            int64_t fd = (int64_t)pfds[i].fd;
+            vel_list_push(out, &fd);
+        }
+    }
+    if (pfds) VEL_FREE(pfds);
+    *ok = true;
+    return out;
 }
 
 static bool vel_net_read(int64_t fd, int64_t max_bytes, const char** out, const char** err) {
