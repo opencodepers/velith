@@ -1,0 +1,19 @@
+// Naive recursive Fibonacci, 3 calls: measures function-call overhead.
+fn fib(n: Int) -> Int {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fn main() {
+    let n = 38
+    let reps = 3
+    var total = 0
+    var rep = 0
+    while rep < reps {
+        total = total + fib(n)
+        rep = rep + 1
+    }
+    print("fib n={n} reps={reps} total={total}")
+}

@@ -722,11 +722,12 @@ function load(name) {
   }
   function makeSheetPage() {
     const byId = new Map();
-    const doc = { byId, focused: null, selected: null, getElementById: (id) => byId.get(id) || null, createElement: (tag) => new SheetEl(tag, doc) };
+    const doc = { byId, focused: null, selected: null, pointTarget: null, getElementById: (id) => byId.get(id) || null, createElement: (tag) => new SheetEl(tag, doc), elementFromPoint: () => doc.pointTarget };
     const ids = [
       "sheet-grid", "sheet-new", "sheet-undo", "sheet-redo", "sheet-copy", "sheet-paste",
       "sheet-export", "sheet-import", "sheet-save", "sheet-address", "sheet-formula", "sheet-range",
       "sheet-status", "sheet-io", "sheet-io-title", "sheet-csv", "sheet-io-copy", "sheet-io-load", "sheet-io-close",
+      "sheet-bold", "sheet-italic", "sheet-align", "sheet-numfmt",
     ];
     for (const id of ids) {
       const el = new SheetEl(id.startsWith("sheet-") && id.endsWith("io") ? "div" : "div", doc);
@@ -762,10 +763,10 @@ function load(name) {
   assert.ok(sapp.has("main"), "sheets: no main export");
   sapp.run("main");
   const el = page.el;
-  check(el("sheet-grid").children.length, 2187, "sheets builds the frozen header grid: 80x26 cells plus headers");
+  check(el("sheet-grid").children.length, 2188, "sheets builds the frozen header grid: 80x26 cells plus headers and fill handle");
   check(el("cell-A1").value, "Item", "sheets seeds a sample sheet on first load");
-  check(el("cell-D2").value, "14", "sheets evaluates =B2*C2 on load");
-  check(el("cell-D6").value, "50", "sheets evaluates =SUM(D2:D4) on load");
+  check(el("cell-D2").value, "14.00", "sheets evaluates =B2*C2 on load, fixed 2 decimals");
+  check(el("cell-D6").value, "50.00", "sheets evaluates =SUM(D2:D4) on load, fixed 2 decimals");
   check(el("cell-D7").value, "16.67", "sheets evaluates ROUND(AVERAGE()) on load");
   check(el("cell-D8").value, "24", "sheets evaluates MAX on load");
   check(el("cell-D9").value, "yes", "sheets evaluates IF on load");
@@ -802,8 +803,8 @@ function load(name) {
   el("cell-B2").dispatch("click");
   el("cell-B2").value = "5";
   el("cell-B2").dispatch("change");
-  check(el("cell-D2").value, "17.5", "sheets recalculates dependants after an edit");
-  check(el("cell-D6").value, "53.5", "sheets updates a range SUM after an edit");
+  check(el("cell-D2").value, "17.50", "sheets recalculates dependants after an edit");
+  check(el("cell-D6").value, "53.50", "sheets updates a range SUM after an edit");
   check(el("sheet-status").textContent.includes("Edited B2"), true, "sheets reports the edited cell");
   check(el("sheet-save").textContent, "Saved locally", "sheets reports saved state");
 
@@ -811,7 +812,7 @@ function load(name) {
   el("cell-B2").value = "6";
   el("cell-B2").dispatch("keydown", { key: "Enter" });
   check(el("cell-B2").value, "6", "sheets Enter commits the cell value");
-  check(el("cell-D2").value, "21", "sheets Enter recalculates dependants");
+  check(el("cell-D2").value, "21.00", "sheets Enter recalculates dependants");
   check(el("sheet-address").textContent, "B3", "sheets Enter moves down after commit");
 
   // Formula bar edit.
@@ -925,6 +926,137 @@ function load(name) {
   checks++;
   const loaderSrc = readFileSync(join(root, "docs", "velith.js"), "utf8");
   assert.ok(loaderSrc.includes("web_event_key") && loaderSrc.includes("web_copy_text") && loaderSrc.includes("web_download") && loaderSrc.includes("web_paste_text"), "loader has the v0.20 web APIs");
+  checks++;
+  assert.ok(loaderSrc.includes("web_event_x") && loaderSrc.includes("web_event_y") && loaderSrc.includes("web_capture") && loaderSrc.includes("web_element_at"), "loader has the v0.21 pointer APIs");
+  checks++;
+  assert.ok(sheetsSource.includes("se::fill_rect") && sheetsSource.includes("se::style_set_number") && sheetsSource.includes("se::paste_tsv_from") && sheetsSource.includes("get_display_styled"), "sheets.vel uses v0.21 fill, format and rewrite helpers");
+  checks++;
+
+  // v0.21 initial seeded styles: headers bold, totals fixed 2 decimals.
+  const seedStore = makeStore();
+  const seedPage = makeSheetPage();
+  const seedApp = Velith.instantiate(sbytes, () => {}, { document: seedPage.doc, storage: seedStore, clipboard, download: () => {} });
+  seedApp.run("main");
+  assert.ok(seedPage.el("cell-A1").getAttribute("class").includes("sh-b"), "seed header A1 is bold");
+  checks++;
+  assert.ok(seedPage.el("cell-A1").getAttribute("class").includes("sh-active"), "seed active cell keeps active class");
+  checks++;
+  check(seedPage.el("cell-D6").value, "50.00", "seed total D6 is fixed 2 decimals");
+  check(seedPage.el("cell-D2").value, "14.00", "seed line total D2 is fixed 2 decimals");
+
+  // v0.21 formatting, fill handle, internal copy rewrite and drag resize on a fresh sheet.
+  const p3 = page3;
+  const click3 = (addr) => p3.el("cell-" + addr).dispatch("click");
+  const edit3 = (addr, value) => { p3.el("cell-" + addr).value = value; p3.el("cell-" + addr).dispatch("change"); };
+  edit3("A1", "2");
+  edit3("B1", "5");
+  edit3("A2", "=A1*2");
+  edit3("C1", "1234.5");
+  click3("C1");
+  p3.el("sheet-bold").dispatch("click");
+  p3.el("sheet-italic").dispatch("click");
+  p3.el("sheet-align").dispatch("click");
+  check(p3.el("sheet-numfmt").textContent, "Number: General", "sheets numfmt label starts General");
+  assert.ok(p3.el("cell-C1").getAttribute("class").includes("sh-b") && p3.el("cell-C1").getAttribute("class").includes("sh-i") && p3.el("cell-C1").getAttribute("class").includes("sh-r"), "sheets bold, italic and right-align apply to the selection");
+  checks++;
+  p3.el("sheet-numfmt").dispatch("click");
+  check(p3.el("cell-C1").value, "1,234.5", "sheets number format adds thousands separators");
+  check(p3.el("sheet-numfmt").textContent, "Number: #,##0", "sheets numfmt label shows thousands");
+  p3.el("sheet-numfmt").dispatch("click");
+  check(p3.el("cell-C1").value, "1,234.50", "sheets number format fixed 2 decimals");
+  check(p3.el("sheet-numfmt").textContent, "Number: 0.00", "sheets numfmt label shows 0.00");
+  p3.el("sheet-numfmt").dispatch("click");
+  check(p3.el("cell-C1").value, "1234.5", "sheets number format cycles back to General");
+  assert.ok(storage.map.get("velith-sheets-v1").includes("!C1\tbi"), "sheets persists style flags in storage");
+  checks++;
+
+  // Fill handle drag from A2 to A5 rewrites formulas.
+  click3("A2");
+  const handle3 = p3.el("sheet-fill-handle");
+  assert.ok(handle3 && handle3.getAttribute("data-fill") === "1", "sheets has a fill handle element");
+  checks++;
+  const grid3 = p3.el("sheet-grid");
+  grid3.dispatch("pointerdown", { target: handle3, clientX: 0, clientY: 0 });
+  p3.doc.pointTarget = p3.el("cell-A5");
+  grid3.dispatch("pointermove", { target: handle3, clientX: 0, clientY: 40 });
+  grid3.dispatch("pointerup", { target: handle3, clientX: 0, clientY: 40 });
+  check(p3.el("cell-A3").value, "8", "sheets fill handle copies formula down and rewrites refs (A3)");
+  check(p3.el("cell-A4").value, "16", "sheets fill handle copies formula down and rewrites refs (A4)");
+  check(p3.el("cell-A5").value, "32", "sheets fill handle copies formula down and rewrites refs (A5)");
+  assert.ok(p3.el("sheet-status").textContent.includes("Filled 3 cells"), "sheets status reports filled cells");
+  checks++;
+
+  // Internal copy/paste rewrites relative references.
+  click3("A2");
+  p3.el("cell-A2").dispatch("keydown", { key: "c", ctrlKey: true });
+  check(clipboard.lastText, "=A1*2", "sheets internal copy saves formula text");
+  click3("B2");
+  clipboard.nextText = clipboard.lastText;
+  p3.el("sheet-paste").dispatch("click");
+  await new Promise((r) => setTimeout(r, 20));
+  check(p3.el("cell-B2").value, "10", "sheets internal paste rewrites =A1*2 to =B1*2");
+  click3("B2");
+  check(p3.el("sheet-formula").value, "=B1*2", "sheets internal paste stores the rewritten formula");
+
+  // Drag column A and row 1 wider/taller.
+  const colGrip = grid3.children[1].children[1];
+  check(colGrip.getAttribute("data-resize"), "col", "sheets column header has a resize grip");
+  grid3.dispatch("pointerdown", { target: colGrip, clientX: 100, clientY: 0 });
+  grid3.dispatch("pointermove", { target: colGrip, clientX: 140, clientY: 0 });
+  grid3.dispatch("pointerup", { target: colGrip, clientX: 140, clientY: 0 });
+  assert.ok(grid3.getAttribute("style").includes("grid-template-columns: 46px 128px"), "sheets column drag changes column A width");
+  checks++;
+  assert.ok(storage.map.get("velith-sheets-layout-v1").startsWith("128,"), "sheets persists column widths");
+  checks++;
+  const rowGrip = grid3.children[27].children[1];
+  check(rowGrip.getAttribute("data-resize"), "row", "sheets row header has a resize grip");
+  grid3.dispatch("pointerdown", { target: rowGrip, clientX: 0, clientY: 50 });
+  grid3.dispatch("pointermove", { target: rowGrip, clientX: 0, clientY: 62 });
+  grid3.dispatch("pointerup", { target: rowGrip, clientX: 0, clientY: 62 });
+  assert.ok(grid3.getAttribute("style").includes("grid-template-rows: 28px 40px"), "sheets row drag changes row 1 height");
+  checks++;
+  assert.ok(storage.map.get("velith-sheets-layout-v1").split("\n")[1].startsWith("40,"), "sheets persists row heights");
+  checks++;
+  for (const needle of ["id=\"sheet-bold\"", "id=\"sheet-italic\"", "id=\"sheet-align\"", "id=\"sheet-numfmt\"", ".sh-fill-handle", ".sh-grip-x", ".sh-grip-y", ".sh-btn.on", ".sh-cell.sh-b", ".sh-cell.sh-i", ".sh-cell.sh-r"]) {
+    assert.ok(sheetsHtml.includes(needle), `sheets.html contains ${needle}`);
+    checks++;
+  }
+}
+
+// v0.21 Learn tutorial, benchmarks and index links.
+{
+  const idx = readFileSync(join(root, "docs", "index.html"), "utf8");
+  for (const needle of ['href="learn.html"', 'href="benchmarks.html"', "Start here", "Learn Velith", "Benchmarks"]) {
+    assert.ok(idx.includes(needle), `index features ${needle}`);
+    checks++;
+  }
+  const learnHtml = readFileSync(join(root, "docs", "learn.html"), "utf8");
+  for (const needle of ["id=\"lr-prev\"", "id=\"lr-next\"", "id=\"lr-count\"", "id=\"lr-bar-fill\"", "id=\"lr-code\"", "id=\"lr-output\"", "id=\"lr-error\"", "id=\"lr-open\"", "id=\"lr-steps\"", "playground-compiler.js", "learn-data.js", "learn.js", "100dvh", "overflow: hidden"]) {
+    assert.ok(learnHtml.includes(needle), `learn.html contains ${needle}`);
+    checks++;
+  }
+  const learnData = readFileSync(join(root, "docs", "learn-data.js"), "utf8");
+  const learnBox = { window: {} };
+  new Function("window", learnData)(learnBox.window);
+  check(learnBox.window.VELITH_LEARN.steps.length, 13, "learn-data.js has 13 verified steps");
+  check(learnBox.window.VELITH_LEARN.steps.every((s) => s.output.length > 0), true, "every learn step has real recorded output");
+  const learnJs = readFileSync(join(root, "docs", "learn.js"), "utf8");
+  assert.ok(learnJs.includes("compileProject") && learnJs.includes("Velith.instantiate") && learnJs.includes("playgroundUrl"), "learn.js compiles and runs each step in the page");
+  checks++;
+  const pgJs = readFileSync(join(root, "docs", "playground.js"), "utf8");
+  assert.ok(pgJs.includes("qSource") && pgJs.includes("sharedSource"), "playground loads ?source= snippets");
+  checks++;
+  const bmHtml = readFileSync(join(root, "docs", "benchmarks.html"), "utf8");
+  for (const needle of ["id=\"bm-native\"", "id=\"bm-wasm\"", "id=\"bm-disclaimer\"", "id=\"bm-method\"", "benchmarks-data.js", "one machine", "gcc -O2"]) {
+    assert.ok(bmHtml.includes(needle), `benchmarks.html contains ${needle}`);
+    checks++;
+  }
+  const bmData = readFileSync(join(root, "docs", "benchmarks-data.js"), "utf8");
+  const bmBox = { window: {} };
+  new Function("window", bmData)(bmBox.window);
+  check(bmBox.window.VELITH_BENCH.tasks.length, 6, "benchmarks-data.js has 6 tasks");
+  const bmSource = readFileSync(join(root, "scripts", "bench.mjs"), "utf8");
+  assert.ok(bmSource.includes("bench_input.json") && bmSource.includes("median") && bmSource.includes("runner.c"), "bench.mjs measures with the C runner and builds the JSON input");
   checks++;
 }
 

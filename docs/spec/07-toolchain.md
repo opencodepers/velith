@@ -353,9 +353,28 @@ Native C links pass `-lm` after the object so math functions resolve on Linux
 and other toolchains. `scripts/build_demos.mjs` skips `*_engine.vel`,
 `*_test.vel` and `_*` files (library/test modules without `main`) and builds
 `demos/sheets.vel` into `docs/demos/sheets.wasm`. `velith test
-demos/sheets_test.vel` runs the 12 Sheets engine tests on native C and Wasm;
+demos/sheets_test.vel` runs the 15 Sheets engine tests on native C and Wasm;
 `compiler/tests/v020.test.ts` adds 4 tests for the v0.20 web APIs, enum `_`
 patterns, Wasm Map/Set struct cloning and the engine suite.
+
+## v0.21 learn and benchmark builds
+
+`scripts/build_playground.mjs` still bundles the compiler, stdlib and
+presets. `scripts/build_learn.mjs` loads that bundle, compiles and runs every
+`examples/learn/*.vel` snippet (13 steps) with the Wasm loader and a no-DOM
+host, verifies non-empty output, and writes `docs/learn-data.js`; a compile or
+runtime failure stops the build. The Learn page repeats the compile and run
+in the browser with `docs/playground-compiler.js`, and
+`docs/playground.js` accepts `?source=<base64url>` to load the exact snippet.
+
+`scripts/bench.mjs` builds matched Velith, C and Node.js benchmark sources in
+`benchmarks/`, compiles the C measurement helper `benchmarks/runner.c`, runs
+each program three times, checks that all three print the same output, and
+writes `docs/benchmarks-data.js` for `docs/benchmarks.html`. Native Velith
+uses the driver C flags `-O2 -std=c99 -fwrapv`; C uses the same flags; Node
+has no build step. Wasm build time and module size are stored separately and
+no Wasm runtime claim is made. Every task's output must match before data is
+written.
 
 ## Testing
 

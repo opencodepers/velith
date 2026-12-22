@@ -1,0 +1,29 @@
+// Sort generated lists of Ints with the built-in sort, 3 passes.
+fn main() {
+    let count = 20000
+    let reps = 3
+    var checksum = 0
+    var first = 0
+    var last = 0
+    var rep = 0
+    while rep < reps {
+        let xs: List<Int> = []
+        var i = 0
+        var x = 123456789 + rep
+        while i < count {
+            x = (x * 1664525 + 1013904223) % 2147483648
+            push(xs, x)
+            i = i + 1
+        }
+        let sorted = sort(xs)
+        first = sorted[0]
+        last = sorted[count - 1]
+        i = 0
+        while i < len(sorted) {
+            checksum = (checksum * 31 + sorted[i] % 1000003) % 1000000007
+            i = i + 1
+        }
+        rep = rep + 1
+    }
+    print("listsort count={count * reps} first={first} last={last} checksum={checksum}")
+}

@@ -43,6 +43,11 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   copy_text: { params: ["String"], ret: "Bool" },
   download: { params: ["String", "String"], ret: "Bool" },
   paste_text: { params: ["String"], ret: "Unit" },
+  // v0.21: pointer coordinates and pointer capture for drag handles and resizing.
+  event_x: { params: [], ret: "Int" },
+  event_y: { params: [], ret: "Int" },
+  capture: { params: ["Node"], ret: "Unit" },
+  element_at: { params: ["Int", "Int"], ret: "Node" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */

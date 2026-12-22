@@ -486,7 +486,32 @@
   try { query = new URLSearchParams(window.location.search); } catch (e) {}
   var qPreset = query ? query.get("preset") : null;
   var qRun = query ? query.get("run") : null;
-  if (qPreset && presetIndex(qPreset) >= 0) {
+  var qSource = query ? query.get("source") : null;
+  var sharedSource = null;
+  if (qSource) {
+    try {
+      var b64 = qSource.replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      var bin = atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var si = 0; si < bin.length; si++) bytes[si] = bin.charCodeAt(si);
+      sharedSource = new TextDecoder().decode(bytes);
+    } catch (e) {
+      sharedSource = null;
+    }
+  }
+  if (sharedSource !== null) {
+    state.presetId = "";
+    state.entry = "main.vel";
+    state.active = "main.vel";
+    state.files = [{ name: "main.vel", source: sharedSource }];
+    state.modified = true;
+    clearOutput();
+    clearDomTarget();
+    renderAll();
+    setStatus("Loaded the shared snippet. Press Run or edit it.");
+    if (qRun === "1") run();
+  } else if (qPreset && presetIndex(qPreset) >= 0) {
     loadPreset(presetIndex(qPreset), false);
     if (qRun === "1") run();
   } else if (!restoreProject()) {

@@ -350,3 +350,82 @@ fn test_incremental_dependencies() {
     se::set_cell(s, "G1", "4")
     assert(show(s, "F1") == "4", show(s, "F1"))
 }
+
+#[test]
+fn test_relative_reference_rewriting() {
+    assert(
+        se::rewrite_formula("=A1+$A$1", 1, 1) == "=B2+$A$1",
+        se::rewrite_formula("=A1+$A$1", 1, 1),
+    )
+    assert(
+        se::rewrite_formula("=$A1+A$1+A1", 2, 3) == "=$A3+D$1+D3",
+        se::rewrite_formula("=$A1+A$1+A1", 2, 3),
+    )
+    assert(
+        se::rewrite_formula("=SUM(A1:B2) & \"A1\"", 1, 0) == "=SUM(A2:B3) & \"A1\"",
+        se::rewrite_formula("=SUM(A1:B2) & \"A1\"", 1, 0),
+    )
+    assert(se::rewrite_formula("=A1", -1, 0) == "=#REF!", se::rewrite_formula("=A1", -1, 0))
+    assert(se::rewrite_formula("hello", 1, 1) == "hello", "plain text unchanged")
+    let s = se::new_sheet
+    cells(s, ["A1", "2", "B1", "3", "A2", "=A1+$A$1+SUM(A1:B1)"])
+    se::paste_tsv_from(s, 0, 0, 1, 1, se::range_tsv(s, 0, 0, 1, 0))
+    assert(se::get_raw(s, "B3") == "=B2+$A$1+SUM(B2:C2)", se::get_raw(s, "B3"))
+    assert(show(s, "B3") == "6", show(s, "B3"))
+    se::set_cell(s, "D1", "=#REF!")
+    assert(show(s, "D1") == "#REF!", show(s, "D1"))
+}
+
+#[test]
+fn test_fill_handle_rewrites_references() {
+    let s = se::new_sheet
+    cells(s, ["A1", "2", "A2", "=A1*2"])
+    let filled = se::fill_rect(s, 1, 0, 1, 0, 1, 0, 4, 0)
+    assert(filled == 3, from_int(filled))
+    assert(se::get_raw(s, "A3") == "=A2*2", se::get_raw(s, "A3"))
+    assert(se::get_raw(s, "A4") == "=A3*2", se::get_raw(s, "A4"))
+    assert(show(s, "A5") == "32", show(s, "A5"))
+    // Fill right repeats values and shifts relative refs.
+    let t = se::new_sheet
+    cells(t, ["A1", "1", "B1", "5", "A2", "=A1+1"])
+    let n = se::fill_rect(t, 1, 0, 1, 0, 1, 0, 1, 2)
+    assert(n == 2, from_int(n))
+    assert(se::get_raw(t, "B2") == "=B1+1", se::get_raw(t, "B2"))
+    assert(show(t, "B2") == "6", show(t, "B2"))
+    assert(se::get_raw(t, "C2") == "=C1+1", se::get_raw(t, "C2"))
+}
+
+#[test]
+fn test_cell_styles_and_number_formats() {
+    let s = se::new_sheet
+    cells(s, ["A1", "1234.5", "A2", "-1234.567", "A3", "=1/0", "A4", "hello"])
+    assert(show(s, "A1") == "1234.5", show(s, "A1"))
+    se::style_set_number(s, "A1", 1)
+    assert(se::get_display_styled(s, "A1") == "1,234.5", se::get_display_styled(s, "A1"))
+    se::style_set_number(s, "A1", 2)
+    assert(se::get_display_styled(s, "A1") == "1,234.50", se::get_display_styled(s, "A1"))
+    se::style_set_number(s, "A2", 2)
+    assert(se::get_display_styled(s, "A2") == "-1,234.57", se::get_display_styled(s, "A2"))
+    se::style_set_number(s, "A3", 2)
+    assert(se::get_display_styled(s, "A3") == "#DIV/0!", se::get_display_styled(s, "A3"))
+    se::style_set_number(s, "A1", 0)
+    assert(se::get_display_styled(s, "A1") == "1234.5", se::get_display_styled(s, "A1"))
+    let st = se::style_toggle(s, "A1", "b")
+    assert(contains(st, "b"), st)
+    let st2 = se::style_toggle(s, "A1", "i")
+    assert(contains(st2, "b") && contains(st2, "i"), st2)
+    let st3 = se::style_toggle(s, "A1", "b")
+    assert(!contains(st3, "b") && contains(st3, "i"), st3)
+    se::style_set_number(s, "A1", 2)
+    se::style_toggle(s, "A1", "r")
+    let saved = se::serialize_sheet(s)
+    let t = se::new_sheet
+    se::restore_snapshot(t, saved)
+    se::recalc_all(t)
+    assert(se::get_display_styled(t, "A1") == "1,234.50", se::get_display_styled(t, "A1"))
+    assert(
+        contains(se::style_of(t, "A1"), "i") && contains(se::style_of(t, "A1"), "r"),
+        se::style_of(t, "A1"),
+    )
+    assert(se::style_of(t, "A4") == "", se::style_of(t, "A4"))
+}

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.20.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.21.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -75,6 +75,13 @@ from one codebase.
 > cycles. The **Map and Set** playground preset uses tuples, struct keys and an
 > anonymous function, and `docs/language-v019.html` shows the new syntax with
 > runnable playground links.
+> v0.21 adds a guided **Learn** page with 13 steps that compile and run in the
+> page, a build script that verifies every snippet, an honest one-machine
+> **Benchmarks** page (Velith native vs gcc -O2 C vs Node.js, with Wasm kept
+> separate and gaps explained), and **Velith Sheets** polish: bold, italic,
+> right-align, thousands/fixed-decimal number formats, a fill handle with
+> relative-reference rewriting, drag-to-resize columns and rows with saved
+> layout, and copy/paste relative rewriting.
 > v0.20 ships the flagship app: **Velith Sheets**, a real spreadsheet written
 > entirely in Velith and compiled to WebAssembly. It has an editable 80 x 26
 > frozen-header grid, keyboard navigation and range selection, an `=` formula

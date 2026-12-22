@@ -1,0 +1,15 @@
+// Step 12: web storage saves a string in the browser between visits.
+import web
+
+fn main() {
+    let key = "velith-learn-note"
+    let err = web::storage_set(key, "saved from Velith")
+    if err == "" {
+        print("write ok")
+    } else {
+        print("write failed: " + err)
+    }
+    print("read: " + web::storage_get(key))
+    web::storage_remove(key)
+    print("after remove: [" + web::storage_get(key) + "]")
+}

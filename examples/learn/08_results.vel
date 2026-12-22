@@ -1,0 +1,28 @@
+// Step 8: Result and ? make errors explicit values.
+fn parse_positive(text: String) -> Result<Int, String> {
+    let value = parse_int(text)?
+    if value <= 0 {
+        return Result::Err("must be positive")
+    }
+    return Result::Ok(value)
+}
+
+fn double_it(text: String) -> Result<Int, String> {
+    let n = parse_positive(text)?
+    return Result::Ok(n * 2)
+}
+
+fn main() {
+    match double_it("21") {
+        Result::Ok(v) => print("ok: " + from_int(v)),
+        Result::Err(e) => print("err: " + e),
+    }
+    match double_it("-4") {
+        Result::Ok(v) => print("ok: " + from_int(v)),
+        Result::Err(e) => print("err: " + e),
+    }
+    match double_it("abc") {
+        Result::Ok(v) => print("ok: " + from_int(v)),
+        Result::Err(e) => print("err: " + e),
+    }
+}

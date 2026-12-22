@@ -182,10 +182,10 @@ fn main() {
   assert.equal(wasm.output[2], "true");
 });
 
-test("v0.20 Velith Sheets engine: 12 #[test] functions pass on native C and Wasm", () => {
+test("v0.20 Velith Sheets engine tests pass on native C and Wasm (extended in v0.21)", () => {
   const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
   const r = spawnSync(process.execPath, [cli, "test", "../demos/sheets_test.vel"], { encoding: "utf8", cwd: fileURLToPath(new URL("..", import.meta.url)) });
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
-  assert.match(r.stdout, /tests: 12 passed, 0 failed/);
+  assert.match(r.stdout, /tests: 15 passed, 0 failed/);
   assert.match(r.stdout, /PASS test_incremental_dependencies \(native \+ wasm\)/);
 });

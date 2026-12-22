@@ -34,3 +34,6 @@ target/
 *.exe
 .velith/
 *.c.tmp
+
+# Generated benchmark input (rebuilt by scripts/bench.mjs)
+benchmarks/bench_input.json

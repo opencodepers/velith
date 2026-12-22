@@ -1,0 +1,19 @@
+// Step 7: enums hold alternatives; match handles every case.
+enum Shape {
+    Circle(Int),
+    Rect(Int, Int),
+}
+
+fn area(s: Shape) -> Int {
+    return match s {
+        Shape::Circle(r) => 3 * r * r,
+        Shape::Rect(w, h) => w * h,
+    }
+}
+
+fn main() {
+    let shapes: List<Shape> = [Shape::Circle(2), Shape::Rect(3, 4)]
+    for s in shapes {
+        print("area=" + from_int(area(s)))
+    }
+}

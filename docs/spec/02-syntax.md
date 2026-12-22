@@ -11,6 +11,12 @@ types and function values with closures, v0.11; `from_codepoint`, v0.13). Items 
 parsed yet. See [12-methods-and-functions.md](12-methods-and-functions.md) for
 the v0.11 rules.
 
+In v0.21 the lexer also accepts spreadsheet error literals of the shape
+`#...!` (for example `#REF!`, `#DIV/0!`) in expression position; the parser
+lowers them to the error expression `Expr::Bad`, which evaluates to that error
+value. String literals are unchanged: `rewrite_formula` never rewrites text
+inside quotes.
+
 ## Lexical rules
 
 - Source files are UTF-8 text with the extension `.vel`.

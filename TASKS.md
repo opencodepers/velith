@@ -143,6 +143,13 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Demo build skips `_engine.vel`/`_test.vel`; `check_demos.mjs` Sheets assertions (889 total); playground preset **Sheets formula engine** (11 presets) (v0.20)
 - [x] README/TASKS/PROGRESS/CHANGELOG/DECISIONS/spec chapters 02/03/04/07/10 updated; version 0.20.0 (v0.20)
 - [x] Release v0.20.0
+- [x] Guided `docs/learn.html` tutorial: 13 runnable steps in the rail/section pattern with progress bar, Back/Next without page scroll, embedded compiler runs, real output/errors, copy and Open in playground; snippets in `examples/learn/*.vel`; `scripts/build_learn.mjs` verifies every snippet compiles/runs and writes `docs/learn-data.js` (v0.21)
+- [x] Playground `?source=` base64url snippet loading with `?run=1` (v0.21)
+- [x] Honest one-machine benchmarks: `scripts/bench.mjs` + `benchmarks/runner.c`, matched Velith/C/Node programs for matmul, word frequency, string join, list sort, recursive Fibonacci and JSON parse; identical-output verification; build/runtime/RSS, hardware, flags, disclaimer, explained slowdowns; Wasm build/size kept separate (v0.21)
+- [x] Sheets polish: bold/italic/right-align, number format (thousands/fixed 2), fill handle with relative rewriting, drag column/row resizing with saved layout, copy/paste relative rewriting, `#REF!` literal support, seeded styles; engine tests 15 (v0.21)
+- [x] `web` pointer APIs `event_x`, `event_y`, `capture`, `element_at` and event-target handler nodes (v0.21)
+- [x] `v021.test.ts` (3 tests), extended `sheets_test.vel` (15), `check_demos.mjs` Learn/bench/Sheets assertions; README/CHANGELOG/TASKS/PROGRESS/DECISIONS/spec chapters updated; version 0.21.0 (v0.21)
+- [x] Release v0.21.0
 
 ## Phase 2: Standard library, package manager, tooling
 

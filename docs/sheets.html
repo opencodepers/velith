@@ -76,6 +76,8 @@
     .sh-btn:active { transform: scale(.97); }
     .sh-btn.accent { background: var(--accent); border-color: transparent; color: var(--on-accent); }
     .sh-btn.accent:hover { background: var(--accent); filter: brightness(1.06); }
+    .sh-btn.on { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); border-color: var(--accent); color: var(--text); }
+    .sh-btn.on:hover { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
     .sh-sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
     .sh-spacer { flex: 1; min-width: 4px; }
     .sh-save {
@@ -174,6 +176,34 @@
     .sh-corner { position: sticky; top: 0; left: 0; z-index: 6; background: var(--surface-3); }
     .sh-col { position: sticky; top: 0; z-index: 5; }
     .sh-rh { position: sticky; left: 0; z-index: 4; }
+    .sh-grip {
+      position: absolute;
+      display: block;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .sh-grip-x { top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 3; }
+    .sh-grip-y { left: 0; right: 0; bottom: -4px; height: 8px; cursor: row-resize; z-index: 3; }
+    .sh-grip:hover, .sh-grip:active { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+    .sh-cell.sh-b { font-weight: 700; }
+    .sh-cell.sh-i { font-style: italic; }
+    .sh-cell.sh-r { text-align: right; }
+    .sh-fill-handle {
+      display: none;
+      align-self: end;
+      justify-self: end;
+      width: 10px;
+      height: 10px;
+      margin: 0 -5px -5px 0;
+      background: var(--accent);
+      border: 2px solid var(--surface);
+      border-radius: 2px;
+      cursor: crosshair;
+      touch-action: none;
+      z-index: 7;
+      box-sizing: border-box;
+    }
     .sh-cell {
       appearance: none;
       -webkit-appearance: none;
@@ -306,6 +336,8 @@
     </a>
     <div class="top-right">
       <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
       <a class="pill-btn wide-only" href="playground.html">Playground</a>
       <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel">Source</a>
       <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
@@ -316,7 +348,7 @@
 
   <main id="main" class="sh-main" tabindex="-1">
     <p class="sh-intro" aria-label="About Velith Sheets">
-      <strong>Velith Sheets</strong> is a working spreadsheet in Velith, compiled to WebAssembly: editable grid, formulas, ranges, functions, errors, CSV and browser storage. Not yet: formatting, charts, multiple sheets, fill handle, and relative-reference rewriting on copy.
+      <strong>Velith Sheets</strong> is a working spreadsheet in Velith, compiled to WebAssembly: editable grid, formulas, ranges, functions, errors, CSV, browser storage, bold/italic/right-align, number formats, drag-to-resize columns and rows, a fill handle, and copy/paste that rewrites relative references. Drag the orange fill handle down or right from a formula cell to fill a series. Not yet: charts, multiple sheets, conditional formatting.
     </p>
 
     <div class="sh-toolbar" role="toolbar" aria-label="Sheet actions">
@@ -327,6 +359,11 @@
       <span class="sh-sep" aria-hidden="true"></span>
       <button id="sheet-copy" class="sh-btn" type="button">Copy</button>
       <button id="sheet-paste" class="sh-btn" type="button">Paste</button>
+      <span class="sh-sep" aria-hidden="true"></span>
+      <button id="sheet-bold" class="sh-btn" type="button" title="Toggle bold for selected cells" aria-label="Bold"><strong>B</strong></button>
+      <button id="sheet-italic" class="sh-btn" type="button" title="Toggle italic for selected cells" aria-label="Italic"><em>I</em></button>
+      <button id="sheet-align" class="sh-btn" type="button" title="Toggle right alignment for selected cells" aria-label="Right align">→</button>
+      <button id="sheet-numfmt" class="sh-btn" type="button" title="Cycle number format: General, thousands separators, fixed 2 decimals">Number: General</button>
       <span class="sh-sep" aria-hidden="true"></span>
       <button id="sheet-export" class="sh-btn" type="button">Export CSV</button>
       <button id="sheet-import" class="sh-btn" type="button">Import CSV</button>
@@ -361,7 +398,7 @@
 
     <footer class="sh-statusbar">
       <span id="sheet-status" class="label" aria-live="polite">Loading Velith Sheets...</span>
-      <span class="sh-note">80 rows × 26 columns · arrows move · Shift+arrow extends · Enter/Tab · Ctrl+C/V · Ctrl+Z/Y</span>
+      <span class="sh-note">80 × 26 · arrows move · Shift+arrow extends · fill handle drags down/right · drag header edges to resize · Ctrl+C/V/Z/Y</span>
     </footer>
   </main>
 

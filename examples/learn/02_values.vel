@@ -1,0 +1,13 @@
+// Step 2: values have types: Int, Float, Bool and String.
+fn main() {
+    let count: Int = 3
+    let price: Float = 2.5
+    let ready: Bool = true
+    let name: String = "Ada"
+    print("count=" + from_int(count))
+    print("price=" + str(price))
+    if ready {
+        print("ready=yes")
+    }
+    print("name=" + name + " items=" + from_int(count))
+}

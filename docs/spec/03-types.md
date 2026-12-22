@@ -259,6 +259,16 @@ user can fix several at once. v0.6 adds E0318 (nested function capture) and
 E0406 (module import error). It does not report errors that are caused by an
 earlier error in the same expression.
 
+## v0.21 pointer support
+
+The `web` module adds `event_x() -> Int`, `event_y() -> Int` (rounded
+`clientX`/`clientY` of the current event), `capture(node: Node) -> Unit`
+(`setPointerCapture` with the current `pointerId`, ignored when unavailable)
+and `element_at(x: Int, y: Int) -> Node` (`document.elementFromPoint` with a
+body fallback). They are Wasm-only like the rest of `web`; see chapter 10.
+`web::on` passes the event target (`ev.target`) as the handler node, falling
+back to `currentTarget`.
+
 ## v0.20 app support
 
 Multiple `_` placeholders in enum payload patterns are type-checked but bind
