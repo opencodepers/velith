@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accounts and auth · Velith</title>
+  <meta name="description" content="Accounts and auth in Velith v0.46.0: cookies and urlencoded forms in std/http, PBKDF2-HMAC-SHA256 passwords, hashed session tokens and in-memory login rate limits in std/auth, and the account-backed chat server. What is protected, what is NOT, and what a beginner must do before facing the open internet.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to accounts and auth</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>auth</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Accounts and auth sections">
+      <nav aria-label="Accounts and auth sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#http"><span class="n" aria-hidden="true">02</span>Cookies and forms</a>
+        <a class="rail-btn" href="#password"><span class="n" aria-hidden="true">03</span>Passwords</a>
+        <a class="rail-btn" href="#sessions"><span class="n" aria-hidden="true">04</span>Sessions</a>
+        <a class="rail-btn" href="#lockout"><span class="n" aria-hidden="true">05</span>Login rate limit</a>
+        <a class="rail-btn" href="#chat"><span class="n" aria-hidden="true">06</span>Chat accounts</a>
+        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">07</span>What is NOT protected</a>
+        <a class="rail-btn" href="#checklist"><span class="n" aria-hidden="true">08</span>Before the open internet</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">09</span>Tests</a>
+        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">10</span>Deploy guide</a>
+        <a class="rail-btn" href="chat.html"><span class="n" aria-hidden="true">11</span>Chat app</a>
+      </nav>
+      <div class="rail-foot">
+        <code>std/http</code> cookies and forms, <code>std/auth</code> passwords, sessions and login limits, and an account-backed chat server.<br>
+        This is a small, readable starting point, not a complete identity system. Read <a href="#not">what is NOT protected</a> before exposing it.<br>
+        <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="index.html">Demos</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Accounts and auth · v0.46.0</p>
+      <h1 class="display">Who is <em>asking?</em></h1>
+      <p class="lead">A server that can talk to a browser still cannot remember who anyone is. v0.46 adds the missing pieces in Velith: <code>std/http</code> parses a <code>Cookie</code> header and builds <code>Set-Cookie</code> responses, parses <code>application/x-www-form-urlencoded</code> forms with a size cap and strict percent decoding; <code>std/auth</code> hashes passwords with PBKDF2-HMAC-SHA256, issues 256-bit session tokens and limits failed logins; and the chat server is now an account-backed app with signup, login, logout, per-room membership and a session cookie on both HTTP and the WebSocket handshake.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_auth.mjs">scripts/test_auth.mjs</a> · <a href="deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/23-auth.md">spec chapter 23</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">The account loop</span>
+          <span class="meta">signup, cookie, session, post</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Sign up:</strong> the browser posts a username and password form to <code>/signup</code> on the same server that serves the chat page. The server validates the form, hashes the password with a random per-user salt, writes <code>&lt;data&gt;/users.json</code> atomically and answers <code>303</code> to <code>/</code> with a session cookie.</li>
+          <li><strong>Stay signed in:</strong> the browser sends the cookie on every later HTTP request and on the WebSocket upgrade. The server looks up the SHA-256 of the token in the session store and finds the account. JavaScript cannot read the cookie because it is <code>HttpOnly</code>.</li>
+          <li><strong>Act as the account:</strong> the WebSocket handshake reads the same cookie; the server sends an <code>account</code> frame, joins the room with the account's name (or as read-only <code>guest</code>), and accepts posts only from a signed-in member of that room.</li>
+          <li><strong>Log out:</strong> <code>POST /logout</code> destroys the session on the server and clears the cookie with <code>Max-Age=0</code>. An already-open WebSocket rechecks the session on every message, so it loses posting too.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="http" aria-labelledby="http-title">
+        <div class="tool-head">
+          <span class="label" id="http-title">Cookies and forms in std/http</span>
+          <span class="meta">real request bytes in</span>
+        </div>
+        <div class="code-block"><code>import std::http as http
+
+// Request side
+let session = request.cookie("velith_session")      // "" when absent
+let all = request.cookies()                         // Map&lt;String, String&gt;
+
+// Response side: builder defaults to Path=/; HttpOnly; SameSite=Lax
+let set_cookie = http::cookie("velith_session", token)
+    .with_secure(true)                              // on HTTPS
+    .with_max_age(604800)
+    .with_same_site("Lax")                          // "Lax" or "Strict"
+    .with_path("/")
+    .with_domain("chat.example.com")                // when asked
+    .header()                                       // Result&lt;String, String&gt;
+let resp = http::with_cookie(
+    http::with_header(http::response(303, ""), "location", "/"),
+    set_cookie.unwrap_or(""),
+)
+
+// Form side
+let parsed = request.form(http::form_default_cap())  // 16384 bytes by default
+match parsed {
+    Result::Ok(form) =&gt; {
+        let username = form.first("username")
+        let tags = form.values("tag")               // repeated keys, in order
+    },
+    Result::Err(reason) =&gt; return http::text_response(400, "Bad form: " + reason),
+}</code></div>
+        <ul class="app-notes">
+          <li><strong>Cookie parsing:</strong> <code>http::parse_cookie_header</code> splits on <code>;</code>, trims spaces, removes surrounding double quotes, and keeps the first value when a name repeats (browsers send the most specific path first). Pairs without <code>=</code> are ignored.</li>
+          <li><strong>Set-Cookie builder:</strong> <code>http::cookie(name, value)</code> defaults to <code>Path=/; HttpOnly; SameSite=Lax</code>. Chain <code>with_http_only</code>, <code>with_secure</code>, <code>with_same_site("Lax"|"Strict")</code>, <code>with_path</code>, <code>with_domain</code> and <code>with_max_age</code>. <code>header()</code> validates the name, value and attributes and returns a clear error for CR/LF, semicolons, spaces or an unknown SameSite value. Repeated <code>Set-Cookie</code> headers are stored under <code>set-cookie</code> separated by a newline and serialized as separate header lines.</li>
+          <li><strong>Forms:</strong> only <code>application/x-www-form-urlencoded</code> is accepted; a body over the cap is refused before decoding. <code>+</code> becomes a space, <code>%XX</code> is strict (two hex digits, decoded bytes must form valid UTF-8, NUL is refused), an empty segment or empty name is an error, and repeated keys stay as separate fields with <code>first</code>, <code>values</code>, <code>count</code> and <code>has</code>.</li>
+          <li><strong>Clear 400 and logged reason:</strong> the chat server answers a malformed signup or login form with <code>400</code> and the reason (for example <code>bad percent escape</code>) and logs <code>chat: malformed form on signup: form: bad percent escape</code>. Repeated <code>username</code> fields are rejected as ambiguous.</li>
+          <li><strong>Verified in a real browser:</strong> Chromium on the preview origin submitted the signup form, received <code>Set-Cookie: velith_session=…; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax</code>, was redirected to <code>/</code>, saw <code>Signed in as browseruser</code> rendered server-side from the cookie, reported <code>document.cookie === ""</code> (the cookie is hidden from JavaScript), and opened the WebSocket with the cookie in the handshake so a posted message appeared under <code>browseruser</code>. The server log showed the signup and the authenticated WebSocket; the account and hashed session were in <code>users.json</code>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="password" aria-labelledby="password-title">
+        <div class="tool-head">
+          <span class="label" id="password-title">Passwords in std/auth</span>
+          <span class="meta">PBKDF2-HMAC-SHA256</span>
+        </div>
+        <div class="code-block"><code>import std::auth as auth
+
+let stored = auth::hash_password("correct horse battery staple")?  // 210000 iterations
+// pbkdf2-sha256$210000$&lt;32 hex salt&gt;$&lt;64 hex hash&gt;
+
+let check = auth::verify_password("correct horse battery staple", stored)?
+if check.ok {
+    if check.needs_rehash {
+        let fresh = auth::hash_password_with(password, auth::default_iterations())?
+        // replace the stored record atomically
+    }
+}</code></div>
+        <ul class="app-notes">
+          <li><strong>Record format:</strong> <code>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt hex&gt;$&lt;hash hex&gt;</code>. The algorithm and iteration count are inside the stored value. Unknown algorithms (<code>bcrypt</code>, <code>md5</code>, anything else), wrong field counts, non-hex salt or hash, an iteration count of 0 or above 10,000,000, bad salt length and bad hash length are rejected with a clear error instead of being guessed.</li>
+          <li><strong>Salt and key:</strong> 16 random bytes from <code>crypto::random_bytes</code> per password, 32-byte derived key, default <strong>210000</strong> iterations. Pinned against RFC 6070-style vectors in <code>scripts/test_auth.mjs</code>: 1 iteration <code>120fb6cf…</code>, 2 iterations <code>ae4d0c95…</code>, 4096 iterations / 40 bytes <code>348c89db…</code>.</li>
+          <li><strong>Native PBKDF2 fast path:</strong> a C implementation of SHA-256/HMAC/PBKDF2 in the runtime (<code>crypto::pbkdf2_hmac_sha256_native</code>, validated iterations 1..10,000,000, output length 0..1024) makes 210000 iterations take about <strong>130–156 ms</strong> in this VM (measured 133 ms and 156 ms in test runs; 1000 iterations about 1 ms, 243000 about 221 ms). The pure Velith <code>pbkdf2_hmac_sha256</code> remains and is tested on Wasm.</li>
+          <li><strong>Constant-time verify:</strong> the derived key is compared with <code>crypto::constant_time_eq</code>; a wrong password and a tampered hash both return <code>ok: false</code>. The timing sanity test checks a 1-byte wrong password and a 200-byte wrong password: measured <strong>30 ms vs 30 ms</strong> (another run 33/34 ms) because both run the same PBKDF2 work; password length does not choose the work.</li>
+          <li><strong>Rehash on login:</strong> <code>verify_password</code> returns <code>needs_rehash: true</code> only when the password is correct and the stored iteration count is below <code>default_iterations()</code>. When iterations rise in a future release, the chat login path hashes with the new count and rewrites the account. Tested with a seeded 1000-iteration record: login took <strong>133 ms</strong> (legacy verify + new hash) and <code>users.json</code> then started with <code>pbkdf2-sha256$210000$</code>; a second login still worked and no <code>.tmp</code> file was left. Wrong passwords never trigger a rehash.</li>
+          <li><strong>Wasm:</strong> <code>import std::auth</code> compiles, but calling password hashing needs <code>crypto::random_bytes</code> and the native PBKDF2 path, so a Wasm build fails with <strong>E0401</strong> naming <code>crypto::random_bytes</code> and explaining that std/auth password hashing needs OS randomness and the native target.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="sessions" aria-labelledby="sessions-title">
+        <div class="tool-head">
+          <span class="label" id="sessions-title">Sessions and tokens</span>
+          <span class="meta">written lifetime</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Token:</strong> 32 bytes (256 bits) from <code>crypto::random_bytes</code>, encoded as unpadded base64url: <strong>43 characters</strong>. The raw token goes only to the browser in the cookie; the session store and <code>users.json</code> keep <code>auth::session_id(token)</code>, the 64-hex-character SHA-256. The test checks a 200-token guessing loop against the store: <strong>200 of 200 rejected</strong>, no session created.</li>
+          <li><strong>Written lifetimes:</strong> default idle lifetime <strong>24 hours</strong> (86400 s), sliding: a successful lookup moves <code>last_seen</code> forward. Absolute lifetime <strong>7 days</strong> (604800 s) from creation, never extended. Both are fields on <code>SessionStore</code> (<code>idle_ms</code>, <code>absolute_ms</code>) and are written here, in spec chapter 23 and in the chat cookie <code>Max-Age=604800</code>.</li>
+          <li><strong>Store behaviour:</strong> <code>new_session_store(idle, absolute)</code> or <code>default_session_store()</code>; <code>create_session</code> caps the store at 1000 entries and drops expired ones; <code>lookup_session</code> removes expired entries and returns the username or <code>""</code>; <code>destroy_session</code> deletes one token on logout; <code>destroy_user_sessions</code> deletes all sessions for an account (available as an API; the chat server does not yet expose a logout-all button).</li>
+          <li><strong>Tests:</strong> valid lookup returns the user; an unknown 43-character token returns <code>""</code>; with a 20 h then 23 h gap the session stays alive (sliding) and expires after 24 h idle; a session kept active every 20 h is still valid at 160 h and is rejected at exactly 7 days (absolute wins over sliding).</li>
+          <li><strong>Chat storage:</strong> accounts, sessions and memberships are saved to <code>&lt;data&gt;/users.json</code> with the same atomic temp-file-and-rename pattern as <code>chat-state.json</code>. A restart keeps <strong>accounts and sessions</strong> (everyone stays signed in) and history; expired sessions are removed at load and logged. This is one file owned by one process, not a multi-process session store.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="lockout" aria-labelledby="lockout-title">
+        <div class="tool-head">
+          <span class="label" id="lockout-title">Login rate limit and lockout</span>
+          <span class="meta">5 failures / 15 minutes</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Defaults:</strong> <code>auth::default_rate_limiter()</code> allows <strong>5 failures</strong> in a <strong>15-minute window</strong> and then locks for <strong>15 minutes</strong> (900000 ms). <code>new_rate_limiter(max_failures, window_ms, lockout_ms)</code> changes all three.</li>
+          <li><strong>Two keys per attempt:</strong> the limiter tracks the client IP and the username separately. The fifth failure on either key locks that key. A locked IP gets <code>429</code> for any username; a locked username gets <code>429</code> from any IP; another IP with another username is not affected. A successful login clears the username counter and keeps the IP counter, so one valid login does not reset an attacker's IP budget.</li>
+          <li><strong>HTTP behaviour measured:</strong> failed logins returned statuses <code>401, 401, 401, 401, 429</code>; the fifth response had <code>Retry-After: 900</code> and the page said "Too many failed logins" with <code>900 seconds</code>. While locked, the <em>correct</em> password from the locked IP also got <code>429</code>; a correct login for that username from another IP got <code>429</code> (username lock); another username from the locked IP got <code>429</code> (IP lock); another username from another IP reached <code>401</code> (not locked). The server logged <code>chat: login locked ip=…</code> with <code>retry_after=900s</code>.</li>
+          <li><strong>Expiry measured in the module probe:</strong> 1 ms before 15 minutes the check is still refused with <code>retry_after_ms=1</code>; at exactly 15 minutes it is allowed; the next failure starts a fresh count with 4 attempts left.</li>
+          <li><strong>Client IP:</strong> <code>Request.remote_addr</code> is filled from <code>getpeername</code> by the plain and HTTPS servers (new native <code>net::peer_addr</code>). The chat server trusts the first <code>X-Forwarded-For</code> value only when the TCP peer is loopback (<code>127.0.0.1</code>, <code>::1</code>, <code>::ffff:127.0.0.1</code>); otherwise it uses the peer address. <code>deploy/nginx/velith-chat.conf</code> overwrites <code>X-Forwarded-For</code> with <code>$remote_addr</code> rather than appending, so a public client cannot choose its own key.</li>
+          <li><strong>Unknown usernames:</strong> a missing account runs a dummy PBKDF2 verification against a fixed valid 210000-iteration record before returning the same generic <code>401 Wrong username or password.</code>, so response time does not reveal whether the username exists (signup still reports <code>409 Username already taken</code>, which is a separate enumeration channel).</li>
+          <li><strong>In memory, per process:</strong> the limiter lives in the server process. A restart clears all locks and counters, and two processes do not share them. Lockout also blocks the legitimate user for 15 minutes, and each login attempt costs one ~130 ms PBKDF2 on the single-threaded server.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="chat" aria-labelledby="chat-title">
+        <div class="tool-head">
+          <span class="label" id="chat-title">The account-backed chat server</span>
+          <span class="meta">one native binary</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Same binary, same origin:</strong> <code>velith build examples/chat-server/main.vel -o velith-chat</code> serves <code>/</code> (chat UI), <code>/signup</code>, <code>/login</code>, <code>POST /signup</code>, <code>POST /login</code>, <code>POST /logout</code>, <code>/healthz</code> and the <code>/ws</code> WebSocket endpoint. The pages use the default <code>text/html</code> content type and HTML-escaped account names.</li>
+          <li><strong>Accounts:</strong> usernames are 3–24 characters of lowercase <code>a-z</code>, <code>0-9</code>, <code>_</code> or <code>-</code>, normalized to lowercase; passwords are 8–128 characters. Duplicate usernames get <code>409</code>. Passwords are never stored in plain text or logged. Usernames and rooms are HTML-escaped before rendering.</li>
+          <li><strong>Guests:</strong> visitors with no valid cookie can open the page and the WebSocket, read rooms and history, and receive live messages. Their posting is refused with the error <code>log in to post</code>. The old anonymous quick-try with a chosen guest name was <strong>dropped</strong>, because letting anyone post under any name would weaken the link between names and accounts. <code>{"type":"name"}</code> now returns an error telling the client names come from the account.</li>
+          <li><strong>Per-room membership:</strong> joining a room while signed in records <code>(username, room)</code> in <code>users.json</code>; posting requires being signed in and a member of the room. Guests never get a stored membership. Open WebSockets revalidate the session on every message, so logout or session expiry revokes posting immediately.</li>
+          <li><strong>Origin checks stay on:</strong> the WebSocket upgrade still enforces the v0.45 Origin policy (same Host host name, matching localhost, optional allowlist; <code>403</code> before the <code>101</code>). <code>Host $host</code> behind nginx keeps the public host name matching the browser Origin.</li>
+          <li><strong>Cookies:</strong> <code>velith_session=…; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax</code>; <code>Secure</code> is added when the server runs with <code>--cert/--key</code>, or when a loopback proxy sends <code>X-Forwarded-Proto: https</code> (the nginx config does). Logout sends the same attributes with an empty value and <code>Max-Age=0</code>.</li>
+          <li><strong>Restart with accounts:</strong> <code>scripts/test_auth.mjs</code> kills the server with <code>SIGKILL</code> and restarts on the same <code>--data</code> directory. Restored <strong>2 accounts and 4 sessions</strong>; loaded in <strong>2 ms</strong>, kill-to-verified restart <strong>72 ms</strong> (another run 91 ms / 3 sessions). Both users' cookies still rendered <code>Signed in as …</code>; Alice's WebSocket handshake after restart authenticated as <code>alice</code>, her room membership and history came back, and posting worked. <code>/healthz</code> gained <code>accounts</code> and <code>sessions</code> fields.</li>
+          <li><strong>Full flow tested with real bytes:</strong> <code>scripts/test_auth.mjs</code> sends real HTTP form requests and opens raw WebSocket handshakes carrying the <code>Cookie</code> header (Node 24's global WebSocket does not forward a custom Cookie header, so the test performs the RFC 6455 handshake itself). It covers signup, duplicate signup, login, wrong password, guest read-only, account posting, room membership, logout on an open socket, old-cookie rejection, restart with sessions and history, HTTP lockout, and rehash-on-login.</li>
+        </ul>
+        <div class="code-block"><code># Try it locally (HTTP, port 8787)
+velith run examples/chat-server/main.vel
+# open http://127.0.0.1:8787/signup  (or /login after signing up)
+
+# HTTPS with a local certificate
+velith cert self-signed
+velith run examples/chat-server/main.vel --cert cert.pem --key key.pem
+# open https://localhost:8787/signup; Set-Cookie also gets Secure
+
+# Build and run the binary
+velith build examples/chat-server/main.vel -o velith-chat
+./velith-chat --port 8787 --data .velith-chat</code></div>
+      </section>
+
+      <section class="tool-card" id="not" aria-labelledby="not-title">
+        <div class="tool-head">
+          <span class="label" id="not-title">What is NOT protected</span>
+          <span class="meta">honest gaps</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>No CSRF token story beyond <code>SameSite=Lax</code>:</strong> there are no per-form CSRF tokens. <code>SameSite=Lax</code> stops cookies riding a cross-site POST, and all state changes are POST, but it is not a complete CSRF defence: same-site sibling subdomains, older clients, or a future GET with side effects would need real tokens. There is no <code>Origin</code>/<code>Referer</code> check on form POSTs.</li>
+          <li><strong>No email verification:</strong> anyone can type any username. There is no email field, no confirmation link, no ownership check.</li>
+          <li><strong>No password reset and no account recovery:</strong> a forgotten password cannot be recovered through the app. There is no reset email, no security question, no operator UI. If you lose the password, the account stays locked out unless you edit or remove the data file yourself.</li>
+          <li><strong>No 2FA:</strong> no TOTP, WebAuthn, passkeys or recovery codes. A stolen password gives full access.</li>
+          <li><strong>No HTTPS enforcement beyond the flag:</strong> the plain HTTP mode sets no <code>Secure</code> cookie, sends no HSTS and does not redirect to HTTPS. Only <code>--cert/--key</code> (or a loopback proxy with <code>X-Forwarded-Proto: https</code>) makes cookies <code>Secure</code> and the chat page uses <code>wss://</code>. Public deployment must terminate TLS and redirect port 80 to 443 with nginx or another proxy.</li>
+          <li><strong>No multi-process session sharing:</strong> sessions live in process memory and are saved in one <code>users.json</code>. Two processes on one data directory would overwrite each other and would not share live sessions or locks. Run exactly one process per data directory.</li>
+          <li><strong>Rate limiting is in memory and per process:</strong> a restart clears all failures and locks; an attacker can wait 15 minutes or spread attempts across many IPs. Per-IP limits depend on the proxy sending a trustworthy client IP. A lockout is also a denial-of-service handle against a known username for 15 minutes. The single-threaded server runs PBKDF2 (~130 ms) per login attempt, so a burst of login requests slows everyone.</li>
+          <li><strong>No account management:</strong> no password change, no account deletion, no logout-all button (the API exists but the UI does not expose it), no profile, no roles or moderators, no bans or message deletion, no admin panel, no audit log.</li>
+          <li><strong>Not memory-hard password hashing:</strong> PBKDF2-HMAC-SHA256 with 210000 iterations is a real, standard KDF, but it is GPU-friendly compared with Argon2id or scrypt. A stolen <code>users.json</code> lets an attacker test guesses offline; weak or reused passwords fall first.</li>
+          <li><strong>Token theft still means account takeover:</strong> <code>HttpOnly</code> keeps JavaScript from reading the cookie, but an XSS bug on the same origin can still make requests as the user. A stolen cookie works until logout, idle expiry or the 7-day absolute expiry. Session tokens are hashed in <code>users.json</code>, so reading that file does not hand over raw active tokens, but it does expose active session IDs (which are the SHA-256 of tokens, not usable directly as cookies).</li>
+          <li><strong>Usernames are enumerable:</strong> signup returns <code>409</code> for an existing name. Login uses the same generic 401 and dummy hash, but signup tells an attacker which names exist.</li>
+          <li><strong>One process, one event loop:</strong> the 64-connection cap and 5 s idle timeout still apply; there is no per-user message rate limit, message length limit beyond the WebSocket frame cap, spam filter or content moderation.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="checklist" aria-labelledby="checklist-title">
+        <div class="tool-head">
+          <span class="label" id="checklist-title">Before this faces the open internet</span>
+          <span class="meta">plain beginner advice</span>
+        </div>
+        <ol class="app-notes">
+          <li><strong>Put real HTTPS in front of it.</strong> Use a domain, a real certificate (for example certbot with nginx) and keep the port 80 to 443 redirect. Follow <a href="deploy.html">the deploy guide</a>. Never run the public site on plain HTTP.</li>
+          <li><strong>Use the provided nginx headers exactly.</strong> Pass <code>Host $host</code> (Origin check), overwrite <code>X-Forwarded-For $remote_addr</code> (rate-limit IP), and send <code>X-Forwarded-Proto $scheme</code> (Secure cookie). Do not append X-Forwarded-For.</li>
+          <li><strong>Do not expose the backend port.</strong> The binary listens on <code>0.0.0.0</code>. Keep port 8787 blocked at the firewall and let only nginx on the same machine reach it (<code>127.0.0.1:8787</code>).</li>
+          <li><strong>Run one process per data directory, with a supervisor.</strong> Use the systemd unit or Docker with a persistent volume; back up <code>users.json</code> and <code>chat-state.json</code>, and set file permissions so only the service user can read them.</li>
+          <li><strong>Try the unhappy paths yourself.</strong> Sign up, log out, log in, restart the server and check you are still signed in, fail a login 5 times and check the 429 and 15-minute wait, try posting as a guest and check it is refused.</li>
+          <li><strong>Tell users what this is not.</strong> No password reset, no email verification, no 2FA, no account recovery. A forgotten password means a lost account. Use a password manager and a unique password.</li>
+          <li><strong>Add reverse-proxy limits too.</strong> Because the app locks after 5 failures but starts each PBKDF2 on one thread, add nginx <code>limit_req</code> (for example on <code>/login</code> and <code>/signup</code>) and consider rate-limiting by IP at the edge. Monitor logs for <code>login locked</code>, <code>malformed form</code>, <code>ws upgrade refused</code> and repeated 401/429s.</li>
+          <li><strong>Keep the lobby small and friendly, or add the missing pieces.</strong> For a real product, add CSRF tokens, email verification, password reset, 2FA, a durable multi-process session store, an audit log and Argon2id. This release is a clean, readable baseline you can build on, not a finished identity provider.</li>
+          <li><strong>Update Velith and re-read this page</strong> when the next release changes auth. Do not run two servers against the same data directory.</li>
+        </ol>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests and measured numbers</span>
+          <span class="meta">v0.46.0 sweep</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><code>npm --prefix compiler run test:auth</code> — 107 checks.</strong> std/auth probe (vectors, wrong password, tampered hash, changed iterations, unknown algorithm/fields/iterations/salt, rehash flag, timing 30/30 ms, session token/id, 200 guessed tokens rejected, sliding 20 h/43 h/67 h, absolute 160 h vs 7 days, per-IP and per-username lockout, expiry, reset rules), Wasm E0401, and the full real HTTP + raw WebSocket flow with restart, lockout and rehash. Measured in the captured run: hash 133 ms; restart loaded 2 ms, kill-to-verified 72 ms, restored 2 accounts and 4 sessions; HTTP statuses 401,401,401,401,429 with Retry-After 900; rehash login 133 ms.</li>
+          <li><strong><code>npm --prefix compiler run test:http</code> — 99 assertions.</strong> Real request bytes in and parsed values out for Cookie/Set-Cookie/form parsing (percent decoding, <code>+</code>, repeated keys, cap, malformed inputs) plus the existing HTTP server tests. Slow-client parallel burst threshold was widened from 1000 ms to 2000 ms after a 1040 ms flake in this VM.</li>
+          <li><strong><code>npm --prefix compiler run test:ws</code> — 51 checks.</strong> Account-backed WebSocket flow with <code>Cookie</code> in the raw handshake, guest read-only, rename refused, Origin checks and slow-client queue (healthy broadcast 25/26 ms, close 1008) plus <code>/healthz</code>.</li>
+          <li><strong><code>npm --prefix compiler run test:persist</code> — 39 checks.</strong> Accounts, sessions and memberships survive <code>SIGKILL</code> with atomic writes (no <code>.tmp</code> left): restart loaded in 3 ms, kill-to-verified 218 ms, restored 1 account, 1 session, 5 rooms and 202 messages with the 200-message cap.</li>
+          <li><strong>Full sweep:</strong> TypeScript suite, all <code>test:*</code> scripts, <code>check_site</code>, <code>check_demos</code>, formatter, linter and <code>tsc</code> are run for the release; the live numbers are recorded in CHANGELOG and PROGRESS.</li>
+          <li><strong>Browser check:</strong> the new page and the changed pages were opened at 390 px in a real browser and checked for <code>scrollWidth === clientWidth</code>; the screenshots were reviewed before release.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith docs · prose that runs</span>
+        <span><a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

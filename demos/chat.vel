@@ -1,13 +1,17 @@
-// chat: a browser chat client compiled to WebAssembly (v0.44).
+// chat: a browser chat client compiled to WebAssembly (v0.44, accounts v0.46).
 //
 // It runs in docs/chat.html and talks to examples/chat-server/main.vel over
-// web::ws_open / ws_send_text. GitHub Pages has no server, so the page shows
-// the exact local commands and a clear cannot-connect state. Run locally:
+// web::ws_open / ws_send_text. The page is a read-only guest view: the login
+// cookie belongs to the server origin (http://127.0.0.1:8787), so this page
+// on another origin cannot post. Use the server's own UI for signup, login
+// and posting. GitHub Pages has no server, so the page shows the exact local
+// commands and a clear cannot-connect state. Run locally:
 //
 //   velith run examples/chat-server/main.vel
 //   python3 -m http.server 3000 --directory docs
 //
-// Then open http://localhost:3000/chat.html in two tabs.
+// Open http://127.0.0.1:8787/ for accounts and chat, or
+// http://localhost:3000/chat.html for this guest reader.
 import web
 import std::json as json
 
@@ -112,11 +116,11 @@ fn main() {
             let ok = web::ws_send_text(socketId, payload)
         }
     }
-    fn join_payload(room: String, name: String) -> String {
+    fn join_payload(room: String) -> String {
         let obj = json::object
         let with_type = json::set(obj, "type", json::string("join"))
         let with_room = json::set(with_type, "room", json::string(room))
-        return json::serialize(json::set(with_room, "name", json::string(name)))
+        return json::serialize(with_room)
     }
     fn names_text() -> String {
         if len(roomPeople) == 0 {
@@ -142,17 +146,10 @@ fn main() {
         }
     }
     fn join_current() {
-        let nameInput = web::by_id("chat-name")
-        let rawName = trim(web::get_value(nameInput))
-        var name = rawName
-        if len(name) == 0 {
-            name = "guest"
-        }
-        myName = name
         joined = false
         clear_node(messages_node())
-        set_status("Joining #" + currentRoom + " as " + name + "...", false)
-        send_json(join_payload(currentRoom, name))
+        set_status("Joining #" + currentRoom + " as " + myName + "...", false)
+        send_json(join_payload(currentRoom))
     }
     fn on_room_click(target: Node) {
         let room = web::get_attr(target, "data-room")
@@ -188,21 +185,9 @@ fn main() {
             send_message()
         }
     }
-    fn on_name_change(target: Node) {
-        let raw = trim(web::get_value(web::by_id("chat-name")))
-        if len(raw) == 0 {
-            return
-        }
-        myName = raw
-        if joined {
-            let obj = json::object
-            let with_type = json::set(obj, "type", json::string("name"))
-            send_json(json::serialize(json::set(with_type, "name", json::string(raw))))
-        }
-    }
     fn on_open() {
         set_status("Connected to " + server_url() + ". Joining #" + currentRoom + "...", false)
-        let ignored = web::ws_send_text(socketId, join_payload(currentRoom, myName))
+        let ignored = web::ws_send_text(socketId, join_payload(currentRoom))
     }
     fn on_error(message: String) {
         joined = false
@@ -234,7 +219,21 @@ fn main() {
             Result::Err(_) => json::null_value,
         }
         let kind = jget_str(value, "type")
-        if kind == "welcome" {
+        if kind == "account" {
+            let user = jget_str(value, "username")
+            let input = web::by_id("chat-input")
+            if len(user) > 0 {
+                myName = user
+                web::set_attr(input, "placeholder", "Write a message...")
+            } else {
+                myName = "guest"
+                web::set_attr(
+                    input,
+                    "placeholder",
+                    "Guest read only: sign up or log in at 127.0.0.1:8787 to post",
+                )
+            }
+        } else if kind == "welcome" {
             let declared = json::get(value, "rooms")
             let list = match declared {
                 json::Json::Array(items) => items,
@@ -362,7 +361,6 @@ fn main() {
     web::on(rooms_node(), "click", on_room_click)
     web::on(web::by_id("chat-send"), "click", on_send_click)
     web::on(web::by_id("chat-input"), "keydown", on_input_key)
-    web::on(web::by_id("chat-name"), "change", on_name_change)
     web::on(web::by_id("chat-reconnect"), "click", on_reconnect_click)
     connect()
 }

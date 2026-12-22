@@ -251,25 +251,73 @@ async function waitCloseCode(ws, expected, label, timeout = 4000) {
   throw new Error("timed out waiting for close: " + label);
 }
 
-// ---- Node WebSocket client helpers ----
-function openWs(url) {
+// ---- raw WebSocket client helpers (session cookie in the upgrade request) ----
+// Node 24's global WebSocket does not send custom Cookie headers in the
+// handshake, so these tests use the raw frame client above with cookies.
+function openWs(url, cookie = "") {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
-    ws.binaryType = "arraybuffer";
-    const got = [];
-    ws.addEventListener("message", (ev) => {
-      if (typeof ev.data === "string") {
-        try {
-          got.push(JSON.parse(ev.data));
-        } catch {
-          got.push(ev.data);
-        }
-      } else {
-        got.push(Buffer.from(ev.data));
+    const port = Number(new URL(url).port);
+    rawConnect(port, "/ws", cookie ? `Cookie: ${cookie}\r\n` : "").then(({ sock, head, ws }) => {
+      if (!head.startsWith("HTTP/1.1 101")) {
+        sock.destroy();
+        reject(new Error("WebSocket upgrade failed: " + head.split("\r\n")[0]));
+        return;
       }
-    });
-    ws.addEventListener("open", () => resolve({ ws, got }));
-    ws.addEventListener("error", () => reject(new Error("WebSocket error opening " + url)));
+      const client = { ws: null, got: [], head, sock };
+      const listeners = new Map();
+      const emit = (type, ev) => {
+        for (const fn of listeners.get(type) || []) fn(ev);
+      };
+      client.ws = {
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        send(data) {
+          if (typeof data === "string") ws.send(OP_TEXT, Buffer.from(data));
+          else ws.send(OP_BIN, Buffer.from(data));
+        },
+        close(code = 1000, reason = "") {
+          const payload = Buffer.alloc(2 + Buffer.byteLength(reason));
+          payload.writeUInt16BE(code, 0);
+          payload.write(reason, 2);
+          ws.send(OP_CLOSE, payload);
+        },
+      };
+      (async () => {
+        while (true) {
+          let frame;
+          try {
+            frame = await ws.nextFrame(5000);
+          } catch {
+            emit("close", { code: 1006, reason: "", wasClean: false });
+            break;
+          }
+          if (frame.opcode === OP_TEXT) {
+            const text = frame.payload.toString("utf8");
+            emit("message", { data: text });
+            try {
+              client.got.push(JSON.parse(text));
+            } catch {
+              client.got.push(text);
+            }
+          } else if (frame.opcode === OP_BIN) {
+            const buf = Buffer.from(frame.payload);
+            client.got.push(buf);
+            emit("message", { data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) });
+          } else if (frame.opcode === OP_CLOSE) {
+            const code = frame.payload.length >= 2 ? frame.payload.readUInt16BE(0) : 1005;
+            const reason = frame.payload.length > 2 ? frame.payload.subarray(2).toString("utf8") : "";
+            emit("close", { code, reason, wasClean: code === 1000 });
+            sock.destroy();
+            break;
+          } else if (frame.opcode === OP_PING) {
+            ws.send(OP_PONG, frame.payload);
+          }
+        }
+      })();
+      resolve(client);
+    }).catch(reject);
   });
 }
 
@@ -277,9 +325,22 @@ function asJson(list) {
   return list.filter((x) => x && typeof x === "object" && !Buffer.isBuffer(x));
 }
 
+async function signupCookie(port, username, password = "correct-horse-1") {
+  const res = await fetch(`http://127.0.0.1:${port}/signup`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+  });
+  if (res.status !== 303) throw new Error(`signup ${username} failed with ${res.status}: ${await res.text()}`);
+  const setCookie = res.headers.getSetCookie();
+  if (!setCookie.length) throw new Error(`signup ${username} set no cookie`);
+  return setCookie[0].split(";")[0];
+}
+
 async function joinRoom(client, room, name) {
   client.got.length = 0;
-  client.ws.send(JSON.stringify({ type: "join", room, name }));
+  client.ws.send(JSON.stringify({ type: "join", room }));
   await waitFor(
     () => asJson(client.got).find((m) => m.type === "names" && m.room === room && (m.names ?? []).includes(name)),
     `names with ${name}`,
@@ -493,9 +554,11 @@ try {
   check(hz.status === "ok" && hz.connections === 0 && hz.persisted === true, "/healthz reports status, connections and persistence");
   const ui = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text());
   check(ui.includes("<!doctype html>") && ui.includes("new WebSocket"), "chat server / serves the chat UI");
-  // two clients in one room
-  const alice = await openWs(base);
-  const bob = await openWs(base);
+  // two account-backed clients in one room (session cookie on the WS handshake)
+  const aliceCookie = await signupCookie(port, "alice");
+  const bobCookie = await signupCookie(port, "bob");
+  const alice = await openWs(base, aliceCookie);
+  const bob = await openWs(base, bobCookie);
   await joinRoom(alice, "lobby", "alice");
   check(alice.got.some((m) => m.type === "welcome" && (m.rooms ?? []).includes("lobby")), "welcome lists rooms");
   await joinRoom(bob, "lobby", "bob");
@@ -510,15 +573,20 @@ try {
   const chatMsg = asJson(bob.got).find((m) => m.type === "message" && m.text === "hello from alice");
   check(chatMsg.from === "alice" && chatMsg.room === "lobby", "message carries room and sender");
 
-  // name change
+  // names are tied to accounts: the old anonymous rename message is refused
   alice.got.length = 0;
   bob.got.length = 0;
   bob.ws.send(JSON.stringify({ type: "name", name: "bobby" }));
-  await waitFor(() => asJson(alice.got).find((m) => m.type === "system" && m.text.includes("bob is now bobby")), "rename notice");
-  await waitFor(() => asJson(bob.got).find((m) => m.type === "names" && (m.names ?? []).includes("bobby")), "names updates after rename");
+  await waitFor(() => asJson(bob.got).find((m) => m.type === "error" && m.message.includes("names come from your account")), "rename refused");
+  check(!asJson(alice.got).some((m) => m.type === "system" && m.text.includes("is now bobby")), "rename does not broadcast");
+  bob.got.length = 0;
+  bob.ws.send(JSON.stringify({ type: "join", room: "lobby" }));
+  await waitFor(() => asJson(bob.got).find((m) => m.type === "names" && (m.names ?? []).includes("bob")), "account name stays bob");
+  check(true, "names stay tied to the account (bob)");
 
   // history replay
-  const carol = await openWs(base);
+  const carolCookie = await signupCookie(port, "carol");
+  const carol = await openWs(base, carolCookie);
   await joinRoom(carol, "lobby", "carol");
   const hist = asJson(carol.got).find((m) => m.type === "history");
   check(hist && hist.messages.some((x) => x.from === "alice" && x.text === "hello from alice"), "history replays for a new client");
@@ -551,6 +619,13 @@ try {
   check(!/sec-websocket-protocol/i.test(rawPing.head), "no subprotocol header when not requested");
   const welcome = await rawPing.ws.nextFrame();
   check(welcome.opcode === OP_TEXT && welcome.payload.toString().includes('"welcome"'), "server sends welcome on connect");
+  const guestAccount = await rawPing.ws.nextFrame();
+  check(
+    guestAccount.opcode === OP_TEXT &&
+      guestAccount.payload.toString().includes('"account"') &&
+      guestAccount.payload.toString().includes('"authenticated":false'),
+    "guest connect gets an account frame saying not authenticated",
+  );
   rawPing.ws.send(OP_PING, Buffer.from("hi"));
   const pong = await rawPing.ws.nextFrame();
   check(pong.opcode === OP_PONG && pong.payload.toString() === "hi", "protocol ping gets a pong");

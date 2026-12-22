@@ -1,35 +1,46 @@
-// chat-server: a real multi-user chat in Velith (v0.44).
+// chat-server: an account-backed multi-user chat in Velith (v0.46).
 //
-// One binary serves the UI at /, /healthz and a WebSocket endpoint at /ws
-// using std/http + std/ws. Rooms, the last 200 messages per room and used
-// names are saved atomically to <data>/chat-state.json (default .velith-chat)
-// and loaded on start. Run natively:
+// One binary serves:
+//   GET  /            chat UI (signed-in bar or guest links)
+//   GET  /signup      signup form;  POST /signup creates an account and logs in
+//   GET  /login       login form;   POST /login logs in (rate limited)
+//   POST /logout      destroys the session and clears the cookie
+//   GET  /healthz     JSON status, connection count, accounts, sessions
+//   GET  /health      plain "ok"
+//   WS   /ws          WebSocket endpoint (session cookie read at the handshake)
 //
-//   velith run examples/chat-server/main.vel
-//   velith run examples/chat-server/main.vel -- --port 8787 --data ./chat-data
-//   velith run examples/chat-server/main.vel -- --cert cert.pem --key key.pem
+// State lives in <data> (default .velith-chat, flag --data, env VELITH_CHAT_DATA):
+//   chat-state.json  rooms, the last 200 messages per room, legacy names
+//   users.json       accounts (PBKDF2-HMAC-SHA256 records), sessions (SHA-256
+//                    token ids only), room memberships
+// Both files are written atomically (.tmp + rename) and loaded on start, so
+// accounts, sessions and history survive a restart. Sessions use std/auth
+// defaults: 24 h sliding idle lifetime, 7 day absolute lifetime. Login rate
+// limits are in memory, per process: 5 failures in 15 minutes lock that IP and
+// username for 15 minutes.
 //
-// Protocol (JSON text messages):
-//   client -> server: {"type":"join","room":"lobby","name":"alice"}
-//                     {"type":"message","text":"hi"}
-//                     {"type":"name","name":"bob"}
+// WebSocket JSON protocol (names come from the account; guests read only):
+//   client -> server: {"type":"join","room":"lobby"}
+//                     {"type":"message","text":"hi"}      (logged-in members)
 //                     {"type":"ping"}
 //                     binary frames are echoed back unchanged
 //   server -> client: {"type":"welcome","rooms":[...]}
+//                     {"type":"account","username":"alice","authenticated":true}
 //                     {"type":"history","room":"lobby","messages":[{"from","text"}]}
 //                     {"type":"message","room","from","text"}
 //                     {"type":"system","room","text"}
 //                     {"type":"names","room","names":[...]}
 //                     {"type":"pong"}
 //                     {"type":"error","message"}
+//
+// Limits: single process; no password reset, email verification, 2FA or CSRF
+// token beyond SameSite=Lax; see docs/auth.html and docs/spec/23-auth.md.
 import std::http as http
 import std::io as io
 import std::json as json
 import std::ws as ws
-
-fn ui_page() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Velith Chat</title>\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; flex-direction:column; \}\nheader \{ display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); \}\nheader b \{ font-size:17px; \} header small \{ color:var(--muted); \}\n.wrap \{ flex:1; display:grid; grid-template-columns:220px 1fr; min-height:0; \}\naside \{ border-right:1px solid var(--line); padding:16px; display:flex; flex-direction:column; gap:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; \}\ninput,button,select \{ font:inherit; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 10px; \}\nbutton \{ background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 12px; font-weight:600; cursor:pointer; \}\nbutton.ghost \{ background:transparent; border:1px solid var(--line); color:var(--text); \}\n.rooms button \{ display:block; width:100%; text-align:left; margin-bottom:6px; background:#0c0c10; border:1px solid var(--line); color:var(--text); font-weight:500; \}\n.rooms button.on \{ border-color:var(--accent); color:var(--accent); \}\nmain \{ display:flex; flex-direction:column; min-height:0; min-width:0; \}\n#status \{ padding:8px 16px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); font-family:\"IBM Plex Mono\",monospace; \}\n#status.err \{ color:var(--accent); \}\n#messages \{ flex:1; overflow-y:auto; padding:14px 16px; min-height:0; \}\n#messages::-webkit-scrollbar \{ width:9px; \}\n#messages::-webkit-scrollbar-track \{ background:#0c0c10; \}\n#messages::-webkit-scrollbar-thumb \{ background:#33333f; border-radius:9px; \}\n.msg \{ margin-bottom:10px; line-height:1.45; overflow-wrap:anywhere; \}\n.msg b \{ color:var(--accent); margin-right:8px; \}\n.msg.system \{ color:var(--muted); font-style:italic; \}\nform \{ display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); \}\nform input \{ flex:1; \}\n@media (max-width:640px) \{ .wrap \{ grid-template-columns:1fr; grid-template-rows:auto 1fr; \} aside \{ border-right:0; border-bottom:1px solid var(--line); \} \}\n</style>\n</head>\n<body>\n<header><b>velith</b><small>chat-server · std/http + std/ws</small></header>\n<div class=\"wrap\">\n<aside>\n <div><label for=\"name\">Name</label><input id=\"name\" maxlength=\"24\" value=\"guest\"></div>\n <div><label>Rooms</label><div class=\"rooms\" id=\"rooms\"></div></div>\n <button class=\"ghost\" id=\"reconnect\" type=\"button\">Reconnect</button>\n</aside>\n<main>\n <div id=\"status\">Connecting...</div>\n <div id=\"messages\" aria-live=\"polite\"></div>\n <form id=\"form\"><input id=\"text\" placeholder=\"Write a message...\" autocomplete=\"off\"><button type=\"submit\">Send</button></form>\n</main>\n</div>\n<script>\nvar socket=null, room=\"lobby\", messages=document.getElementById(\"messages\"), statusEl=document.getElementById(\"status\");\nvar rooms=[\"general\",\"lobby\"];\nfunction setStatus(t,err)\{statusEl.textContent=t;statusEl.className=err?\"err\":\"\";\}\nfunction sendJson(o)\{if(socket&&socket.readyState===1)socket.send(JSON.stringify(o));\}\nfunction addLine(from,text,system)\{\n var d=document.createElement(\"div\"); d.className=system?\"msg system\":\"msg\";\n if(!system)\{var b=document.createElement(\"b\"); b.textContent=from; d.appendChild(b);\}\n d.appendChild(document.createTextNode(text)); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;\n\}\nfunction drawRooms()\{\n var box=document.getElementById(\"rooms\"); box.textContent=\"\";\n rooms.forEach(function(r)\{var b=document.createElement(\"button\"); b.type=\"button\"; b.textContent=\"# \"+r; b.className=r===room?\"on\":\"\";\n  b.onclick=function()\{room=r; drawRooms(); messages.textContent=\"\"; joinRoom();\}; box.appendChild(b);\});\n\}\nfunction joinRoom()\{\n var name=document.getElementById(\"name\").value.trim()||\"guest\";\n messages.textContent=\"\"; sendJson(\{type:\"join\",room:room,name:name\}); setStatus(\"Joining # \"+room+\"...\");\n\}\nfunction connect()\{\n if(socket)\{try\{socket.close();\}catch(e)\{\}\}\n var proto=location.protocol===\"https:\"?\"wss://\":\"ws://\";\n socket=new WebSocket(proto+location.host+\"/ws\");\n setStatus(\"Connecting...\",false);\n socket.onopen=function()\{setStatus(\"Connected to #\"+room,false); joinRoom();\};\n socket.onmessage=function(ev)\{\n  var m; try\{m=JSON.parse(ev.data);\}catch(e)\{return;\}\n  if(m.type===\"welcome\")\{\n   if(m.rooms&&m.rooms.length)\{rooms=m.rooms; if(rooms.indexOf(room)<0)rooms.push(room);\}\n   drawRooms();\n  \} else if(m.type===\"history\")\{\n   messages.textContent=\"\"; (m.messages||[]).forEach(function(x)\{addLine(x.from,x.text,false);\});\n   if(!m.messages||!m.messages.length)addLine(\"\",\"No messages yet in #\"+m.room,true);\n  \} else if(m.type===\"message\")\{\n   if(m.room===room)addLine(m.from,m.text,false);\n  \} else if(m.type===\"system\")\{\n   if(m.room===room)addLine(\"\",m.text,true);\n  \} else if(m.type===\"error\")\{\n   addLine(\"\",\"Error: \"+m.message,true);\n  \}\n \};\n socket.onerror=function()\{setStatus(\"Cannot connect. Start the local server: velith run examples/chat-server/main.vel\",true);\};\n socket.onclose=function(ev)\{if(statusEl.className!==\"err\")setStatus(\"Disconnected (code \"+ev.code+\"). Press Reconnect or reload.\",true);\};\n\}\ndocument.getElementById(\"form\").onsubmit=function(ev)\{\n ev.preventDefault(); var input=document.getElementById(\"text\"), text=input.value.trim(); if(!text)return;\n if(!socket||socket.readyState!==1)\{setStatus(\"Not connected. Press Reconnect.\",true); return;\}\n sendJson(\{type:\"message\",text:text\}); input.value=\"\";\n\};\ndocument.getElementById(\"reconnect\").onclick=function()\{connect();\};\ndocument.getElementById(\"name\").onchange=function()\{var n=this.value.trim()||\"guest\"; sendJson(\{type:\"name\",name:n\});\};\ndrawRooms(); connect();\n</script>\n</body>\n</html>\n"
-}
+import std::auth as auth
+import std::time as time
 
 struct ChatMessage {
     room: String,
@@ -41,6 +52,18 @@ struct Member {
     id: Int,
     room: String,
     name: String,
+    account: String,
+}
+
+struct Account {
+    username: String,
+    stored_hash: String,
+    created_at: Int,
+}
+
+struct RoomMembership {
+    username: String,
+    room: String,
 }
 
 struct ChatState {
@@ -52,6 +75,13 @@ struct ChatState {
     data_dir: String,
     persist: Bool,
     state_path: List<String>,
+    users_path: List<String>,
+    accounts: List<Account>,
+    memberships: List<RoomMembership>,
+    sessions: auth::SessionStore,
+    limiter: auth::RateLimiter,
+    dummy_hash: List<String>,
+    secure_cookies: List<Bool>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -125,6 +155,73 @@ fn json_string_field(value: json::Json, key: String) -> String {
     }
 }
 
+fn json_int_field(value: json::Json, key: String) -> Int {
+    return match json::get(value, key) {
+        json::Json::Number(n) => int(n),
+        json::Json::Bool(_) => 0,
+        json::Json::String(_) => 0,
+        json::Json::Array(_) => 0,
+        json::Json::Object(_) => 0,
+        json::Json::Null => 0,
+    }
+}
+
+fn json_bool_field(value: json::Json, key: String) -> Bool {
+    return match json::get(value, key) {
+        json::Json::Bool(flag) => flag,
+        json::Json::Number(_) => false,
+        json::Json::String(_) => false,
+        json::Json::Array(_) => false,
+        json::Json::Object(_) => false,
+        json::Json::Null => false,
+    }
+}
+
+// ---- HTML helpers and pages ----
+fn html_escape(text: String) -> String {
+    var out = replace(text, "&", "&amp;")
+    out = replace(out, "<", "&lt;")
+    out = replace(out, ">", "&gt;")
+    out = replace(out, "\"", "&quot;")
+    out = replace(out, "'", "&#39;")
+    return out
+}
+
+fn account_bar(account: String) -> String {
+    if len(account) == 0 {
+        return "<span class=\"who\">Reading as guest (read only)</span><a href=\"/login\">Log in</a><a href=\"/signup\">Sign up</a>"
+    }
+    return "<span class=\"who\">Signed in as <b>" + html_escape(account) +
+        "</b></span><form method=\"post\" action=\"/logout\"><button class=\"ghost small\" type=\"submit\">Log out</button></form>"
+}
+
+fn ui_page(account: String) -> String {
+    return replace(ui_template(), "@@ACCOUNT@@", account_bar(account))
+}
+
+fn render_auth(template: String, message: String) -> String {
+    return replace(template, "@@MESSAGE@@", html_escape(message))
+}
+
+fn render_message(title: String, message: String) -> String {
+    var page = replace(message_template(), "@@TITLE@@", html_escape(title))
+    page = replace(page, "@@MESSAGE@@", html_escape(message))
+    return page
+}
+
+fn html_response(page: String) -> http::Response {
+    return http::with_header(http::response(200, page), "content-type", "text/html; charset=utf-8")
+}
+
+fn message_response(status: Int, title: String, message: String) -> http::Response {
+    return http::with_header(
+        http::response(status, render_message(title, message)),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+}
+
+// ---- chat state persistence ----
 fn prune_room_history(state: ChatState, room: String) {
     var count = 0
     var i = 0
@@ -287,58 +384,534 @@ fn load_state(state: ChatState) {
     )
 }
 
+// ---- accounts, sessions and memberships persistence ----
+fn account_index(state: ChatState, username: String) -> Int {
+    var i = 0
+    while i < len(state.accounts) {
+        if state.accounts[i].username == username {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn membership_index(state: ChatState, username: String, room: String) -> Int {
+    var i = 0
+    while i < len(state.memberships) {
+        if state.memberships[i].username == username && state.memberships[i].room == room {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn room_has_member(state: ChatState, username: String, room: String) -> Bool {
+    return membership_index(state, username, room) >= 0
+}
+
+fn save_accounts(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    io::make_dir(state.data_dir)
+    var users = json::array
+    var i = 0
+    while i < len(state.accounts) {
+        let item = json::set(json::object, "username", json::string(state.accounts[i].username))
+        let with_hash = json::set(item, "hash", json::string(state.accounts[i].stored_hash))
+        let full = json::set(with_hash, "created_at", json::integer(state.accounts[i].created_at))
+        users = json::array_push(users, full)
+        i = i + 1
+    }
+    var sessions = json::array
+    i = 0
+    while i < len(state.sessions.entries) {
+        let s = state.sessions.entries[i]
+        let item = json::set(json::object, "id", json::string(s.id))
+        let with_user = json::set(item, "username", json::string(s.username))
+        let with_created = json::set(with_user, "created_at", json::integer(s.created_at))
+        let with_seen = json::set(with_created, "last_seen", json::integer(s.last_seen))
+        let full = json::set(with_seen, "expires_at", json::integer(s.expires_at))
+        sessions = json::array_push(sessions, full)
+        i = i + 1
+    }
+    var memberships = json::array
+    i = 0
+    while i < len(state.memberships) {
+        let item = json::set(json::object, "username", json::string(state.memberships[i].username))
+        let full = json::set(item, "room", json::string(state.memberships[i].room))
+        memberships = json::array_push(memberships, full)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(1))
+    let with_users = json::set(doc, "users", users)
+    let with_sessions = json::set(with_users, "sessions", sessions)
+    let full_doc = json::set(with_sessions, "memberships", memberships)
+    let text = json::serialize(full_doc) + "\n"
+    let path = state.users_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, text)
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: account save failed: " + message)
+        return
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: account rename failed: " + message)
+    }
+}
+
+fn load_accounts(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    let path = state.users_path[0]
+    if !io::file_exists(path) {
+        print("chat server: no accounts file at " + path + " (starting with no accounts)")
+        return
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let message = match read {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: account load failed: " + message)
+        return
+    }
+    let text = match read {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    let parsed = json::parse_text(text)
+    if parsed.is_err() {
+        print("chat server: users.json is not valid JSON; starting with no accounts")
+        return
+    }
+    let value = match parsed {
+        Result::Ok(v) => v,
+        Result::Err(_) => json::null_value,
+    }
+    let users = json_items(value, "users")
+    var i = 0
+    while i < len(users) {
+        let username = json_string_field(users[i], "username")
+        let stored = json_string_field(users[i], "hash")
+        let created = json_int_field(users[i], "created_at")
+        if len(username) > 0 && len(stored) > 0 && account_index(state, username) < 0 {
+            push(
+                state.accounts,
+                Account { username: username, stored_hash: stored, created_at: created },
+            )
+        }
+        i = i + 1
+    }
+    let sessions = json_items(value, "sessions")
+    i = 0
+    while i < len(sessions) {
+        let id = json_string_field(sessions[i], "id")
+        let username = json_string_field(sessions[i], "username")
+        let created = json_int_field(sessions[i], "created_at")
+        let last_seen = json_int_field(sessions[i], "last_seen")
+        let expires = json_int_field(sessions[i], "expires_at")
+        if len(id) > 0 && len(username) > 0 && account_index(state, username) >= 0 {
+            push(
+                state.sessions.entries,
+                auth::Session {
+                    id: id,
+                    username: username,
+                    created_at: created,
+                    last_seen: last_seen,
+                    expires_at: expires,
+                },
+            )
+        }
+        i = i + 1
+    }
+    let removed = auth::cleanup_sessions(state.sessions, time::now_ms)
+    let saved_members = json_items(value, "memberships")
+    i = 0
+    while i < len(saved_members) {
+        let username = json_string_field(saved_members[i], "username")
+        let room = json_string_field(saved_members[i], "room")
+        if len(username) > 0 && len(room) > 0 && membership_index(state, username, room) < 0 {
+            push(state.memberships, RoomMembership { username: username, room: room })
+        }
+        i = i + 1
+    }
+    print(
+        "chat server: loaded " + from_int(len(state.accounts)) + " accounts, " +
+            from_int(len(state.sessions.entries)) +
+            " sessions and " +
+            from_int(len(state.memberships)) +
+            " room memberships from " +
+            path +
+            " (" +
+            from_int(removed) +
+            " expired sessions removed)",
+    )
+}
+
 fn healthz_json(state: ChatState) -> json::Json {
     let obj = json::set(json::object, "status", json::string("ok"))
     let with_conn = json::set(obj, "connections", json::integer(len(state.conns)))
     let with_rooms = json::set(with_conn, "rooms", json::integer(len(state.rooms)))
     let with_msgs = json::set(with_rooms, "messages", json::integer(len(state.history)))
-    return json::set(with_msgs, "persisted", json::boolean(state.persist))
+    let with_persisted = json::set(with_msgs, "persisted", json::boolean(state.persist))
+    let with_accounts = json::set(with_persisted, "accounts", json::integer(len(state.accounts)))
+    return json::set(with_accounts, "sessions", json::integer(len(state.sessions.entries)))
 }
 
-fn healthz_payload(state: ChatState) -> String {
-    return json::serialize(healthz_json(state))
-}
-
-fn parse_port(text: String, fallback: Int) -> Int {
-    let cleaned = trim(text)
-    if len(cleaned) == 0 {
-        return fallback
+// ---- request helpers ----
+fn valid_username(name: String) -> Bool {
+    if len(name) < 3 || len(name) > 24 {
+        return false
     }
-    let parsed = parse_int(cleaned)
-    let value = match parsed {
-        Result::Ok(number) => number,
-        Result::Err(_) => fallback,
-    }
-    if value < 1 || value > 65535 {
-        return fallback
-    }
-    return value
-}
-
-fn arg_value(flag: String) -> String {
-    let args = io::args
     var i = 0
-    while i < len(args) {
-        if args[i] == flag && i + 1 < len(args) {
-            return args[i + 1]
+    while i < len(name) {
+        let b = byte_at(name, i)
+        let ok = b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == 95 || b == 45
+        if !ok {
+            return false
         }
         i = i + 1
     }
-    return ""
+    return true
 }
 
-fn configured_port() -> Int {
-    let args = io::args
-    var i = 0
-    while i < len(args) {
-        if args[i] == "--port" && i + 1 < len(args) {
-            return parse_port(args[i + 1], 8787)
-        }
-        i = i + 1
+fn client_ip(request: http::Request) -> String {
+    var remote = trim(request.remote_addr)
+    if len(remote) == 0 {
+        remote = "unknown"
     }
-    return parse_port(io::env("PORT"), 8787)
+    // Trust X-Forwarded-For only when the TCP peer is the local reverse proxy.
+    if remote == "127.0.0.1" || remote == "::1" || remote == "::ffff:127.0.0.1" {
+        let forwarded = trim(request.header("x-forwarded-for"))
+        if len(forwarded) > 0 {
+            let first = trim(split(forwarded, ",")[0])
+            if len(first) > 0 {
+                return first
+            }
+        }
+    }
+    return remote
 }
 
+fn session_max_age() -> Int {
+    return 604800
+}
+
+fn request_is_https(state: ChatState, request: http::Request) -> Bool {
+    if state.secure_cookies[0] {
+        return true
+    }
+    // Behind the local nginx reverse proxy, trust X-Forwarded-Proto only from
+    // a loopback peer; nginx overwrites the header with $scheme.
+    let remote = trim(request.remote_addr)
+    if remote == "127.0.0.1" || remote == "::1" || remote == "::ffff:127.0.0.1" {
+        if trim(request.header("x-forwarded-proto")) == "https" {
+            return true
+        }
+    }
+    return false
+}
+
+fn session_cookie_header(
+    state: ChatState,
+    request: http::Request,
+    token: String,
+    max_age: Int,
+) -> String {
+    let built = http::cookie("velith_session", token).with_secure(request_is_https(state, request)).with_max_age(max_age).with_same_site("Lax").header()
+    if built.is_err() {
+        let message = match built {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: cookie build failed: " + message)
+        return ""
+    }
+    return built.unwrap_or("")
+}
+
+fn redirect_response(location: String, cookie_header: String) -> http::Response {
+    let resp = http::with_header(http::response(303, ""), "location", location)
+    if len(cookie_header) > 0 {
+        return http::with_cookie(resp, cookie_header)
+    }
+    return resp
+}
+
+fn current_account(request: http::Request, state: ChatState) -> String {
+    let token = request.cookie("velith_session")
+    if len(token) == 0 {
+        return ""
+    }
+    return auth::lookup_session(state.sessions, token, time::now_ms)
+}
+
+fn form_or_error(
+    request: http::Request,
+    state: ChatState,
+    cap: Int,
+    label: String,
+) -> Result<http::Form, http::Response> {
+    let parsed = request.form(cap)
+    if parsed.is_err() {
+        let message = match parsed {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: malformed form on " + label + ": " + message)
+        return Result::Err(http::text_response(400, "bad form: " + message))
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    return Result::Ok(form)
+}
+
+// ---- HTTP handlers ----
+fn index_response(request: http::Request, state: ChatState) -> http::Response {
+    let account = current_account(request, state)
+    return html_response(ui_page(account))
+}
+
+fn signup_get(request: http::Request, state: ChatState) -> http::Response {
+    let account = current_account(request, state)
+    if len(account) > 0 {
+        return redirect_response("/", "")
+    }
+    return html_response(render_auth(signup_template(), ""))
+}
+
+fn login_get(request: http::Request, state: ChatState) -> http::Response {
+    let account = current_account(request, state)
+    if len(account) > 0 {
+        return redirect_response("/", "")
+    }
+    return html_response(render_auth(login_template(), ""))
+}
+
+fn signup_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "signup")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    if form.count("username") != 1 || form.count("password") != 1 {
+        let message = "signup needs exactly one username and one password"
+        print("chat: signup rejected: " + message)
+        return message_response(400, "Check the form", message)
+    }
+    let username = lower(trim(form.first("username")))
+    let password = form.first("password")
+    if !valid_username(username) {
+        let message = "Username must be 3 to 24 characters: lowercase a-z, 0-9, _ or -."
+        print("chat: signup rejected: invalid username")
+        return message_response(400, "Check the username", message)
+    }
+    if len(password) < 8 || len(password) > 128 {
+        let message = "Password must be 8 to 128 characters."
+        print("chat: signup rejected: password length")
+        return message_response(400, "Check the password", message)
+    }
+    if account_index(state, username) >= 0 {
+        print("chat: signup rejected: username already exists")
+        return message_response(
+            409,
+            "Username already taken",
+            "Choose another username, or log in.",
+        )
+    }
+    let hashed = auth::hash_password(password)
+    if hashed.is_err() {
+        let message = match hashed {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: signup hash failed: " + message)
+        return message_response(500, "Signup failed", "The server could not create the account.")
+    }
+    let stored = match hashed {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    let now = time::now_ms
+    push(state.accounts, Account { username: username, stored_hash: stored, created_at: now })
+    let created = auth::create_session(state.sessions, username, now)
+    if created.is_err() {
+        let message = match created {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: signup session failed: " + message)
+        return message_response(500, "Signup failed", "The server could not start a session.")
+    }
+    let token = match created {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    save_accounts(state)
+    print("chat: signup created account " + username)
+    return redirect_response("/", session_cookie_header(state, request, token, session_max_age()))
+}
+
+fn login_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "login")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    if form.count("username") != 1 || form.count("password") != 1 {
+        let message = "login needs exactly one username and one password"
+        print("chat: login rejected: " + message)
+        return message_response(400, "Check the form", message)
+    }
+    let username = lower(trim(form.first("username")))
+    let password = form.first("password")
+    let ip = client_ip(request)
+    let now = time::now_ms
+    let checked = auth::rate_check(state.limiter, ip, username, now)
+    if !checked.allowed {
+        let seconds = (checked.retry_after_ms + 999) / 1000
+        print("chat: login locked ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        let resp = message_response(
+            429,
+            "Too many attempts",
+            "Too many failed logins. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    let idx = account_index(state, username)
+    var password_ok = false
+    var needs_rehash = false
+    if idx >= 0 {
+        let verified = auth::verify_password(password, state.accounts[idx].stored_hash)
+        if verified.is_err() {
+            let message = match verified {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            print("chat: stored password record rejected: " + message)
+        } else {
+            let outcome = match verified {
+                Result::Ok(value) => value,
+                Result::Err(_) => auth::VerifyResult { ok: false, needs_rehash: false },
+            }
+            password_ok = outcome.ok
+            needs_rehash = outcome.needs_rehash
+        }
+    } else {
+        // Do the same PBKDF2 work for unknown usernames so response time does
+        // not tell an attacker whether the account exists.
+        let dummy = auth::verify_password(password, state.dummy_hash[0])
+        if dummy.is_err() {
+            print("chat: dummy password record failed to verify")
+        }
+    }
+    if !password_ok {
+        let failed = auth::rate_failure(state.limiter, ip, username, now)
+        if failed.locked {
+            let seconds = (failed.retry_after_ms + 999) / 1000
+            print("chat: login locked ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+            let resp = message_response(
+                429,
+                "Too many attempts",
+                "Too many failed logins. Try again in " + from_int(seconds) + " seconds.",
+            )
+            return http::with_header(resp, "retry-after", from_int(seconds))
+        }
+        print("chat: login failed ip=" + ip + " failures_left=" + from_int(failed.failures_left))
+        return http::with_header(
+            http::response(401, render_auth(login_template(), "Wrong username or password.")),
+            "content-type",
+            "text/html; charset=utf-8",
+        )
+    }
+    if needs_rehash {
+        let upgraded = auth::hash_password(password)
+        if upgraded.is_err() {
+            let message = match upgraded {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            print("chat: rehash failed: " + message)
+        } else {
+            let new_hash = match upgraded {
+                Result::Ok(value) => value,
+                Result::Err(_) => "",
+            }
+            let old_account = state.accounts[idx]
+            remove_at(state.accounts, idx)
+            insert(
+                state.accounts,
+                idx,
+                Account {
+                    username: old_account.username,
+                    stored_hash: new_hash,
+                    created_at: old_account.created_at,
+                },
+            )
+            print("chat: password record rehashed for " + username)
+        }
+    }
+    auth::rate_success(state.limiter, ip, username)
+    let created = auth::create_session(state.sessions, username, now)
+    if created.is_err() {
+        let message = match created {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: login session failed: " + message)
+        return message_response(500, "Login failed", "The server could not start a session.")
+    }
+    let token = match created {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    save_accounts(state)
+    print("chat: login ok user=" + username)
+    return redirect_response("/", session_cookie_header(state, request, token, session_max_age()))
+}
+
+fn logout_post(request: http::Request, state: ChatState) -> http::Response {
+    let token = request.cookie("velith_session")
+    let account = current_account(request, state)
+    if len(token) > 0 {
+        let removed = auth::destroy_session(state.sessions, token)
+        if removed {
+            print("chat: logout user=" + account)
+        }
+    }
+    save_accounts(state)
+    return redirect_response("/", session_cookie_header(state, request, "", 0))
+}
+
+// ---- WebSocket chat ----
 fn jget_str(value: json::Json, key: String) -> String {
     return match json::get(value, key) {
         json::Json::String(text) => text,
@@ -355,6 +928,13 @@ fn error_payload(message: String) -> String {
     return json::serialize(json::set(obj, "message", json::string(message)))
 }
 
+fn account_payload(account: String) -> String {
+    let obj = json::set(json::object, "type", json::string("account"))
+    let with_user = json::set(obj, "username", json::string(account))
+    let signed = len(account) > 0
+    return json::serialize(json::set(with_user, "authenticated", json::boolean(signed)))
+}
+
 fn system_payload(room: String, text: String) -> String {
     let obj = json::set(json::object, "type", json::string("system"))
     let with_room = json::set(obj, "room", json::string(room))
@@ -362,17 +942,23 @@ fn system_payload(room: String, text: String) -> String {
 }
 
 fn names_payload(state: ChatState, room: String) -> String {
-    var names = json::array
+    var names: List<String> = []
     var i = 0
     while i < len(state.members) {
-        if state.members[i].room == room {
-            names = json::array_push(names, json::string(state.members[i].name))
+        if state.members[i].room == room && !list_has_string(names, state.members[i].name) {
+            push(names, state.members[i].name)
         }
+        i = i + 1
+    }
+    var encoded = json::array
+    i = 0
+    while i < len(names) {
+        encoded = json::array_push(encoded, json::string(names[i]))
         i = i + 1
     }
     let obj = json::set(json::object, "type", json::string("names"))
     let with_room = json::set(obj, "room", json::string(room))
-    return json::serialize(json::set(with_room, "names", names))
+    return json::serialize(json::set(with_room, "names", encoded))
 }
 
 fn welcome_payload(state: ChatState) -> String {
@@ -431,9 +1017,9 @@ fn room_has(state: ChatState, room: String) -> Bool {
     return false
 }
 
-fn set_member(state: ChatState, id: Int, room: String, name: String) {
+fn set_member(state: ChatState, id: Int, room: String, name: String, account: String) {
     let idx = member_index(state, id)
-    let member = Member { id: id, room: room, name: name }
+    let member = Member { id: id, room: room, name: name, account: account }
     if idx >= 0 {
         remove_at(state.members, idx)
         insert(state.members, idx, member)
@@ -464,7 +1050,17 @@ fn broadcast_names(conn: http::WsConn, state: ChatState, room: String) {
     broadcast_room(conn, state, room, payload)
 }
 
-fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String, name_raw: String) {
+/// Current account for a WebSocket connection. Re-checked on each event, so
+/// logout or session expiry revokes posting even on an open socket.
+fn conn_account(conn: http::WsConn, state: ChatState) -> String {
+    let token = conn.cookie("velith_session")
+    if len(token) == 0 {
+        return ""
+    }
+    return auth::lookup_session(state.sessions, token, time::now_ms)
+}
+
+fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String) {
     var room = trim(room_raw)
     if len(room) == 0 {
         room = "lobby"
@@ -472,69 +1068,76 @@ fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String, name_raw:
     if len(room) > 32 {
         room = slice(room, 0, 32)
     }
-    var name = trim(name_raw)
-    if len(name) == 0 {
-        name = "guest"
-    }
-    if len(name) > 24 {
-        name = slice(name, 0, 24)
-    }
+    let account = conn_account(conn, state)
+    let name = if len(account) > 0 { account } else { "guest" }
     let existing = member_index(state, conn.id)
     if existing >= 0 {
         let previous_room = state.members[existing].room
         let previous_name = state.members[existing].name
-        if previous_room != room {
+        if previous_room != room && len(previous_room) > 0 {
             remove_member(state, conn.id)
             broadcast_room(
                 conn,
                 state,
                 previous_room,
-                system_payload(previous_room, previous_name + " left"),
+                system_payload(previous_room, previous_name + " left #" + previous_room),
             )
             broadcast_names(conn, state, previous_room)
         }
     }
     if !room_has(state, room) {
         push(state.rooms, room)
+        save_state(state)
     }
-    set_member(state, conn.id, room, name)
+    set_member(state, conn.id, room, name, account)
     add_unique_string(state.names, name)
+    if len(account) > 0 && !room_has_member(state, account, room) {
+        push(state.memberships, RoomMembership { username: account, room: room })
+        save_accounts(state)
+    }
     save_state(state)
     let ignored = conn.send_to(conn.id, welcome_payload(state))
     let ignored2 = conn.send_to(conn.id, history_payload(state, room))
+    let ignored3 = conn.send_to(conn.id, account_payload(account))
     broadcast_room(conn, state, room, system_payload(room, name + " joined #" + room))
     broadcast_names(conn, state, room)
 }
 
-fn handle_name(conn: http::WsConn, state: ChatState, name_raw: String) {
-    let idx = member_index(state, conn.id)
-    if idx < 0 {
-        let ignored = conn.send_to(conn.id, error_payload("join a room first"))
-        return
-    }
-    var name = trim(name_raw)
-    if len(name) == 0 {
-        return
-    }
-    if len(name) > 24 {
-        name = slice(name, 0, 24)
-    }
-    let room = state.members[idx].room
-    let old = state.members[idx].name
-    if old == name {
-        return
-    }
-    set_member(state, conn.id, room, name)
-    add_unique_string(state.names, name)
-    save_state(state)
-    broadcast_room(conn, state, room, system_payload(room, old + " is now " + name))
-    broadcast_names(conn, state, room)
+fn handle_name(conn: http::WsConn, state: ChatState) {
+    let ignored = conn.send_to(
+        conn.id,
+        error_payload("names come from your account; choose a username at signup"),
+    )
 }
 
 fn handle_chat_message(conn: http::WsConn, state: ChatState, raw_text: String) {
     let idx = member_index(state, conn.id)
     if idx < 0 {
         let ignored = conn.send_to(conn.id, error_payload("join a room first"))
+        return
+    }
+    let account = conn_account(conn, state)
+    let current = state.members[idx]
+    if len(account) == 0 {
+        if len(current.account) > 0 {
+            set_member(state, conn.id, current.room, "guest", "")
+            if len(current.room) > 0 {
+                broadcast_names(conn, state, current.room)
+            }
+        }
+        let ignored = conn.send_to(conn.id, error_payload("log in to post"))
+        return
+    }
+    if current.account != account {
+        set_member(state, conn.id, current.room, account, account)
+    }
+    let room = current.room
+    if len(room) == 0 {
+        let ignored = conn.send_to(conn.id, error_payload("join a room first"))
+        return
+    }
+    if !room_has_member(state, account, room) {
+        let ignored = conn.send_to(conn.id, error_payload("join this room to post"))
         return
     }
     var text = trim(raw_text)
@@ -544,12 +1147,11 @@ fn handle_chat_message(conn: http::WsConn, state: ChatState, raw_text: String) {
     if len(text) > 2000 {
         text = slice(text, 0, 2000)
     }
-    let room = state.members[idx].room
-    let from = state.members[idx].name
-    push(state.history, ChatMessage { room: room, from: from, text: text })
+    add_unique_string(state.names, account)
+    push(state.history, ChatMessage { room: room, from: account, text: text })
     prune_room_history(state, room)
     save_state(state)
-    broadcast_room(conn, state, room, message_payload(room, from, text))
+    broadcast_room(conn, state, room, message_payload(room, account, text))
 }
 
 fn handle_client_close(conn: http::WsConn, state: ChatState) {
@@ -560,8 +1162,10 @@ fn handle_client_close(conn: http::WsConn, state: ChatState) {
     let room = state.members[idx].room
     let name = state.members[idx].name
     remove_member(state, conn.id)
-    broadcast_room(conn, state, room, system_payload(room, name + " left #" + room))
-    broadcast_names(conn, state, room)
+    if len(room) > 0 {
+        broadcast_room(conn, state, room, system_payload(room, name + " left #" + room))
+        broadcast_names(conn, state, room)
+    }
 }
 
 fn handle_text(conn: http::WsConn, state: ChatState, text: String) {
@@ -576,11 +1180,11 @@ fn handle_text(conn: http::WsConn, state: ChatState, text: String) {
     }
     let kind = jget_str(value, "type")
     if kind == "join" {
-        handle_join(conn, state, jget_str(value, "room"), jget_str(value, "name"))
+        handle_join(conn, state, jget_str(value, "room"))
     } else if kind == "message" {
         handle_chat_message(conn, state, jget_str(value, "text"))
     } else if kind == "name" {
-        handle_name(conn, state, jget_str(value, "name"))
+        handle_name(conn, state)
     } else if kind == "ping" {
         let pong = json::set(json::object, "type", json::string("pong"))
         let ignored = conn.send_to(conn.id, json::serialize(pong))
@@ -600,7 +1204,13 @@ fn chat_dispatch(conn: http::WsConn, state: ChatState) {
         track_connection(state, conn.id)
         let idx = member_index(state, conn.id)
         if idx < 0 {
+            let account = conn_account(conn, state)
+            set_member(state, conn.id, "", account, account)
+            if len(account) > 0 {
+                save_accounts(state)
+            }
             let ignored = conn.send_to(conn.id, welcome_payload(state))
+            let ignored2 = conn.send_to(conn.id, account_payload(account))
         }
         return
     }
@@ -618,12 +1228,45 @@ fn chat_dispatch(conn: http::WsConn, state: ChatState) {
     }
 }
 
-fn ui_index(request: http::Request) -> http::Response {
-    return http::response(200, ui_page())
+// ---- CLI flags and templates ----
+fn parse_port(text: String, fallback: Int) -> Int {
+    let cleaned = trim(text)
+    if len(cleaned) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(cleaned)
+    let value = match parsed {
+        Result::Ok(number) => number,
+        Result::Err(_) => fallback,
+    }
+    if value < 1 || value > 65535 {
+        return fallback
+    }
+    return value
 }
 
-fn health(request: http::Request) -> http::Response {
-    return http::text_response(200, "ok")
+fn arg_value(flag: String) -> String {
+    let args = io::args
+    var i = 0
+    while i < len(args) {
+        if args[i] == flag && i + 1 < len(args) {
+            return args[i + 1]
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn configured_port() -> Int {
+    let args = io::args
+    var i = 0
+    while i < len(args) {
+        if args[i] == "--port" && i + 1 < len(args) {
+            return parse_port(args[i + 1], 8787)
+        }
+        i = i + 1
+    }
+    return parse_port(io::env("PORT"), 8787)
 }
 
 fn configured_data_dir() -> String {
@@ -638,8 +1281,20 @@ fn configured_data_dir() -> String {
     return ".velith-chat"
 }
 
+fn dummy_hash() -> String {
+    return "pbkdf2-sha256$210000$00000000000000000000000000000000$66cbd6a429fb1bb5bb942f87d5810538267b98077b42e2d769f4cfeeca53538a"
+}
+
+fn health(request: http::Request, state: ChatState) -> http::Response {
+    return http::text_response(200, "ok")
+}
+
 fn main() {
     let data_dir = configured_data_dir()
+    let port = configured_port()
+    let cert = arg_value("--cert")
+    let key = arg_value("--key")
+    let secure = len(cert) > 0 && len(key) > 0
     let state = ChatState {
         history: [],
         members: [],
@@ -649,21 +1304,52 @@ fn main() {
         data_dir: data_dir,
         persist: true,
         state_path: [data_dir + "/chat-state.json"],
+        users_path: [data_dir + "/users.json"],
+        accounts: [],
+        memberships: [],
+        sessions: auth::default_session_store,
+        limiter: auth::default_rate_limiter,
+        dummy_hash: [dummy_hash()],
+        secure_cookies: [secure],
     }
     load_state(state)
-    let port = configured_port()
-    let cert = arg_value("--cert")
-    let key = arg_value("--key")
+    load_accounts(state)
     fn on_socket(conn: http::WsConn) {
         chat_dispatch(conn, state)
+    }
+    fn index(request: http::Request) -> http::Response {
+        return index_response(request, state)
+    }
+    fn signup_page(request: http::Request) -> http::Response {
+        return signup_get(request, state)
+    }
+    fn signup_submit(request: http::Request) -> http::Response {
+        return signup_post(request, state)
+    }
+    fn login_page(request: http::Request) -> http::Response {
+        return login_get(request, state)
+    }
+    fn login_submit(request: http::Request) -> http::Response {
+        return login_post(request, state)
+    }
+    fn logout_submit(request: http::Request) -> http::Response {
+        return logout_post(request, state)
+    }
+    fn health_page(request: http::Request) -> http::Response {
+        return health(request, state)
     }
     fn healthz(request: http::Request) -> http::Response {
         return http::json_response(200, healthz_json(state))
     }
-    if len(cert) > 0 && len(key) > 0 {
+    if secure {
         let s = http::https_server("0.0.0.0", port, cert, key)
-        s.route("GET", "/", ui_index)
-        s.route("GET", "/health", health)
+        s.route("GET", "/", index)
+        s.route("GET", "/signup", signup_page)
+        s.route("POST", "/signup", signup_submit)
+        s.route("GET", "/login", login_page)
+        s.route("POST", "/login", login_submit)
+        s.route("POST", "/logout", logout_submit)
+        s.route("GET", "/health", health_page)
         s.route("GET", "/healthz", healthz)
         s.ws("/ws", on_socket)
         print(
@@ -679,8 +1365,13 @@ fn main() {
         return
     }
     let s = http::server("0.0.0.0", port)
-    s.route("GET", "/", ui_index)
-    s.route("GET", "/health", health)
+    s.route("GET", "/", index)
+    s.route("GET", "/signup", signup_page)
+    s.route("POST", "/signup", signup_submit)
+    s.route("GET", "/login", login_page)
+    s.route("POST", "/login", login_submit)
+    s.route("POST", "/logout", logout_submit)
+    s.route("GET", "/health", health_page)
     s.route("GET", "/healthz", healthz)
     s.ws("/ws", on_socket)
     print(
@@ -690,4 +1381,20 @@ fn main() {
     )
     let result = s.serve()
     print("chat server stopped")
+}
+
+fn ui_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Velith Chat</title>\n<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap\">\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; flex-direction:column; \}\nheader \{ display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid var(--line); flex-wrap:wrap; \}\nheader b \{ font-size:17px; \} header small \{ color:var(--muted); \}\n.acct \{ margin-left:auto; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; color:var(--muted); \}\n.acct b \{ font-size:13px; color:var(--text); \}\n.acct a \{ color:var(--accent); text-decoration:none; \}\n.acct form \{ display:inline; margin:0; padding:0; border:0; \}\n.wrap \{ flex:1; display:grid; grid-template-columns:220px 1fr; min-height:0; \}\naside \{ border-right:1px solid var(--line); padding:16px; display:flex; flex-direction:column; gap:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; \}\ninput,button,select \{ font:inherit; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:9px 10px; \}\nbutton \{ background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 12px; font-weight:600; cursor:pointer; \}\nbutton.ghost \{ background:transparent; border:1px solid var(--line); color:var(--text); \}\nbutton.small \{ padding:5px 9px; font-size:12px; \}\n.rooms button \{ display:block; width:100%; text-align:left; margin-bottom:6px; background:#0c0c10; border:1px solid var(--line); color:var(--text); font-weight:500; \}\n.rooms button.on \{ border-color:var(--accent); color:var(--accent); \}\n.note \{ font-size:12px; color:var(--muted); line-height:1.45; \}\n.note code \{ font-family:\"IBM Plex Mono\",monospace; color:var(--text); \}\nmain \{ display:flex; flex-direction:column; min-height:0; min-width:0; \}\n#status \{ padding:8px 16px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); font-family:\"IBM Plex Mono\",monospace; \}\n#status.err \{ color:var(--accent); \}\n#messages \{ flex:1; overflow-y:auto; padding:14px 16px; min-height:0; \}\n#messages::-webkit-scrollbar \{ width:9px; \}\n#messages::-webkit-scrollbar-track \{ background:#0c0c10; \}\n#messages::-webkit-scrollbar-thumb \{ background:#33333f; border-radius:9px; \}\n.msg \{ margin-bottom:10px; line-height:1.45; overflow-wrap:anywhere; \}\n.msg b \{ color:var(--accent); margin-right:8px; \}\n.msg.system \{ color:var(--muted); font-style:italic; \}\n#form \{ display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); \}\n#form input \{ flex:1; \}\n@media (max-width:640px) \{ .wrap \{ grid-template-columns:1fr; grid-template-rows:auto 1fr; \} aside \{ border-right:0; border-bottom:1px solid var(--line); \} \}\n</style>\n</head>\n<body>\n<header><b>velith</b><small>chat-server · std/http + std/ws + std/auth</small><div class=\"acct\" id=\"acct\">@@ACCOUNT@@</div></header>\n<div class=\"wrap\">\n<aside>\n <div class=\"note\">Guests can read. <a href=\"/login\" style=\"color:var(--accent)\">Log in</a> or <a href=\"/signup\" style=\"color:var(--accent)\">sign up</a> to post. Room membership is saved with your account.</div>\n <div><label>Rooms</label><div class=\"rooms\" id=\"rooms\"></div></div>\n <button class=\"ghost\" id=\"reconnect\" type=\"button\">Reconnect</button>\n</aside>\n<main>\n <div id=\"status\">Connecting...</div>\n <div id=\"messages\" aria-live=\"polite\"></div>\n <form id=\"form\"><input id=\"text\" placeholder=\"Write a message...\" autocomplete=\"off\"><button type=\"submit\">Send</button></form>\n</main>\n</div>\n<script>\nvar socket=null, room=\"lobby\", signedIn=false, messages=document.getElementById(\"messages\"), statusEl=document.getElementById(\"status\");\nvar rooms=[\"general\",\"lobby\"];\nfunction setStatus(t,err)\{statusEl.textContent=t;statusEl.className=err?\"err\":\"\";\}\nfunction sendJson(o)\{if(socket&&socket.readyState===1)socket.send(JSON.stringify(o));\}\nfunction addLine(from,text,system)\{\n var d=document.createElement(\"div\"); d.className=system?\"msg system\":\"msg\";\n if(!system)\{var b=document.createElement(\"b\"); b.textContent=from; d.appendChild(b);\}\n d.appendChild(document.createTextNode(text)); messages.appendChild(d); messages.scrollTop=messages.scrollHeight;\n\}\nfunction drawRooms()\{\n var box=document.getElementById(\"rooms\"); box.textContent=\"\";\n rooms.forEach(function(r)\{var b=document.createElement(\"button\"); b.type=\"button\"; b.textContent=\"# \"+r; b.className=r===room?\"on\":\"\";\n  b.onclick=function()\{room=r; drawRooms(); messages.textContent=\"\"; joinRoom();\}; box.appendChild(b);\});\n\}\nfunction joinRoom()\{\n messages.textContent=\"\"; sendJson(\{type:\"join\",room:room\}); setStatus(\"Joining # \"+room+\"...\");\n\}\nfunction connect()\{\n if(socket)\{try\{socket.close();\}catch(e)\{\}\}\n var proto=location.protocol===\"https:\"?\"wss://\":\"ws://\";\n socket=new WebSocket(proto+location.host+\"/ws\");\n setStatus(\"Connecting...\",false);\n socket.onopen=function()\{setStatus(\"Connected to #\"+room,false); joinRoom();\};\n socket.onmessage=function(ev)\{\n  var m; try\{m=JSON.parse(ev.data);\}catch(e)\{return;\}\n  if(m.type===\"account\")\{\n   signedIn=!!m.username;\n   document.getElementById(\"text\").placeholder=signedIn?\"Write a message...\":\"Log in to post (guest reads only)\";\n  \} else if(m.type===\"welcome\")\{\n   if(m.rooms&&m.rooms.length)\{rooms=m.rooms; if(rooms.indexOf(room)<0)rooms.push(room);\}\n   drawRooms();\n  \} else if(m.type===\"history\")\{\n   messages.textContent=\"\"; (m.messages||[]).forEach(function(x)\{addLine(x.from,x.text,false);\});\n   if(!m.messages||!m.messages.length)addLine(\"\",\"No messages yet in #\"+m.room,true); setStatus(\"Connected to #\"+m.room,false);\n  \} else if(m.type===\"message\")\{\n   if(m.room===room)addLine(m.from,m.text,false);\n  \} else if(m.type===\"system\")\{\n   if(m.room===room)addLine(\"\",m.text,true);\n  \} else if(m.type===\"error\")\{\n   addLine(\"\",\"Error: \"+m.message,true);\n  \}\n \};\n socket.onerror=function()\{setStatus(\"Cannot connect. Start the local server: velith run examples/chat-server/main.vel\",true);\};\n socket.onclose=function(ev)\{if(statusEl.className!==\"err\")setStatus(\"Disconnected (code \"+ev.code+\"). Press Reconnect or reload.\",true);\};\n\}\ndocument.getElementById(\"form\").onsubmit=function(ev)\{\n ev.preventDefault(); var input=document.getElementById(\"text\"), text=input.value.trim(); if(!text)return;\n if(!socket||socket.readyState!==1)\{setStatus(\"Not connected. Press Reconnect.\",true); return;\}\n sendJson(\{type:\"message\",text:text\}); input.value=\"\";\n\};\ndocument.getElementById(\"reconnect\").onclick=function()\{connect();\};\ndrawRooms(); connect();\n</script>\n</body>\n</html>\n"
+}
+
+fn login_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:420px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 16px; font-size:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.links \{ margin-top:16px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"24\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <div class=\"links\"><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn signup_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:420px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:26px; margin:0 0 8px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 16px; font-size:14px; \}\nlabel \{ display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:12px 0 5px; \}\ninput \{ width:100%; background:#0c0c10; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:10px; font:inherit; \}\nbutton \{ width:100%; margin-top:18px; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:11px 12px; font:inherit; font-weight:600; cursor:pointer; \}\n.msg \{ min-height:20px; margin:12px 0 0; color:#ff8a6b; font-size:13px; \}\n.links \{ margin-top:16px; font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 24 characters, lowercase a-z, 0-9, _ or -. Password: at least 8 characters. History survives a restart and is stored on disk in chat-state.json; accounts and sessions are stored in users.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"24\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn message_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>@@TITLE@@ · Velith Chat</title>\n<style>\n:root \{ --bg:#08080a; --panel:#111116; --line:#26262f; --text:#e9e6de; --muted:#8f8a80; --accent:#ff4b1f; \}\n* \{ box-sizing:border-box; \}\nhtml,body \{ margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; \}\nbody \{ display:flex; align-items:center; justify-content:center; padding:24px; \}\n.card \{ width:100%; max-width:460px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; \}\n.brand \{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); margin-bottom:8px; \}\nh1 \{ font-size:24px; margin:0 0 10px; \}\np \{ color:var(--muted); line-height:1.5; margin:0 0 16px; font-size:14px; overflow-wrap:anywhere; \}\n.links \{ font-size:13px; color:var(--muted); display:flex; gap:14px; flex-wrap:wrap; \}\n.links a \{ color:var(--accent); text-decoration:none; \}\n</style>\n</head>\n<body>\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>@@TITLE@@</h1>\n <p>@@MESSAGE@@</p>\n <div class=\"links\"><a href=\"/\">Back to chat</a><a href=\"/login\">Log in</a><a href=\"/signup\">Sign up</a></div>\n</div>\n</body>\n</html>\n"
 }

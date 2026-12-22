@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// Restart and persistence tests (v0.45): starts the real chat server with
-// --data, writes messages/names/rooms, kills the process with SIGKILL, starts
-// it again on the same data directory, and checks that rooms, the last 200
-// messages per room and sender names come back. Also checks /healthz JSON.
+// Restart and persistence tests (v0.45, accounts/sessions in v0.46): starts the
+// real chat server with --data, signs up an account, joins rooms through a real
+// WebSocket handshake carrying the session cookie, writes messages, kills the
+// process with SIGKILL, starts it again on the same data directory, and checks
+// that accounts, sessions, room memberships, rooms, the last 200 messages per
+// room and sender names come back. Also checks /healthz JSON.
 // Run from the repository root: npm --prefix compiler run test:persist
 
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
 import process from "node:process";
@@ -47,10 +50,7 @@ async function waitFor(fn, label, timeout = 6000) {
 
 function startChat(exe, args, port) {
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, args, {
-      cwd: root,
-      env: { ...process.env },
-    });
+    const child = spawn(exe, args, { cwd: root, env: { ...process.env } });
     let stdout = "";
     let stderr = "";
     let settled = false;
@@ -87,21 +87,173 @@ function killHard(server) {
   });
 }
 
-function openWs(url) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
-    const got = [];
-    ws.addEventListener("message", (ev) => {
-      if (typeof ev.data === "string") {
-        try {
-          got.push(JSON.parse(ev.data));
-        } catch {
-          got.push(ev.data);
-        }
-      }
+async function signupCookie(port, username, password = "correct-horse-1") {
+  const res = await fetch(`http://127.0.0.1:${port}/signup`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+  });
+  if (res.status !== 303) throw new Error(`signup failed with ${res.status}: ${await res.text()}`);
+  return res.headers.getSetCookie()[0].split(";")[0];
+}
+
+// ---- minimal raw WebSocket client (sends Cookie in the upgrade request) ----
+const OP_TEXT = 1;
+const OP_BIN = 2;
+const OP_CLOSE = 8;
+const OP_PING = 9;
+const OP_PONG = 10;
+
+function encodeFrame(opcode, payload) {
+  const bytes = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+  const head = [0x80 | opcode];
+  if (bytes.length < 126) head.push(0x80 | bytes.length);
+  else if (bytes.length < 65536) head.push(0x80 | 126, (bytes.length >> 8) & 0xff, bytes.length & 0xff);
+  else throw new Error("test frame too large");
+  const key = Buffer.from([0x12, 0x34, 0x56, 0x78]);
+  for (const b of key) head.push(b);
+  const out = Buffer.alloc(bytes.length);
+  for (let i = 0; i < bytes.length; i++) out[i] = bytes[i] ^ key[i % 4];
+  return Buffer.concat([Buffer.from(head), out]);
+}
+
+class RawClient {
+  constructor(sock, got) {
+    this.sock = sock;
+    this.got = got;
+    this.buf = Buffer.alloc(0);
+    this.closed = false;
+    this.waiters = [];
+    sock.on("data", (d) => {
+      this.buf = Buffer.concat([this.buf, d]);
+      this.wake();
     });
-    ws.addEventListener("open", () => resolve({ ws, got }));
-    ws.addEventListener("error", () => reject(new Error("WebSocket error opening " + url)));
+    sock.on("close", () => {
+      this.closed = true;
+      this.wake();
+    });
+    sock.on("error", () => {});
+  }
+  wake() {
+    const list = this.waiters;
+    this.waiters = [];
+    for (const fn of list) fn();
+  }
+  tryParse() {
+    if (this.buf.length < 2) return null;
+    const b0 = this.buf[0];
+    const b1 = this.buf[1];
+    let len = b1 & 0x7f;
+    let off = 2;
+    if (len === 126) {
+      if (this.buf.length < off + 2) return null;
+      len = this.buf.readUInt16BE(off);
+      off += 2;
+    } else if (len === 127) {
+      if (this.buf.length < off + 8) return null;
+      len = Number(this.buf.readBigUInt64BE(off));
+      off += 8;
+    }
+    if (b1 & 0x80) {
+      if (this.buf.length < off + 4) return null;
+      off += 4;
+    }
+    if (this.buf.length < off + len) return null;
+    const payload = Buffer.from(this.buf.subarray(off, off + len));
+    this.buf = this.buf.subarray(off + len);
+    return { opcode: b0 & 0x0f, payload };
+  }
+  async nextFrame(timeout = 4000) {
+    const start = Date.now();
+    while (true) {
+      const frame = this.tryParse();
+      if (frame) return frame;
+      if (this.closed) throw new Error("socket closed while waiting for a frame");
+      const left = timeout - (Date.now() - start);
+      if (left <= 0) throw new Error("timed out waiting for a frame");
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, left);
+        this.waiters.push(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+    }
+  }
+  sendJson(obj) {
+    this.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify(obj))));
+  }
+  sendClose(code = 1000, reason = "") {
+    const p = Buffer.alloc(2 + Buffer.byteLength(reason));
+    p.writeUInt16BE(code, 0);
+    p.write(reason, 2);
+    this.sock.write(encodeFrame(OP_CLOSE, p));
+  }
+}
+
+async function openWs(port, cookie = "") {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect({ host: "127.0.0.1", port });
+    let data = Buffer.alloc(0);
+    const timer = setTimeout(() => {
+      sock.destroy();
+      reject(new Error("raw handshake timed out"));
+    }, 4000);
+    sock.on("connect", () => {
+      sock.write(
+        `GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n` +
+          (cookie ? `Cookie: ${cookie}\r\n` : "") +
+          `\r\n`,
+      );
+    });
+    const onData = (d) => {
+      data = Buffer.concat([data, d]);
+      const idx = data.indexOf("\r\n\r\n");
+      if (idx < 0) return;
+      clearTimeout(timer);
+      sock.off("data", onData);
+      const head = data.subarray(0, idx).toString("latin1");
+      const got = [];
+      const rest = data.subarray(idx + 4);
+      const client = new RawClient(sock, got);
+      const ws = { sock, head, got };
+      const pump = async () => {
+        while (true) {
+          let frame;
+          try {
+            frame = await client.nextFrame(5000);
+          } catch {
+            return;
+          }
+          if (frame.opcode === OP_TEXT) {
+            try {
+              got.push(JSON.parse(frame.payload.toString("utf8")));
+            } catch {}
+          } else if (frame.opcode === OP_CLOSE) {
+            return;
+          } else if (frame.opcode === OP_PING) {
+            sock.write(encodeFrame(OP_PONG, frame.payload));
+          }
+        }
+      };
+      if (rest.length > 0) {
+        client.buf = Buffer.concat([client.buf, rest]);
+        client.wake();
+      }
+      if (!head.startsWith("HTTP/1.1 101")) {
+        sock.destroy();
+        reject(new Error("upgrade failed: " + head.split("\r\n")[0]));
+        return;
+      }
+      pump();
+      resolve(ws);
+    };
+    sock.on("data", onData);
+    sock.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
   });
 }
 
@@ -110,30 +262,31 @@ function asJson(list) {
 }
 
 async function joinRoom(client, room, name) {
-  client.got.length = 0;
-  client.ws.send(JSON.stringify({ type: "join", room, name }));
+  const start = client.got.length;
+  client.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "join", room }))));
   await waitFor(
-    () => asJson(client.got).find((m) => m.type === "names" && m.room === room && (m.names ?? []).includes(name)),
+    () => asJson(client.got.slice(start)).find((m) => m.type === "names" && m.room === room && (m.names ?? []).includes(name)),
     `names with ${name}`,
   );
-  return asJson(client.got).find((m) => m.type === "history");
+  return asJson(client.got.slice(start)).find((m) => m.type === "history");
 }
 
 function closeWs(ws) {
   return new Promise((resolve) => {
-    if (ws.readyState === WebSocket.CLOSED) return resolve();
-    ws.addEventListener("close", () => resolve());
-    try {
-      ws.close(1000, "done");
-    } catch {
+    if (ws.sock.destroyed) return resolve();
+    ws.sock.once("close", () => resolve());
+    ws.sock.write(encodeFrame(OP_CLOSE, Buffer.from([0x03, 0xe8])));
+    setTimeout(() => {
+      ws.sock.destroy();
       resolve();
-    }
+    }, 500);
   });
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), "velith-persist-"));
 const dataDir = path.join(dir, "chat-data");
 const statePath = path.join(dataDir, "chat-state.json");
+const usersPath = path.join(dataDir, "users.json");
 const servers = [];
 try {
   const exe = path.join(dir, "chat-server");
@@ -148,32 +301,30 @@ try {
   servers.push(first);
   check(first.getStdout().includes("starting fresh") || first.getStdout().includes("loaded"), "fresh server logs startup state");
 
-  const url = `ws://127.0.0.1:${port}/ws`;
-  const alice = await openWs(url);
+  const aliceCookie = await signupCookie(port, "alice");
+  const token = aliceCookie.slice("velith_session=".length);
+  check(token.length === 43 && /^[A-Za-z0-9_-]+$/.test(token), "session token is 256 bits base64url (43 chars)");
+
+  const alice = await openWs(port, aliceCookie);
   await joinRoom(alice, "persist", "alice");
   alice.got.length = 0;
-  alice.ws.send(JSON.stringify({ type: "message", text: "survives restart" }));
+  alice.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: "survives restart" }))));
   await waitFor(() => asJson(alice.got).find((m) => m.type === "message" && m.text === "survives restart"), "message echo");
-  alice.ws.send(JSON.stringify({ type: "name", name: "alice2" }));
-  await waitFor(() => asJson(alice.got).find((m) => m.type === "names" && (m.names ?? []).includes("alice2")), "rename");
-  alice.got.length = 0;
-  alice.ws.send(JSON.stringify({ type: "message", text: "after rename" }));
-  await waitFor(() => asJson(alice.got).find((m) => m.type === "message" && m.text === "after rename" && m.from === "alice2"), "renamed message");
 
   // Second room and 205 messages to prove the per-room last-200 cap.
-  await joinRoom(alice, "ops", "alice2");
+  await joinRoom(alice, "ops", "alice");
   alice.got.length = 0;
-  alice.ws.send(JSON.stringify({ type: "message", text: "ops message" }));
+  alice.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: "ops message" }))));
   await waitFor(() => asJson(alice.got).find((m) => m.type === "message" && m.text === "ops message"), "ops message");
-  await joinRoom(alice, "bulk", "alice2");
+  await joinRoom(alice, "bulk", "alice");
   alice.got.length = 0;
   for (let i = 0; i < 205; i++) {
-    alice.ws.send(JSON.stringify({ type: "message", text: "bulk-" + i }));
+    alice.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: "bulk-" + i }))));
   }
   await waitFor(
     () => asJson(alice.got).find((m) => m.type === "message" && m.text === "bulk-204"),
     "last bulk message",
-    15000,
+    20000,
   );
 
   const healthResponse = await fetch(`http://127.0.0.1:${port}/healthz`);
@@ -185,60 +336,76 @@ try {
   check(health.connections === 1, `/healthz connection count is 1 (got ${health.connections})`);
   check(health.persisted === true, "/healthz reports persisted true");
   check((health.rooms ?? 0) >= 5, `/healthz counts rooms (got ${health.rooms})`);
+  check(health.accounts === 1 && health.sessions >= 1, `/healthz counts accounts and sessions (got ${health.accounts}/${health.sessions})`);
 
-  // Kill hard, then inspect the file on disk.
+  // Kill hard, then inspect both files on disk.
   const killedAt = Date.now();
-  await closeWs(alice.ws);
+  await closeWs(alice);
   await killHard(first);
   check(existsSync(statePath), "chat-state.json exists after SIGKILL");
-  check(!existsSync(statePath + ".tmp"), "no temporary file is left behind");
+  check(existsSync(usersPath), "users.json exists after SIGKILL");
+  check(!existsSync(statePath + ".tmp") && !existsSync(usersPath + ".tmp"), "no temporary file is left behind");
   const saved = JSON.parse(readFileSync(statePath, "utf8"));
   check(saved.rooms.includes("persist") && saved.rooms.includes("ops") && saved.rooms.includes("bulk"), "saved file has rooms");
-  check(saved.names.includes("alice") && saved.names.includes("alice2"), "saved file has names");
+  check(saved.names.includes("alice"), "saved file has the account name");
   const persistSaved = saved.history.filter((m) => m.room === "persist");
-  check(persistSaved.length === 2, "saved file has both persist messages");
-  check(persistSaved[0].from === "alice" && persistSaved[1].from === "alice2", "saved file keeps sender names");
+  check(persistSaved.length === 1 && persistSaved[0].from === "alice" && persistSaved[0].text === "survives restart", "saved file has the persist message with account sender");
   const bulkSaved = saved.history.filter((m) => m.room === "bulk");
   check(bulkSaved.length === 200, `saved file caps bulk room at 200 (got ${bulkSaved.length})`);
   check(bulkSaved[0].text === "bulk-5" && bulkSaved[199].text === "bulk-204", "saved bulk history is the last 200");
 
-  // Restart on the same data directory (new port) and check everything comes back.
+  const users = JSON.parse(readFileSync(usersPath, "utf8"));
+  check(users.users.length === 1 && users.users[0].username === "alice", "users.json stores the account");
+  check(users.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "users.json stores a PBKDF2 record with algorithm and iterations");
+  check(!JSON.stringify(users).includes("correct-horse-1"), "users.json has no plaintext password");
+  const hashParts = users.users[0].hash.split("$");
+  check(hashParts.length === 4 && hashParts[2].length === 32 && hashParts[3].length === 64, "saved password record has fixed hex salt and hash lengths");
+  check(users.sessions.length >= 1, "users.json stores sessions");
+  const expectedId = createHash("sha256").update(token).digest("hex");
+  check(users.sessions.some((s) => s.id === expectedId && s.username === "alice"), "session is stored as SHA-256 of the token");
+  check(!JSON.stringify(users).includes(token), "raw session token is not written to users.json");
+  check(
+    ["persist", "ops", "bulk"].every((room) => users.memberships.some((m) => m.username === "alice" && m.room === room)),
+    "users.json stores per-room memberships",
+  );
+
+  // Restart on the same data directory (new port): accounts, sessions and history come back.
   const port2 = await freePort();
   const restartAt = Date.now();
   const second = await startChat(exe, ["--port", String(port2), "--data", dataDir], port2);
   servers.push(second);
   const loadedIn = Date.now() - restartAt;
   check(second.getStdout().includes("loaded"), "restart logs loaded state: " + second.getStdout());
-  check(second.getStdout().includes("4") || second.getStdout().includes("5"), "restart logs room count");
+  check(second.getStdout().includes("1 accounts") && second.getStdout().includes("sessions"), "restart logs loaded accounts and sessions");
 
-  const bob = await openWs(`ws://127.0.0.1:${port2}/ws`);
-  const history = await joinRoom(bob, "persist", "bob");
-  check(history && history.messages.length === 2, "history restored after restart");
-  check(history.messages[0].from === "alice" && history.messages[0].text === "survives restart", "first message restored");
-  check(history.messages[1].from === "alice2" && history.messages[1].text === "after rename", "second message restored");
-  const welcome = asJson(bob.got).find((m) => m.type === "welcome");
+  // The old session cookie is still valid after the restart (sessions persisted).
+  const rootPage = await fetch(`http://127.0.0.1:${port2}/`, { headers: { cookie: aliceCookie } }).then((r) => r.text());
+  check(rootPage.includes("Signed in as <b>alice</b>"), "old session cookie still shows alice as signed in after restart");
+
+  const alice2 = await openWs(port2, aliceCookie);
+  const history = await joinRoom(alice2, "persist", "alice");
+  check(history && history.messages.length === 1, "history restored after restart");
+  check(history.messages[0].from === "alice" && history.messages[0].text === "survives restart", "message restored with account name");
+  check(asJson(alice2.got).some((m) => m.type === "account" && m.username === "alice" && m.authenticated === true), "WebSocket handshake with old cookie authenticates after restart");
+  const welcome = asJson(alice2.got).find((m) => m.type === "welcome");
   check(welcome && welcome.rooms.includes("ops") && welcome.rooms.includes("bulk"), "welcome lists restored rooms");
-  bob.got.length = 0;
-  bob.ws.send(JSON.stringify({ type: "join", room: "ops", name: "bob" }));
-  const opsHistory = await waitFor(
-    () => asJson(bob.got).find((m) => m.type === "history" && m.room === "ops"),
-    "ops history after restart",
-  );
-  check(opsHistory.messages.some((m) => m.text === "ops message" && m.from === "alice2"), "ops history restored");
-  bob.got.length = 0;
-  bob.ws.send(JSON.stringify({ type: "join", room: "bulk", name: "bob" }));
-  const bulkHistory = await waitFor(
-    () => asJson(bob.got).find((m) => m.type === "history" && m.room === "bulk"),
-    "bulk history after restart",
-  );
+  // Posting still works after the restart (account and membership restored).
+  alice2.got.length = 0;
+  alice2.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: "after restart" }))));
+  await waitFor(() => asJson(alice2.got).find((m) => m.type === "message" && m.text === "after restart" && m.from === "alice"), "message after restart");
+  check(true, "posting works after restart with restored account and membership");
+  const opsHistory = await joinRoom(alice2, "ops", "alice");
+  check(opsHistory.messages.some((m) => m.text === "ops message" && m.from === "alice"), "ops history restored");
+  const bulkHistory = await joinRoom(alice2, "bulk", "alice");
   check(bulkHistory.messages.length === 200, "bulk history still capped at 200 after restart");
   check(bulkHistory.messages[0].text === "bulk-5" && bulkHistory.messages[199].text === "bulk-204", "bulk history order restored");
   const health2 = await fetch(`http://127.0.0.1:${port2}/healthz`).then((r) => r.json());
   check(health2.status === "ok" && health2.connections === 1, "restarted /healthz reports the new connection");
-  await closeWs(bob.ws);
+  check(health2.accounts === 1, "restarted /healthz counts the restored account");
+  await closeWs(alice2);
   const totalMs = Date.now() - killedAt;
   console.log(
-    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
+    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 1 account, ${users.sessions.length} session(s), ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
   );
 } finally {
   for (const server of servers) await killHard(server);

@@ -24,6 +24,7 @@ export const NET_FUNCTIONS: Record<string, NetSpec> = {
   connect_timeout: { params: ["String", "Int", "Int"], ret: "Result<Int, String>" },
   listen: { params: ["String", "Int"], ret: "Result<Int, String>" },
   accept: { params: ["Int"], ret: "Result<Int, String>" },
+  peer_addr: { params: ["Int"], ret: "Result<String, String>" },
   read: { params: ["Int", "Int"], ret: "Result<String, String>" },
   read_bytes: { params: ["Int", "Int"], ret: "Result<List<Int>, String>" },
   write: { params: ["Int", "String"], ret: "Result<Int, String>" },

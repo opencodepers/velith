@@ -72,10 +72,10 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
   }
   const chatHtml = read("docs/chat.html");
   for (const needle of [
-    "Saved to disk",
+    "Guest reader",
     "chat-state.json",
     "--data",
-    "survives a restart",
+    "survive a restart",
     "needs the local server",
     "cannot connect",
     "ws://\" + location.hostname + \":8787/ws\"",
@@ -110,13 +110,13 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.45.0");
+  assert.equal(pkg.version, "0.46.0");
   assert.equal(pkg.scripts["test:persist"], "node ../scripts/test_persist.mjs");
   assert.ok(pkg.scripts.test.includes("test_persist.mjs"), "npm test includes test_persist.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.45.0"'), "driver VERSION is 0.45.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.45.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.45.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.45.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.46.0"'), "driver VERSION is 0.46.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.46.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.46.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.46.0"));
   const testWs = read("scripts/test_ws.mjs");
   for (const needle of ["origin_allowed", "slow client id=3 dropped", "healthyAMs", "healthz", "Origin: https://allowed.example"]) {
     assert.ok(testWs.includes(needle), `test_ws.mjs contains ${needle}`);
@@ -129,10 +129,10 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
   // Docs, history and spec.
   assert.ok(read("CHANGELOG.md").includes("## [0.45.0] - 2026-12-22"), "CHANGELOG has 0.45.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.44.0] - 2026-12-22"), "CHANGELOG keeps 0.44.0");
-  assert.ok(read("README.md").includes("v0.45.0"), "README is v0.45.0");
+  assert.ok(read("README.md").includes("v0.46.0"), "README is v0.46.0");
   assert.ok(read("TASKS.md").includes("v0.45.0 run it for real"), "TASKS records v0.45 work");
   assert.ok(read("TASKS.md").includes("Release v0.45.0"), "TASKS records Release v0.45.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.45.0)"), "PROGRESS is v0.45.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.46.0)"), "PROGRESS is v0.46.0");
   assert.ok(read("PROGRESS.md").includes("v0.45.0: run it for real"), "PROGRESS records v0.45 work");
   assert.ok(read("DECISIONS.md").includes("## D-0069:"), "DECISIONS records D-0069");
   const spec = read("docs/spec/22-production-server.md");
@@ -142,12 +142,12 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
   assert.equal(read("docs/spec/22-production-server.md"), read("docs/docs/spec/22-production-server.md"), "spec chapter 22 mirror matches");
   assert.ok(read("docs/spec/README.md").includes("22-production-server.md"), "spec README lists chapter 22");
   assert.ok(read("docs/ws.html").includes("ws_origin_allowed"), "ws docs mention origin allowlist");
-  assert.ok(read("docs/ws.html").includes("48 checks"), "ws docs record 48 checks");
+  assert.ok(read("docs/ws.html").includes("51 checks"), "ws docs record 51 checks");
   assert.ok(read("docs/ws.html").includes("chat-state.json"), "ws docs mention persistence file");
   const wsPage = read("docs/ws.html");
   assert.ok(!wsPage.includes("No origin checking"), "ws docs no longer claim no origin checking");
   assert.ok(!wsPage.includes("memory only"), "ws docs no longer claim memory-only history");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.45.0"), "start page is v0.45.0");
-  assert.ok(read("docs/deploy.html").includes("v0.45.0"), "deploy page is v0.45.0");
+  assert.ok(start.includes("v0.46.0"), "start page is v0.46.0");
+  assert.ok(read("docs/deploy.html").includes("v0.46.0"), "deploy page is v0.46.0");
 });

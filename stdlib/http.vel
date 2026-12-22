@@ -27,6 +27,9 @@ struct Request {
     version: String,
     headers: Map<String, String>,
     body: String,
+    // Peer IP address from getpeername, for per-IP rate limits. Empty for a
+    // request parsed only from bytes with parse_request.
+    remote_addr: String,
 }
 
 struct Response {
@@ -109,6 +112,7 @@ struct WsPeer {
     transport: WsPeerTransport,
     path: String,
     protocol: String,
+    headers: Map<String, String>,
     inbox: List<ws::Message>,
     outbox: List<List<Int>>,
     out_offset: List<Int>,
@@ -127,6 +131,7 @@ struct WsConn {
     hub: WsHub,
     closed: List<Bool>,
     path: String,
+    headers: Map<String, String>,
 }
 
 struct WsRoute {
@@ -372,10 +377,18 @@ fn ws_peer_queue_close(hub: WsHub, idx: Int, code: Int, reason: String) -> Bool 
 fn ws_make_conn(hub: WsHub, id: Int) -> WsConn {
     let idx = ws_peer_index(hub, id)
     if idx < 0 {
-        return WsConn { id: id, inbox: [], hub: hub, closed: [true], path: "" }
+        let empty: Map<String, String> = Map::new()
+        return WsConn { id: id, inbox: [], hub: hub, closed: [true], path: "", headers: empty }
     }
     let peer = hub.peers[idx]
-    return WsConn { id: id, inbox: peer.inbox, hub: hub, closed: peer.closed, path: peer.path }
+    return WsConn {
+        id: id,
+        inbox: peer.inbox,
+        hub: hub,
+        closed: peer.closed,
+        path: peer.path,
+        headers: peer.headers,
+    }
 }
 
 fn ws_invoke(routes: List<WsRoute>, hub: WsHub, id: Int) {
@@ -424,6 +437,17 @@ fn (conn: WsConn) close_peer(id: Int, code: Int, reason: String) -> Bool {
 
 fn (conn: WsConn) is_closed() -> Bool {
     return conn.closed[0]
+}
+
+/// A request header captured at the WebSocket upgrade (for example `cookie`
+/// or `origin`). Header names are lower case.
+fn (conn: WsConn) header(name: String) -> String {
+    return conn.headers.get_or(lower(trim(name)), "")
+}
+
+/// A cookie from the WebSocket upgrade request, or "" when absent.
+fn (conn: WsConn) cookie(name: String) -> String {
+    return parse_cookie_header(conn.header("cookie")).get_or(name, "")
 }
 
 fn (conn: WsConn) send_text(text: String) -> Result<Bool, String> {
@@ -558,6 +582,7 @@ fn ws_try_upgrade(
         transport: transport,
         path: request.path,
         protocol: hs.protocol,
+        headers: request.headers,
         inbox: [],
         outbox: [],
         out_offset: [0],
@@ -789,8 +814,20 @@ fn status_text(code: Int) -> String {
     if code == 204 {
         return "No Content"
     }
+    if code == 301 {
+        return "Moved Permanently"
+    }
+    if code == 302 {
+        return "Found"
+    }
+    if code == 303 {
+        return "See Other"
+    }
     if code == 400 {
         return "Bad Request"
+    }
+    if code == 401 {
+        return "Unauthorized"
     }
     if code == 403 {
         return "Forbidden"
@@ -800,6 +837,12 @@ fn status_text(code: Int) -> String {
     }
     if code == 405 {
         return "Method Not Allowed"
+    }
+    if code == 409 {
+        return "Conflict"
+    }
+    if code == 429 {
+        return "Too Many Requests"
     }
     if code == 500 {
         return "Internal Server Error"
@@ -870,6 +913,7 @@ fn parse_head(head: String) -> Result<Request, String> {
             version: version,
             headers: headers,
             body: "",
+            remote_addr: "",
         },
     )
 }
@@ -891,6 +935,7 @@ fn parse_request(raw: String) -> Result<Request, String> {
             version: request.version,
             headers: request.headers,
             body: body,
+            remote_addr: "",
         },
     )
 }
@@ -982,12 +1027,486 @@ fn read_request(stream: Int) -> Result<Request, String> {
             version: request.version,
             headers: request.headers,
             body: body,
+            remote_addr: "",
         },
     )
 }
 
 fn (request: Request) header(name: String) -> String {
     return request.headers.get_or(lower(trim(name)), "")
+}
+
+// ---- cookies and forms (v0.46) ----
+/// A Set-Cookie description. Defaults: Path=/, HttpOnly on, SameSite=Lax,
+/// Secure off, no Domain, no Max-Age. Use the with_* methods to change them.
+struct Cookie {
+    name: String,
+    value: String,
+    path: String,
+    domain: String,
+    same_site: String,
+    secure: Bool,
+    http_only: Bool,
+    max_age: Int,
+}
+
+fn cookie(name: String, value: String) -> Cookie {
+    return Cookie {
+        name: name,
+        value: value,
+        path: "/",
+        domain: "",
+        same_site: "Lax",
+        secure: false,
+        http_only: true,
+        max_age: -1,
+    }
+}
+
+fn (c: Cookie) with_http_only(on: Bool) -> Cookie {
+    return Cookie {
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        domain: c.domain,
+        same_site: c.same_site,
+        secure: c.secure,
+        http_only: on,
+        max_age: c.max_age,
+    }
+}
+
+fn (c: Cookie) with_secure(on: Bool) -> Cookie {
+    return Cookie {
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        domain: c.domain,
+        same_site: c.same_site,
+        secure: on,
+        http_only: c.http_only,
+        max_age: c.max_age,
+    }
+}
+
+/// SameSite mode: "Strict" or "Lax" (case-insensitive). Any other value is
+/// rejected when the header is built.
+fn (c: Cookie) with_same_site(mode: String) -> Cookie {
+    return Cookie {
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        domain: c.domain,
+        same_site: mode,
+        secure: c.secure,
+        http_only: c.http_only,
+        max_age: c.max_age,
+    }
+}
+
+fn (c: Cookie) with_path(path: String) -> Cookie {
+    return Cookie {
+        name: c.name,
+        value: c.value,
+        path: path,
+        domain: c.domain,
+        same_site: c.same_site,
+        secure: c.secure,
+        http_only: c.http_only,
+        max_age: c.max_age,
+    }
+}
+
+fn (c: Cookie) with_domain(domain: String) -> Cookie {
+    return Cookie {
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        domain: domain,
+        same_site: c.same_site,
+        secure: c.secure,
+        http_only: c.http_only,
+        max_age: c.max_age,
+    }
+}
+
+/// Max-Age in seconds. 0 asks the browser to delete the cookie; a negative
+/// value omits Max-Age.
+fn (c: Cookie) with_max_age(seconds: Int) -> Cookie {
+    return Cookie {
+        name: c.name,
+        value: c.value,
+        path: c.path,
+        domain: c.domain,
+        same_site: c.same_site,
+        secure: c.secure,
+        http_only: c.http_only,
+        max_age: seconds,
+    }
+}
+
+fn cookie_name_valid(name: String) -> Bool {
+    if len(name) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(name) {
+        let b = byte_at(name, i)
+        let ok = b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 95 ||
+            b == 45 ||
+            b == 46 ||
+            b == 126
+        if !ok {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn cookie_value_valid(value: String) -> Bool {
+    var i = 0
+    while i < len(value) {
+        let b = byte_at(value, i)
+        if b < 33 || b > 126 || b == 59 || b == 44 || b == 34 || b == 92 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn cookie_attribute_valid(text: String) -> Bool {
+    var i = 0
+    while i < len(text) {
+        let b = byte_at(text, i)
+        if b < 32 || b == 127 || b == 59 || b == 13 || b == 10 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+/// Build the Set-Cookie header value. Empty header text is never returned:
+/// invalid names, values, paths, domains or SameSite modes give an error.
+fn (c: Cookie) header() -> Result<String, String> {
+    if !cookie_name_valid(c.name) {
+        return Result::Err("cookie: invalid name `" + c.name + "`")
+    }
+    if !cookie_value_valid(c.value) {
+        return Result::Err("cookie: invalid value for `" + c.name + "`")
+    }
+    var same = lower(trim(c.same_site))
+    if same == "strict" {
+        same = "Strict"
+    } else if same == "lax" {
+        same = "Lax"
+    } else {
+        return Result::Err("cookie: SameSite must be Lax or Strict (got `" + c.same_site + "`)")
+    }
+    if len(c.path) > 0 && !cookie_attribute_valid(c.path) {
+        return Result::Err("cookie: invalid Path for `" + c.name + "`")
+    }
+    if len(c.domain) > 0 && !cookie_attribute_valid(c.domain) {
+        return Result::Err("cookie: invalid Domain for `" + c.name + "`")
+    }
+    var out = c.name + "=" + c.value
+    if len(c.path) > 0 {
+        out = out + "; Path=" + c.path
+    }
+    if len(c.domain) > 0 {
+        out = out + "; Domain=" + c.domain
+    }
+    if c.max_age >= 0 {
+        out = out + "; Max-Age=" + from_int(c.max_age)
+    }
+    if c.http_only {
+        out = out + "; HttpOnly"
+    }
+    if c.secure {
+        out = out + "; Secure"
+    }
+    out = out + "; SameSite=" + same
+    return Result::Ok(out)
+}
+
+/// Add a Set-Cookie header to a response. Several cookies can be added; the
+/// serializer writes one Set-Cookie line for each.
+fn with_cookie(resp: Response, header_value: String) -> Response {
+    let existing = resp.headers.get_or("set-cookie", "")
+    if len(existing) == 0 {
+        resp.headers.insert("set-cookie", header_value)
+    } else {
+        resp.headers.insert("set-cookie", existing + "\n" + header_value)
+    }
+    return resp
+}
+
+/// Parse a Cookie request header into a map. Pairs are separated by `;`;
+/// spaces around names and values are trimmed and surrounding double quotes
+/// are removed. Malformed pairs without `=` are ignored. When a name appears
+/// twice, the first value wins (browsers send the most specific path first).
+fn parse_cookie_header(text: String) -> Map<String, String> {
+    let cookies: Map<String, String> = Map::new()
+    let parts = split(text, ";")
+    var i = 0
+    while i < len(parts) {
+        let part = trim(parts[i])
+        let eq = index_of(part, "=")
+        if eq > 0 {
+            let name = trim(slice(part, 0, eq))
+            var value = trim(slice(part, eq + 1, len(part)))
+            if len(value) >= 2 && starts_with(value, "\"") && ends_with(value, "\"") {
+                value = slice(value, 1, len(value) - 1)
+            }
+            if len(name) > 0 && !cookies.contains(name) {
+                cookies.insert(name, value)
+            }
+        }
+        i = i + 1
+    }
+    return cookies
+}
+
+fn (request: Request) cookies() -> Map<String, String> {
+    return parse_cookie_header(request.header("cookie"))
+}
+
+fn (request: Request) cookie(name: String) -> String {
+    return request.cookies().get_or(name, "")
+}
+
+/// One parsed form field. Repeated keys stay as separate fields in order.
+struct FormField {
+    key: String,
+    value: String,
+}
+
+struct Form {
+    fields: List<FormField>,
+}
+
+fn form_default_cap() -> Int {
+    return 16384
+}
+
+fn form_hex_value(code: Int) -> Int {
+    if code >= 48 && code <= 57 {
+        return code - 48
+    }
+    if code >= 65 && code <= 70 {
+        return code - 55
+    }
+    if code >= 97 && code <= 102 {
+        return code - 87
+    }
+    return -1
+}
+
+fn form_utf8_to_string(bytes: List<Int>) -> Result<String, String> {
+    var out = ""
+    var i = 0
+    let n = len(bytes)
+    while i < n {
+        let b = bytes[i]
+        if b < 128 {
+            out = out + from_codepoint(b)
+            i = i + 1
+        } else if b >= 194 && b <= 223 {
+            if i + 1 >= n {
+                return Result::Err("form: truncated UTF-8 sequence")
+            }
+            let b1 = bytes[i + 1]
+            if b1 < 128 || b1 > 191 {
+                return Result::Err("form: invalid UTF-8 continuation byte")
+            }
+            out = out + from_codepoint((b - 192) * 64 + (b1 - 128))
+            i = i + 2
+        } else if b >= 224 && b <= 239 {
+            if i + 2 >= n {
+                return Result::Err("form: truncated UTF-8 sequence")
+            }
+            let b1 = bytes[i + 1]
+            let b2 = bytes[i + 2]
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 {
+                return Result::Err("form: invalid UTF-8 continuation byte")
+            }
+            if b == 224 && b1 < 160 {
+                return Result::Err("form: overlong UTF-8 sequence")
+            }
+            if b == 237 && b1 > 159 {
+                return Result::Err("form: UTF-8 surrogate code point")
+            }
+            out = out + from_codepoint((b - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128))
+            i = i + 3
+        } else if b >= 240 && b <= 244 {
+            if i + 3 >= n {
+                return Result::Err("form: truncated UTF-8 sequence")
+            }
+            let b1 = bytes[i + 1]
+            let b2 = bytes[i + 2]
+            let b3 = bytes[i + 3]
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+                return Result::Err("form: invalid UTF-8 continuation byte")
+            }
+            if b == 240 && b1 < 144 {
+                return Result::Err("form: overlong UTF-8 sequence")
+            }
+            if b == 244 && b1 > 143 {
+                return Result::Err("form: UTF-8 code point out of range")
+            }
+            let cp = (b - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 4
+        } else {
+            return Result::Err("form: invalid UTF-8 leading byte")
+        }
+    }
+    return Result::Ok(out)
+}
+
+/// Strict percent decoding for one form component: `+` becomes a space and
+/// `%XX` needs two hex digits. A bad escape, a NUL byte or invalid UTF-8 is an
+/// error with a clear reason; nothing is decoded silently past a bad byte.
+fn form_decode_component(text: String, plus_as_space: Bool) -> Result<String, String> {
+    var bytes: List<Int> = []
+    var i = 0
+    let n = len(text)
+    while i < n {
+        let b = byte_at(text, i)
+        if b == 43 && plus_as_space {
+            push(bytes, 32)
+            i = i + 1
+        } else if b == 37 {
+            if i + 2 >= n {
+                return Result::Err("form: truncated percent escape at index " + from_int(i))
+            }
+            let hi = form_hex_value(byte_at(text, i + 1))
+            let lo = form_hex_value(byte_at(text, i + 2))
+            if hi < 0 || lo < 0 {
+                return Result::Err("form: bad percent escape at index " + from_int(i))
+            }
+            let decoded = hi * 16 + lo
+            if decoded == 0 {
+                return Result::Err("form: NUL byte is not allowed at index " + from_int(i))
+            }
+            push(bytes, decoded)
+            i = i + 3
+        } else {
+            push(bytes, b)
+            i = i + 1
+        }
+    }
+    return form_utf8_to_string(bytes)
+}
+
+/// Parse an application/x-www-form-urlencoded body. `max_bytes` caps the raw
+/// body size in bytes (use form_default_cap() or request.form(cap)). Fields
+/// keep wire order, repeated keys stay separate, and `first`/`values` read
+/// them. Empty segments (`a=1&&b=2`), empty names and an empty body segment
+/// are errors.
+fn parse_form(body: String, max_bytes: Int) -> Result<Form, String> {
+    if max_bytes < 1 {
+        return Result::Err("form: size cap must be positive")
+    }
+    if len(body) > max_bytes {
+        return Result::Err(
+            "form: body is " + from_int(len(body)) + " bytes, over the " + from_int(max_bytes) +
+                " byte cap",
+        )
+    }
+    let fields: List<FormField> = []
+    if len(body) == 0 {
+        return Result::Ok(Form { fields: fields })
+    }
+    let parts = split(body, "&")
+    var i = 0
+    while i < len(parts) {
+        let part = parts[i]
+        if len(part) == 0 {
+            return Result::Err("form: empty field at index " + from_int(i))
+        }
+        let eq = index_of(part, "=")
+        var raw_key = part
+        var raw_value = ""
+        if eq >= 0 {
+            raw_key = slice(part, 0, eq)
+            raw_value = slice(part, eq + 1, len(part))
+        }
+        if len(raw_key) == 0 {
+            return Result::Err("form: empty field name at index " + from_int(i))
+        }
+        let key = form_decode_component(raw_key, true)?
+        let value = form_decode_component(raw_value, true)?
+        if len(key) == 0 {
+            return Result::Err("form: empty field name at index " + from_int(i))
+        }
+        push(fields, FormField { key: key, value: value })
+        i = i + 1
+    }
+    return Result::Ok(Form { fields: fields })
+}
+
+/// Parse a form body from a Request after checking Content-Type. A body over
+/// the cap is rejected before any decoding.
+fn (request: Request) form(max_bytes: Int) -> Result<Form, String> {
+    let content_type = lower(trim(request.header("content-type")))
+    let kind = trim(split(content_type, ";")[0])
+    if kind != "application/x-www-form-urlencoded" {
+        return Result::Err(
+            "form: expected content-type application/x-www-form-urlencoded (got `" +
+                trim(request.header("content-type")) +
+                "`)",
+        )
+    }
+    return parse_form(request.body, max_bytes)
+}
+
+fn (form: Form) first(key: String) -> String {
+    var i = 0
+    while i < len(form.fields) {
+        if form.fields[i].key == key {
+            return form.fields[i].value
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn (form: Form) has(key: String) -> Bool {
+    var i = 0
+    while i < len(form.fields) {
+        if form.fields[i].key == key {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn (form: Form) count(key: String) -> Int {
+    var n = 0
+    var i = 0
+    while i < len(form.fields) {
+        if form.fields[i].key == key {
+            n = n + 1
+        }
+        i = i + 1
+    }
+    return n
+}
+
+fn (form: Form) values(key: String) -> List<String> {
+    var out: List<String> = []
+    var i = 0
+    while i < len(form.fields) {
+        if form.fields[i].key == key {
+            push(out, form.fields[i].value)
+        }
+        i = i + 1
+    }
+    return out
 }
 
 fn request_json(request: Request) -> Result<json::Json, String> {
@@ -1067,7 +1586,18 @@ fn serialize_response_mode(resp: Response, keep_alive: Bool, method: String) -> 
     }
     for key in resp.headers.keys() {
         if key != "content-length" && key != "connection" && key != "transfer-encoding" {
-            out = out + key + ": " + resp.headers.get_or(key, "") + "\r\n"
+            if key == "set-cookie" {
+                let lines = split(resp.headers.get_or(key, ""), "\n")
+                var li = 0
+                while li < len(lines) {
+                    if len(trim(lines[li])) > 0 {
+                        out = out + "set-cookie: " + trim(lines[li]) + "\r\n"
+                    }
+                    li = li + 1
+                }
+            } else {
+                out = out + key + ": " + resp.headers.get_or(key, "") + "\r\n"
+            }
         }
     }
     if chunked {
@@ -1102,7 +1632,18 @@ fn serialize_response(resp: Response) -> String {
     }
     for key in resp.headers.keys() {
         if key != "content-length" && key != "connection" {
-            out = out + key + ": " + resp.headers.get_or(key, "") + "\r\n"
+            if key == "set-cookie" {
+                let lines = split(resp.headers.get_or(key, ""), "\n")
+                var li = 0
+                while li < len(lines) {
+                    if len(trim(lines[li])) > 0 {
+                        out = out + "set-cookie: " + trim(lines[li]) + "\r\n"
+                    }
+                    li = li + 1
+                }
+            } else {
+                out = out + key + ": " + resp.headers.get_or(key, "") + "\r\n"
+            }
         }
     }
     out = out + "content-length: " + from_int(len(resp.body)) + "\r\n"
@@ -1233,7 +1774,15 @@ fn server_poll_ms() -> Int {
 
 fn empty_request() -> Request {
     let headers: Map<String, String> = Map::new()
-    return Request { method: "", path: "", query: "", version: "", headers: headers, body: "" }
+    return Request {
+        method: "",
+        path: "",
+        query: "",
+        version: "",
+        headers: headers,
+        body: "",
+        remote_addr: "",
+    }
 }
 
 fn find_client(streams: List<Int>, fd: Int) -> Int {
@@ -1389,6 +1938,11 @@ fn plain_handle_buffer(
         return
     }
     let body = slice(updated, body_start, body_start + length)
+    let peer_result = net::peer_addr(streams[idx])
+    let peer = match peer_result {
+        Result::Ok(value) => value,
+        Result::Err(_) => "unknown",
+    }
     let complete = Request {
         method: request.method,
         path: request.path,
@@ -1396,6 +1950,7 @@ fn plain_handle_buffer(
         version: request.version,
         headers: request.headers,
         body: body,
+        remote_addr: peer,
     }
     var keep = false
     if s.keep_alive {
@@ -3237,6 +3792,11 @@ fn https_handle_buffer(
         return
     }
     let body = slice(updated, body_start, body_start + length)
+    let peer_result = net::peer_addr(conns[idx].fd)
+    let peer = match peer_result {
+        Result::Ok(value) => value,
+        Result::Err(_) => "unknown",
+    }
     let complete = Request {
         method: request.method,
         path: request.path,
@@ -3244,6 +3804,7 @@ fn https_handle_buffer(
         version: request.version,
         headers: request.headers,
         body: body,
+        remote_addr: peer,
     }
     var keep = false
     if server.keep_alive {

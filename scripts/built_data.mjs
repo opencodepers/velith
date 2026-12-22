@@ -241,8 +241,8 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Chat app + server",
       kind: "Native server + Web app",
       description:
-        "A two-tab chat: examples/chat-server/main.vel serves the UI, /healthz and /ws with std/http and std/ws, persists rooms and the last 200 messages per room to chat-state.json, and demos/chat.vel runs as chat.wasm in the page using the browser WebSocket APIs.",
-      sources: ["examples/chat-server/main.vel", "demos/chat.vel", "stdlib/ws.vel", "stdlib/http.vel"],
+        "An account-backed chat: examples/chat-server/main.vel serves the chat UI, signup/login pages, /healthz and /ws with std/http, std/ws and std/auth; accounts, PBKDF2 password records, hashed sessions and memberships live in users.json, rooms and the last 200 messages per room in chat-state.json. demos/chat.vel runs as chat.wasm in the page as a read-only guest using the browser WebSocket APIs.",
+      sources: ["examples/chat-server/main.vel", "demos/chat.vel", "stdlib/ws.vel", "stdlib/http.vel", "stdlib/auth.vel"],
       compilations: [
         {
           label: "examples/chat-server/main.vel (with std/http and std/ws)",
@@ -252,12 +252,12 @@ export function buildBuiltData(root = defaultRoot) {
         },
         wasmArtifact("chat"),
       ],
-      features: ["std/ws RFC 6455", "server.ws upgrade", "web::ws_open", "JSON rooms & history", "closures", "wss/TLS"],
+      features: ["std/ws RFC 6455", "std/auth PBKDF2 + sessions", "session cookie", "web::ws_open", "JSON rooms & history", "wss/TLS"],
       liveNote:
-        "The page chat.html runs, but GitHub Pages cannot run the WebSocket server, so it shows a visible cannot-connect state with the two local commands. Run velith run examples/chat-server/main.vel and a local docs server to use two tabs; history survives a restart in chat-state.json behind --data.",
+        "The page chat.html runs, but GitHub Pages cannot run the WebSocket server, so it shows a visible cannot-connect state with the two local commands. Run velith run examples/chat-server/main.vel and open http://127.0.0.1:8787/ for signup, login and posting; the docs page is a read-only guest client. Accounts, sessions and history survive a restart in users.json and chat-state.json behind --data.",
       more: { href: "chat.html", label: "Open the chat page (needs the local server)" },
       proves:
-        "Velith can host a real WebSocket server and a browser client written in the same language, with rooms, history and live messages between two tabs.",
+        "Velith can host an account-backed WebSocket app: signup, login, HttpOnly session cookies, PBKDF2 passwords, per-room membership, persisted history and live messages.",
     },
     {
       id: "weather",

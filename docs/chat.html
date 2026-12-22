@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chat app · Velith</title>
-  <meta name="description" content="A two-tab chat app written in Velith. The page runs chat.wasm and connects with the browser WebSocket API in the Wasm web runtime; the server is examples/chat-server/main.vel.">
+  <meta name="description" content="The account-backed Velith chat app: examples/chat-server/main.vel serves signup, login, logout and /ws with std/auth sessions; docs/chat.html runs chat.wasm as a read-only guest client using the browser WebSocket API.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -59,6 +59,7 @@
     <div class="top-right">
       <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
       <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only" href="auth.html">Accounts</a>
       <a class="pill-btn wide-only" href="index.html">Demos</a>
       <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
       <a class="pill-btn wide-only" href="editors.html">Editors</a>
@@ -70,39 +71,35 @@
   </header>
 
   <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">App / Built in Velith</p>
-    <h1 class="display">Two tabs, <em>one room.</em></h1>
-    <p class="lead">This page runs <code>chat.wasm</code>. It opens a real WebSocket with <code>web::ws_open</code> and sends JSON text through <code>web::ws_send_text</code>. The server is the Velith program in <code>examples/chat-server/main.vel</code>, built on <code>std/http</code> and <code>std/ws</code>.</p>
-    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">chat.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a> · <a href="ws.html">WebSockets docs</a> · <a href="playground.html">open the playground</a></p>
+    <p class="kicker">App / Built in Velith · v0.46.0</p>
+    <h1 class="display">Accounts, <em>then chat.</em></h1>
+    <p class="lead">The chat server is now an account-backed app: one native binary serves the chat UI, signup and login pages, logout and the WebSocket endpoint. Accounts, PBKDF2 password records and hashed session tokens live in <code>users.json</code>; a signed-in browser sends its HttpOnly cookie on page requests and on the WebSocket handshake. This page runs <code>chat.wasm</code> as a <b>read-only guest</b>: the login cookie belongs to the server origin (port 8787), so this Wasm client on another origin can read rooms and history but cannot post. Open <code>http://127.0.0.1:8787/</code> for signup, login and posting.</p>
+    <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">chat.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="auth.html">Accounts and auth</a> · <a href="ws.html">WebSockets docs</a> · <a href="playground.html">open the playground</a></p>
 
     <div class="tool-grid chat-layout">
       <aside class="tool-card chat-side" aria-labelledby="rooms-title">
         <div class="tool-head">
           <span class="label" id="rooms-title">Rooms</span>
-          <span class="meta">Saved to disk</span>
-        </div>
-        <div class="chat-field">
-          <label for="chat-name">Your name</label>
-          <input id="chat-name" class="chat-name-field" type="text" value="guest" maxlength="24" autocomplete="off">
+          <span class="meta">Guest reader</span>
         </div>
         <div id="chat-rooms" class="chat-rooms" role="group" aria-label="Chat rooms"></div>
         <button id="chat-reconnect" class="btn ghost" type="button">Reconnect</button>
-        <p class="app-hint">Rooms, names and the last 200 messages per room are saved to disk in <code>chat-state.json</code> inside the data directory: <code>--data &lt;dir&gt;</code> (default <code>.velith-chat</code>). History survives a server restart. A slow client is dropped after 64 queued frames or 256 KiB.</p>
+        <p class="app-hint">This page has no name field any more: names come from accounts. Guests read rooms and the last 200 messages per room, stored in <code>chat-state.json</code> under <code>--data &lt;dir&gt;</code> (default <code>.velith-chat</code>); accounts, sessions and room memberships live in <code>users.json</code>. History, accounts and sessions survive a restart. To post, open the server's own UI at <code>http://127.0.0.1:8787/</code> and sign up or log in. A slow client is dropped after 64 queued frames or 256 KiB.</p>
       </aside>
 
       <section class="tool-card chat-main" aria-labelledby="chat-title">
         <div class="tool-head">
           <span class="label" id="chat-title">Chat</span>
-          <span class="meta">Wasm + WebSocket</span>
+          <span class="meta">Wasm guest + WebSocket</span>
         </div>
         <input id="chat-server-url" class="chat-server-url" type="hidden" value="ws://127.0.0.1:8787/ws">
         <p id="chat-status" class="chat-status" role="status" aria-live="polite">Loading chat.wasm...</p>
         <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-label="Messages"></div>
         <div class="chat-compose">
-          <input id="chat-input" class="chat-input-field" type="text" placeholder="Write a message..." autocomplete="off" maxlength="2000" aria-label="Message">
+          <input id="chat-input" class="chat-input-field" type="text" placeholder="Guest read only: open 127.0.0.1:8787 to sign up or log in" autocomplete="off" maxlength="2000" aria-label="Message">
           <button id="chat-send" class="btn accent" type="button">Send</button>
         </div>
-        <p class="app-hint">Press Enter or Send. Open this page in two tabs (or two browsers) to see each message arrive live. Change a name to see the join/rename notice.</p>
+        <p class="app-hint">Press Enter or Send. As a guest the server answers posting with <code>log in to post</code>. Sign up or log in on the server UI at <code>http://127.0.0.1:8787/</code>; two signed-in tabs there see each message arrive live under their account names, and room membership is saved with the account. Names cannot be changed from the client.</p>
       </section>
     </div>
 
@@ -113,15 +110,17 @@
       </div>
       <p class="app-hint" style="margin-top:0">This page needs the local server: it is served from GitHub Pages, which cannot run the WebSocket server, so the socket cannot connect here. In the terminal, from the repository root, run these two commands and open the local URL in two tabs:</p>
       <pre class="chat-commands"><code>velith run examples/chat-server/main.vel
-python3 -m http.server 3000 --directory docs</code></pre>
-      <p class="app-hint">Then open <code>http://localhost:3000/chat.html</code> in two tabs. The server listens on <code>ws://127.0.0.1:8787/ws</code> and also serves a plain HTML chat at <code>http://127.0.0.1:8787/</code>. Rooms, names and the last 200 messages per room are stored in <code>.velith-chat/chat-state.json</code> (change it with <code>--data &lt;dir&gt;</code>); they are loaded when the server starts, so history survives a restart. <code>GET /healthz</code> returns JSON status with the current connection count.</p>
-      <img class="chat-shot" src="assets/chat-two-tabs.png" alt="Two browser tabs of the Velith chat app: one sends a message and the other shows it in the same room." loading="lazy">
-      <p class="app-hint">Screenshot: two browser tabs connected to the local <code>examples/chat-server/main.vel</code> server, captured by the Playwright test.</p>
+# open http://127.0.0.1:8787/ and use /signup or /login
+python3 -m http.server 3000 --directory docs
+# open http://localhost:3000/chat.html for this guest reader</code></pre>
+      <p class="app-hint">The server listens on <code>http://127.0.0.1:8787/</code> (WebSocket <code>ws://127.0.0.1:8787/ws</code>), serves the account UI and signup/login pages from the same binary, and accepts <code>POST /signup</code>, <code>POST /login</code> and <code>POST /logout</code>. Accounts, PBKDF2 password records, hashed session tokens and memberships are stored in <code>.velith-chat/users.json</code>; rooms and the last 200 messages per room in <code>.velith-chat/chat-state.json</code> (change the directory with <code>--data &lt;dir&gt;</code>). Both survive a restart, sessions included. <code>GET /healthz</code> returns JSON status with <code>connections</code>, <code>accounts</code> and <code>sessions</code>. Before exposing this publicly, read <a href="auth.html">what is NOT protected</a>.</p>
+      <img class="chat-shot" src="assets/chat-accounts.png" alt="The account-backed Velith chat UI in a real browser: signed in as browseruser, #lobby selected, with a posted message by browseruser." loading="lazy">
+      <p class="app-hint">Screenshot: the server's own account UI in a real Chromium browser through the preview proxy, signed in with the HttpOnly session cookie and connected over WebSocket. The message appears under the account name <code>browseruser</code>.</p>
     </section>
 
     <footer class="foot">
       <span>velith app · prose that runs</span>
-      <span><a href="ws.html">WebSockets</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS server</a> · <a href="deploy.html">Deploy guide</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      <span><a href="auth.html">Accounts and auth</a> · <a href="ws.html">WebSockets</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS server</a> · <a href="deploy.html">Deploy guide</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 
