@@ -3,10 +3,12 @@
 import { CompileError, err, type Pos } from "./diagnostics.ts";
 import { TENSOR_PREFIX, isTensorTypeName } from "./tensor.ts";
 import type {
+  BindPattern,
   BinaryOp,
   Block,
   Expr,
   FnDecl,
+  FnExpr,
   IfStmt,
   IntLit,
   MatchArm,
@@ -28,6 +30,7 @@ import {
   listType,
   mapType,
   setType,
+  tupleType,
   paramType,
   primType,
   resetTypeIds,
@@ -94,6 +97,14 @@ export interface CheckResult {
   tensorShapes: Map<Expr, number[]>;
   /** Tensor operator lowering for binary expressions (add/sub/mul/div/scale/scale_rev). */
   tensorBinary: Map<Expr, string>;
+  /** Signature of each anonymous function expression. */
+  lambdaSigs: Map<Expr, FnSig>;
+  /** Bound method value used as a function expression. */
+  methodRefs: Map<Expr, FnSig>;
+  /** Built-in used as a function value, with its concrete function type. */
+  builtinValues: Map<Expr, Type>;
+  /** Method call syntax on a struct field whose type is a function value. */
+  fieldCalls: Map<Expr, Type>;
 }
 
 interface Binding {
@@ -129,7 +140,7 @@ const BUILTINS = new Set([
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
   "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
-  "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random",
+  "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random", "hash",
 ]);
 const LIST_SEARCH_TYPES = new Set(["Int", "Float", "Bool", "String"]);
 const PRIMITIVES = new Set(["Int", "Float", "Bool", "String", "Unit"]);
@@ -167,6 +178,13 @@ class Checker {
   private ioCalls = new Map<Expr, string>();
   private tensorShapes = new Map<Expr, number[]>();
   private tensorBinary = new Map<Expr, string>();
+  private lambdaSigs = new Map<Expr, FnSig>();
+  private methodRefs = new Map<Expr, FnSig>();
+  private builtinValues = new Map<Expr, Type>();
+  private fieldCalls = new Map<Expr, Type>();
+  private collectingSignatures = true;
+  private pendingKeyChecks: { t: Type; pos: Pos; owner: "Map" | "Set" }[] = [];
+  private lambdaCount = 0;
   private ctx: FnContext | null = null;
 
   private allowNoMain: boolean;
@@ -281,6 +299,8 @@ class Checker {
       if (item.kind !== "fn") continue;
       this.collectNested(item.body, item.name.name);
     }
+    this.collectingSignatures = false;
+    this.checkPendingKeyTypes();
 
     // 4. Check top-level function bodies (nested bodies are checked at their declarations).
     for (const item of this.program.items) {
@@ -331,6 +351,10 @@ class Checker {
       ioCalls: this.ioCalls,
       tensorShapes: this.tensorShapes,
       tensorBinary: this.tensorBinary,
+      lambdaSigs: this.lambdaSigs,
+      methodRefs: this.methodRefs,
+      builtinValues: this.builtinValues,
+      fieldCalls: this.fieldCalls,
     };
   }
 
@@ -432,6 +456,18 @@ class Checker {
         ret: this.resolveTypeExpr(te.fnReturn, typeParams),
       };
     }
+    if (name === "tuple") {
+      if (te.args.length < 2) {
+        throw err("E0329", "a tuple type needs at least two element types", te.pos, 1, "write `(Int, String)`");
+      }
+      const elems = te.args.map((a) => this.resolveTypeExpr(a, typeParams));
+      for (let k = 0; k < elems.length; k++) {
+        if (resolve(elems[k]!).kind === "Unit") {
+          throw err("E0301", "a tuple element cannot have type `Unit`", te.args[k]!.pos, 4, "Unit means \"no value\"; remove the element");
+        }
+      }
+      return tupleType(elems);
+    }
     if (name === "__web__Node") {
       if (te.args.length > 0) {
         throw err("E0323", "type `Node` does not take type arguments", te.pos, 4);
@@ -487,20 +523,56 @@ class Checker {
     const kind = this.typeNames.get(name);
     if (kind === "struct") return structType(name);
     if (kind === "enum") return enumType(name);
-    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, Map<K, V>, Set<T>, fn(T) -> R, and the structs and enums declared in this file");
+    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, Map<K, V>, Set<T>, tuples `(T1, T2)`, fn(T) -> R, and the structs and enums declared in this file");
   }
 
   private validateKeyType(t: Type, pos: Pos, owner: "Map" | "Set"): void {
     const r = resolve(t);
-    if (r.kind === "Error" || r.kind === "Var" || r.kind === "IntLit") return;
+    if (r.kind === "Error" || r.kind === "Var" || r.kind === "IntLit" || r.kind === "Param") return;
     if (r.kind === "Int" || r.kind === "Float" || r.kind === "String") return;
+    if (r.kind === "Struct") {
+      if (this.collectingSignatures) {
+        this.pendingKeyChecks.push({ t, pos, owner });
+        return;
+      }
+      this.validateStructKey(r.name, pos, owner);
+      return;
+    }
     throw err(
       "E0328",
       `${owner} keys must be \`String\`, \`Int\` or \`Float\`, found \`${typeToString(r)}\``,
       pos,
       owner.length,
-      `use a \`String\`, \`Int\` or \`Float\` ${owner === "Map" ? "key type" : "element type"}; other types do not have a stable hash`,
+      `use a \`String\`, \`Int\` or \`Float\` key type`,
     );
+  }
+
+  private checkPendingKeyTypes(): void {
+    const pending = this.pendingKeyChecks;
+    this.pendingKeyChecks = [];
+    for (const p of pending) this.validateKeyType(p.t, p.pos, p.owner);
+  }
+
+  private validateStructKey(name: string, pos: Pos, owner: "Map" | "Set"): void {
+    const table = this.methods.get(name);
+    const role = owner === "Map" ? "a Map key" : "a Set element";
+    const example = `declare \`fn (k: ${name}) hash() -> Int\` and \`fn (k: ${name}) eq(other: ${name}) -> Bool\``;
+    const base = `${owner} keys must be \`String\`, \`Int\`, \`Float\` or a struct with \`hash\` and \`eq\`, found \`${name}\` (${role})`;
+    const hasHash = table?.get("hash");
+    if (!hasHash) {
+      throw err("E0328", `${base}: missing method \`hash\``, pos, name.length, example);
+    }
+    if (hasHash.params.length !== 1 || resolve(hasHash.returnType).kind !== "Int") {
+      throw err("E0328", `${base}: method \`hash\` must have signature \`fn (k: ${name}) hash() -> Int\``, pos, name.length, example);
+    }
+    const hasEq = table?.get("eq");
+    if (!hasEq) {
+      throw err("E0328", `${base}: missing method \`eq\``, pos, name.length, example);
+    }
+    const other = hasEq.params.length === 2 ? resolve(hasEq.params[1]!) : null;
+    if (hasEq.params.length !== 2 || other?.kind !== "Struct" || other.name !== name || resolve(hasEq.returnType).kind !== "Bool") {
+      throw err("E0328", `${base}: method \`eq\` must have signature \`fn (k: ${name}) eq(other: ${name}) -> Bool\``, pos, name.length, example);
+    }
   }
 
   private checkTypeCycles(): void {
@@ -654,6 +726,13 @@ class Checker {
       const elem = this.unify(a.elem, b.elem, pos, help, length);
       return setType(elem);
     }
+    if (a.kind === "Tuple" && b.kind === "Tuple") {
+      if (a.elems.length !== b.elems.length) {
+        throw err("E0301", `type mismatch: expected \`${typeToString(a)}\`, found \`${typeToString(b)}\``, pos, length, help);
+      }
+      const elems = a.elems.map((x, i) => this.unify(x, b.elems[i]!, pos, help, length));
+      return tupleType(elems);
+    }
     if (a.kind === "Fn" && b.kind === "Fn" && a.params.length === b.params.length) {
       for (let i = 0; i < a.params.length; i++) this.unify(a.params[i]!, b.params[i]!, pos, help, length);
       this.unify(a.ret, b.ret, pos, help, length);
@@ -685,15 +764,53 @@ class Checker {
     }
   }
 
+  private bindPattern(pattern: BindPattern, type: Type, mutable: boolean, seen: Set<string>, what = "a variable name"): void {
+    if (pattern.kind === "wildcard") return;
+    if (pattern.kind === "name") {
+      const name = pattern.name.name;
+      this.checkNoBuiltinName(name, pattern.name.pos, what);
+      if (seen.has(name)) {
+        throw err("E0315", `binding \`${name}\` is given more than once`, pattern.name.pos, name.length, "give each tuple slot a different name");
+      }
+      seen.add(name);
+      this.bind(name, { type, mutable });
+      return;
+    }
+    const r = resolve(type);
+    if (r.kind === "Error") {
+      for (const child of pattern.elems) this.bindPattern(child, ERROR, mutable, seen, what);
+      return;
+    }
+    if (r.kind === "Var") {
+      throw err("E0329", "cannot destructure a value whose type is not known yet", pattern.pos, 1, "add a type annotation, for example `let (a, b): (Int, String) = value`");
+    }
+    if (r.kind === "Param") {
+      throw err("E0329", `cannot destructure the type parameter \`${r.name}\` with a tuple pattern`, pattern.pos, 1, "a generic function body cannot destructure a type parameter");
+    }
+    if (r.kind !== "Tuple") {
+      throw err("E0329", `cannot destructure \`${typeToString(r)}\` with a tuple pattern`, pattern.pos, 1, `a tuple pattern needs a tuple value; bind it with a plain name instead`);
+    }
+    if (r.elems.length !== pattern.elems.length) {
+      throw err("E0329", `tuple pattern has ${pattern.elems.length} slot${pattern.elems.length === 1 ? "" : "s"}, but \`${typeToString(r)}\` has ${r.elems.length}`, pattern.pos, 1, `write a pattern with ${r.elems.length} slot${r.elems.length === 1 ? "" : "s"}, using \`_\` to ignore a slot`);
+    }
+    for (let k = 0; k < pattern.elems.length; k++) {
+      this.bindPattern(pattern.elems[k]!, r.elems[k]!, mutable, seen, what);
+    }
+  }
+
   private checkStmt(s: Stmt): void {
     switch (s.kind) {
       case "let":
       case "var": {
-        const name = s.name.name;
-        this.checkNoBuiltinName(name, s.name.pos, "a variable name");
+        const pattern = s.pattern;
+        const simpleName = pattern.kind === "name" ? pattern.name : null;
+        if (simpleName) this.checkNoBuiltinName(simpleName.name, simpleName.pos, "a variable name");
         const annotated = s.type ? this.resolveTypeExpr(s.type, this.ctx!.sig.typeParams) : null;
-        if (annotated && annotated.kind === "Unit") {
-          throw err("E0301", `variable \`${name}\` cannot have type \`Unit\``, s.type!.pos, 4, "Unit means \"no value\"; remove the annotation");
+        if (annotated && resolve(annotated).kind === "Unit") {
+          if (simpleName) {
+            throw err("E0301", `variable \`${simpleName.name}\` cannot have type \`Unit\``, s.type!.pos, 4, "Unit means \"no value\"; remove the annotation");
+          }
+          throw err("E0301", "a bound pattern cannot have type `Unit`", s.type!.pos, 4, "Unit means \"no value\"; remove the annotation");
         }
         const initType = this.checkExpr(s.init, annotated ?? undefined);
         let type: Type;
@@ -702,20 +819,27 @@ class Checker {
         } else {
           type = initType;
           const r = resolve(type);
-          if (r.kind === "Unit") {
-            throw err("E0301", `variable \`${name}\` cannot have type \`Unit\``, s.name.pos, name.length, "Unit means \"no value\"; remove the binding or use the expression directly");
+          if (pattern.kind !== "wildcard" && r.kind === "Unit") {
+            if (simpleName) {
+              throw err("E0301", `variable \`${simpleName.name}\` cannot have type \`Unit\``, simpleName.pos, simpleName.name.length, "Unit means \"no value\"; remove the binding or use the expression directly");
+            }
+            throw err("E0301", "this value cannot be bound: it has type `Unit`", s.init.pos, 1, "Unit means \"no value\"; remove the binding or use the expression directly");
           }
           if (r.kind === "IntLit") type = INT;
-          if (resolve(type).kind === "Var") {
-            this.constraints.push({ kind: "varUnit", name, type, pos: s.name.pos });
+          if (simpleName && resolve(type).kind === "Var") {
+            this.constraints.push({ kind: "varUnit", name: simpleName.name, type, pos: simpleName.pos });
           }
         }
-        this.bind(name, {
-          type,
-          mutable: s.kind === "var",
-          staticShape: this.staticShapeOf(s.init),
-          intList: this.staticShapeList(s.init),
-        });
+        if (pattern.kind === "name") {
+          this.bind(pattern.name.name, {
+            type,
+            mutable: s.kind === "var",
+            staticShape: this.staticShapeOf(s.init),
+            intList: this.staticShapeList(s.init),
+          });
+        } else if (pattern.kind === "tuple") {
+          this.bindPattern(pattern, type, s.kind === "var", new Set());
+        }
         return;
       }
       case "assign": {
@@ -757,9 +881,8 @@ class Checker {
           const hint = r.kind === "Map" ? "iterate with `for key in map.keys()`" : r.kind === "Set" ? "iterate with `for value in set.to_list()`" : "iterate over a list, for example `for x in xs`";
           throw err("E0301", `the value in a \`for\` loop must be a \`List\`, found \`${typeToString(iterType)}\``, s.iterable.pos, 1, hint);
         }
-        this.checkNoBuiltinName(s.name.name, s.name.pos, "a loop variable name");
         this.scopes.push(new Map());
-        this.bind(s.name.name, { type: r.elem, mutable: false });
+        this.bindPattern(s.pattern, r.elem, false, new Set(), "a loop variable name");
         this.ctx!.loopDepth += 1;
         this.checkBlock(s.body);
         this.ctx!.loopDepth -= 1;
@@ -907,7 +1030,7 @@ class Checker {
           return { kind: "Fn", params: sig.params.slice(), ret: sig.returnType };
         }
         if (BUILTINS.has(e.name)) {
-          throw err("E0304", `built-in \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it, for example \`${e.name}(x)\``);
+          return this.checkBuiltinValue(e, expected);
         }
         throw err("E0302", `cannot find value \`${e.name}\` in this scope`, e.pos, e.name.length, "declare it first with `let` or `var`");
       }
@@ -934,7 +1057,30 @@ class Checker {
       case "struct_lit":
         return this.checkStructLit(e);
       case "field":
-        return this.checkField(e);
+        return this.checkField(e, expected);
+      case "tuple": {
+        const elems: Type[] = [];
+        for (const el of e.elems) {
+          const t = this.checkExpr(el, expected && resolve(expected).kind === "Tuple" ? undefined : undefined);
+          if (resolve(t).kind === "Unit") {
+            throw err("E0301", "a tuple element cannot have type `Unit`", el.pos, 1, "Unit means \"no value\"; remove the element");
+          }
+          elems.push(t);
+        }
+        const result = tupleType(elems);
+        if (expected !== undefined) {
+          const exp = resolve(expected);
+          if (exp.kind === "Tuple" && exp.elems.length === e.elems.length) {
+            for (let k = 0; k < e.elems.length; k++) {
+              this.unify(exp.elems[k]!, elems[k]!, e.elems[k]!.pos, `tuple element ${k + 1} has type \`${typeToString(exp.elems[k]!)}\``);
+            }
+            return exp;
+          }
+        }
+        return result;
+      }
+      case "fn_expr":
+        return this.checkFnExpr(e);
       case "variant":
         return this.checkVariant(e, expected);
       case "match":
@@ -959,13 +1105,97 @@ class Checker {
           if (r.kind === "Param") {
             throw err("E0324", `cannot put the type parameter \`${r.name}\` in a string`, part.pos, 1, "a generic function body can only interpolate Int, Float, Bool and String");
           }
-          if (r.kind !== "Int" && r.kind !== "IntLit" && r.kind !== "Float" && r.kind !== "Bool" && r.kind !== "String" && r.kind !== "Var" && r.kind !== "Error") {
-            throw err("E0324", `cannot put \`${typeToString(r)}\` in a string`, part.pos, 1, "interpolation works with Int, Float, Bool and String; convert the value with `str` first");
+          if (r.kind !== "Int" && r.kind !== "IntLit" && r.kind !== "Float" && r.kind !== "Bool" && r.kind !== "String" && r.kind !== "Var" && r.kind !== "Error" && !(r.kind === "Tuple" && this.isPrintableTuple(r))) {
+            throw err("E0324", `cannot put \`${typeToString(r)}\` in a string`, part.pos, 1, "interpolation works with Int, Float, Bool, String and printable tuples; convert the value with `str` first");
           }
         }
         return STRING;
       }
     }
+  }
+
+  private isPrintableTuple(t: Extract<Type, { kind: "Tuple" }>): boolean {
+    return t.elems.every((e) => {
+      const r = resolve(e);
+      if (r.kind === "Int" || r.kind === "IntLit" || r.kind === "Float" || r.kind === "Bool" || r.kind === "String" || r.kind === "Var" || r.kind === "Error") return true;
+      if (r.kind === "Tuple") return this.isPrintableTuple(r);
+      return false;
+    });
+  }
+
+  private checkFnExpr(e: FnExpr): Type {
+    if (this.ctx && this.ctx.sig.typeParams.length > 0) {
+      throw err("E0326", "anonymous functions inside generic functions are not supported yet", e.pos, 2, "move the anonymous function to a non-generic function, or use a named function");
+    }
+    let name = `__vel_lambda_${this.lambdaCount++}`;
+    while (this.signatures.has(name)) name = `__vel_lambda_${this.lambdaCount++}`;
+    if (e.returnType !== null && e.body.stmts.length > 0) {
+      const last = e.body.stmts[e.body.stmts.length - 1]!;
+      if (last.kind === "expr_stmt") {
+        e.body.stmts[e.body.stmts.length - 1] = { kind: "return", value: last.expr, pos: last.pos };
+      }
+    }
+    const decl: FnDecl = {
+      kind: "fn",
+      name: { name, pos: e.pos, endCol: e.endCol },
+      receiver: null,
+      typeParams: [],
+      params: e.params,
+      returnType: e.returnType,
+      body: e.body,
+      pos: e.pos,
+    };
+    const sig = this.registerSignature(decl, name, null);
+    sig.nested = true;
+    this.lambdaSigs.set(e, sig);
+    if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+    const savedCtx = this.ctx;
+    const savedScopes = this.scopes;
+    const savedCapture = this.captureScopes;
+    this.captureScopes = savedCapture ? [...savedCapture, ...savedScopes] : [...savedScopes];
+    this.scopes = [new Map()];
+    for (let k = 0; k < sig.params.length; k++) {
+      this.scopes[0]!.set(sig.paramNames[k]!, { type: sig.params[k]!, mutable: false });
+    }
+    this.ctx = { sig, loopDepth: 0 };
+    this.checkBlock(e.body);
+    this.ctx = savedCtx;
+    this.scopes = savedScopes;
+    this.captureScopes = savedCapture;
+    this.constraints.push({ kind: "returnPath", sig });
+    return { kind: "Fn", params: sig.params.slice(), ret: sig.returnType };
+  }
+
+  private checkBuiltinValue(e: Extract<Expr, { kind: "ident" }>, expected?: Type): Type {
+    const exp = expected ? resolve(expected) : null;
+    if (!exp || exp.kind !== "Fn") {
+      throw err("E0304", `built-in \`${e.name}\` cannot be used as a value`, e.pos, e.name.length, `call it, for example \`${e.name}(x)\`, or pass it where a function type is expected`);
+    }
+    const bindings = new Map<string, Binding>();
+    const fakeArgs: Expr[] = [];
+    for (let k = 0; k < exp.params.length; k++) {
+      const pname = `__vel_bp_${k}`;
+      bindings.set(pname, { type: exp.params[k]!, mutable: false });
+      fakeArgs.push({ kind: "ident", name: pname, pos: e.pos, endCol: e.endCol });
+    }
+    const fakeCall: Extract<Expr, { kind: "call" }> = {
+      kind: "call",
+      callee: e.name,
+      args: fakeArgs,
+      pos: e.pos,
+      calleePos: e.pos,
+      calleeEndCol: e.endCol,
+    };
+    this.scopes.push(bindings);
+    let actualRet: Type;
+    try {
+      actualRet = this.checkBuiltin(fakeCall, exp.ret);
+    } finally {
+      this.scopes.pop();
+    }
+    this.unify(exp.ret, actualRet, e.pos, `built-in \`${e.name}\` used as a value returns \`${typeToString(actualRet)}\`, but the expected function returns \`${typeToString(exp.ret)}\``);
+    this.builtinValues.set(e, exp);
+    return exp;
   }
 
   private lookupFn(name: string): FnSig | null {
@@ -1010,15 +1240,34 @@ class Checker {
     return structType(name);
   }
 
-  private checkField(e: Extract<Expr, { kind: "field" }>): Type {
+  private checkField(e: Extract<Expr, { kind: "field" }>, expected?: Type): Type {
     const bt = this.checkExpr(e.base);
     const b = resolve(bt);
     const fname = e.field.name;
+    if (/^[0-9]+$/.test(fname)) {
+      const idx = Number(fname);
+      if (b.kind === "Tuple") {
+        if (idx >= b.elems.length) {
+          throw err("E0329", `tuple \`${typeToString(b)}\` has ${b.elems.length} fields, so .${idx} is out of range`, e.field.pos, fname.length, `use .0 to .${b.elems.length - 1}`);
+        }
+        return b.elems[idx]!;
+      }
+      if (b.kind === "Error") return ERROR;
+      if (b.kind === "Var") {
+        throw err("E0329", `cannot access .${idx} because the type of the value is not known yet`, e.field.pos, fname.length, "add a type annotation to the variable");
+      }
+      if (b.kind === "Param") {
+        throw err("E0329", `cannot access .${idx} on the type parameter \`${b.name}\``, e.field.pos, fname.length, "a generic function body cannot use tuple fields of a type parameter");
+      }
+      throw err("E0320", `cannot access field .${idx} on a value of type \`${typeToString(b)}\``, e.field.pos, fname.length, "numeric field access works on tuples only");
+    }
     if (b.kind === "Struct") {
       const ft = this.lookupField(b.name, fname);
       if (ft === null) {
-        if (this.methods.get(b.name)?.has(fname)) {
-          throw err("E0320", `\`${fname}\` is a method of struct \`${b.name}\`, not a field`, e.field.pos, fname.length, `call it with parentheses: value.${fname}(...)`);
+        const msig = this.methods.get(b.name)?.get(fname);
+        if (msig) {
+          this.methodRefs.set(e, msig);
+          return { kind: "Fn", params: msig.params.slice(1), ret: msig.returnType };
         }
         throw err("E0320", `struct \`${b.name}\` has no field \`${fname}\``, e.field.pos, fname.length, `fields of \`${b.name}\`: ${this.fieldNames(b.name)}`);
       }
@@ -1291,6 +1540,9 @@ class Checker {
       }
       throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, "use `unwrap()`, `expect(message)`, or `match` on Result and Option values");
     }
+    if (b.kind === "List" && (mname === "map" || mname === "filter" || mname === "fold")) {
+      return this.checkListMethod(e, b);
+    }
     if (b.kind === "Map") return this.checkMapMethod(e, b);
     if (b.kind === "Set") return this.checkSetMethod(e, b);
     if (b.kind === "Var") {
@@ -1305,8 +1557,23 @@ class Checker {
     const sig = this.methods.get(b.name)?.get(mname);
     if (!sig) {
       const hint = `methods of \`${b.name}\`: ${this.methodNames(b.name) || "none"}`;
-      if (this.lookupField(b.name, mname) !== null) {
-        throw err("E0320", `struct \`${b.name}\` has no method \`${mname}\``, e.method.pos, mname.length, `\`${mname}\` is a field; use value.${mname} without parentheses`);
+      const ftype = this.lookupField(b.name, mname);
+      if (ftype !== null) {
+        const fr = resolve(ftype);
+        if (fr.kind === "Fn") {
+          if (e.args.length !== fr.params.length) {
+            throw err("E0303", `this function field takes ${fr.params.length} argument${fr.params.length === 1 ? "" : "s"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length, `the field type is \`${typeToString(ftype)}\``);
+          }
+          for (let k = 0; k < e.args.length; k++) {
+            const arg = e.args[k]!;
+            const at = this.checkExpr(arg, fr.params[k]);
+            this.unify(fr.params[k]!, at, arg.pos, `argument ${k + 1} of function field \`${mname}\` has type \`${typeToString(fr.params[k]!)}\``);
+          }
+          this.fieldCalls.set(e, ftype);
+          if (this.ctx) this.exprOwners.set(e, this.ctx.sig);
+          return fr.ret;
+        }
+        throw err("E0320", `struct \`${b.name}\` has no method \`${mname}\``, e.method.pos, mname.length, `\`${mname}\` is a field of type \`${typeToString(ftype)}\`; call it with value.${mname}() only when that type is a function`);
       }
       throw err("E0320", `struct \`${b.name}\` has no method \`${mname}\``, e.method.pos, mname.length, hint);
     }
@@ -1329,6 +1596,32 @@ class Checker {
       this.unify(pt, at, arg.pos, `argument ${k + 1} of method \`${mname}\` has type \`${typeToString(pt)}\``);
     }
     return sig.returnType;
+  }
+
+  private checkListMethod(e: Extract<Expr, { kind: "method_call" }>, b: Extract<Type, { kind: "List" }>): Type {
+    const mname = e.method.name;
+    const T = b.elem;
+    if (mname === "map" || mname === "filter") {
+      if (e.args.length !== 1) {
+        throw err("E0303", `method \`List.${mname}\` takes 1 argument, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length, `call it as \`list.${mname}(function)\``);
+      }
+      const out = mname === "map" ? freshVar() : BOOL;
+      const ft: Type = { kind: "Fn", params: [T], ret: out };
+      const arg = e.args[0]!;
+      const at = this.checkExpr(arg, ft);
+      this.unify(ft, at, arg.pos, mname === "map" ? `\`List.map\` needs a function from \`${typeToString(T)}\` to a result type` : `\`List.filter\` needs a function \`fn(${typeToString(T)}) -> Bool\``);
+      return mname === "map" ? listType(out) : listType(T);
+    }
+    if (e.args.length !== 2) {
+      throw err("E0303", `method \`List.fold\` takes 2 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length, "call it as `list.fold(initial, function)`");
+    }
+    const initArg = e.args[0]!;
+    const fnArg = e.args[1]!;
+    const initT = this.checkExpr(initArg);
+    const ft: Type = { kind: "Fn", params: [initT, T], ret: initT };
+    const at = this.checkExpr(fnArg, ft);
+    this.unify(ft, at, fnArg.pos, `\`List.fold\` needs a function \`fn(${typeToString(initT)}, ${typeToString(T)}) -> ${typeToString(initT)}\``);
+    return initT;
   }
 
   private checkWebCallback(arg: Expr, expectedParams: string[], display: string, label: string): void {
@@ -1418,6 +1711,21 @@ class Checker {
   }
 
   private checkCall(e: Extract<Expr, { kind: "call" }>, expected?: Type): Type {
+    if (e.calleeExpr) {
+      const ct = resolve(this.checkExpr(e.calleeExpr));
+      if (ct.kind !== "Fn") {
+        throw err("E0301", `this value of type \`${typeToString(ct)}\` is not a function and cannot be called`, e.calleeExpr.pos, undefined, "call a value whose type is `fn(...) -> T`");
+      }
+      const fn = ct as Extract<Type, { kind: "Fn" }>;
+      if (e.args.length !== fn.params.length) {
+        throw err("E0303", `this function takes ${fn.params.length} argument${fn.params.length === 1 ? "" : "s"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, undefined, `the function type is \`${typeToString(ct)}\``);
+      }
+      for (let k = 0; k < e.args.length; k++) {
+        const at = this.checkExpr(e.args[k]!, fn.params[k]);
+        this.unify(fn.params[k]!, at, e.args[k]!.pos, `argument ${k + 1} of this function call has type \`${typeToString(fn.params[k]!)}\``);
+      }
+      return fn.ret;
+    }
     if (BUILTINS.has(e.callee)) return this.checkBuiltin(e, expected);
     const webOp = webOpFromCanonical(e.callee);
     if (webOp === "on") {
@@ -1889,6 +2197,22 @@ class Checker {
       this.unify(INT, this.checkExpr(a, INT), a.pos, "`random` needs an `Int` seed");
       return FLOAT;
     }
+    if (name === "hash") {
+      this.expectArgs(e, 1);
+      const arg = e.args[0]!;
+      const at = this.checkExpr(arg);
+      const r = resolve(at);
+      if (r.kind === "Var" || r.kind === "Error") return INT;
+      if (r.kind === "Int" || r.kind === "IntLit" || r.kind === "Float" || r.kind === "Bool" || r.kind === "String" || r.kind === "List" || r.kind === "Map" || r.kind === "Set" || r.kind === "Tuple") return INT;
+      if (r.kind === "Struct") {
+        if (this.methods.get(r.name)?.has("hash")) return INT;
+        throw err("E0324", `\`hash\` needs a hashable value; struct \`${r.name}\` has no \`hash\` method`, arg.pos, 1, `declare \`fn (k: ${r.name}) hash() -> Int\` and \`fn (k: ${r.name}) eq(other: ${r.name}) -> Bool\``);
+      }
+      if (r.kind === "Param") {
+        throw err("E0324", `\`hash\` cannot hash the type parameter \`${r.name}\``, arg.pos, 1, "a generic function body cannot hash a type parameter");
+      }
+      throw err("E0324", `\`hash\` needs a hashable value, found \`${typeToString(r)}\``, arg.pos, 1, "hashable values are numbers, Bool, String, List, Map, Set, tuples and structs with a `hash` method");
+    }
     // push(list, value)
     if (name !== "push") throw new Error(`internal error: unhandled built-in ${name}`);
     this.expectArgs(e, 2);
@@ -2168,7 +2492,8 @@ class Checker {
         }
         if (op === "==" || op === "!=") {
           if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Bool" || t.kind === "String") return;
-          throw err("E0307", `\`${op}\` works on \`Int\`, \`Float\`, \`Bool\` and \`String\`, found \`${name}\``, c.pos, op.length, "to compare structs or enums, compare their fields with `match` or field access");
+          if (t.kind === "List" || t.kind === "Map" || t.kind === "Set" || t.kind === "Tuple") return;
+          throw err("E0307", `\`${op}\` works on \`Int\`, \`Float\`, \`Bool\`, \`String\`, lists, maps, sets and tuples, found \`${name}\``, c.pos, op.length, "to compare structs or enums, compare their fields with `match` or field access");
         }
         return;
       }
@@ -2184,8 +2509,9 @@ class Checker {
         const t = resolve(c.arg);
         if (t.kind === "Var" || t.kind === "Error") return;
         if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Bool" || t.kind === "String") return;
+        if (t.kind === "Tuple" && this.isPrintableTuple(t)) return;
         const what = t.kind === "Param" ? `the type parameter \`${t.name}\`` : `\`${typeToString(t)}\``;
-        throw err("E0301", `\`print\` cannot print a value of type ${what}`, c.pos, undefined, "`print` accepts Int, Float, Bool and String");
+        throw err("E0301", `\`print\` cannot print a value of type ${what}`, c.pos, undefined, "`print` accepts Int, Float, Bool, String and printable tuples");
       }
       case "len": {
         const t = resolve(c.arg);
@@ -2198,10 +2524,11 @@ class Checker {
       case "str": {
         const t = resolve(c.arg);
         if (t.kind === "Int" || t.kind === "Float" || t.kind === "IntLit" || t.kind === "Bool" || t.kind === "String" || t.kind === "Var" || t.kind === "Error") return;
+        if (t.kind === "Tuple" && this.isPrintableTuple(t)) return;
         if (t.kind === "Param") {
           throw err("E0324", `\`str\` cannot convert the type parameter \`${t.name}\``, c.pos, 3, "a generic function body cannot use `str` on a type parameter");
         }
-        throw err("E0324", `\`str\` works on \`Int\`, \`Float\`, \`Bool\` and \`String\`, found \`${typeToString(t)}\``, c.pos, 3);
+        throw err("E0324", `\`str\` works on \`Int\`, \`Float\`, \`Bool\`, \`String\` and printable tuples, found \`${typeToString(t)}\``, c.pos, 3);
       }
       case "int": {
         const t = resolve(c.arg);

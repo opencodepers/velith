@@ -153,12 +153,12 @@ export function setElemType(t: IrType): IrType | null {
   return t.slice(4, -1);
 }
 
-/** Key hash kind for a collection key type: 0 Int, 1 Float, 2 String. */
-export function keyKindOf(t: IrType): 0 | 1 | 2 {
+/** Key hash kind for a collection key type: 0 Int, 1 Float, 2 String, 3 struct with key methods. */
+export function keyKindOf(t: IrType): 0 | 1 | 2 | 3 {
   if (t === "Int") return 0;
   if (t === "Float") return 1;
   if (t === "String") return 2;
-  throw new Error(`internal error: unsupported collection key type ${t}`);
+  return 3;
 }
 
 /** True when the IR type is a function value type `fn(...)->...`. */

@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.18.0";
+export const VERSION = "0.19.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -208,6 +208,8 @@ export function instantiateWasm(
     const alloc = instance!.exports.__vel_alloc as (n: number) => number;
     const ptr = alloc(encoded.length + 5);
     const buf = memory().buffer;
+    // Mark host-created strings with the runtime String object kind (1).
+    new DataView(buf).setInt32(ptr - 8, 1, true);
     new DataView(buf).setInt32(ptr, encoded.length, true);
     new Uint8Array(buf).set(encoded, ptr + 4);
     new Uint8Array(buf)[ptr + 4 + encoded.length] = 0;

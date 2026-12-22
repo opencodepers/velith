@@ -15,6 +15,8 @@
 //   next item or statement; a trailing comment stays on the previous line.
 
 import type {
+  BindPattern,
+  FnExpr,
   Block,
   EnumDecl,
   Expr,
@@ -168,7 +170,14 @@ function parenthesize(text: string, wrap: boolean): string {
 
 function formatType(t: TypeExpr): string {
   if (t.name === "fn") return `fn(${t.args.map(formatType).join(", ")}) -> ${t.fnReturn ? formatType(t.fnReturn) : "Unit"}`;
+  if (t.name === "__tuple__") return `(${t.args.map(formatType).join(", ")})`;
   return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(formatType).join(", ")}>`;
+}
+
+function formatBindPattern(p: BindPattern): string {
+  if (p.kind === "name") return p.name.name;
+  if (p.kind === "wildcard") return "_";
+  return `(${p.elems.map(formatBindPattern).join(", ")})`;
 }
 
 function formatPattern(p: Pattern): string {
@@ -233,8 +242,14 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
         if (s === null) return null;
         args.push(s);
       }
+      let callee = e.callee;
+      if (e.calleeExpr) {
+        const cs = flatExpr(e.calleeExpr, 8, "none", false);
+        if (cs === null) return null;
+        callee = cs;
+      }
       const wrap = parentPrec > 8;
-      return parenthesize(`${e.callee}(${args.join(", ")})`, wrap);
+      return parenthesize(`${callee}(${args.join(", ")})`, wrap);
     }
     case "variant": {
       const base = `${e.enumName}::${e.variant.name}`;
@@ -297,6 +312,23 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
       if (cond === null || thenExpr === null || elseExpr === null) return null;
       const base = `if ${cond} { ${thenExpr} } else { ${elseExpr} }`;
       return parenthesize(base, parentPrec > 0);
+    }
+    case "tuple": {
+      const elems: string[] = [];
+      for (const el of e.elems) {
+        const s = flatExpr(el, 0, "none", false);
+        if (s === null) return null;
+        elems.push(s);
+      }
+      return parenthesize(`(${elems.join(", ")})`, parentPrec > 9);
+    }
+    case "fn_expr": {
+      if (e.body.stmts.length !== 1 || e.body.stmts[0]!.kind !== "expr_stmt") return null;
+      const body = flatExpr((e.body.stmts[0] as Extract<Stmt, { kind: "expr_stmt" }>).expr, 0, "none", false);
+      if (body === null) return null;
+      const params = e.params.map((p) => `${p.name.name}: ${formatType(p.type)}`).join(", ");
+      const ret = e.returnType ? ` -> ${formatType(e.returnType)}` : "";
+      return parenthesize(`fn (${params})${ret} { ${body} }`, parentPrec > 9);
     }
     case "match":
       return null;
@@ -450,7 +482,7 @@ class Formatter {
       case "let":
       case "var": {
         const type = s.type ? `: ${formatType(s.type)}` : "";
-        this.pushLine(level, `${s.kind} ${s.name.name}${type} = `, s.init);
+        this.pushLine(level, `${s.kind} ${formatBindPattern(s.pattern)}${type} = `, s.init);
         return;
       }
       case "assign": {
@@ -469,7 +501,7 @@ class Formatter {
         return;
       }
       case "for": {
-        this.pushLine(level, `for ${s.name.name} in `, s.iterable, 0, "none", true);
+        this.pushLine(level, `for ${formatBindPattern(s.pattern)} in `, s.iterable, 0, "none", true);
         this.out[this.out.length - 1] += " {";
         this.printBlockContents(s.body, level);
         this.out.push(`${pad}}`);
@@ -543,6 +575,22 @@ class Formatter {
     switch (e.kind) {
       case "match":
         return this.formatMatch(e, level);
+      case "fn_expr":
+        return this.formatFnExpr(e, level);
+      case "tuple": {
+        if (flat !== null && parentPrec > 9) return [flat];
+        const pad = indent(level);
+        const itemPad = indent(level + 1);
+        const lines = ["("];
+        for (const el of e.elems) {
+          const elLines = this.formatExprLines(el, level + 1, itemPad.length, 0, "none", false);
+          elLines[0] = itemPad + elLines[0];
+          elLines[elLines.length - 1] += ",";
+          lines.push(...elLines);
+        }
+        lines.push(`${pad})`);
+        return lines;
+      }
       case "if_expr": {
         if (flat !== null && parentPrec > 0) return [flat];
         return this.formatIfExpr(e, level, firstPrefixLen);
@@ -689,6 +737,83 @@ class Formatter {
     body[0] = `${pad}${prefix}${body[0]}`;
     body[body.length - 1] += ",";
     return body;
+  }
+
+  private formatFnExpr(e: FnExpr, level: number): string[] {
+    const pad = indent(level);
+    const params = e.params.map((p) => `${p.name.name}: ${formatType(p.type)}`).join(", ");
+    const ret = e.returnType ? ` -> ${formatType(e.returnType)}` : "";
+    const lines = [`fn (${params})${ret} {`];
+    lines.push(...this.formatStmtLines(e.body, level));
+    lines.push(`${pad}}`);
+    return lines;
+  }
+
+  private formatStmtLines(block: Block, level: number): string[] {
+    const lines: string[] = [];
+    for (const s of block.stmts) {
+      const pad = indent(level + 1);
+      if (s.kind === "let" || s.kind === "var") {
+        const type = s.type ? `: ${formatType(s.type)}` : "";
+        const prefix = `${s.kind} ${formatBindPattern(s.pattern)}${type} = `;
+        const el = this.formatExprLines(s.init, level + 1, pad.length + prefix.length, 0, "none", false);
+        el[0] = pad + prefix + el[0];
+        lines.push(...el);
+      } else if (s.kind === "return") {
+        if (s.value === null) lines.push(`${pad}return`);
+        else {
+          const el = this.formatExprLines(s.value, level + 1, pad.length + 7, 0, "none", false);
+          el[0] = `${pad}return ${el[0]}`;
+          lines.push(...el);
+        }
+      } else if (s.kind === "expr_stmt") {
+        const el = this.formatExprLines(s.expr, level + 1, pad.length, 0, "none", false);
+        el[0] = pad + el[0];
+        lines.push(...el);
+      } else if (s.kind === "assign") {
+        const target = flatExpr(s.target) ?? "";
+        const prefix = `${target} = `;
+        const el = this.formatExprLines(s.value, level + 1, pad.length + prefix.length, 0, "none", false);
+        el[0] = pad + prefix + el[0];
+        lines.push(...el);
+      } else if (s.kind === "if") {
+        const prefix = "if ";
+        const cond = this.formatExprLines(s.cond, level + 1, pad.length + prefix.length, 0, "none", true);
+        cond[0] = pad + prefix + cond[0];
+        cond[cond.length - 1] += " {";
+        lines.push(...cond);
+        lines.push(...this.formatStmtLines(s.then, level + 1));
+        if (s.else === null) {
+          lines.push(`${pad}}`);
+        } else {
+          lines.push(`${pad}} else {`);
+          const elseBlock: Block =
+            "stmts" in s.else ? s.else : { stmts: [s.else], pos: s.else.pos };
+          lines.push(...this.formatStmtLines(elseBlock, level + 1));
+          lines.push(`${pad}}`);
+        }
+      } else if (s.kind === "while" || s.kind === "for") {
+        const head = s.kind === "while" ? "while " : `for ${formatBindPattern(s.pattern)} in `;
+        const expr = s.kind === "while" ? s.cond : s.iterable;
+        const cond = this.formatExprLines(expr, level + 1, pad.length + head.length, 0, "none", true);
+        cond[0] = pad + head + cond[0];
+        cond[cond.length - 1] += " {";
+        lines.push(...cond);
+        lines.push(...this.formatStmtLines(s.body, level + 1));
+        lines.push(`${pad}}`);
+      } else if (s.kind === "nested_fn") {
+        // Nested named functions are rare; print their source shape on one line per header/body statement.
+        const decl = s.decl;
+        const params = decl.params.map((p) => `${p.name.name}: ${formatType(p.type)}`).join(", ");
+        const ret = decl.returnType ? ` -> ${formatType(decl.returnType)}` : "";
+        lines.push(`${pad}fn ${decl.name.name}(${params})${ret} {`);
+        lines.push(...this.formatStmtLines(decl.body, level + 1));
+        lines.push(`${pad}}`);
+      } else {
+        lines.push(`${pad}${s.kind}`);
+      }
+    }
+    return lines;
   }
 
   private formatIfExpr(e: Extract<Expr, { kind: "if_expr" }>, level: number, firstPrefixLen: number): string[] {

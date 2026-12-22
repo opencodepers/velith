@@ -63,6 +63,10 @@ export interface SetType {
   kind: "Set";
   elem: Type;
 }
+export interface TupleType {
+  kind: "Tuple";
+  elems: Type[];
+}
 /** A type parameter of a generic function, for example `T`. */
 export interface ParamType {
   kind: "Param";
@@ -86,6 +90,7 @@ export type Type =
   | ListType
   | MapType
   | SetType
+  | TupleType
   | ParamType;
 
 export const INT: IntType = { kind: "Int" };
@@ -126,6 +131,10 @@ export function setType(elem: Type): SetType {
   return { kind: "Set", elem };
 }
 
+export function tupleType(elems: Type[]): TupleType {
+  return { kind: "Tuple", elems };
+}
+
 export function paramType(name: string, index: number): ParamType {
   return { kind: "Param", name, index };
 }
@@ -163,6 +172,8 @@ export function resolveFully(t: Type): Type {
       return mapType(resolveFully(r.key), resolveFully(r.value));
     case "Set":
       return setType(resolveFully(r.elem));
+    case "Tuple":
+      return tupleType(r.elems.map(resolveFully));
     case "Fn":
       return { kind: "Fn", params: r.params.map(resolveFully), ret: resolveFully(r.ret) };
   }
@@ -217,6 +228,8 @@ export function typeToString(t: Type): string {
       return `Map<${typeToString(t.key)}, ${typeToString(t.value)}>`;
     case "Set":
       return `Set<${typeToString(t.elem)}>`;
+    case "Tuple":
+      return `(${t.elems.map(typeToString).join(", ")})`;
     case "Fn":
       return `fn(${t.params.map(typeToString).join(", ")}) -> ${typeToString(t.ret)}`;
   }
@@ -236,6 +249,8 @@ export function substitute(t: Type, map: Map<string, Type>): Type {
       return mapType(substitute(r.key, map), substitute(r.value, map));
     case "Set":
       return setType(substitute(r.elem, map));
+    case "Tuple":
+      return tupleType(r.elems.map((e) => substitute(e, map)));
     case "Enum":
       return enumType(r.name, r.args.map((a) => substitute(a, map)));
     case "Fn":
@@ -268,6 +283,7 @@ export function concrete(t: Type, defaultPrim: Prim = "Int"): Prim {
     case "List":
     case "Map":
     case "Set":
+    case "Tuple":
     case "Param":
     case "Fn":
     case "Error":

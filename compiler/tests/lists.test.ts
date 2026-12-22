@@ -180,7 +180,7 @@ test("lists and generics: error codes", () => {
     [`fn main() { let xs = [1, 2]; print(xs["a"]) }`, "E0301"],
     [`fn main() { let n = 1; print(n[0]) }`, "E0323"],
     [`fn main() { print("abc"[0]) }`, "E0323"],
-    [`fn main() { let xs = [1]; print(xs == xs) }`, "E0307"],
+    [`fn main() { let xs = [1]; print(xs < xs) }`, "E0307"],
     [`fn main() { let xs = [1]; print(xs) }`, "E0301"],
     [`fn main() { let xs = [1]; push(xs) }`, "E0303"],
     [`fn main() { print(push(1, 2)) }`, "E0324"],

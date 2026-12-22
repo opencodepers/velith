@@ -340,6 +340,29 @@ export class Parser {
 
   parseType(): TypeExpr {
     const t = this.peek();
+    if (t.kind === "(") {
+      const open = this.advance();
+      const args: TypeExpr[] = [];
+      this.skipNewlines();
+      if (!this.check(")")) {
+        for (;;) {
+          this.skipNewlines();
+          args.push(this.parseType());
+          this.skipNewlines();
+          if (this.match(",")) {
+            this.skipNewlines();
+            if (this.check(")")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      const close = this.expect(")", "`)` to close the tuple type");
+      if (args.length < 2) {
+        throw err("E0329", "a tuple type needs at least two element types", this.posOf(open), 1, "write `(Int, String)`; a single type in parentheses is just that type");
+      }
+      return { name: "tuple", args, pos: this.posOf(open), endCol: close.endCol };
+    }
     if (t.kind === "fn") {
       this.advance();
       this.expect("(", "`(` after `fn` in a function type");
@@ -486,7 +509,7 @@ export class Parser {
 
   private parseFor(): Stmt {
     const kw = this.expect("for", "`for`");
-    const name = this.expectIdent("a loop variable name");
+    const pattern = this.parseBindPattern("a loop variable or tuple pattern");
     this.expect("in", "`in` after the loop variable", "write `for x in xs { ... }`");
     this.skipNewlines();
     const saved = this.noStructLit;
@@ -499,20 +522,53 @@ export class Parser {
     }
     this.skipNewlines();
     const body = this.parseBlock();
-    return { kind: "for", name, iterable, body, pos: this.posOf(kw), endCol: kw.endCol };
+    return { kind: "for", pattern, iterable, body, pos: this.posOf(kw), endCol: kw.endCol };
+  }
+
+  private parseBindPattern(what: string): import("./ast.ts").BindPattern {
+    const t = this.peek();
+    if (t.kind === "(") {
+      const open = this.advance();
+      const elems: import("./ast.ts").BindPattern[] = [];
+      this.skipNewlines();
+      if (!this.check(")")) {
+        for (;;) {
+          this.skipNewlines();
+          elems.push(this.parseBindPattern("a binding name or nested tuple pattern"));
+          this.skipNewlines();
+          if (this.match(",")) {
+            this.skipNewlines();
+            if (this.check(")")) break;
+            continue;
+          }
+          break;
+        }
+      }
+      const close = this.expect(")", "`)` to close the tuple pattern");
+      if (elems.length < 2) {
+        throw err("E0329", "a tuple pattern needs at least two slots", this.posOf(open), 1, "write `(a, b)`; use a plain name to bind one value");
+      }
+      return { kind: "tuple", elems, pos: this.posOf(open) };
+    }
+    const name = this.expectIdent(what);
+    if (name.name === "_") return { kind: "wildcard", pos: name.pos };
+    return { kind: "name", name, pos: name.pos };
   }
 
   private parseLet(): Stmt {
     const kw = this.advance();
-    const name = this.expectIdent("a variable name");
+    const patternTok = this.peek();
+    const pattern = this.parseBindPattern("a variable name or tuple pattern");
     let type: TypeExpr | null = null;
     if (this.match(":")) {
       this.skipNewlines();
       type = this.parseType();
     }
-    this.expect("=", `\`=\` and a value after \`${kw.text} ${name.name}\``, `write \`${kw.text} ${name.name} = <value>\``);
+    const label = pattern.kind === "name" ? " " + pattern.name.name : " this pattern";
+    this.expect("=", `\`=\` and a value after \`${kw.text}${label}\``, `write \`${kw.text}${label} = <value>\``);
     const init = this.parseExpr();
-    return { kind: kw.kind === "var" ? "var" : "let", name, type, init, pos: this.posOf(kw) };
+    void patternTok;
+    return { kind: kw.kind === "var" ? "var" : "let", pattern, type, init, pos: this.posOf(kw) };
   }
 
   private parseCond(): Expr {
@@ -647,9 +703,6 @@ export class Parser {
     for (;;) {
       if (this.check("(")) {
         this.advance();
-        if (expr.kind !== "ident") {
-          throw err("E0202", "only named functions can be called in v0.1", expr.pos, 1, "call a function by its name, for example `f(x)`");
-        }
         const args: Expr[] = [];
         const saved = this.noStructLit;
         this.noStructLit = false;
@@ -672,24 +725,33 @@ export class Parser {
           this.noStructLit = saved;
         }
         this.expect(")", "`)` to close the argument list");
-        const ctorEnum = expr.kind === "ident" ? VARIANT_CONSTRUCTORS[expr.name] : undefined;
-        if (ctorEnum) {
+        const calleeExpr = expr;
+        const ctorEnum = calleeExpr.kind === "ident" ? VARIANT_CONSTRUCTORS[calleeExpr.name] : undefined;
+        if (ctorEnum && calleeExpr.kind === "ident") {
           expr = {
             kind: "variant",
             enumName: ctorEnum,
-            enumPos: expr.pos,
-            variant: { name: expr.name, pos: expr.pos, endCol: expr.endCol },
+            enumPos: calleeExpr.pos,
+            variant: { name: calleeExpr.name, pos: calleeExpr.pos, endCol: calleeExpr.endCol },
             args,
-            pos: expr.pos,
+            pos: calleeExpr.pos,
           };
+        } else if (calleeExpr.kind === "ident") {
+          expr = { kind: "call", callee: calleeExpr.name, args, pos: calleeExpr.pos, calleePos: calleeExpr.pos, calleeEndCol: calleeExpr.endCol };
         } else {
-          expr = { kind: "call", callee: expr.name, args, pos: expr.pos, calleePos: expr.pos, calleeEndCol: expr.endCol };
+          expr = { kind: "call", callee: "", calleeExpr, args, pos: calleeExpr.pos, calleePos: calleeExpr.pos };
         }
         continue;
       }
       if (this.check(".")) {
         this.advance();
-        const field = this.expectIdent("a field or method name");
+        let field: Ident;
+        if (this.check("int")) {
+          const ft = this.advance();
+          field = { name: ft.text.replace(/_/g, ""), pos: this.posOf(ft), endCol: ft.endCol };
+        } else {
+          field = this.expectIdent("a field or method name");
+        }
         if (this.check("(")) {
           this.advance();
           const args: Expr[] = [];
@@ -1061,6 +1123,7 @@ export class Parser {
               enumPos: firstPos,
               variant: { name: parts[1]!, pos: this.posOf(partToks[1]!), endCol: partToks[1]!.endCol },
               args,
+              called: hasArgs,
               pos: firstPos,
             };
           }
@@ -1071,6 +1134,7 @@ export class Parser {
             enumPos: firstPos,
             variant: { name: last.text, pos: this.posOf(last), endCol: last.endCol },
             args,
+            called: hasArgs,
             pos: firstPos,
           };
         }
@@ -1119,16 +1183,60 @@ export class Parser {
         this.expect("]", "`]` to close the list literal");
         return { kind: "list", elems, pos: this.posOf(t) };
       }
+      case "fn": {
+        const kw = this.advance();
+        this.expect("(", "`(` after `fn` in an anonymous function");
+        const params: Param[] = [];
+        this.skipNewlines();
+        if (!this.check(")")) {
+          for (;;) {
+            this.skipNewlines();
+            const pname = this.expectIdent("a parameter name");
+            this.expect(":", "`:` and a parameter type", "write a parameter as `x: Int`");
+            this.skipNewlines();
+            const ptype = this.parseType();
+            params.push({ name: pname, type: ptype, pos: pname.pos });
+            this.skipNewlines();
+            if (this.match(",")) {
+              this.skipNewlines();
+              if (this.check(")")) break;
+              continue;
+            }
+            break;
+          }
+        }
+        this.expect(")", "`)` to close the anonymous function parameters");
+        let returnType: TypeExpr | null = null;
+        this.skipNewlines();
+        if (this.match("->")) {
+          this.skipNewlines();
+          returnType = this.parseType();
+        }
+        this.skipNewlines();
+        const body = this.parseBlock();
+        return { kind: "fn_expr", params, returnType, body, pos: this.posOf(kw), endCol: kw.endCol };
+      }
       case "(": {
-        this.advance();
+        const open = this.advance();
         const saved = this.noStructLit;
         this.noStructLit = false;
         try {
           this.skipNewlines();
-          const inner = this.parseExpr();
+          const first = this.parseExpr();
           this.skipNewlines();
+          if (this.check(",")) {
+            const elems: Expr[] = [first];
+            while (this.match(",")) {
+              this.skipNewlines();
+              if (this.check(")")) break;
+              elems.push(this.parseExpr());
+              this.skipNewlines();
+            }
+            const close = this.expect(")", "`)` to close the tuple");
+            return { kind: "tuple", elems, pos: this.posOf(open), endCol: close.endCol };
+          }
           this.expect(")", "`)` to close the expression");
-          return inner;
+          return first;
         } finally {
           this.noStructLit = saved;
         }

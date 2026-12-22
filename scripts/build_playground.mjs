@@ -100,7 +100,7 @@ const presets = [
   {
     id: "collections",
     name: "Map and Set",
-    description: "Counts words in a Map, lists keys in insertion order and removes duplicates with a Set.",
+    description: "Word counts with Map and Set, struct keys with hash and eq, tuples and destructuring, and an anonymous function.",
     entry: "main.vel",
     files: [{ name: "main.vel", source: repoFile("examples/playground/collections.vel") }],
   },

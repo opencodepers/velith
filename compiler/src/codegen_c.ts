@@ -934,6 +934,28 @@ class CFunction {
         }
         return a;
       }
+      case "eq": {
+        const t = e.argTypes[0]!;
+        const a = this.expr(e.args[0]!);
+        const b = this.expr(e.args[1]!);
+        const ta = this.temp();
+        const tb = this.temp();
+        this.emit(`${cType(t)} ${ta} = ${a.c};`);
+        this.emit(`${cType(t)} ${tb} = ${b.c};`);
+        const res = this.primTemp("Bool", `vel_ops_eq(&${opsSym(t)}, &${ta}, &${tb})`);
+        this.dropVal(a);
+        this.dropVal(b);
+        return res;
+      }
+      case "hash": {
+        const t = e.argTypes[0]!;
+        const a = this.expr(e.args[0]!);
+        const ta = this.temp();
+        this.emit(`${cType(t)} ${ta} = ${a.c};`);
+        const res = this.primTemp("Int", `vel_ops_hash(&${opsSym(t)}, &${ta})`);
+        this.dropVal(a);
+        return res;
+      }
       case "int": {
         const a = this.expr(e.args[0]!);
         const at = e.argTypes[0]!;
@@ -1490,7 +1512,7 @@ function rejectWebProgram(mod: IrModule): void {
   for (const fn of mod.functions) visitBlock(fn.body);
 }
 
-function emitStructOps(st: { name: string; fields: { name: string; type: IrType }[] }, out: string[]): void {
+function emitStructOps(st: { name: string; fields: { name: string; type: IrType }[] }, out: string[], mod: IrModule): void {
   const id = cId(st.name);
   const t = `Vel_${st.name}`;
   out.push(`static void vel_clone_${id}(void* dst_v, const void* src_v) {`);
@@ -1512,7 +1534,33 @@ function emitStructOps(st: { name: string; fields: { name: string; type: IrType 
     out.push(`    vel_ops_trace(&${opsSym(f.type)}, &(v->f_${f.name}), visit);`);
   }
   out.push("}");
-  out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id} };`);
+  const hashFn = mod.functions.find((f) => f.name === `${st.name}$hash`);
+  const eqFn = mod.functions.find((f) => f.name === `${st.name}$eq`);
+  out.push(`static bool vel_eq_${id}(const void* a_v, const void* b_v) {`);
+  if (eqFn && eqFn.params.length === 2) {
+    out.push(`    return ${cFnName(`${st.name}$eq`)}(*(const ${t}*)a_v, *(const ${t}*)b_v);`);
+  } else {
+    out.push(`    const ${t}* a = (const ${t}*)a_v;`);
+    out.push(`    const ${t}* b = (const ${t}*)b_v;`);
+    for (const f of st.fields) {
+      out.push(`    if (!vel_ops_eq(&${opsSym(f.type)}, &(a->f_${f.name}), &(b->f_${f.name}))) return false;`);
+    }
+    out.push("    return true;");
+  }
+  out.push("}");
+  out.push(`static int64_t vel_hash_${id}(const void* v_v) {`);
+  if (hashFn && hashFn.params.length === 1) {
+    out.push(`    return ${cFnName(`${st.name}$hash`)}(*(const ${t}*)v_v);`);
+  } else {
+    out.push(`    const ${t}* v = (const ${t}*)v_v;`);
+    out.push("    int64_t h = 1469598103934665603;");
+    for (const f of st.fields) {
+      out.push(`    h = vel_hash_combine(h, vel_ops_hash(&${opsSym(f.type)}, &(v->f_${f.name})));`);
+    }
+    out.push("    return h;");
+  }
+  out.push("}");
+  out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id}, vel_eq_${id}, vel_hash_${id} };`);
 }
 
 function emitEnumOps(en: { name: string; variants: { name: string; fields: IrType[] }[] }, out: string[]): void {
@@ -1568,7 +1616,42 @@ function emitEnumOps(en: { name: string; variants: { name: string; fields: IrTyp
   out.push("    default: break;");
   out.push("    }");
   out.push("}");
-  out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id} };`);
+  out.push(`static bool vel_eq_${id}(const void* a_v, const void* b_v) {`);
+  out.push(`    const ${t}* a = (const ${t}*)a_v;`);
+  out.push(`    const ${t}* b = (const ${t}*)b_v;`);
+  out.push("    if (a->tag != b->tag) return false;");
+  out.push("    switch (a->tag) {");
+  for (let k = 0; k < en.variants.length; k++) {
+    const v = en.variants[k]!;
+    out.push(`    case ${k}: {`);
+    for (let i = 0; i < v.fields.length; i++) {
+      out.push(`        if (!vel_ops_eq(&${opsSym(v.fields[i]!)}, &(a->data.v_${v.name}._${i}), &(b->data.v_${v.name}._${i}))) return false;`);
+    }
+    out.push("        break;");
+    out.push("    }");
+  }
+  out.push("    default: break;");
+  out.push("    }");
+  out.push("    return true;");
+  out.push("}");
+  out.push(`static int64_t vel_hash_${id}(const void* v_v) {`);
+  out.push(`    const ${t}* v = (const ${t}*)v_v;`);
+  out.push("    int64_t h = vel_hash_combine(1469598103934665603, v->tag);");
+  out.push("    switch (v->tag) {");
+  for (let k = 0; k < en.variants.length; k++) {
+    const v = en.variants[k]!;
+    out.push(`    case ${k}: {`);
+    for (let i = 0; i < v.fields.length; i++) {
+      out.push(`        h = vel_hash_combine(h, vel_ops_hash(&${opsSym(v.fields[i]!)}, &(v->data.v_${v.name}._${i})));`);
+    }
+    out.push("        break;");
+    out.push("    }");
+  }
+  out.push("    default: break;");
+  out.push("    }");
+  out.push("    return h;");
+  out.push("}");
+  out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id}, vel_eq_${id}, vel_hash_${id} };`);
 }
 
 export function generateC(mod: IrModule, entry: string = "main"): string {
@@ -1635,9 +1718,12 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
       out.push("}");
     }
   }
+  for (const fn of mod.functions) {
+    if ((fn.captures?.length ?? 0) === 0) out.push(`${signature(fn)};`);
+  }
   for (const d of decls) {
     if (d.kind === "struct") {
-      emitStructOps(mod.structs.find((s) => s.name === d.name)!, out);
+      emitStructOps(mod.structs.find((s) => s.name === d.name)!, out, mod);
     } else {
       emitEnumOps(mod.enums.find((e) => e.name === d.name)!, out);
     }

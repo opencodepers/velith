@@ -686,7 +686,7 @@ function load(name) {
   checks++;
   const bundle = readFileSync(bundlePath, "utf8");
   const size = Buffer.byteLength(bundle, "utf8");
-  assert.ok(size > 40000 && size < 260000, `playground compiler bundle stays small (${size} bytes)`);
+  assert.ok(size > 40000 && size < 340000, `playground compiler bundle stays small (${size} bytes)`);
   checks++;
   for (const needle of [
     "id=\"pg-source\"",
@@ -858,6 +858,13 @@ function load(name) {
       "red, blue, green",
       "lookup 2: two",
       "has 3: false",
+      "key red: 3",
+      "key green: 1",
+      "key unique: 3",
+      "red x2 = 6",
+      "blue x2 = 4",
+      "green x2 = 2",
+      "next red: 4",
     ],
   };
   for (const preset of presets) {

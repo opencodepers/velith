@@ -62,11 +62,29 @@ user's home; a git-backed JSON test registry in this repo with two real
 packages, `report` CLI and a captured real session; `docs/packages.html`
 shows the registry index live. Next is the rest of Phase 2 and Phase 5:
 debugger, language server, `velith remove`/`login`, `dev-dependencies`,
-foreign sources, `pub` visibility, Wasm cycle collection, and GPU back ends
-when hardware is available.
+foreign sources, `pub` visibility, and GPU back ends when hardware is
+available. v0.19 closes the remaining language limits on C and Wasm: tuples
+and destructuring, deep collection equality/hash, user struct keys, first-class
+anonymous functions, and Wasm cycle collection.
 
 ## Done
 
+- v0.19.0: language limits closed on C and Wasm. Tuples `(T1, T2)` / `(a, b)`
+  with `.0`/`.1`, signatures, printing, deep equality, and tuple patterns in
+  `let`/`var`/`for` with nesting and `_` (E0329/E0301 errors). Deep `==`/`!=`
+  and `hash` on lists, maps (order-independent), sets and tuples. Struct
+  `Map`/`Set` keys with required `hash() -> Int` and `eq(other) -> Bool`
+  methods; E0328 names the missing method. Anonymous
+  `fn (x: Int) -> T { ... }` expressions with captures, bound method refs,
+  built-in values and arbitrary callee calls. Wasm trial-deletion cycle
+  collector: kind ids, traced/freed payloads and closure captures, safe points
+  at function entry and loop headers every 1024 allocations; a 12,000-cycle
+  Wasm loop stays at one memory page and a reachable cycle survives. The
+  **Map and Set** playground preset uses a struct key, tuples and an anonymous
+  function; `docs/language-v019.html` shows runnable examples; `v019.test.ts`
+  adds 10 tests (suite 256 tests, demo checks 783 assertions, bundle 294,393
+  bytes). Docs/spec 02/03/04/12/17/18, README, CHANGELOG, TASKS, DECISIONS
+  D-0042 updated.
 - v0.18.0: Phase 6 packages. `velith.lock` (exact version, source, content
   checksum, dependencies, `lock_hash`) enforced by build/run/check with
   clear E0408 manifest/lock mismatch errors; `velith update` re-resolves.

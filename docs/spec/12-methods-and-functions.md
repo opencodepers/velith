@@ -44,8 +44,9 @@ Rules:
   generic functions, nested functions and module imports. A method name is
   separate from field names and from top-level function names.
 - Two methods with the same name on the same struct are E0311. Methods cannot
-  declare type parameters (E0323). Methods are not first-class values:
-  `p.len` is a field access error, and `p.len` without `()` is E0320.
+  declare type parameters (E0323). Since v0.19 methods are first-class values:
+  `p.len` without `()` produces a bound function value that calls `len(p)`
+  with the receiver copied when the method is used as a value.
 - Calling a method on a non-struct value is E0320 with the found type.
   A struct without that method is E0320 and lists the available methods.
   Wrong argument count is E0303; wrong argument type is E0301. Calling a
@@ -209,8 +210,22 @@ C back end:
 - E0323: method declares type parameters; function type has wrong arity.
 - E0326: generic function used as a value, or a function value used where the
   runtime representation cannot carry it.
-- No anonymous `fn(...) { ... }` expression syntax, no method values
-  (`p.len` without call), no closure capture of mutable references, no
-  generic function values and no cycle collector. These are reported as
-  errors and are not silently half-supported. Stateful `web::on` closure
-  handlers are supported since v0.12 via shared list cells.
+- Anonymous `fn(...) -> T { ... }` expressions, method references, built-in
+  function values and arbitrary callee expressions are supported since v0.19.
+- Still limited: no closure capture of mutable references and no generic
+  function values (E0326). These are reported as errors, not half-supported.
+  Stateful `web::on` closure handlers use shared list cells since v0.12.
+
+## First-class functions (v0.19)
+
+Anonymous functions use the form `fn (x: Int) -> Int { ... }`. The body's last
+expression is the result, so `fn (x: Int) -> Int { x * 2 }` needs no `return`.
+They capture outer locals by value like nested named functions. Function values
+can be stored in `let`/`var` bindings, struct fields, lists and maps, passed to
+functions and returned. Methods used without `()` become bound method values;
+built-ins such as `hash`, `len` and `str` become function values when used
+where a function type is expected; and any expression that evaluates to a
+function can be called directly (`fs[0](7)`, `box.f(4)`, `list.map(fn (x: Int)
+-> Int { x + 1 })`). `map`, `filter` and `fold` accept these values on both
+back ends. Calling a non-function is E0304 with the value's type in the help
+line.

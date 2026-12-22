@@ -96,8 +96,8 @@ test("v0.11 method errors are clear", () => {
   assert.equal(wasmErrorCode(receiver), "E0320");
   const dup = `struct P { x: Int }\nfn (p: P) a() -> Int { return 1 }\nfn (p: P) a() -> Int { return 2 }\nfn main() { print(1) }\n`;
   assert.equal(errorCode(dup), "E0311");
-  const value = `struct P { x: Int }\nfn (p: P) a() -> Int { return 1 }\nfn main() {\n    let p = P { x: 1 }\n    print(p.a)\n}\n`;
-  assert.equal(errorCode(value), "E0320");
+  const value = `struct P { x: Int }\nfn (p: P) a() -> Int { return 1 }\nfn main() {\n    let p = P { x: 1 }\n    let f = p.a\n    print(f())\n}\n`;
+  assert.equal(runVelith(value).stdout, "1\n");
 });
 
 test("v0.11 enum fields, enum lists and match on fields/elements work on both back ends", () => {

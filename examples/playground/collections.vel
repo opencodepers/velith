@@ -1,3 +1,15 @@
+struct WordKey {
+    text: String,
+}
+
+fn (k: WordKey) hash() -> Int {
+    return len(k.text)
+}
+
+fn (k: WordKey) eq(other: WordKey) -> Bool {
+    return k.text == other.text
+}
+
 fn main() {
     let counts: Map<String, Int> = Map::new()
     let words: List<String> = ["red", "blue", "red", "green", "blue", "red"]
@@ -20,4 +32,25 @@ fn main() {
     lookup.insert(2, "two")
     print("lookup 2: " + lookup.get_or(2, "missing"))
     print("has 3: " + to_string(lookup.contains(3)))
+    // v0.19: user-defined struct keys with hash and eq methods.
+    let by_word: Map<WordKey, Int> = Map::new()
+    for word in words {
+        let key = WordKey { text: word }
+        by_word.insert(key, by_word.get_or(key, 0) + 1)
+    }
+    print("key red: " + from_int(by_word.get_or(WordKey { text: "red" }, 0)))
+    print("key green: " + from_int(by_word.get_or(WordKey { text: "green" }, 0)))
+    let keyed: Set<WordKey> = Set::new()
+    for word in words {
+        keyed.add(WordKey { text: word })
+    }
+    print("key unique: " + from_int(keyed.length()))
+    // v0.19: tuples, destructuring and an anonymous function.
+    let pairs: List<tuple<String, Int>> = [("red", 3), ("blue", 2), ("green", 1)]
+    let doubled = pairs.map(fn (p: tuple<String, Int>) -> tuple<String, Int> { (p.0, p.1 * 2) })
+    for (name, n) in doubled {
+        print(name + " x2 = " + from_int(n))
+    }
+    let bump = fn (n: Int) -> Int { n + 1 }
+    print("next red: " + from_int(bump(counts.get_or("red", 0))))
 }

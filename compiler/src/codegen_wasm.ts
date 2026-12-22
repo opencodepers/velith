@@ -326,6 +326,7 @@ type HelperName =
   | "free_raw"
   | "retain"
   | "drop_string"
+  | "str_hash"
   | "memcpy"
   | "concat"
   | "eq"
@@ -354,6 +355,7 @@ const RUNTIME_ORDER: HelperName[] = [
   "free_raw",
   "retain",
   "drop_string",
+  "str_hash",
   "memcpy",
   "concat",
   "eq",
@@ -403,13 +405,17 @@ function bodyBytes(locals: number[], code: Code): number[] {
   return out.bytes;
 }
 
-function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number): number[][] {
+function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number, keyHashType: number, keyEqType: number): number[][] {
   const bodies: number[][] = [];
 
   // __vel_alloc(size: i32) -> i32. Best-fit free-list allocator with a bump top.
   // Locals: 1 total, 2 cur, 3 prev, 4 block, 5 rem, 6 new block, 7 best, 8 bestPrev.
   {
     const c = new Code();
+    c.gget(2);
+    c.i32(1);
+    c.op(0x6a);
+    c.gset(2);
     c.lget(0);
     c.i32(HEADER + 7);
     c.op(0x6a);
@@ -503,6 +509,9 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.i32(0);
     c.store32(8);
     c.lget(4);
+    c.i32(0);
+    c.store32(12);
+    c.lget(4);
     c.i32(HEADER);
     c.op(0x6a);
     c.op(0x0f);
@@ -548,6 +557,9 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(5);
     c.store32(4);
     c.lget(6);
+    c.i32(-1);
+    c.store32(8);
+    c.lget(6);
     c.gget(1);
     c.store32(12);
     c.lget(6);
@@ -559,6 +571,9 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(4);
     c.i32(0);
     c.store32(8);
+    c.lget(4);
+    c.i32(0);
+    c.store32(12);
     c.lget(4);
     c.i32(HEADER);
     c.op(0x6a);
@@ -572,6 +587,9 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.i32(HEADER);
     c.op(0x6b);
     c.lset(1);
+    c.lget(1);
+    c.i32(-1);
+    c.store32(8);
     c.lget(1);
     c.gget(1);
     c.store32(12);
@@ -649,6 +667,47 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     bodies.push(bodyBytes([I32, I32], c));
   }
 
+  // str_hash(ptr) -> FNV-1a hash of the UTF-8 bytes.
+  {
+    const c = new Code();
+    c.lget(0);
+    c.load32(0);
+    c.op(0xad);
+    c.lset(2);
+    c.i64(0x14650fb0739d0383n);
+    c.lset(3);
+    c.i64(0n);
+    c.lset(1);
+    c.blockVoid();
+    c.loopVoid();
+    c.lget(1);
+    c.lget(2);
+    c.op(0x59);
+    c.brIf(1);
+    c.lget(3);
+    c.lget(0);
+    c.i32(4);
+    c.op(0x6a);
+    c.lget(1);
+    c.op(0xa7);
+    c.op(0x6a);
+    c.load8u(0);
+    c.op(0xad);
+    c.op(0x85);
+    c.i64(0x100000001b3n);
+    c.op(0x7e);
+    c.lset(3);
+    c.lget(1);
+    c.i64(1n);
+    c.op(0x7c);
+    c.lset(1);
+    c.br(0);
+    c.end();
+    c.end();
+    c.lget(3);
+    bodies.push(bodyBytes([I64, I64, I64], c));
+  }
+
   // memcpy(dst, src, n): copy n bytes.
   {
     const c = new Code();
@@ -696,6 +755,11 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x6a);
     c.call(h.alloc);
     c.lset(4);
+    c.lget(4);
+    c.i32(-8);
+    c.op(0x6a);
+    c.i32(1);
+    c.store32(0);
     c.lget(4);
     c.lget(5);
     c.store32(0);
@@ -824,6 +888,11 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.call(h.alloc);
     c.lset(4);
     c.lget(4);
+    c.i32(-8);
+    c.op(0x6a);
+    c.i32(1);
+    c.store32(0);
+    c.lget(4);
     c.lget(5);
     c.store32(0);
     c.lget(5);
@@ -889,22 +958,28 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     bodies.push(bodyBytes([], c));
   }
 
-  // list_new() -> List payload pointer. len=0, cap=0, data=0.
+  // list_new(kind: i32) -> List payload pointer. len=0, cap=0, data=0.
   {
     const c = new Code();
     c.i32(24);
     c.call(h.alloc);
-    c.lset(0);
+    c.lset(1);
+    // stamp the object kind in the header (payload - 8)
+    c.lget(1);
+    c.i32(-8);
+    c.op(0x6a);
     c.lget(0);
+    c.store32(0);
+    c.lget(1);
     c.i64(0n);
     c.store64(0);
-    c.lget(0);
+    c.lget(1);
     c.i64(0n);
     c.store64(8);
-    c.lget(0);
+    c.lget(1);
     c.i32(0);
     c.store32(16);
-    c.lget(0);
+    c.lget(1);
     bodies.push(bodyBytes([I32], c));
   }
 
@@ -1198,29 +1273,56 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
   //   48 kind (0 Int, 1 Float, 2 String), 56 scratchOldKey, 64 scratchOldVal,
   //   72 scratchFoundVal. Keys/vals arrays hold one 8-byte slot per entry.
 
-  // map_new(kind) -> map pointer
+  // map_new(kind, keyHashTablePos, keyEqTablePos) -> map pointer
   {
     const c = new Code();
-    c.i32(80);
+    c.i32(96);
     c.call(h.alloc);
-    c.lset(1);
-    for (const off of [0, 8, 16, 24, 32, 40, 48, 56, 64, 72]) {
-      c.lget(1);
+    c.lset(4);
+    for (const off of [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88]) {
+      c.lget(4);
       c.i64(0n);
       c.store64(off);
     }
-    c.lget(1);
+    c.lget(4);
+    c.i32(-8);
+    c.op(0x6a);
+    c.lget(3);
+    c.store32(0);
+    c.lget(4);
     c.lget(0);
     c.store64(48);
+    c.lget(4);
     c.lget(1);
+    c.store32(80);
+    c.lget(4);
+    c.lget(2);
+    c.store32(84);
+    c.lget(4);
     bodies.push(bodyBytes([I32], c));
   }
 
-  // map_hash(kind, keyBits) -> i64
+  // map_hash(map, keyBits) -> i64
   {
     const c = new Code();
+    // kind == 3 (struct key): call the user hash wrapper via table at map+80
+    c.lget(0);
+    c.load64(48);
+    c.i64(3n);
+    c.op(0x51);
+    c.ifVoid();
+    c.lget(1);
+    c.op(0xa7);
+    c.lget(0);
+    c.load32(80);
+    c.op(0x11);
+    c.uleb(keyHashType);
+    c.uleb(0);
+    c.op(0x0f);
+    c.end();
     // if kind == 2: FNV-1a over String UTF-8 bytes
     c.lget(0);
+    c.load64(48);
     c.i64(2n);
     c.op(0x51);
     c.ifVoid();
@@ -1228,21 +1330,21 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0xa7);
     c.load32(0);
     c.op(0xad);
-    c.lset(4);
+    c.lset(5);
     c.i64(0x14650fb0739d0383n);
     c.lset(2);
     c.i64(0n);
-    c.lset(3);
+    c.lset(4);
     c.blockVoid();
     c.loopVoid();
-    c.lget(3);
     c.lget(4);
+    c.lget(5);
     c.op(0x59);
     c.brIf(1);
     c.lget(2);
     c.lget(1);
     c.op(0xa7);
-    c.lget(3);
+    c.lget(4);
     c.op(0xa7);
     c.op(0x6a);
     c.load8u(0);
@@ -1251,10 +1353,10 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.i64(0x100000001b3n);
     c.op(0x7e);
     c.lset(2);
-    c.lget(3);
+    c.lget(4);
     c.i64(1n);
     c.op(0x7c);
-    c.lset(3);
+    c.lset(4);
     c.br(0);
     c.end();
     c.end();
@@ -1265,6 +1367,7 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lget(1);
     c.lset(2);
     c.lget(0);
+    c.load64(48);
     c.i64(1n);
     c.op(0x51);
     c.ifVoid();
@@ -1276,7 +1379,6 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.lset(2);
     c.end();
     c.end();
-    // x ^= x >>> 30; x *= C1; x ^= x >>> 27; x *= C2; x ^= x >>> 31
     c.lget(2);
     c.lget(2);
     c.i64(30n);
@@ -1304,7 +1406,7 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x85);
     c.lset(2);
     c.lget(2);
-    bodies.push(bodyBytes([I64, I64, I64], c));
+    bodies.push(bodyBytes([I64, I64, I64, I64], c));
   }
 
   // map_find(map, keyBits) -> entry index + 1, or 0 when absent
@@ -1338,7 +1440,6 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x7d);
     c.lset(2);
     c.lget(0);
-    c.load64(48);
     c.lget(1);
     c.call(h.map_hash);
     c.lget(2);
@@ -1367,6 +1468,22 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     // key equality by kind
     c.lget(0);
     c.load64(48);
+    c.i64(3n);
+    c.op(0x51);
+    c.ifResult(I32);
+    emitKeyAt(4, true);
+    c.load64(0);
+    c.op(0xa7);
+    c.lget(1);
+    c.op(0xa7);
+    c.lget(0);
+    c.load32(84);
+    c.op(0x11);
+    c.uleb(keyEqType);
+    c.uleb(0);
+    c.elseOp();
+    c.lget(0);
+    c.load64(48);
     c.i64(2n);
     c.op(0x51);
     c.ifResult(I32);
@@ -1392,6 +1509,7 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.load64(0);
     c.lget(1);
     c.op(0x51);
+    c.end();
     c.end();
     c.end();
     c.ifVoid();
@@ -1490,7 +1608,6 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x59);
     c.brIf(1);
     c.lget(0);
-    c.load64(48);
     c.lget(0);
     c.load64(16);
     c.op(0xa7);
@@ -1720,7 +1837,6 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x7d);
     c.lset(7);
     c.lget(0);
-    c.load64(48);
     c.lget(1);
     c.call(h.map_hash);
     c.lget(7);
@@ -1971,7 +2087,6 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.op(0x59);
     c.brIf(1);
     c.lget(0);
-    c.load64(48);
     c.lget(0);
     c.load64(16);
     c.op(0xa7);
@@ -2047,6 +2162,7 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
   {
     const c = new Code();
     // locals 3 list i32, 4 len i64, 5 i i64, 6 slot i64
+    c.i32(0);
     c.call(h.list_new);
     c.lset(3);
     c.lget(0);
@@ -2401,6 +2517,12 @@ interface WasmContext {
   importNames: Map<IrType, string>;
   fnTypeIndex: (fnType: IrType) => number;
   closureInfo: (fnName: string) => { call: number; drop: number };
+  eqIndex: (t: IrType) => number;
+  hashIndex: (t: IrType) => number;
+  keyTablePos: (t: string) => { hashTablePos: number; eqTablePos: number } | null;
+  typeKind: (t: IrType) => number;
+  closureKind: (fnName: string) => number;
+  gcMaybeIndex: () => number;
 }
 
 class WasmFunction {
@@ -2641,6 +2763,24 @@ class WasmFunction {
   }
 
   /** Push the payload address of a field target (no clone). */
+  /** Store an object kind id in the allocation header (payload - 8). */
+  stampKind(local: number, kind: number): void {
+    if (!kind) return;
+    this.getLocal(local);
+    this.op(0x41);
+    this.w.sleb(-8n, 32);
+    this.op(0x6a);
+    this.op(0x41);
+    this.w.sleb(BigInt(kind), 32);
+    this.w.store32(0);
+  }
+
+  /** Safe point: run the cycle collector when the allocation budget is spent. */
+  gcMaybe(): void {
+    this.op(0x10);
+    this.w.uleb(this.ctx.gcMaybeIndex());
+  }
+
   emitFieldAddress(target: Extract<IrExpr, { kind: "field" }>): void {
     this.emitBaseStructPtr(target.base);
     const baseType = exprType(target.base);
@@ -2769,6 +2909,7 @@ class WasmFunction {
         this.labels.push({ kind: "while_block", boundary });
         this.op(0x03, 0x40); // loop
         this.labels.push({ kind: "loop", boundary });
+        this.gcMaybe();
         this.expr(s.cond);
         this.op(0x45);
         this.op(0x0d);
@@ -2798,6 +2939,7 @@ class WasmFunction {
         this.labels.push({ kind: "while_block", boundary });
         this.op(0x03, 0x40); // loop
         this.labels.push({ kind: "loop", boundary });
+        this.gcMaybe();
         this.getLocal(idxIdx);
         this.getLocal(listIdx);
         this.callHelper("list_len");
@@ -3142,6 +3284,7 @@ class WasmFunction {
       this.callHelper("alloc");
       const box = this.declareTemp(enumName);
       this.setLocal(box);
+      this.stampKind(box, this.ctx.typeKind(enumName));
       this.getLocal(box);
       this.getLocal(ok);
       this.op(0x45); // eqz: 0 = Ok, 1 = Err
@@ -3305,6 +3448,8 @@ class WasmFunction {
       this.callHelper("list_len");
       this.setLocal(end);
       this.end();
+      this.op(0x41);
+      this.w.sleb(BigInt(this.ctx.typeKind(argT[0]!)), 32);
       this.callHelper("list_new");
       const out = this.declareTemp(argT[0]!);
       this.setLocal(out);
@@ -3375,6 +3520,8 @@ class WasmFunction {
       const list = this.declareTemp(argT[0]!);
       this.setLocal(list);
       const elemType = listElemType(argT[0]!)!;
+      this.op(0x41);
+      this.w.sleb(BigInt(this.ctx.typeKind(argT[0]!)), 32);
       this.callHelper("list_new");
       const out = this.declareTemp(argT[0]!);
       this.setLocal(out);
@@ -3483,6 +3630,8 @@ class WasmFunction {
       const fnType = argT[1]!;
       const fn = this.declareTemp(fnType);
       this.setLocal(fn);
+      this.op(0x41);
+      this.w.sleb(BigInt(this.ctx.typeKind(argT[0]!)), 32);
       this.callHelper("list_new");
       const out = this.declareTemp(argT[0]!);
       this.setLocal(out);
@@ -3686,6 +3835,65 @@ class WasmFunction {
       this.op(0x00); // unreachable after reporting
       return;
     }
+    if (e.name === "eq") {
+      const t = e.argTypes[0]!;
+      this.expr(e.args[0]!);
+      const a = this.declareTemp(t);
+      this.setLocal(a);
+      this.expr(e.args[1]!);
+      const b = this.declareTemp(t);
+      this.setLocal(b);
+      this.getLocal(a);
+      this.getLocal(b);
+      if (t === "Int") this.op(0x51);
+      else if (t === "Float") this.op(0x61);
+      else if (t === "Bool") this.op(0x46);
+      else if (t === "String") this.callHelper("eq");
+      else if (t === "Unit") this.i32(1);
+      else this.op(0x10), this.w.uleb(this.ctx.eqIndex(t));
+      const res = this.declareTemp("Bool");
+      this.setLocal(res);
+      if (this.isHeap(t)) {
+        this.getLocal(a);
+        this.dropTop(t);
+        this.getLocal(b);
+        this.dropTop(t);
+      }
+      this.getLocal(res);
+      return;
+    }
+    if (e.name === "hash") {
+      const t = e.argTypes[0]!;
+      this.expr(e.args[0]!);
+      const v = this.declareTemp(t);
+      this.setLocal(v);
+      if (t === "Int") {
+        this.getLocal(v);
+      } else if (t === "Float") {
+        this.getLocal(v);
+        this.op(0xbd);
+      } else if (t === "Bool") {
+        this.getLocal(v);
+        this.op(0xad);
+      } else if (t === "String") {
+        this.getLocal(v);
+        this.callHelper("str_hash");
+      } else if (t === "Unit") {
+        this.i64(0n);
+      } else {
+        this.getLocal(v);
+        this.op(0x10);
+        this.w.uleb(this.ctx.hashIndex(t));
+      }
+      const res = this.declareTemp("Int");
+      this.setLocal(res);
+      if (this.isHeap(t)) {
+        this.getLocal(v);
+        this.dropTop(t);
+      }
+      this.getLocal(res);
+      return;
+    }
     if (this.extendedBuiltin(e)) return;
     const at = e.argTypes[0];
     if (e.name === "assert") {
@@ -3854,6 +4062,8 @@ class WasmFunction {
     const fn = this.declareTemp(e.fnType);
     this.setLocal(fn);
     if (e.kind === "map" || e.kind === "filter") {
+      this.op(0x41);
+      this.w.sleb(BigInt(this.ctx.typeKind(e.type)), 32);
       this.callHelper("list_new");
       const out = this.declareTemp(e.type);
       this.setLocal(out);
@@ -3961,7 +4171,23 @@ class WasmFunction {
     const keyHeap = this.isHeap(keyType);
     const valHeap = this.isHeap(valType);
     if (e.op === "new") {
-      this.i64(BigInt(keyKindOf(keyType)));
+      const kind = keyKindOf(keyType);
+      this.i64(BigInt(kind));
+      if (kind === 3) {
+        const pos = this.ctx.keyTablePos(keyType);
+        if (!pos) throw new Error(`internal error: missing key table entry for ${keyType}`);
+        this.op(0x41);
+        this.w.sleb(BigInt(pos.hashTablePos), 32);
+        this.op(0x41);
+        this.w.sleb(BigInt(pos.eqTablePos), 32);
+      } else {
+        this.op(0x41);
+        this.w.sleb(0n, 32);
+        this.op(0x41);
+        this.w.sleb(0n, 32);
+      }
+      this.op(0x41);
+      this.w.sleb(BigInt(this.ctx.typeKind(e.type)), 32);
       this.callHelper("map_new");
       return;
     }
@@ -4048,6 +4274,7 @@ class WasmFunction {
       this.i32(enumSize(this.mod, e.type));
       this.callHelper("alloc");
       this.setLocal(box);
+      this.stampKind(box, this.ctx.typeKind(e.type));
       this.getLocal(found);
       this.ifVoid();
       this.getLocal(box);
@@ -4304,6 +4531,7 @@ class WasmFunction {
       this.callHelper("map_collect");
       const res = this.declareTemp(e.type);
       this.setLocal(res);
+      this.stampKind(res, this.ctx.typeKind(e.type));
       finishDropMap();
       this.getLocal(res);
       return;
@@ -4417,6 +4645,7 @@ class WasmFunction {
         // callHelper uses helperIndex("alloc"); the TypeScript HelperName includes alloc.
         const box = this.declareTemp(e.type);
         this.setLocal(box);
+        this.stampKind(box, this.ctx.typeKind(e.type));
         for (const f of e.fields) {
           const ft = f.type;
           this.expr(f.value);
@@ -4488,6 +4717,7 @@ class WasmFunction {
         this.callHelper("alloc");
         const box = this.declareTemp(e.type);
         this.setLocal(box);
+        this.stampKind(box, this.ctx.typeKind(e.type));
         this.getLocal(box);
         this.op(0x41);
         this.w.sleb(BigInt(e.variantIndex), 32);
@@ -4558,6 +4788,8 @@ class WasmFunction {
         return;
       }
       case "list": {
+        this.op(0x41);
+        this.w.sleb(BigInt(this.ctx.typeKind(e.type)), 32);
         this.callHelper("list_new");
         const list = this.declareTemp(e.type);
         this.setLocal(list);
@@ -4732,6 +4964,7 @@ class WasmFunction {
         this.callHelper("alloc");
         const box = this.declareTemp(e.type);
         this.setLocal(box);
+        this.stampKind(box, this.ctx.closureKind(e.fnName));
         const info = this.ctx.closureInfo(e.fnName);
         this.getLocal(box);
         this.op(0x41);
@@ -5266,12 +5499,13 @@ export function generateWasm(mod: IrModule): Uint8Array {
     free_raw: internType([I32], []),
     retain: internType([I32], [I32]),
     drop_string: internType([I32], []),
+    str_hash: internType([I32], [I64]),
     memcpy: internType([I32, I32, I32], []),
     concat: internType([I32, I32], [I32]),
     eq: internType([I32, I32], [I32]),
     from_i64: internType([I64], [I32]),
     from_bool: internType([I32], [I32]),
-    list_new: internType([], [I32]),
+    list_new: internType([I32], [I32]),
     list_push: internType([I32, I64], []),
     list_len: internType([I32], [I64]),
     list_at: internType([I32, I64], [I32]),
@@ -5279,8 +5513,8 @@ export function generateWasm(mod: IrModule): Uint8Array {
     list_insert: internType([I32, I64, I64], []),
     list_remove: internType([I32, I64], [I64]),
     drop_closure: internType([I32], []),
-    map_new: internType([I64], [I32]),
-    map_hash: internType([I64, I64], [I64]),
+    map_new: internType([I64, I32, I32, I32], [I32]),
+    map_hash: internType([I32, I64], [I64]),
     map_find: internType([I32, I64], [I32]),
     map_grow: internType([I32], []),
     map_insert: internType([I32, I64, I64], [I32]),
@@ -5317,8 +5551,27 @@ export function generateWasm(mod: IrModule): Uint8Array {
     return idx;
   };
 
-  const generatedCount = dropTypes.length + cloneTypes.length;
-  const fnBase = cloneBase + cloneTypes.length;
+  const eqHashTypes = [...usedHeapTypes].filter((t) => t !== "String").sort();
+  const eqBase = cloneBase + cloneTypes.length;
+  const hashBase = eqBase + eqHashTypes.length;
+  const eqIndexMap = new Map<IrType, number>();
+  const hashIndexMap = new Map<IrType, number>();
+  eqHashTypes.forEach((t, k) => {
+    eqIndexMap.set(t, eqBase + k);
+    hashIndexMap.set(t, hashBase + k);
+  });
+  const eqFnType = internType([I32, I32], [I32]);
+  const hashFnType = internType([I32], [I64]);
+  const gcVisitIdx = hashBase + eqHashTypes.length;
+  const gcTraceIdx = gcVisitIdx + 1;
+  const gcFreeIdx = gcTraceIdx + 1;
+  const gcCollectIdx = gcFreeIdx + 1;
+  const gcMaybeIdx = gcCollectIdx + 1;
+  const gcVisitType = internType([I32, I32], []);
+  const gcFreeType = internType([I32], []);
+  const gcVoidType = internType([], []);
+  const generatedCount = dropTypes.length + cloneTypes.length + eqHashTypes.length * 2 + 5;
+  const fnBase = gcMaybeIdx + 1;
 
   // Defined user functions.
   const fnTypeIdx = new Map<string, number>();
@@ -5402,6 +5655,33 @@ export function generateWasm(mod: IrModule): Uint8Array {
     callFetchErrorIdx = nextFnIndex++;
   }
 
+  const keyHashType = internType([I32], [I64]);
+  const keyEqType = internType([I32, I32], [I32]);
+  const structKeyTypes: string[] = [];
+  for (const t of usedHeapTypes) {
+    const parts = mapTypeParts(t);
+    const kt = parts ? parts.key : setElemType(t);
+    if (kt !== null && kt !== undefined && isStructName(kt, mod) && !structKeyTypes.includes(kt)) structKeyTypes.push(kt);
+  }
+  structKeyTypes.sort();
+  const keyInfoMap = new Map<string, { hashTablePos: number; eqTablePos: number; hashIdx: number; eqIdx: number }>();
+  for (const kt of structKeyTypes) {
+    const hashIdx = nextFnIndex++;
+    const eqIdx = nextFnIndex++;
+    const hashTablePos = tableEntries.length;
+    tableEntries.push(hashIdx);
+    const eqTablePos = tableEntries.length;
+    tableEntries.push(eqIdx);
+    keyInfoMap.set(kt, { hashTablePos, eqTablePos, hashIdx, eqIdx });
+  }
+
+  const typeKindMap = new Map<IrType, number>();
+  typeKindMap.set("String", 1);
+  dropTypes.forEach((t, k) => typeKindMap.set(t, 2 + k));
+  const closureKindMap = new Map<string, number>();
+  closurePlans.forEach((p, k) => closureKindMap.set(p.target.name, 2 + dropTypes.length + k));
+  const kindOfType = (t: IrType): number => typeKindMap.get(t) ?? 0;
+
   const heapStart = (dataOffset + 7) & ~7;
   const minPages = Math.max(1, Math.ceil((heapStart + 4096) / 65536));
 
@@ -5438,12 +5718,19 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const w = new Writer();
     const closureFnCount = closurePlans.reduce((n, p) => n + (p.wrapperIdx !== null ? 1 : 0) + 1, 0);
-    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesClosureGlue ? 2 : 0) + (usesFetch ? 2 : 0));
+    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesClosureGlue ? 2 : 0) + (usesFetch ? 2 : 0) + structKeyTypes.length * 2);
     for (const name of RUNTIME_ORDER) w.uleb(helperTypeIdx[name]);
     const dropType = internType([I32], []);
     for (let k = 0; k < dropTypes.length; k++) w.uleb(dropType);
     const cloneType = internType([I32], [I32]);
     for (let k = 0; k < cloneTypes.length; k++) w.uleb(cloneType);
+    for (let k = 0; k < eqHashTypes.length; k++) w.uleb(eqFnType);
+    for (let k = 0; k < eqHashTypes.length; k++) w.uleb(hashFnType);
+    w.uleb(gcVisitType);
+    w.uleb(gcVisitType);
+    w.uleb(gcFreeType);
+    w.uleb(gcVoidType);
+    w.uleb(gcVoidType);
     for (const fn of mod.functions) w.uleb(fnTypeIdx.get(fn.name)!);
     for (const plan of closurePlans) {
       if (plan.wrapperIdx !== null) w.uleb(plan.wrapperTypeIdx!);
@@ -5456,6 +5743,10 @@ export function generateWasm(mod: IrModule): Uint8Array {
     if (usesFetch) {
       w.uleb(callFetchDoneType);
       w.uleb(callFetchErrorType);
+    }
+    for (let k = 0; k < structKeyTypes.length; k++) {
+      w.uleb(keyHashType);
+      w.uleb(keyEqType);
     }
     sections.push({ id: 3, data: w.bytes });
   }
@@ -5482,16 +5773,23 @@ export function generateWasm(mod: IrModule): Uint8Array {
   // Global section: g0 heap top, g1 free list head.
   {
     const w = new Writer();
-    w.uleb(2);
+    w.uleb(4);
     w.byte(I32);
     w.byte(0x01);
     w.byte(0x41);
     w.sleb(BigInt(heapStart), 32);
     w.byte(0x0b);
+    for (let g = 1; g <= 2; g++) {
+      w.byte(I32);
+      w.byte(0x01);
+      w.byte(0x41);
+      w.sleb(0n, 32);
+      w.byte(0x0b);
+    }
     w.byte(I32);
     w.byte(0x01);
     w.byte(0x41);
-    w.sleb(0n, 32);
+    w.sleb(1024n, 32);
     w.byte(0x0b);
     sections.push({ id: 6, data: w.bytes });
   }
@@ -5695,6 +5993,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
       c.i32(structSize(mod, t));
       c.call(helperIndices.alloc);
       c.lset(1);
+      c.lget(1);
+      c.i32(-8);
+      c.op(0x6a);
+      c.i32(typeKindMap.get(t)!);
+      c.store32(0);
       st.fields.forEach((f, k) => {
         emitCloneField(c, mod, f.type, 0, 1, k * SLOT, cloneIndex, helperIndices.retain);
       });
@@ -5705,6 +6008,11 @@ export function generateWasm(mod: IrModule): Uint8Array {
       c.i32(enumSize(mod, t));
       c.call(helperIndices.alloc);
       c.lset(1);
+      c.lget(1);
+      c.i32(-8);
+      c.op(0x6a);
+      c.i32(typeKindMap.get(t)!);
+      c.store32(0);
       c.lget(1);
       c.lget(0);
       c.load32(0);
@@ -5728,11 +6036,834 @@ export function generateWasm(mod: IrModule): Uint8Array {
     }
   }
 
+  // Generated equality and hash helpers for concrete heap types.
+  const emitEqPush = (c: Code, t: IrType, baseLocal: number, off: number): void => {
+    c.lget(baseLocal);
+    if (t === "Int") c.load64(off);
+    else if (t === "Float") c.loadF64(off);
+    else c.load32(off);
+  };
+  const emitEqCompare = (c: Code, t: IrType, pa: () => void, pb: () => void): void => {
+    pa();
+    pb();
+    if (t === "Int") c.op(0x51);
+    else if (t === "Float") c.op(0x61);
+    else if (t === "Bool") c.op(0x46);
+    else if (t === "String") c.call(helperIndices.eq);
+    else c.call(eqIndexMap.get(t)!);
+  };
+  const emitEqEarlyReturn = (c: Code, t: IrType, pa: () => void, pb: () => void): void => {
+    emitEqCompare(c, t, pa, pb);
+    c.op(0x45);
+    c.ifVoid();
+    c.i32(0);
+    c.op(0x0f);
+    c.end();
+  };
+  const emitHashPush = (c: Code, t: IrType, baseLocal: number, off: number): void => {
+    c.lget(baseLocal);
+    if (t === "Int") c.load64(off);
+    else if (t === "Float") {
+      c.loadF64(off);
+      c.op(0xbd);
+    } else if (t === "Bool") {
+      c.load32(off);
+      c.op(0xad);
+    } else if (t === "String") {
+      c.load32(off);
+      c.call(helperIndices.str_hash);
+    } else if (t === "Unit") {
+      c.op(0x1a);
+      c.i64(0n);
+    } else {
+      c.load32(off);
+      c.call(hashIndexMap.get(t)!);
+    }
+  };
+  const emitHashCombine = (c: Code, pushVal: () => void): void => {
+    c.lget(1);
+    pushVal();
+    c.op(0x85);
+    c.i64(0x100000001b3n);
+    c.op(0x7e);
+    c.lset(1);
+  };
+  for (const t of eqHashTypes) {
+    const c = new Code();
+    if (isStructName(t, mod)) {
+      const st = structInfo(mod, t)!;
+      const eqMethod = fnIndices.get(`${t}$eq`);
+      if (eqMethod !== undefined) {
+        c.lget(0);
+        c.lget(1);
+        c.call(eqMethod);
+      } else {
+        st.fields.forEach((f, k) => {
+          const off = k * SLOT;
+          emitEqEarlyReturn(
+            c,
+            f.type,
+            () => emitEqPush(c, f.type, 0, off),
+            () => emitEqPush(c, f.type, 1, off),
+          );
+        });
+        c.i32(1);
+      }
+      generatedBodies.push(bodyBytes([], c));
+    } else if (isEnumName(t, mod)) {
+      const en = enumInfo(mod, t)!;
+      c.lget(0);
+      c.load32(0);
+      c.lget(1);
+      c.load32(0);
+      c.op(0x46);
+      c.op(0x45);
+      c.ifVoid();
+      c.i32(0);
+      c.op(0x0f);
+      c.end();
+      en.variants.forEach((v, vi) => {
+        if (v.fields.length === 0) return;
+        c.lget(0);
+        c.load32(0);
+        c.i32(vi);
+        c.op(0x46);
+        c.ifVoid();
+        v.fields.forEach((ft, k) => {
+          const off = SLOT * (1 + k);
+          emitEqEarlyReturn(
+            c,
+            ft,
+            () => emitEqPush(c, ft, 0, off),
+            () => emitEqPush(c, ft, 1, off),
+          );
+        });
+        c.end();
+      });
+      c.i32(1);
+      generatedBodies.push(bodyBytes([], c));
+    } else if (isMapType(t) || isSetType(t)) {
+      const parts = mapTypeParts(t);
+      const valType = parts ? parts.value : "Bool";
+      // locals: 2 i i64, 3 len i64, 4 keyBits i64, 5 found i32, 6 ptrA i32, 7 ptrB i32
+      c.lget(0);
+      c.load64(0);
+      c.lget(1);
+      c.load64(0);
+      c.op(0x51);
+      c.op(0x45);
+      c.ifVoid();
+      c.i32(0);
+      c.op(0x0f);
+      c.end();
+      c.i64(0n);
+      c.lset(2);
+      c.lget(0);
+      c.load64(0);
+      c.lset(3);
+      c.blockVoid();
+      c.loopVoid();
+      c.lget(2);
+      c.lget(3);
+      c.op(0x59);
+      c.brIf(1);
+      c.lget(0);
+      c.load64(16);
+      c.op(0xa7);
+      c.lget(2);
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+      c.load64(0);
+      c.lset(4);
+      c.lget(1);
+      c.lget(4);
+      c.call(helperIndices.map_find);
+      c.lset(5);
+      c.lget(5);
+      c.op(0x45);
+      c.ifVoid();
+      c.i32(0);
+      c.op(0x0f);
+      c.end();
+      c.lget(0);
+      c.load64(24);
+      c.op(0xa7);
+      c.lget(2);
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+      c.lset(6);
+      c.lget(1);
+      c.load64(24);
+      c.op(0xa7);
+      c.lget(5);
+      c.i32(1);
+      c.op(0x6b);
+      c.op(0xad);
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+      c.lset(7);
+      if (valType === "Int") {
+        emitEqEarlyReturn(c, "Int", () => { c.lget(6); c.load64(0); }, () => { c.lget(7); c.load64(0); });
+      } else if (valType === "Float") {
+        emitEqEarlyReturn(c, "Float", () => { c.lget(6); c.loadF64(0); }, () => { c.lget(7); c.loadF64(0); });
+      } else if (valType === "Bool") {
+        emitEqEarlyReturn(c, "Bool", () => { c.lget(6); c.load32(0); }, () => { c.lget(7); c.load32(0); });
+      } else if (valType === "String") {
+        emitEqEarlyReturn(c, "String", () => { c.lget(6); c.load32(0); }, () => { c.lget(7); c.load32(0); });
+      } else {
+        emitEqEarlyReturn(c, valType, () => { c.lget(6); c.load32(0); }, () => { c.lget(7); c.load32(0); });
+      }
+      c.lget(2);
+      c.i64(1n);
+      c.op(0x7c);
+      c.lset(2);
+      c.br(0);
+      c.end();
+      c.end();
+      c.i32(1);
+      generatedBodies.push(bodyBytes([I64, I64, I64, I32, I32, I32], c));
+    } else if (isFnType(t)) {
+      c.lget(0);
+      c.lget(1);
+      c.op(0x46);
+      generatedBodies.push(bodyBytes([], c));
+    } else {
+      // List<T>
+      const elem = listElemType(t)!;
+      c.lget(0);
+      c.load64(0);
+      c.lget(1);
+      c.load64(0);
+      c.op(0x51);
+      c.op(0x45);
+      c.ifVoid();
+      c.i32(0);
+      c.op(0x0f);
+      c.end();
+      c.i64(0n);
+      c.lset(2);
+      c.lget(0);
+      c.load64(0);
+      c.lset(3);
+      c.lget(0);
+      c.load32(16);
+      c.lset(4);
+      c.lget(1);
+      c.load32(16);
+      c.lset(5);
+      c.blockVoid();
+      c.loopVoid();
+      c.lget(2);
+      c.lget(3);
+      c.op(0x59);
+      c.brIf(1);
+      emitEqEarlyReturn(
+        c,
+        elem,
+        () => emitEqPush(c, elem, 4, 0),
+        () => emitEqPush(c, elem, 5, 0),
+      );
+      c.lget(4);
+      c.i32(8);
+      c.op(0x6a);
+      c.lset(4);
+      c.lget(5);
+      c.i32(8);
+      c.op(0x6a);
+      c.lset(5);
+      c.lget(2);
+      c.i64(1n);
+      c.op(0x7c);
+      c.lset(2);
+      c.br(0);
+      c.end();
+      c.end();
+      c.i32(1);
+      generatedBodies.push(bodyBytes([I64, I64, I32, I32], c));
+    }
+  }
+  for (const t of eqHashTypes) {
+    const c = new Code();
+    if (isStructName(t, mod)) {
+      const st = structInfo(mod, t)!;
+      const hashMethod = fnIndices.get(`${t}$hash`);
+      if (hashMethod !== undefined) {
+        c.lget(0);
+        c.call(hashMethod);
+      } else {
+        c.i64(0x14650fb0739d0383n);
+        c.lset(1);
+        st.fields.forEach((f, k) => {
+          emitHashCombine(c, () => emitHashPush(c, f.type, 0, k * SLOT));
+        });
+        c.lget(1);
+      }
+      generatedBodies.push(bodyBytes([I64], c));
+    } else if (isEnumName(t, mod)) {
+      const en = enumInfo(mod, t)!;
+      c.i64(0x14650fb0739d0383n);
+      c.lset(1);
+      emitHashCombine(c, () => { c.lget(0); c.load32(0); c.op(0xad); });
+      en.variants.forEach((v, vi) => {
+        if (v.fields.length === 0) return;
+        c.lget(0);
+        c.load32(0);
+        c.i32(vi);
+        c.op(0x46);
+        c.ifVoid();
+        v.fields.forEach((ft, k) => {
+          emitHashCombine(c, () => emitHashPush(c, ft, 0, SLOT * (1 + k)));
+        });
+        c.end();
+      });
+      c.lget(1);
+      generatedBodies.push(bodyBytes([I64], c));
+    } else if (isMapType(t) || isSetType(t)) {
+      const parts = mapTypeParts(t);
+      const valType = parts ? parts.value : "Bool";
+      // locals: 1 h i64, 2 i i64, 3 len i64, 4 keyBits i64, 5 valHash i64, 6 ptr i32
+      c.i64(0n);
+      c.lset(1);
+      c.i64(0n);
+      c.lset(2);
+      c.lget(0);
+      c.load64(0);
+      c.lset(3);
+      c.blockVoid();
+      c.loopVoid();
+      c.lget(2);
+      c.lget(3);
+      c.op(0x59);
+      c.brIf(1);
+      c.lget(0);
+      c.load64(16);
+      c.op(0xa7);
+      c.lget(2);
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+      c.load64(0);
+      c.lset(4);
+      c.lget(0);
+      c.load64(24);
+      c.op(0xa7);
+      c.lget(2);
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+      c.lset(6);
+      emitHashPush(c, valType, 6, 0);
+      c.lset(5);
+      c.lget(1);
+      c.lget(0);
+      c.lget(4);
+      c.call(helperIndices.map_hash);
+      c.lget(5);
+      c.i64(0x9e3779b97f4a7c15n);
+      c.op(0x7e);
+      c.op(0x85);
+      c.op(0x7c);
+      c.lset(1);
+      c.lget(2);
+      c.i64(1n);
+      c.op(0x7c);
+      c.lset(2);
+      c.br(0);
+      c.end();
+      c.end();
+      c.lget(1);
+      c.lget(3);
+      c.op(0x85);
+      generatedBodies.push(bodyBytes([I64, I64, I64, I64, I64, I32], c));
+    } else if (isFnType(t)) {
+      c.lget(0);
+      c.op(0xad);
+      generatedBodies.push(bodyBytes([], c));
+    } else {
+      const elem = listElemType(t)!;
+      // locals: 1 h i64, 2 i i64, 3 len i64, 4 data i32, 5 ptr i32
+      c.i64(0x14650fb0739d0383n);
+      c.lset(1);
+      c.i64(0n);
+      c.lset(2);
+      c.lget(0);
+      c.load64(0);
+      c.lset(3);
+      c.lget(0);
+      c.load32(16);
+      c.lset(4);
+      c.blockVoid();
+      c.loopVoid();
+      c.lget(2);
+      c.lget(3);
+      c.op(0x59);
+      c.brIf(1);
+      c.lget(4);
+      c.lget(2);
+      c.i64(8n);
+      c.op(0x7e);
+      c.op(0xa7);
+      c.op(0x6a);
+      c.lset(5);
+      emitHashCombine(c, () => emitHashPush(c, elem, 5, 0));
+      c.lget(2);
+      c.i64(1n);
+      c.op(0x7c);
+      c.lset(2);
+      c.br(0);
+      c.end();
+      c.end();
+      emitHashCombine(c, () => c.lget(3));
+      c.lget(1);
+      generatedBodies.push(bodyBytes([I64, I64, I64, I32, I32], c));
+    }
+  }
+
+
+  // Cycle collector: trial deletion with a shared header field (trial/mark).
+  // Mode 0 = decrement trial refs, 1 = mark reachable, 2 = prune garbage refs.
+  {
+    // gc_visit(child: i32, mode: i32)
+    {
+      const c = new Code();
+      // locals: 2 hdr i32, 3 refs i32, 4 kind i32
+      c.lget(0);
+      c.op(0x45);
+      c.ifVoid();
+      c.op(0x0f);
+      c.end();
+      c.lget(0);
+      c.i32(-HEADER);
+      c.op(0x6a);
+      c.lset(2);
+      c.lget(2);
+      c.load32(0);
+      c.lset(3);
+      c.lget(3);
+      c.i32(0);
+      c.op(0x48);
+      c.ifVoid();
+      c.op(0x0f);
+      c.end();
+      c.lget(2);
+      c.load32(8);
+      c.lset(4);
+      c.lget(4);
+      c.i32(0);
+      c.op(0x4c);
+      c.ifVoid();
+      c.op(0x0f);
+      c.end();
+      // mode 0: trial refs -= 1
+      c.lget(1);
+      c.i32(0);
+      c.op(0x46);
+      c.ifVoid();
+      c.lget(2);
+      c.lget(2);
+      c.load32(12);
+      c.i32(1);
+      c.op(0x6b);
+      c.store32(12);
+      c.end();
+      // mode 1: if unmarked, mark and trace
+      c.lget(1);
+      c.i32(1);
+      c.op(0x46);
+      c.ifVoid();
+      c.lget(2);
+      c.load32(12);
+      c.i32(-2147483648);
+      c.op(0x71);
+      c.op(0x45);
+      c.ifVoid();
+      c.lget(2);
+      c.lget(2);
+      c.load32(12);
+      c.i32(-2147483648);
+      c.op(0x72);
+      c.store32(12);
+      c.lget(0);
+      c.i32(1);
+      c.call(gcTraceIdx);
+      c.end();
+      c.end();
+      // mode 2: if marked, prune one reference
+      c.lget(1);
+      c.i32(2);
+      c.op(0x46);
+      c.ifVoid();
+      c.lget(2);
+      c.load32(12);
+      c.i32(-2147483648);
+      c.op(0x71);
+      c.ifVoid();
+      c.lget(2);
+      c.lget(2);
+      c.load32(0);
+      c.i32(1);
+      c.op(0x6b);
+      c.store32(0);
+      c.end();
+      c.end();
+      generatedBodies.push(bodyBytes([I32, I32, I32], c));
+    }
+    // gc_trace(ptr: i32, mode: i32): dispatch on object kind and visit children.
+    {
+      const c = new Code();
+      // locals: 2 tag i32, 3 i i64, 4 ptr i32, 5 len i64, 6 data i32
+      const matchKind = (kind: number, emit: () => void): void => {
+        c.lget(0);
+        c.i32(-8);
+        c.op(0x6a);
+        c.load32(0);
+        c.i32(kind);
+        c.op(0x46);
+        c.ifVoid();
+        emit();
+        c.op(0x0f);
+        c.end();
+      };
+      const visitAt = (base: number, off: number, is64Slot = false): void => {
+        c.lget(base);
+        if (off) {
+          c.i32(off);
+          c.op(0x6a);
+        }
+        if (is64Slot) {
+          c.load64(0);
+          c.op(0xa7);
+        } else {
+          c.load32(0);
+        }
+        c.lget(1);
+        c.call(gcVisitIdx);
+      };
+      // Strings have no children.
+      matchKind(1, () => {});
+      for (const t of dropTypes) {
+        const kind = typeKindMap.get(t)!;
+        if (isStructName(t, mod)) {
+          const st = structInfo(mod, t)!;
+          matchKind(kind, () => {
+            st.fields.forEach((f, k) => {
+              if (isHeapType(f.type, mod)) visitAt(0, k * SLOT);
+            });
+          });
+        } else if (isEnumName(t, mod)) {
+          const en = enumInfo(mod, t)!;
+          matchKind(kind, () => {
+            c.lget(0);
+            c.load32(0);
+            c.lset(2);
+            en.variants.forEach((v, vi) => {
+              if (v.fields.every((ft) => !isHeapType(ft, mod))) return;
+              c.lget(2);
+              c.i32(vi);
+              c.op(0x46);
+              c.ifVoid();
+              v.fields.forEach((ft, k) => {
+                if (isHeapType(ft, mod)) visitAt(0, SLOT * (1 + k));
+              });
+              c.end();
+            });
+          });
+        } else if (isMapType(t) || isSetType(t)) {
+          const mapParts = mapTypeParts(t);
+          const keyType = mapParts ? mapParts.key : setElemType(t)!;
+          const valType = mapParts ? mapParts.value : null;
+          matchKind(kind, () => {
+            c.i64(0n);
+            c.lset(3);
+            c.blockVoid();
+            c.loopVoid();
+            c.lget(3);
+            c.lget(0);
+            c.load64(0);
+            c.op(0x59);
+            c.brIf(1);
+            const emitSlots = (fieldOff: number, elem: IrType): void => {
+              if (!isHeapType(elem, mod)) return;
+              c.lget(0);
+              c.load64(fieldOff);
+              c.op(0xa7);
+              c.lset(4);
+              c.lget(4);
+              c.lget(3);
+              c.i64(8n);
+              c.op(0x7e);
+              c.op(0xa7);
+              c.op(0x6a);
+              c.load32(0);
+              c.lget(1);
+              c.call(gcVisitIdx);
+            };
+            emitSlots(16, keyType);
+            if (valType !== null) emitSlots(24, valType);
+            c.lget(3);
+            c.i64(1n);
+            c.op(0x7c);
+            c.lset(3);
+            c.br(0);
+            c.end();
+            c.end();
+          });
+        } else {
+          const elem = listElemType(t)!;
+          matchKind(kind, () => {
+            c.lget(0);
+            c.load64(0);
+            c.lset(5);
+            c.lget(0);
+            c.load32(16);
+            c.lset(6);
+            if (isHeapType(elem, mod)) {
+              c.i64(0n);
+              c.lset(3);
+              c.blockVoid();
+              c.loopVoid();
+              c.lget(3);
+              c.lget(5);
+              c.op(0x59);
+              c.brIf(1);
+              c.lget(6);
+              c.lget(3);
+              c.i64(8n);
+              c.op(0x7e);
+              c.op(0xa7);
+              c.op(0x6a);
+              c.load32(0);
+              c.lget(1);
+              c.call(gcVisitIdx);
+              c.lget(3);
+              c.i64(1n);
+              c.op(0x7c);
+              c.lset(3);
+              c.br(0);
+              c.end();
+              c.end();
+            }
+          });
+        }
+      }
+      closurePlans.forEach((plan, k) => {
+        const kind = 2 + dropTypes.length + k;
+        matchKind(kind, () => {
+          const caps = plan.target.captures ?? [];
+          caps.forEach((cap, ci) => {
+            if (isHeapType(cap.type, mod)) visitAt(0, SLOT * (2 + ci));
+          });
+        });
+      });
+      generatedBodies.push(bodyBytes([I32, I64, I32, I64, I32], c));
+    }
+    // gc_free(ptr: i32): free one dead object's payload buffers and block.
+    {
+      const c = new Code();
+      // locals: 1 kind i32, 2 tmp i32
+      c.lget(0);
+      c.i32(-8);
+      c.op(0x6a);
+      c.load32(0);
+      c.lset(1);
+      const freeRaw = (local: number): void => {
+        c.lget(local);
+        c.call(helperIndices.free_raw);
+      };
+      const matchKind = (kind: number, emit: () => void): void => {
+        c.lget(1);
+        c.i32(kind);
+        c.op(0x46);
+        c.ifVoid();
+        emit();
+        c.op(0x0f);
+        c.end();
+      };
+      matchKind(1, () => freeRaw(0));
+      for (const t of dropTypes) {
+        const kind = typeKindMap.get(t)!;
+        if (isStructName(t, mod) || isEnumName(t, mod)) {
+          matchKind(kind, () => freeRaw(0));
+        } else if (isMapType(t) || isSetType(t)) {
+          matchKind(kind, () => {
+            for (const off of [16, 24, 32]) {
+              c.lget(0);
+              c.load64(off);
+              c.op(0xa7);
+              c.lset(2);
+              c.lget(2);
+              c.ifVoid();
+              freeRaw(2);
+              c.end();
+            }
+            freeRaw(0);
+          });
+        } else {
+          matchKind(kind, () => {
+            c.lget(0);
+            c.load32(16);
+            c.lset(2);
+            c.lget(2);
+            c.ifVoid();
+            freeRaw(2);
+            c.end();
+            freeRaw(0);
+          });
+        }
+      }
+      closurePlans.forEach((_plan, k) => {
+        matchKind(2 + dropTypes.length + k, () => freeRaw(0));
+      });
+      freeRaw(0);
+      generatedBodies.push(bodyBytes([I32, I32], c));
+    }
+    // gc_collect(): trial deletion over the linear heap [heapStart, g0).
+    {
+      const c = new Code();
+      // locals: 0 h i32, 1 size i32, 2 kind i32, 3 tmp i32
+      const scanLoop = (body: () => void): void => {
+        c.i32(heapStart);
+        c.lset(0);
+        c.blockVoid();
+        c.loopVoid();
+        c.lget(0);
+        c.gget(0);
+        c.op(0x4f);
+        c.brIf(1);
+        c.lget(0);
+        c.lset(1);
+        c.lget(1);
+        c.load32(4);
+        c.lset(1);
+        c.lget(1);
+        c.op(0x45);
+        c.brIf(1);
+        c.lget(0);
+        c.load32(8);
+        c.lset(2);
+        // live allocated object: kind > 0 and refs >= 0
+        c.lget(2);
+        c.i32(0);
+        c.op(0x4a);
+        c.ifVoid();
+        c.lget(0);
+        c.load32(0);
+        c.lset(3);
+        c.lget(3);
+        c.i32(0);
+        c.op(0x4e);
+        c.ifVoid();
+        body();
+        c.end();
+        c.end();
+        c.lget(0);
+        c.lget(1);
+        c.op(0x6a);
+        c.lset(0);
+        c.br(0);
+        c.end();
+        c.end();
+      };
+      // 1. trial = refs
+      scanLoop(() => {
+        c.lget(0);
+        c.lget(3);
+        c.store32(12);
+      });
+      // 2. subtract internal references
+      scanLoop(() => {
+        c.lget(0);
+        c.i32(HEADER);
+        c.op(0x6a);
+        c.i32(0);
+        c.call(gcTraceIdx);
+      });
+      // 3. mark roots (trial > 0)
+      scanLoop(() => {
+        c.lget(0);
+        c.load32(12);
+        c.lset(3);
+        c.lget(3);
+        c.i32(0);
+        c.op(0x4a);
+        c.ifVoid();
+        c.lget(0);
+        c.lget(3);
+        c.i32(-2147483648);
+        c.op(0x72);
+        c.store32(12);
+        c.lget(0);
+        c.i32(HEADER);
+        c.op(0x6a);
+        c.i32(1);
+        c.call(gcTraceIdx);
+        c.end();
+      });
+      // 4. prune references held by unmarked (garbage) objects
+      scanLoop(() => {
+        c.lget(0);
+        c.load32(12);
+        c.lset(3);
+        c.lget(3);
+        c.i32(-2147483648);
+        c.op(0x71);
+        c.op(0x45);
+        c.ifVoid();
+        c.lget(0);
+        c.i32(HEADER);
+        c.op(0x6a);
+        c.i32(2);
+        c.call(gcTraceIdx);
+        c.end();
+      });
+      // 5. sweep unmarked objects
+      scanLoop(() => {
+        c.lget(0);
+        c.load32(12);
+        c.lset(3);
+        c.lget(3);
+        c.i32(-2147483648);
+        c.op(0x71);
+        c.op(0x45);
+        c.ifVoid();
+        c.lget(0);
+        c.i32(HEADER);
+        c.op(0x6a);
+        c.call(gcFreeIdx);
+        c.end();
+      });
+      c.i32(0);
+      c.gset(2);
+      c.i32(1024);
+      c.gset(3);
+      generatedBodies.push(bodyBytes([I32, I32, I32, I32], c));
+    }
+    // gc_maybe(): collect when allocation count reaches the budget.
+    {
+      const c = new Code();
+      c.gget(2);
+      c.gget(3);
+      c.op(0x4e);
+      c.ifVoid();
+      c.call(gcCollectIdx);
+      c.end();
+      generatedBodies.push(bodyBytes([], c));
+    }
+  }
+
   // Code section.
   {
     const w = new Writer();
     const bodies: number[][] = [];
-    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr, helperTypeIdx.free_raw));
+    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr, helperTypeIdx.free_raw, keyHashType, keyEqType));
     bodies.push(...generatedBodies);
     const ctx: WasmContext = {
       mod,
@@ -5765,9 +6896,27 @@ export function generateWasm(mod: IrModule): Uint8Array {
         if (!info) throw new Error(`internal error: no closure entry for ${fnName}`);
         return info;
       },
+      eqIndex: (t) => {
+        const idx = eqIndexMap.get(t);
+        if (idx === undefined) throw new Error(`internal error: no eq helper for ${t}`);
+        return idx;
+      },
+      hashIndex: (t) => {
+        const idx = hashIndexMap.get(t);
+        if (idx === undefined) throw new Error(`internal error: no hash helper for ${t}`);
+        return idx;
+      },
+      keyTablePos: (t) => {
+        const info = keyInfoMap.get(t);
+        return info ? { hashTablePos: info.hashTablePos, eqTablePos: info.eqTablePos } : null;
+      },
+      typeKind: kindOfType,
+      closureKind: (fnName) => closureKindMap.get(fnName) ?? 0,
+      gcMaybeIndex: () => gcMaybeIdx,
     };
     for (const fn of mod.functions) {
       const f = new WasmFunction(fn, ctx);
+      f.gcMaybe();
       f.block(fn.body);
       bodies.push(f.finish());
     }
@@ -5832,6 +6981,17 @@ export function generateWasm(mod: IrModule): Uint8Array {
       ce.uleb(0);
       ce.lget(1);
       ce.call(helperIndices.drop_string);
+      bodies.push(bodyBytes([], ce));
+    }
+    for (const kt of structKeyTypes) {
+      const ch = new Code();
+      ch.lget(0);
+      ch.call(fnIndices.get(`${kt}$hash`)!);
+      bodies.push(bodyBytes([], ch));
+      const ce = new Code();
+      ce.lget(0);
+      ce.lget(1);
+      ce.call(fnIndices.get(`${kt}$eq`)!);
       bodies.push(bodyBytes([], ce));
     }
     w.vec(bodies);

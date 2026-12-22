@@ -482,7 +482,14 @@
   });
 
   if (window.Velith && typeof window.Velith.initTheme === "function") window.Velith.initTheme();
-  if (!restoreProject()) {
+  var query = null;
+  try { query = new URLSearchParams(window.location.search); } catch (e) {}
+  var qPreset = query ? query.get("preset") : null;
+  var qRun = query ? query.get("run") : null;
+  if (qPreset && presetIndex(qPreset) >= 0) {
+    loadPreset(presetIndex(qPreset), false);
+    if (qRun === "1") run();
+  } else if (!restoreProject()) {
     if (PRESETS.length > 0) {
       loadPreset(0, false);
     } else {

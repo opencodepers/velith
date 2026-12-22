@@ -22,13 +22,16 @@ types like `List<T>`:
 - They can be used wherever a type is usable: locals, parameters, return
   types, struct fields, list elements and function values. `Map` and `Set`
   are reserved type names and cannot be declared as user types.
-- `Map` and `Set` values cannot be compared with `==` yet.
+- `Map` and `Set` support `==` and `!=` since v0.19: comparison is order-
+  independent and deep on keys and values, and `hash` is defined for maps and
+  sets. See **Equality, hash and user keys** below.
 
 ## Key types
 
-Keys must be `String`, `Int` or `Float` (for `Set<T>`, the element type `T`).
-A different key type is E0328 with the found type in the message and a help
-line:
+Keys must be `String`, `Int`, `Float` or a struct type that declares
+`fn (k: K) hash() -> Int` and `fn (k: K) eq(other: K) -> Bool` (for `Set<T>`,
+the element type `T`). A different key type is E0328 with the found type in
+the message and a help line:
 
 ```
 error[E0328]: Map keys must be `String`, `Int` or `Float`, found `Bool`
@@ -42,8 +45,11 @@ error[E0328]: Map keys must be `String`, `Int` or `Float`, found `Bool`
 - `String` keys compare by UTF-8 bytes and value.
 - `Int` keys compare by 64-bit value.
 - `Float` keys compare by 64-bit IEEE value (bit equality).
-- `Bool`, `Unit`, lists, maps, sets, structs, enums and function values are
-  rejected with E0328.
+- `Bool`, `Unit`, lists, maps, sets, enums and function values are rejected
+  with E0328. A struct without both `hash` and `eq` is also E0328, and the
+  message names the missing method (for example `missing method `eq``) with a
+  help line showing the two signatures. The convention is trait-like: `hash`
+  returns `Int` and `eq` returns `Bool`; equal keys must have equal hashes.
 - `Map` needs two type arguments and `Set` needs one; wrong arity is E0323.
 
 ## Map methods
@@ -154,5 +160,31 @@ Iteration order is deterministic and stable on both back ends:
   C and Wasm, insertion order across rehash and removal, reference sharing,
   the 100,000-iteration flat-memory test, E0328/E0323/E0320/E0301/E0303
   diagnostics, formatter/linter and the updated apps/demos.
-- Limits: no tuple destructuring, no `==` on maps or sets, no user-defined
-  key types, and no custom hash functions. C runtime memory is not freed.
+- Limits: custom hash functions on built-in key types are not built; use a
+  wrapper struct with `hash` and `eq`. C runtime memory is freed since v0.17
+  and Wasm cycles are collected since v0.19 (chapter 18).
+
+## Equality, hash and user keys (v0.19)
+
+`m1 == m2` is true when both maps have the same size and every key in `m1`
+maps to an equal value in `m2`, regardless of insertion order. `s1 == s2` on
+sets is true when both contain the same elements, regardless of insertion
+order. Values compare deeply: a map of lists, a set of maps and a list of
+tuples all compare structurally. `hash(map)` and `hash(set)` are deterministic
+and equal for equal values, so collections can be compared, hashed and stored as values; key types stay
+`String`, `Int`, `Float` or a user struct with `hash`/`eq`.
+
+A user key type declares its own hash and equality as plain methods:
+
+```vel
+struct Key { a: Int, b: String }
+fn (k: Key) hash() -> Int { return k.a * 31 + len(k.b) }
+fn (k: Key) eq(other: Key) -> Bool { return k.a == other.a && k.b == other.b }
+
+let m: Map<Key, String> = Map::new()
+```
+
+Both methods are required; the checker fails with E0328 naming whichever is
+missing when the key type is used in `Map<K, V>` or `Set<T>`. The same struct key works in `Map` and `Set` on both C and Wasm, including `insert`, `get`,
+`get_or`, `remove`, `contains` and `clear`. `examples/playground/collections.vel`
+uses a `WordKey` struct key together with tuples and an anonymous function.

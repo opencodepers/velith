@@ -82,13 +82,13 @@ marked planned where not yet built.
   live allocated bytes (measured peak 432 bytes, see chapter 18). Generated
   C stays readable through `vel_ops_clone`, `vel_ops_drop`,
   `vel_ops_trace`, `vel_retain`/`vel_release`-style runtime helpers.
-- **Known limit (Wasm, v0.5):** reference cycles (for example a struct that
-  holds a list that holds that struct) are not freed in Wasm; the Wasm cycle
-  collector is still planned. In Wasm, linear memory itself never shrinks.
-  **C (v0.17) does collect reference cycles** at collection points and at
-  program exit; see chapter 18 for the exact rule and what is still not
-  freed (for example, cyclic garbage waits for a collection point, and a
-  program that exits through a runtime error stops without cleanup).
+- **Wasm cycle collection (v0.19):** reference cycles (for example a struct
+  that holds a list that holds that struct) are collected with a trial-deletion
+  collector at loop and function safe points once an allocation budget is spent,
+  on both C (v0.17) and Wasm (v0.19). In Wasm, linear memory itself never
+  shrinks, but freed blocks return to the free list and long-running cycle loops
+  stay at a flat page count. A program that stops through a runtime error skips
+  cleanup. See chapter 18 for the exact rule.
 - A `String` is immutable. Two variables can refer to the same string. No
   code can change it, so sharing is safe.
 - v0.1 has no `null`. A function that may have no result will return
@@ -163,3 +163,17 @@ Safe Velith code guarantees:
 These guarantees are UNVERIFIED until the memory manager and its tests exist
 in phase 2. The v0.1 core meets them trivially because it has no heap
 allocation.
+
+## Wasm memory and cycles in v0.19
+
+Wasm uses the same reference-counted object headers as before plus a generated
+trial-deletion collector. Heap blocks carry a kind id: `1` for strings,
+`2 + i` for each managed concrete type and further ids for closures. At loop
+headers and function entry a counter checks whether 1024 allocations happened;
+if so the collector scans `[heapStart, g0)`, computes trial counts by tracing
+children, marks roots and reachable objects, prunes references held by garbage,
+and frees unmarked objects' payload buffers and blocks back to the free list.
+Strings created by host imports are stamped as kind `1`, and cloned structs and
+enums carry the same kind as constructed values. Collector functions are
+generated only from the types used by the module. See chapter 18 for the
+long-running flat-memory proof.
