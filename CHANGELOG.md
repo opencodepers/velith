@@ -12,6 +12,76 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.38.0] - 2026-12-22
+
+Public-key signature verification lands in pure Velith, with SHA-512 in
+`std/crypto` and the CertificateVerify input helper in `std/tls`.
+
+### Added
+
+- `std/sig` (`stdlib/sig.vel`), pure Velith on C and Wasm:
+  - Ed25519 verification (RFC 8032 section 5.1.7): tests 1, 2, 3 and a
+    1024-byte message, plus rejection of wrong lengths, non-canonical S and R,
+    off-curve and non-canonical keys, small-order public keys and R, forged
+    identity signatures and wrong messages.
+  - P-256 (secp256r1): scalar multiplication, public-key derivation, ECDH
+    (RFC 5903), point validation (65-byte uncompressed 0x04, coordinates below
+    the field prime, on-curve; infinity and off-curve rejected), and ECDSA
+    verification over SHA-256 (RFC 6979 and NIST CAVP vectors) accepting strict
+    ASN.1 DER or fixed 64-byte r||s, with negative tests for wrong messages,
+    flipped r/s bits, zero/out-of-range r and s and malformed DER.
+  - RSA-PSS verification with SHA-256, salt length 32 (explicit salt 32 also
+    accepted, other salt lengths rejected), and RSA PKCS#1 v1.5 verification
+    with SHA-256, on 2048-bit and 3072-bit keys; negative tests for wrong
+    padding, wrong salt length, wrong message, tampered signatures, even
+    modulus/exponent problems, out-of-range representatives and RSA moduli
+    below 2048 bits.
+  - Shared strict TLS SignatureScheme dispatch for `ecdsa_secp256r1_sha256`
+    (0x0403), `ed25519` (0x0807), `rsa_pss_rsae_sha256` (0x0804),
+    `rsa_pss_pss_sha256` (0x0809) and `rsa_pkcs1_sha256` (0x0401), rejecting
+    any other code point and mismatched key types. `PublicKey` enum and
+    `ed25519_public_key`, `p256_public_key`, `rsa_public_key` constructors.
+  - Internal big integers use little-endian base-2^16 limbs with Montgomery
+    multiplication for odd moduli; correctness first. Verification only, no
+    signing; the big-integer code is not constant-time and is not for private
+    key operations.
+- `std/crypto` SHA-512 (`sha512`, `sha512_hex`, `sha512_bytes_hex`) and
+  HMAC-SHA512 (`hmac_sha512`, `hmac_sha512_hex`) in pure Velith, checked
+  against FIPS 180-4 empty, "abc", 112-byte, 113-byte and multi-block vectors
+  and RFC 4231 cases.
+- `std/tls` CertificateVerify input construction (RFC 8446 section 4.4.3):
+  `certificate_verify_input`, `server_certificate_verify_input` and
+  `client_certificate_verify_input` build 64 spaces + "TLS 1.3, server
+  CertificateVerify" or "TLS 1.3, client CertificateVerify" + 0x00 + the
+  32-byte transcript hash (130 bytes) and reject other hash lengths. Certificate
+  and CertificateVerify payloads remain opaque.
+- `scripts/test_sig.mjs` and `scripts/sig_vectors.mjs`, wired as
+  `npm run test:sig` and included in `npm test`: 249 checks on native and Wasm
+  (124 outputs each), covering all vectors and negative cases above, the
+  SignatureScheme dispatch, CertificateVerify input, and the RFC 8448 section 3
+  CertificateVerify signature verified against the RSA public key extracted
+  from the RFC's own certificate bytes (scheme 0x0804, transcript hash
+  `764d6632...5ea0687`). The RFC certificate has a 1024-bit RSA key, so the
+  default 2048-bit policy rejects it; the test-only
+  `rsa_pss_verify_sha256_min_bits(..., 1024)` proves the signature and
+  documents the conflict. Per-operation timings are printed (Ed25519 69 ms
+  native / 155 ms Wasm, ECDSA 57/117, P-256 ECDH 44/87, RSA-PSS 2048 18/38,
+  RSA-PSS 3072 39/77, PKCS#1 2048 18/36).
+- `docs/signatures.html` in the shared rail design: what a signature proves,
+  why a MAC cannot replace it, worked accepted and tampered examples for
+  Ed25519, ECDSA P-256, RSA-PSS, RSA PKCS#1 v1.5 and P-256 ECDH, the algorithm
+  list with TLS code points, measured native and Wasm timings, the RFC 8448
+  integration, and an honest status (verification works, no certificate
+  parsing, no trust store, not safe to connect anywhere). Linked from the
+  rail, `docs/tls.html` and `docs/crypto.html`.
+- `compiler/tests/v038.test.ts`; `sig` added to the compiler stdlib module
+  list, loader metadata and LSP stdlib source discovery.
+- `docs/tls.html`, `docs/crypto.html` and `docs/index.html` update their
+  status and "still needed" lists: signature verification is in place,
+  CertificateVerify input is in place; remaining work is X.509 certificate
+  parsing, trust store and chain validation, handshake wiring, P-256 key_share
+  wiring, P-384/P-521, PSK, KeyUpdate and usage limits, sockets and HTTPS.
+
 ## [0.37.0] - 2026-12-22
 
 The TLS 1.3 handshake layer lands in pure Velith on top of `std/crypto`, and

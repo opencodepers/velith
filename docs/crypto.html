@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cryptography · Velith std/crypto</title>
-  <meta name="description" content="Velith std/crypto in v0.37.0: SHA-256, HMAC-SHA256, X25519, AES-128-GCM, AES-256-GCM, HKDF-SHA256, PBKDF2-HMAC-SHA256, constant-time compare, base64, hex and native OS random_bytes, checked against published FIPS, RFC and NIST vectors, with a real PBKDF2 password record and API signing demo and an honest TLS status.">
+  <meta name="description" content="Velith std/crypto in v0.38.0: SHA-256, SHA-512, HMAC-SHA256, HMAC-SHA512, X25519, AES-128-GCM, AES-256-GCM, HKDF-SHA256, PBKDF2-HMAC-SHA256, constant-time compare, base64, hex and native OS random_bytes, checked against published FIPS, RFC and NIST vectors, plus the std/tls handshake layer and std/sig signature verification, with an honest TLS status.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -51,28 +51,30 @@
         <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">04</span>Limits</a>
         <a class="rail-btn" href="#tls"><span class="n" aria-hidden="true">05</span>TLS 1.3 next</a>
         <a class="rail-btn" href="tls.html"><span class="n" aria-hidden="true">06</span>TLS 1.3 handshake</a>
+        <a class="rail-btn" href="signatures.html"><span class="n" aria-hidden="true">07</span>Signatures</a>
       </nav>
       <div class="rail-foot">
-        Crypto primitives; the handshake layer is on the <a href="tls.html">TLS 1.3 page</a>.<br>
+        Crypto primitives; the handshake layer is on the <a href="tls.html">TLS 1.3 page</a> and signature verification is on the <a href="signatures.html">signatures page</a>.<br>
         <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="server.html">HTTP server</a><br>
         <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Cryptography · v0.37.0</p>
+      <p class="kicker">Docs / Cryptography · v0.38.0</p>
       <h1 class="display">The pieces a <em>TLS client</em> stands on.</h1>
-      <p class="lead"><code>std/crypto</code> adds SHA-256, HMAC-SHA256, constant-time compare, base64, hex, X25519 key agreement (RFC 7748), AES-128-GCM and AES-256-GCM (NIST SP 800-38D), HKDF-SHA256 (RFC 5869), PBKDF2-HMAC-SHA256 (RFC 7914) and native operating-system random bytes, written in pure Velith where possible. Published vectors are checked on native C and Wasm by <code>npm run test:crypto</code>. These are the primitives a TLS 1.3 client needs. The handshake layer built on them is <code>std/tls</code> (v0.37.0, <a href="tls.html">read the TLS 1.3 page</a>); Velith still has no complete TLS client, and this page says exactly what is in place and what is still missing.</p>
+      <p class="lead"><code>std/crypto</code> adds SHA-256, SHA-512, HMAC-SHA256, HMAC-SHA512, constant-time compare, base64, hex, X25519 key agreement (RFC 7748), AES-128-GCM and AES-256-GCM (NIST SP 800-38D), HKDF-SHA256 (RFC 5869), PBKDF2-HMAC-SHA256 (RFC 7914) and native operating-system random bytes, written in pure Velith where possible. Published vectors are checked on native C and Wasm by <code>npm run test:crypto</code> (207 checks) and the SHA-512/HMAC-SHA512 vectors by <code>npm run test:sig</code> (249 checks). These are the primitives a TLS 1.3 client needs. The handshake layer built on them is <code>std/tls</code> (v0.37 handshake, v0.38 CertificateVerify input, <a href="tls.html">read the TLS 1.3 page</a>) and signature verification is <code>std/sig</code> (v0.38.0, <a href="signatures.html">read the signatures page</a>); Velith still has no complete TLS client, and this page says exactly what is in place and what is still missing.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_crypto.mjs">scripts/test_crypto.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/crypto.vel">demos/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/main.vel">examples/crypto/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/transcript.txt">transcript.txt</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
           <span class="label" id="overview-title">What exists now</span>
-          <span class="meta">v0.37.0 · C and Wasm · random_bytes native only</span>
+          <span class="meta">v0.38.0 · C and Wasm · random_bytes native only</span>
         </div>
         <p class="app-hint"><strong>Bytes are <code>List&lt;Int&gt;</code> with values 0..255.</strong> Velith <code>String</code> is UTF-8 text and has no raw byte-string type. <code>List&lt;Int&gt;</code> already runs on C and Wasm, carries NUL and bytes above 127 safely, and needs no new compiler type. <code>bytes_from_string</code> converts UTF-8 text to bytes; the declaration explains the choice in <code>DECISIONS.md</code> (D-0059).</p>
         <ul class="app-notes">
           <li><code>sha256(bytes) -&gt; List&lt;Int&gt;</code> and <code>sha256_hex(string) -&gt; String</code> (plus <code>sha256_bytes_hex</code> for raw bytes): SHA-256 of bytes or UTF-8 text, raw 32-byte output or lowercase hex.</li>
+          <li><code>sha512(bytes)</code>, <code>sha512_hex(string)</code> and <code>sha512_bytes_hex(bytes)</code>: SHA-512 in pure Velith (64-byte output), checked against FIPS 180-4 empty, "abc", 112-byte, 113-byte and multi-block vectors; <code>hmac_sha512(key, message)</code> and <code>hmac_sha512_hex</code> are checked against RFC 4231 cases. Ed25519 in <code>std/sig</code> uses SHA-512.</li>
           <li><code>hmac_sha256(key, message) -&gt; List&lt;Int&gt;</code> and <code>hmac_sha256_hex(key, message) -&gt; String</code>: HMAC-SHA256 with raw or hex output; keys longer than the 64-byte block are hashed first.</li>
           <li><code>constant_time_eq(a, b) -&gt; Bool</code>: compares equal-length byte lists without an early exit; a length mismatch returns false.</li>
           <li><code>base64_encode(data) -&gt; String</code> and <code>base64_decode(text) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: standard alphabet with padding; decode accepts padded or unpadded input and returns clear errors for bad characters, length, padding and non-zero trailing bits.</li>
@@ -271,10 +273,10 @@ api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d
           <span class="meta">honest limits</span>
         </div>
         <ul class="app-notes">
-          <li><strong>No TLS:</strong> <code>std/http</code> cannot talk HTTPS yet. <code>std/tls</code> adds a record layer and handshake messages in v0.37.0, but there is still no certificate parsing, no signature verification and no trust store, so no TLS connection is safe yet.</li>
+          <li><strong>No TLS:</strong> <code>std/http</code> cannot talk HTTPS yet. <code>std/tls</code> adds a record layer and handshake messages in v0.38.0 and CertificateVerify input in v0.38.0, and <code>std/sig</code> adds signature verification, but there is still no certificate parsing, no trust store and no handshake wiring, so no TLS connection is safe yet.</li>
           <li><strong>No ChaCha20-Poly1305 or other symmetric ciphers:</strong> AES-128-GCM and AES-256-GCM are the only AEADs here; there is no stream cipher.</li>
-          <li><strong>No certificate parsing:</strong> no X.509, ASN.1/DER or certificate chain validation.</li>
-          <li><strong>No public-key signatures:</strong> no Ed25519, ECDSA or RSA; HMAC-SHA256 is a shared-secret MAC, not a signature.</li>
+          <li><strong>No certificate parsing or trust store yet:</strong> no X.509, ASN.1/DER certificate decoder, chain validation or trust store. <code>std/sig</code> verifies signatures over bytes and builds CertificateVerify input, but <code>std/tls</code> does not parse certificates or call it in a handshake yet.</li>
+          <li><strong>Public-key signatures live in std/sig (v0.38.0):</strong> Ed25519, ECDSA P-256, RSA-PSS and RSA PKCS#1 v1.5 over SHA-256 are verified in pure Velith on <a href="signatures.html">the signatures page</a>; this crypto page stays primitives only. HMAC-SHA256 is a shared-secret MAC and cannot replace a signature.</li>
           <li><strong>No SHA-1:</strong> deliberately omitted.</li>
           <li><strong>No Argon2 or scrypt:</strong> PBKDF2-HMAC-SHA256 and HKDF-SHA256 are implemented, but PBKDF2 is weaker than Argon2 for passwords and the demo's 2000 iterations are not password-grade. Do not use the demo record format for real passwords without a much higher iteration count and a review.</li>
           <li><strong>No secure memory handling:</strong> keys and passwords live in ordinary Velith strings and lists and are not zeroed after use.</li>
@@ -285,18 +287,19 @@ api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d
       <section class="tool-card" id="tls" aria-labelledby="tls-title">
         <div class="tool-head">
           <span class="label" id="tls-title">TLS 1.3: handshake layer and limits</span>
-          <span class="meta">std/tls v0.37 · no TLS client yet · no HTTPS</span>
+          <span class="meta">std/tls v0.38 · no TLS client yet · no HTTPS</span>
         </div>
-        <p class="app-hint"><strong>Velith still does not have a safe TLS client.</strong> v0.37.0 adds <code>std/tls</code> on top of these primitives: TLS 1.3 record protection, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case, proved against RFC 8448 by <code>npm run test:tls</code>. The handshake is decoded and recorded records match byte for byte, but a server still cannot be authenticated, and <code>std/http</code> cannot make an <code>https://</code> request. See <a href="tls.html">the TLS 1.3 handshake page</a> for the decoded trace, state machine and full status.</p>
+        <p class="app-hint"><strong>Velith still does not have a safe TLS client.</strong> v0.37.0 adds <code>std/tls</code> on top of these primitives: TLS 1.3 record protection, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case, proved against RFC 8448 by <code>npm run test:tls</code>. v0.38.0 adds <code>std/sig</code> signature verification (Ed25519, ECDSA P-256, RSA-PSS, RSA PKCS#1 v1.5) and the CertificateVerify input helper in <code>std/tls</code>, proved by <code>npm run test:sig</code>. The handshake is decoded and recorded records match byte for byte, but a server still cannot be authenticated because there is no certificate parsing or trust store, and <code>std/http</code> cannot make an <code>https://</code> request. See <a href="tls.html">the TLS 1.3 handshake page</a> and <a href="signatures.html">the signatures page</a> for the decoded trace, state machine and full status.</p>
         <ul class="app-notes">
           <li><strong>In place:</strong> X25519 key agreement (RFC 7748), AES-128-GCM and AES-256-GCM AEAD with AAD and tag rejection (NIST SP 800-38D), HKDF-SHA256 extract/expand (RFC 5869), SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 4231), constant-time compare, native OS <code>random_bytes</code>, and <code>std/tls</code> with TLSCiphertext framing, nonce XOR sequence, fail-closed sequence numbers, alerts and <code>close_notify</code>, the full SHA-256 key schedule, ClientHello through Finished + NewSessionTicket + KeyUpdate codecs, extensions including key_share, transcript hash and HelloRetryRequest <code>message_hash</code>.</li>
-          <li><strong>Still needed, certificate parsing:</strong> minimal DER/ASN.1 X.509 parsing, validity dates, subject/SAN hostname matching, certificate chain validation and a real trust store or explicit test CA; no silent "accept anything". Certificate payloads in <code>std/tls</code> are still opaque bytes.</li>
-          <li><strong>Still needed, signature verification:</strong> Ed25519 (required by TLS 1.3 for CertificateVerify) and ECDSA P-256/P-384 or RSA-PSS verification; CertificateVerify is decoded as opaque bytes today, and HMAC-SHA256 is a shared-secret MAC and cannot replace a public-key signature.</li>
-          <li><strong>Still needed, key exchange and PSK edges:</strong> P-256 ECDH computation (the RFC 8448 HRR trace supplies the published shared secret; secp256r1 key_share is codec-only), P-384/P-521/ffdhe, and PSK resumption or 0-RTT (pre_shared_key is a decode stub only).</li>
+          <li><strong>In place, signature verification (v0.38.0):</strong> <code>std/sig</code> verifies Ed25519 (RFC 8032), ECDSA P-256 with SHA-256 (DER and raw r||s), RSA-PSS with SHA-256 and salt 32, and RSA PKCS#1 v1.5 with SHA-256, and rejects RSA keys below 2048 bits. It includes P-256 ECDH, strict SignatureScheme dispatch (0x0403, 0x0807, 0x0804, 0x0809, 0x0401) and the RFC 8448 CertificateVerify check; see <a href="signatures.html">the signatures page</a>.</li>
+          <li><strong>Still needed, certificate parsing:</strong> minimal DER/ASN.1 X.509 parsing, validity dates, subject/SAN hostname matching, certificate chain validation and a real trust store or explicit test CA; no silent "accept anything". Certificate payloads in <code>std/tls</code> are still opaque bytes, and <code>std/tls</code> does not call <code>std/sig</code> in a handshake yet.</li>
+          <li><strong>Still needed, signature wiring:</strong> connect <code>std/sig::verify_dispatched</code> and <code>std/tls::server_certificate_verify_input</code> to the handshake state machine, and add P-384/P-521 and SHA-384/512 schemes if a server requires them. HMAC-SHA256 remains a shared-secret MAC and cannot replace a public-key signature.</li>
+          <li><strong>Still needed, key exchange and PSK edges:</strong> P-256 ECDH now exists in <code>std/sig</code> (RFC 5903 vectors), but secp256r1 key_share in <code>std/tls</code> is still codec-only and not wired; P-384/P-521/ffdhe, and PSK resumption or 0-RTT (pre_shared_key is a decode stub only) remain missing.</li>
           <li><strong>Still needed, key lifecycle:</strong> KeyUpdate traffic-key transitions and AES-GCM per-key record usage limits; the sequence cap fails closed at 2^63-1 but the 2^24.5 full-size-record limit is not enforced yet.</li>
           <li><strong>Still needed, integration and proof:</strong> the handshake and record layer over <code>std/net</code>, interop against a real local TLS 1.3 server (OpenSSL or Node <code>tls</code>), and failure tests for a bad certificate, bad signature, wrong transcript and downgrade. Only after those pass does <code>std/http</code> get an <code>https://</code> client path.</li>
         </ul>
-        <p class="app-hint">None of the remaining items are claimed to work yet. It is <strong>not safe to connect anywhere</strong> with <code>std/tls</code>: there is no certificate parsing, no public-key signature verification and no trust store.</p>
+        <p class="app-hint">None of the remaining items are claimed to work yet. It is <strong>not safe to connect anywhere</strong> with <code>std/tls</code>: signature verification exists in <code>std/sig</code>, but there is no certificate parsing, no trust store and no handshake wiring.</p>
       </section>
 
       <footer class="foot">

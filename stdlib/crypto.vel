@@ -1730,3 +1730,463 @@ fn aes256_gcm_decrypt(
     }
     return aes_gcm_decrypt(key, nonce, data, aad)
 }
+
+// ---- SHA-512 (FIPS 180-4) ----
+// 64-bit words are kept as two 32-bit halves because a Velith Int holds at most
+// 2^63 - 1. The arithmetic is pure Velith and works on C and Wasm.
+struct U64 {
+    hi: Int,
+    lo: Int,
+}
+
+fn pow2_u64(n: Int) -> Int {
+    var v = 1
+    var i = 0
+    while i < n {
+        v = v * 2
+        i = i + 1
+    }
+    return v
+}
+
+fn u64_add(a: U64, b: U64) -> U64 {
+    let lo_sum = a.lo + b.lo
+    let carry = lo_sum / 4294967296
+    return U64 { hi: (a.hi + b.hi + carry) % 4294967296, lo: lo_sum % 4294967296 }
+}
+
+fn u64_xor(a: U64, b: U64) -> U64 {
+    return U64 { hi: xor32(a.hi, b.hi), lo: xor32(a.lo, b.lo) }
+}
+
+fn u64_rotr(x: U64, n: Int) -> U64 {
+    let k = n % 64
+    if k == 0 {
+        return x
+    }
+    if k == 32 {
+        return U64 { hi: x.lo, lo: x.hi }
+    }
+    if k < 32 {
+        let s = pow2_u64(k)
+        let s2 = pow2_u64(32 - k)
+        let hi = (x.hi / s + x.lo % s * s2) % 4294967296
+        let lo = (x.lo / s + x.hi % s * s2) % 4294967296
+        return U64 { hi: hi, lo: lo }
+    }
+    let m = k - 32
+    let s = pow2_u64(m)
+    let s2 = pow2_u64(32 - m)
+    let hi = (x.lo / s + x.hi % s * s2) % 4294967296
+    let lo = (x.hi / s + x.lo % s * s2) % 4294967296
+    return U64 { hi: hi, lo: lo }
+}
+
+fn u64_shr(x: U64, n: Int) -> U64 {
+    if n == 0 {
+        return x
+    }
+    if n < 32 {
+        let s = pow2_u64(n)
+        let s2 = pow2_u64(32 - n)
+        let hi = x.hi / s
+        let lo = (x.lo / s + x.hi % s * s2) % 4294967296
+        return U64 { hi: hi, lo: lo }
+    }
+    if n == 32 {
+        return U64 { hi: 0, lo: x.hi }
+    }
+    if n < 64 {
+        return U64 { hi: 0, lo: x.hi / pow2_u64(n - 32) }
+    }
+    return U64 { hi: 0, lo: 0 }
+}
+
+fn u64_sig0(x: U64) -> U64 {
+    return u64_xor(u64_xor(u64_rotr(x, 28), u64_rotr(x, 34)), u64_rotr(x, 39))
+}
+
+fn u64_sig1(x: U64) -> U64 {
+    return u64_xor(u64_xor(u64_rotr(x, 14), u64_rotr(x, 18)), u64_rotr(x, 41))
+}
+
+fn u64_small_sig0(x: U64) -> U64 {
+    return u64_xor(u64_xor(u64_rotr(x, 1), u64_rotr(x, 8)), u64_shr(x, 7))
+}
+
+fn u64_small_sig1(x: U64) -> U64 {
+    return u64_xor(u64_xor(u64_rotr(x, 19), u64_rotr(x, 61)), u64_shr(x, 6))
+}
+
+fn u64_ch(x: U64, y: U64, z: U64) -> U64 {
+    return U64 { hi: ch32(x.hi, y.hi, z.hi), lo: ch32(x.lo, y.lo, z.lo) }
+}
+
+fn u64_maj(x: U64, y: U64, z: U64) -> U64 {
+    return U64 { hi: maj32(x.hi, y.hi, z.hi), lo: maj32(x.lo, y.lo, z.lo) }
+}
+
+fn sha512_k() -> List<Int> {
+    return [
+        1116352408,
+        3609767458,
+        1899447441,
+        602891725,
+        3049323471,
+        3964484399,
+        3921009573,
+        2173295548,
+        961987163,
+        4081628472,
+        1508970993,
+        3053834265,
+        2453635748,
+        2937671579,
+        2870763221,
+        3664609560,
+        3624381080,
+        2734883394,
+        310598401,
+        1164996542,
+        607225278,
+        1323610764,
+        1426881987,
+        3590304994,
+        1925078388,
+        4068182383,
+        2162078206,
+        991336113,
+        2614888103,
+        633803317,
+        3248222580,
+        3479774868,
+        3835390401,
+        2666613458,
+        4022224774,
+        944711139,
+        264347078,
+        2341262773,
+        604807628,
+        2007800933,
+        770255983,
+        1495990901,
+        1249150122,
+        1856431235,
+        1555081692,
+        3175218132,
+        1996064986,
+        2198950837,
+        2554220882,
+        3999719339,
+        2821834349,
+        766784016,
+        2952996808,
+        2566594879,
+        3210313671,
+        3203337956,
+        3336571891,
+        1034457026,
+        3584528711,
+        2466948901,
+        113926993,
+        3758326383,
+        338241895,
+        168717936,
+        666307205,
+        1188179964,
+        773529912,
+        1546045734,
+        1294757372,
+        1522805485,
+        1396182291,
+        2643833823,
+        1695183700,
+        2343527390,
+        1986661051,
+        1014477480,
+        2177026350,
+        1206759142,
+        2456956037,
+        344077627,
+        2730485921,
+        1290863460,
+        2820302411,
+        3158454273,
+        3259730800,
+        3505952657,
+        3345764771,
+        106217008,
+        3516065817,
+        3606008344,
+        3600352804,
+        1432725776,
+        4094571909,
+        1467031594,
+        275423344,
+        851169720,
+        430227734,
+        3100823752,
+        506948616,
+        1363258195,
+        659060556,
+        3750685593,
+        883997877,
+        3785050280,
+        958139571,
+        3318307427,
+        1322822218,
+        3812723403,
+        1537002063,
+        2003034995,
+        1747873779,
+        3602036899,
+        1955562222,
+        1575990012,
+        2024104815,
+        1125592928,
+        2227730452,
+        2716904306,
+        2361852424,
+        442776044,
+        2428436474,
+        593698344,
+        2756734187,
+        3733110249,
+        3204031479,
+        2999351573,
+        3329325298,
+        3815920427,
+        3391569614,
+        3928383900,
+        3515267271,
+        566280711,
+        3940187606,
+        3454069534,
+        4118630271,
+        4000239992,
+        116418474,
+        1914138554,
+        174292421,
+        2731055270,
+        289380356,
+        3203993006,
+        460393269,
+        320620315,
+        685471733,
+        587496836,
+        852142971,
+        1086792851,
+        1017036298,
+        365543100,
+        1126000580,
+        2618297676,
+        1288033470,
+        3409855158,
+        1501505948,
+        4234509866,
+        1607167915,
+        987167468,
+        1816402316,
+        1246189591,
+    ]
+}
+
+fn sha512_pad(data: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < len(data) {
+        push(out, data[i] % 256)
+        i = i + 1
+    }
+    push(out, 128)
+    while len(out) % 128 != 112 {
+        push(out, 0)
+    }
+    var z = 0
+    while z < 8 {
+        push(out, 0)
+        z = z + 1
+    }
+    let bit_len = len(data) * 8
+    push_word_be(out, bit_len / 4294967296)
+    push_word_be(out, bit_len % 4294967296)
+    return out
+}
+
+/// SHA-512 of a byte list. Returns 64 raw bytes as a List<Int> (0..255).
+fn sha512(data: List<Int>) -> List<Int> {
+    let k = sha512_k()
+    var h0h = 1779033703
+    var h0l = 4089235720
+    var h1h = 3144134277
+    var h1l = 2227873595
+    var h2h = 1013904242
+    var h2l = 4271175723
+    var h3h = 2773480762
+    var h3l = 1595750129
+    var h4h = 1359893119
+    var h4l = 2917565137
+    var h5h = 2600822924
+    var h5l = 725511199
+    var h6h = 528734635
+    var h6l = 4215389547
+    var h7h = 1541459225
+    var h7l = 327033209
+    let padded = sha512_pad(data)
+    var offset = 0
+    while offset < len(padded) {
+        var w: List<U64> = []
+        var i = 0
+        while i < 16 {
+            let j = offset + i * 8
+            let whi = padded[j] * 16777216 + padded[j + 1] * 65536 + padded[j + 2] * 256 +
+                padded[j + 3]
+            let wlo = padded[j + 4] * 16777216 + padded[j + 5] * 65536 + padded[j + 6] * 256 +
+                padded[j + 7]
+            push(w, U64 { hi: whi, lo: wlo })
+            i = i + 1
+        }
+        while i < 80 {
+            let w15 = w[i - 15]
+            let w2 = w[i - 2]
+            var next = u64_add(w[i - 16], u64_small_sig0(w15))
+            next = u64_add(next, w[i - 7])
+            next = u64_add(next, u64_small_sig1(w2))
+            push(w, next)
+            i = i + 1
+        }
+        var a = U64 { hi: h0h, lo: h0l }
+        var b = U64 { hi: h1h, lo: h1l }
+        var c = U64 { hi: h2h, lo: h2l }
+        var d = U64 { hi: h3h, lo: h3l }
+        var e = U64 { hi: h4h, lo: h4l }
+        var f = U64 { hi: h5h, lo: h5l }
+        var g = U64 { hi: h6h, lo: h6l }
+        var h = U64 { hi: h7h, lo: h7l }
+        var r = 0
+        while r < 80 {
+            let kr = U64 { hi: k[r * 2], lo: k[r * 2 + 1] }
+            var t1 = u64_add(h, u64_sig1(e))
+            t1 = u64_add(t1, u64_ch(e, f, g))
+            t1 = u64_add(t1, kr)
+            t1 = u64_add(t1, w[r])
+            let t2 = u64_add(u64_sig0(a), u64_maj(a, b, c))
+            h = g
+            g = f
+            f = e
+            e = u64_add(d, t1)
+            d = c
+            c = b
+            b = a
+            a = u64_add(t1, t2)
+            r = r + 1
+        }
+        let s0 = U64 { hi: h0h, lo: h0l }
+        let s1 = U64 { hi: h1h, lo: h1l }
+        let s2 = U64 { hi: h2h, lo: h2l }
+        let s3 = U64 { hi: h3h, lo: h3l }
+        let s4 = U64 { hi: h4h, lo: h4l }
+        let s5 = U64 { hi: h5h, lo: h5l }
+        let s6 = U64 { hi: h6h, lo: h6l }
+        let s7 = U64 { hi: h7h, lo: h7l }
+        let n0 = u64_add(s0, a)
+        let n1 = u64_add(s1, b)
+        let n2 = u64_add(s2, c)
+        let n3 = u64_add(s3, d)
+        let n4 = u64_add(s4, e)
+        let n5 = u64_add(s5, f)
+        let n6 = u64_add(s6, g)
+        let n7 = u64_add(s7, h)
+        h0h = n0.hi
+        h0l = n0.lo
+        h1h = n1.hi
+        h1l = n1.lo
+        h2h = n2.hi
+        h2l = n2.lo
+        h3h = n3.hi
+        h3l = n3.lo
+        h4h = n4.hi
+        h4l = n4.lo
+        h5h = n5.hi
+        h5l = n5.lo
+        h6h = n6.hi
+        h6l = n6.lo
+        h7h = n7.hi
+        h7l = n7.lo
+        offset = offset + 128
+    }
+    var out: List<Int> = []
+    var words: List<U64> = []
+    push(words, U64 { hi: h0h, lo: h0l })
+    push(words, U64 { hi: h1h, lo: h1l })
+    push(words, U64 { hi: h2h, lo: h2l })
+    push(words, U64 { hi: h3h, lo: h3l })
+    push(words, U64 { hi: h4h, lo: h4l })
+    push(words, U64 { hi: h5h, lo: h5l })
+    push(words, U64 { hi: h6h, lo: h6l })
+    push(words, U64 { hi: h7h, lo: h7l })
+    var wi = 0
+    while wi < 8 {
+        push_word_be(out, words[wi].hi)
+        push_word_be(out, words[wi].lo)
+        wi = wi + 1
+    }
+    return out
+}
+
+/// Hex SHA-512 of UTF-8 text.
+fn sha512_hex(text: String) -> String {
+    return hex_encode(sha512(bytes_from_string(text)))
+}
+
+/// Hex SHA-512 of a byte list.
+fn sha512_bytes_hex(data: List<Int>) -> String {
+    return hex_encode(sha512(data))
+}
+
+/// HMAC-SHA512 (RFC 2104) with a 128-byte block. Returns 64 raw bytes.
+fn hmac_sha512(key: List<Int>, message: List<Int>) -> List<Int> {
+    var k = key
+    if len(k) > 128 {
+        k = sha512(k)
+    }
+    var block: List<Int> = []
+    var i = 0
+    while i < 128 {
+        if i < len(k) {
+            push(block, k[i] % 256)
+        } else {
+            push(block, 0)
+        }
+        i = i + 1
+    }
+    var inner: List<Int> = []
+    i = 0
+    while i < 128 {
+        push(inner, xor32(block[i], 54))
+        i = i + 1
+    }
+    i = 0
+    while i < len(message) {
+        push(inner, message[i] % 256)
+        i = i + 1
+    }
+    let inner_hash = sha512(inner)
+    var outer: List<Int> = []
+    i = 0
+    while i < 128 {
+        push(outer, xor32(block[i], 92))
+        i = i + 1
+    }
+    i = 0
+    while i < len(inner_hash) {
+        push(outer, inner_hash[i])
+        i = i + 1
+    }
+    return sha512(outer)
+}
+
+/// Hex HMAC-SHA512.
+fn hmac_sha512_hex(key: List<Int>, message: List<Int>) -> String {
+    return hex_encode(hmac_sha512(key, message))
+}

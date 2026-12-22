@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.37.0).
+Last update: 2026-12-22 (v0.38.0).
 
 ## Current phase
 
@@ -132,6 +132,33 @@ version labels on every page.
 
 ## Done
 
+- v0.38.0: Public-key signature verification. `stdlib/sig.vel` (`std::sig`,
+  pure Velith on C and Wasm) adds Ed25519 verification (RFC 8032 tests 1, 2, 3,
+  1024-byte message and negative vectors), ECDSA P-256 over SHA-256 (RFC 6979
+  and NIST CAVP, strict DER and raw r||s, negative tests), RSA-PSS SHA-256
+  salt 32 and RSA PKCS#1 v1.5 SHA-256 (2048/3072-bit keys, negative tests,
+  reject modulus below 2048), P-256 scalar multiply/public derivation/ECDH
+  (RFC 5903) and point validation, strict TLS SignatureScheme dispatch and
+  `verify_dispatched`. `std/crypto.vel` adds SHA-512 and HMAC-SHA512.
+  `stdlib/tls.vel` adds `certificate_verify_input`,
+  `server_certificate_verify_input` and `client_certificate_verify_input`
+  (64 spaces + label + 0x00 + 32-byte transcript hash). Certificate and
+  CertificateVerify stay opaque. `scripts/test_sig.mjs` (`npm run test:sig`,
+  also in `npm test`) checks 249 assertions on native and Wasm, including the
+  RFC 8448 section 3 CertificateVerify against the public key extracted from
+  the RFC certificate bytes (scheme 0x0804; test-only min_bits 1024 because
+  the RFC key is 1024-bit; default rejects below 2048). Measured single-run
+  timings: Ed25519 69/155 ms, ECDSA 57/117, ECDH 44/87, RSA-PSS 2048 18/38,
+  RSA-PSS 3072 39/77, PKCS#1 2048 18/36 (native/Wasm). `docs/signatures.html`
+  adds the plain-language signature explanation, worked accepted/tampered
+  examples, TLS code points, timing table and honest status; linked from the
+  rail, `tls.html` and `crypto.html`, whose still-needed lists now say
+  certificate parsing, trust store, handshake wiring and P-256 key_share
+  wiring remain. `compiler/tests/v038.test.ts` added; README, CHANGELOG,
+  TASKS, DECISIONS D-0062 and spec 06/07/13/14 updated and mirrored. Still
+  open: no certificate parsing or trust store, no handshake wiring, no real
+  TLS connection, macOS/Windows/clang/iOS/GPU builds unverified, CI workflow
+  push blocked by token scope.
 - v0.37.0: TLS 1.3 handshake layer and last phone-width fix. `stdlib/tls.vel`
   adds a pure-Velith handshake layer on `std/crypto` with no network:
   TLSCiphertext record write/read (inner type and padding, nonce XOR sequence,
@@ -1190,8 +1217,12 @@ version labels on every page.
    are UNVERIFIED until then.)
 2. Enable secret scanning, push protection and Dependabot alerts in the new
    repo settings if the API allows it.
-3. Rest of Phase 2: standard library, package manager, debugger, language
-   server, `pub` visibility and selective imports.
+3. Next TLS step: X.509 certificate parsing (DER/ASN.1, validity dates,
+   subject/SAN hostname matching), chain validation and a trust store, then
+   wire `std/sig::verify_dispatched` and the CertificateVerify input helper into
+   the handshake state machine and socket path. Rest of Phase 2: standard
+   library, package manager, debugger, language server, `pub` visibility and
+   selective imports.
 4. Phase 3 remaining: optional cycle collector for Wasm reference cycles and
    a C implementation of the `web` API; optional desktop targets after that.
 

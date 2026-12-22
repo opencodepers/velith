@@ -1,12 +1,12 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.37 (D-0050,
+Status: **implemented in v0.13** (D-0036), updated through v0.38 (D-0050,
 D-0051, D-0057, D-0058, D-0059, D-0060, D-0061).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
 `std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in v0.34),
-`std/crypto` (v0.35, TLS primitives in v0.36), `std/tls` (v0.37 TLS 1.3 handshake layer), the `from_codepoint` built-in and the `examples/todo/`
+`std/crypto` (v0.35, TLS primitives in v0.36, SHA-512 in v0.38), `std/tls` (v0.37 TLS 1.3 handshake layer, v0.38 CertificateVerify input), `std/sig` (v0.38 signature verification), the `from_codepoint` built-in and the `examples/todo/`
 CLI app. The registry,
 lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
@@ -173,7 +173,7 @@ Standard module spellings:
 The linter treats all of these spellings as the import for W0501 unused
 import checks, and marks the import used by either the short or full path.
 
-## `std/crypto` (C and Wasm, native-only `random_bytes`, v0.35, TLS primitives v0.36, D-0059, D-0060)
+## `std/crypto` (C and Wasm, native-only `random_bytes`, v0.35, TLS primitives v0.36, SHA-512 v0.38, D-0059, D-0060, D-0062)
 
 `import std::crypto` loads `stdlib/crypto.vel` with default alias `crypto`.
 Byte strings are `List<Int>` with values 0..255 because Velith `String` is
@@ -184,7 +184,10 @@ Wasm and carries NUL and high bytes safely. Pure Velith functions:
 `base64_decode`, `hex_encode`, `hex_decode`, `x25519_public`,
 `x25519_shared`, `aes_gcm_encrypt`, `aes_gcm_decrypt`, `aes128_gcm_encrypt`,
 `aes128_gcm_decrypt`, `aes256_gcm_encrypt`, `aes256_gcm_decrypt`,
-`hkdf_extract`, `hkdf_expand`, `hkdf_sha256` and `pbkdf2_hmac_sha256`.
+`hkdf_extract`, `hkdf_expand`, `hkdf_sha256`, `pbkdf2_hmac_sha256`, and
+(v0.38) `sha512`, `sha512_hex`, `sha512_bytes_hex`, `hmac_sha512` and
+`hmac_sha512_hex`. SHA-512 uses 32-bit pairs for its 64-bit words and is
+checked against FIPS 180-4 boundaries and RFC 4231 cases in `test_sig`.
 `base64_decode` accepts padded and unpadded standard-alphabet input and
 returns clear `Err(String)` messages for bad characters, invalid length,
 misplaced/long padding and non-zero trailing bits; `hex_decode` accepts lower
@@ -233,11 +236,53 @@ PBKDF2-HMAC-SHA256 with 2000 iterations (format
 is a browser-demo cost and not password-grade like Argon2.
 
 Limits: these are primitives; the TLS 1.3 handshake layer is `std/tls`
-(v0.37). No certificate parsing, public-key signatures (Ed25519/ECDSA/RSA-PSS)
-or trust store; `std/http` cannot do HTTPS. No ChaCha20-Poly1305, no SHA-1, no
-Argon2/scrypt, no secure memory zeroing.
+(v0.37) and signature verification is `std::sig` (v0.38). No certificate
+parsing, trust store, ChaCha20-Poly1305 or stream cipher, no SHA-1, no
+Argon2/scrypt and no secure memory zeroing. `std/http` cannot do HTTPS.
 
-## `std/tls` (C and Wasm, pure Velith, v0.37, D-0061)
+## `std/sig` (C and Wasm, pure Velith, v0.38, D-0062)
+
+`import std::sig` loads `stdlib/sig.vel` with default alias `sig`. It imports
+`std::crypto` and has no native built-ins, network or time calls, so all
+functions run on C and Wasm. It is verification only (no signing), with
+little-endian base-2^16 big integers and Montgomery multiplication for odd
+moduli; correctness first, not constant-time, not for private-key operations.
+
+- Ed25519: `ed25519_verify(public_key, message, signature)` (RFC 8032
+  5.1.7). Well-formed wrong signatures return `Ok(false)`; malformed lengths,
+  non-canonical keys/R, off-curve points, S >= L and small-order keys/R return
+  `Err("sig: ...")`.
+- P-256: `p256_public_key_from_private`, `p256_ecdh`, `p256_public_key`;
+  points are 65-byte uncompressed 0x04, coordinates below p and on curve;
+  infinity, off-curve points and scalars outside 1..n-1 are rejected.
+- ECDSA P-256: `ecdsa_p256_verify_sha256(public_key, message, signature)`,
+  `ecdsa_p256_verify_digest(public_key, digest, signature)` and
+  `ecdsa_p256_verify_digest_rs(public_key, digest, rs)`; strict DER (or raw
+  64-byte r||s in the digest_rs function), r and s in 1..n-1, malformed DER
+  rejected.
+- RSA: `rsa_pss_verify_sha256(n, e, message, signature)` (salt 32, MGF1-SHA256),
+  `rsa_pss_verify_sha256_salt` (rejects salt != 32), `rsa_pkcs1_verify_sha256`,
+  plus `rsa_ctx_new` and `rsa_public_operation`. Odd moduli below 2048 bits,
+  even moduli, exponents below 3 or even and representatives >= n are rejected.
+  Test-only `rsa_pss_verify_sha256_min_bits(..., 1024)` proves the RFC 8448
+  certificate signature (the RFC key is 1024-bit; default rejects it).
+- Keys and dispatch: `PublicKey` enum, `ed25519_public_key`,
+  `p256_public_key`, `rsa_public_key`, `tls_sig_scheme_supported`,
+  `tls_sig_scheme_name` and `verify_dispatched(scheme, public_key,
+  signed_bytes, signature)`. Allowed schemes: 0x0403 `ecdsa_secp256r1_sha256`,
+  0x0807 `ed25519`, 0x0804 `rsa_pss_rsae_sha256`, 0x0809
+  `rsa_pss_pss_sha256`, 0x0401 `rsa_pkcs1_sha256`; anything else or a
+  mismatched key type returns a typed error.
+
+Proof: `scripts/test_sig.mjs` (`npm run test:sig`, also in `npm test`) checks
+249 assertions on native and Wasm (124 outputs each) against RFC 8032, RFC
+5903, RFC 6979, NIST CAVP, Node-generated RSA 2048/3072 keys, negative cases
+and the RFC 8448 section 3 CertificateVerify; timings are printed. Not covered:
+certificate parsing, trust store, handshake wiring, signing, P-384/P-521,
+SHA-384/512 schemes and SHA-1. `docs/signatures.html` has worked examples and
+the honest status. Not safe to connect anywhere.
+
+## `std/tls` (C and Wasm, pure Velith, v0.37, v0.38 CertificateVerify input, D-0061, D-0062)
 
 `import std::tls` loads `stdlib/tls.vel` with default alias `tls`. It
 imports `std::crypto` and has no native built-ins, no network and no Wasm
@@ -272,16 +317,23 @@ TLS_AES_128_GCM_SHA256 and SHA-256:
 - transcript: `Transcript`, `transcript_new`, `transcript_update`,
   `transcript_hash`, `transcript_add_hello_retry_request` (replaces
   ClientHello1 with `fe 00 00 20 || SHA-256(ClientHello1)`).
+- CertificateVerify input (v0.38): `certificate_verify_input`,
+  `server_certificate_verify_input`, `client_certificate_verify_input` build
+  64 spaces + "TLS 1.3, server CertificateVerify" or "TLS 1.3, client
+  CertificateVerify" + 0x00 + the 32-byte transcript hash; other lengths are
+  rejected. Payloads remain opaque and the handshake does not call `std::sig`
+  yet.
 
 Proof: `scripts/test_tls.mjs` (`npm run test:tls`, also part of `npm test`)
 checks 181 assertions on native against hard-coded RFC 8448 section 3 and
 section 5 vectors: intermediate secrets, Finished verify_data for both sides,
 byte-for-byte encrypted records, message/extension round-trips and negative
-record tests. Not covered: certificate parsing, public-key signature
-verification, trust store, P-256 ECDH computation (the HRR test supplies the
-RFC's published shared secret), P-384/P-521/ffdhe, PSK resumption/0-RTT,
-KeyUpdate key rotation, AES-GCM per-key usage limits, sockets and `https://`
-in `std/http`. `docs/tls.html` shows the decoded trace and honest status.
+record tests. `test_sig` adds CertificateVerify input and RFC 8448 section 3
+signature checks. Not covered: certificate parsing, signature wiring
+(verification is in `std::sig`), trust store, P-256 key_share wiring (P-256
+ECDH is in `std::sig`), P-384/P-521/ffdhe, PSK resumption/0-RTT, KeyUpdate key
+rotation, AES-GCM per-key usage limits, sockets and `https://` in `std/http`.
+`docs/tls.html` shows the decoded trace and honest status.
 
 ## `std/net` and `std/http` (native only, v0.33, poll loop v0.34)
 
