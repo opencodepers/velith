@@ -12,6 +12,58 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and
   more standard library modules.
 
+## [0.36.0] - 2026-12-22
+
+The TLS 1.3 primitive layer lands in `std/crypto`, the password demo moves to
+PBKDF2-HMAC-SHA256, and long hashes and records wrap at phone width.
+
+### Added
+
+- `std/crypto` X25519 (`x25519_public(private_key)`,
+  `x25519_shared(private_key, peer_public_key)`, RFC 7748): 32-byte keys,
+  scalar clamping, little-endian field arithmetic over 2^255-19, Montgomery
+  ladder, clear errors for bad key lengths, and low-order peer points rejected
+  with `Err("x25519: low-order point rejected (shared secret is all zeros)")`.
+- `std/crypto` AES-GCM (NIST SP 800-38D): `aes_gcm_encrypt`/`aes_gcm_decrypt`
+  plus `aes128_gcm_*` and `aes256_gcm_*` wrappers; 12-byte nonce, 16-byte tag,
+  additional authenticated data; encrypt returns ciphertext || tag; decrypt
+  checks the tag in constant time and returns
+  `Err("aes-gcm: authentication failed")` on a changed tag, ciphertext, AAD or
+  nonce. AES-128 and AES-256 share the expanded-key and GHASH code.
+- `std/crypto` HKDF-SHA256 (`hkdf_extract`, `hkdf_expand`, `hkdf_sha256`, RFC
+  5869; expand limit 8160 bytes) and PBKDF2-HMAC-SHA256
+  (`pbkdf2_hmac_sha256`, RFC 7914; iteration/length errors, length limit 1024
+  bytes), all pure Velith on C and Wasm.
+- `scripts/test_crypto.mjs` (`npm run test:crypto`, also in `npm test`) now
+  runs 207 assertions on native and Wasm, adding RFC 7748 X25519 vectors
+  (section 5.2 and 6.1, low-order rejection for all-zero and u=1 peer keys),
+  NIST SP 800-38D AES-128-GCM cases 1-4 and AES-256-GCM cases 13-16
+  (encrypt/decrypt round-trip with AAD, tampered tag, ciphertext, AAD and
+  nonce all rejected), RFC 5869 HKDF-SHA256 cases 1-3, RFC 7914 PBKDF2 vector
+  and exact error messages. Constants are hard-coded from the publications, so
+  a wrong implementation exits 1.
+- `demos/crypto.vel`, `examples/crypto/main.vel`, `examples/crypto/transcript.txt`
+  and `docs/crypto.html`: the hand-rolled 1000-round SHA-256 password record
+  is replaced with PBKDF2-HMAC-SHA256 (2000 iterations, 32-byte output, format
+  `velith-pbkdf2-sha256$2000$salt_hex$hash_hex`, constant-time verify). The
+  old `velith-sha256$1000$salt_hex$hash_hex` format is documented as legacy
+  and is not accepted by verify. `docs/crypto.html` lists the new APIs and
+  vector tables, says PBKDF2 at 2000 iterations is not password-grade like
+  Argon2, and has a short honest section: what is in place and what a TLS 1.3
+  client still needs (record layer, handshake messages, certificate parsing,
+  signature verification). It does not claim TLS works.
+
+### Fixed
+
+- Phone-width horizontal overflow: `docs/style.css` adds `overflow-wrap:
+  anywhere`/`word-break: break-all` and `max-width: 100%` to `.tool-page code`,
+  `.crypto-output`, `.app-hint`, `.app-notes`, `.money-detail` and `.tool-page
+  pre`, plus `min-width: 0` on grid children, so long hashes and records wrap
+  inside their card at 390 px while desktop looks the same. `docs/crypto.html`
+  outputs use the `crypto-output` class. `scripts/check_site.mjs` now fails the
+  build if the wrap rules are missing, if those outputs lose the class, or if
+  a long unbreakable string (40+ characters) appears outside code/pre/table.
+
 ## [0.35.0] - 2026-12-22
 
 The standard library gains the cryptographic building blocks a TLS client

@@ -35,6 +35,87 @@ function parsePairs(stdout) {
 }
 
 // ---- published vectors ----
+const rangeBytes = (from, to) => Array.from({ length: to - from }, (_, i) => from + i);
+
+// RFC 7748 section 5.2 and 6.1 X25519 vectors.
+const X25519 = {
+  x_pub_alice: "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+  x_pub_bob: "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+  x_shared_ab: "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+  x_shared_ba: "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+  x_rfc7748_a: "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552",
+  x_rfc7748_b: "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957",
+};
+const X25519_ERRORS = {
+  x_err_zero: "x25519: low-order point rejected (shared secret is all zeros)",
+  x_err_one: "x25519: low-order point rejected (shared secret is all zeros)",
+  x_err_priv_len: "x25519: private key must be 32 bytes",
+  x_err_pub_len: "x25519: peer public key must be 32 bytes",
+};
+
+// RFC 5869 HKDF-SHA256 test cases 1, 2 and 3.
+const HKDF = {
+  hkdf1_prk: "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
+  hkdf1_okm: "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+  hkdf1_combined: "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+  hkdf2_prk: "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
+  hkdf2_okm: "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87",
+  hkdf3_prk: "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
+  hkdf3_okm: "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8",
+};
+const HKDF_ERRORS = {
+  hkdf_err_neg: "hkdf: length must be non-negative",
+  hkdf_err_long: "hkdf: length too large (limit 8160 bytes)",
+};
+
+// RFC 7914 section 11 PBKDF2-HMAC-SHA256 vector (c=1, dkLen=64).
+const PBKDF2 = {
+  pbkdf2_rfc7914: "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
+};
+const PBKDF2_ERRORS = {
+  pbkdf2_err_iter: "pbkdf2: iterations must be at least 1",
+  pbkdf2_err_len: "pbkdf2: length must be non-negative",
+  pbkdf2_err_max: "pbkdf2: length too large (limit 1024 bytes)",
+};
+
+// NIST SP 800-38D GCM test cases 1-4 (AES-128) and 13-16 (AES-256).
+const GCM_P = "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255";
+const GCM_P60 = GCM_P.slice(0, 120);
+const GCM_AAD = "feedfacedeadbeeffeedfacedeadbeefabaddad2";
+const GCM_TC3_CT = "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091473f5985";
+const GCM_TC4_CT = "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091";
+const GCM_TC15_CT = "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015ad";
+const GCM_TC16_CT = "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662";
+const AESGCM = {
+  gcm_tc1: "58e2fccefa7e3061367f1d57a4e7455a",
+  gcm_tc1_dec: "",
+  gcm_tc2: "0388dace60b6a392f328c2b971b2fe78ab6e47d42cec13bdf53a67b21257bddf",
+  gcm_tc2_dec: "00000000000000000000000000000000",
+  gcm_tc3: GCM_TC3_CT + "4d5c2af327cd64a62cf35abd2ba6fab4",
+  gcm_tc3_dec: GCM_P,
+  gcm_tc4: GCM_TC4_CT + "5bc94fbc3221a5db94fae95ae7121a47",
+  gcm_tc4_dec: GCM_P60,
+  gcm_tc13: "530f8afbc74536b9a963b4f1c4cb738b",
+  gcm_tc13_dec: "",
+  gcm_tc14: "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919",
+  gcm_tc14_dec: "00000000000000000000000000000000",
+  gcm_tc15: GCM_TC15_CT + "b094dac5d93471bdec1a502270e3cc6c",
+  gcm_tc15_dec: GCM_P,
+  gcm_tc16: GCM_TC16_CT + "76fc6ece0f4e1768cddf8853bb2d551b",
+  gcm_tc16_dec: GCM_P60,
+};
+const AESGCM_ERRORS = {
+  gcm_err_tag: "aes-gcm: authentication failed",
+  gcm_err_ct: "aes-gcm: authentication failed",
+  gcm_err_aad: "aes-gcm: authentication failed",
+  gcm_err_nonce_dec: "aes-gcm: authentication failed",
+  gcm_err_short: "aes-gcm: ciphertext must include a 16-byte tag",
+  gcm_err_key_generic: "aes-gcm: key must be 16 or 32 bytes",
+  gcm_err_key128: "aes-gcm: AES-128 key must be 16 bytes",
+  gcm_err_key256: "aes-gcm: AES-256 key must be 32 bytes",
+  gcm_err_nonce: "aes-gcm: nonce must be 12 bytes",
+};
+
 const SHA = {
   sha_empty: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
   sha_abc: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
@@ -200,6 +281,85 @@ fn main() {
     print("cteq_true=" + to_string(c::constant_time_eq(c::bytes_from_string("abc"), c::bytes_from_string("abc"))))
     print("cteq_false=" + to_string(c::constant_time_eq(c::bytes_from_string("abc"), c::bytes_from_string("abd"))))
     print("cteq_len=" + to_string(c::constant_time_eq(c::bytes_from_string("abc"), c::bytes_from_string("ab"))))
+
+    let x_alice_priv = c::hex_decode("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a").unwrap()
+    let x_bob_priv = c::hex_decode("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb").unwrap()
+    let x_bob_pub = c::hex_decode("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f").unwrap()
+    let x_alice_pub = c::hex_decode("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a").unwrap()
+    print("x_pub_alice=" + hex_of_result(c::x25519_public(x_alice_priv)))
+    print("x_pub_bob=" + hex_of_result(c::x25519_public(x_bob_priv)))
+    print("x_shared_ab=" + hex_of_result(c::x25519_shared(x_alice_priv, x_bob_pub)))
+    print("x_shared_ba=" + hex_of_result(c::x25519_shared(x_bob_priv, x_alice_pub)))
+    print("x_rfc7748_a=" + hex_of_result(c::x25519_shared(c::hex_decode("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4").unwrap(), c::hex_decode("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c").unwrap())))
+    print("x_rfc7748_b=" + hex_of_result(c::x25519_shared(c::hex_decode("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d").unwrap(), c::hex_decode("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493").unwrap())))
+    print("x_err_zero=" + err_of(c::x25519_shared(x_alice_priv, c::hex_decode("0000000000000000000000000000000000000000000000000000000000000000").unwrap())))
+    print("x_err_one=" + err_of(c::x25519_shared(x_alice_priv, c::hex_decode("0100000000000000000000000000000000000000000000000000000000000000").unwrap())))
+    print("x_err_priv_len=" + err_of(c::x25519_public(c::hex_decode("00").unwrap())))
+    print("x_err_pub_len=" + err_of(c::x25519_shared(x_alice_priv, c::hex_decode("00").unwrap())))
+
+    let hkdf_salt1 = c::hex_decode("000102030405060708090a0b0c").unwrap()
+    let hkdf_ikm1 = c::hex_decode("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b").unwrap()
+    let hkdf_info1 = c::hex_decode("f0f1f2f3f4f5f6f7f8f9").unwrap()
+    print("hkdf1_prk=" + c::hex_encode(c::hkdf_extract(hkdf_salt1, hkdf_ikm1)))
+    print("hkdf1_okm=" + hex_of_result(c::hkdf_expand(c::hkdf_extract(hkdf_salt1, hkdf_ikm1), hkdf_info1, 42)))
+    print("hkdf1_combined=" + hex_of_result(c::hkdf_sha256(hkdf_salt1, hkdf_ikm1, hkdf_info1, 42)))
+    let hkdf_salt2 = c::hex_decode("606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf").unwrap()
+    let hkdf_ikm2 = c::hex_decode("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f").unwrap()
+    let hkdf_info2 = c::hex_decode("b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff").unwrap()
+    print("hkdf2_prk=" + c::hex_encode(c::hkdf_extract(hkdf_salt2, hkdf_ikm2)))
+    print("hkdf2_okm=" + hex_of_result(c::hkdf_sha256(hkdf_salt2, hkdf_ikm2, hkdf_info2, 82)))
+    print("hkdf3_prk=" + c::hex_encode(c::hkdf_extract([], hkdf_ikm1)))
+    print("hkdf3_okm=" + hex_of_result(c::hkdf_expand(c::hkdf_extract([], hkdf_ikm1), [], 42)))
+    print("hkdf_err_neg=" + err_of(c::hkdf_expand(hkdf_ikm1, [], -1)))
+    print("hkdf_err_long=" + err_of(c::hkdf_expand(hkdf_ikm1, [], 8161)))
+
+    print("pbkdf2_rfc7914=" + hex_of_result(c::pbkdf2_hmac_sha256(c::bytes_from_string("passwd"), c::bytes_from_string("salt"), 1, 64)))
+    print("pbkdf2_err_iter=" + err_of(c::pbkdf2_hmac_sha256(c::bytes_from_string("passwd"), c::bytes_from_string("salt"), 0, 32)))
+    print("pbkdf2_err_len=" + err_of(c::pbkdf2_hmac_sha256(c::bytes_from_string("passwd"), c::bytes_from_string("salt"), 1, -1)))
+    print("pbkdf2_err_max=" + err_of(c::pbkdf2_hmac_sha256(c::bytes_from_string("passwd"), c::bytes_from_string("salt"), 1, 1025)))
+
+    let gcm_k128 = c::hex_decode("feffe9928665731c6d6a8f9467308308").unwrap()
+    let gcm_k256 = c::hex_decode("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308").unwrap()
+    let gcm_zero128 = c::hex_decode("00000000000000000000000000000000").unwrap()
+    let gcm_zero256 = c::hex_decode("0000000000000000000000000000000000000000000000000000000000000000").unwrap()
+    let gcm_iv0 = c::hex_decode("000000000000000000000000").unwrap()
+    let gcm_iv = c::hex_decode("cafebabefacedbaddecaf888").unwrap()
+    let gcm_p = c::hex_decode("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255").unwrap()
+    let gcm_p60 = c::hex_decode("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39").unwrap()
+    let gcm_aad = c::hex_decode("feedfacedeadbeeffeedfacedeadbeefabaddad2").unwrap()
+    let tc1 = hex_of_result(c::aes128_gcm_encrypt(gcm_zero128, gcm_iv0, [], []))
+    let tc2 = hex_of_result(c::aes128_gcm_encrypt(gcm_zero128, gcm_iv0, gcm_zero128, []))
+    let tc3 = hex_of_result(c::aes128_gcm_encrypt(gcm_k128, gcm_iv, gcm_p, []))
+    let tc4 = hex_of_result(c::aes128_gcm_encrypt(gcm_k128, gcm_iv, gcm_p60, gcm_aad))
+    let tc13 = hex_of_result(c::aes256_gcm_encrypt(gcm_zero256, gcm_iv0, [], []))
+    let tc14 = hex_of_result(c::aes256_gcm_encrypt(gcm_zero256, gcm_iv0, gcm_zero128, []))
+    let tc15 = hex_of_result(c::aes256_gcm_encrypt(gcm_k256, gcm_iv, gcm_p, []))
+    let tc16 = hex_of_result(c::aes256_gcm_encrypt(gcm_k256, gcm_iv, gcm_p60, gcm_aad))
+    print("gcm_tc1=" + tc1)
+    print("gcm_tc2=" + tc2)
+    print("gcm_tc3=" + tc3)
+    print("gcm_tc4=" + tc4)
+    print("gcm_tc13=" + tc13)
+    print("gcm_tc14=" + tc14)
+    print("gcm_tc15=" + tc15)
+    print("gcm_tc16=" + tc16)
+    print("gcm_tc1_dec=" + hex_of_result(c::aes128_gcm_decrypt(gcm_zero128, gcm_iv0, c::hex_decode(tc1).unwrap(), [])))
+    print("gcm_tc2_dec=" + hex_of_result(c::aes128_gcm_decrypt(gcm_zero128, gcm_iv0, c::hex_decode(tc2).unwrap(), [])))
+    print("gcm_tc3_dec=" + hex_of_result(c::aes128_gcm_decrypt(gcm_k128, gcm_iv, c::hex_decode(tc3).unwrap(), [])))
+    print("gcm_tc4_dec=" + hex_of_result(c::aes128_gcm_decrypt(gcm_k128, gcm_iv, c::hex_decode(tc4).unwrap(), gcm_aad)))
+    print("gcm_tc13_dec=" + hex_of_result(c::aes256_gcm_decrypt(gcm_zero256, gcm_iv0, c::hex_decode(tc13).unwrap(), [])))
+    print("gcm_tc14_dec=" + hex_of_result(c::aes256_gcm_decrypt(gcm_zero256, gcm_iv0, c::hex_decode(tc14).unwrap(), [])))
+    print("gcm_tc15_dec=" + hex_of_result(c::aes256_gcm_decrypt(gcm_k256, gcm_iv, c::hex_decode(tc15).unwrap(), [])))
+    print("gcm_tc16_dec=" + hex_of_result(c::aes256_gcm_decrypt(gcm_k256, gcm_iv, c::hex_decode(tc16).unwrap(), gcm_aad)))
+    print("gcm_err_tag=" + err_of(c::aes128_gcm_decrypt(gcm_k128, gcm_iv, c::hex_decode("${GCM_TC4_CT}5bc94fbc3221a5db94fae95ae7121a46").unwrap(), gcm_aad)))
+    print("gcm_err_ct=" + err_of(c::aes128_gcm_decrypt(gcm_k128, gcm_iv, c::hex_decode("43831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e0915bc94fbc3221a5db94fae95ae7121a47").unwrap(), gcm_aad)))
+    print("gcm_err_aad=" + err_of(c::aes128_gcm_decrypt(gcm_k128, gcm_iv, c::hex_decode("${GCM_TC3_CT}4d5c2af327cd64a62cf35abd2ba6fab4").unwrap(), gcm_aad)))
+    print("gcm_err_nonce_dec=" + err_of(c::aes128_gcm_decrypt(gcm_k128, c::hex_decode("cafebabefacedbaddecaf889").unwrap(), c::hex_decode("${GCM_TC3_CT}4d5c2af327cd64a62cf35abd2ba6fab4").unwrap(), [])))
+    print("gcm_err_short=" + err_of(c::aes128_gcm_decrypt(gcm_k128, gcm_iv, [], [])))
+    print("gcm_err_key_generic=" + err_of(c::aes_gcm_encrypt(c::hex_decode("000000000000000000000000000000").unwrap(), gcm_iv, [], [])))
+    print("gcm_err_key128=" + err_of(c::aes128_gcm_encrypt(gcm_k256, gcm_iv, [], [])))
+    print("gcm_err_key256=" + err_of(c::aes256_gcm_encrypt(gcm_k128, gcm_iv, [], [])))
+    print("gcm_err_nonce=" + err_of(c::aes_gcm_encrypt(gcm_k128, c::hex_decode("0000000000000000000000").unwrap(), [], [])))
 ${includeRandom ? `    print("random_len=" + random_len(c::random_bytes(32)))
     print("random_range=" + random_range_of(c::random_bytes(32)))
     print("random_distinct=" + random_distinct(c::random_bytes(32), c::random_bytes(32)))
@@ -228,7 +388,7 @@ const nativeRun = compileAndRunNative(nativeSource, "crypto_vectors");
 checks++;
 if (nativeRun.status !== 0) failures.push(`native crypto program exited ${nativeRun.status}: ${nativeRun.stderr}`);
 const native = parsePairs(nativeRun.stdout);
-for (const [key, expected] of Object.entries({ ...SHA, ...HMAC, ...B64, ...ERRORS })) {
+for (const [key, expected] of Object.entries({ ...SHA, ...HMAC, ...B64, ...ERRORS, ...X25519, ...X25519_ERRORS, ...HKDF, ...HKDF_ERRORS, ...PBKDF2, ...PBKDF2_ERRORS, ...AESGCM, ...AESGCM_ERRORS })) {
   check(native.get(key), expected, `native ${key}`);
 }
 check(native.get("cteq_true"), "true", "native constant_time_eq equal");
@@ -246,7 +406,7 @@ const wasmBytes = buildWasm("crypto_vectors.vel", wasmSource);
 const wasmLines = [];
 runWasmBytes(wasmBytes, (_kind, text) => wasmLines.push(text));
 const wasm = parsePairs(wasmLines.join("\n"));
-for (const [key, expected] of Object.entries({ ...SHA, ...HMAC, ...B64, ...ERRORS })) {
+for (const [key, expected] of Object.entries({ ...SHA, ...HMAC, ...B64, ...ERRORS, ...X25519, ...X25519_ERRORS, ...HKDF, ...HKDF_ERRORS, ...PBKDF2, ...PBKDF2_ERRORS, ...AESGCM, ...AESGCM_ERRORS })) {
   check(wasm.get(key), expected, `wasm ${key}`);
 }
 check(wasm.get("cteq_true"), "true", "wasm constant_time_eq equal");
@@ -256,39 +416,6 @@ check(wasm.get("cteq_len"), "false", "wasm constant_time_eq length mismatch");
 // ---- 3. demo values: password record, verify and API signer ----
 const demoSource = `import std::crypto as c
 
-fn hash_password(password: String, salt: List<Int>, rounds: Int) -> List<Int> {
-    let pw = c::bytes_from_string(password)
-    var input: List<Int> = []
-    var i = 0
-    while i < len(salt) {
-        push(input, salt[i] % 256)
-        i = i + 1
-    }
-    i = 0
-    while i < len(pw) {
-        push(input, pw[i])
-        i = i + 1
-    }
-    var h = c::sha256(input)
-    var r = 1
-    while r < rounds {
-        let next: List<Int> = []
-        var j = 0
-        while j < len(h) {
-            push(next, h[j])
-            j = j + 1
-        }
-        j = 0
-        while j < len(pw) {
-            push(next, pw[j])
-            j = j + 1
-        }
-        h = c::sha256(next)
-        r = r + 1
-    }
-    return h
-}
-
 fn sign_request(secret: String, method: String, path: String, body: String) -> String {
     let canonical = method + "\\n" + path + "\\n" + body
     return c::hmac_sha256_hex(c::bytes_from_string(secret), c::bytes_from_string(canonical))
@@ -296,11 +423,12 @@ fn sign_request(secret: String, method: String, path: String, body: String) -> S
 
 fn main() {
     let salt = c::hex_decode("00112233445566778899aabbccddeeff").unwrap()
-    let digest = hash_password("correct horse battery staple", salt, 1000)
+    let digest = c::pbkdf2_hmac_sha256(c::bytes_from_string("correct horse battery staple"), salt, 2000, 32).unwrap()
+    let wrong = c::pbkdf2_hmac_sha256(c::bytes_from_string("wrong password"), salt, 2000, 32).unwrap()
     print("password_hash=" + c::hex_encode(digest))
-    print("password_record=" + "velith-sha256$1000$" + c::hex_encode(salt) + "$" + c::hex_encode(digest))
-    print("verify_ok=" + to_string(c::constant_time_eq(digest, hash_password("correct horse battery staple", salt, 1000))))
-    print("verify_bad=" + to_string(c::constant_time_eq(digest, hash_password("wrong password", salt, 1000))))
+    print("password_record=" + "velith-pbkdf2-sha256$2000$" + c::hex_encode(salt) + "$" + c::hex_encode(digest))
+    print("verify_ok=" + to_string(c::constant_time_eq(digest, c::pbkdf2_hmac_sha256(c::bytes_from_string("correct horse battery staple"), salt, 2000, 32).unwrap())))
+    print("verify_bad=" + to_string(c::constant_time_eq(digest, wrong)))
     print("api_signature=" + sign_request("demo-api-secret", "POST", "/v1/todos", "\\{\\"title\\":\\"Ship v0.35\\"\\}"))
 }
 `;
@@ -308,8 +436,8 @@ const demoRun = compileAndRunNative(demoSource, "crypto_demo_values");
 checks++;
 if (demoRun.status !== 0) failures.push(`demo value program exited ${demoRun.status}: ${demoRun.stderr}`);
 const demo = parsePairs(demoRun.stdout);
-check(demo.get("password_hash"), "89a2fe03f53bfadf36d4c99241f9b26f5eede363bd138aed30aadaacc5be8383", "demo password hash matches 1000-round record");
-check(demo.get("password_record"), "velith-sha256$1000$00112233445566778899aabbccddeeff$89a2fe03f53bfadf36d4c99241f9b26f5eede363bd138aed30aadaacc5be8383", "demo stored record format");
+check(demo.get("password_hash"), "3c7c8bfad364bdb51e404d0ff2fe753d9762a271e868c9371d9b2718ca3280bd", "demo password hash matches PBKDF2-HMAC-SHA256 record");
+check(demo.get("password_record"), "velith-pbkdf2-sha256$2000$00112233445566778899aabbccddeeff$3c7c8bfad364bdb51e404d0ff2fe753d9762a271e868c9371d9b2718ca3280bd", "demo stored record format");
 check(demo.get("verify_ok"), "true", "demo verify accepts the right password");
 check(demo.get("verify_bad"), "false", "demo verify rejects a wrong password");
 check(demo.get("api_signature"), "918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449", "demo API signature matches HMAC-SHA256");
@@ -321,7 +449,7 @@ checks++;
 if (exampleRun.status !== 0) failures.push(`examples/crypto exited ${exampleRun.status}: ${exampleRun.stderr}`);
 const exampleLines = exampleRun.stdout.split("\n");
 check(/^salt source: operating system random_bytes\(16\), length 16$/.test(exampleLines[0] || ""), true, "example uses OS random_bytes(16)");
-check(/^stored record: velith-sha256\$1000\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(exampleLines[1] || ""), true, "example stored record has salt and 64-hex hash");
+check(/^stored record: velith-pbkdf2-sha256\$2000\$[0-9a-f]{32}\$[0-9a-f]{64}$/.test(exampleLines[1] || ""), true, "example stored record has salt and 64-hex hash");
 check(exampleLines[2], "verify correct password: true", "example verifies the correct password");
 check(exampleLines[3], "verify wrong password: false", "example rejects the wrong password");
 check(exampleLines[4], "api signature: 918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449", "example API signature matches demo value");
@@ -332,4 +460,4 @@ if (failures.length > 0) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log(`crypto tests passed (${checks} assertions; SHA-256 FIPS 180-4, HMAC-SHA256 RFC 4231, base64/hex RFC 4648, error cases, random_bytes, demo values).`);
+console.log(`crypto tests passed (${checks} assertions; SHA-256 FIPS 180-4, HMAC-SHA256 RFC 4231, base64/hex RFC 4648, X25519 RFC 7748, HKDF RFC 5869, PBKDF2 RFC 7914, AES-GCM NIST SP 800-38D, error cases, random_bytes, demo values).`);

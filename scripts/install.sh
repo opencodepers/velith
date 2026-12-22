@@ -6,7 +6,7 @@
 
 set -eu
 
-VERSION="${VELITH_VERSION:-0.35.0}"
+VERSION="${VELITH_VERSION:-0.36.0}"
 if [ "$#" -gt 0 ]; then
   VERSION="$1"
 fi

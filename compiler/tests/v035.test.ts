@@ -110,20 +110,20 @@ fn main() {
 
 test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.35.0");
+  assert.equal(pkg.version, "0.36.0");
   assert.equal(pkg.scripts["test:crypto"], "node ../scripts/test_crypto.mjs");
   assert.match(pkg.scripts.test, /test_crypto\.mjs/);
 
   const transcript = read("examples/crypto/transcript.txt");
   assert.match(transcript, /^salt source: operating system random_bytes\(16\), length 16$/m);
-  assert.match(transcript, /^stored record: velith-sha256\$1000\$[0-9a-f]{32}\$[0-9a-f]{64}$/m);
+  assert.match(transcript, /^stored record: velith-pbkdf2-sha256\$2000\$[0-9a-f]{32}\$[0-9a-f]{64}$/m);
   assert.match(transcript, /^verify correct password: true$/m);
   assert.match(transcript, /^verify wrong password: false$/m);
   assert.match(transcript, /^api signature: 918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449$/m);
 
   const html = read("docs/crypto.html");
   for (const needle of [
-    "v0.35.0",
+    "v0.36.0",
     "std/crypto",
     "List&lt;Int&gt;",
     "0..255",
@@ -151,8 +151,18 @@ test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired",
     "not encryption",
     "not</strong> password-grade",
     "No TLS",
-    "No AES",
-    "No X25519",
+    "No ChaCha20-Poly1305",
+    "X25519",
+    "AES-128-GCM",
+    "AES-256-GCM",
+    "HKDF-SHA256",
+    "PBKDF2-HMAC-SHA256",
+    "RFC 7748",
+    "RFC 5869",
+    "RFC 7914",
+    "SP 800-38D",
+    "velith-pbkdf2-sha256$2000$",
+    "legacy",
     "No certificate parsing",
     "No public-key signatures",
     "TLS 1.3",
@@ -170,14 +180,14 @@ test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired",
 
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.35.0");
+  assert.equal(builtData.version, "0.36.0");
   const entry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(entry, "built-data has the crypto entry");
   assert.equal(entry.live.href, "crypto.html");
   assert.ok(entry.sources.some((s: { path: string }) => s.path === "stdlib/crypto.vel"));
   assert.ok(entry.compilations.some((c: { kind: string; bytes: number }) => c.kind === "Wasm" && c.bytes > 0));
 
-  assert.match(read("README.md"), /v0\.35\.0/);
+  assert.match(read("README.md"), /v0\.36\.0/);
   assert.match(read("README.md"), /std\/crypto/);
   for (const file of ["docs/spec/06-modules.md", "docs/spec/07-toolchain.md", "docs/spec/13-apps-and-stdlib.md", "docs/spec/14-cli-packages-and-native-stdlib.md"]) {
     const spec = read(file);

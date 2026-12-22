@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cryptography · Velith std/crypto</title>
-  <meta name="description" content="Velith std/crypto in v0.35.0: SHA-256, HMAC-SHA256, constant-time compare, base64, hex and native OS random_bytes, checked against published FIPS, RFC 4231 and RFC 4648 vectors, with a real password hashing and API request signing demo and honest limits.">
+  <meta name="description" content="Velith std/crypto in v0.36.0: SHA-256, HMAC-SHA256, X25519, AES-128-GCM, AES-256-GCM, HKDF-SHA256, PBKDF2-HMAC-SHA256, constant-time compare, base64, hex and native OS random_bytes, checked against published FIPS, RFC and NIST vectors, with a real PBKDF2 password record and API signing demo and an honest TLS status.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -52,22 +52,22 @@
         <a class="rail-btn" href="#tls"><span class="n" aria-hidden="true">05</span>TLS 1.3 next</a>
       </nav>
       <div class="rail-foot">
-        Hashing and signing, not encryption.<br>
+        Crypto primitives, not a TLS client.<br>
         <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="server.html">HTTP server</a><br>
         <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Cryptography · v0.35.0</p>
+      <p class="kicker">Docs / Cryptography · v0.36.0</p>
       <h1 class="display">The pieces a <em>TLS client</em> stands on.</h1>
-      <p class="lead"><code>std/crypto</code> adds SHA-256, HMAC-SHA256, constant-time compare, base64, hex and native operating-system random bytes, written in pure Velith where possible. Published FIPS 180-4, RFC 4231 and RFC 4648 vectors are checked on native C and Wasm by <code>npm run test:crypto</code>. The next step is a TLS 1.3 client; this page is honest about what is here now and what is not.</p>
+      <p class="lead"><code>std/crypto</code> adds SHA-256, HMAC-SHA256, constant-time compare, base64, hex, X25519 key agreement (RFC 7748), AES-128-GCM and AES-256-GCM (NIST SP 800-38D), HKDF-SHA256 (RFC 5869), PBKDF2-HMAC-SHA256 (RFC 7914) and native operating-system random bytes, written in pure Velith where possible. Published vectors are checked on native C and Wasm by <code>npm run test:crypto</code>. These are the primitives a TLS 1.3 client needs; Velith has no TLS client yet, and this page says exactly what is in place and what is still missing.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_crypto.mjs">scripts/test_crypto.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/crypto.vel">demos/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/main.vel">examples/crypto/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/transcript.txt">transcript.txt</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
           <span class="label" id="overview-title">What exists now</span>
-          <span class="meta">v0.35.0 · C and Wasm · random_bytes native only</span>
+          <span class="meta">v0.36.0 · C and Wasm · random_bytes native only</span>
         </div>
         <p class="app-hint"><strong>Bytes are <code>List&lt;Int&gt;</code> with values 0..255.</strong> Velith <code>String</code> is UTF-8 text and has no raw byte-string type. <code>List&lt;Int&gt;</code> already runs on C and Wasm, carries NUL and bytes above 127 safely, and needs no new compiler type. <code>bytes_from_string</code> converts UTF-8 text to bytes; the declaration explains the choice in <code>DECISIONS.md</code> (D-0059).</p>
         <ul class="app-notes">
@@ -77,15 +77,19 @@
           <li><code>base64_encode(data) -&gt; String</code> and <code>base64_decode(text) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: standard alphabet with padding; decode accepts padded or unpadded input and returns clear errors for bad characters, length, padding and non-zero trailing bits.</li>
           <li><code>hex_encode(data) -&gt; String</code> and <code>hex_decode(text) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: lowercase encode, lower/upper decode, clear errors.</li>
           <li><code>bytes_from_string(text) -&gt; List&lt;Int&gt;</code>: UTF-8 bytes for <code>sha256_hex</code>, HMAC keys, messages and base64 input.</li>
+          <li><code>x25519_public(private_key) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code> and <code>x25519_shared(private_key, peer_public_key) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: RFC 7748 X25519 over 32-byte keys. A low-order peer point (all-zero shared secret) returns <code>Err("x25519: low-order point rejected (shared secret is all zeros)")</code>; wrong key lengths return clear errors.</li>
+          <li><code>aes_gcm_encrypt(key, nonce, plaintext, aad)</code> and <code>aes_gcm_decrypt(key, nonce, ciphertext_and_tag, aad)</code>, plus <code>aes128_gcm_*</code> and <code>aes256_gcm_*</code> wrappers: AES-GCM with a 12-byte nonce, 16-byte tag and additional authenticated data. Encrypt returns <code>ciphertext || tag</code>; decrypt checks the tag without an early exit and returns <code>Err("aes-gcm: authentication failed")</code> if the ciphertext, tag, nonce or AAD changed.</li>
+          <li><code>hkdf_extract(salt, ikm)</code>, <code>hkdf_expand(prk, info, length)</code> (limit 8160 bytes) and <code>hkdf_sha256(salt, ikm, info, length)</code>: RFC 5869 HKDF-SHA256 extract and expand, the TLS 1.3 key schedule primitive.</li>
+          <li><code>pbkdf2_hmac_sha256(password, salt, iterations, length) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: RFC 8018 PBKDF2 with HMAC-SHA256. Limit 1024 bytes; iterations &lt; 1 and bad lengths return clear errors.</li>
           <li><code>random_bytes(n) -&gt; Result&lt;List&lt;Int&gt;, String&gt;</code>: reads the operating system (<code>/dev/urandom</code> on POSIX) in a native build. Limit 1 MiB; negative size returns an error. It is a native-only compiler builtin, so <code>import std::crypto</code> still compiles on Wasm while a real <code>random_bytes</code> call is refused with E0401.</li>
         </ul>
-        <p class="app-hint"><strong>What it is for today:</strong> hashing, message authentication, API request signing, and simple password record experiments. SHA-1 is deliberately left out.</p>
+        <p class="app-hint"><strong>What it is for today:</strong> hashing, message authentication, API request signing, X25519 key agreement, AES-GCM authenticated encryption, HKDF key derivation and PBKDF2 password records. It is still not a TLS client. SHA-1 is deliberately left out.</p>
       </section>
 
       <section class="tool-card" id="vectors" aria-labelledby="vectors-title">
         <div class="tool-head">
           <span class="label" id="vectors-title">Published test vectors the suite checks</span>
-          <span class="meta">npm run test:crypto · 111 assertions · native and Wasm</span>
+          <span class="meta">npm run test:crypto · 207 assertions · native and Wasm</span>
         </div>
         <p class="app-hint">The constants below are copied from the published standards and hard-coded in <code>scripts/test_crypto.mjs</code>. They are not derived from the Velith implementation. A wrong implementation makes the script exit 1, and <code>npm test</code> runs it.</p>
         <div class="money-table-wrap" tabindex="0" role="region" aria-label="SHA-256 FIPS 180-4 vectors">
@@ -126,9 +130,60 @@
             </tbody>
           </table>
         </div>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 7748 X25519 vectors">
+          <table class="money-table">
+            <thead><tr><th>RFC 7748 X25519 case</th><th>Expected lowercase hex (32 bytes)</th></tr></thead>
+            <tbody>
+              <tr><td>section 5.2 vector 1 shared output</td><td>c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552</td></tr>
+              <tr><td>section 5.2 vector 2 shared output</td><td>95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957</td></tr>
+              <tr><td>section 6.1 Alice public key</td><td>8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a</td></tr>
+              <tr><td>section 6.1 Bob public key</td><td>de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f</td></tr>
+              <tr><td>section 6.1 shared secret (both sides)</td><td>4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="NIST SP 800-38D AES-GCM vectors">
+          <table class="money-table">
+            <thead><tr><th>NIST SP 800-38D GCM case</th><th>Expected lowercase hex (ciphertext then tag)</th></tr></thead>
+            <tbody>
+              <tr><td>TC1 AES-128, empty plaintext and AAD</td><td>tag 58e2fccefa7e3061367f1d57a4e7455a</td></tr>
+              <tr><td>TC2 AES-128, 16 zero bytes</td><td>0388dace60b6a392f328c2b971b2fe78 tag ab6e47d42cec13bdf53a67b21257bddf</td></tr>
+              <tr><td>TC3 AES-128, 64-byte plaintext</td><td>tag 4d5c2af327cd64a62cf35abd2ba6fab4</td></tr>
+              <tr><td>TC4 AES-128, 60-byte plaintext with 20-byte AAD</td><td>tag 5bc94fbc3221a5db94fae95ae7121a47</td></tr>
+              <tr><td>TC13 AES-256, empty plaintext and AAD</td><td>tag 530f8afbc74536b9a963b4f1c4cb738b</td></tr>
+              <tr><td>TC14 AES-256, 16 zero bytes</td><td>cea7403d4d606b6e074ec5d3baf39d18 tag d0d1c8a799996bf0265b98b5d48ab919</td></tr>
+              <tr><td>TC15 AES-256, 64-byte plaintext</td><td>b094dac5d93471bdec1a502270e3cc6c</td></tr>
+              <tr><td>TC16 AES-256, 60-byte plaintext with 20-byte AAD</td><td>tag 76fc6ece0f4e1768cddf8853bb2d551b</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 5869 HKDF-SHA256 vectors">
+          <table class="money-table">
+            <thead><tr><th>RFC 5869 HKDF-SHA256 case</th><th>Expected PRK / OKM lowercase hex</th></tr></thead>
+            <tbody>
+              <tr><td>1: salt 000102030405060708090a0b0c, info f0f1f2f3f4f5f6f7f8f9, L=42 PRK</td><td>077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5</td></tr>
+              <tr><td>1: OKM (42 bytes)</td><td>3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865</td></tr>
+              <tr><td>2: 80-byte salt, IKM and info PRK</td><td>06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244</td></tr>
+              <tr><td>2: OKM (82 bytes)</td><td>b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87</td></tr>
+              <tr><td>3: empty salt and info PRK</td><td>19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04</td></tr>
+              <tr><td>3: OKM (42 bytes)</td><td>8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 7914 PBKDF2-HMAC-SHA256 vector">
+          <table class="money-table">
+            <thead><tr><th>RFC 7914 section 11 PBKDF2-HMAC-SHA256</th><th>Expected lowercase hex</th></tr></thead>
+            <tbody>
+              <tr><td>P="passwd", S="salt", c=1, dkLen=64</td><td>55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783</td></tr>
+            </tbody>
+          </table>
+        </div>
         <ul class="app-notes">
           <li><strong>Unpadded decode:</strong> <code>base64_decode</code> also accepts RFC 4648 unpadded input (<code>Zg</code> -&gt; <code>66</code>, <code>Zm8</code> -&gt; <code>666f</code>, <code>Zm9vYg</code> -&gt; <code>666f6f62</code>, <code>Zm9vYmE</code> -&gt; <code>666f6f6261</code>) while encode always emits padding.</li>
           <li><strong>Error cases:</strong> bad base64 characters, length remainder 1, misplaced/long padding, non-zero trailing bits, odd hex length and bad hex characters each return a clear <code>Err(String)</code>; the suite checks each exact message.</li>
+          <li><strong>X25519:</strong> the low-order point with peer key all zeros and the point u=1 are both rejected with <code>Err("x25519: low-order point rejected (shared secret is all zeros)")</code>; wrong private or peer key lengths return clear errors.</li>
+          <li><strong>AES-GCM authentication failure:</strong> changing the tag, ciphertext, AAD or nonce each returns <code>Err("aes-gcm: authentication failed")</code> and no plaintext. Short ciphertext, bad key length and bad nonce length each have exact error messages; both AES-128 and AES-256 encrypt/decrypt round-trip every NIST case above.</li>
+          <li><strong>HKDF and PBKDF2 errors:</strong> negative HKDF length, length over 8160 bytes, PBKDF2 iterations below 1, negative length and length over 1024 bytes each return clear <code>Err(String)</code>; the suite checks each exact message.</li>
           <li><strong>constant_time_eq:</strong> true for equal bytes, false for one changed byte, false for different lengths.</li>
           <li><strong>random_bytes:</strong> native only: 32 bytes in 0..255, distinct across calls, <code>random_bytes(0)</code> is empty, negative size returns <code>Err("crypto::random_bytes: size must be non-negative")</code>; Wasm refuses a call with E0401 while the import compiles.</li>
         </ul>
@@ -140,12 +195,12 @@
           <span class="label" id="demo-title">Live demo: password record and API signer</span>
           <span class="meta">demos/crypto.wasm · real Velith on Wasm</span>
         </div>
-        <p class="app-hint"><strong>This is hashing and signing, not encryption.</strong> The password demo uses a salt plus 1000 SHA-256 rounds and a stored text record. It is <strong>not</strong> password-grade like Argon2, scrypt or PBKDF2, and it is not a substitute for them. The browser build has no operating-system random source, so the salt below is a fixed, editable demo value; the native example gets its salt from <code>std::crypto::random_bytes</code> (<code>/dev/urandom</code>).</p>
+        <p class="app-hint"><strong>This is password hashing and API signing, not a TLS client.</strong> The password demo uses PBKDF2-HMAC-SHA256 with 2000 iterations and a 32-byte output, stored as <code>velith-pbkdf2-sha256$2000$salt$hash</code> and verified in constant time. PBKDF2-HMAC-SHA256 is a standard KDF, but 2000 iterations is a browser-demo cost and is <strong>not</strong> password-grade like Argon2; raise the iteration count for real passwords. The old v0.35 hand-rolled <code>velith-sha256$1000$salt$hash</code> format is legacy and is not accepted here. The browser build has no operating-system random source, so the salt below is a fixed, editable demo value; the native example gets its salt from <code>std::crypto::random_bytes</code> (<code>/dev/urandom</code>).</p>
         <div class="tool-grid">
           <div class="tool-card">
             <div class="tool-head">
               <span class="label">Password hash and verify</span>
-              <span class="meta">velith-sha256$1000$salt$hash</span>
+              <span class="meta">velith-pbkdf2-sha256$2000$salt$hash</span>
             </div>
             <div class="app-add">
               <div class="budget-field">
@@ -161,7 +216,7 @@
                 <button class="btn ghost" id="pw-verify" type="button">Verify</button>
               </div>
               <p class="money-result-label">Stored record</p>
-              <p class="money-detail" id="pw-record" style="overflow-wrap:anywhere; font-family:var(--mono); font-size:12px;"></p>
+              <p class="crypto-output" id="pw-record"></p>
               <p class="app-hint" id="pw-status" role="status">Loading the Velith demo...</p>
             </div>
           </div>
@@ -191,16 +246,16 @@
                 <button class="btn accent" id="sig-sign" type="button">Sign request</button>
               </div>
               <p class="money-result-label">Signature header</p>
-              <p class="money-detail" id="sig-output" style="overflow-wrap:anywhere; font-family:var(--mono); font-size:12px;"></p>
+              <p class="crypto-output" id="sig-output"></p>
               <p class="app-hint" id="sig-status" role="status"></p>
             </div>
           </div>
         </div>
         <p class="app-hint"><strong>Canonical form:</strong> the signer hashes the UTF-8 bytes of <code>method + "\n" + path + "\n" + body</code> with the shared secret as the HMAC key and prints <code>X-Velith-Signature: sha256=&lt;hex&gt;</code>. Anyone with the secret can recompute it; changing method, path or body changes the signature. This is message authentication and integrity, not encryption: the body is still readable on the wire.</p>
-        <p class="app-hint"><strong>Recorded values:</strong> with demo salt <code>00112233445566778899aabbccddeeff</code>, password <code>correct horse battery staple</code> and 1000 rounds, the record is <code>velith-sha256$1000$00112233445566778899aabbccddeeff$89a2fe03f53bfadf36d4c99241f9b26f5eede363bd138aed30aadaacc5be8383</code>. The API signer for secret <code>demo-api-secret</code>, <code>POST /v1/todos</code> and body <code>{"title":"Ship v0.35"}</code> gives <code>918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449</code>. <code>npm run test:crypto</code> asserts both values.</p>
+        <p class="app-hint"><strong>Recorded values:</strong> with demo salt <code>00112233445566778899aabbccddeeff</code>, password <code>correct horse battery staple</code> and 2000 PBKDF2-HMAC-SHA256 iterations, the record is <code>velith-pbkdf2-sha256$2000$00112233445566778899aabbccddeeff$3c7c8bfad364bdb51e404d0ff2fe753d9762a271e868c9371d9b2718ca3280bd</code>. The API signer for secret <code>demo-api-secret</code>, <code>POST /v1/todos</code> and body <code>{"title":"Ship v0.35"}</code> gives <code>918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449</code>. <code>npm run test:crypto</code> asserts both values.</p>
         <div class="money-table-wrap" tabindex="0" role="region" aria-label="Native crypto transcript">
-          <pre class="money-detail" style="margin:0; white-space:pre-wrap; font-family:var(--mono); font-size:12px;">salt source: operating system random_bytes(16), length 16
-stored record: velith-sha256$1000$01786ea491cf9faa70a0a34d380e1d2f$7b91ad8343c9725e4a3f45fbed30401e016e25c0f1f44c9acb465132bd8a4b15
+          <pre class="crypto-output">salt source: operating system random_bytes(16), length 16
+stored record: velith-pbkdf2-sha256$2000$76bf38c92c403a4b2fc2e83006de915d$04d426ebabddaf89acd10394d09ac2ffd83e6744e28cef659058639ba7646967
 verify correct password: true
 verify wrong password: false
 api signature: 918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449
@@ -216,12 +271,11 @@ api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d
         </div>
         <ul class="app-notes">
           <li><strong>No TLS:</strong> <code>std/http</code> cannot talk HTTPS yet. There is no handshake, no record layer and no certificate check.</li>
-          <li><strong>No AES or other symmetric encryption:</strong> no AES-GCM, ChaCha20-Poly1305 or stream cipher. <code>std/crypto</code> is hashing and signing, not encryption.</li>
-          <li><strong>No X25519:</strong> no elliptic-curve key exchange or key agreement yet.</li>
+          <li><strong>No ChaCha20-Poly1305 or other symmetric ciphers:</strong> AES-128-GCM and AES-256-GCM are the only AEADs here; there is no stream cipher.</li>
           <li><strong>No certificate parsing:</strong> no X.509, ASN.1/DER or certificate chain validation.</li>
           <li><strong>No public-key signatures:</strong> no Ed25519, ECDSA or RSA; HMAC-SHA256 is a shared-secret MAC, not a signature.</li>
           <li><strong>No SHA-1:</strong> deliberately omitted.</li>
-          <li><strong>No password-grade KDF:</strong> Argon2, scrypt, PBKDF2 and HKDF are not implemented yet. The demo uses 1000 SHA-256 rounds and says plainly it is not Argon2. Do not use it for real passwords.</li>
+          <li><strong>No Argon2 or scrypt:</strong> PBKDF2-HMAC-SHA256 and HKDF-SHA256 are implemented, but PBKDF2 is weaker than Argon2 for passwords and the demo's 2000 iterations are not password-grade. Do not use the demo record format for real passwords without a much higher iteration count and a review.</li>
           <li><strong>No secure memory handling:</strong> keys and passwords live in ordinary Velith strings and lists and are not zeroed after use.</li>
           <li><strong>random_bytes is native only:</strong> on Wasm a call returns E0401 while <code>import std::crypto</code> still compiles. There is no browser <code>crypto.getRandomValues</code> bridge yet.</li>
         </ul>
@@ -229,22 +283,23 @@ api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d
 
       <section class="tool-card" id="tls" aria-labelledby="tls-title">
         <div class="tool-head">
-          <span class="label" id="tls-title">Short honest plan for the TLS 1.3 client next</span>
-          <span class="meta">v0.36 and later · not started</span>
+          <span class="label" id="tls-title">What is in place, and what a TLS 1.3 client still needs</span>
+          <span class="meta">no TLS client yet · std/http has no HTTPS</span>
         </div>
+        <p class="app-hint"><strong>Velith does not have a TLS client.</strong> The primitives below are tested and ready, but no handshake or record protocol exists yet, and <code>std/http</code> cannot make an <code>https://</code> request.</p>
         <ul class="app-notes">
-          <li><strong>Step 1, key schedule:</strong> HKDF-Extract and HKDF-Expand built from <code>hmac_sha256</code> and checked against RFC 5869 vectors. This turns the shared secret and handshake transcript into traffic keys.</li>
-          <li><strong>Step 2, key exchange:</strong> X25519 on the 32-byte field arithmetic, checked against RFC 7748 vectors, plus the TLS 1.3 key-share messages.</li>
-          <li><strong>Step 3, AEAD:</strong> AES-128-GCM (and later ChaCha20-Poly1305) with nonce and additional-data rules from RFC 8446, checked against NIST and RFC vectors.</li>
-          <li><strong>Step 4, certificates:</strong> minimal DER/X.509 parsing and Ed25519 (or ECDSA P-256) verification, with a real trust store or explicit test CA; no silent "accept anything".</li>
-          <li><strong>Step 5, handshake and records:</strong> ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished, then encrypted application data and close_notify over <code>std/net</code>.</li>
-          <li><strong>Step 6, proof:</strong> interop tests against a real local TLS 1.3 server (OpenSSL or Node <code>tls</code>), plus failure tests for a bad certificate, bad signature and tampered record. Only then does <code>std/http</code> get an <code>https://</code> client path.</li>
+          <li><strong>In place:</strong> X25519 key agreement (RFC 7748), AES-128-GCM and AES-256-GCM AEAD with AAD and tag rejection (NIST SP 800-38D), HKDF-SHA256 extract/expand (RFC 5869), SHA-256 and HMAC-SHA256 (FIPS 180-4, RFC 4231), constant-time compare, and native OS <code>random_bytes</code>.</li>
+          <li><strong>Still needed, record layer:</strong> TLS 1.3 <code>TLSCiphertext</code> framing and content types, write/read sequence numbers and nonce construction, per-record AEAD limits, alerts and <code>close_notify</code>, and safe handling of decryption failure (no plaintext or oracle leak).</li>
+          <li><strong>Still needed, handshake messages:</strong> ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify and Finished, transcript hashing, the TLS 1.3 key schedule labels over HKDF-SHA256, extensions for supported versions/groups/signature algorithms/key share, HelloRetryRequest, and the handshake state machine with correct alerts.</li>
+          <li><strong>Still needed, certificate parsing:</strong> minimal DER/ASN.1 X.509 parsing, validity dates, subject/SAN hostname matching, certificate chain validation and a real trust store or explicit test CA; no silent "accept anything".</li>
+          <li><strong>Still needed, signature verification:</strong> Ed25519 (required by TLS 1.3 for CertificateVerify) and ECDSA P-256/P-384 or RSA-PSS verification; HMAC-SHA256 is a shared-secret MAC and cannot replace a public-key signature.</li>
+          <li><strong>Still needed, integration and proof:</strong> the handshake and record layer over <code>std/net</code>, interop against a real local TLS 1.3 server (OpenSSL or Node <code>tls</code>), and failure tests for a bad certificate, bad signature, tampered record, wrong transcript and downgrade. Only after those pass does <code>std/http</code> get an <code>https://</code> client path.</li>
         </ul>
-        <p class="app-hint">This turn stops before TLS on purpose: a full stack in one turn would be impossible to review honestly. The primitives above are the tested base the handshake will use.</p>
+        <p class="app-hint">None of these are claimed to work yet. This page lists the primitives that are proved by published vectors and the TLS work that remains.</p>
       </section>
 
       <footer class="foot">
-        <span>velith std/crypto · hashing and signing, not encryption</span>
+        <span>velith std/crypto · crypto primitives, not a TLS client</span>
         <span><a href="crypto.html">Cryptography</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
