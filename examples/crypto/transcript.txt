@@ -1,5 +1,5 @@
 salt source: operating system random_bytes(16), length 16
-stored record: velith-sha256$1000$01786ea491cf9faa70a0a34d380e1d2f$7b91ad8343c9725e4a3f45fbed30401e016e25c0f1f44c9acb465132bd8a4b15
+stored record: velith-pbkdf2-sha256$2000$76bf38c92c403a4b2fc2e83006de915d$04d426ebabddaf89acd10394d09ac2ffd83e6744e28cef659058639ba7646967
 verify correct password: true
 verify wrong password: false
 api signature: 918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449

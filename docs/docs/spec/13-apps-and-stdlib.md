@@ -213,13 +213,14 @@ chooses the String or List form.
 `random(seed)` is a pure function of the seed (SplitMix64-style mix). Call it
 with different seeds to get a sequence.
 
-### Cryptography (`std::crypto`, v0.35, D-0059)
+### Cryptography (`std::crypto`, v0.35, primitives v0.36, D-0059, D-0060)
 
 `std/crypto` (`stdlib/crypto.vel`) is pure Velith for SHA-256, HMAC-SHA256,
-base64, hex and constant-time comparison, so those functions run on C and Wasm.
-The byte type is `List<Int>` with each value 0..255: `String` is UTF-8 text
-and there is no raw byte-string type, while `List<Int>` already works on both
-back ends and carries NUL and high bytes safely.
+base64, hex, constant-time comparison, X25519, AES-128/256-GCM, HKDF-SHA256
+and PBKDF2-HMAC-SHA256, so those functions run on C and Wasm. The byte type is
+`List<Int>` with each value 0..255: `String` is UTF-8 text and there is no raw
+byte-string type, while `List<Int>` already works on both back ends and carries
+NUL and high bytes safely.
 
 | Function | Result | Notes |
 | --- | --- | --- |
@@ -232,29 +233,44 @@ back ends and carries NUL and high bytes safely.
 | `base64_decode(text)` | `Result<List<Int>, String>` | Accepts padded or unpadded input; clear errors for bad characters, length, padding and non-zero trailing bits |
 | `hex_encode(data)` | `String` | Lowercase hex |
 | `hex_decode(text)` | `Result<List<Int>, String>` | Lower or upper case; clear errors for odd length and bad characters |
+| `x25519_public(private_key)` / `x25519_shared(private_key, peer_public_key)` | `Result<List<Int>, String>` | RFC 7748 X25519 over 32-byte keys; scalar clamping, top bit of peer key cleared, low-order points rejected with `x25519: low-order point rejected (shared secret is all zeros)`; wrong key lengths are errors |
+| `aes_gcm_encrypt(key, nonce, plaintext, aad)` / `aes_gcm_decrypt(key, nonce, ciphertext_and_tag, aad)` | `Result<List<Int>, String>` | NIST SP 800-38D AES-GCM with 16- or 32-byte key, 12-byte nonce, 16-byte tag and AAD. Encrypt returns ciphertext || tag; decrypt compares the tag in constant time and returns `aes-gcm: authentication failed` on any change |
+| `aes128_gcm_encrypt` / `aes128_gcm_decrypt`, `aes256_gcm_encrypt` / `aes256_gcm_decrypt` | `Result<List<Int>, String>` | Key-length-checked wrappers for the generic AES-GCM functions |
+| `hkdf_extract(salt, ikm)` / `hkdf_expand(prk, info, length)` / `hkdf_sha256(salt, ikm, info, length)` | `List<Int>` / `Result<List<Int>, String>` | RFC 5869 HKDF-SHA256; empty salt uses 32 zero bytes; expand length 0..8160 |
+| `pbkdf2_hmac_sha256(password, salt, iterations, length)` | `Result<List<Int>, String>` | PBKDF2 with HMAC-SHA256 (RFC 8018); iterations >= 1, length 0..1024; clear errors |
 | `random_bytes(n)` | `Result<List<Int>, String>` | Native only: reads the OS (`/dev/urandom` on POSIX), limit 1 MiB; negative size is an error. Wasm compiles the import and refuses a call with E0401 |
 
-SHA-1 is deliberately omitted. `scripts/test_crypto.mjs` checks published
-FIPS 180-4 SHA-256 vectors (empty, `"abc"`, 448-bit and 896-bit messages),
-RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and 7, RFC 4648 base64 vectors
-(padded encode, padded and unpadded decode), hex, error messages,
-`constant_time_eq`, native `random_bytes` and the demo values on native and
-Wasm. `npm run test:crypto` runs it and `npm test` includes it.
+SHA-1 and ChaCha20-Poly1305 are deliberately omitted. `scripts/test_crypto.mjs`
+(`npm run test:crypto`, also in `npm test`) checks 207 assertions on native and
+Wasm: published FIPS 180-4 SHA-256 vectors (empty, `"abc"`, 448-bit and
+896-bit messages), RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and 7, RFC 4648
+base64 vectors (padded encode, padded and unpadded decode), hex, RFC 7748
+X25519 section 5.2/6.1 vectors and low-order rejection, NIST SP 800-38D
+AES-128-GCM TC1-4 and AES-256-GCM TC13-16 (round-trip with AAD, tampered tag,
+ciphertext, AAD and nonce rejected), RFC 5869 HKDF-SHA256 cases 1-3, RFC 7914
+PBKDF2 vector, exact error messages, `constant_time_eq`, native `random_bytes`
+and the demo values. Hard-coded constants make a wrong implementation fail.
 
-`demos/crypto.vel` (`docs/crypto.html`) shows a password record (`salt` + 1000
-SHA-256 rounds, stored as `velith-sha256$rounds$salt_hex$hash_hex`, verified
-with `constant_time_eq`) and an API request signer (`HMAC-SHA256` over
-`method + "\n" + path + "\n" + body`). It is hashing and signing, not
-encryption; the browser demo uses a fixed editable salt because
-`random_bytes` is native only, and the native example `examples/crypto/main.vel`
-records a real run with OS salt in `examples/crypto/transcript.txt`.
+`demos/crypto.vel` (`docs/crypto.html`) shows a PBKDF2-HMAC-SHA256 password
+record (2000 iterations, 32-byte output, stored as
+`velith-pbkdf2-sha256$2000$salt_hex$hash_hex`, verified with
+`constant_time_eq`; the old v0.35 1000-round SHA-256 format
+`velith-sha256$rounds$salt_hex$hash_hex` is legacy and not accepted) and an
+API request signer (`HMAC-SHA256` over `method + "\n" + path + "\n" + body`).
+The browser demo uses a fixed editable salt because `random_bytes` is native
+only; the native example `examples/crypto/main.vel` records a real run with an
+OS salt in `examples/crypto/transcript.txt`. The page says PBKDF2 at 2000
+iterations is a browser-demo cost, not password-grade like Argon2.
 
-Limits: no TLS, no AES or AEAD, no X25519, no certificate parsing, no
-public-key signatures, no SHA-1, no Argon2/scrypt/PBKDF2/HKDF and no secure
-memory zeroing. The 1000-round SHA-256 password demo is not password-grade.
-A TLS 1.3 client is the next planned step: HKDF from HMAC-SHA256, X25519,
-AES-GCM/ChaCha20-Poly1305, minimal X.509 and Ed25519/ECDSA verification, then
-the handshake and record layer over `std/net`.
+Limits: Velith has no TLS client (no record layer, handshake messages,
+certificate parsing, public-key signatures, Ed25519/ECDSA/RSA-PSS verification
+or trust store), no ChaCha20-Poly1305 or stream cipher, no SHA-1, no
+Argon2/scrypt and no secure memory zeroing. `std/http` cannot do HTTPS. The
+primitives are in place (X25519, AES-128/256-GCM, HKDF-SHA256, SHA-256/HMAC);
+a TLS 1.3 client still needs record framing/content types/sequence numbers and
+alerts, handshake state machine and transcript/key-schedule labels, minimal
+X.509/ASN.1 parsing and chain validation, signature verification, and interop
+plus failure tests against a real local TLS 1.3 server over `std/net`.
 
 ### TCP and HTTP (`std::net` and `std::http`, v0.33, poll loop v0.34)
 

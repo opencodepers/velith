@@ -1,4 +1,4 @@
-// Velith standard library: cryptographic building blocks (v0.35).
+// Velith standard library: cryptographic building blocks (v0.36).
 //
 // Byte type: a byte string is `List<Int>` with each value in 0..255. Velith
 // `String` is UTF-8 text and has no raw byte-string type; `List<Int>` already
@@ -6,13 +6,16 @@
 // compiler type. `bytes_from_string` converts UTF-8 text to bytes.
 //
 // Pure Velith on C and Wasm: SHA-256, HMAC-SHA256, constant-time compare,
-// base64 (standard alphabet, padded or unpadded) and hex. `random_bytes` is
-// native only (operating system) and injected by the compiler, so
-// `import std::crypto` still compiles on Wasm; only a real `random_bytes`
-// call is refused there with E0401.
+// base64 (standard alphabet, padded or unpadded), hex, X25519 (RFC 7748),
+// AES-128-GCM and AES-256-GCM (NIST SP 800-38D), HKDF-SHA256 (RFC 5869) and
+// PBKDF2-HMAC-SHA256 (RFC 8018). `random_bytes` is native only (operating
+// system) and injected by the compiler, so `import std::crypto` still
+// compiles on Wasm; only a real `random_bytes` call is refused there with
+// E0401.
 //
-// This is hashing and signing, not encryption. There is no AES, no TLS, no
-// X25519, no certificate parsing and no public-key signatures yet.
+// These are the primitives a TLS 1.3 client needs, not a TLS client. There is
+// still no handshake, record layer, certificate parsing, public-key signature
+// verification or secure memory zeroing.
 // ---- bytes ----
 /// Convert UTF-8 text to a list of byte values 0..255.
 fn bytes_from_string(text: String) -> List<Int> {
@@ -572,6 +575,1158 @@ fn base64_decode(text: String) -> Result<List<Int>, String> {
     }
     return Result::Ok(out)
 }
+
 // `random_bytes(n: Int) -> Result<List<Int>, String>` is a native-only compiler
 // builtin injected for `import std::crypto`; it reads the operating system
 // (/dev/urandom on POSIX). On Wasm a call gives E0401 while the import compiles.
+// ---- HKDF-SHA256 (RFC 5869) ----
+/// HKDF-Extract: PRK = HMAC-SHA256(salt, IKM). An empty salt means 32 zero bytes.
+fn hkdf_extract(salt: List<Int>, ikm: List<Int>) -> List<Int> {
+    var key = salt
+    if len(key) == 0 {
+        var zeros: List<Int> = []
+        var i = 0
+        while i < 32 {
+            push(zeros, 0)
+            i = i + 1
+        }
+        key = zeros
+    }
+    return hmac_sha256(key, ikm)
+}
+
+/// HKDF-Expand: returns `length` bytes (at most 255 * 32 = 8160).
+fn hkdf_expand(prk: List<Int>, info: List<Int>, length: Int) -> Result<List<Int>, String> {
+    if length < 0 {
+        return Result::Err("hkdf: length must be non-negative")
+    }
+    if length > 8160 {
+        return Result::Err("hkdf: length too large (limit 8160 bytes)")
+    }
+    var out: List<Int> = []
+    var t: List<Int> = []
+    var counter = 1
+    while len(out) < length {
+        var msg = list_copy(t)
+        var j = 0
+        while j < len(info) {
+            push(msg, info[j] % 256)
+            j = j + 1
+        }
+        push(msg, counter)
+        t = hmac_sha256(prk, msg)
+        j = 0
+        while j < len(t) && len(out) < length {
+            push(out, t[j])
+            j = j + 1
+        }
+        counter = counter + 1
+    }
+    return Result::Ok(out)
+}
+
+/// HKDF-SHA256 Extract then Expand, the TLS 1.3 key schedule primitive.
+fn hkdf_sha256(
+    salt: List<Int>,
+    ikm: List<Int>,
+    info: List<Int>,
+    length: Int,
+) -> Result<List<Int>, String> {
+    let prk = hkdf_extract(salt, ikm)
+    return hkdf_expand(prk, info, length)
+}
+
+// ---- PBKDF2-HMAC-SHA256 (RFC 8018) ----
+/// PBKDF2 with HMAC-SHA256 as the PRF. Useful for password records, but this is
+/// not Argon2: choose a high iteration count and do not treat the demo as enough.
+fn pbkdf2_hmac_sha256(
+    password: List<Int>,
+    salt: List<Int>,
+    iterations: Int,
+    length: Int,
+) -> Result<List<Int>, String> {
+    if iterations < 1 {
+        return Result::Err("pbkdf2: iterations must be at least 1")
+    }
+    if length < 0 {
+        return Result::Err("pbkdf2: length must be non-negative")
+    }
+    if length > 1024 {
+        return Result::Err("pbkdf2: length too large (limit 1024 bytes)")
+    }
+    var out: List<Int> = []
+    var block = 1
+    while len(out) < length {
+        var msg = list_copy(salt)
+        push(msg, block / 16777216 % 256)
+        push(msg, block / 65536 % 256)
+        push(msg, block / 256 % 256)
+        push(msg, block % 256)
+        var u = hmac_sha256(password, msg)
+        var t = list_copy(u)
+        var iter = 1
+        while iter < iterations {
+            u = hmac_sha256(password, u)
+            var j = 0
+            while j < 32 {
+                list_set(t, j, byte_xor(t[j], u[j]))
+                j = j + 1
+            }
+            iter = iter + 1
+        }
+        var k = 0
+        while k < 32 && len(out) < length {
+            push(out, t[k])
+            k = k + 1
+        }
+        block = block + 1
+    }
+    return Result::Ok(out)
+}
+
+// ---- X25519 (RFC 7748) ----
+fn list_copy(xs: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < len(xs) {
+        push(out, xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn list_set(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn byte_xor(a: Int, b: Int) -> Int {
+    return xor32(a % 256, b % 256)
+}
+
+fn pow2(n: Int) -> Int {
+    var out = 1
+    var i = 0
+    while i < n {
+        out = out * 2
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_zero() -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < 16 {
+        push(out, 0)
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_one() -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < 16 {
+        if i == 0 {
+            push(out, 1)
+        } else {
+            push(out, 0)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_p() -> List<Int> {
+    return [
+        65517,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        65535,
+        32767,
+    ]
+}
+
+fn fe_from_bytes(bytes: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < 16 {
+        push(out, bytes[i * 2] % 256 + bytes[i * 2 + 1] % 256 * 256)
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_to_bytes(fe: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < 16 {
+        let v = fe[i]
+        push(out, v % 256)
+        push(out, v / 256 % 256)
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_cmp(a: List<Int>, b: List<Int>) -> Int {
+    var i = 15
+    while i >= 0 {
+        if a[i] != b[i] {
+            if a[i] > b[i] {
+                return 1
+            }
+            return -1
+        }
+        i = i - 1
+    }
+    return 0
+}
+
+fn fe_raw_sub(a: List<Int>, b: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var borrow = 0
+    var i = 0
+    while i < 16 {
+        var v = a[i] - b[i] - borrow
+        if v < 0 {
+            v = v + 65536
+            borrow = 1
+        } else {
+            borrow = 0
+        }
+        push(out, v)
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_raw_add(a: List<Int>, b: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var carry = 0
+    var i = 0
+    while i < 16 {
+        let v = a[i] + b[i] + carry
+        push(out, v % 65536)
+        carry = v / 65536
+        i = i + 1
+    }
+    return out
+}
+
+fn fe_normalize(v: List<Int>) -> List<Int> {
+    var w: List<Int> = []
+    var i = 0
+    while i < 16 {
+        push(w, v[i])
+        i = i + 1
+    }
+    var guard = 0
+    while guard < 4 {
+        var carry = 0
+        i = 0
+        while i < 16 {
+            let total = w[i] + carry
+            list_set(w, i, total % 65536)
+            carry = total / 65536
+            i = i + 1
+        }
+        if carry == 0 {
+            guard = 4
+        } else {
+            list_set(w, 0, w[0] + carry * 38)
+            guard = guard + 1
+        }
+    }
+    var c = fe_cmp(w, fe_p())
+    while c >= 0 {
+        w = fe_raw_sub(w, fe_p())
+        c = fe_cmp(w, fe_p())
+    }
+    return w
+}
+
+fn fe_add(a: List<Int>, b: List<Int>) -> List<Int> {
+    return fe_normalize(fe_raw_add(a, b))
+}
+
+fn fe_sub(a: List<Int>, b: List<Int>) -> List<Int> {
+    if fe_cmp(a, b) >= 0 {
+        return fe_raw_sub(a, b)
+    }
+    return fe_raw_sub(fe_raw_add(a, fe_p()), b)
+}
+
+fn fe_mul(a: List<Int>, b: List<Int>) -> List<Int> {
+    var t: List<Int> = []
+    var k = 0
+    while k < 32 {
+        push(t, 0)
+        k = k + 1
+    }
+    var i = 0
+    while i < 16 {
+        var j = 0
+        while j < 16 {
+            list_set(t, i + j, t[i + j] + a[i] * b[j])
+            j = j + 1
+        }
+        i = i + 1
+    }
+    var carry = 0
+    i = 0
+    while i < 32 {
+        let total = t[i] + carry
+        list_set(t, i, total % 65536)
+        carry = total / 65536
+        i = i + 1
+    }
+    i = 16
+    while i < 32 {
+        list_set(t, i - 16, t[i - 16] + t[i] * 38)
+        i = i + 1
+    }
+    var low: List<Int> = []
+    i = 0
+    while i < 16 {
+        push(low, t[i])
+        i = i + 1
+    }
+    return fe_normalize(low)
+}
+
+fn fe_sq(a: List<Int>) -> List<Int> {
+    return fe_mul(a, a)
+}
+
+fn fe_mul_small(a: List<Int>, c: Int) -> List<Int> {
+    var w: List<Int> = []
+    var i = 0
+    while i < 16 {
+        push(w, a[i] * c)
+        i = i + 1
+    }
+    return fe_normalize(w)
+}
+
+fn fe_inv(z: List<Int>) -> List<Int> {
+    // z^(p-2), p-2 = 2^255 - 21 = 0x7fff...ffeb (little-endian bytes).
+    var exp: List<Int> = []
+    push(exp, 235)
+    var i = 0
+    while i < 30 {
+        push(exp, 255)
+        i = i + 1
+    }
+    push(exp, 127)
+    var result = fe_one()
+    var bit = 254
+    while bit >= 0 {
+        result = fe_sq(result)
+        let b = exp[bit / 8] / pow2(bit % 8) % 2
+        if b == 1 {
+            result = fe_mul(result, z)
+        }
+        bit = bit - 1
+    }
+    return result
+}
+
+fn fe_cswap(a: List<Int>, b: List<Int>, swap: Int) {
+    if swap == 1 {
+        var i = 0
+        while i < 16 {
+            let tmp = a[i]
+            list_set(a, i, b[i])
+            list_set(b, i, tmp)
+            i = i + 1
+        }
+    }
+}
+
+fn x25519_clamp(key: List<Int>) -> List<Int> {
+    var k: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(k, key[i] % 256)
+        i = i + 1
+    }
+    list_set(k, 0, k[0] - k[0] % 8)
+    list_set(k, 31, k[31] % 64 + 64)
+    return k
+}
+
+fn x25519_decode_u(bytes: List<Int>) -> List<Int> {
+    var b: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(b, bytes[i] % 256)
+        i = i + 1
+    }
+    list_set(b, 31, b[31] % 128)
+    return fe_from_bytes(b)
+}
+
+fn x25519_raw(private_key: List<Int>, peer_public: List<Int>) -> List<Int> {
+    let k = x25519_clamp(private_key)
+    let x1 = x25519_decode_u(peer_public)
+    var x2 = fe_one()
+    var z2 = fe_zero()
+    var x3 = list_copy(x1)
+    var z3 = fe_one()
+    var swap = 0
+    var t = 254
+    while t >= 0 {
+        let kt = k[t / 8] / pow2(t % 8) % 2
+        swap = xor32(swap, kt)
+        fe_cswap(x2, x3, swap)
+        fe_cswap(z2, z3, swap)
+        swap = kt
+        let a = fe_add(x2, z2)
+        let aa = fe_sq(a)
+        let b = fe_sub(x2, z2)
+        let bb = fe_sq(b)
+        let e = fe_sub(aa, bb)
+        let c = fe_add(x3, z3)
+        let d = fe_sub(x3, z3)
+        let da = fe_mul(d, a)
+        let cb = fe_mul(c, b)
+        x3 = fe_sq(fe_add(da, cb))
+        z3 = fe_mul(x1, fe_sq(fe_sub(da, cb)))
+        x2 = fe_mul(aa, bb)
+        z2 = fe_mul(e, fe_add(aa, fe_mul_small(e, 121665)))
+        t = t - 1
+    }
+    fe_cswap(x2, x3, swap)
+    fe_cswap(z2, z3, swap)
+    let result = fe_mul(x2, fe_inv(z2))
+    return fe_to_bytes(result)
+}
+
+fn all_zero(bytes: List<Int>) -> Bool {
+    var i = 0
+    while i < len(bytes) {
+        if bytes[i] % 256 != 0 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+/// X25519 public key from a 32-byte private scalar (base point u=9).
+fn x25519_public(private_key: List<Int>) -> Result<List<Int>, String> {
+    if len(private_key) != 32 {
+        return Result::Err("x25519: private key must be 32 bytes")
+    }
+    var base: List<Int> = []
+    var i = 0
+    while i < 32 {
+        if i == 0 {
+            push(base, 9)
+        } else {
+            push(base, 0)
+        }
+        i = i + 1
+    }
+    return Result::Ok(x25519_raw(private_key, base))
+}
+
+/// X25519 shared secret; a low-order peer point (all-zero output) is rejected.
+fn x25519_shared(private_key: List<Int>, peer_public: List<Int>) -> Result<List<Int>, String> {
+    if len(private_key) != 32 {
+        return Result::Err("x25519: private key must be 32 bytes")
+    }
+    if len(peer_public) != 32 {
+        return Result::Err("x25519: peer public key must be 32 bytes")
+    }
+    let shared = x25519_raw(private_key, peer_public)
+    if all_zero(shared) {
+        return Result::Err("x25519: low-order point rejected (shared secret is all zeros)")
+    }
+    return Result::Ok(shared)
+}
+
+// ---- AES-GCM (NIST SP 800-38D), 12-byte nonce, 16-byte tag ----
+fn bytes_zero(n: Int) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < n {
+        push(out, 0)
+        i = i + 1
+    }
+    return out
+}
+
+fn aes_sbox_table() -> List<Int> {
+    return [
+        99,
+        124,
+        119,
+        123,
+        242,
+        107,
+        111,
+        197,
+        48,
+        1,
+        103,
+        43,
+        254,
+        215,
+        171,
+        118,
+        202,
+        130,
+        201,
+        125,
+        250,
+        89,
+        71,
+        240,
+        173,
+        212,
+        162,
+        175,
+        156,
+        164,
+        114,
+        192,
+        183,
+        253,
+        147,
+        38,
+        54,
+        63,
+        247,
+        204,
+        52,
+        165,
+        229,
+        241,
+        113,
+        216,
+        49,
+        21,
+        4,
+        199,
+        35,
+        195,
+        24,
+        150,
+        5,
+        154,
+        7,
+        18,
+        128,
+        226,
+        235,
+        39,
+        178,
+        117,
+        9,
+        131,
+        44,
+        26,
+        27,
+        110,
+        90,
+        160,
+        82,
+        59,
+        214,
+        179,
+        41,
+        227,
+        47,
+        132,
+        83,
+        209,
+        0,
+        237,
+        32,
+        252,
+        177,
+        91,
+        106,
+        203,
+        190,
+        57,
+        74,
+        76,
+        88,
+        207,
+        208,
+        239,
+        170,
+        251,
+        67,
+        77,
+        51,
+        133,
+        69,
+        249,
+        2,
+        127,
+        80,
+        60,
+        159,
+        168,
+        81,
+        163,
+        64,
+        143,
+        146,
+        157,
+        56,
+        245,
+        188,
+        182,
+        218,
+        33,
+        16,
+        255,
+        243,
+        210,
+        205,
+        12,
+        19,
+        236,
+        95,
+        151,
+        68,
+        23,
+        196,
+        167,
+        126,
+        61,
+        100,
+        93,
+        25,
+        115,
+        96,
+        129,
+        79,
+        220,
+        34,
+        42,
+        144,
+        136,
+        70,
+        238,
+        184,
+        20,
+        222,
+        94,
+        11,
+        219,
+        224,
+        50,
+        58,
+        10,
+        73,
+        6,
+        36,
+        92,
+        194,
+        211,
+        172,
+        98,
+        145,
+        149,
+        228,
+        121,
+        231,
+        200,
+        55,
+        109,
+        141,
+        213,
+        78,
+        169,
+        108,
+        86,
+        244,
+        234,
+        101,
+        122,
+        174,
+        8,
+        186,
+        120,
+        37,
+        46,
+        28,
+        166,
+        180,
+        198,
+        232,
+        221,
+        116,
+        31,
+        75,
+        189,
+        139,
+        138,
+        112,
+        62,
+        181,
+        102,
+        72,
+        3,
+        246,
+        14,
+        97,
+        53,
+        87,
+        185,
+        134,
+        193,
+        29,
+        158,
+        225,
+        248,
+        152,
+        17,
+        105,
+        217,
+        142,
+        148,
+        155,
+        30,
+        135,
+        233,
+        206,
+        85,
+        40,
+        223,
+        140,
+        161,
+        137,
+        13,
+        191,
+        230,
+        66,
+        104,
+        65,
+        153,
+        45,
+        15,
+        176,
+        84,
+        187,
+        22,
+    ]
+}
+
+fn sbox_at(sb: List<Int>, x: Int) -> Int {
+    return sb[x % 256]
+}
+
+fn xtime(x: Int) -> Int {
+    var v = x % 256 * 2
+    if v >= 256 {
+        v = byte_xor(v - 256, 27)
+    }
+    return v
+}
+
+fn mul3(x: Int) -> Int {
+    return byte_xor(xtime(x), x % 256)
+}
+
+fn aes_expand_key(key: List<Int>, sb: List<Int>) -> List<Int> {
+    var nk = 4
+    var nr = 10
+    if len(key) == 32 {
+        nk = 8
+        nr = 14
+    }
+    let rcon = [1, 2, 4, 8, 16, 32, 64, 128, 27, 54]
+    var w: List<Int> = []
+    var i = 0
+    while i < len(key) {
+        push(w, key[i] % 256)
+        i = i + 1
+    }
+    var iw = nk
+    while iw < 4 * (nr + 1) {
+        var temp: List<Int> = []
+        var j = 0
+        while j < 4 {
+            push(temp, w[(iw - 1) * 4 + j])
+            j = j + 1
+        }
+        if iw % nk == 0 {
+            let t0 = temp[0]
+            list_set(temp, 0, sbox_at(sb, temp[1]))
+            list_set(temp, 1, sbox_at(sb, temp[2]))
+            list_set(temp, 2, sbox_at(sb, temp[3]))
+            list_set(temp, 3, sbox_at(sb, t0))
+            let rc = rcon[iw / nk - 1]
+            list_set(temp, 0, byte_xor(temp[0], rc))
+        } else if nk > 6 && iw % nk == 4 {
+            j = 0
+            while j < 4 {
+                list_set(temp, j, sbox_at(sb, temp[j]))
+                j = j + 1
+            }
+        }
+        j = 0
+        while j < 4 {
+            push(w, byte_xor(w[(iw - nk) * 4 + j], temp[j]))
+            j = j + 1
+        }
+        iw = iw + 1
+    }
+    return w
+}
+
+fn aes_shift_rows(state: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var c = 0
+    while c < 4 {
+        var r = 0
+        while r < 4 {
+            let src_c = (c + r) % 4
+            push(out, state[src_c * 4 + r])
+            r = r + 1
+        }
+        c = c + 1
+    }
+    return out
+}
+
+fn aes_mix_columns(state: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var c = 0
+    while c < 4 {
+        let a0 = state[c * 4]
+        let a1 = state[c * 4 + 1]
+        let a2 = state[c * 4 + 2]
+        let a3 = state[c * 4 + 3]
+        push(out, byte_xor(byte_xor(xtime(a0), mul3(a1)), byte_xor(a2, a3)))
+        push(out, byte_xor(byte_xor(a0, xtime(a1)), byte_xor(mul3(a2), a3)))
+        push(out, byte_xor(byte_xor(a0, a1), byte_xor(xtime(a2), mul3(a3))))
+        push(out, byte_xor(byte_xor(mul3(a0), a1), byte_xor(a2, xtime(a3))))
+        c = c + 1
+    }
+    return out
+}
+
+fn aes_encrypt_rk(sb: List<Int>, rk: List<Int>, nr: Int, block: List<Int>) -> List<Int> {
+    var state: List<Int> = []
+    var i = 0
+    while i < 16 {
+        push(state, byte_xor(block[i] % 256, rk[i]))
+        i = i + 1
+    }
+    var rd = 1
+    while rd < nr {
+        i = 0
+        while i < 16 {
+            list_set(state, i, sbox_at(sb, state[i]))
+            i = i + 1
+        }
+        state = aes_shift_rows(state)
+        state = aes_mix_columns(state)
+        i = 0
+        while i < 16 {
+            list_set(state, i, byte_xor(state[i], rk[rd * 16 + i]))
+            i = i + 1
+        }
+        rd = rd + 1
+    }
+    i = 0
+    while i < 16 {
+        list_set(state, i, sbox_at(sb, state[i]))
+        i = i + 1
+    }
+    state = aes_shift_rows(state)
+    i = 0
+    while i < 16 {
+        list_set(state, i, byte_xor(state[i], rk[nr * 16 + i]))
+        i = i + 1
+    }
+    return state
+}
+
+fn block_xor_into(target: List<Int>, block: List<Int>) {
+    var i = 0
+    while i < 16 {
+        list_set(target, i, byte_xor(target[i], block[i]))
+        i = i + 1
+    }
+}
+
+fn ghash_mul(x: List<Int>, y: List<Int>) -> List<Int> {
+    var z = bytes_zero(16)
+    var v = list_copy(y)
+    var i = 0
+    while i < 128 {
+        let by = x[i / 8]
+        let bit = by / pow2(7 - i % 8) % 2
+        if bit == 1 {
+            var j = 0
+            while j < 16 {
+                list_set(z, j, byte_xor(z[j], v[j]))
+                j = j + 1
+            }
+        }
+        let lsb = v[15] % 2
+        var j = 15
+        while j >= 0 {
+            var nv = v[j] / 2
+            if j > 0 {
+                nv = nv + v[j - 1] % 2 * 128
+            }
+            list_set(v, j, nv)
+            j = j - 1
+        }
+        if lsb == 1 {
+            list_set(v, 0, byte_xor(v[0], 225))
+        }
+        i = i + 1
+    }
+    return z
+}
+
+fn ghash_compute(h: List<Int>, aad: List<Int>, ct: List<Int>) -> List<Int> {
+    var y = bytes_zero(16)
+    var off = 0
+    while off < len(aad) {
+        var block = bytes_zero(16)
+        var j = 0
+        while j < 16 && off + j < len(aad) {
+            list_set(block, j, aad[off + j] % 256)
+            j = j + 1
+        }
+        block_xor_into(y, block)
+        y = ghash_mul(y, h)
+        off = off + 16
+    }
+    off = 0
+    while off < len(ct) {
+        var block = bytes_zero(16)
+        var j = 0
+        while j < 16 && off + j < len(ct) {
+            list_set(block, j, ct[off + j] % 256)
+            j = j + 1
+        }
+        block_xor_into(y, block)
+        y = ghash_mul(y, h)
+        off = off + 16
+    }
+    var lb = bytes_zero(16)
+    let abits = len(aad) * 8
+    let cbits = len(ct) * 8
+    var k = 0
+    while k < 8 {
+        let shift = pow2((7 - k) * 8)
+        list_set(lb, k, abits / shift % 256)
+        list_set(lb, 8 + k, cbits / shift % 256)
+        k = k + 1
+    }
+    block_xor_into(y, lb)
+    y = ghash_mul(y, h)
+    return y
+}
+
+fn gcm_j0(nonce: List<Int>) -> List<Int> {
+    var j0 = list_copy(nonce)
+    push(j0, 0)
+    push(j0, 0)
+    push(j0, 0)
+    push(j0, 1)
+    return j0
+}
+
+fn gcm_tag_rk(
+    sb: List<Int>,
+    rk: List<Int>,
+    nr: Int,
+    nonce: List<Int>,
+    ct: List<Int>,
+    aad: List<Int>,
+) -> List<Int> {
+    let h = aes_encrypt_rk(sb, rk, nr, bytes_zero(16))
+    let s0 = aes_encrypt_rk(sb, rk, nr, gcm_j0(nonce))
+    let g = ghash_compute(h, aad, ct)
+    var tag = bytes_zero(16)
+    var i = 0
+    while i < 16 {
+        list_set(tag, i, byte_xor(g[i], s0[i]))
+        i = i + 1
+    }
+    return tag
+}
+
+fn inc32(block: List<Int>) -> List<Int> {
+    var out = list_copy(block)
+    var carry = 1
+    var j = 15
+    while j >= 12 {
+        let v = out[j] + carry
+        list_set(out, j, v % 256)
+        carry = v / 256
+        j = j - 1
+    }
+    return out
+}
+
+fn gcm_ctr_xor(
+    sb: List<Int>,
+    rk: List<Int>,
+    nr: Int,
+    nonce: List<Int>,
+    input: List<Int>,
+) -> List<Int> {
+    var counter = gcm_j0(nonce)
+    var out: List<Int> = []
+    var off = 0
+    while off < len(input) {
+        counter = inc32(counter)
+        let ks = aes_encrypt_rk(sb, rk, nr, counter)
+        var j = 0
+        while j < 16 && off + j < len(input) {
+            push(out, byte_xor(input[off + j], ks[j]))
+            j = j + 1
+        }
+        off = off + 16
+    }
+    return out
+}
+
+/// AES-GCM encrypt with a 16-byte (AES-128) or 32-byte (AES-256) key, 12-byte
+/// nonce and additional authenticated data. Returns ciphertext || 16-byte tag.
+fn aes_gcm_encrypt(
+    key: List<Int>,
+    nonce: List<Int>,
+    plaintext: List<Int>,
+    aad: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(key) != 16 && len(key) != 32 {
+        return Result::Err("aes-gcm: key must be 16 or 32 bytes")
+    }
+    if len(nonce) != 12 {
+        return Result::Err("aes-gcm: nonce must be 12 bytes")
+    }
+    let sb = aes_sbox_table()
+    let rk = aes_expand_key(key, sb)
+    var nr = 10
+    if len(key) == 32 {
+        nr = 14
+    }
+    let ct = gcm_ctr_xor(sb, rk, nr, nonce, plaintext)
+    let tag = gcm_tag_rk(sb, rk, nr, nonce, ct, aad)
+    var out = list_copy(ct)
+    var i = 0
+    while i < 16 {
+        push(out, tag[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+/// AES-GCM decrypt; input is ciphertext || 16-byte tag. A bad tag returns
+/// `Err("aes-gcm: authentication failed")` and no plaintext.
+fn aes_gcm_decrypt(
+    key: List<Int>,
+    nonce: List<Int>,
+    data: List<Int>,
+    aad: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(key) != 16 && len(key) != 32 {
+        return Result::Err("aes-gcm: key must be 16 or 32 bytes")
+    }
+    if len(nonce) != 12 {
+        return Result::Err("aes-gcm: nonce must be 12 bytes")
+    }
+    if len(data) < 16 {
+        return Result::Err("aes-gcm: ciphertext must include a 16-byte tag")
+    }
+    let n = len(data) - 16
+    var ct: List<Int> = []
+    var tag: List<Int> = []
+    var i = 0
+    while i < n {
+        push(ct, data[i] % 256)
+        i = i + 1
+    }
+    i = 0
+    while i < 16 {
+        push(tag, data[n + i] % 256)
+        i = i + 1
+    }
+    let sb = aes_sbox_table()
+    let rk = aes_expand_key(key, sb)
+    var nr = 10
+    if len(key) == 32 {
+        nr = 14
+    }
+    let expected = gcm_tag_rk(sb, rk, nr, nonce, ct, aad)
+    if !constant_time_eq(tag, expected) {
+        return Result::Err("aes-gcm: authentication failed")
+    }
+    return Result::Ok(gcm_ctr_xor(sb, rk, nr, nonce, ct))
+}
+
+fn aes128_gcm_encrypt(
+    key: List<Int>,
+    nonce: List<Int>,
+    plaintext: List<Int>,
+    aad: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(key) != 16 {
+        return Result::Err("aes-gcm: AES-128 key must be 16 bytes")
+    }
+    return aes_gcm_encrypt(key, nonce, plaintext, aad)
+}
+
+fn aes128_gcm_decrypt(
+    key: List<Int>,
+    nonce: List<Int>,
+    data: List<Int>,
+    aad: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(key) != 16 {
+        return Result::Err("aes-gcm: AES-128 key must be 16 bytes")
+    }
+    return aes_gcm_decrypt(key, nonce, data, aad)
+}
+
+fn aes256_gcm_encrypt(
+    key: List<Int>,
+    nonce: List<Int>,
+    plaintext: List<Int>,
+    aad: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(key) != 32 {
+        return Result::Err("aes-gcm: AES-256 key must be 32 bytes")
+    }
+    return aes_gcm_encrypt(key, nonce, plaintext, aad)
+}
+
+fn aes256_gcm_decrypt(
+    key: List<Int>,
+    nonce: List<Int>,
+    data: List<Int>,
+    aad: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(key) != 32 {
+        return Result::Err("aes-gcm: AES-256 key must be 32 bytes")
+    }
+    return aes_gcm_decrypt(key, nonce, data, aad)
+}

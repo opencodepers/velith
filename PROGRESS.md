@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.35.0).
+Last update: 2026-12-22 (v0.36.0).
 
 ## Current phase
 
@@ -132,6 +132,30 @@ version labels on every page.
 
 ## Done
 
+- v0.36.0: TLS 1.3 primitives and phone-width wrap. `stdlib/crypto.vel` adds
+  pure Velith X25519 (`x25519_public`, `x25519_shared`, RFC 7748, low-order
+  point rejection), AES-128-GCM and AES-256-GCM (`aes_gcm_encrypt`,
+  `aes_gcm_decrypt`, `aes128_gcm_*`, `aes256_gcm_*`, 12-byte nonce, 16-byte
+  tag, AAD, bad tag rejected), HKDF-SHA256 (`hkdf_extract`, `hkdf_expand`,
+  `hkdf_sha256`, RFC 5869) and PBKDF2-HMAC-SHA256
+  (`pbkdf2_hmac_sha256`, RFC 7914). `scripts/test_crypto.mjs` now checks 207
+  assertions on native and Wasm with hard-coded published vectors: FIPS
+  180-4, RFC 4231, RFC 4648, RFC 7748 X25519 section 5.2/6.1 and low-order
+  rejection, NIST SP 800-38D AES-128-GCM TC1-4 and AES-256-GCM TC13-16 with
+  authentication failures, RFC 5869 cases 1-3 and RFC 7914 PBKDF2, plus exact
+  error messages. The crypto demo, example and transcript replace hand-rolled
+  1000 SHA-256 rounds with PBKDF2-HMAC-SHA256 (2000 iterations,
+  `velith-pbkdf2-sha256$2000$salt$hash`; old `velith-sha256$1000$...` is
+  legacy). `docs/crypto.html` has the new API list, vector tables, honest
+  PBKDF2 wording and an in-place vs still-needed TLS section (record layer,
+  handshake messages, certificate parsing, signature verification; no TLS
+  claimed). Phone width: `docs/style.css` wrap rules, `crypto-output` classes
+  in `docs/crypto.html`, and `scripts/check_site.mjs` checks for wrap CSS,
+  output classes and long unbreakable strings outside code/pre/table;
+  `compiler/tests/v036.test.ts` adds 2 tests (327 total). README, TASKS,
+  PROGRESS, CHANGELOG, DECISIONS D-0060 and spec 06/07/13/14 updated and
+  mirrored. Still open: no TLS client, macOS/Windows/clang/iOS/GPU builds
+  unverified, CI workflow push blocked by token scope.
 - v0.35.0: Cryptography foundation. `stdlib/crypto.vel` implements SHA-256
   (`sha256`, `sha256_hex`, `sha256_bytes_hex`), HMAC-SHA256 (`hmac_sha256`,
   `hmac_sha256_hex`), `constant_time_eq`, standard base64

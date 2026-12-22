@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.35.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.36.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -196,6 +196,19 @@ from one codebase.
 > signing demo runs on `docs/crypto.html`. It is hashing and signing, not
 > encryption, and not Argon2; limits are no TLS, no AES, no X25519, no
 > certificate parsing and no public-key signatures yet.
+> v0.36 adds the TLS 1.3 primitive layer to `std/crypto` in pure Velith on C
+> and Wasm: X25519 key agreement (RFC 7748, with a low-order point rejection),
+> AES-128-GCM and AES-256-GCM AEAD with AAD and tag rejection (NIST SP
+> 800-38D), HKDF-SHA256 extract/expand (RFC 5869) and PBKDF2-HMAC-SHA256
+> (RFC 7914). `npm run test:crypto` now checks 207 assertions against published
+> RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors on native and Wasm.
+> The crypto page password demo now uses PBKDF2-HMAC-SHA256 (2000 iterations)
+> and records `velith-pbkdf2-sha256$2000$salt$hash`; the old v0.35
+> `velith-sha256$1000$...` format is documented as legacy. The page says
+> plainly that Velith still has no TLS client: record layer, handshake
+> messages, certificate parsing and signature verification remain. Phone-width
+> long hashes and records now wrap, with a `check_site.mjs` rule that fails a
+> long unbreakable string outside code/pre/table or a broken wrap rule.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -482,30 +495,37 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.35.0)
+## What works today (v0.36.0)
 
-- Cryptography (v0.35): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
+- Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
   HMAC-SHA256 (`hmac_sha256`, `hmac_sha256_hex`), `constant_time_eq`,
   standard base64 (`base64_encode`, `base64_decode` with clear errors and
-  padded/unpadded input), hex (`hex_encode`, `hex_decode`) and
-  `bytes_from_string`. Bytes are `List<Int>` values 0..255 because `String`
-  is UTF-8 text and Velith has no raw byte-string type. `random_bytes(n)`
-  reads the OS (`/dev/urandom`, limit 1 MiB) and is native only: `import
-  std::crypto` compiles on Wasm, pure functions run there, and a real
-  `random_bytes` call gives E0401. `npm run test:crypto` (also part of
-  `npm test`) checks published FIPS 180-4 SHA-256 vectors (empty, `"abc"`,
-  448-bit and 896-bit), RFC 4231 HMAC-SHA256 cases 1, 2, 3, 4, 6 and 7, RFC
-  4648 base64 vectors (padded encode, padded and unpadded decode), hex,
-  exact error messages, `constant_time_eq`, native `random_bytes` and the demo
-  values: **111 assertions**, on native and Wasm. `docs/crypto.html` shows
-  the vector table, the live Wasm demo (salted 1000-round SHA-256 password
-  record and HMAC-SHA256 API request signer) and the native transcript in
-  `examples/crypto/transcript.txt`. This is hashing and signing, not
-  encryption, and the password demo is not Argon2. Limits: no TLS, no AES, no
-  X25519, no certificate parsing, no public-key signatures, no SHA-1, no
-  password-grade KDF and no secure memory zeroing. See
-  `compiler/tests/v035.test.ts`.
+  padded/unpadded input), hex (`hex_encode`, `hex_decode`),
+  `bytes_from_string`, X25519 (`x25519_public`, `x25519_shared`, RFC 7748,
+  low-order points rejected), AES-128-GCM and AES-256-GCM
+  (`aes_gcm_encrypt`/`aes_gcm_decrypt` plus `aes128_gcm_*`/`aes256_gcm_*`,
+  12-byte nonce, 16-byte tag, AAD, bad tag rejected), HKDF-SHA256
+  (`hkdf_extract`, `hkdf_expand`, `hkdf_sha256`, RFC 5869) and
+  PBKDF2-HMAC-SHA256 (`pbkdf2_hmac_sha256`, RFC 7914). Bytes are `List<Int>`
+  values 0..255 because `String` is UTF-8 text and Velith has no raw
+  byte-string type. `random_bytes(n)` reads the OS (`/dev/urandom`, limit
+  1 MiB) and is native only: `import std::crypto` compiles on Wasm, pure
+  functions run there, and a real `random_bytes` call gives E0401.
+  `npm run test:crypto` (also part of `npm test`) checks **207 assertions**
+  against published FIPS 180-4 SHA-256, RFC 4231 HMAC-SHA256, RFC 4648
+  base64/hex, RFC 7748 X25519, NIST SP 800-38D AES-GCM (TC1-4 and TC13-16,
+  including authentication failures), RFC 5869 HKDF cases 1-3 and RFC 7914
+  PBKDF2 vectors, exact error messages, native `random_bytes` and demo
+  values, on native and Wasm. `docs/crypto.html` shows the vector tables,
+  the live Wasm demo (PBKDF2-HMAC-SHA256 password record
+  `velith-pbkdf2-sha256$2000$salt$hash`; the old v0.35
+  `velith-sha256$1000$...` format is legacy; HMAC-SHA256 API request signer)
+  and the native transcript in `examples/crypto/transcript.txt`. Velith is
+  still not a TLS client: no record layer, handshake messages, certificate
+  parsing or public-key signature verification, no SHA-1, no Argon2/scrypt,
+  and no secure memory zeroing. See `compiler/tests/v035.test.ts` and
+  `compiler/tests/v036.test.ts`.
 - Network server loop (v0.34): `std/net::poll(fds, timeout_ms) ->
   Result<List<Int>, String>` waits on a list of socket descriptors and returns
   the readable ones; invalid sockets give `net::poll: invalid socket`, timeout
@@ -749,14 +769,20 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `SocketAddr`, `socket_addr`, `parse_addr` and `text()`. `poll(fds,
   timeout_ms)` returns the readable descriptors as `Result<List<Int>, String>`.
   On Wasm an import compiles and a call (including `poll`) gives E0401.
-- `std/crypto` (v0.35, C and Wasm, pure Velith; `random_bytes` native only):
+- `std/crypto` (v0.36, C and Wasm, pure Velith; `random_bytes` native only):
   byte lists are `List<Int>` 0..255; `bytes_from_string`, `sha256`,
   `sha256_hex`, `sha256_bytes_hex`, `hmac_sha256`, `hmac_sha256_hex`,
   `constant_time_eq`, `base64_encode`, `base64_decode`, `hex_encode`,
-  `hex_decode` and `random_bytes(n) -> Result<List<Int>, String>` from the OS
-  (`/dev/urandom`, limit 1 MiB). Tested against FIPS 180-4, RFC 4231 and
-  RFC 4648 vectors; limits: no TLS, no AES, no X25519, no certificate
-  parsing, no public-key signatures, no SHA-1, no Argon2/PBKDF2/scrypt/HKDF.
+  `hex_decode`, `x25519_public`/`x25519_shared` (RFC 7748, low-order
+  rejection), `aes_gcm_encrypt`/`aes_gcm_decrypt` and `aes128_gcm_*`/
+  `aes256_gcm_*` (12-byte nonce, 16-byte tag, AAD, bad tag rejected),
+  `hkdf_extract`/`hkdf_expand`/`hkdf_sha256` (RFC 5869),
+  `pbkdf2_hmac_sha256` (RFC 7914) and `random_bytes(n) ->
+  Result<List<Int>, String>` from the OS (`/dev/urandom`, limit 1 MiB).
+  Tested against FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D,
+  RFC 5869 and RFC 7914 vectors; limits: no TLS client (no record layer,
+  handshake, certificate parsing or public-key signatures), no
+  ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt.
 - `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
   method and path routing, response and JSON helpers, `srv.serve()` with a

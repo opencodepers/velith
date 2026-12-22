@@ -282,6 +282,38 @@ for (const name of railPages) {
     ok(/<link[^>]+style\.css/.test(html), name, "rail page does not load the shared style.css with the phone rail rule");
   }
 }
+// Long unbreakable strings (hashes, records, signatures) inside a card must
+// break instead of widening the document at phone width (v0.36).
+const breakCodeCss = block(css, ".tool-page code{");
+ok(
+  /(overflow-wrap:\s*anywhere|word-break:\s*break-all)/.test(breakCodeCss) && /max-width:\s*100%/.test(breakCodeCss),
+  "docs/style.css",
+  "inline code strings have no wrap rule and can scroll the page sideways at 390 px",
+);
+const cryptoOutputCss = block(css, ".crypto-output{");
+ok(
+  /(overflow-wrap:\s*anywhere|word-break:\s*break-all)/.test(cryptoOutputCss) && /max-width:\s*100%/.test(cryptoOutputCss),
+  "docs/style.css",
+  "crypto output blocks have no wrap rule and can scroll the page sideways at 390 px",
+);
+const cardCss = block(css, ".tool-card{");
+ok(/min-width:\s*0/.test(cardCss), "docs/style.css", "tool cards can blow out their grid column at phone width");
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const outsideBreakable = html
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<pre[\s\S]*?<\/pre>/gi, "")
+    .replace(/<table[\s\S]*?<\/table>/gi, "")
+    .replace(/<code[\s\S]*?<\/code>/gi, "")
+    .replace(/<[^>]+>/g, " ");
+  const long = outsideBreakable.match(/[A-Za-z0-9+/=_-]{40,}/);
+  ok(!long, name, `long unbreakable string outside code/pre/table can scroll the page sideways: ${long ? long[0].slice(0, 48) : ""}`);
+  if (name === "crypto.html") {
+    ok(/id="pw-record"[^>]*class="crypto-output"|class="crypto-output"[^>]*id="pw-record"/.test(html), name, "password record output is not in the breakable crypto-output class");
+    ok(/id="sig-output"[^>]*class="crypto-output"|class="crypto-output"[^>]*id="sig-output"/.test(html), name, "signature output is not in the breakable crypto-output class");
+  }
+}
 const madeWasmSrc = fs.readFileSync(path.join(docs, "demos", "made.vel"), "utf8");
 ok(/el\("aside", "rail"\)/.test(madeWasmSrc), "docs/demos/made.vel", "made page no longer creates the shared rail class");
 ok(/editors\.html/.test(madeWasmSrc), "docs/demos/made.vel", "made page header/footer has no editors.html link");

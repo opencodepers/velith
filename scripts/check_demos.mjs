@@ -205,7 +205,7 @@ function load(name) {
   const capp = Velith.instantiate(cbytes, () => {}, { document: cdoc });
   assert.ok(capp.has("main"), "crypto: no main export");
   capp.run("main");
-  check(ce["pw-record"].textContent, "velith-sha256$1000$00112233445566778899aabbccddeeff$89a2fe03f53bfadf36d4c99241f9b26f5eede363bd138aed30aadaacc5be8383", "crypto demo stores the 1000-round salted SHA-256 record");
+  check(ce["pw-record"].textContent, "velith-pbkdf2-sha256$2000$00112233445566778899aabbccddeeff$3c7c8bfad364bdb51e404d0ff2fe753d9762a271e868c9371d9b2718ca3280bd", "crypto demo stores the 2000-iteration PBKDF2-HMAC-SHA256 record");
   check(ce["pw-status"].textContent, "Match: password verified in constant time.", "crypto demo verifies the seeded password");
   check(ce["sig-output"].textContent, "X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d8b4365d60ac46c11a818449", "crypto demo signs the seeded API request");
   check(ce["sig-status"].textContent, "Signed over: POST\n/v1/todos\n{\"title\":\"Ship v0.35\"}", "crypto demo shows the canonical method, path and body");
@@ -217,10 +217,17 @@ function load(name) {
   check(ce["pw-status"].textContent, "Salt must be an even-length hex string.", "crypto demo explains a bad salt");
   const cryptoHtml = readFileSync(join(root, "docs", "crypto.html"), "utf8");
   for (const needle of [
-    "stdlib/crypto.vel", "demos/crypto.wasm", "pw-record", "sig-output", "not encryption", "not Argon2",
-    "No TLS", "No AES", "No X25519", "No certificate parsing", "No public-key signatures", "TLS 1.3",
+    "stdlib/crypto.vel", "demos/crypto.wasm", "pw-record", "sig-output", "not encryption", "not</strong> password-grade",
+    "No TLS", "No ChaCha20-Poly1305", "No certificate parsing", "No public-key signatures", "no TLS client yet",
+    "RFC 7748", "RFC 5869", "RFC 7914", "SP 800-38D", "TLS 1.3", "X25519", "AES-128-GCM", "AES-256-GCM",
+    "HKDF-SHA256", "PBKDF2-HMAC-SHA256", "velith-pbkdf2-sha256$2000$", "legacy",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", "Zm9vYmFy",
+    "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+    "58e2fccefa7e3061367f1d57a4e7455a", "b094dac5d93471bdec1a502270e3cc6c",
+    "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
+    "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
   ]) {
     assert.ok(cryptoHtml.includes(needle), `crypto.html contains ${needle}`);
     checks++;

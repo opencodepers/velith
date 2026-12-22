@@ -2,6 +2,91 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0060: X25519, AES-GCM, HKDF, PBKDF2, PBKDF2 demo record and phone-width wrap (v0.36.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/crypto.vel`,
+`scripts/test_crypto.mjs`, `demos/crypto.vel`, `examples/crypto/main.vel`,
+`examples/crypto/transcript.txt`, `docs/crypto.html`, `docs/style.css`,
+`scripts/check_site.mjs`, `scripts/check_demos.mjs`, `scripts/built_data.mjs`,
+`compiler/tests/v035.test.ts`, `compiler/tests/v036.test.ts`, and spec
+chapters 06, 07, 13 and 14.
+
+- **X25519 is pure Velith over 16 little-endian 16-bit limbs:**
+  `x25519_public(private_key)` and `x25519_shared(private_key, peer_public)`
+  accept exactly 32-byte `List<Int>` keys, clamp the scalar
+  (`k[0] -= k[0] % 8`, `k[31] = k[31] % 64 + 64`), clear the top bit of u,
+  run the RFC 7748 Montgomery ladder with a24 = 121665 and invert z by
+  square-and-multiply with exponent p-2. Velith has no bitwise operators, so
+  XOR and bit extraction use `xor32`, division and small power-of-two helpers;
+  16-bit limbs keep products below the exact-integer range. Peer keys whose
+  shared secret is all zeros (the low-order points, including all-zero and
+  u = 1) are rejected with `Err("x25519: low-order point rejected (shared
+  secret is all zeros)")` so callers cannot accidentally use a small-subgroup
+  secret. Wrong key lengths have clear errors.
+- **AES-GCM shares one encrypt-only path for AES-128 and AES-256:**
+  `aes_gcm_encrypt`/`aes_gcm_decrypt` take a 16- or 32-byte key, a 12-byte
+  nonce, arbitrary plaintext/ciphertext and additional authenticated data;
+  `aes128_gcm_*` and `aes256_gcm_*` wrappers enforce the key length. Because
+  GCM decryption uses CTR mode, only the AES forward cipher (S-box, key
+  expansion for 4 or 8 words, ShiftRows, MixColumns) is needed. GHASH is the
+  bit-by-bit GF(2^128) multiply with R = 0xE1||0^120; J0 is nonce||0^31||1 and
+  inc32 increments the last four bytes. Encrypt returns ciphertext||tag(16);
+  decrypt splits the last 16 bytes, recomputes the tag, compares with
+  `constant_time_eq` and returns `Err("aes-gcm: authentication failed")` with
+  no plaintext on any change. Key, nonce and short-ciphertext errors are
+  explicit. No bitwise operators are used: `xtime` and `mul3` use arithmetic
+  and `byte_xor`.
+- **HKDF and PBKDF2 are small pure wrappers over `hmac_sha256`:**
+  `hkdf_extract(salt, ikm)` uses 32 zero bytes for an empty salt;
+  `hkdf_expand(prk, info, length)` rejects negative lengths and lengths over
+  255*32 = 8160; `hkdf_sha256` combines them. `pbkdf2_hmac_sha256(password,
+  salt, iterations, length)` implements RKCS 8018 PBKDF2 with HMAC-SHA256,
+  rejects iterations < 1, negative length and length over 1024 bytes, and
+  accepts length 0. Lists are shared handles and Velith has no `xs[i] = v`,
+  so element updates use a small `list_set` helper (`remove_at` + `insert`),
+  matching existing demos.
+- **Published vectors are hard-coded, not derived:** `scripts/test_crypto.mjs`
+  now has 207 assertions on native and Wasm. It adds RFC 7748 section 5.2
+  X25519 vectors and section 6.1 Alice/Bob public keys and shared secret,
+  low-order rejection for all-zero and u = 1 peer keys, wrong key lengths;
+  NIST SP 800-38D AES-128-GCM test cases 1-4 and AES-256-GCM cases 13-16
+  (encrypt and decrypt round-trip, AAD in TC4/TC16, empty plaintext in
+  TC1/TC13), tampered tag, tampered ciphertext, wrong AAD, wrong nonce and
+  short ciphertext failures; RFC 5869 HKDF-SHA256 cases 1, 2 and 3 plus
+  length errors; RFC 7914 PBKDF2-HMAC-SHA256 `passwd`/`salt` c=1 dkLen=64
+  plus iteration/length errors; and the new demo values. A wrong
+  implementation exits 1, and `npm test` runs it.
+- **Password demo moves to PBKDF2 honestly:** the hand-rolled 1000-round
+  SHA-256 loop is removed from `demos/crypto.vel` and
+  `examples/crypto/main.vel`. The record is now
+  `velith-pbkdf2-sha256$2000$salt_hex$hash_hex` (32-byte output, constant-time
+  verify), with 2000 iterations chosen so the browser demo stays responsive
+  (about 0.34 s per 1000 iterations in Wasm) while being a real PBKDF2
+  construction. The page states that 2000 iterations is a demo cost and not
+  password-grade like Argon2; the old v0.35 `velith-sha256$1000$...` format is
+  documented as legacy and is not accepted by verify. `examples/crypto/transcript.txt`
+  records a real native run with an OS salt; fixed demo values are asserted
+  by `test:crypto` and `check_demos.mjs`.
+- **TLS status is explicit, not implied:** `docs/crypto.html` lists what is
+  in place (X25519, AES-128/256-GCM, HKDF-SHA256, SHA-256/HMAC, random_bytes)
+  and what a TLS 1.3 client still needs: record layer (framing, content types,
+  sequence numbers/nonces, alerts, close_notify), handshake messages and key
+  schedule labels, certificate parsing and chain validation, public-key
+  signature verification (Ed25519/ECDSA/RSA-PSS), and interop plus failure
+  tests over `std/net`. It says plainly that Velith has no TLS client and
+  `std/http` cannot do HTTPS; no TLS support is claimed.
+- **Phone-width overflow fixed at the source:** `docs/style.css` adds
+  `overflow-wrap: anywhere`/`word-break: break-all` and `max-width: 100%` to
+  `.tool-page code`, `.crypto-output`, `.app-hint`, `.app-notes`,
+  `.money-detail` and `.tool-page pre`, plus `min-width: 0` on grid children,
+  so long hex and record strings break inside their card at 390 px without
+  changing the desktop look. `docs/crypto.html` outputs use the
+  `crypto-output` class. `scripts/check_site.mjs` fails the build if the wrap
+  rules or classes are missing, or if a 40+ character unbreakable token
+  appears outside code/pre/table on any docs page. Static site checks pass;
+  visual 390 px verification in a real browser was not available in this
+  environment.
+
 ## D-0059: std/crypto, List<Int> bytes, published vectors and honest limits (v0.35.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/crypto.vel`,

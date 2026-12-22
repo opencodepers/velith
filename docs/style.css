@@ -306,7 +306,7 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .tool-head{display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; margin-bottom:14px}
 .tool-head .label{white-space:nowrap}
 .tool-head .meta{min-width:0; max-width:100%; line-height:1.5; overflow-wrap:anywhere}
-.tool-page code{font-family:var(--mono); font-size:.9em; color:var(--text)}
+.tool-page code{font-family:var(--mono); font-size:.9em; color:var(--text); max-width:100%; overflow-wrap:anywhere; word-break:break-all}
 .tool-page .lead code{color:var(--text)}
 
 /* Tasks app */
@@ -339,8 +339,8 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .task-toggle:active{transform:scale(.97)}
 .task-toggle[data-status="done"]{background:var(--accent); border-color:transparent; color:var(--on-accent)}
 .task-label{font-size:14px; overflow-wrap:anywhere}
-.app-hint{margin:16px 0 0; font-size:12.5px; line-height:1.6; color:var(--faint)}
-.app-notes{margin:0 0 4px; padding-left:18px; display:flex; flex-direction:column; gap:10px; font-size:13.5px; line-height:1.55; color:var(--muted)}
+.app-hint{margin:16px 0 0; font-size:12.5px; line-height:1.6; color:var(--faint); max-width:100%; overflow-wrap:anywhere}
+.app-notes{margin:0 0 4px; padding-left:18px; display:flex; flex-direction:column; gap:10px; font-size:13.5px; line-height:1.55; color:var(--muted); max-width:100%; overflow-wrap:anywhere}
 .app-notes code{color:var(--text)}
 
 /* Weather page (v0.14) */
@@ -443,7 +443,10 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
 .money-result{display:flex; flex-direction:column; gap:4px; min-width:0}
 .money-result-label{margin:4px 0 0; font:500 11px/1.4 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--faint)}
 .money-big{margin:0; font:400 clamp(34px,8vw,48px)/1.05 var(--serif); letter-spacing:-.02em; color:var(--text); overflow-wrap:anywhere}
-.money-detail{margin:6px 0 0; font-size:13px; line-height:1.5; color:var(--muted)}
+.money-detail{margin:6px 0 0; font-size:13px; line-height:1.5; color:var(--muted); max-width:100%; min-width:0; overflow-wrap:anywhere}
+.crypto-output{display:block; margin:6px 0 0; max-width:100%; min-width:0; overflow-wrap:anywhere; word-break:break-all; font-family:var(--mono); font-size:12px; line-height:1.6; color:var(--muted); white-space:pre-wrap}
+.tool-grid>*,.money-grid>*{min-width:0}
+.tool-page pre{max-width:100%; overflow-wrap:anywhere; word-break:break-all}
 .money-stats{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:16px 0 0}
 .money-stats div{background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-3); padding:12px 14px; min-width:0}
 .money-stats dt{font:500 10.5px/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--faint)}
