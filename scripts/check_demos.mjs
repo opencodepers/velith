@@ -676,6 +676,156 @@ function load(name) {
   function indexHasLink(html, href) { return html.includes(`href="${href}"`) || html.includes(`src="${href}"`); }
 }
 
+// Money app (v0.32): loan formula, decimal-safe formatting, savings table and storage.
+{
+  class MoneyEl {
+    constructor(tag) {
+      this.tagName = tag;
+      this.textContent = "";
+      this.value = "";
+      this.attrs = new Map();
+      this.children = [];
+      this.firstChild = null;
+      this.listeners = new Map();
+    }
+    setAttribute(name, value) { this.attrs.set(name, String(value)); }
+    getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
+    appendChild(child) {
+      this.children.push(child);
+      this.firstChild = this.children[0] || null;
+      return child;
+    }
+    removeChild(child) {
+      const i = this.children.indexOf(child);
+      if (i >= 0) this.children.splice(i, 1);
+      this.firstChild = this.children[0] || null;
+      return child;
+    }
+    addEventListener(name, fn) { this.listeners.set(name, fn); }
+    dispatch(name, extra) {
+      const fn = this.listeners.get(name);
+      if (fn) fn(Object.assign({ currentTarget: this, target: this }, extra || {}));
+    }
+  }
+  const moneyIds = [
+    "loan-principal", "loan-rate", "loan-years", "savings-start", "savings-monthly",
+    "savings-rate", "savings-months", "loan-calc", "savings-calc", "money-reset",
+    "loan-payment", "loan-total", "loan-interest", "loan-detail", "savings-final",
+    "savings-contributed", "savings-interest", "savings-rows", "money-status", "money-clock",
+  ];
+  function makeMoneyPage() {
+    const me = {};
+    for (const id of moneyIds) me[id] = new MoneyEl(id === "savings-rows" ? "tbody" : "div");
+    const mdoc = {
+      getElementById: (id) => me[id] || null,
+      createElement: (tag) => new MoneyEl(tag),
+    };
+    return { me, mdoc };
+  }
+  const mstore = new Map();
+  const storage = {
+    get length() { return mstore.size; },
+    key(i) { return [...mstore.keys()][i] ?? null; },
+    getItem(k) { return mstore.has(k) ? mstore.get(k) : null; },
+    setItem(k, v) { mstore.set(k, String(v)); },
+    removeItem(k) { mstore.delete(k); },
+    clear() { mstore.clear(); },
+  };
+  const mbytes = readFileSync(join(root, "docs", "demos", "money.wasm"));
+  const direct = Velith.instantiate(mbytes, () => {}, { document: null, storage: null });
+  assert.ok(Math.abs(Number(direct.call("monthly_payment", 250000, 6.5, 360n)) - 1580.17) < 0.001, "money monthly_payment matches the annuity formula");
+  checks++;
+  check(Number(direct.call("monthly_payment", 1200, 0, 12n)), 100, "money monthly_payment handles a zero rate");
+  assert.ok(Math.abs(Number(direct.call("savings_balance", 5000, 400, 5, 12n)) - 10167.35168605505) < 0.001, "money savings_balance compounds monthly");
+  checks++;
+  check(Number(direct.call("savings_balance", 0, 100, 0, 10n)), 1000, "money savings_balance handles a zero rate");
+
+  let { me, mdoc } = makeMoneyPage();
+  let mapp = Velith.instantiate(mbytes, () => {}, { document: mdoc, storage });
+  assert.ok(mapp.has("main"), "money: no main export");
+  mapp.run("main");
+  check(me["loan-principal"].value, "250000", "money seeds default loan amount");
+  check(me["loan-payment"].textContent, "$1,580.17", "money shows monthly payment with grouping and two decimals");
+  check(me["loan-interest"].textContent, "$318,861.20", "money shows total interest");
+  check(me["loan-total"].textContent, "$568,861.20", "money shows total paid");
+  check(me["loan-detail"].textContent, "360 monthly payments at 6.50% a year.", "money shows the loan term detail");
+  check(me["savings-rows"].children.length, 12, "money builds one savings row per month");
+  check(me["savings-rows"].children[0].children.map((c) => c.textContent).join("|"), "1|$5,400.00|$20.83|$5,420.83", "money first savings row has contributed, growth and balance");
+  check(me["savings-final"].textContent, "$10,167.35", "money shows final savings balance");
+  check(me["savings-contributed"].textContent, "$9,800.00", "money shows total contributed");
+  check(me["savings-interest"].textContent, "$367.35", "money shows savings growth");
+  assert.ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC$/.test(me["money-clock"].textContent), "money shows a UTC clock line from std/time");
+  checks++;
+  check(storage.getItem("velith-money-inputs-v1"), "250000|6.5|30|5000|400|5|12", "money saves inputs in browser storage");
+
+  // Enter in a loan field recalculates; button click recalculates savings.
+  me["loan-principal"].value = "1200";
+  me["loan-rate"].value = "0";
+  me["loan-years"].value = "1";
+  me["loan-principal"].dispatch("keydown", { key: "Enter" });
+  check(me["loan-payment"].textContent, "$100.00", "money Enter recalculates a zero-rate loan");
+  me["savings-months"].value = "2";
+  me["savings-calc"].dispatch("click");
+  check(me["savings-rows"].children.length, 2, "money savings button rebuilds the table");
+  check(me["savings-final"].textContent, "$5,843.42", "money savings final after two months");
+
+  // Bad input is marked and explained; reset clears saved inputs and restores defaults.
+  me["loan-principal"].value = "-5";
+  me["loan-calc"].dispatch("click");
+  check(me["loan-principal"].getAttribute("aria-invalid"), "true", "money marks bad input");
+  assert.ok(me["money-status"].textContent.includes("Enter a loan amount above 0"), "money explains bad loan input");
+  checks++;
+  me["money-reset"].dispatch("click");
+  check(storage.getItem("velith-money-inputs-v1"), null, "money reset removes saved inputs");
+  check(me["loan-principal"].value, "250000", "money reset restores defaults");
+  check(me["loan-payment"].textContent, "$1,580.17", "money reset recalculates the loan");
+
+  // A second instance loads inputs saved by the first.
+  mstore.set("velith-money-inputs-v1", "100000|5|15|1000|100|4|6");
+  ({ me, mdoc } = makeMoneyPage());
+  mapp = Velith.instantiate(mbytes, () => {}, { document: mdoc, storage });
+  mapp.run("main");
+  check(me["loan-principal"].value, "100000", "money reloads a saved loan amount");
+  check(me["savings-months"].value, "6", "money reloads saved savings months");
+  check(me["savings-rows"].children.length, 6, "money recalculates from loaded inputs");
+  assert.ok(me["money-status"].textContent.includes("Loaded saved inputs"), "money reports loaded inputs");
+  checks++;
+  check(me["loan-principal"].getAttribute("aria-invalid"), "false", "money clears invalid marks on load");
+
+  const moneyHtml = readFileSync(join(root, "docs", "money.html"), "utf8");
+  for (const needle of [
+    "id=\"loan-principal\"", "id=\"loan-rate\"", "id=\"loan-years\"", "id=\"loan-calc\"",
+    "id=\"loan-payment\"", "id=\"loan-interest\"", "id=\"loan-total\"", "id=\"loan-detail\"",
+    "id=\"savings-start\"", "id=\"savings-monthly\"", "id=\"savings-rate\"", "id=\"savings-months\"",
+    "id=\"savings-calc\"", "id=\"savings-rows\"", "id=\"savings-final\"", "id=\"money-status\"",
+    "id=\"money-clock\"", "id=\"money-reset\"", "class=\"rail\"", "demos/money.wasm",
+    "money.vel source", "style.css", "velith.js", "Velith.initTheme()", "velith-theme",
+    "Velith.instantiate(bytes, null, { document: document })", "M5.6 4.5h6.6L16 15.1",
+    "href=\"index.html\"", "href=\"built.html\"", "href=\"budget.html\"",
+  ]) {
+    assert.ok(moneyHtml.includes(needle), `money.html contains ${needle}`);
+    checks++;
+  }
+  const moneyCss = readFileSync(join(root, "docs", "style.css"), "utf8");
+  for (const needle of [".money-grid", ".money-fields", ".money-big", ".money-table-wrap", ".money-table-wrap::-webkit-scrollbar", "--accent"]) {
+    assert.ok(moneyCss.includes(needle), `money styles contain ${needle}`);
+    checks++;
+  }
+  assert.ok(moneyCss.includes(".money-table-wrap{") && moneyCss.includes("overflow:auto"), "money table scrolls with custom scrollbars");
+  checks++;
+  const idxHtml = readFileSync(join(root, "docs", "index.html"), "utf8");
+  assert.ok(idxHtml.includes('href="money.html"'), "index rail links the money app");
+  checks++;
+  const builtHtml = readFileSync(join(root, "docs", "built.html"), "utf8");
+  assert.ok(builtHtml.includes('href="money.html"'), "built page rail links the money app");
+  checks++;
+  const moneySource = readFileSync(join(root, "demos", "money.vel"), "utf8");
+  for (const needle of ["import std::math", "import std::format", "import std::time", "monthly_payment", "savings_balance", "web::storage_set", "fmt::format_thousands"]) {
+    assert.ok(moneySource.includes(needle), `demos/money.vel uses ${needle}`);
+    checks++;
+  }
+}
+
 // Velith Sheets (v0.20): the flagship spreadsheet app, engine helpers and page.
 {
   class SheetEl {
@@ -1191,7 +1341,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors,collections,sheets", "playground has the eleven generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors,collections,sheets,numbers", "playground has the twelve generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -1249,6 +1399,15 @@ function load(name) {
       "blue x2 = 4",
       "green x2 = 2",
       "next red: 4",
+    ],
+    numbers: [
+      "payment: 1,580.17",
+      "sum 0.1 + 0.2: 0.30",
+      "2.675: 2.68",
+      "percent: 7.50%",
+      "sqrt 2: 1.414214",
+      "date: 2024-02-29",
+      "duration: 01:02:05",
     ],
     sheets: [
       "C2 = 13.5",

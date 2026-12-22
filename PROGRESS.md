@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.31.0).
+Last update: 2026-12-22 (v0.32.0).
 
 ## Current phase
 
@@ -132,6 +132,24 @@ version labels on every page.
 
 ## Done
 
+- v0.32.0: Everyday app basics. `stdlib/time.vel` adds epoch clocks and
+  elapsed helpers over hidden built-ins on C and Wasm, pure UTC date helpers
+  (`days_from_date`, `date_from_days`, `weekday`, `iso_date`,
+  `split_duration`, `pad_left`, `pad2`) and native-only `sleep_ms` (Wasm
+  rejects a call with E0401 while an import still compiles). `compiler/src/math.ts`
+  is the shared metadata table for built-in `std/math` (17 functions and `PI`/`E`),
+  mapped to C `<math.h>` and Wasm host imports with identical results.
+  `stdlib/format.vel` rounds decimal text from `from_float` for fixed decimals,
+  separators, percent and half-up rounding (`0.1 + 0.2` -> `0.30`, `2.675` ->
+  `2.68`). `demos/money.vel` is a loan and savings calculator with a result
+  panel, month-by-month table, UTC clock line, keyboard entry, validation and
+  saved inputs; `docs/money.html` ships its real Wasm build with rail and
+  gallery links. The playground has the twelfth preset `numbers`, the LSP
+  lists math/time/format members and constants, and `docs/style.css` wraps
+  `.tool-head` so the editors label and path do not crowd at 390 px.
+  `v032.test.ts` adds 6 tests (318 total), `scripts/test_lsp.mjs` 70
+  assertions, `scripts/check_demos.mjs` 1060 assertions. README, TASKS,
+  PROGRESS, CHANGELOG, DECISIONS D-0056 and spec 06/07/10/13 updated.
 - v0.31.0: Editor intelligence and version-label fixes. `compiler/src/analysis.ts`
   builds per-document compiler facts (parse, module graph, checker, stdlib
   metadata) and the server adds `textDocument/completion`, `hover` and

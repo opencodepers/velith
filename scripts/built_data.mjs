@@ -77,6 +77,7 @@ export function buildBuiltData(root = defaultRoot) {
     "examples/playground/live.vel",
     "examples/playground/errors.vel",
     "examples/playground/collections.vel",
+    "examples/playground/numbers.vel",
   ];
   const presetCompilations = presetFiles.map((rel) => compiledWasm(rel));
   {
@@ -186,6 +187,19 @@ export function buildBuiltData(root = defaultRoot) {
       live: { href: "budget.html", label: "Open the budget app" },
       proves:
         "v0.28 features in a real app: for_each_indexed::<Expense> is stored as a value and a visit closure updates captured totals; save/load uses Result.",
+    },
+    {
+      id: "money",
+      name: "Money app",
+      kind: "Web app",
+      description:
+        "A loan and savings calculator: monthly payment, total interest and a growth table by month with decimal-safe money text, a clock line and saved inputs.",
+      sources: ["demos/money.vel"],
+      compilations: [wasmArtifact("money")],
+      features: ["std/math", "std/format", "std/time", "web DOM", "browser storage", "keyboard entry", "Result methods"],
+      live: { href: "money.html", label: "Open the money app" },
+      proves:
+        "An everyday app on the v0.32 stdlib: pow and rounding for the loan formula, decimal-safe money text, date helpers and a table built month by month.",
     },
     {
       id: "weather",

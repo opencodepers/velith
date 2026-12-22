@@ -87,6 +87,70 @@ earlier parts, and `to_string()` joins the parts once with `join(parts, "")`.
 It works on C and Wasm. The JSON parser/serializer, `tensor::shape_text` and the
 wordfreq, train and Sheets engine demos use it for loop-built strings.
 
+### Number formatting (`std::format`, v0.32)
+
+`stdlib/format.vel` is pure Velith over the 15-digit decimal text from
+`from_float`, so rounding is decimal-safe and never drifts with binary float
+noise: `format_fixed(0.1 + 0.2, 2)` is `"0.30"` and `format_fixed(2.675, 2)`
+is `"2.68"` on both C and Wasm (D-0056). It imports `std::text::Builder`.
+
+| Function | Signature | Result |
+| --- | --- | --- |
+| `format_fixed` | `(Float, Int) -> String` | Fixed decimals without separators: `format_fixed(1234.5, 2)` -> `"1234.50"`. Clamps decimals to 0..12. |
+| `group_digits` | `(String, String) -> String` | Inserts a separator every three whole digits: `group_digits("1234.50", ",")` -> `"1,234.50"`. |
+| `format_grouped` | `(Float, Int, String) -> String` | Fixed decimals plus grouping: `format_grouped(1234.5, 2, "_")` -> `"1_234.50"`. |
+| `format_thousands` | `(Float, Int) -> String` | Fixed decimals with comma thousands: `1234.5` -> `"1,234.50"`. |
+| `format_percent` | `(Float, Int) -> String` | Ratio as percent: `format_percent(0.075, 2)` -> `"7.50%"`. |
+| `round_half_up` | `(Float, Int) -> Float` | Half-away-from-zero rounding through decimal text: `round_half_up(2.675, 2)` -> `2.68`. |
+
+### Math module (`std::math`, v0.32)
+
+`import std::math` (or `import std/math`, `import std::math as m`) is a
+built-in module available on C and Wasm. Values map to the C math library and
+to Wasm host imports, and tests check the same results on both back ends.
+`math::PI` and `math::E` are zero-argument constants used as `math::PI`.
+
+| Call | Types | Result |
+| --- | --- | --- |
+| `sqrt(x)` | `Float -> Float` | Square root (negative gives NaN). |
+| `pow(a, b)` | `Float, Float -> Float` | `a` to the power `b`. |
+| `exp(x)`, `log(x)`, `log10(x)` | `Float -> Float` | Exponential, natural log and base-10 log. |
+| `sin(x)`, `cos(x)`, `tan(x)` | `Float -> Float` | Radian trigonometric functions. |
+| `floor(x)`, `ceil(x)`, `round(x)`, `trunc(x)` | `Float -> Float` | Integer-valued floats; `round` is halves away from zero on both back ends. |
+| `min(a, b)`, `max(a, b)` | both `Int` or both `Float` | Smaller or larger value. |
+| `clamp(x, lo, hi)` | all `Int` or all `Float` | `x` limited to `[lo, hi]`. |
+| `abs(x)`, `sign(x)` | `Int -> Int` or `Float -> Float` | Absolute value; `-1`, `0` or `1`. |
+| `hypot(a, b)` | `Float, Float -> Float` | `sqrt(a*a + b*b)` without overflow. |
+| `PI`, `E` | constants | `3.141592653589793` and `2.718281828459045`. |
+
+The older built-in math names (`abs`, `floor`, `ceil`, `round`, `min`, `max`,
+`pow`, `sqrt`, `random`) remain available without an import.
+
+### Time module (`std::time`, v0.32)
+
+`stdlib/time.vel` wraps three hidden built-ins for the wall clock and adds
+pure Velith date helpers that work on C and Wasm. Times are Unix epoch values
+in UTC; there is no local time zone or calendar formatting beyond ISO dates.
+`now_ms` and `now_secs` read `Date.now()` in Wasm and `clock_gettime` in C.
+`sleep_ms` is injected as a native-only module member: importing `std::time`
+still works on Wasm, but a call to `time::sleep_ms` gives E0401.
+
+| Function | Signature | Result |
+| --- | --- | --- |
+| `now_ms`, `now_secs` | `() -> Int` | Milliseconds or whole seconds since 1970-01-01 UTC. |
+| `elapsed_ms`, `elapsed_secs` | `(Int) -> Int` | Whole time since a start value, never below zero (monotonic-ish for short durations). |
+| `sleep_ms` | `(Int) -> Unit` | Native only: sleep for a number of milliseconds; Wasm rejects the call with E0401. |
+| `days_from_date` | `(Int, Int, Int) -> Int` | Days since 1970-01-01 for a Gregorian year, month and day. |
+| `date_from_days` | `(Int) -> (Int, Int, Int)` | Gregorian `(year, month, day)` tuple. |
+| `weekday` | `(Int) -> Int` | Weekday for days since epoch: 0 = Sunday to 6 = Saturday. |
+| `iso_date` | `(Int) -> String` | ISO date for days since epoch: `iso_date(0)` -> `"1970-01-01"`. |
+| `split_duration` | `(Int) -> (Int, Int, Int)` | Non-negative seconds split into `(hours, minutes, seconds)`. |
+| `pad_left`, `pad2` | `(Int, Int) -> String`, `(Int) -> String` | Zero padding: `pad2(7)` -> `"07"`. |
+
+The money app (`demos/money.vel`, `docs/money.html`) uses `std/time` for its
+UTC clock line, `std/math::pow` for the loan formula, and `std/format` for
+every money amount and saving table row.
+
 ## String functions
 
 String indexes are UTF-8 byte offsets. `char_at` returns the UTF-8 character
@@ -135,7 +199,7 @@ with the usual value semantics.
 `index_of`, `contains` and `slice` are overloaded: the first argument type
 chooses the String or List form.
 
-### Math functions
+### Math functions (built-ins)
 
 | Call | Types | Result |
 | --- | --- | --- |

@@ -1,0 +1,168 @@
+// Velith standard library: decimal-safe number formatting (v0.32).
+// Pure Velith on C and Wasm. It rounds the 15-digit decimal text from
+// from_float, so 0.1 + 0.2 prints 0.30 and 2.675 rounds to 2.68.
+import std::text
+
+fn zero_text(count: Int) -> String {
+    var out = ""
+    var i = 0
+    while i < count {
+        out = out + "0"
+        i = i + 1
+    }
+    return out
+}
+
+fn all_zero(text: String) -> Bool {
+    var i = 0
+    while i < len(text) {
+        let b = byte_at(text, i)
+        if b >= 49 && b <= 57 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn add_one(digits: String) -> String {
+    var out = ""
+    var carry = 1
+    var i = len(digits) - 1
+    while i >= 0 {
+        var b = byte_at(digits, i) - 48 + carry
+        if b >= 10 {
+            b = b - 10
+            carry = 1
+        } else {
+            carry = 0
+        }
+        out = char_at("0123456789", b) + out
+        i = i - 1
+    }
+    if carry > 0 {
+        out = "1" + out
+    }
+    return out
+}
+
+/// Fixed decimals without thousands separators: format_fixed(2.675, 2) -> "2.68".
+fn format_fixed(value: Float, decimals: Int) -> String {
+    var places = decimals
+    if places < 0 {
+        places = 0
+    }
+    if places > 12 {
+        places = 12
+    }
+    if value != value {
+        return "nan"
+    }
+    let neg = value < 0.0
+    let text = from_float(abs(value))
+    if contains(text, "e") || contains(text, "E") {
+        // Values outside plain decimal notation keep their compiler text.
+        if neg {
+            return "-" + text
+        }
+        return text
+    }
+    let dot = index_of(text, ".")
+    var whole = text
+    var frac = ""
+    if dot >= 0 {
+        whole = slice(text, 0, dot)
+        frac = slice(text, dot + 1, len(text))
+    }
+    if len(whole) == 0 {
+        whole = "0"
+    }
+    while len(frac) < places + 1 {
+        frac = frac + "0"
+    }
+    let combined = whole + frac
+    let keep = len(whole) + places
+    var rounded = ""
+    if len(combined) <= keep {
+        rounded = combined
+    } else {
+        let prefix = slice(combined, 0, keep)
+        if byte_at(combined, keep) >= 53 {
+            rounded = add_one(prefix)
+        } else {
+            rounded = prefix
+        }
+    }
+    while len(rounded) < keep {
+        rounded = "0" + rounded
+    }
+    var intPart = "0"
+    var fracPart = ""
+    if places == 0 {
+        intPart = rounded
+    } else {
+        let cut = len(rounded) - places
+        intPart = slice(rounded, 0, cut)
+        fracPart = slice(rounded, cut, len(rounded))
+        if len(intPart) == 0 {
+            intPart = "0"
+        }
+    }
+    var body = intPart
+    if places > 0 {
+        body = body + "." + fracPart
+    }
+    if neg && !all_zero(rounded) {
+        body = "-" + body
+    }
+    return body
+}
+
+/// Put a separator between groups of three digits in the whole part.
+fn group_digits(text: String, sep: String) -> String {
+    var sign = ""
+    var body = text
+    if len(body) > 0 && char_at(body, 0) == "-" {
+        sign = "-"
+        body = slice(body, 1, len(body))
+    }
+    let dot = index_of(body, ".")
+    var whole = body
+    var frac = ""
+    if dot >= 0 {
+        whole = slice(body, 0, dot)
+        frac = slice(body, dot, len(body))
+    }
+    let n = len(whole)
+    let out = text::Builder { parts: [] }
+    var i = 0
+    while i < n {
+        if i > 0 && (n - i) % 3 == 0 {
+            out.push(sep)
+        }
+        out.push(char_at(whole, i))
+        i = i + 1
+    }
+    return sign + out.to_string() + frac
+}
+
+/// Fixed decimals with a chosen separator: format_grouped(1234.5, 2, "_") -> "1_234.50".
+fn format_grouped(value: Float, decimals: Int, sep: String) -> String {
+    return group_digits(format_fixed(value, decimals), sep)
+}
+
+/// Fixed decimals with comma thousands separators: 1234.5 -> "1,234.50".
+fn format_thousands(value: Float, decimals: Int) -> String {
+    return format_grouped(value, decimals, ",")
+}
+
+/// A ratio as a percent: format_percent(0.075, 2) -> "7.50%".
+fn format_percent(fraction: Float, decimals: Int) -> String {
+    return format_fixed(fraction * 100.0, decimals) + "%"
+}
+
+/// Round half away from zero using decimal text, not binary float scaling.
+fn round_half_up(value: Float, decimals: Int) -> Float {
+    let text = format_fixed(value, decimals)
+    return parse_float_or(text, value)
+}

@@ -23,6 +23,7 @@ import type {
 import { BUILTINS, checkProgram, type CheckResult, type FnSig } from "./checker.ts";
 import { CompileError, type Pos } from "./diagnostics.ts";
 import { IO_FUNCTIONS, ioOpFromCanonical, type IoSpec } from "./io.ts";
+import { MATH_CONSTANTS, MATH_FUNCTIONS } from "./math.ts";
 import { tokenize, type Token } from "./lexer.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 import { parseProgram } from "./parser.ts";
@@ -38,6 +39,7 @@ export const CompletionKind = {
   Enum: 13,
   Keyword: 14,
   EnumMember: 20,
+  Constant: 21,
   Struct: 22,
 } as const;
 
@@ -179,20 +181,25 @@ const RESULT_METHODS: [string, string][] = [
   ["is_err", "fn is_err() -> Bool"],
 ];
 
-const MATH_MEMBERS: [string, string][] = [
-  ["abs", "fn abs(x: Int) -> Int or fn abs(x: Float) -> Float"],
-  ["floor", "fn floor(x: Float) -> Float"],
-  ["ceil", "fn ceil(x: Float) -> Float"],
-  ["round", "fn round(x: Float) -> Float"],
-  ["min", "fn min(a: Int, b: Int) -> Int or Float"],
-  ["max", "fn max(a: Int, b: Int) -> Int or Float"],
-  ["pow", "fn pow(a: Float, b: Float) -> Float"],
-  ["sqrt", "fn sqrt(x: Float) -> Float"],
-  ["random", "fn random(seed: Int) -> Float"],
-  ["hash", "fn hash(value: T) -> Int"],
+function formatMathSig(op: string, spec: { params: string[]; ret: string }): string {
+  const params = spec.params.map((t, i) => `arg${i + 1}: ${t === "Numeric" ? "Int or Float" : t}`).join(", ");
+  return `fn math::${op}(${params}) -> ${spec.ret === "Numeric" ? "Int or Float" : spec.ret}`;
+}
+
+const MATH_MEMBERS: { name: string; kind: number; detail: string }[] = [
+  ...Object.entries(MATH_FUNCTIONS).map(([op, spec]) => ({
+    name: op,
+    kind: CompletionKind.Function,
+    detail: formatMathSig(op, spec),
+  })),
+  ...Object.entries(MATH_CONSTANTS).map(([op]) => ({
+    name: op,
+    kind: CompletionKind.Constant,
+    detail: `Float math::${op}`,
+  })),
 ];
 
-const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text"];
+const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time"];
 
 function cleanPrefixes(text: string): string {
   return text
@@ -380,7 +387,7 @@ function stdlibMembers(name: string): ModuleMember[] | null {
   if (!stdDeclCache) {
     stdDeclCache = new Map();
     const dir = fileURLToPath(new URL("../../stdlib/", import.meta.url));
-    for (const mod of ["json", "tensor", "text"]) {
+    for (const mod of ["json", "tensor", "text", "format", "time"]) {
       try {
         const file = resolve(dir, `${mod}.vel`);
         const src = readFileSync(file, "utf8");
@@ -416,13 +423,21 @@ function stdlibModuleInfo(name: string, label: string): ModuleInfo | null {
     };
   }
   if (name === "math") {
-    return {
-      label,
-      members: MATH_MEMBERS.map(([op, detail]) => ({ name: op, kind: CompletionKind.Function, detail })),
-    };
+    return { label, members: MATH_MEMBERS };
   }
   const members = stdlibMembers(name);
-  if (members) return { label, members };
+  if (members) {
+    if (name === "time") {
+      return {
+        label,
+        members: [
+          ...members,
+          { name: "sleep_ms", kind: CompletionKind.Function, detail: "fn time::sleep_ms(ms: Int) -> Unit (native only)" },
+        ],
+      };
+    }
+    return { label, members };
+  }
   return null;
 }
 
@@ -1168,8 +1183,18 @@ export class ProjectAnalysis {
   localModuleInfo(alias: string, raw: string, label: string): ModuleInfo | null {
     if (raw === "web" || raw.endsWith("::web")) return stdlibModuleInfo("web", label);
     if (raw === "io" || raw === "std::io" || raw === "std/io") return stdlibModuleInfo("io", label);
+    const prefixed = raw.startsWith("std::") || raw.startsWith("std/");
+    if (!prefixed) {
+      const target = resolve(dirname(this.root), `${raw}.vel`);
+      const src = this.sources.get(normFile(target)) ?? safeRead(target);
+      if (src !== undefined) {
+        const members = moduleMembersFromSource(src, target);
+        if (members.length > 0) return { label, members };
+      }
+    }
     const base = raw.startsWith("std::") ? raw.slice(5) : raw.startsWith("std/") ? raw.slice(4) : raw;
     if (KNOWN_MODULES.includes(base)) return stdlibModuleInfo(base, label);
+    if (prefixed) return null;
     const target = resolve(dirname(this.root), `${raw}.vel`);
     const src = this.sources.get(normFile(target)) ?? safeRead(target);
     if (src === undefined) return null;
@@ -1509,6 +1534,25 @@ export function completionsAt(
         info = analysis.localModuleInfo(alias, imp.raw, parts.join("::"));
       }
     }
+    if (!info && !analysis && parts.length === 1) {
+      // Partial file with no full analysis yet: read import lines for std aliases.
+      for (const line of source.split("\n")) {
+        const m = /^\s*import\s+([A-Za-z0-9_:\/]+)(?:\s+as\s+([A-Za-z0-9_]+))?/.exec(line);
+        if (!m) continue;
+        const raw = m[1]!;
+        let alias = m[2];
+        if (!alias) {
+          const cut = Math.max(raw.lastIndexOf("::"), raw.lastIndexOf("/"));
+          alias = cut >= 0 ? raw.slice(cut + (raw[cut] === ":" ? 2 : 1)) : raw;
+        }
+        if (alias !== parts[0]) continue;
+        const base = raw.startsWith("std::") ? raw.slice(5) : raw.startsWith("std/") ? raw.slice(4) : raw;
+        if (KNOWN_MODULES.includes(base)) {
+          info = stdlibModuleInfo(base, parts.join("::"));
+          break;
+        }
+      }
+    }
     if (!info && analysis) {
       // Freshly typed std module path with no import yet still completes.
       info = analysis.moduleForTypedPath(parts);
@@ -1585,6 +1629,7 @@ export function completionsAt(
   for (const kw of KEYWORDS) addKeyword(kw);
   for (const ty of BUILTIN_TYPES) addKeyword(ty);
   for (const fnName of BUILTINS) {
+    if (fnName.startsWith("__")) continue;
     if (matchesPrefix(fnName, prefix)) {
       pushItem({ label: fnName, kind: CompletionKind.Function, detail: `built-in function ${fnName}`, sortText: `2_${fnName}` });
     }

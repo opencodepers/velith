@@ -48,6 +48,17 @@ const HOST_BUILTIN_IMPORTS: Record<string, string> = {
   pow: "pow_f64",
   round: "round_f64",
   random: "random_f64",
+  "math.pow": "pow_f64",
+  "math.round": "round_f64",
+  "math.exp": "exp_f64",
+  "math.log": "log_f64",
+  "math.log10": "log10_f64",
+  "math.sin": "sin_f64",
+  "math.cos": "cos_f64",
+  "math.tan": "tan_f64",
+  "math.hypot": "hypot_f64",
+  "__time__now_ms": "time_now_ms",
+  "__time__now_secs": "time_now_secs",
 };
 
 const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }> = {
@@ -68,8 +79,17 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   list_index_of: { params: [I32, I64, I32], results: [I64] },
   list_sort: { params: [I32, I32], results: [I32] },
   pow_f64: { params: [F64, F64], results: [F64] },
+  exp_f64: { params: [F64], results: [F64] },
+  log_f64: { params: [F64], results: [F64] },
+  log10_f64: { params: [F64], results: [F64] },
+  sin_f64: { params: [F64], results: [F64] },
+  cos_f64: { params: [F64], results: [F64] },
+  tan_f64: { params: [F64], results: [F64] },
+  hypot_f64: { params: [F64, F64], results: [F64] },
   round_f64: { params: [F64], results: [F64] },
   random_f64: { params: [I64], results: [F64] },
+  time_now_ms: { params: [], results: [I64] },
+  time_now_secs: { params: [], results: [I64] },
   web_on_closure: { params: [I64, I32, I32, I32], results: [] },
   web_fetch: { params: [I32, I64, I32, I32], results: [] },
   web_set_timeout: { params: [I64, I32], results: [I64] },
@@ -2494,6 +2514,9 @@ function rejectUnsupported(mod: IrModule): void {
         checkExpr(e.right);
         return;
       case "builtin":
+        if (e.name === "__time__sleep_ms") {
+          throw err("E0401", "the `time::sleep_ms` function works only in native builds", e.pos, 1, "build or run this program with the default native target (std/time::sleep_ms uses nanosleep; the Wasm backend supports now_ms, now_secs and the pure date helpers)");
+        }
         ensure(e.type, e.pos);
         for (const t of e.argTypes) ensure(t, e.pos);
         for (const a of e.args) checkExpr(a);
@@ -4065,6 +4088,140 @@ class WasmFunction {
       this.getLocal(list);
       this.dropTop(argT[0]!);
       this.getLocal(out);
+      return true;
+    }
+    if (name.startsWith("math.")) {
+      const op = name.slice(5);
+      if (op === "sqrt" || op === "floor" || op === "ceil" || op === "trunc") {
+        this.expr(args[0]!);
+        this.op(op === "sqrt" ? 0x9f : op === "floor" ? 0x9c : op === "ceil" ? 0x9b : 0x9d);
+        return true;
+      }
+      if (op === "round") {
+        this.expr(args[0]!);
+        this.callImport("round_f64");
+        return true;
+      }
+      if (op === "pow" || op === "hypot" || op === "exp" || op === "log" || op === "log10" || op === "sin" || op === "cos" || op === "tan") {
+        const a = floatArg(0);
+        if (op === "pow" || op === "hypot") {
+          const b = floatArg(1);
+          this.getLocal(a);
+          this.getLocal(b);
+        } else {
+          this.getLocal(a);
+        }
+        this.callImport(`${op}_f64`);
+        return true;
+      }
+      if (op === "abs") {
+        if (argT[0] === "Float") {
+          this.expr(args[0]!);
+          this.op(0x99);
+        } else {
+          this.expr(args[0]!);
+          const t = this.declareTemp("Int");
+          this.setLocal(t);
+          this.getLocal(t);
+          this.i64(0n);
+          this.op(0x53);
+          this.ifResult(I64);
+          this.i64(0n);
+          this.getLocal(t);
+          this.op(0x7d);
+          this.elseOp();
+          this.getLocal(t);
+          this.end();
+        }
+        return true;
+      }
+      if (op === "min" || op === "max") {
+        const t = argT[0] === "Float" ? "Float" : "Int";
+        const a = t === "Float" ? floatArg(0) : intArg(0);
+        const b = t === "Float" ? floatArg(1) : intArg(1);
+        this.getLocal(a);
+        this.getLocal(b);
+        this.getLocal(a);
+        this.getLocal(b);
+        if (t === "Float") this.op(op === "min" ? 0x63 : 0x64);
+        else this.op(op === "min" ? 0x53 : 0x55);
+        this.op(0x1b);
+        return true;
+      }
+      if (op === "clamp") {
+        const t = argT[0] === "Float" ? "Float" : "Int";
+        const x = t === "Float" ? floatArg(0) : intArg(0);
+        const lo = t === "Float" ? floatArg(1) : intArg(1);
+        const hi = t === "Float" ? floatArg(2) : intArg(2);
+        const vt = t === "Float" ? F64 : I64;
+        this.getLocal(x);
+        this.getLocal(lo);
+        this.op(t === "Float" ? 0x63 : 0x53);
+        this.ifResult(vt);
+        this.getLocal(lo);
+        this.elseOp();
+        this.getLocal(x);
+        this.getLocal(hi);
+        this.op(t === "Float" ? 0x64 : 0x55);
+        this.ifResult(vt);
+        this.getLocal(hi);
+        this.elseOp();
+        this.getLocal(x);
+        this.end();
+        this.end();
+        return true;
+      }
+      if (op === "sign") {
+        if (argT[0] === "Float") {
+          this.expr(args[0]!);
+          const t = this.declareTemp("Float");
+          this.setLocal(t);
+          this.getLocal(t);
+          this.op(0x44);
+          this.w.f64(0.0);
+          this.op(0x63);
+          this.ifResult(F64);
+          this.op(0x44);
+          this.w.f64(-1.0);
+          this.elseOp();
+          this.getLocal(t);
+          this.op(0x44);
+          this.w.f64(0.0);
+          this.op(0x64);
+          this.ifResult(F64);
+          this.op(0x44);
+          this.w.f64(1.0);
+          this.elseOp();
+          this.op(0x44);
+          this.w.f64(0.0);
+          this.end();
+          this.end();
+        } else {
+          this.expr(args[0]!);
+          const t = this.declareTemp("Int");
+          this.setLocal(t);
+          this.getLocal(t);
+          this.i64(0n);
+          this.op(0x53);
+          this.ifResult(I64);
+          this.i64(-1n);
+          this.elseOp();
+          this.getLocal(t);
+          this.i64(0n);
+          this.op(0x55);
+          this.ifResult(I64);
+          this.i64(1n);
+          this.elseOp();
+          this.i64(0n);
+          this.end();
+          this.end();
+        }
+        return true;
+      }
+      return false;
+    }
+    if (name === "__time__now_ms" || name === "__time__now_secs") {
+      this.callImport(name === "__time__now_ms" ? "time_now_ms" : "time_now_secs");
       return true;
     }
     if (name === "abs") {

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.31.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.32.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -157,6 +157,16 @@ from one codebase.
 > that server with no npm dependencies, shares its diagnostics and forwards
 > editor providers; real two-file LSP tests cover the features; and every
 > page version label is checked against the package version.
+> v0.32 adds the everyday app basics: `std/time` (wall clock and elapsed
+> timing on C and Wasm, pure Velith date helpers, native-only `sleep_ms`),
+> the full built-in `std/math` module (`sqrt`, `pow`, exp/log, trig,
+> floor/ceil/round/trunc, min/max/clamp, abs, sign, hypot, `PI`, `E`), and
+> decimal-safe `std/format` (`format_fixed`, `format_thousands`,
+> `format_grouped`, `format_percent`, `round_half_up`) where `0.1 + 0.2` is
+> `0.30` and `2.675` is `2.68` on both back ends. A new money app
+> (`demos/money.vel`, `docs/money.html`) uses them for a loan payment, total
+> interest, a savings table by month, a UTC clock line and saved inputs;
+> the playground has a twelfth **Money, math, dates** preset.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -214,6 +224,11 @@ ranges, errors, CSV import/export, TSV copy/paste, browser storage and
 undo/redo. It does not do cell formatting, charts, multiple sheets, a fill
 handle, relative-reference rewriting or column resizing yet.
 
+The money app is a real loan and savings calculator:
+https://opencodepers.github.io/velith/money.html — monthly payment, total
+interest, a savings growth table by month, decimal-safe money text, a UTC
+clock line and inputs saved in browser storage.
+
 One screen, eleven small demos plus the Sheets link in the rail: pick one in the left rail (or with keys 1 to 9 and
 0 for the tenth), run it in place, read the `.vel` source beside it and copy
 the source. The tenth demo, `ledger.vel`, is built from three Velith files
@@ -270,12 +285,13 @@ More pages use the same design system:
 - **Playground:** https://opencodepers.github.io/velith/playground.html —
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
-  `tensor`, `nn` and `json` sources, and built-in `web` with the same E0406 rules as
-  the CLI. Eleven ready projects are generated from the repository examples
-  (XOR training, DOM panel, stateful handler, struct + match + list, two-file
-  module, tensor shapes + matmul, JSON parse + edit, storage + fetch + timer,
-  Result and `?` end to end, Map and Set, and Sheets formula engine — the
-  real Sheets engine in a two-file project).
+  `tensor`, `nn`, `json`, `text`, `format` and `time` sources, and built-in
+  `web`/`math` with the same E0406 rules as the CLI. Twelve ready projects are
+  generated from the repository examples (XOR training, DOM panel, stateful
+  handler, struct + match + list, two-file module, tensor shapes + matmul, JSON
+  parse + edit, storage + fetch + timer, Result and `?` end to end, Map and
+  Set, Sheets formula engine — the real Sheets engine in a two-file project —
+  and Money, math, dates).
   Output from async fetch and timer callbacks appears as it arrives. The
   project autosaves in this browser; Ctrl/Cmd+Enter runs; errors show file,
   line and column and jump to the spot. Compilation is local; only programs
@@ -437,8 +453,22 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.31.0)
+## What works today (v0.32.0)
 
+- Everyday stdlib for apps (v0.32): `std/time` gives `now_ms`, `now_secs`,
+  `elapsed_ms`, `elapsed_secs`, pure Velith date helpers (`days_from_date`,
+  `date_from_days`, `weekday`, `iso_date`, `split_duration`, `pad_left`,
+  `pad2`) and native-only `sleep_ms` (Wasm reports E0401 for a call, not an
+  import). `std/math` is a built-in module with `sqrt`, `pow`, `exp`, `log`,
+  `log10`, `sin`, `cos`, `tan`, `floor`, `ceil`, `round`, `trunc`, `min`,
+  `max`, `clamp`, `abs`, `sign`, `hypot` and constants `PI` and `E`, with the
+  same results on C and Wasm. `std/format` is pure Velith over decimal text:
+  `format_fixed`, `format_thousands`, `format_grouped`, `format_percent`,
+  `group_digits` and `round_half_up`, so `0.1 + 0.2` prints `0.30` and
+  `2.675` rounds to `2.68`. The money app (`demos/money.vel`,
+  `docs/money.html`) is a loan and savings calculator with keyboard entry, a
+  result panel, a month-by-month table, custom scrollbars, phone layout and
+  localStorage inputs. See `compiler/tests/v032.test.ts`.
 - Lexer and parser with line and column positions and clear errors.
 - Built with Velith gallery and made page (v0.29): `docs/built.html` shows
   every real app and example in the repository with one plain description,
@@ -465,7 +495,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   clear message when the binary is missing. Version labels on every page are
   checked against `compiler/package.json`; `docs/built.html` renders its
   version from generated `VELITH_BUILT.version`. See
-  `scripts/test_lsp.mjs` (65 assertions on a real two-file project),
+  `scripts/test_lsp.mjs` (70 assertions on a real two-file project),
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts`.
 - Editors and language server (v0.30): `editors/vscode` is a plain VS Code
   extension folder with no build step and no dependencies. It adds the `velith`
@@ -614,6 +644,13 @@ title, then done items. Ids are 1-based and move down after `remove`.
   Wrong typed get/set has a clear runtime error. Since v0.22 parse and
   serialize scan bytes with `byte_at` and build text with `std::text::Builder`
   instead of allocating a string per character.
+- `std/format` (v0.32, pure Velith, C and Wasm): `format_fixed`,
+  `format_thousands`, `format_grouped`, `format_percent`, `group_digits` and
+  `round_half_up`; decimal-safe rounding from `from_float` text.
+- `std/math` (v0.32, built-in, C and Wasm): the numeric functions listed in
+  the v0.32 bullet above plus `PI` and `E`; the older math built-ins stay.
+- `std/time` (v0.32, C and Wasm): wall clock, elapsed helpers and pure date
+  helpers; `sleep_ms` is native only.
 - `std::text` (v0.22, C and Wasm): `Builder { parts: List<String> }` with
   `push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`,
   `to_string()` and `length()`. `Builder` appends parts and joins once in
@@ -850,7 +887,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 | `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/packages/report/` is the v0.18 package CLI with its transcript in `examples/packages/transcript.txt`; `examples/playground/` holds playground preset sources) |
 | `packages/` | Source of the published test packages `velith-text` 1.0.0 and `velith-stats` 1.1.0 (v0.18) |
 | `registry/` | Git-backed test registry: `index.json` plus `packages/*.tar.gz` source archives (v0.18) |
-| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel` and `text.vel` |
+| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel`, `json_file.vel`, `text.vel`, `format.vel` and `time.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build (bundles `stdlib/` and generates presets from `examples/`) |

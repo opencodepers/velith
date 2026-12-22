@@ -17,10 +17,10 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, `velith run --wasm` and fallback, installers, diagnostics and planned tools |
 | [08-package-manager.md](08-package-manager.md) | Manifest, path/git/registry deps, `velith.lock`, `add`/`install`/`update`/`publish`/`search`/`info`, cache, git-backed index format and honest limits (v0.18) |
 | [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
-| [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |
+| [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks/budget/money apps and the browser playground with twelve generated presets (v0.32) |
 | [11-tensors.md](11-tensors.md) | `tensor` and `nn` modules, shape checks, reverse-mode autodiff, training example and benchmark |
 | [12-methods-and-functions.md](12-methods-and-functions.md) | Struct methods, enums as fields and list elements, function values, closures and `map`/`filter`/`fold` (v0.11) |
-| [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | Stateful `web::on` closures, shared list state cells, string/list/math built-ins, stable sort and `std::text::Builder` (v0.12, v0.22) |
+| [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | Stateful `web::on` closures, shared list state cells, string/list/math built-ins, stable sort, `std::text::Builder`, `std::format`, `std::math` and `std::time` (v0.12, v0.22, v0.32) |
 | [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md) | `velith.toml` projects, `velith new` templates, `velith init`, project-mode build/run, local path dependencies, `std/io`, `std/json` (byte-level parse/serialize v0.22), `std::text::Builder`, `byte_at`, the todo CLI and the Windows/no-compiler install branches (v0.13, v0.22, v0.26, v0.27) |
 | [15-browser-storage-fetch-timers.md](15-browser-storage-fetch-timers.md) | Browser storage, `web::fetch` callbacks with timeout, timers with cancel, budget persistence/reset, the live weather page and the playground `live` preset (v0.14) |
 | [16-error-handling.md](16-error-handling.md) | `Result<T, E>`, `Option<T>`, `?`, `unwrap`/`expect`/`panic`, fallible `parse_*`/`io`/`json`/`fetch` and the v0.15 migration notes |

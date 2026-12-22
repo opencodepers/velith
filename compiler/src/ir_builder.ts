@@ -11,6 +11,7 @@ import { markLoopBounds } from "./loop_bounds.ts";
 import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
 const BUILTIN_CALLS = new Set([
+  "__time__now_ms", "__time__now_secs", "__time__sleep_ms",
   "len", "str", "to_string", "int", "float", "assert",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
   "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "byte_at", "slice", "from_int", "from_float", "from_codepoint",
@@ -825,6 +826,20 @@ class IrBuilder {
           return { kind: "fold", list, init, fn, fnType, elemType, accType, type: this.exprType(e, subst), pos: e.pos };
         }
         const args = e.args.map((a) => this.expr(a, subst));
+        const mathOp = this.res.mathCalls.get(e);
+        if (mathOp !== undefined) {
+          if (mathOp === "PI" || mathOp === "E") {
+            return { kind: "float", value: mathOp === "PI" ? Math.PI : Math.E, pos: e.pos };
+          }
+          return {
+            kind: "builtin",
+            name: `math.${mathOp}`,
+            args,
+            argTypes: args.map((a) => exprType(a)),
+            type: this.exprType(e, subst),
+            pos: e.pos,
+          };
+        }
         const webOp = this.res.webCalls.get(e);
         if (webOp !== undefined) {
           return { kind: "web", op: webOp, args, type: this.exprType(e, subst), pos: e.pos };

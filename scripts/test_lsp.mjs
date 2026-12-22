@@ -357,6 +357,23 @@ try {
     return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 10 } });
   })();
   check(Array.isArray(mathItems) && mathItems.some((it) => it.label === "math::sqrt" && it.kind === 3), "completion after math:: contains math::sqrt");
+  check(Array.isArray(mathItems) && mathItems.some((it) => it.label === "math::exp" && it.kind === 3), "completion after math:: contains math::exp");
+  check(Array.isArray(mathItems) && mathItems.some((it) => it.label === "math::PI" && it.kind === 21), "completion after math:: contains math::PI as a constant");
+  const timeItems = await (async () => {
+    const text = "fn main() {\n    time::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 30 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 10 } });
+  })();
+  check(Array.isArray(timeItems) && timeItems.some((it) => it.label === "time::now_ms" && it.kind === 3), "completion after time:: contains time::now_ms");
+  check(Array.isArray(timeItems) && timeItems.some((it) => it.label === "time::sleep_ms" && it.kind === 3), "completion after time:: contains time::sleep_ms");
+  const formatItems = await (async () => {
+    const text = "import std::format as fmt\nfn main() {\n    fmt::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 31 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 9 } });
+  })();
+  check(Array.isArray(formatItems) && formatItems.some((it) => it.label === "fmt::format_fixed" && it.kind === 3), "completion after fmt:: contains fmt::format_fixed");
   const tensorItems = await (async () => {
     const text = "fn main() {\n    tensor::\n}\n";
     notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 4 }, contentChanges: [{ text }] });

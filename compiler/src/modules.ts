@@ -20,6 +20,7 @@ import type {
 } from "./ast.ts";
 import { err } from "./diagnostics.ts";
 import { IO_FUNCTIONS, ioExportName, ioModuleName } from "./io.ts";
+import { MATH_CONSTANTS, MATH_FUNCTIONS, mathExportName, mathModuleName } from "./math.ts";
 import { parseProgram } from "./parser.ts";
 import { WEB_FUNCTIONS, webExportName } from "./web.ts";
 
@@ -28,7 +29,7 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 // Standard library modules live at the repository root in stdlib/.
 // They get stable internal prefixes so the checker can recognize tensor ops.
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
-const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text"]);
+const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format"]);
 
 export interface PackageInfo {
   /** Package name from its own velith.toml. */
@@ -103,6 +104,7 @@ class ModuleLoader {
   private rootPath = "";
   private builtinWeb: LoadedModule | null = null;
   private builtinIo: LoadedModule | null = null;
+  private builtinMath: LoadedModule | null = null;
   private options: ModuleLoadOptions;
 
   constructor(options: ModuleLoadOptions = {}) {
@@ -197,6 +199,10 @@ class ModuleLoader {
       let targetPath = this.virtual
         ? virtualJoin(dirname(absPath), `${rawName}.vel`)
         : resolve(dirname(absPath), `${rawName}.vel`);
+      if (mathModuleName(rawName) !== null && (rawName !== "math" || !this.fileExists(targetPath))) {
+        register(this.mathModule());
+        continue;
+      }
       if (!this.fileExists(targetPath)) {
         // Dependency package: package names with `-` are imported with `_` (v0.18),
         // for example package `velith-text` is imported as `import velith_text`.
@@ -261,6 +267,11 @@ class ModuleLoader {
       const canonical = prefix + orig;
       own.set(orig, { canonical, kind: item.kind, arity: item.kind === "fn" ? item.params.length : undefined });
     }
+    // `std::time` has one native-only member that is not in the Velith source:
+    // a direct call becomes the checked builtin so Wasm can reject only real calls.
+    if (stdlibName === "time") {
+      own.set("sleep_ms", { canonical: "__time__sleep_ms", kind: "fn", arity: 1 });
+    }
 
     const ctx: FileContext = { path: absPath, prefix, isRoot, own, imports, localFns: new Set() };
 
@@ -311,6 +322,19 @@ class ModuleLoader {
     }
     this.builtinIo = { path: "<builtin:io>", prefix: "__io__", exports, items: [] };
     return this.builtinIo;
+  }
+
+  private mathModule(): LoadedModule {
+    if (this.builtinMath) return this.builtinMath;
+    const exports = new Map<string, { canonical: string; kind: ExportKind; arity?: number }>();
+    for (const op of Object.keys(MATH_FUNCTIONS)) {
+      exports.set(op, { canonical: mathExportName(op), kind: "fn" });
+    }
+    for (const op of Object.keys(MATH_CONSTANTS)) {
+      exports.set(op, { canonical: mathExportName(op), kind: "fn", arity: 0 });
+    }
+    this.builtinMath = { path: "<builtin:math>", prefix: "__math__", exports, items: [] };
+    return this.builtinMath;
   }
 
   private cycleError(program: Program, absPath: string): never {

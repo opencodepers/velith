@@ -114,6 +114,13 @@ const presets = [
       { name: "sheets_engine.vel", source: repoFile("demos/sheets_engine.vel") },
     ],
   },
+  {
+    id: "numbers",
+    name: "Money, math, dates",
+    description: "Uses std/math, std/format and std/time: a loan payment, decimal-safe money text, sqrt and date helpers.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/playground/numbers.vel") }],
+  },
 ];
 
 const virtualModules = {

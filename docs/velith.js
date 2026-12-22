@@ -417,11 +417,38 @@
       pow_f64: function (a, b) {
         return Math.pow(a, b);
       },
+      exp_f64: function (x) {
+        return Math.exp(x);
+      },
+      log_f64: function (x) {
+        return Math.log(x);
+      },
+      log10_f64: function (x) {
+        return Math.log10(x);
+      },
+      sin_f64: function (x) {
+        return Math.sin(x);
+      },
+      cos_f64: function (x) {
+        return Math.cos(x);
+      },
+      tan_f64: function (x) {
+        return Math.tan(x);
+      },
+      hypot_f64: function (a, b) {
+        return Math.hypot(a, b);
+      },
       round_f64: function (x) {
         return x < 0 ? -Math.floor(-x + 0.5) : Math.floor(x + 0.5);
       },
       random_f64: function (seed) {
         return splitMix(seed);
+      },
+      time_now_ms: function () {
+        return BigInt(Date.now());
+      },
+      time_now_secs: function () {
+        return BigInt(Math.floor(Date.now() / 1000));
       },
       assert_fail: function (ptr, line) {
         var msg = ptr ? readString(ptr) : "";

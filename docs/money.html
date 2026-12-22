@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Money app · Velith</title>
+  <meta name="description" content="A loan and savings calculator written in Velith and compiled to WebAssembly. Monthly payments, total interest, a growth table by month, decimal-safe money text, a clock line and saved inputs.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the money app</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>money app</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="budget.html">Budget app</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Money app sections">
+      <nav aria-label="Money app sections">
+        <a class="rail-btn" href="#loan" aria-current="true"><span class="n" aria-hidden="true">01</span>Loan</a>
+        <a class="rail-btn" href="#savings"><span class="n" aria-hidden="true">02</span>Savings</a>
+        <a class="rail-btn" href="#how"><span class="n" aria-hidden="true">03</span>How it works</a>
+      </nav>
+      <div class="rail-foot">
+        Money is rounded from decimal text, not binary floats.<br>
+        <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="budget.html">Budget app</a><br>
+        <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">App / Built in Velith</p>
+      <h1 class="display">Money that <em>adds up.</em></h1>
+      <p class="lead">This page runs <code>money.wasm</code>. It calculates a loan payment and total interest, then builds a savings growth table by month. All arithmetic is Velith, money text uses <code>std/format</code>, and the clock line uses <code>std/time</code>. Inputs stay in browser storage after a reload.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/money.vel">money.vel source</a> · <a href="demos/money.vel">bundled source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid money-grid">
+        <section class="tool-card" id="loan" aria-labelledby="loan-title">
+          <div class="tool-head">
+            <span class="label" id="loan-title">Loan calculator</span>
+            <span class="meta">std/math · std/format</span>
+          </div>
+          <div class="money-fields">
+            <div class="budget-field">
+              <label for="loan-principal">Loan amount ($)</label>
+              <input class="budget-input" id="loan-principal" type="text" inputmode="decimal" autocomplete="off" placeholder="250000" aria-describedby="money-status">
+            </div>
+            <div class="budget-field">
+              <label for="loan-rate">Annual rate (%)</label>
+              <input class="budget-input" id="loan-rate" type="text" inputmode="decimal" autocomplete="off" placeholder="6.5" aria-describedby="money-status">
+            </div>
+            <div class="budget-field">
+              <label for="loan-years">Term (years)</label>
+              <input class="budget-input" id="loan-years" type="text" inputmode="numeric" autocomplete="off" placeholder="30" aria-describedby="money-status">
+            </div>
+          </div>
+          <p class="money-hint">Press Enter in any field or use Calculate loan. Rate 0 is allowed.</p>
+          <div class="money-actions">
+            <button id="loan-calc" class="btn accent" type="button">Calculate loan</button>
+            <button id="money-reset" class="btn ghost" type="button">Reset defaults</button>
+          </div>
+        </section>
+
+        <aside class="tool-card money-result" aria-labelledby="result-title">
+          <div class="tool-head">
+            <span class="label" id="result-title">Result</span>
+            <span class="meta">Two-decimal money</span>
+          </div>
+          <p class="money-result-label">Monthly payment</p>
+          <p class="money-big" id="loan-payment">$0.00</p>
+          <p class="money-detail" id="loan-detail">Loading money.wasm...</p>
+          <dl class="money-stats">
+            <div><dt>Total interest</dt><dd id="loan-interest">$0.00</dd></div>
+            <div><dt>Total paid</dt><dd id="loan-total">$0.00</dd></div>
+          </dl>
+          <p class="money-clock" id="money-clock" aria-live="off">Clock loading...</p>
+        </aside>
+
+        <section class="tool-card money-savings-card" id="savings" aria-labelledby="savings-title">
+          <div class="tool-head">
+            <span class="label" id="savings-title">Savings growth</span>
+            <span class="meta">Month by month</span>
+          </div>
+          <div class="money-fields money-fields-four">
+            <div class="budget-field">
+              <label for="savings-start">Starting amount ($)</label>
+              <input class="budget-input" id="savings-start" type="text" inputmode="decimal" autocomplete="off" placeholder="5000" aria-describedby="money-status">
+            </div>
+            <div class="budget-field">
+              <label for="savings-monthly">Monthly saving ($)</label>
+              <input class="budget-input" id="savings-monthly" type="text" inputmode="decimal" autocomplete="off" placeholder="400" aria-describedby="money-status">
+            </div>
+            <div class="budget-field">
+              <label for="savings-rate">Annual return (%)</label>
+              <input class="budget-input" id="savings-rate" type="text" inputmode="decimal" autocomplete="off" placeholder="5" aria-describedby="money-status">
+            </div>
+            <div class="budget-field">
+              <label for="savings-months">Months</label>
+              <input class="budget-input" id="savings-months" type="text" inputmode="numeric" autocomplete="off" placeholder="12" aria-describedby="money-status">
+            </div>
+          </div>
+          <div class="money-actions">
+            <button id="savings-calc" class="btn accent" type="button">Calculate savings</button>
+          </div>
+          <dl class="money-stats money-savings-stats">
+            <div><dt>Final balance</dt><dd id="savings-final">$0.00</dd></div>
+            <div><dt>Contributed</dt><dd id="savings-contributed">$0.00</dd></div>
+            <div><dt>Growth</dt><dd id="savings-interest">$0.00</dd></div>
+          </dl>
+          <div class="money-table-wrap" tabindex="0" aria-label="Savings growth table by month">
+            <table class="money-table">
+              <thead>
+                <tr><th scope="col">Month</th><th scope="col">Contributed</th><th scope="col">Growth</th><th scope="col">Balance</th></tr>
+              </thead>
+              <tbody id="savings-rows"></tbody>
+            </table>
+          </div>
+          <p id="money-status" class="label app-meta" aria-live="polite">Loading money.wasm...</p>
+        </section>
+
+        <aside class="tool-card money-notes" id="how" aria-labelledby="how-title">
+          <div class="tool-head">
+            <span class="label" id="how-title">How it works</span>
+            <span class="meta">v0.32 modules</span>
+          </div>
+          <ul class="app-notes">
+            <li><code>monthly_payment</code> uses the standard annuity formula with <code>math::pow</code> from <code>std/math</code>. When the rate is 0 it divides the principal across the months.</li>
+            <li><code>std/format::format_thousands</code> rounds the 15-digit decimal text, so <code>2.675</code> becomes <code>2.68</code> and money never drifts from binary float noise.</li>
+            <li><code>savings_balance</code> adds interest and the monthly saving in a loop; the table shows every month with contributed money, growth and balance.</li>
+            <li><code>std/time</code> supplies the epoch clock and pure date helpers for the UTC clock line. The table and inputs are recalculated on load from saved values.</li>
+            <li><code>web::storage_set</code> saves the seven input fields after each calculation. Reset removes the saved key and returns to the defaults.</li>
+          </ul>
+          <p class="app-hint">Keyboard: Tab moves through fields, Enter calculates the active section. Bad input gets a red field border and a plain message. This is an estimate, not financial advice.</p>
+        </aside>
+      </div>
+
+      <footer class="foot">
+        <span>velith app · prose that runs</span>
+        <span><a href="money.html">Money app</a> · <a href="budget.html">Budget app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("money-status");
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The money app did not load. Reload the page to try again." : "The money app stopped. Reload the page to try again.";
+      }
+      fetch("demos/money.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>
