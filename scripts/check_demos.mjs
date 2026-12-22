@@ -232,6 +232,17 @@ function load(name) {
     assert.ok(cryptoHtml.includes(needle), `crypto.html contains ${needle}`);
     checks++;
   }
+  assert.ok(cryptoHtml.includes(`href="tls.html"`), "crypto.html links the TLS 1.3 page"); checks++;
+  assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes(`href="tls.html"`), "index rail links tls.html"); checks++;
+  const tlsHtml = readFileSync(join(root, "docs", "tls.html"), "utf8");
+  for (const needle of [
+    "stdlib/tls.vel", "scripts/test_tls.mjs", "RFC 8448", "181", "message_hash", "fsm-step", "17030302a2",
+    "tls13 ", "P-256", "NO certificate parsing", "NO public-key signature verification", "NO trust store",
+    "NO https:// in std/http", "not safe to connect anywhere yet", "KeyUpdate", "close_notify", "record authentication failed",
+  ]) {
+    assert.ok(tlsHtml.includes(needle), `tls.html contains ${needle}`);
+    checks++;
+  }
 }
 
 // loader helpers

@@ -48,7 +48,7 @@ rules as the CLI; see [10-web-and-playground.md](10-web-and-playground.md).
 | --- | --- | --- |
 | Lexer | `compiler/src/lexer.ts` | Turns text into tokens. Skips comments and spaces. Reports bad characters and unterminated strings or comments. |
 | Parser | `compiler/src/parser.ts` | Builds the AST from tokens. Reports syntax errors with a hint. |
-| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, then (v0.13) dependency package entries and modules, the `tensor`/`nn`/`json` and `std/crypto` stdlib, and built-ins `web` (v0.7) and `io` (v0.13). Accepts `::` and `/` module paths, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. v0.36 X25519, AES-GCM, HKDF and PBKDF2 are pure Velith in `stdlib/crypto.vel`; only native `random_bytes` uses compiler metadata and runtime support. |
+| Module loader | `compiler/src/modules.ts` | Resolves `import name` / `import name as alias` to `.vel` files next to the importer, then (v0.13) dependency package entries and modules, the `tensor`/`nn`/`json`, `std/crypto` and `std/tls` stdlib, and built-ins `web` (v0.7) and `io` (v0.13). Accepts `::` and `/` module paths, rejects cycles and missing exports with E0406, renames imported items with a unique internal prefix and merges all files into one program. v0.36 X25519, AES-GCM, HKDF and PBKDF2 are pure Velith in `stdlib/crypto.vel`; only native `random_bytes` uses compiler metadata and runtime support. v0.37 adds `stdlib/tls.vel` as a pure Velith stdlib module importing `std::crypto`, with `tls` in the stdlib module list and LSP source discovery. |
 | Manifest loader | `compiler/src/manifest.ts` | Reads `velith.toml` (name, version, entry, `[dependencies]` path entries), loads transitive local path dependencies, rejects missing/broken/cyclic manifests with E0407, and finds the closest manifest upward from the current folder (v0.13). |
 | Type checker | `compiler/src/checker.ts` | Infers and checks types. Builds the typed IR. Reports type errors. |
 
@@ -223,7 +223,7 @@ file still works and picks up the closest manifest's dependencies. `import`
 resolves local files first, then dependency packages (entry by package name,
 plain module names in dependency entry folders), then stdlib (`tensor`, `nn`,
 `json`) and built-ins (`web`, `io`). See
-[14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md). `fmt`, `lint` and `test` take
+and `tls` (v0.37). [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md). `fmt`, `lint` and `test` take
 one or more `.vel` files or directories (default `.`), walk directories in
 sorted order and skip `node_modules`, `.git`, `.velith`, `dist`, `build`,
 `out` and `target`.

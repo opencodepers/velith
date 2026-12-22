@@ -1,0 +1,1350 @@
+// Velith standard library: TLS 1.3 handshake layer (v0.37).
+//
+// Pure Velith on top of std::crypto, no network and no platform calls. This is
+// the record layer, key schedule, handshake message codec, extensions and
+// transcript hash for TLS 1.3 with TLS_AES_128_GCM_SHA256 and SHA-256.
+//
+// What this is NOT (yet): no certificate parsing, no public-key signature
+// verification, no trust store, no X.509 validation, no PSK resumption
+// handshake and no https:// in std/http. HelloRetryRequest is supported as a
+// transcript and message special case; P-256 key exchange computation is not
+// implemented (the secp256r1 key_share is only encoded/decoded), so a real
+// client that needs a HelloRetryRequest to P-256 must supply the shared secret.
+// Do not connect to anything with this layer yet.
+import std::crypto as c
+
+// ---- byte helpers ----
+fn set_at(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn zeros(n: Int) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < n {
+        push(out, 0)
+        i = i + 1
+    }
+    return out
+}
+
+fn push_u8(out: List<Int>, v: Int) {
+    push(out, v % 256)
+}
+
+fn push_u16(out: List<Int>, v: Int) {
+    push(out, v / 256 % 256)
+    push(out, v % 256)
+}
+
+fn push_u24(out: List<Int>, v: Int) {
+    push(out, v / 65536 % 256)
+    push(out, v / 256 % 256)
+    push(out, v % 256)
+}
+
+fn push_u32(out: List<Int>, v: Int) {
+    push(out, v / 16777216 % 256)
+    push(out, v / 65536 % 256)
+    push(out, v / 256 % 256)
+    push(out, v % 256)
+}
+
+fn push_bytes(out: List<Int>, xs: List<Int>) {
+    var i = 0
+    while i < len(xs) {
+        push(out, xs[i] % 256)
+        i = i + 1
+    }
+}
+
+fn push_ascii(out: List<Int>, text: String) {
+    var i = 0
+    while i < len(text) {
+        push(out, byte_at(text, i) % 256)
+        i = i + 1
+    }
+}
+
+fn ascii_to_string(xs: List<Int>) -> String {
+    var out = ""
+    var i = 0
+    while i < len(xs) {
+        out = out + from_codepoint(xs[i] % 256)
+        i = i + 1
+    }
+    return out
+}
+
+struct Reader {
+    data: List<Int>,
+    pos: List<Int>,
+}
+
+fn reader_new(data: List<Int>) -> Reader {
+    return Reader { data: data, pos: [0] }
+}
+
+fn reader_remaining(r: Reader) -> Int {
+    return len(r.data) - r.pos[0]
+}
+
+fn read_u8(r: Reader) -> Result<Int, String> {
+    let p = r.pos[0]
+    if p + 1 > len(r.data) {
+        return Result::Err("tls: truncated input")
+    }
+    set_at(r.pos, 0, p + 1)
+    return Result::Ok(r.data[p] % 256)
+}
+
+fn read_u16(r: Reader) -> Result<Int, String> {
+    let hi = read_u8(r)?
+    let lo = read_u8(r)?
+    return Result::Ok(hi * 256 + lo)
+}
+
+fn read_u24(r: Reader) -> Result<Int, String> {
+    let a = read_u8(r)?
+    let b = read_u8(r)?
+    let d = read_u8(r)?
+    return Result::Ok(a * 65536 + b * 256 + d)
+}
+
+fn read_u32(r: Reader) -> Result<Int, String> {
+    let a = read_u16(r)?
+    let b = read_u16(r)?
+    return Result::Ok(a * 65536 + b)
+}
+
+fn read_bytes(r: Reader, n: Int) -> Result<List<Int>, String> {
+    if n < 0 || reader_remaining(r) < n {
+        return Result::Err("tls: truncated input")
+    }
+    let p = r.pos[0]
+    let out = slice(r.data, p, p + n)
+    set_at(r.pos, 0, p + n)
+    return Result::Ok(out)
+}
+
+fn read_vec_u8(r: Reader) -> Result<List<Int>, String> {
+    let n = read_u8(r)?
+    return read_bytes(r, n)
+}
+
+fn read_vec_u16(r: Reader) -> Result<List<Int>, String> {
+    let n = read_u16(r)?
+    return read_bytes(r, n)
+}
+
+fn read_vec_u24(r: Reader) -> Result<List<Int>, String> {
+    let n = read_u24(r)?
+    return read_bytes(r, n)
+}
+
+fn expect_end(r: Reader) -> Result<Bool, String> {
+    if reader_remaining(r) != 0 {
+        return Result::Err("tls: trailing bytes in message")
+    }
+    return Result::Ok(true)
+}
+
+// ---- record layer ----
+fn content_type_change_cipher_spec() -> Int {
+    return 20
+}
+
+fn content_type_alert() -> Int {
+    return 21
+}
+
+fn content_type_handshake() -> Int {
+    return 22
+}
+
+fn content_type_application_data() -> Int {
+    return 23
+}
+
+fn legacy_record_version() -> Int {
+    return 771
+}
+
+struct TrafficKeys {
+    secret: List<Int>,
+    key: List<Int>,
+    iv: List<Int>,
+}
+
+struct RecordState {
+    keys: TrafficKeys,
+    seq: List<Int>,
+}
+
+struct Plaintext {
+    content: List<Int>,
+    inner_type: Int,
+    padding: Int,
+}
+
+struct Alert {
+    level: Int,
+    description: Int,
+}
+
+fn record_max_seq() -> Int {
+    return 9223372036854775807
+}
+
+fn valid_inner_type(t: Int) -> Bool {
+    return t == 21 || t == 22 || t == 23
+}
+
+fn record_nonce(iv: List<Int>, seq: Int) -> Result<List<Int>, String> {
+    if len(iv) != 12 {
+        return Result::Err("tls: record iv must be 12 bytes")
+    }
+    if seq < 0 || seq >= record_max_seq() {
+        return Result::Err("tls: record sequence number exhausted")
+    }
+    var out = c::list_copy(iv)
+    var x = seq
+    var i = 11
+    while i >= 4 {
+        let b = x % 256
+        set_at(out, i, c::byte_xor(out[i], b))
+        x = x / 256
+        i = i - 1
+    }
+    return Result::Ok(out)
+}
+
+fn record_encrypt_at(
+    keys: TrafficKeys,
+    seq: Int,
+    inner_type: Int,
+    content: List<Int>,
+    padding: Int,
+) -> Result<List<Int>, String> {
+    if seq < 0 || seq >= record_max_seq() {
+        return Result::Err("tls: record sequence number exhausted")
+    }
+    if len(keys.key) != 16 {
+        return Result::Err("tls: record key must be 16 bytes (AES-128-GCM)")
+    }
+    if !valid_inner_type(inner_type) {
+        return Result::Err("tls: invalid inner content type")
+    }
+    if padding < 0 {
+        return Result::Err("tls: padding must be non-negative")
+    }
+    if len(content) + 1 + padding > 16384 {
+        return Result::Err("tls: record plaintext too large")
+    }
+    let nonce = record_nonce(keys.iv, seq)?
+    var plain: List<Int> = []
+    push_bytes(plain, content)
+    push(plain, inner_type)
+    var p = 0
+    while p < padding {
+        push(plain, 0)
+        p = p + 1
+    }
+    let cipher_len = len(plain) + 16
+    if cipher_len > 16640 {
+        return Result::Err("tls: record plaintext too large")
+    }
+    var aad: List<Int> = []
+    push(aad, content_type_application_data())
+    push_u16(aad, legacy_record_version())
+    push_u16(aad, cipher_len)
+    let ct = c::aes128_gcm_encrypt(keys.key, nonce, plain, aad)?
+    if len(ct) != cipher_len {
+        return Result::Err("tls: record encryption failed")
+    }
+    var record = c::list_copy(aad)
+    push_bytes(record, ct)
+    return Result::Ok(record)
+}
+
+fn record_decrypt_at(keys: TrafficKeys, seq: Int, record: List<Int>) -> Result<Plaintext, String> {
+    if seq < 0 || seq >= record_max_seq() {
+        return Result::Err("tls: record sequence number exhausted")
+    }
+    if len(keys.key) != 16 {
+        return Result::Err("tls: record key must be 16 bytes (AES-128-GCM)")
+    }
+    if len(keys.iv) != 12 {
+        return Result::Err("tls: record iv must be 12 bytes")
+    }
+    if len(record) < 5 {
+        return Result::Err("tls: truncated record")
+    }
+    if record[0] != 23 {
+        return Result::Err("tls: unexpected record type")
+    }
+    if record[1] != 3 || record[2] != 3 {
+        return Result::Err("tls: unexpected legacy record version")
+    }
+    let body_len = record[3] * 256 + record[4]
+    if body_len > len(record) - 5 {
+        return Result::Err("tls: truncated record")
+    }
+    if body_len < len(record) - 5 {
+        return Result::Err("tls: trailing bytes after record")
+    }
+    if body_len < 17 {
+        return Result::Err("tls: truncated record")
+    }
+    if body_len > 16640 {
+        return Result::Err("tls: record too large")
+    }
+    let aad = slice(record, 0, 5)
+    let ct = slice(record, 5, len(record))
+    let nonce = record_nonce(keys.iv, seq)?
+    let dec = c::aes128_gcm_decrypt(keys.key, nonce, ct, aad)
+    if dec.is_err() {
+        // A failed tag reveals nothing: no plaintext, no padding parse, no
+        // sequence-number advance. The caller must terminate the connection.
+        return Result::Err("tls: record authentication failed")
+    }
+    let plain = dec.unwrap()
+    var end = len(plain) - 1
+    while end >= 0 && plain[end] % 256 == 0 {
+        end = end - 1
+    }
+    if end < 0 {
+        return Result::Err("tls: missing inner content type")
+    }
+    let inner = plain[end] % 256
+    if !valid_inner_type(inner) {
+        return Result::Err("tls: unknown inner content type")
+    }
+    let content = slice(plain, 0, end)
+    let pad = len(plain) - 1 - end
+    return Result::Ok(Plaintext { content: content, inner_type: inner, padding: pad })
+}
+
+fn record_state(keys: TrafficKeys) -> RecordState {
+    return RecordState { keys: keys, seq: [0] }
+}
+
+fn record_state_seq(state: RecordState) -> Int {
+    return state.seq[0]
+}
+
+fn record_encrypt(
+    state: RecordState,
+    inner_type: Int,
+    content: List<Int>,
+    padding: Int,
+) -> Result<List<Int>, String> {
+    let seq = state.seq[0]
+    let record = record_encrypt_at(state.keys, seq, inner_type, content, padding)?
+    set_at(state.seq, 0, seq + 1)
+    return Result::Ok(record)
+}
+
+fn record_decrypt(state: RecordState, record: List<Int>) -> Result<Plaintext, String> {
+    let seq = state.seq[0]
+    let plain = record_decrypt_at(state.keys, seq, record)?
+    set_at(state.seq, 0, seq + 1)
+    return Result::Ok(plain)
+}
+
+fn alert_payload(level: Int, description: Int) -> Result<List<Int>, String> {
+    if level != 1 && level != 2 {
+        return Result::Err("tls: alert level must be warning (1) or fatal (2)")
+    }
+    if description < 0 || description > 255 {
+        return Result::Err("tls: alert description out of range")
+    }
+    return Result::Ok([level, description])
+}
+
+fn decode_alert(plain: Plaintext) -> Result<Alert, String> {
+    if plain.inner_type != 21 {
+        return Result::Err("tls: record is not an alert")
+    }
+    if len(plain.content) != 2 {
+        return Result::Err("tls: alert payload must be 2 bytes")
+    }
+    let level = plain.content[0]
+    if level != 1 && level != 2 {
+        return Result::Err("tls: invalid alert level")
+    }
+    return Result::Ok(Alert { level: level, description: plain.content[1] })
+}
+
+fn record_send_alert(
+    state: RecordState,
+    level: Int,
+    description: Int,
+) -> Result<List<Int>, String> {
+    let payload = alert_payload(level, description)?
+    return record_encrypt(state, content_type_alert(), payload, 0)
+}
+
+fn record_close_notify(state: RecordState) -> Result<List<Int>, String> {
+    return record_send_alert(state, 1, 0)
+}
+
+fn record_fatal_alert(state: RecordState, description: Int) -> Result<List<Int>, String> {
+    return record_send_alert(state, 2, description)
+}
+
+// ---- key schedule (RFC 8446 section 7.1, SHA-256) ----
+fn empty_hash() -> List<Int> {
+    return c::sha256([])
+}
+
+fn hkdf_expand_label(
+    secret: List<Int>,
+    label: String,
+    context: List<Int>,
+    length: Int,
+) -> Result<List<Int>, String> {
+    let full = "tls13 " + label
+    if len(full) > 255 {
+        return Result::Err("tls: hkdf label too long")
+    }
+    if len(context) > 255 {
+        return Result::Err("tls: hkdf context too long")
+    }
+    if length < 0 || length > 65535 {
+        return Result::Err("tls: hkdf length out of range")
+    }
+    var info: List<Int> = []
+    push_u16(info, length)
+    push_u8(info, len(full))
+    push_ascii(info, full)
+    push_u8(info, len(context))
+    push_bytes(info, context)
+    return c::hkdf_expand(secret, info, length)
+}
+
+fn derive_secret(
+    secret: List<Int>,
+    label: String,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return hkdf_expand_label(secret, label, transcript_hash, 32)
+}
+
+/// Early Secret = HKDF-Extract(0, PSK). An empty PSK means 32 zero bytes.
+fn early_secret(psk: List<Int>) -> List<Int> {
+    var material = psk
+    if len(material) == 0 {
+        material = zeros(32)
+    }
+    return c::hkdf_extract(zeros(32), material)
+}
+
+fn derived_secret(secret: List<Int>) -> Result<List<Int>, String> {
+    return derive_secret(secret, "derived", empty_hash())
+}
+
+fn handshake_secret(early: List<Int>, ecdhe_shared: List<Int>) -> Result<List<Int>, String> {
+    if len(ecdhe_shared) == 0 {
+        return Result::Err("tls: empty ECDHE shared secret")
+    }
+    let salt = derived_secret(early)?
+    return Result::Ok(c::hkdf_extract(salt, ecdhe_shared))
+}
+
+fn master_secret(handshake: List<Int>) -> Result<List<Int>, String> {
+    let salt = derived_secret(handshake)?
+    return Result::Ok(c::hkdf_extract(salt, zeros(32)))
+}
+
+fn client_handshake_traffic_secret(
+    handshake: List<Int>,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return derive_secret(handshake, "c hs traffic", transcript_hash)
+}
+
+fn server_handshake_traffic_secret(
+    handshake: List<Int>,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return derive_secret(handshake, "s hs traffic", transcript_hash)
+}
+
+fn client_application_traffic_secret(
+    master: List<Int>,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return derive_secret(master, "c ap traffic", transcript_hash)
+}
+
+fn server_application_traffic_secret(
+    master: List<Int>,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return derive_secret(master, "s ap traffic", transcript_hash)
+}
+
+fn exporter_master_secret(
+    master: List<Int>,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return derive_secret(master, "exp master", transcript_hash)
+}
+
+fn resumption_master_secret(
+    master: List<Int>,
+    transcript_hash: List<Int>,
+) -> Result<List<Int>, String> {
+    return derive_secret(master, "res master", transcript_hash)
+}
+
+/// Resumption PSK from the resumption master secret and a ticket nonce.
+fn resumption_psk(res_master: List<Int>, ticket_nonce: List<Int>) -> Result<List<Int>, String> {
+    return hkdf_expand_label(res_master, "resumption", ticket_nonce, 32)
+}
+
+fn finished_key(base_key: List<Int>) -> Result<List<Int>, String> {
+    return hkdf_expand_label(base_key, "finished", [], 32)
+}
+
+fn verify_data(base_key: List<Int>, transcript_hash: List<Int>) -> Result<List<Int>, String> {
+    let key = finished_key(base_key)?
+    return Result::Ok(c::hmac_sha256(key, transcript_hash))
+}
+
+/// Traffic key and IV for AEAD_AES_128_GCM (16-byte key, 12-byte IV).
+fn traffic_keys(secret: List<Int>) -> Result<TrafficKeys, String> {
+    if len(secret) != 32 {
+        return Result::Err("tls: traffic secret must be 32 bytes")
+    }
+    let key = hkdf_expand_label(secret, "key", [], 16)?
+    let iv = hkdf_expand_label(secret, "iv", [], 12)?
+    return Result::Ok(TrafficKeys { secret: secret, key: key, iv: iv })
+}
+
+// ---- extensions ----
+fn extension_type_server_name() -> Int {
+    return 0
+}
+
+fn extension_type_supported_groups() -> Int {
+    return 10
+}
+
+fn extension_type_signature_algorithms() -> Int {
+    return 13
+}
+
+fn extension_type_alpn() -> Int {
+    return 16
+}
+
+fn extension_type_pre_shared_key() -> Int {
+    return 41
+}
+
+fn extension_type_supported_versions() -> Int {
+    return 43
+}
+
+fn extension_type_key_share() -> Int {
+    return 51
+}
+
+struct Extension {
+    kind: Int,
+    data: List<Int>,
+}
+
+struct KeyShareEntry {
+    group: Int,
+    key_exchange: List<Int>,
+}
+
+struct PreSharedKeyStub {
+    identity_count: Int,
+    binder_count: Int,
+}
+
+fn encode_extension(ext: Extension) -> Result<List<Int>, String> {
+    if len(ext.data) > 65535 {
+        return Result::Err("tls: extension data too long")
+    }
+    var out: List<Int> = []
+    push_u16(out, ext.kind)
+    push_u16(out, len(ext.data))
+    push_bytes(out, ext.data)
+    return Result::Ok(out)
+}
+
+fn encode_extensions(exts: List<Extension>) -> Result<List<Int>, String> {
+    var body: List<Int> = []
+    var i = 0
+    while i < len(exts) {
+        let one = encode_extension(exts[i])?
+        push_bytes(body, one)
+        i = i + 1
+    }
+    if len(body) > 65535 {
+        return Result::Err("tls: extensions block too long")
+    }
+    var out: List<Int> = []
+    push_u16(out, len(body))
+    push_bytes(out, body)
+    return Result::Ok(out)
+}
+
+fn read_extensions(r: Reader) -> Result<List<Extension>, String> {
+    let raw = read_vec_u16(r)?
+    let er = reader_new(raw)
+    var out: List<Extension> = []
+    while reader_remaining(er) > 0 {
+        let kind = read_u16(er)?
+        let data = read_vec_u16(er)?
+        push(out, Extension { kind: kind, data: data })
+    }
+    return Result::Ok(out)
+}
+
+fn find_extension(exts: List<Extension>, kind: Int) -> Option<Extension> {
+    var i = 0
+    while i < len(exts) {
+        if exts[i].kind == kind {
+            return Option::Some(exts[i])
+        }
+        i = i + 1
+    }
+    return Option::None
+}
+
+fn extension_server_name_host(host: String) -> Extension {
+    var entry: List<Int> = []
+    push_u8(entry, 0)
+    let bytes = c::bytes_from_string(host)
+    push_u16(entry, len(bytes))
+    push_bytes(entry, bytes)
+    var data: List<Int> = []
+    push_u16(data, len(entry))
+    push_bytes(data, entry)
+    return Extension { kind: extension_type_server_name(), data: data }
+}
+
+fn parse_server_name(data: List<Int>) -> Result<String, String> {
+    let r = reader_new(data)
+    let list = read_vec_u16(r)?
+    expect_end(r)?
+    let lr = reader_new(list)
+    var host = ""
+    var first = true
+    while reader_remaining(lr) > 0 {
+        let kind = read_u8(lr)?
+        let name = read_vec_u16(lr)?
+        if kind == 0 && first {
+            host = ascii_to_string(name)
+            first = false
+        }
+    }
+    if first {
+        return Result::Err("tls: server_name extension has no host_name")
+    }
+    return Result::Ok(host)
+}
+
+fn extension_alpn_protocols(protocols: List<String>) -> Result<Extension, String> {
+    if len(protocols) == 0 {
+        return Result::Err("tls: ALPN protocol list is empty")
+    }
+    var body: List<Int> = []
+    var i = 0
+    while i < len(protocols) {
+        let bytes = c::bytes_from_string(protocols[i])
+        if len(bytes) == 0 || len(bytes) > 255 {
+            return Result::Err("tls: ALPN protocol name length out of range")
+        }
+        push_u8(body, len(bytes))
+        push_bytes(body, bytes)
+        i = i + 1
+    }
+    var data: List<Int> = []
+    push_u16(data, len(body))
+    push_bytes(data, body)
+    return Result::Ok(Extension { kind: extension_type_alpn(), data: data })
+}
+
+fn parse_alpn(data: List<Int>) -> Result<List<String>, String> {
+    let r = reader_new(data)
+    let body = read_vec_u16(r)?
+    expect_end(r)?
+    let pr = reader_new(body)
+    var out: List<String> = []
+    while reader_remaining(pr) > 0 {
+        let name = read_vec_u8(pr)?
+        if len(name) == 0 {
+            return Result::Err("tls: empty ALPN protocol name")
+        }
+        push(out, ascii_to_string(name))
+    }
+    if len(out) == 0 {
+        return Result::Err("tls: ALPN list is empty")
+    }
+    return Result::Ok(out)
+}
+
+fn extension_supported_versions_client(versions: List<Int>) -> Result<Extension, String> {
+    if len(versions) == 0 || len(versions) > 127 {
+        return Result::Err("tls: supported_versions list length out of range")
+    }
+    var data: List<Int> = []
+    push_u8(data, len(versions) * 2)
+    var i = 0
+    while i < len(versions) {
+        push_u16(data, versions[i])
+        i = i + 1
+    }
+    return Result::Ok(Extension { kind: extension_type_supported_versions(), data: data })
+}
+
+fn extension_supported_versions_server(version: Int) -> Extension {
+    return Extension {
+        kind: extension_type_supported_versions(),
+        data: [version / 256 % 256, version % 256],
+    }
+}
+
+fn parse_supported_versions_client(data: List<Int>) -> Result<List<Int>, String> {
+    let r = reader_new(data)
+    let n = read_u8(r)?
+    if n % 2 != 0 {
+        return Result::Err("tls: supported_versions length is odd")
+    }
+    let body = read_bytes(r, n)?
+    expect_end(r)?
+    if len(body) == 0 {
+        return Result::Err("tls: supported_versions list is empty")
+    }
+    var out: List<Int> = []
+    var i = 0
+    while i < len(body) {
+        push(out, body[i] * 256 + body[i + 1])
+        i = i + 2
+    }
+    return Result::Ok(out)
+}
+
+fn parse_supported_versions_server(data: List<Int>) -> Result<Int, String> {
+    if len(data) != 2 {
+        return Result::Err("tls: server supported_versions must be 2 bytes")
+    }
+    return Result::Ok(data[0] * 256 + data[1])
+}
+
+fn extension_u16_list(kind: Int, values: List<Int>) -> Result<Extension, String> {
+    var body: List<Int> = []
+    var i = 0
+    while i < len(values) {
+        push_u16(body, values[i])
+        i = i + 1
+    }
+    if len(body) > 65535 {
+        return Result::Err("tls: extension list too long")
+    }
+    var data: List<Int> = []
+    push_u16(data, len(body))
+    push_bytes(data, body)
+    return Result::Ok(Extension { kind: kind, data: data })
+}
+
+fn extension_supported_groups(groups: List<Int>) -> Result<Extension, String> {
+    return extension_u16_list(extension_type_supported_groups(), groups)
+}
+
+fn extension_signature_algorithms_list(algs: List<Int>) -> Result<Extension, String> {
+    return extension_u16_list(extension_type_signature_algorithms(), algs)
+}
+
+fn parse_u16_list(data: List<Int>) -> Result<List<Int>, String> {
+    let r = reader_new(data)
+    let body = read_vec_u16(r)?
+    expect_end(r)?
+    if len(body) % 2 != 0 {
+        return Result::Err("tls: u16 list length is odd")
+    }
+    var out: List<Int> = []
+    var i = 0
+    while i < len(body) {
+        push(out, body[i] * 256 + body[i + 1])
+        i = i + 2
+    }
+    return Result::Ok(out)
+}
+
+fn extension_key_share_client(group: Int, key: List<Int>) -> Result<Extension, String> {
+    if len(key) > 65535 {
+        return Result::Err("tls: key share too long")
+    }
+    var entry: List<Int> = []
+    push_u16(entry, group)
+    push_u16(entry, len(key))
+    push_bytes(entry, key)
+    var data: List<Int> = []
+    push_u16(data, len(entry))
+    push_bytes(data, entry)
+    return Result::Ok(Extension { kind: extension_type_key_share(), data: data })
+}
+
+fn extension_key_share_server(group: Int, key: List<Int>) -> Result<Extension, String> {
+    if len(key) > 65535 {
+        return Result::Err("tls: key share too long")
+    }
+    var data: List<Int> = []
+    push_u16(data, group)
+    push_u16(data, len(key))
+    push_bytes(data, key)
+    return Result::Ok(Extension { kind: extension_type_key_share(), data: data })
+}
+
+fn parse_client_key_share(data: List<Int>) -> Result<List<KeyShareEntry>, String> {
+    let r = reader_new(data)
+    let body = read_vec_u16(r)?
+    expect_end(r)?
+    let kr = reader_new(body)
+    var out: List<KeyShareEntry> = []
+    while reader_remaining(kr) > 0 {
+        let group = read_u16(kr)?
+        let key = read_vec_u16(kr)?
+        push(out, KeyShareEntry { group: group, key_exchange: key })
+    }
+    if len(out) == 0 {
+        return Result::Err("tls: key_share list is empty")
+    }
+    return Result::Ok(out)
+}
+
+fn parse_server_key_share(data: List<Int>) -> Result<KeyShareEntry, String> {
+    let r = reader_new(data)
+    let group = read_u16(r)?
+    let key = read_vec_u16(r)?
+    expect_end(r)?
+    return Result::Ok(KeyShareEntry { group: group, key_exchange: key })
+}
+
+/// key_share in HelloRetryRequest carries one selected_group uint16.
+fn extension_hello_retry_key_share(selected_group: Int) -> Extension {
+    return Extension {
+        kind: extension_type_key_share(),
+        data: [selected_group / 256 % 256, selected_group % 256],
+    }
+}
+
+fn parse_hello_retry_key_share(data: List<Int>) -> Result<Int, String> {
+    if len(data) != 2 {
+        return Result::Err("tls: HelloRetryRequest key_share must be 2 bytes")
+    }
+    return Result::Ok(data[0] * 256 + data[1])
+}
+
+/// Decode stub for the pre_shared_key extension: it can parse the outer
+/// identity and binder vectors, but the handshake does not use PSK.
+fn parse_pre_shared_key_stub(data: List<Int>) -> Result<PreSharedKeyStub, String> {
+    let r = reader_new(data)
+    let ids = read_vec_u16(r)?
+    let ir = reader_new(ids)
+    var id_count = 0
+    while reader_remaining(ir) > 0 {
+        let identity = read_vec_u16(ir)?
+        if len(identity) == 0 {
+            return Result::Err("tls: empty PSK identity")
+        }
+        let age = read_u32(ir)?
+        if age < 0 {
+            return Result::Err("tls: bad PSK obfuscated_ticket_age")
+        }
+        id_count = id_count + 1
+    }
+    let binders = read_vec_u16(r)?
+    expect_end(r)?
+    let br = reader_new(binders)
+    var binder_count = 0
+    while reader_remaining(br) > 0 {
+        let binder = read_vec_u8(br)?
+        if len(binder) < 32 {
+            return Result::Err("tls: PSK binder shorter than 32 bytes")
+        }
+        binder_count = binder_count + 1
+    }
+    if id_count == 0 || binder_count == 0 {
+        return Result::Err("tls: pre_shared_key has no identities or binders")
+    }
+    return Result::Ok(PreSharedKeyStub { identity_count: id_count, binder_count: binder_count })
+}
+
+// ---- handshake messages ----
+fn handshake_client_hello() -> Int {
+    return 1
+}
+
+fn handshake_server_hello() -> Int {
+    return 2
+}
+
+fn handshake_new_session_ticket() -> Int {
+    return 4
+}
+
+fn handshake_encrypted_extensions() -> Int {
+    return 8
+}
+
+fn handshake_certificate() -> Int {
+    return 11
+}
+
+fn handshake_certificate_verify() -> Int {
+    return 15
+}
+
+fn handshake_finished() -> Int {
+    return 20
+}
+
+fn handshake_key_update() -> Int {
+    return 24
+}
+
+fn handshake_message_hash() -> Int {
+    return 254
+}
+
+struct HandshakeMessage {
+    kind: Int,
+    body: List<Int>,
+}
+
+struct ClientHello {
+    hello_random: List<Int>,
+    session_id: List<Int>,
+    cipher_suites: List<Int>,
+    compression_methods: List<Int>,
+    extensions: List<Extension>,
+}
+
+struct ServerHello {
+    hello_random: List<Int>,
+    session_id_echo: List<Int>,
+    cipher_suite: Int,
+    compression_method: Int,
+    extensions: List<Extension>,
+}
+
+struct EncryptedExtensions {
+    extensions: List<Extension>,
+}
+
+struct CertificateEntry {
+    cert_data: List<Int>,
+    extensions: List<Extension>,
+}
+
+struct CertificateMessage {
+    request_context: List<Int>,
+    entries: List<CertificateEntry>,
+}
+
+struct CertificateVerify {
+    algorithm: Int,
+    signature: List<Int>,
+}
+
+struct Finished {
+    verify_data: List<Int>,
+}
+
+struct NewSessionTicket {
+    ticket_lifetime: Int,
+    ticket_age_add: Int,
+    ticket_nonce: List<Int>,
+    ticket: List<Int>,
+    extensions: List<Extension>,
+}
+
+struct KeyUpdate {
+    request_update: Int,
+}
+
+fn encode_handshake(kind: Int, body: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    push_u8(out, kind)
+    push_u24(out, len(body))
+    push_bytes(out, body)
+    return out
+}
+
+fn decode_handshake(bytes: List<Int>) -> Result<HandshakeMessage, String> {
+    if len(bytes) < 4 {
+        return Result::Err("tls: truncated handshake message")
+    }
+    let kind = bytes[0]
+    let body_len = bytes[1] * 65536 + bytes[2] * 256 + bytes[3]
+    if body_len > len(bytes) - 4 {
+        return Result::Err("tls: truncated handshake message")
+    }
+    if body_len < len(bytes) - 4 {
+        return Result::Err("tls: trailing bytes after handshake message")
+    }
+    return Result::Ok(HandshakeMessage { kind: kind, body: slice(bytes, 4, len(bytes)) })
+}
+
+fn hello_retry_request_random() -> List<Int> {
+    return c::hex_decode("cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c").unwrap()
+}
+
+fn is_hello_retry_request(sh: ServerHello) -> Bool {
+    return c::constant_time_eq(sh.hello_random, hello_retry_request_random())
+}
+
+fn encode_client_hello(ch: ClientHello) -> Result<List<Int>, String> {
+    if len(ch.hello_random) != 32 {
+        return Result::Err("tls: ClientHello hello_random must be 32 bytes")
+    }
+    if len(ch.session_id) > 32 {
+        return Result::Err("tls: session id too long")
+    }
+    if len(ch.cipher_suites) == 0 || len(ch.cipher_suites) % 2 != 0 || len(ch.cipher_suites) > 65534 {
+        return Result::Err("tls: cipher suites length out of range")
+    }
+    if len(ch.compression_methods) == 0 || len(ch.compression_methods) > 255 {
+        return Result::Err("tls: compression methods length out of range")
+    }
+    var body: List<Int> = []
+    push_u16(body, 771)
+    push_bytes(body, ch.hello_random)
+    push_u8(body, len(ch.session_id))
+    push_bytes(body, ch.session_id)
+    push_u16(body, len(ch.cipher_suites))
+    push_bytes(body, ch.cipher_suites)
+    push_u8(body, len(ch.compression_methods))
+    push_bytes(body, ch.compression_methods)
+    let exts = encode_extensions(ch.extensions)?
+    push_bytes(body, exts)
+    return Result::Ok(encode_handshake(handshake_client_hello(), body))
+}
+
+fn decode_client_hello(bytes: List<Int>) -> Result<ClientHello, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_client_hello() {
+        return Result::Err("tls: message is not a ClientHello")
+    }
+    let r = reader_new(msg.body)
+    let version = read_u16(r)?
+    if version != 771 {
+        return Result::Err("tls: ClientHello legacy_version must be 0x0303")
+    }
+    let hello_random = read_bytes(r, 32)?
+    let session_id = read_vec_u8(r)?
+    if len(session_id) > 32 {
+        return Result::Err("tls: session id too long")
+    }
+    let cipher_suites = read_vec_u16(r)?
+    if len(cipher_suites) == 0 || len(cipher_suites) % 2 != 0 {
+        return Result::Err("tls: cipher suites length out of range")
+    }
+    let compression = read_vec_u8(r)?
+    if len(compression) == 0 {
+        return Result::Err("tls: compression methods list is empty")
+    }
+    let exts = read_extensions(r)?
+    expect_end(r)?
+    return Result::Ok(
+        ClientHello {
+            hello_random: hello_random,
+            session_id: session_id,
+            cipher_suites: cipher_suites,
+            compression_methods: compression,
+            extensions: exts,
+        },
+    )
+}
+
+fn encode_server_hello(sh: ServerHello) -> Result<List<Int>, String> {
+    if len(sh.hello_random) != 32 {
+        return Result::Err("tls: ServerHello hello_random must be 32 bytes")
+    }
+    if len(sh.session_id_echo) > 32 {
+        return Result::Err("tls: session id too long")
+    }
+    if sh.cipher_suite < 0 || sh.cipher_suite > 65535 {
+        return Result::Err("tls: cipher suite out of range")
+    }
+    if sh.compression_method < 0 || sh.compression_method > 255 {
+        return Result::Err("tls: compression method out of range")
+    }
+    var body: List<Int> = []
+    push_u16(body, 771)
+    push_bytes(body, sh.hello_random)
+    push_u8(body, len(sh.session_id_echo))
+    push_bytes(body, sh.session_id_echo)
+    push_u16(body, sh.cipher_suite)
+    push_u8(body, sh.compression_method)
+    let exts = encode_extensions(sh.extensions)?
+    push_bytes(body, exts)
+    return Result::Ok(encode_handshake(handshake_server_hello(), body))
+}
+
+fn decode_server_hello(bytes: List<Int>) -> Result<ServerHello, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_server_hello() {
+        return Result::Err("tls: message is not a ServerHello")
+    }
+    let r = reader_new(msg.body)
+    let version = read_u16(r)?
+    if version != 771 {
+        return Result::Err("tls: ServerHello legacy_version must be 0x0303")
+    }
+    let hello_random = read_bytes(r, 32)?
+    let session_id = read_vec_u8(r)?
+    if len(session_id) > 32 {
+        return Result::Err("tls: session id too long")
+    }
+    let suite = read_u16(r)?
+    let compression = read_u8(r)?
+    let exts = read_extensions(r)?
+    expect_end(r)?
+    return Result::Ok(
+        ServerHello {
+            hello_random: hello_random,
+            session_id_echo: session_id,
+            cipher_suite: suite,
+            compression_method: compression,
+            extensions: exts,
+        },
+    )
+}
+
+fn encode_encrypted_extensions(ee: EncryptedExtensions) -> Result<List<Int>, String> {
+    let body = encode_extensions(ee.extensions)?
+    return Result::Ok(encode_handshake(handshake_encrypted_extensions(), body))
+}
+
+fn decode_encrypted_extensions(bytes: List<Int>) -> Result<EncryptedExtensions, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_encrypted_extensions() {
+        return Result::Err("tls: message is not EncryptedExtensions")
+    }
+    let r = reader_new(msg.body)
+    let exts = read_extensions(r)?
+    expect_end(r)?
+    return Result::Ok(EncryptedExtensions { extensions: exts })
+}
+
+fn encode_certificate(cert: CertificateMessage) -> Result<List<Int>, String> {
+    if len(cert.request_context) > 255 {
+        return Result::Err("tls: certificate request_context too long")
+    }
+    var list: List<Int> = []
+    var i = 0
+    while i < len(cert.entries) {
+        let entry = cert.entries[i]
+        if len(entry.cert_data) > 16777215 {
+            return Result::Err("tls: certificate entry too long")
+        }
+        push_u24(list, len(entry.cert_data))
+        push_bytes(list, entry.cert_data)
+        let exts = encode_extensions(entry.extensions)?
+        push_bytes(list, exts)
+        i = i + 1
+    }
+    if len(list) > 16777215 {
+        return Result::Err("tls: certificate list too long")
+    }
+    var body: List<Int> = []
+    push_u8(body, len(cert.request_context))
+    push_bytes(body, cert.request_context)
+    push_u24(body, len(list))
+    push_bytes(body, list)
+    return Result::Ok(encode_handshake(handshake_certificate(), body))
+}
+
+fn decode_certificate(bytes: List<Int>) -> Result<CertificateMessage, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_certificate() {
+        return Result::Err("tls: message is not a Certificate")
+    }
+    let r = reader_new(msg.body)
+    let context = read_vec_u8(r)?
+    let list = read_vec_u24(r)?
+    expect_end(r)?
+    let lr = reader_new(list)
+    var entries: List<CertificateEntry> = []
+    while reader_remaining(lr) > 0 {
+        let cert_data = read_vec_u24(lr)?
+        let exts = read_extensions(lr)?
+        push(entries, CertificateEntry { cert_data: cert_data, extensions: exts })
+    }
+    return Result::Ok(CertificateMessage { request_context: context, entries: entries })
+}
+
+fn encode_certificate_verify(cv: CertificateVerify) -> Result<List<Int>, String> {
+    if cv.algorithm < 0 || cv.algorithm > 65535 {
+        return Result::Err("tls: signature algorithm out of range")
+    }
+    if len(cv.signature) > 65535 {
+        return Result::Err("tls: signature too long")
+    }
+    var body: List<Int> = []
+    push_u16(body, cv.algorithm)
+    push_u16(body, len(cv.signature))
+    push_bytes(body, cv.signature)
+    return Result::Ok(encode_handshake(handshake_certificate_verify(), body))
+}
+
+fn decode_certificate_verify(bytes: List<Int>) -> Result<CertificateVerify, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_certificate_verify() {
+        return Result::Err("tls: message is not a CertificateVerify")
+    }
+    let r = reader_new(msg.body)
+    let algorithm = read_u16(r)?
+    let signature = read_vec_u16(r)?
+    expect_end(r)?
+    return Result::Ok(CertificateVerify { algorithm: algorithm, signature: signature })
+}
+
+fn encode_finished(fin: Finished) -> Result<List<Int>, String> {
+    if len(fin.verify_data) != 32 {
+        return Result::Err("tls: Finished verify_data must be 32 bytes (SHA-256)")
+    }
+    return Result::Ok(encode_handshake(handshake_finished(), fin.verify_data))
+}
+
+fn decode_finished(bytes: List<Int>) -> Result<Finished, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_finished() {
+        return Result::Err("tls: message is not Finished")
+    }
+    if len(msg.body) != 32 {
+        return Result::Err("tls: Finished verify_data must be 32 bytes (SHA-256)")
+    }
+    return Result::Ok(Finished { verify_data: msg.body })
+}
+
+fn encode_new_session_ticket(nst: NewSessionTicket) -> Result<List<Int>, String> {
+    if nst.ticket_lifetime < 0 || nst.ticket_age_add < 0 {
+        return Result::Err("tls: NewSessionTicket field out of range")
+    }
+    if len(nst.ticket_nonce) > 255 {
+        return Result::Err("tls: ticket_nonce too long")
+    }
+    if len(nst.ticket) == 0 || len(nst.ticket) > 65535 {
+        return Result::Err("tls: ticket length out of range")
+    }
+    var body: List<Int> = []
+    push_u32(body, nst.ticket_lifetime)
+    push_u32(body, nst.ticket_age_add)
+    push_u8(body, len(nst.ticket_nonce))
+    push_bytes(body, nst.ticket_nonce)
+    push_u16(body, len(nst.ticket))
+    push_bytes(body, nst.ticket)
+    let exts = encode_extensions(nst.extensions)?
+    push_bytes(body, exts)
+    return Result::Ok(encode_handshake(handshake_new_session_ticket(), body))
+}
+
+fn decode_new_session_ticket(bytes: List<Int>) -> Result<NewSessionTicket, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_new_session_ticket() {
+        return Result::Err("tls: message is not NewSessionTicket")
+    }
+    let r = reader_new(msg.body)
+    let lifetime = read_u32(r)?
+    let age_add = read_u32(r)?
+    let nonce = read_vec_u8(r)?
+    let ticket = read_vec_u16(r)?
+    let exts = read_extensions(r)?
+    expect_end(r)?
+    return Result::Ok(
+        NewSessionTicket {
+            ticket_lifetime: lifetime,
+            ticket_age_add: age_add,
+            ticket_nonce: nonce,
+            ticket: ticket,
+            extensions: exts,
+        },
+    )
+}
+
+fn encode_key_update(ku: KeyUpdate) -> Result<List<Int>, String> {
+    if ku.request_update != 0 && ku.request_update != 1 {
+        return Result::Err("tls: invalid key update request")
+    }
+    return Result::Ok(encode_handshake(handshake_key_update(), [ku.request_update]))
+}
+
+fn decode_key_update(bytes: List<Int>) -> Result<KeyUpdate, String> {
+    let msg = decode_handshake(bytes)?
+    if msg.kind != handshake_key_update() {
+        return Result::Err("tls: message is not KeyUpdate")
+    }
+    if len(msg.body) != 1 {
+        return Result::Err("tls: bad KeyUpdate length")
+    }
+    let req = msg.body[0]
+    if req != 0 && req != 1 {
+        return Result::Err("tls: invalid key update request")
+    }
+    return Result::Ok(KeyUpdate { request_update: req })
+}
+
+// ---- transcript hash ----
+struct Transcript {
+    bytes: List<Int>,
+}
+
+fn transcript_new() -> Transcript {
+    return Transcript { bytes: [] }
+}
+
+fn transcript_update(t: Transcript, message: List<Int>) {
+    var i = 0
+    while i < len(message) {
+        push(t.bytes, message[i] % 256)
+        i = i + 1
+    }
+}
+
+fn transcript_hash(t: Transcript) -> List<Int> {
+    return c::sha256(t.bytes)
+}
+
+/// Synthetic message_hash = HandshakeType(254) || uint24(32) || Hash(ClientHello1).
+fn transcript_message_hash(client_hello: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    push_u8(out, handshake_message_hash())
+    push_u24(out, 32)
+    let h = c::sha256(client_hello)
+    push_bytes(out, h)
+    return out
+}
+
+/// Replace the current transcript (ClientHello1) with message_hash and then
+/// append the HelloRetryRequest message. RFC 8446 section 4.4.1.
+fn transcript_add_hello_retry_request(
+    t: Transcript,
+    hrr_message: List<Int>,
+) -> Result<Bool, String> {
+    if len(t.bytes) == 0 {
+        return Result::Err("tls: empty transcript for HelloRetryRequest")
+    }
+    let mh = transcript_message_hash(t.bytes)
+    while len(t.bytes) > 0 {
+        remove_at(t.bytes, len(t.bytes) - 1)
+    }
+    var i = 0
+    while i < len(mh) {
+        push(t.bytes, mh[i] % 256)
+        i = i + 1
+    }
+    transcript_update(t, hrr_message)
+    return Result::Ok(true)
+}

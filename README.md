@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.36.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.37.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -209,6 +209,16 @@ from one codebase.
 > messages, certificate parsing and signature verification remain. Phone-width
 > long hashes and records now wrap, with a `check_site.mjs` rule that fails a
 > long unbreakable string outside code/pre/table or a broken wrap rule.
+> v0.37 adds the TLS 1.3 handshake layer in `std/tls` on top of `std/crypto`:
+> record protection, the key schedule, handshake message and extension codecs,
+> transcript hashing and HelloRetryRequest. `npm run test:tls` checks 181
+> assertions against RFC 8448 simple 1-RTT and HelloRetryRequest traces,
+> byte-for-byte encrypted records and Finished for both sides, plus negative
+> record tests. The new `docs/tls.html` page decodes a recorded handshake and
+> gives an honest status: no certificate parsing, no public-key signature
+> verification, no trust store, no P-256 ECDH, and no `https://` in `std/http`.
+> The phone-width fix lets `.tool-head .label` wrap on narrow screens and
+> `check_site.mjs` now fails a nowrap label/meta without a narrow override.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -495,7 +505,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.36.0)
+## What works today (v0.37.0)
 
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
@@ -522,10 +532,33 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `velith-pbkdf2-sha256$2000$salt$hash`; the old v0.35
   `velith-sha256$1000$...` format is legacy; HMAC-SHA256 API request signer)
   and the native transcript in `examples/crypto/transcript.txt`. Velith is
-  still not a TLS client: no record layer, handshake messages, certificate
-  parsing or public-key signature verification, no SHA-1, no Argon2/scrypt,
-  and no secure memory zeroing. See `compiler/tests/v035.test.ts` and
-  `compiler/tests/v036.test.ts`.
+  still not a complete TLS client: v0.37 adds `std/tls` with the record layer
+  and handshake messages, but there is still no certificate parsing,
+  public-key signature verification or trust store, and `std/http` cannot do
+  HTTPS. No SHA-1, no Argon2/scrypt and no secure memory zeroing. See
+  `compiler/tests/v035.test.ts` and `compiler/tests/v036.test.ts`.
+- TLS 1.3 handshake layer (v0.37): `std/tls` (`stdlib/tls.vel`) is pure Velith
+  on top of `std/crypto` with no network code: TLSCiphertext framing, inner
+  content type and optional padding, nonce = IV XOR sequence, per-direction
+  sequence numbers that fail closed instead of wrapping, alerts including
+  `close_notify`, and typed errors with no partial plaintext on tag failure;
+  the SHA-256 key schedule with exact `tls13 ` labels (early, derived,
+  handshake, c/s handshake traffic, master, c/s application traffic, exporter
+  and resumption master, resumption PSK, finished key and `verify_data`);
+  ClientHello, ServerHello and HelloRetryRequest, EncryptedExtensions,
+  Certificate, CertificateVerify, Finished, NewSessionTicket and KeyUpdate
+  codecs; supported_versions, supported_groups, signature_algorithms,
+  key_share (X25519 and secp256r1 codec), server_name, ALPN and a
+  pre_shared_key decode stub; transcript hash with HRR `message_hash`.
+  `npm run test:tls` (also part of `npm test`) checks **181 assertions**
+  against RFC 8448 section 3 (simple 1-RTT) and section 5 (HelloRetryRequest),
+  including byte-for-byte encrypted records, Finished for both sides and
+  negative record tests. `docs/tls.html` shows the decoded trace and CSS state
+  machine. Not covered: certificate parsing, public-key signature
+  verification, trust store, P-256 ECDH (the HRR test supplies the RFC shared
+  secret), PSK resumption handshake, KeyUpdate state and AES-GCM usage limits,
+  socket integration and HTTPS in `std/http`; it is not safe to connect
+  anywhere yet. `compiler/tests/v037.test.ts` checks the docs and wiring.
 - Network server loop (v0.34): `std/net::poll(fds, timeout_ms) ->
   Result<List<Int>, String>` waits on a list of socket descriptors and returns
   the readable ones; invalid sockets give `net::poll: invalid socket`, timeout
@@ -780,9 +813,24 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `pbkdf2_hmac_sha256` (RFC 7914) and `random_bytes(n) ->
   Result<List<Int>, String>` from the OS (`/dev/urandom`, limit 1 MiB).
   Tested against FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D,
-  RFC 5869 and RFC 7914 vectors; limits: no TLS client (no record layer,
-  handshake, certificate parsing or public-key signatures), no
+  RFC 5869 and RFC 7914 vectors; limits: no TLS client by itself (no
+  certificate parsing, signature verification or trust store), no
   ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt.
+- `std/tls` (v0.37, C and Wasm, pure Velith on `std/crypto`, no network):
+  record layer (`record_state`, `record_encrypt`, `record_decrypt`,
+  `record_encrypt_at`, `record_decrypt_at`, `record_nonce`,
+  `record_close_notify`, `record_send_alert`, `record_fatal_alert`,
+  `decode_alert`), SHA-256 key schedule (`hkdf_expand_label`,
+  `derive_secret`, `early_secret`, `derived_secret`, `handshake_secret`,
+  `master_secret`, traffic-secret helpers, `finished_key`, `verify_data`,
+  `traffic_keys`, resumption/exporter helpers), handshake codecs
+  (`encode_*`/`decode_*` for ClientHello, ServerHello, EncryptedExtensions,
+  Certificate, CertificateVerify, Finished, NewSessionTicket, KeyUpdate),
+  extension helpers and the transcript + HRR `message_hash` functions.
+  Tested by `npm run test:tls` against RFC 8448 (181 assertions). Limits: no
+  certificate parsing, no public-key signature verification, no trust store,
+  no P-256 ECDH, pre_shared_key decode stub only, no KeyUpdate key rotation
+  or AEAD usage limits, no sockets and no `https://` in `std/http`.
 - `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
   method and path routing, response and JSON helpers, `srv.serve()` with a
@@ -1034,7 +1082,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 | `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/packages/report/` is the v0.18 package CLI with its transcript in `examples/packages/transcript.txt`; `examples/server/` is the v0.33 HTTP todo API with its transcript in `examples/server/transcript.txt`; `examples/playground/` holds playground preset sources) |
 | `packages/` | Source of the published test packages `velith-text` 1.0.0 and `velith-stats` 1.1.0 (v0.18) |
 | `registry/` | Git-backed test registry: `index.json` plus `packages/*.tar.gz` source archives (v0.18) |
-| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel`, `json_file.vel`, `text.vel`, `format.vel`, `time.vel`, `net.vel` and `http.vel` |
+| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel`, `json_file.vel`, `text.vel`, `format.vel`, `time.vel`, `net.vel`, `http.vel`, `crypto.vel` and `tls.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build (bundles `stdlib/` and generates presets from `examples/`) |
@@ -1048,6 +1096,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 
 - [Design system](docs/design-system.html)
 - [HTTP server walkthrough](docs/server.html)
+- [TLS 1.3 handshake layer](docs/tls.html)
 - [Specification index](docs/spec/README.md)
 - [Toolchain and `fmt`/`lint`/`test` rules](docs/spec/07-toolchain.md)
 - [Language overview](docs/spec/01-overview.md)

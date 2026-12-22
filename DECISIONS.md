@@ -2,6 +2,62 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0061: TLS 1.3 handshake layer, fail-closed records and nowrap-label guard (v0.37.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/tls.vel`,
+`scripts/test_tls.mjs`, `scripts/rfc8448_vectors.mjs`, `docs/tls.html`,
+`docs/crypto.html`, `docs/index.html`, `docs/style.css`,
+`scripts/check_site.mjs`, `scripts/check_demos.mjs`, `scripts/built_data.mjs`,
+`compiler/src/modules.ts`, `compiler/src/analysis.ts`,
+`compiler/tests/v037.test.ts`, and spec chapters 06, 07, 13 and 14.
+
+- **The handshake layer is a separate pure module, not a socket client:**
+  `stdlib/tls.vel` imports `std::crypto` and adds TLS 1.3 record, key
+  schedule, codec and transcript functions. It has no net, io or time calls, so
+  it compiles on native C and Wasm and tests need no network. `std::crypto`
+  primitives stay unchanged. Only TLS_AES_128_GCM_SHA256 with SHA-256 is
+  implemented; the AEAD key and IV lengths are fixed at 16 and 12 bytes.
+- **Records fail closed and never wrap silently:** `record_state` keeps a
+  per-direction sequence counter in a one-element list so struct copies share
+  the cell. The counter increments only after a successful encrypt/decrypt, so
+  a failed tag leaves it unchanged and the caller cannot retry on the same
+  state. The Velith Int limit (2^63 - 1) is the cap: at or above it the record
+  functions return `Err("tls: record sequence number exhausted")`, because
+  Velith has no 64-bit unsigned type and wrapping is forbidden. AES-GCM
+  decryption verifies the tag in constant time before padding or inner-type
+  parsing; a failure returns `Err("tls: record authentication failed")` with no
+  plaintext. AES-GCM per-key usage limits (2^24.5 full-size records) and
+  KeyUpdate key rotation are deliberately left out and documented as missing.
+- **HelloRetryRequest is a transcript and message special case:** HRR is
+  detected by the ServerHello random magic value; the transcript helper
+  replaces ClientHello1 with `fe 00 00 20 || SHA-256(ClientHello1)` and then
+  appends HRR, ClientHello2 and ServerHello2. RFC 8448 section 5 switches the
+  key exchange to secp256r1. P-256 ECDH arithmetic is not implemented: the
+  key_share codecs handle secp256r1 as structure, and the HRR test supplies
+  the RFC's published ECDHE shared secret. This is listed in `docs/tls.html`
+  as not covered rather than claimed.
+- **Certificate and CertificateVerify stay opaque on purpose:** the message
+  codecs check framing and lengths only. There is no ASN.1/DER parser, host
+  name matching, chain validation, trust store, or Ed25519/ECDSA/RSA-PSS
+  verification. The page and spec state plainly that the library is not safe
+  to connect anywhere and `std/http` still has no `https://`.
+- **RFC 8448 vectors are hard-coded from the RFC:** `scripts/rfc8448_vectors.mjs`
+  holds the published hex from sections 3 and 5; `scripts/test_tls.mjs` builds
+  a Velith program that re-derives every secret and record and compares
+  181 checks. The only Node crypto use in the test is the published wrapper
+  constant for `message_hash` (`fe000020` plus SHA-256 of ClientHello1),
+  whose hash is hard-coded after checking against the RFC trace. A wrong
+  implementation exits 1.
+- **Nowrap labels must wrap on narrow screens:** `.tool-head .label` keeps
+  `white-space: nowrap` on desktop but wraps below 620 px
+  (`white-space: normal; overflow-wrap: anywhere; max-width: 100%`), and the
+  crypto TLS label is shortened to "TLS 1.3: handshake layer and limits".
+  `scripts/check_site.mjs` scans every `white-space: nowrap` CSS rule that
+  targets `.label` or `.meta`, requires a narrow-width media rule with
+  `white-space: normal`, `overflow-wrap: anywhere` and `max-width: 100%`,
+  and fails any page with a nowrap label/meta longer than 40 characters that
+  has no such override. The check count includes these new rules.
+
 ## D-0060: X25519, AES-GCM, HKDF, PBKDF2, PBKDF2 demo record and phone-width wrap (v0.36.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/crypto.vel`,

@@ -1,12 +1,12 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.36 (D-0050,
-D-0051, D-0057, D-0058, D-0059, D-0060).
+Status: **implemented in v0.13** (D-0036), updated through v0.37 (D-0050,
+D-0051, D-0057, D-0058, D-0059, D-0060, D-0061).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
 `std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in v0.34),
-`std/crypto` (v0.35, TLS primitives in v0.36), the `from_codepoint` built-in and the `examples/todo/`
+`std/crypto` (v0.35, TLS primitives in v0.36), `std/tls` (v0.37 TLS 1.3 handshake layer), the `from_codepoint` built-in and the `examples/todo/`
 CLI app. The registry,
 lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
@@ -232,12 +232,56 @@ PBKDF2-HMAC-SHA256 with 2000 iterations (format
 `velith-sha256$1000$...` format is legacy and not accepted; 2000 iterations
 is a browser-demo cost and not password-grade like Argon2.
 
-Limits: Velith has no TLS client: no record layer, handshake messages,
-certificate parsing, public-key signatures (Ed25519/ECDSA/RSA-PSS) or trust
-store; `std/http` cannot do HTTPS. No ChaCha20-Poly1305, no SHA-1, no
-Argon2/scrypt, no secure memory zeroing. Plan: TLS 1.3 record layer and
-handshake over `std/net`, minimal X.509, signature verification, then interop
-and failure tests against a real local TLS 1.3 server before any HTTPS path.
+Limits: these are primitives; the TLS 1.3 handshake layer is `std/tls`
+(v0.37). No certificate parsing, public-key signatures (Ed25519/ECDSA/RSA-PSS)
+or trust store; `std/http` cannot do HTTPS. No ChaCha20-Poly1305, no SHA-1, no
+Argon2/scrypt, no secure memory zeroing.
+
+## `std/tls` (C and Wasm, pure Velith, v0.37, D-0061)
+
+`import std::tls` loads `stdlib/tls.vel` with default alias `tls`. It
+imports `std::crypto` and has no native built-ins, no network and no Wasm
+restriction. It implements the TLS 1.3 handshake layer for
+TLS_AES_128_GCM_SHA256 and SHA-256:
+
+- record layer: `RecordState`, `RecordKeys`/`TrafficKeys`, `Plaintext`, `Alert`;
+  `record_state`, `record_state_seq`, `record_nonce`,
+  `record_encrypt_at`/`record_encrypt`, `record_decrypt_at`/`record_decrypt`,
+  `record_send_alert`, `record_close_notify`, `record_fatal_alert`,
+  `decode_alert`. Outer type 23, legacy version 0x0303, uint16 length, inner
+  content type plus optional padding, AAD over the 5-byte header, nonce =
+  IV XOR sequence. Sequence numbers are per direction, advance only after
+  success and fail with `tls: record sequence number exhausted` at the Int cap
+  (2^63 - 1) instead of wrapping. A failed tag returns
+  `tls: record authentication failed` with no partial plaintext.
+- key schedule: `hkdf_expand_label`, `derive_secret`, `empty_hash`,
+  `early_secret`, `derived_secret`, `handshake_secret`, `master_secret`,
+  `client_handshake_traffic_secret`, `server_handshake_traffic_secret`,
+  `client_application_traffic_secret`, `server_application_traffic_secret`,
+  `exporter_master_secret`, `resumption_master_secret`, `resumption_psk`,
+  `finished_key`, `verify_data`, `traffic_keys`. Exact RFC 8446 section 7.1
+  labels with the `tls13 ` prefix; `derived` uses SHA-256("") as context and
+  `finished` uses empty context.
+- messages: `encode_`/`decode_` for ClientHello, ServerHello (plus
+  `is_hello_retry_request` and `transcript_message_hash`), EncryptedExtensions,
+  Certificate, CertificateVerify, Finished, NewSessionTicket and KeyUpdate;
+  extension helpers for supported_versions, supported_groups,
+  signature_algorithms, key_share (X25519 and secp256r1 structure), server_name,
+  ALPN and a pre_shared_key decode stub. Certificate and CertificateVerify
+  payloads are opaque bytes.
+- transcript: `Transcript`, `transcript_new`, `transcript_update`,
+  `transcript_hash`, `transcript_add_hello_retry_request` (replaces
+  ClientHello1 with `fe 00 00 20 || SHA-256(ClientHello1)`).
+
+Proof: `scripts/test_tls.mjs` (`npm run test:tls`, also part of `npm test`)
+checks 181 assertions on native against hard-coded RFC 8448 section 3 and
+section 5 vectors: intermediate secrets, Finished verify_data for both sides,
+byte-for-byte encrypted records, message/extension round-trips and negative
+record tests. Not covered: certificate parsing, public-key signature
+verification, trust store, P-256 ECDH computation (the HRR test supplies the
+RFC's published shared secret), P-384/P-521/ffdhe, PSK resumption/0-RTT,
+KeyUpdate key rotation, AES-GCM per-key usage limits, sockets and `https://`
+in `std/http`. `docs/tls.html` shows the decoded trace and honest status.
 
 ## `std/net` and `std/http` (native only, v0.33, poll loop v0.34)
 
@@ -543,7 +587,8 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   planned.
 - `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
 - `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call (including `poll`) and `std/http` use fail with E0401. Their limits are deliberate: single-threaded poll loop, bounded connections (64), a slowloris client can hold a slot until the read timeout, no TLS, no async syntax, one request per connection, no HTTP/1.1 chunked bodies, no WebSockets.
-- `std/crypto` is pure Velith on C and Wasm for SHA-256, HMAC-SHA256, constant-time compare, base64, hex, X25519, AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256; `random_bytes` is native only (`/dev/urandom`, limit 1 MiB) and gives E0401 on Wasm while `import std::crypto` still compiles. Limits: no TLS client (no record layer, handshake messages, certificate parsing or public-key signatures), no ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt, no secure memory zeroing. Tested by `npm run test:crypto` (207 assertions) against published FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors; see `docs/crypto.html`.
+- `std/crypto` is pure Velith on C and Wasm for SHA-256, HMAC-SHA256, constant-time compare, base64, hex, X25519, AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256; `random_bytes` is native only (`/dev/urandom`, limit 1 MiB) and gives E0401 on Wasm while `import std::crypto` still compiles. Limits: primitives only (the TLS handshake layer is `std::tls`), no certificate parsing, public-key signatures or trust store, no ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt, no secure memory zeroing. Tested by `npm run test:crypto` (207 assertions) against published FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors; see `docs/crypto.html`.
+- `std/tls` is pure Velith on C and Wasm (no network) for the TLS 1.3 handshake layer: record layer with fail-closed sequence numbers and typed AEAD errors, SHA-256 key schedule, handshake message/extension codecs and transcript hash with HelloRetryRequest. Tested by `npm run test:tls` (181 assertions against RFC 8448 sections 3 and 5). Limits: no certificate parsing, no public-key signature verification, no trust store, no P-256 ECDH, PSK decode stub only, no KeyUpdate key rotation or AES-GCM usage limits, no sockets, no `https://` in `std/http`; not safe to connect anywhere yet. See `docs/tls.html`.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.
 - Missing object keys still return `Json::Null` (not `Option<Json>`), while
