@@ -13,6 +13,8 @@ function stdlib(): Map<string, string> {
     ["tensor", readFileSync(new URL("../../stdlib/tensor.vel", import.meta.url), "utf8")],
     ["nn", readFileSync(new URL("../../stdlib/nn.vel", import.meta.url), "utf8")],
     ["text", readFileSync(new URL("../../stdlib/text.vel", import.meta.url), "utf8")],
+    ["json", readFileSync(new URL("../../stdlib/json.vel", import.meta.url), "utf8")],
+    ["json_file", readFileSync(new URL("../../stdlib/json_file.vel", import.meta.url), "utf8")],
   ]);
 }
 

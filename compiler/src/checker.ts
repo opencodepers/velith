@@ -1656,6 +1656,8 @@ class Checker {
       insert: { args: [K, V], ret: () => UNIT },
       get: { args: [K], ret: optV },
       get_or: { args: [K, V], ret: () => V },
+      get_or_insert: { args: [K, V], ret: () => V },
+      update: { args: [K, V, { kind: "Fn", params: [V], ret: V }], ret: () => V },
       remove: { args: [K], ret: optV },
       contains: { args: [K], ret: () => BOOL },
       length: { args: [], ret: () => INT },
@@ -1666,7 +1668,7 @@ class Checker {
     };
     const d = desc[mname];
     if (!d) {
-      throw err("E0320", `\`${typeToString(b)}\` has no method \`${mname}\``, e.method.pos, mname.length, "methods of Map: insert, get, get_or, remove, contains, length, is_empty, clear, keys, values");
+      throw err("E0320", `\`${typeToString(b)}\` has no method \`${mname}\``, e.method.pos, mname.length, "methods of Map: insert, get, get_or, get_or_insert, update, remove, contains, length, is_empty, clear, keys, values");
     }
     if (e.args.length !== d.args.length) {
       const n = d.args.length;

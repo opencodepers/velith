@@ -74,7 +74,7 @@ export type IrExpr =
   | { kind: "variant"; enumName: string; variant: string; variantIndex: number; args: IrExpr[]; type: IrType; pos: Pos }
   | { kind: "match"; scrutinee: IrExpr; scrutineeType: IrType; arms: IrMatchArm[]; type: IrType; pos: Pos }
   | { kind: "list"; elems: IrExpr[]; elemType: IrType; type: IrType; pos: Pos }
-  | { kind: "index"; base: IrExpr; index: IrExpr; baseType: IrType; elemType: IrType; type: IrType; pos: Pos }
+  | { kind: "index"; base: IrExpr; index: IrExpr; baseType: IrType; elemType: IrType; type: IrType; pos: Pos; unchecked?: boolean }
   | { kind: "if_expr"; cond: IrExpr; thenExpr: IrExpr; elseExpr: IrExpr; type: IrType; pos: Pos }
   | { kind: "push"; list: IrExpr; value: IrExpr; elemType: IrType; pos: Pos }
   | { kind: "builtin"; name: BuiltinName; args: IrExpr[]; argTypes: IrType[]; type: IrType; pos: Pos }
@@ -89,7 +89,7 @@ export type IrExpr =
   | {
       kind: "collection";
       container: "map" | "set";
-      op: "new" | "insert" | "get" | "get_or" | "remove" | "contains" | "length" | "is_empty" | "clear" | "keys" | "values" | "add" | "to_list";
+      op: "new" | "insert" | "get" | "get_or" | "get_or_insert" | "update" | "remove" | "contains" | "length" | "is_empty" | "clear" | "keys" | "values" | "add" | "to_list";
       base: IrExpr | null;
       args: IrExpr[];
       keyType: IrType;

@@ -7,6 +7,7 @@ import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt,
 import { TENSOR_PREFIX } from "./tensor.ts";
 import { exprType, isListType, listElemType, isMapType, isSetType, mapTypeParts, setElemType, parseFnType } from "./ir.ts";
 import type { BindPattern } from "./ast.ts";
+import { markLoopBounds } from "./loop_bounds.ts";
 import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } from "./types.ts";
 
 const BUILTIN_CALLS = new Set([
@@ -833,5 +834,7 @@ class IrBuilder {
 }
 
 export function buildIr(res: CheckResult): IrModule {
-  return new IrBuilder(res).build();
+  const ir = new IrBuilder(res).build();
+  markLoopBounds(ir);
+  return ir;
 }

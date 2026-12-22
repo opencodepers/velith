@@ -78,6 +78,10 @@ fn rank_words(words: List<String>, counts: Map<String, Int>) {
     }
 }
 
+fn bump_count(n: Int) -> Int {
+    return n + 1
+}
+
 fn analyze(text: String) -> String {
     let counts: Map<String, Int> = Map::new()
     let unique: Set<String> = Set::new()
@@ -88,8 +92,7 @@ fn analyze(text: String) -> String {
         let word = clean_word(parts[i])
         if len(word) > 0 {
             total = total + 1
-            let seen = counts.get_or(word, 0)
-            counts.insert(word, seen + 1)
+            counts.update(word, 0, bump_count)
             if !unique.contains(word) {
                 unique.add(word)
             }

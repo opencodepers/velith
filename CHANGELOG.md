@@ -13,6 +13,47 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.23.0] - 2026-12-22
+
+Pure-text JSON on C and Wasm with a real browser demo, a Wasm GC
+out-of-bounds fix proven by the 1 MB JSON test on both back ends, one-lookup
+Map entry APIs, proven loop bounds-check elimination, and Wasm benchmark
+numbers next to native.
+
+### Added
+
+- `std::json::parse_text(source) -> Result<Json, String>` in `stdlib/json.vel` (v0.23): pure text, works on C and Wasm and in the browser. `json::parse(text)` remains as a compatibility alias for text (the actual module always took text, despite earlier spec wording about a path).
+- Native-only `std::json_file` (`stdlib/json_file.vel`) with `read_text(path) -> Result<String, String>` and `parse_file(path) -> Result<Json, String>`, using `std::io::read_file`; Wasm builds reject it with E0401.
+- `docs/json.html`: browser JSON demo that compiles a Velith program with the real `playground-compiler.js` bundle, runs it as Wasm, passes the textarea text as a `String`, and shows `json::serialize` output or the normal `Result::Err` message.
+- Map entry APIs `m.get_or_insert(key, default) -> V` and `m.update(key, default, fn) -> V` on C and Wasm: one lookup; `update` calls `fn(old)` and stores in place, or inserts `fn(default)` when missing. Capture-free named functions are called directly without allocating a closure box.
+- `compiler/src/loop_bounds.ts`: marks `list[i]` unchecked only for proven `while i < len(list)` loops (same-block mutable `Int i = 0`, final `i = i + 1`, read-only list); C uses `vel_list_at_raw`, Wasm skips the check. C index/len expressions also borrow list variables instead of cloning handles.
+- Wasm benchmark runner `scripts/bench-wasm-run.mjs` and Wasm runtime/size/memory columns in `scripts/bench.mjs` and `docs/benchmarks-data.js`; v0.22.0 -> v0.23.0 table with Wasm next to native on `docs/benchmarks.html`.
+- `compiler/tests/v023.test.ts` (5 tests): Map entry APIs on C/Wasm; proven vs unproven loop bounds with C source checks and OOB traps on C/Wasm; `parse_text`/`parse` pure text on C/Wasm; `json_file` native read/parse and Wasm E0401.
+
+### Fixed
+
+- Wasm `memory access out of bounds` when parsing a 1 MB JSON document: the real cause was a GC safe point running during struct/enum literal evaluation after allocation and tag stamping but before field stores, so GC traced stale bytes as a pointer. Field values are now evaluated into locals before allocation/stamping. The 1 MB generated JSON round-trip test now runs on both C and Wasm (test size unchanged).
+- `wordfreq`/`demos` counts now use `Map.update` instead of `get_or` + `insert`, with identical checksums (`wordfreq tokens=3000000 unique=4096 checksum=14187006`).
+
+### Changed
+
+- `benchmarks/wordfreq.vel`, `benchmarks/matmul.vel`, `benchmarks/jsonparse.vel`, demos (`wordfreq`, `budget`), playground `collections.vel` and Learn examples use the new APIs/pattern; `matmul.vel` uses nested rows plus a pre-transposed B copy and the loop-bounds pattern (C/Node unchanged; layouts now differ, disclosed on the benchmark page). Wasm `jsonparse` embeds the same `bench_input.json` bytes because Wasm has no filesystem; parser and document are the same.
+- Spec chapters 02, 14, 16 and 17, README, TASKS, PROGRESS and DECISIONS (D-0047) updated; version 0.23.0.
+
+### Benchmarks (same machine, baseline v0.22.0; native median of 3, Wasm 1 timed `main()`)
+
+| Task | Velith v0.22 native | Velith v0.23 native | Wasm v0.23 | C v0.23 | Node v0.23 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Matrix multiply | 256.33 ms | 106.48 ms (-58.5%) | 861.98 ms | 93.82 ms | 132.87 ms |
+| Word frequency | 374.89 ms | 334.27 ms (-10.8%) | 18,201.04 ms | 132.38 ms | 274.47 ms |
+| String build and join | 77.35 ms | 76.88 ms (-0.6%) | 106,214.27 ms | 41.41 ms | 82.22 ms |
+| List sort | 7.11 ms | 6.72 ms (-5.5%) | 65.66 ms | 4.96 ms | 44.62 ms |
+| Fibonacci | 454.44 ms | 504.21 ms (+11.0%, VM noise) | 513.15 ms | 168.91 ms | 1,115.39 ms |
+| JSON parse | 73.57 ms | 70.09 ms (-4.7%) | 31,420.44 ms | 1.32 ms | 26.24 ms |
+
+- Wasm numbers are one timed call of `main()` after compile/instantiate in Node's WebAssembly engine, so Node startup and instantiation are excluded while native wall time includes process startup. Wasm is much slower on string- and map-heavy tasks in this VM; reported as measured, not tuned away.
+- C and Node benchmark programs were not tuned; VM run-to-run variation moved them about 5-11% on unchanged tasks (and moved `fib` together). Still slow and why: wordfreq 2.53x C (per-token `String` key allocation and general Map vs a stack-buffer C table); matmul 1.13x C (nested general lists/refcounts vs flat C arrays; layouts now differ); JSON parse 53x the task-specific C streaming floor and 2.67x Node `JSON.parse` (full tree with per-string allocations); Wasm string/map/JSON loops are much slower due to current Wasm allocation/GC cost.
+
 ## [0.22.0] - 2026-12-22
 
 Faster sorting, string building and JSON on C and Wasm, with the same

@@ -71,7 +71,7 @@
         <ul class="app-notes">
           <li><code>normalize</code> replaces newlines, tabs, commas, semicolons and colons with spaces, then <code>split</code> breaks the text into raw words.</li>
           <li><code>clean_word</code> lowercases each word and keeps only ASCII letters, digits and apostrophes.</li>
-          <li><code>Map&lt;String, Int&gt;</code> holds the count for each word. <code>get_or(word, 0)</code> reads the old count and <code>insert</code> replaces it with the new count.</li>
+          <li><code>Map&lt;String, Int&gt;</code> holds the count for each word. <code>update(word, 0, bump_count)</code> reads the old count, computes the new count and stores it in place with one lookup.</li>
           <li><code>Set&lt;String&gt;</code> holds each distinct word once, so <code>length()</code> gives the unique count and <code>to_list()</code> checks which words repeat.</li>
           <li><code>keys()</code> returns the map keys in insertion order. The demo sorts that list by count and then by word, so the output is stable.</li>
         </ul>

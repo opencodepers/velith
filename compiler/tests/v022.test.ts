@@ -193,7 +193,7 @@ fn main() {
     }
     b.push("]")
     let doc = b.to_string()
-    let v = json::parse(doc).unwrap()
+    let v = json::parse_text(doc).unwrap()
     let out = json::serialize(v)
     print(len(doc))
     print(len(out))
@@ -201,7 +201,7 @@ fn main() {
 }
 `;
 
-test("v0.22 std::json parses and re-serializes a 1 MB generated document identically", () => {
+test("v0.22 std::json parses and re-serializes a 1 MB generated document identically on C and Wasm", () => {
   const native = runVelith(JSON_PROGRAM, "jsonbig.vel");
   assert.equal(native.status, 0, native.stderr);
   const lines = native.stdout.trimEnd().split("\n");
@@ -209,6 +209,8 @@ test("v0.22 std::json parses and re-serializes a 1 MB generated document identic
   assert.equal(lines[0], lines[1]);
   assert.ok(Number(lines[0]) >= 1000000, `document should be at least 1 MB, got ${lines[0]}`);
   assert.equal(lines[2], "true");
+  const wasm = runVelithWasm(JSON_PROGRAM, "jsonbig.vel");
+  assert.deepEqual(wasm.output, lines);
 });
 
 const JSON_SMALL_WASM = `import std::json

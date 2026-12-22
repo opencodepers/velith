@@ -13,9 +13,9 @@ fn (k: WordKey) eq(other: WordKey) -> Bool {
 fn main() {
     let counts: Map<String, Int> = Map::new()
     let words: List<String> = ["red", "blue", "red", "green", "blue", "red"]
+    let bump = fn (n: Int) -> Int { n + 1 }
     for word in words {
-        let old = counts.get_or(word, 0)
-        counts.insert(word, old + 1)
+        counts.update(word, 0, bump)
     }
     print("words: " + from_int(counts.length()))
     for key in counts.keys() {
@@ -36,7 +36,7 @@ fn main() {
     let by_word: Map<WordKey, Int> = Map::new()
     for word in words {
         let key = WordKey { text: word }
-        by_word.insert(key, by_word.get_or(key, 0) + 1)
+        by_word.update(key, 0, bump)
     }
     print("key red: " + from_int(by_word.get_or(WordKey { text: "red" }, 0)))
     print("key green: " + from_int(by_word.get_or(WordKey { text: "green" }, 0)))
@@ -51,6 +51,5 @@ fn main() {
     for (name, n) in doubled {
         print(name + " x2 = " + from_int(n))
     }
-    let bump = fn (n: Int) -> Int { n + 1 }
     print("next red: " + from_int(bump(counts.get_or("red", 0))))
 }

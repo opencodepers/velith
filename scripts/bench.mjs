@@ -127,13 +127,61 @@ function buildC(id) {
   return { bin: out, buildMs };
 }
 
+function velithStringLiteral(text) {
+  let out = '"';
+  for (const ch of text) {
+    if (ch === "\\") out += "\\\\";
+    else if (ch === '"') out += '\\"';
+    else if (ch === "\n") out += "\\n";
+    else if (ch === "\r") out += "\\r";
+    else if (ch === "\t") out += "\\t";
+    else if (ch === "{") out += "\\{";
+    else if (ch === "}") out += "\\}";
+    else out += ch;
+  }
+  return out + '"';
+}
+
+// Wasm has no filesystem. For jsonparse, build a Wasm variant of the same
+// program with the same bench_input.json bytes embedded as a string literal,
+// and without the native-only std::json_file import. The parser work and the
+// parsed document are identical; only the input loading differs.
+function prepareJsonparseWasm() {
+  const source = readFileSync(join(root, "benchmarks", "jsonparse.vel"), "utf8");
+  const input = readFileSync(jsonPath, "utf8");
+  const patched = source
+    .replace(/^import std::json_file as json_file\n/m, "")
+    .replace(
+      /    let text = json_file::read_text\("benchmarks\/bench_input\.json"\)\.expect\("read bench_input\.json"\)/,
+      `    let text = ${velithStringLiteral(input)}`
+    );
+  const file = join(buildDir, "jsonparse_wasm.vel");
+  writeFileSync(file, patched, "utf8");
+  return { file, label: "benchmarks/jsonparse.vel with bench_input.json embedded; native-only std::json_file removed because Wasm has no filesystem" };
+}
+
 function buildWasm(id) {
   const out = join(buildDir, `${id}.wasm`);
+  let source = `benchmarks/${id}.vel`;
+  let variant = null;
+  if (id === "jsonparse") {
+    const prepared = prepareJsonparseWasm();
+    source = prepared.file;
+    variant = prepared.label;
+  }
   const t0 = performance.now();
-  const r = spawnSync("node", ["compiler/src/cli.ts", "build", "--target", "wasm", `benchmarks/${id}.vel`, "-o", out], { cwd: root, encoding: "utf8" });
+  const r = spawnSync("node", ["compiler/src/cli.ts", "build", "--target", "wasm", source, "-o", out], { cwd: root, encoding: "utf8" });
   const buildMs = performance.now() - t0;
   if (r.status !== 0) return { error: (r.stderr || r.stdout || "wasm build failed").trim().split("\n")[0] };
-  return { file: out, buildMs, bytes: statSync(out).size };
+  return { file: out, buildMs, bytes: statSync(out).size, variant };
+}
+
+function runWasmMeasured(file) {
+  const r = spawnSync("node", ["scripts/bench-wasm-run.mjs", file], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`Wasm benchmark failed for ${file}: ${r.stderr || r.stdout}`);
+  const m = (r.stderr || "").match(/BENCH_WASM run_ms=([0-9.]+) instantiate_ms=([0-9.]+) memory_bytes=(\d+)/);
+  if (!m) throw new Error(`Wasm runner printed no stats for ${file}: ${r.stderr}`);
+  return { runMs: Number(m[1]), instantiateMs: Number(m[2]), memoryBytes: Number(m[3]), out: (r.stdout || "").trim() };
 }
 
 const machine = {
@@ -154,6 +202,7 @@ const flags = {
 
 buildRunner();
 const RUNS = 3;
+const WASM_RUNS = 1;
 const tasks = [];
 console.log(`Benchmarks on ${machine.cpu} (${machine.cores} online CPU(s)), ${machine.memoryGiB} GiB RAM, ${machine.os}`);
 console.log(`gcc: ${machine.gcc} | node: ${machine.node} | velith ${machine.velith}`);
@@ -186,7 +235,32 @@ for (const task of TASKS) {
   if (wasmBuild.error) {
     wasm = { status: "build failed", error: wasmBuild.error, buildMs: null, bytes: null };
   } else {
-    wasm = { status: "built", buildMs: round(wasmBuild.buildMs, 1), bytes: wasmBuild.bytes };
+    const wasmTimes = [];
+    const wasmInst = [];
+    const wasmMem = [];
+    const wasmOut = [];
+    for (let i = 0; i < WASM_RUNS; i++) {
+      const rw = runWasmMeasured(wasmBuild.file);
+      wasmTimes.push(rw.runMs);
+      wasmInst.push(rw.instantiateMs);
+      wasmMem.push(rw.memoryBytes);
+      wasmOut.push(rw.out);
+    }
+    if (wasmOut.some((o) => o !== output)) {
+      throw new Error(`${task.id}: Wasm output differs\nNative: ${output}\nWasm: ${wasmOut.join(" | ")}`);
+    }
+    wasm = {
+      status: "built",
+      ran: true,
+      buildMs: round(wasmBuild.buildMs, 1),
+      bytes: wasmBuild.bytes,
+      runMs: round(median(wasmTimes), 2),
+      instantiateMs: round(median(wasmInst), 2),
+      memoryBytes: Math.round(median(wasmMem)),
+      runs: wasmTimes.map((n) => round(n, 2)),
+      runsInstantiateMs: wasmInst.map((n) => round(n, 2)),
+      variant: wasmBuild.variant,
+    };
   }
   const entry = {
     id: task.id,
@@ -228,7 +302,7 @@ for (const task of TASKS) {
     `${task.id.padEnd(10)} Velith ${entry.native.velith.runMs.toFixed(2).padStart(7)} ms (build ${String(entry.native.velith.buildMs).padStart(5)} ms, ${entry.native.velith.rssKb} KB) | ` +
     `C ${entry.native.c.runMs.toFixed(2).padStart(7)} ms (build ${String(entry.native.c.buildMs).padStart(5)} ms, ${entry.native.c.rssKb} KB) | ` +
     `Node ${entry.native.node.runMs.toFixed(2).padStart(7)} ms (${entry.native.node.rssKb} KB) | ` +
-    `V/C ${entry.ratios.velithVsC}x V/Node ${entry.ratios.velithVsNode}x | wasm ${wasm.status} build ${wasm.buildMs ?? "-"} ms ${wasm.bytes ?? "-"} B`
+    `V/C ${entry.ratios.velithVsC}x V/Node ${entry.ratios.velithVsNode}x | wasm ${wasm.status} build ${wasm.buildMs ?? "-"} ms ${wasm.bytes ?? "-"} B${wasm.runMs !== undefined ? ` run ${wasm.runMs.toFixed(2)} ms` : ""}`
   );
 }
 
@@ -239,10 +313,11 @@ const data = {
   flags,
   methods: {
     runs: RUNS,
+    wasmRuns: WASM_RUNS,
     runtime: "Median of 3 wall-clock runs of the whole process, measured by benchmarks/runner.c with CLOCK_MONOTONIC around fork/exec. Native runtimes include process startup (about 1-2 ms for a small native binary; Node.js startup is about 35-45 ms).",
     memory: "Peak RSS of the whole child process (ru_maxrss, KiB) from wait4 in benchmarks/runner.c; median of 3 runs. Native numbers include the runner's small fork baseline (about 1.5 MB). For Node.js this includes the V8 runtime baseline.",
     build: "One clean build per program measured with performance.now around the build command; the Velith time includes Node compiler startup plus the driver's gcc invocation. Node.js has no build step. The JSON document generation in benchmarks/bench_input.json is outside the timed run.",
-    wasm: "Separate from the native comparison and not mixed into it. Each Velith benchmark is also compiled to WebAssembly with the same compiler; the table reports that build time and the module size only. Wasm runtime and memory are not measured on this page. Earlier trial runs of the Map and JSON programs in the Wasm loader were much slower than native, so no Wasm runtime claim is made here.",
+    wasm: "Separate from the native comparison and not mixed into it. Each Velith benchmark is compiled to WebAssembly with the same compiler and run once in Node's WebAssembly engine via scripts/bench-wasm-run.mjs. The reported Wasm run time is one timed run of main() after module compile and instantiate; it excludes Node.js startup (about 40-60 ms) and module instantiation (reported separately), while native run times include process startup. Wasm memory is the final size of the module's linear memory after main(), not peak RSS. For jsonparse, the Wasm build embeds the same bench_input.json bytes as a string literal instead of calling native-only std::json_file; the parser work is the same.",
   },
   tasks,
 };

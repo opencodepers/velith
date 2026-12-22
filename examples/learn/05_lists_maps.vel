@@ -1,4 +1,8 @@
 // Step 5: lists keep order; maps look up values by key.
+fn next_count(n: Int) -> Int {
+    return n + 1
+}
+
 fn main() {
     let names: List<String> = ["Ada", "Grace", "Linus"]
     push(names, "Margaret")
@@ -12,7 +16,7 @@ fn main() {
     let tags: List<String> = ["red", "blue", "red"]
     let counts: Map<String, Int> = Map::new()
     for tag in tags {
-        counts.insert(tag, counts.get_or(tag, 0) + 1)
+        counts.update(tag, 0, next_count)
     }
     print("red=" + from_int(counts.get_or("red", 0)))
     print("keys=" + from_int(counts.length()))

@@ -478,19 +478,24 @@ fn serialize(value: Json) -> String {
     return out.to_string()
 }
 
-fn parse(text: String) -> Result<Json, String> {
+fn parse_text(source: String) -> Result<Json, String> {
     let st: List<Int> = [0]
-    let n = len(text)
-    skip_ws(text, n, st)
+    let n = len(source)
+    skip_ws(source, n, st)
     if st[0] >= n {
         return Result::Err("unexpected end of input")
     }
-    let value = parse_value(text, n, st)?
-    skip_ws(text, n, st)
+    let value = parse_value(source, n, st)?
+    skip_ws(source, n, st)
     if st[0] < n {
         return Result::Err("unexpected text after value at byte " + from_int(st[0]))
     }
     return Result::Ok(value)
+}
+
+// Kept for compatibility: parse() always took JSON text, not a path.
+fn parse(text: String) -> Result<Json, String> {
+    return parse_text(text)
 }
 
 fn get_obj(fields: List<JsonField>, key: String) -> Json {

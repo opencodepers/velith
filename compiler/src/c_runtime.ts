@@ -595,6 +595,11 @@ static void* vel_list_at(Vel_List h, int64_t i) {
     return (char*)h->data + i * h->elem_size;
 }
 
+/* Used only for a list index proven in range by loop_bounds.ts. */
+static void* vel_list_at_raw(Vel_List h, int64_t i) {
+    return (char*)h->data + i * h->elem_size;
+}
+
 static int64_t vel_list_len(Vel_List h) {
     return h ? h->len : 0;
 }
@@ -1455,6 +1460,32 @@ static bool vel_map_get(Vel_Map h, const void* key, void* out) {
     if (idx < 0) return false;
     vel_ops_clone(h->val_ops, out, (char*)h->vals + (size_t)idx * (size_t)h->val_size);
     return true;
+}
+
+/* v0.23 entry helpers: one lookup gives a value slot that can be updated in place. */
+static int64_t vel_map_find_index(Vel_Map h, const void* key) {
+    return vel_map_find(h, key);
+}
+
+static void vel_map_get_at(Vel_Map h, int64_t idx, void* out) {
+    vel_ops_clone(h->val_ops, out, (char*)h->vals + (size_t)idx * (size_t)h->val_size);
+}
+
+static void vel_map_set_at(Vel_Map h, int64_t idx, const void* val) {
+    void* dst = (char*)h->vals + (size_t)idx * (size_t)h->val_size;
+    vel_ops_drop(h->val_ops, dst);
+    vel_ops_clone(h->val_ops, dst, val);
+}
+
+static bool vel_map_get_or_insert(Vel_Map h, const void* key, const void* def, void* out) {
+    int64_t idx = vel_map_find(h, key);
+    if (idx >= 0) {
+        vel_ops_clone(h->val_ops, out, (char*)h->vals + (size_t)idx * (size_t)h->val_size);
+        return true;
+    }
+    vel_map_insert(h, key, def);
+    vel_ops_clone(h->val_ops, out, def);
+    return false;
 }
 
 static bool vel_map_contains(Vel_Map h, const void* key) {

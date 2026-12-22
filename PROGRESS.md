@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.22.0).
+Last update: 2026-12-22 (v0.23.0).
 
 ## Current phase
 
@@ -83,10 +83,29 @@ sort for `sort`/`sort_by` on C and Wasm, adds `std::text::Builder` for loop
 string building, and rewrites `std::json` parse/serialize over bytes with
 `byte_at` and Builder; the same benchmark harness now shows sort near C and
 JSON about 17x faster than v0.21.0 while still naming the remaining gaps.
+v0.23 makes JSON pure text: `std::json::parse_text` returns `Result<Json,
+String>` on C and Wasm, native file reading moves to `std::json_file`, and
+`docs/json.html` compiles and runs JSON parsing in the browser with the real
+compiler bundle. The Wasm `memory access out of bounds` crash on a 1 MB JSON
+document was a GC safe point running between box allocation and field storage
+in a struct/enum expression; field values are now evaluated into locals first,
+and the 1 MB round-trip test runs on C and Wasm. Map gains `get_or_insert` and
+`update` on both back ends (one lookup; capture-free named functions are
+called directly), and `compiler/src/loop_bounds.ts` removes bounds checks for
+proven `i < len(xs)` loops while keeping all other checks. Benchmarks now run
+Wasm modules alongside native where a task compiles, with the before/after
+table updated.
 
 
 ## Done
 
+- v0.23.0: `std::json::parse_text` pure text on C and Wasm; native-only
+  `stdlib/json_file.vel` (`read_text`, `parse_file`) and `parse` text alias;
+  Wasm GC struct/enum literal evaluation-order fix; 1 MB JSON round trip on C
+  and Wasm; Map `get_or_insert`/`update` on C and Wasm plus direct named
+  closure calls; loop bounds-check elimination pass with OOB trap tests;
+  browser JSON demo `docs/json.html`; Wasm benchmark runner and v0.22.0 ->
+  v0.23.0 table with Wasm numbers; `v023.test.ts` (5 tests).
 - v0.22.0: stable O(n log n) merge sort for `sort` and `sort_by` on C and
   Wasm (`vel_list_sorted`, inline C/WasM merge, stable JS merge in the Wasm
   host); `std::text::Builder` in `stdlib/text.vel` (`push`, `push_char`,

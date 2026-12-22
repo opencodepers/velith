@@ -161,8 +161,11 @@ fn render(expenses: List<Expense>, current: String) {
         let e = expenses[i]
         total = total + e.amount
         count = count + 1
-        let prior = totals.get_or(e.category, 0.0)
-        totals.insert(e.category, prior + e.amount)
+        let amount = e.amount
+        let add = fn (prior: Float) -> Float {
+            return prior + amount
+        }
+        totals.update(e.category, 0.0, add)
         if current == "All" || e.category == current {
             web::append(list, expense_row(e, i))
             shown = shown + 1

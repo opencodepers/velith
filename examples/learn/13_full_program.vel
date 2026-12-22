@@ -16,6 +16,10 @@ fn (s: Student) status() -> Status {
     return Status::Fail
 }
 
+fn next_count(n: Int) -> Int {
+    return n + 1
+}
+
 fn parse_score(text: String) -> Result<Int, String> {
     let n = parse_int(text)?
     if n < 0 || n > 100 {
@@ -51,7 +55,7 @@ fn main() {
     for s in students {
         total = total + s.score
         let key = label(s.status())
-        counts.insert(key, counts.get_or(key, 0) + 1)
+        counts.update(key, 0, next_count)
     }
     let average = total / len(students)
     print("students=" + from_int(len(students)) + " errors=" + from_int(len(bad)))
