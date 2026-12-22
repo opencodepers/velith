@@ -7,6 +7,14 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-22
+
+### Added
+- `std/tls_client` (`stdlib/tls_client.vel`, native only): a real TLS 1.3 client state machine over blocking `std/net` sockets. Offers only TLS 1.3 (0x0304), `TLS_AES_128_GCM_SHA256`, X25519 key_share, SNI for DNS names, ALPN `http/1.1` and signature schemes 0x0403, 0x0807, 0x0804 and 0x0401. Handles ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished, application data and `close_notify`; verifies the chain with `std/x509` against a caller PEM/DER trust store, matches hostname/IP, checks validity at caller time + skew, requires a usable leaf key, checks CertificateVerify with `std/sig::verify_dispatched` over `server_certificate_verify_input`, and verifies the server Finished MAC before sending the client Finished. Fails closed on unoffered parameters, missing/duplicate/out-of-order messages, changed ServerHello, wrong transcript, bad record MAC, unexpected plaintext, alerts, truncation, bad lengths and oversized records. X25519 HelloRetryRequest is supported; other groups and KeyUpdate return clear Errs. API: `tls_client_options`, `tls_client_connect`, `tls_client_send`, `tls_client_send_text`, `tls_client_read`, `tls_client_receive`, `tls_client_read_to_close`, `tls_client_close`, `tls_client_peer_closed`, `tls_client_records_sent`, `tls_client_records_received`, `tls_client_scheme_name`.
+- Byte-safe `std/net::read_bytes` and `write_all_bytes` (native only) so TLS records containing NUL bytes survive; Wasm E0401 says TLS networking and `std/net` need the native target.
+- `scripts/test_tls_client.mjs` / `npm run test:tlsclient` (also in `npm test`, native only, skips cleanly in Wasm-only runs): 152 checks against real Node `tls.createServer` TLS 1.3 servers with fresh OpenSSL RSA-PSS, ECDSA P-256 and Ed25519 chains, IPv4 SAN and DER trust store, plus failure cases (empty trust, wrong hostname, expired time, TLS 1.2-only server, close mid-handshake, plaintext alert, relay-tampered Certificate record, unsupported HRR group) and Wasm E0401.
+- Real transcript at `examples/tls-client/transcript.txt`; `docs/tls.html#client` shows the captured session, failure list and honest status; index/crypto/signatures/README/spec updated; `compiler/tests/v040.test.ts`; decision D-0064; version 0.40.0.
+
 ### Planned
 
 - Foreign pip/npm/cargo packages, mirrors, debugger, `pub` visibility and

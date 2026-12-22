@@ -784,6 +784,30 @@ class CFunction {
         this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
         return res;
       }
+      if (op === "read_bytes") {
+        const out = this.temp();
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`Vel_List ${out} = NULL;`);
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = vel_net_read_bytes(${vals[0]!.c}, ${vals[1]!.c}, &${out}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
+      if (op === "write_all_bytes") {
+        const out = this.temp();
+        const errv = this.temp();
+        const ok = this.temp();
+        this.emit(`int64_t ${out} = 0;`);
+        this.emit(`const char* ${errv} = NULL;`);
+        this.emit(`bool ${ok} = vel_net_write_all_bytes(${vals[0]!.c}, ${vals[1]!.c}, &${out}, &${errv});`);
+        this.dropAll(vals);
+        const res = this.zeroTemp(e.type);
+        this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(${out}); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+        return res;
+      }
       if (op === "write" || op === "write_all") {
         const out = this.temp();
         const errv = this.temp();

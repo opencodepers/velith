@@ -2519,7 +2519,7 @@ function rejectUnsupported(mod: IrModule): void {
         }
         if (e.name.startsWith("__net__")) {
           const op = e.name.slice("__net__".length);
-          throw err("E0401", `the \`net::${op}\` function works only in native builds`, e.pos, 1, "build or run this program with the default native target (std/net uses POSIX sockets; the Wasm backend has no TCP sockets, so `import std::net` compiles but calling it is refused)");
+          throw err("E0401", `the \`net::${op}\` function works only in native builds: TLS networking and std/net need the native target`, e.pos, 1, "build or run this program with the default native target (std/net and std/tls_client use POSIX sockets; the Wasm backend has no TCP sockets, so `import std::net` compiles but calling it is refused)");
         }
         if (e.name.startsWith("__crypto__")) {
           const op = e.name.slice("__crypto__".length);

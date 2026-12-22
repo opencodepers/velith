@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.39.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.40.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -519,7 +519,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.39.0)
+## What works today (v0.40.0)
 
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
@@ -552,11 +552,12 @@ title, then done items. Ids are 1-based and move down after `remove`.
   pure Velith, checked by `npm run test:sig` against FIPS 180-4 boundaries and
   RFC 4231 cases. Velith is still not a complete TLS client: v0.37 adds
   `std/tls` with the record layer and handshake messages, v0.38 adds `std/sig`
-  signature verification and v0.39 adds `std/x509` certificate parsing,
-  hostname/validity checks, chain verification and PEM/DER trust stores, but
-  `std/tls` still does not call them in a handshake and `std/http` cannot do
-  HTTPS. No SHA-1, no Argon2/scrypt and no secure memory zeroing. See
-  `compiler/tests/v035.test.ts` and `compiler/tests/v036.test.ts`.
+  signature verification, v0.39 adds `std/x509` certificate parsing,
+  hostname/validity checks, chain verification and PEM/DER trust stores, and
+  v0.40 adds `std/tls_client`, a real TLS 1.3 client over `std/net` verified
+  against local Node TLS 1.3 servers (not public internet servers yet), with
+  no `https://` in `std/http`. No SHA-1, no Argon2/scrypt and no secure memory
+  zeroing. See `compiler/tests/v035.test.ts` and `compiler/tests/v036.test.ts`.
 - TLS 1.3 handshake layer (v0.37): `std/tls` (`stdlib/tls.vel`) is pure Velith
   on top of `std/crypto` with no network code: TLSCiphertext framing, inner
   content type and optional padding, nonce = IV XOR sequence, per-direction
@@ -579,12 +580,12 @@ title, then done items. Ids are 1-based and move down after `remove`.
   bytes, tested in `npm run test:sig`; Certificate and CertificateVerify stay
   opaque in the codec. v0.39 adds the separate `std/x509` module for
   certificate parsing, hostname/validity checks, chain verification and
-  trust-store loading, but `std/tls` does not call it yet. Not covered:
-  handshake certificate/signature wiring, P-256 key_share wiring (P-256 ECDH
-  exists in `std/sig`), PSK resumption handshake, KeyUpdate state and AES-GCM
-  usage limits, socket integration and HTTPS in `std/http`; it is not safe to
-  connect anywhere yet. `compiler/tests/v037.test.ts` checks the docs and
-  wiring.
+  trust-store loading; the low-level codec keeps Certificate and
+  CertificateVerify opaque. Not covered: handshake certificate/signature
+  wiring inside `std/tls` itself, P-256 key_share wiring (P-256 ECDH exists
+  in `std/sig`), PSK resumption handshake, KeyUpdate state and AES-GCM usage
+  limits and HTTPS in `std/http`. `compiler/tests/v037.test.ts` checks the
+  docs and wiring.
 - Signature verification (v0.38): `std/sig` (`stdlib/sig.vel`, import as
   `std::sig`) is pure Velith on C and Wasm with big integers as little-endian
   base-2^16 limbs and Montgomery multiplication for odd moduli. It verifies
@@ -606,10 +607,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   table and honest status. v0.39 adds RSA PKCS#1 SHA-384 and SHA-512
   verification (`rsa_pkcs1_verify_sha384`/`rsa_pkcs1_verify_sha512`) for X.509
   certificate signatures. Limits: verification only (no signing), X.509
-  parsing/trust store live in `std/x509`, not wired into the handshake state
-  machine, no P-384/P-521 or TLS SHA-384/512 schemes, no SHA-1, and the
-  big-integer code is not constant-time and must not be used for private-key
-  operations. `compiler/tests/v038.test.ts` checks the docs and wiring.
+  parsing/trust store live in `std/x509`, wired into the handshake by
+  `std/tls_client` (v0.40) but not by `std/tls`, no P-384/P-521 or TLS
+  SHA-384/512 schemes, no SHA-1, and the big-integer code is not constant-time
+  and must not be used for private-key operations. `compiler/tests/v038.test.ts`
+  checks the docs and wiring.
 - X.509 certificates (v0.39): `std/x509` (`stdlib/x509.vel`, import as
   `std::x509`) is pure Velith on C and Wasm. A strict DER reader accepts
   definite-length TLV only and rejects indefinite or non-minimal lengths/tags,
@@ -915,9 +917,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   and `client_certificate_verify_input`. Tested by `npm run test:tls` against
   RFC 8448 (181 assertions), and the CertificateVerify input and signature
   against RFC 8448 section 3 in `npm run test:sig`. Limits: no certificate
-  parsing, no signature wiring (verification is in `std/sig`), no trust store,
-  no P-256 key_share wiring, pre_shared_key decode stub only, no KeyUpdate key
-  rotation or AEAD usage limits, no sockets and no `https://` in `std/http`.
+  parsing, no signature wiring inside `std/tls` (verification is in
+  `std/sig`, certificates and trust store in `std/x509`; the live handshake
+  wiring is in `std/tls_client` v0.40), no P-256 key_share wiring,
+  pre_shared_key decode stub only, no KeyUpdate key rotation or AEAD usage
+  limits, no sockets and no `https://` in `std/http`.
 - `std/sig` (v0.38, C and Wasm, pure Velith): `ed25519_verify`,
   `p256_public_key_from_private`, `p256_ecdh`, `ecdsa_p256_verify_sha256`,
   `ecdsa_p256_verify_digest`, `ecdsa_p256_verify_digest_rs`,
@@ -938,8 +942,50 @@ title, then done items. Ids are 1-based and move down after `remove`.
   supports RSA/EC P-256/Ed25519 SPKI, basicConstraints, keyUsage,
   extendedKeyUsage serverAuth, DNS/IP SAN, SKI/AKI and max depth 8. Tested by
   `npm run test:x509` (313 checks) against `testdata/x509/` and real public
-  roots; limits: no CRL/OCSP, no P-384/P-521, no name constraints, no
-  handshake wiring.
+  roots; limits: no CRL/OCSP, no P-384/P-521, no name constraints; wired into
+  live handshakes by `std/tls_client` v0.40, not by `std/tls`.
+- TLS 1.3 client (v0.40): `std/tls_client` (`stdlib/tls_client.vel`, import as
+  `std::tls_client`, native only) is the first real TLS 1.3 client over
+  `std/net`. `tls_client_options(connect_host, port, server_name, trust_pem,
+  trust_der, unix_time, skew_seconds, timeout_ms)` builds options;
+  `tls_client_connect(opts) -> Result<TlsClientConnection, String>` runs the
+  handshake: ClientHello (TLS 1.3 only, `TLS_AES_128_GCM_SHA256`, X25519
+  key_share, SNI for DNS names, ALPN `http/1.1`, signature schemes 0x0403,
+  0x0807, 0x0804, 0x0401), strict ServerHello validation, X25519 key
+  exchange, encrypted EncryptedExtensions/Certificate/CertificateVerify/
+  Finished, mandatory `std/x509` chain verification against the caller's PEM
+  or DER trust store with hostname/IP SAN, caller time + skew and leaf-key
+  checks, `std/sig::verify_dispatched` over
+  `server_certificate_verify_input`, server Finished MAC verification, real
+  client Finished, application traffic secrets, application data and
+  `close_notify`; then `tls_client_send`/`tls_client_send_text`,
+  `tls_client_read`/`tls_client_receive`, `tls_client_read_to_close`,
+  `tls_client_close`, `tls_client_peer_closed`, `tls_client_records_sent`,
+  `tls_client_records_received` and `tls_client_scheme_name`. Fails closed on
+  unoffered version/suite/group/scheme, missing/duplicate/out-of-order
+  messages, changed ServerHello/transcript, bad record MAC, plaintext after
+  ServerHello (except the exact compatibility ChangeCipherSpec), alerts,
+  truncation, bad lengths and records over 16640 bytes. HelloRetryRequest is
+  handled only for X25519 (other groups give a clear Err); NewSessionTicket is
+  validated and ignored; KeyUpdate is refused with a clear Err. `std/net`
+  also gains byte-safe `read_bytes(fd, max)` and
+  `write_all_bytes(fd, bytes)` so NUL bytes survive. On Wasm, building a
+  program that uses TLS networking gives E0401 saying TLS networking and
+  `std/net` need the native target. `npm run test:tlsclient` (also in
+  `npm test`, native only, skips cleanly in Wasm-only runs) checks **152
+  assertions** against real Node `tls.createServer` TLS 1.3 servers with
+  fresh OpenSSL RSA-PSS, ECDSA P-256 and Ed25519 certificates, IPv4 SAN and
+  DER trust store, plus failure cases: empty trust store, wrong hostname,
+  expired certificate, TLS 1.2-only server refused, close mid-handshake,
+  plaintext alert and a relay tampering the encrypted Certificate record in
+  flight. Real transcript: `examples/tls-client/transcript.txt`;
+  `docs/tls.html#client` shows the captured session and failure list. Limits:
+  no tests against public internet servers yet, no `https://` in `std/http`,
+  no CRL/OCSP revocation, no P-384/P-521 or SHA-384/512 TLS schemes, no
+  KeyUpdate rotation, no PSK resumption/0-RTT, no client certificates, no
+  IPv6 server_name in the client, one blocking connection at a time, no
+  AES-GCM usage limits. `compiler/tests/v040.test.ts` checks the docs and
+  wiring.
 - `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
   method and path routing, response and JSON helpers, `srv.serve()` with a

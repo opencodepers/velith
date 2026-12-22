@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.39.0).
+Last update: 2026-12-22 (v0.40.0).
 
 ## Current phase
 
@@ -132,6 +132,7 @@ version labels on every page.
 
 ## Done
 
+- v0.40.0: real TLS 1.3 client. `stdlib/tls_client.vel` (`std::tls_client`, native only) adds the TLS 1.3 client state machine over blocking `std/net`: `tls_client_options`/`tls_client_connect`, `tls_client_send`, `tls_client_send_text`, `tls_client_read`/`tls_client_receive`, `tls_client_read_to_close`, `tls_client_close`, `tls_client_peer_closed`, `tls_client_records_sent`/`received`, `tls_client_scheme_name`; only TLS 1.3 (0x0304), `TLS_AES_128_GCM_SHA256`, X25519 key_share, SNI for DNS names, ALPN `http/1.1` and schemes 0x0403/0x0807/0x0804/0x0401; strict ServerHello/EncryptedExtensions/Certificate/CertificateVerify/Finished handling; mandatory `std/x509` trust-store chain and hostname/IP checks at caller time + skew with leaf-key checks; `std/sig::verify_dispatched` over `server_certificate_verify_input`; server Finished MAC, client Finished, application data and `close_notify`; fail-closed downgrade/order/transcript/MAC/plaintext/alert/truncation/length/size checks; X25519 HRR supported (other groups clear Err), NewSessionTicket validated/ignored, KeyUpdate refused clear Err. `std/net` adds byte-safe `read_bytes`/`write_all_bytes`; Wasm E0401 says TLS networking and `std/net` need the native target. `scripts/test_tls_client.mjs` (`npm run test:tlsclient`, in `npm test`, native only, Wasm-only skip) checks 152 assertions against real Node `tls.createServer` TLS 1.3 servers with fresh OpenSSL RSA-PSS, ECDSA P-256 and Ed25519 certificates, IPv4 SAN, DER trust store and required failures including empty trust, wrong hostname, expired, TLS 1.2-only, close mid-handshake, plaintext alert, relay-tampered Certificate record and unsupported HRR group; real transcript `examples/tls-client/transcript.txt`; `docs/tls.html#client` captured session/failure list/honest status, index/crypto/signatures/README/CHANGELOG/TASKS/DECISIONS D-0064/spec 06/07/13/14 updated and mirrored; `compiler/tests/v040.test.ts`; version 0.40.0.
 - v0.39.0: X.509 certificates and phone-width table fix. `stdlib/x509.vel`
   (`std::x509`, pure Velith on C and Wasm) adds a strict DER reader
   (definite-length TLV only, rejecting indefinite/non-minimal lengths and tags,
