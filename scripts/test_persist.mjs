@@ -338,8 +338,23 @@ try {
   await waitFor(() => asJson(alice.got).find((m) => m.type === "message" && m.text === "ops message"), "ops message");
   await joinRoom(alice, "bulk", "alice");
   alice.got.length = 0;
-  for (let i = 0; i < 205; i++) {
-    alice.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: "bulk-" + i }))));
+  // Per-user message limit is 10 per 10 s, so spread 205 bulk messages over
+  // extra accounts; alice only watches and posts again after the restart.
+  let bulkNext = 0;
+  for (let sender = 1; sender <= 21; sender++) {
+    const senderName = "bulkuser" + sender;
+    const senderCookie = await signupCookie(port, senderName, "correct-horse-1", "198.51.100." + (100 + sender));
+    const ws = await openWs(port, senderCookie);
+    await joinRoom(ws, "bulk", senderName);
+    ws.got.length = 0;
+    const batch = sender === 21 ? 5 : 10;
+    for (let i = 0; i < batch; i++) {
+      ws.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: "bulk-" + (bulkNext + i) }))));
+    }
+    const lastText = "bulk-" + (bulkNext + batch - 1);
+    await waitFor(() => asJson(ws.got).find((m) => m.type === "message" && m.text === lastText), "bulk batch " + sender, 20000);
+    bulkNext += batch;
+    await closeWs(ws);
   }
   await waitFor(
     () => asJson(alice.got).find((m) => m.type === "message" && m.text === "bulk-204"),
@@ -356,7 +371,7 @@ try {
   check(health.connections === 1, `/healthz connection count is 1 (got ${health.connections})`);
   check(health.persisted === true, "/healthz reports persisted true");
   check((health.rooms ?? 0) >= 5, `/healthz counts rooms (got ${health.rooms})`);
-  check(health.accounts === 1 && health.sessions >= 1, `/healthz counts accounts and sessions (got ${health.accounts}/${health.sessions})`);
+  check(health.accounts === 22 && health.sessions >= 22, `/healthz counts accounts and sessions (got ${health.accounts}/${health.sessions})`);
 
   // Kill hard, then inspect both files on disk.
   const killedAt = Date.now();
@@ -376,7 +391,7 @@ try {
   check(bulkSaved[0].text === "bulk-5" && bulkSaved[199].text === "bulk-204", "saved bulk history is the last 200");
 
   const users = JSON.parse(readFileSync(usersPath, "utf8"));
-  check(users.users.length === 1 && users.users[0].username === "alice", "users.json stores the account");
+  check(users.users.length === 22 && users.users[0].username === "alice" && users.users.some((u) => u.username === "bulkuser21"), "users.json stores the accounts");
   check(users.users[0].hash.startsWith("pbkdf2-sha256$210000$"), "users.json stores a PBKDF2 record with algorithm and iterations");
   check(!JSON.stringify(users).includes("correct-horse-1"), "users.json has no plaintext password");
   const hashParts = users.users[0].hash.split("$");
@@ -400,7 +415,7 @@ try {
   servers.push(second);
   const loadedIn = Date.now() - restartAt;
   check(second.getStdout().includes("loaded"), "restart logs loaded state: " + second.getStdout());
-  check(second.getStdout().includes("1 accounts") && second.getStdout().includes("sessions"), "restart logs loaded accounts and sessions");
+  check(second.getStdout().includes("22 accounts") && second.getStdout().includes("sessions"), "restart logs loaded accounts and sessions");
 
   // The old session cookie is still valid after the restart (sessions persisted).
   const rootPage = await fetch(`http://127.0.0.1:${port2}/`, { headers: { cookie: aliceCookie } }).then((r) => r.text());
@@ -425,11 +440,11 @@ try {
   check(bulkHistory.messages[0].text === "bulk-5" && bulkHistory.messages[199].text === "bulk-204", "bulk history order restored");
   const health2 = await fetch(`http://127.0.0.1:${port2}/healthz`).then((r) => r.json());
   check(health2.status === "ok" && health2.connections === 1, "restarted /healthz reports the new connection");
-  check(health2.accounts === 1, "restarted /healthz counts the restored account");
+  check(health2.accounts === 22, "restarted /healthz counts the restored accounts");
   await closeWs(alice2);
   const totalMs = Date.now() - killedAt;
   console.log(
-    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 1 account, ${sessions.sessions.length} session(s), ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
+    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 22 accounts, ${sessions.sessions.length} session(s), ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
   );
 } finally {
   for (const server of servers) await killHard(server);

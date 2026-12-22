@@ -1,6 +1,10 @@
 # 23. Accounts, CSRF, escaping and auth (v0.47.0)
 
 Status: **Implemented** in v0.46.0 (D-0070), hardened in v0.47.0 (D-0071).
+Security headers, shared file-backed rate limits, per-user WebSocket limits and
+admin moderation in v0.48.0 are specified in chapter 24 (D-0072); where this
+chapter says rate limits are in memory or moderation does not exist, chapter
+24 supersedes it.
 This chapter describes the building blocks that let a Velith server remember
 who someone is and change account state safely: cookies, urlencoded forms,
 CSRF tokens and HTML escaping in `std/http`, password hashing, sessions,
@@ -206,10 +210,12 @@ states plainly what is not protected.
   the cookie with `Max-Age=0`.
 - **Login rate limit:** `new_rate_limiter(max_failures, window_ms,
   lockout_ms)` and `default_rate_limiter()`: **5 failures** in a **15-minute
-  window** then a **15-minute lockout**. The limiter is in memory per process
-  and resets on restart. HTTP lockout is `429` with `Retry-After: 900`; the
-  log records `chat: login locked ...`. The server trusts the first
-  `X-Forwarded-For` value only from a loopback peer.
+  window** then a **15-minute lockout**. Since v0.48 the chat server keeps
+  these counters in the shared durable `<data>/ratelimit.json` (chapter 24),
+  so they survive restart and two processes share them; the `std/auth`
+  in-memory limiter remains for standalone probes. HTTP lockout is `429` with
+  `Retry-After: 900`; the log records `chat: login locked ...`. The server
+  trusts the first `X-Forwarded-For` value only from a loopback peer.
 
 ## WebSocket handshake
 
@@ -225,8 +231,10 @@ change revokes posting on an open socket.
 
 - **Email, recovery, 2FA:** no email verification, no password reset or
   recovery, no second factor, no account recovery if a password is lost.
-- **Authorization and moderation:** no roles, no admin, no room ownership or
-  bans, no report/moderation tools; any signed-in user can read all rooms.
+- **Authorization and moderation:** v0.48 adds admin roles, ban/unban and
+  single-message deletion (chapter 24); there is still no room ownership, no
+  report queue, no appeal flow and no audit trail yet. Any signed-in user can
+  read all rooms.
 - **Message removal on delete:** deleting an account removes its messages from
   room history, but other users may already have copied or screenshotted them.
   Other users' messages are never deleted.
@@ -244,10 +252,12 @@ change revokes posting on an open socket.
   the server fails closed (guest view, `403` on POSTs, `503` on session
   creation) until the lock is released; there is no queue or retry beyond the
   2 s lock timeout.
-- **Chat history across processes:** only accounts and sessions are shared;
-  rooms, live sockets and history are per process and not locked.
-- **Rate limiting:** in memory per process, resets on restart, and not shared
-  between two processes.
+- **Chat history across processes:** accounts, sessions and rate-limit
+  buckets are shared; rooms, live sockets and history are still per process
+  and not locked.
+- **Rate limiting:** since v0.48 shared and durable per data directory in
+  `ratelimit.json` (chapter 24); not distributed across machines and still
+  bounded/pruned. Lockouts can deny a known username for 15 minutes.
 - **Deployment:** the chat server binds `0.0.0.0`; keep port 8787 behind a
   firewall and nginx, set `--data` permissions (700 directory, 600 files), and
   use a real TLS certificate. nginx/systemd/Docker remain unverified in this

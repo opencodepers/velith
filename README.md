@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.47.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.48.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -523,9 +523,9 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.47.0)
+## What works today (v0.48.0)
 
-- WebSockets and the production server (v0.44.0, v0.47.0): `stdlib/ws.vel`
+- WebSockets and the production server (v0.44.0, v0.48.0): `stdlib/ws.vel`
   (`std/ws`) implements RFC 6455 in Velith, shared by server and client:
   SHA-1/base64 accept, version 13 only, `Connection`/`Upgrade` validation,
   one `Sec-WebSocket-Protocol`, 7/16/64-bit frame lengths, masking rules,
@@ -580,7 +580,8 @@ title, then done items. Ids are 1-based and move down after `remove`.
   no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, single-threaded poll
   loop with the shared 64-connection cap, one subprotocol only, and
   self-signed certificates are local only.
-- Safer accounts, CSRF, escaping, lifecycle and shared sessions (v0.47.0):
+- Safe for the public internet (v0.48.0): every plain and HTTPS response now carries the strict CSP (`default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and a minimal `Permissions-Policy`; `std/http` servers gained a server-level `add_header` map and wildcard fallback. The chat UI uses external `/app.css` and `/app.js` (no inline scripts or styles) and a real Chromium load records zero CSP violations. HSTS `max-age=300` is sent only over TLS or a trusted loopback `X-Forwarded-Proto: https`; `--https-redirect` is opt-in and returns `301 https://host/path?query`; nothing is enforced by default. Login lockout and per-IP limits moved to a shared, restart-safe `<data>/ratelimit.json` under `io::lock_file` with atomic writes, expired-bucket pruning and a 512-entry cap (signup 8/60 s per IP, login attempts 20/60 s per IP, 5 failures/15 min lockout, general requests 300/60 s per IP, per-user WebSocket messages 10/10 s with a `status:429 code:rate_limited retry_after` frame, log line and open socket). Admins come from repeatable `--admin <username>` and/or `--admin-file <path>`; `users.json` v3 stores `role`, `banned` and `last_seen`; `/admin` is admin-only and lists accounts and recent messages with escaped values, stating plainly that there is no appeal flow and no audit trail yet. Admins can ban/unban (ban revokes all sessions, blocks login with 403 and closes old/new WebSockets), delete a single message from live history and `chat-state.json`, and read role/created/last-seen. New `scripts/test_security.mjs` (`npm run test:security`, 252 checks) covers headers on pages/static/health/404 over plain and HTTPS, HSTS/redirect rules, shared limits across two processes and restart, prune 1100 -> 512 buckets (65,573 bytes), WS rate refusal without dropping, non-admin 403, ban/unban/delete persistence and admin-page escaping. `docs/auth.html` has a plain "what is protected now / what is still not" table, spec chapter 24 covers moderation, and honest limits remain: email verification, password reset, 2FA and Argon2id are still missing and come next. See `docs/auth.html`.
+- Safer accounts, CSRF, escaping, lifecycle and shared sessions (v0.48.0):
   `std/auth` adds per-session CSRF tokens (`generate_csrf_token`,
   `verify_csrf_token` with constant time compare, `session_csrf`,
   `rotate_session`, guest sessions) and `std/http` adds `escape_html`
@@ -640,11 +641,10 @@ title, then done items. Ids are 1-based and move down after `remove`.
   from the rail and deploy/ws/https-server/chat; spec chapter 23 plus updated
   chapter 22; `deploy/nginx/velith-chat.conf` overwrites `X-Forwarded-For`
   with `$remote_addr` and sends `X-Forwarded-Proto $scheme` (Secure cookie
-  behind TLS termination). Limits: no CSRF tokens beyond SameSite=Lax, no
-  email verification, no password reset/recovery, no 2FA, no HTTPS enforcement
-  beyond the TLS flag/trusted proxy headers, no multi-process session sharing,
-  login rate limit is in memory per process and resets on restart; see
-  `docs/auth.html` and spec chapter 23.
+  behind TLS termination). Limits at v0.46 were addressed in v0.47 and v0.48
+  (CSRF tokens, shared sessions, shared rate limits, security headers and
+  admin moderation); what remains missing is listed in `docs/auth.html`:
+  email verification, password reset, 2FA and Argon2id are still absent.
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
   HMAC-SHA256 (`hmac_sha256`, `hmac_sha256_hex`), `constant_time_eq`,

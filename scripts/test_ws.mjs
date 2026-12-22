@@ -572,7 +572,8 @@ try {
   check(hzRes.status === 200 && (hzRes.headers.get("content-type") || "").includes("application/json"), "/healthz returns JSON");
   check(hz.status === "ok" && hz.connections === 0 && hz.persisted === true, "/healthz reports status, connections and persistence");
   const ui = await fetch(`http://127.0.0.1:${port}/`).then((r) => r.text());
-  check(ui.includes("<!doctype html>") && ui.includes("new WebSocket"), "chat server / serves the chat UI");
+  const appJs = await fetch(`http://127.0.0.1:${port}/app.js`).then((r) => r.text());
+  check(ui.includes("<!doctype html>") && ui.includes('/app.js') && appJs.includes("new WebSocket"), "chat server / serves the chat UI with external JS");
   // two account-backed clients in one room (session cookie on the WS handshake)
   const aliceCookie = await signupCookie(port, "alice");
   const bobCookie = await signupCookie(port, "bob");
