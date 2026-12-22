@@ -271,6 +271,33 @@ back ends when hardware is available.
   6.758e-31 (7 lines, Wasm 29,101 B, compile 39 ms, run 32 ms), and a new
   v0.11 project using a struct method, enum field, closure capture, `map`
   and `fold` compiled in the browser (ok, Wasm 2,383 B); no console errors.
+- Release v0.16.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.16.0
+  Assets: `velith-v0.16.0.tar.gz` (sha256 40832945a7db71c7785a342e7ac519694e308b08bbaa9a2b9609e69087973d21),
+  `velith-v0.16.0.zip` (sha256 d463542de1d87b61063891f63bba10f3e699fcdadc88147ef4f4e08c10ae1c2d)
+  and `SHA256SUMS.txt`. PR #34 merged as `fe59c69`; tag `v0.16.0` is on
+  `fe59c69`. Pages build status `built` for `fe59c69`.
+  Live checks from outside: `index.html` 200 (34,650 bytes), `wordfreq.html`
+  200 (7,343 bytes), `playground.html` 200 (6,362 bytes), `app.html` 200
+  (6,090 bytes), `budget.html` 200 (9,888 bytes), `weather.html` 200 (8,194
+  bytes), `errors.html` 200 (10,510 bytes), `todo.html` 200 (9,260 bytes),
+  `design-system.html` 200 (50,835 bytes), `spec/17-collections.md` 200
+  (8,115 bytes), `spec/16-error-handling.md` 200 (9,266 bytes),
+  `demos/wordfreq.wasm` 200 (`application/wasm`, 7,759 bytes, byte-identical
+  to local), `demos/wordfreq.vel` 200 (3,358 bytes), `demos/budget.wasm` 200
+  (`application/wasm`, 39,953 bytes), `demos/weather.wasm` 200
+  (`application/wasm`, 34,146 bytes), `demos/tasks.wasm` 200
+  (`application/wasm`, 7,096 bytes), `velith.js` 200 (46,243 bytes),
+  `playground-compiler.js` 200 (258,401 bytes, byte-identical to local) and
+  `playground.js` 200 (16,556 bytes). The live bundle contains the
+  `collections` **Map and Set** preset (ten presets), the live index links
+  `wordfreq.html`, and running the downloaded live `wordfreq.wasm` through
+  the loader on `One fish, two fish. Red fish, blue fish!` printed
+  `Words: 8`, `Unique: 5`, `Repeated: 1` and `1. fish - 4` with the other
+  words in alphabetical order. Release assets all return 200 with the sizes
+  above. Local checks before release: 229 tests pass (224 existing + 5 new
+  v0.16 tests), 745 demo assertions, typecheck, fmt check (46 files) and
+  repository lint pass; demo build and playground build were rerun.
 - Release v0.15.0 is published with notes, migration note, commands, checks
   and limits: https://github.com/opencodepers/velith/releases/tag/v0.15.0
   Assets: `velith-v0.15.0.tar.gz` (sha256 b34261b9db72ca8d6548c7c60b9913e9b55590893674258acffa4a08bed301e3),
