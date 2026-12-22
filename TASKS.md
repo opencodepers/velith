@@ -150,7 +150,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] `web` pointer APIs `event_x`, `event_y`, `capture`, `element_at` and event-target handler nodes (v0.21)
 - [x] `v021.test.ts` (3 tests), extended `sheets_test.vel` (15), `check_demos.mjs` Learn/bench/Sheets assertions; README/CHANGELOG/TASKS/PROGRESS/DECISIONS/spec chapters updated; version 0.21.0 (v0.21)
 - [x] Release v0.21.0
-- [x] v0.21.1 visual fixes: Learn card header/Copy button, footer insets and grid, `1 line` status and wrapping, step 1 copy, fitted cards; base button/input rules and classes on every built control; `scripts/check_site.mjs` static site sweep; version 0.21.1 (v0.21.1)
+- [x] v0.21.1 visual fixes: Learn card header/Copy button, footer insets and grid, `1 line` status and wrapping, step 1 copy, fitted cards; base button/input rules and classes on every built control; index header trimmed and wide links hidden below 980px; `.code-block` scrolls long guide lines; `scripts/check_site.mjs` static site sweep; version 0.21.1 (v0.21.1)
 - [x] Release v0.21.1
 
 ## Phase 2: Standard library, package manager, tooling

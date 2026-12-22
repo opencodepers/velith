@@ -30,12 +30,21 @@ column below 1320px; cards align to start and fit their content, with a
 nowrap at desktop and moves to its own line below 600px. Cards, footers and
 main padding use `--s-*` tokens.
 
+**Header and guide overflow.** The browser sweep found the index header wide
+at 1024 because it listed 13 demo links and the brand shrank to zero, and
+`errors.html`/`language-v019.html` widened the page at 390 and 1024 because
+`.code-block` had no styles. The index header now keeps the same six primary
+links as other pages, `.wide-only` hides below 980px, `.brand` cannot shrink,
+and `.code-block` is a token-styled mono block with `overflow-x:auto`.
+
 **Verification.** `scripts/check_site.mjs` checks all 25 HTML files: 14 full
 pages for tokens, header/theme/skip/main landmarks, classed controls and base
 rules; Learn for the fixed-viewport, footer grid, card fit, status wrap and
-padded-token rules; benchmarks for the padded card and table wrapper; 11
-redirect stubs for canonical and JS targets. Live pages were then measured in
-a browser at 390, 1024 and 1440.
+padded-token rules; benchmarks for the padded card and table wrapper; guide
+code blocks for mono font and horizontal scrolling; header brand and
+breakpoint rules; 11 redirect stubs for canonical and JS targets. The 14 full
+pages were then measured in a browser at 390, 1024 and 1440: no page overflow,
+no unclassed/unstyled controls, no fixed-page scroll and no clipped text.
 
 ## D-0044: Learn tutorial, honest benchmarks, Sheets polish and pointer APIs (v0.21)
 

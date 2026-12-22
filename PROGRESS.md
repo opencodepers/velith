@@ -87,7 +87,10 @@ a saved layout).
   grid with insets, one-line desktop meta and singular `1 line`, corrected
   step 1 copy, fitted code/output cards); base design-system button/input
   rules and classes on every built control; `scripts/check_site.mjs` static
-  sweep over all 25 HTML files (14 pages, 11 redirect stubs).
+  sweep over all 25 HTML files (14 pages, 11 redirect stubs). Sweep fixes:
+  header links hide below 980px, brand cannot collapse, index header uses the
+  same six primary links, and `.code-block` scrolls long guide lines inside
+  the block.
 - v0.21.0: guided Learn tutorial (`docs/learn.html`, `docs/learn.js`,
   `docs/learn-data.js`, 13 `examples/learn/*.vel`, `scripts/build_learn.mjs`),
   playground `?source=` loading, honest one-machine benchmarks

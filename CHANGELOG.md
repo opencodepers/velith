@@ -33,6 +33,11 @@ site sweep script.
   sensible minimum height instead of stretching to fill the screen.
 - Site-wide base button and input rules use the design system, and every built
   page's controls carry classes so none fall back to the browser look.
+- Header and guide overflow found in the site sweep: wide header links hide
+  below 980px, the brand no longer collapses, the index header uses the same
+  six primary links as other pages, and `.code-block` styles were added so
+  long guide lines scroll inside the block instead of widening
+  `errors.html` and `language-v019.html`.
 
 ### Added
 
