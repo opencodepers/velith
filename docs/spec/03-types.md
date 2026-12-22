@@ -259,6 +259,16 @@ user can fix several at once. v0.6 adds E0318 (nested function capture) and
 E0406 (module import error). It does not report errors that are caused by an
 earlier error in the same expression.
 
+## v0.20 app support
+
+Multiple `_` placeholders in enum payload patterns are type-checked but bind
+nothing. Copying a struct on Wasm clones `Map` and `Set` fields as references
+to the same collection, matching C and `List<T>` fields. The `web` module adds
+`event_key() -> String`, `event_shift/event_ctrl/event_alt() -> Bool`,
+`prevent_default/focus(Node)/select(Node) -> Unit`, `copy_text(String) ->
+Bool`, `download(String, String) -> Bool` and `paste_text(fn(String) -> Unit)
+-> Unit`; see chapter 10.
+
 ## v0.19 collection equality and key types
 
 `==` and `!=` on `List<T>`, `Map<K, V>`, `Set<T>` and tuples lower to deep

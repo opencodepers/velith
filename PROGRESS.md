@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.18.0).
+Last update: 2026-12-22 (v0.20.0).
 
 ## Current phase
 
@@ -65,10 +65,51 @@ debugger, language server, `velith remove`/`login`, `dev-dependencies`,
 foreign sources, `pub` visibility, and GPU back ends when hardware is
 available. v0.19 closes the remaining language limits on C and Wasm: tuples
 and destructuring, deep collection equality/hash, user struct keys, first-class
-anonymous functions, and Wasm cycle collection.
+anonymous functions, and Wasm cycle collection. v0.20 ships the flagship app
+**Velith Sheets**: a spreadsheet written entirely in Velith and compiled to
+Wasm, with an 80 x 26 frozen-header grid, keyboard and range selection,
+formula engine (`=` formulas, refs, ranges, functions, propagating errors,
+`#CIRC!`), dependants-only recalc on edit plus full recalc, CSV import/export,
+TSV copy/paste, localStorage and undo/redo, plus ten `web` APIs, enum `_`
+placeholders, `-lm`, a Wasm `Map`/`Set` struct-clone fix and an eleventh
+playground preset.
 
 ## Done
 
+- v0.20.0: flagship **Velith Sheets** spreadsheet app. Pure Velith engine in
+  `demos/sheets_engine.vel`: recursive-descent formula parser and evaluator
+  over a Map-backed store, cell and `$A$1` refs, ranges, arithmetic
+  precedence/parentheses, `&`, comparisons, SUM/AVERAGE/MIN/MAX/COUNT/IF/
+  ROUND/ABS/CONCAT/LEN/UPPER/LOWER, propagating `#DIV/0!`/`#REF!`/`#NAME?`/
+  `#VALUE!` and `#CIRC!`, reverse dependency graph with dependants-only
+  recalc on edits and full recalc on load/import/undo, CSV import/export,
+  TSV range copy/paste, serialization and per-cell/snapshot undo/redo.
+  `demos/sheets.vel` (83,640 bytes Wasm) builds the 80 x 26 frozen-header
+  grid with arrow/Tab/Enter/Shift range/Home/End/PageUp/PageDown/Ctrl+Home/
+  Ctrl+End navigation, formula bar, toolbar, CSV panel, clipboard and
+  download actions and localStorage under `velith-sheets-v1`.
+  `docs/sheets.html` is the flagship page in the site design system (tokens,
+  Instrument Serif / Inter / IBM Plex Mono, ember accent, `velith-theme`,
+  custom scrollbars, viewport fit with internal grid scroll, phone rules)
+  linked from the index rail, index panel and playground; intro states
+  what it does not do (formatting, charts, multiple sheets, fill handle,
+  relative-reference rewriting, column resizing). Language/compiler changes:
+  `web` adds `event_key`, `event_shift`, `event_ctrl`, `event_alt`,
+  `prevent_default`, `focus`, `select`, `copy_text`, `download` and
+  `paste_text`; `__vel_call_closure1s` exports for `paste_text` without
+  `fetch`; multiple `_` enum payload placeholders; native `-lm`; Wasm struct
+  clone keeps `Map`/`Set` fields. Tests: `demos/sheets_test.vel` 12 `#[test]`
+  functions pass on native C and Wasm; `compiler/tests/v020.test.ts` adds 4
+  tests; full suite 260 tests pass; `check_demos.mjs` 889 assertions (Sheets
+  engine helpers, app DOM/keyboard/edit/error/copy/paste/CSV/undo/redo/
+  storage flows and page tokens); fmt/typecheck/lint/repo lint pass.
+  Playground bundle 340,997 bytes with eleventh preset **Sheets formula
+  engine** (two-file project using the real engine). Measured in Node's Wasm
+  VM: filling 2,000 cells (25 x 80, 1,200 formulas) and one full recalc takes
+  219–259 ms; setup plus 20 dependants-only edits takes 577 ms, about 15 ms
+  per incremental edit including undo record and serialization. Docs/spec 02/
+  03/04/07/10, README, CHANGELOG, TASKS, DECISIONS D-0043 updated. CI remains
+  BLOCKED; macOS/Windows/clang/iOS UNVERIFIED; GPU BLOCKED.
 - v0.19.0: language limits closed on C and Wasm. Tuples `(T1, T2)` / `(a, b)`
   with `.0`/`.1`, signatures, printing, deep equality, and tuple patterns in
   `let`/`var`/`for` with nesting and `_` (E0329/E0301 errors). Deep `==`/`!=`

@@ -1,0 +1,352 @@
+// Velith Sheets engine unit tests (v0.20). Run with:
+//   velith test demos/sheets_test.vel
+// Every test runs on native C and Wasm, so passing tests prove C/Wasm parity.
+import sheets_engine as se
+
+fn show(sheet: se::Sheet, addr: String) -> String {
+    return se::get_display(sheet, addr)
+}
+
+fn cells(sheet: se::Sheet, pairs: List<String>) -> Unit {
+    var i = 0
+    while i + 1 < len(pairs) {
+        se::set_cell(sheet, pairs[i], pairs[i + 1])
+        i = i + 2
+    }
+}
+
+#[test]
+fn test_precedence_and_operators() {
+    let s = se::new_sheet
+    cells(
+        s,
+        [
+            "A1",
+            "=2 + 3 * 4",
+            "A2",
+            "=(2 + 3) * 4",
+            "A3",
+            "=2 * 3 + 4 * 5",
+            "A4",
+            "=-2 + 5",
+            "A5",
+            "=10 / 4",
+            "A6",
+            "=\"a\" & \"b\"",
+            "A7",
+            "=\"x\" & 1 + 2",
+            "A8",
+            "=1 + 2 * 3 - 4 / 2",
+        ],
+    )
+    assert(show(s, "A1") == "14", show(s, "A1"))
+    assert(show(s, "A2") == "20", show(s, "A2"))
+    assert(show(s, "A3") == "26", show(s, "A3"))
+    assert(show(s, "A4") == "3", show(s, "A4"))
+    assert(show(s, "A5") == "2.5", show(s, "A5"))
+    assert(show(s, "A6") == "ab", show(s, "A6"))
+    assert(show(s, "A7") == "x3", show(s, "A7"))
+    assert(show(s, "A8") == "5", show(s, "A8"))
+}
+
+#[test]
+fn test_refs_absolute_and_ranges() {
+    let s = se::new_sheet
+    cells(
+        s,
+        [
+            "A1",
+            "10",
+            "B1",
+            "20",
+            "A2",
+            "30",
+            "B2",
+            "40",
+            "C1",
+            "=A1+B1",
+            "C2",
+            "=$A$1+$B$2",
+            "C3",
+            "=SUM(A1:B2)",
+            "C4",
+            "=AVERAGE(A1:B2)",
+            "C5",
+            "=MIN(A1:B2)",
+            "C6",
+            "=MAX(A1:B2)",
+            "C7",
+            "=COUNT(A1:B2)",
+            "C8",
+            "=SUM(A1:B2, 5)",
+        ],
+    )
+    assert(show(s, "C1") == "30", show(s, "C1"))
+    assert(show(s, "C2") == "50", show(s, "C2"))
+    assert(show(s, "C3") == "100", show(s, "C3"))
+    assert(show(s, "C4") == "25", show(s, "C4"))
+    assert(show(s, "C5") == "10", show(s, "C5"))
+    assert(show(s, "C6") == "40", show(s, "C6"))
+    assert(show(s, "C7") == "4", show(s, "C7"))
+    assert(show(s, "C8") == "105", show(s, "C8"))
+}
+
+#[test]
+fn test_functions() {
+    let s = se::new_sheet
+    cells(
+        s,
+        [
+            "A1",
+            "7",
+            "B1",
+            "=IF(A1>5, \"big\", \"small\")",
+            "B2",
+            "=IF(FALSE, 1, 2)",
+            "B3",
+            "=ROUND(3.14159, 2)",
+            "B4",
+            "=ROUND(1234, -2)",
+            "B5",
+            "=ABS(-7)",
+            "B6",
+            "=ABS(A1-10)",
+            "B7",
+            "=CONCAT(\"a\", 1, TRUE)",
+            "B8",
+            "=LEN(\"hello\")",
+            "B9",
+            "=UPPER(\"Abc\")",
+            "B10",
+            "=LOWER(\"AbC\")",
+            "B11",
+            "=CONCAT(\"x\", A1, \"y\")",
+        ],
+    )
+    assert(show(s, "B1") == "big", show(s, "B1"))
+    assert(show(s, "B2") == "2", show(s, "B2"))
+    assert(show(s, "B3") == "3.14", show(s, "B3"))
+    assert(show(s, "B4") == "1200", show(s, "B4"))
+    assert(show(s, "B5") == "7", show(s, "B5"))
+    assert(show(s, "B6") == "3", show(s, "B6"))
+    assert(show(s, "B7") == "a1TRUE", show(s, "B7"))
+    assert(show(s, "B8") == "5", show(s, "B8"))
+    assert(show(s, "B9") == "ABC", show(s, "B9"))
+    assert(show(s, "B10") == "abc", show(s, "B10"))
+    assert(show(s, "B11") == "x7y", show(s, "B11"))
+}
+
+#[test]
+fn test_errors_and_propagation() {
+    let s = se::new_sheet
+    cells(
+        s,
+        [
+            "A1",
+            "=1/0",
+            "A2",
+            "=A1+1",
+            "A3",
+            "=SUM(A2, 1)",
+            "A4",
+            "=A0",
+            "A5",
+            "=ZZ1",
+            "A6",
+            "=FOO(1)",
+            "A7",
+            "=ABS(\"abc\")",
+            "A8",
+            "=IF(FALSE, A1, 5)",
+            "A9",
+            "=IF(TRUE, A1, 5)",
+            "A10",
+            "=1/0",
+            "B1",
+            "=A10*2",
+            "B2",
+            "=AVERAGE(C1:C3)",
+        ],
+    )
+    assert(show(s, "A1") == "#DIV/0!", show(s, "A1"))
+    assert(show(s, "A2") == "#DIV/0!", show(s, "A2"))
+    assert(show(s, "A3") == "#DIV/0!", show(s, "A3"))
+    assert(show(s, "A4") == "#REF!", show(s, "A4"))
+    assert(show(s, "A5") == "#REF!", show(s, "A5"))
+    assert(show(s, "A6") == "#NAME?", show(s, "A6"))
+    assert(show(s, "A7") == "#VALUE!", show(s, "A7"))
+    assert(show(s, "A8") == "5", show(s, "A8"))
+    assert(show(s, "A9") == "#DIV/0!", show(s, "A9"))
+    assert(show(s, "B1") == "#DIV/0!", show(s, "B1"))
+    assert(show(s, "B2") == "#DIV/0!", show(s, "B2"))
+}
+
+#[test]
+fn test_cycle_detection() {
+    let s = se::new_sheet
+    cells(s, ["A1", "=B1", "B1", "=A1", "C1", "=A1+1", "D1", "=D1", "E1", "=1+2"])
+    assert(show(s, "A1") == "#CIRC!", show(s, "A1"))
+    assert(show(s, "B1") == "#CIRC!", show(s, "B1"))
+    assert(show(s, "C1") == "#CIRC!", show(s, "C1"))
+    assert(show(s, "D1") == "#CIRC!", show(s, "D1"))
+    assert(show(s, "E1") == "3", show(s, "E1"))
+}
+
+#[test]
+fn test_comparisons_and_booleans() {
+    let s = se::new_sheet
+    cells(
+        s,
+        [
+            "A1",
+            "=1<2",
+            "A2",
+            "=2<=2",
+            "A3",
+            "=3>4",
+            "A4",
+            "=4>=4",
+            "A5",
+            "=1=1",
+            "A6",
+            "=1<>2",
+            "A7",
+            "=\"abc\"=\"ABC\"",
+            "A8",
+            "=\"a\"<\"b\"",
+            "A9",
+            "=TRUE",
+            "A10",
+            "=\"x\"&TRUE",
+        ],
+    )
+    assert(show(s, "A1") == "TRUE", show(s, "A1"))
+    assert(show(s, "A2") == "TRUE", show(s, "A2"))
+    assert(show(s, "A3") == "FALSE", show(s, "A3"))
+    assert(show(s, "A4") == "TRUE", show(s, "A4"))
+    assert(show(s, "A5") == "TRUE", show(s, "A5"))
+    assert(show(s, "A6") == "TRUE", show(s, "A6"))
+    assert(show(s, "A7") == "TRUE", show(s, "A7"))
+    assert(show(s, "A8") == "TRUE", show(s, "A8"))
+    assert(show(s, "A9") == "TRUE", show(s, "A9"))
+    assert(show(s, "A10") == "xTRUE", show(s, "A10"))
+}
+
+#[test]
+fn test_recalc_after_edit() {
+    let s = se::new_sheet
+    cells(s, ["A1", "2", "A2", "3", "B1", "=A1*10", "C1", "=B1+A2"])
+    assert(show(s, "C1") == "23", show(s, "C1"))
+    se::set_cell(s, "A1", "5")
+    assert(show(s, "B1") == "50", show(s, "B1"))
+    assert(show(s, "C1") == "53", show(s, "C1"))
+    se::set_cell(s, "A1", "")
+    assert(show(s, "B1") == "0", show(s, "B1"))
+}
+
+#[test]
+fn test_csv_roundtrip_and_quotes() {
+    let s = se::new_sheet
+    cells(
+        s,
+        ["A1", "name", "B1", "note", "A2", "Ada", "B2", "a,b \"quoted\"", "A3", "2", "B3", "=A3*3"],
+    )
+    let csv = se::export_csv(s)
+    assert(csv == "name,note\nAda,\"a,b \"\"quoted\"\"\"\n2,6", csv)
+    let rows = se::parse_csv_rows(csv)
+    assert(len(rows) == 3, from_int(len(rows)))
+    assert(rows[1][1] == "a,b \"quoted\"", rows[1][1])
+    let t = se::new_sheet
+    se::import_csv(t, "x,y\n1,2\n3,=A2+B2")
+    assert(show(t, "A1") == "x", show(t, "A1"))
+    assert(show(t, "B2") == "2", show(t, "B2"))
+    assert(show(t, "B3") == "3", show(t, "B3"))
+    assert(show(t, "C1") == "", show(t, "C1"))
+    // CRLF and quoted commas.
+    let u = se::new_sheet
+    se::import_csv(u, "a,\"b,c\"\r\n1,2\r\n")
+    assert(show(u, "B1") == "b,c", show(u, "B1"))
+    assert(show(u, "B2") == "2", show(u, "B2"))
+}
+
+#[test]
+fn test_save_load_undo_redo() {
+    let s = se::new_sheet
+    cells(s, ["A1", "1", "B1", "=A1*2", "A2", "=B1+A1"])
+    assert(show(s, "A2") == "3", show(s, "A2"))
+    se::set_cell(s, "A1", "10")
+    assert(show(s, "A2") == "30", show(s, "A2"))
+    assert(se::undo_sheet(s), "undo")
+    assert(show(s, "A1") == "1", show(s, "A1"))
+    assert(show(s, "A2") == "3", show(s, "A2"))
+    assert(se::redo_sheet(s), "redo")
+    assert(show(s, "A1") == "10", show(s, "A1"))
+    assert(show(s, "A2") == "30", show(s, "A2"))
+    // Serialize/restore preserves raw formulas and escaped text.
+    cells(s, ["C1", "line1\nline2", "C2", "tab\there", "C3", "=1+2"])
+    let saved = se::serialize_sheet(s)
+    let t = se::new_sheet
+    se::restore_snapshot(t, saved)
+    se::recalc_all(t)
+    assert(se::get_raw(t, "B1") == "=A1*2", se::get_raw(t, "B1"))
+    assert(show(t, "A2") == "30", show(t, "A2"))
+    assert(se::get_raw(t, "C1") == "line1\nline2", se::get_raw(t, "C1"))
+    assert(se::get_raw(t, "C2") == "tab\there", se::get_raw(t, "C2"))
+    assert(show(t, "C3") == "3", show(t, "C3"))
+}
+
+#[test]
+fn test_tsv_copy_paste() {
+    let s = se::new_sheet
+    cells(s, ["A1", "1", "B1", "2", "A2", "3", "B2", "=A1+B1"])
+    let tsv = se::range_tsv(s, 0, 0, 1, 1)
+    assert(tsv == "1\t2\n3\t=A1+B1", tsv)
+    let t = se::new_sheet
+    se::paste_tsv(t, 0, 0, tsv)
+    assert(show(t, "B2") == "3", show(t, "B2"))
+    se::paste_tsv(t, 1, 1, "x\ty")
+    assert(se::get_raw(t, "B2") == "x", se::get_raw(t, "B2"))
+    assert(se::get_raw(t, "C2") == "y", se::get_raw(t, "C2"))
+}
+
+#[test]
+fn test_edit_validation_and_bounds() {
+    let s = se::new_sheet
+    se::set_cell(s, "A0", "5")
+    assert(se::get_raw(s, "A0") == "", se::get_raw(s, "A0"))
+    se::set_cell(s, "A81", "5")
+    assert(se::get_raw(s, "A81") == "", se::get_raw(s, "A81"))
+    se::set_cell(s, "Z80", "=A1+1")
+    assert(show(s, "Z80") == "1", show(s, "Z80"))
+    se::set_cell(s, "a1", "2")
+    assert(show(s, "A1") == "2", show(s, "A1"))
+    assert(se::parse_ref("$C$12") == "C12", se::parse_ref("$C$12"))
+    assert(se::parse_ref("AA1") == "", se::parse_ref("AA1"))
+}
+
+#[test]
+fn test_incremental_dependencies() {
+    let s = se::new_sheet
+    cells(s, ["A1", "1", "B1", "2", "C1", "=SUM(A1:B1)", "D1", "=C1*10"])
+    assert(show(s, "C1") == "3", show(s, "C1"))
+    assert(show(s, "D1") == "30", show(s, "D1"))
+    se::set_cell(s, "A1", "5")
+    assert(show(s, "C1") == "7", show(s, "C1"))
+    assert(show(s, "D1") == "70", show(s, "D1"))
+    // Editing a formula replaces its dependencies.
+    se::set_cell(s, "C1", "=A1")
+    assert(show(s, "D1") == "50", show(s, "D1"))
+    se::set_cell(s, "B1", "9")
+    assert(show(s, "C1") == "5", show(s, "C1"))
+    assert(show(s, "D1") == "50", show(s, "D1"))
+    se::set_cell(s, "C1", "=B1*2")
+    assert(show(s, "C1") == "18", show(s, "C1"))
+    assert(show(s, "D1") == "180", show(s, "D1"))
+    // A cycle created by an edit is detected on the affected cells.
+    se::set_cell(s, "F1", "=G1")
+    se::set_cell(s, "G1", "=F1")
+    assert(show(s, "F1") == "#CIRC!", show(s, "F1"))
+    assert(show(s, "G1") == "#CIRC!", show(s, "G1"))
+    se::set_cell(s, "G1", "4")
+    assert(show(s, "F1") == "4", show(s, "F1"))
+}

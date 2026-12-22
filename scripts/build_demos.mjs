@@ -13,8 +13,10 @@ const demosDir = join(root, "demos");
 const outDir = join(root, "docs", "demos");
 mkdirSync(outDir, { recursive: true });
 
+// Library and test files live with the demos but are not standalone pages.
 const files = readdirSync(demosDir)
   .filter((f) => f.endsWith(".vel"))
+  .filter((f) => !f.endsWith("_engine.vel") && !f.endsWith("_test.vel") && !f.startsWith("_"))
   .sort();
 if (files.length === 0) {
   console.error("No .vel files found in demos/");

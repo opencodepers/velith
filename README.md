@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.18.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.20.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -75,14 +75,38 @@ from one codebase.
 > cycles. The **Map and Set** playground preset uses tuples, struct keys and an
 > anonymous function, and `docs/language-v019.html` shows the new syntax with
 > runnable playground links.
+> v0.20 ships the flagship app: **Velith Sheets**, a real spreadsheet written
+> entirely in Velith and compiled to WebAssembly. It has an editable 80 x 26
+> frozen-header grid, keyboard navigation and range selection, an `=` formula
+> parser/evaluator in `demos/sheets_engine.vel` with cell and `$A$1` refs,
+> ranges, precedence, concatenation, comparisons, `SUM`, `AVERAGE`, `MIN`,
+> `MAX`, `COUNT`, `IF`, `ROUND`, `ABS`, `CONCAT`, `LEN`, `UPPER` and `LOWER`,
+> propagating `#DIV/0!`/`#REF!`/`#NAME?`/`#VALUE!` values and `#CIRC!` cycle
+> detection. Cell edits recalculate only dependants through a reverse
+> dependency graph; a full rebuild of 2,000 filled cells is about 200 ms and
+> an incremental edit is about 15 ms in Node's Wasm engine. It saves to
+> `localStorage`, copies/pastes ranges as TSV, exports and imports CSV, and
+> has undo/redo. The language gained the `web` APIs `event_key`,
+> `event_shift`, `event_ctrl`, `event_alt`, `prevent_default`, `focus`,
+> `select`, `copy_text`, `download` and `paste_text`; multiple `_` placeholder
+> patterns in enum payloads; `-lm` for native C links; and a Wasm struct-clone
+> fix for `Map`/`Set` fields. The playground has an eleventh preset, **Sheets
+> formula engine**, using the real engine in a two-file project.
 > Syntax and features can change before v1.0.
 
 ## Live demos
 
-Eleven real demos written in Velith, compiled to WebAssembly and run in your
+Twelve real demos written in Velith, compiled to WebAssembly and run in your
 browser: **https://opencodepers.github.io/velith/**
 
-One screen, eleven demos: pick one in the left rail (or with keys 1 to 9 and
+Start with **Velith Sheets**, the featured app:
+https://opencodepers.github.io/velith/sheets.html — a working spreadsheet in
+the site design system with an editable frozen-header grid, formulas,
+ranges, errors, CSV import/export, TSV copy/paste, browser storage and
+undo/redo. It does not do cell formatting, charts, multiple sheets, a fill
+handle, relative-reference rewriting or column resizing yet.
+
+One screen, eleven small demos plus the Sheets link in the rail: pick one in the left rail (or with keys 1 to 9 and
 0 for the tenth), run it in place, read the `.vel` source beside it and copy
 the source. The tenth demo, `ledger.vel`, is built from three Velith files
 with imports. The eleventh demo, `train.vel`, trains a tiny XOR network with
@@ -92,6 +116,9 @@ is saved in `localStorage`.
 
 More pages use the same design system:
 
+- **Velith Sheets:** https://opencodepers.github.io/velith/sheets.html — the
+  flagship spreadsheet written in Velith (`demos/sheets.vel` +
+  `demos/sheets_engine.vel`) and compiled to `docs/demos/sheets.wasm`.
 - **Tasks app:** https://opencodepers.github.io/velith/app.html — a real
   interactive task list written in Velith (`demos/tasks.vel`) with `import
   web`, lists, structs, enum fields, a `Task.row()` method, `fold` with a
@@ -131,10 +158,11 @@ More pages use the same design system:
   a small multi-file IDE in the browser. Add, rename, delete and pick `.vel`
   files and the Entry file; `import name` resolves project files, the bundled
   `tensor`, `nn` and `json` sources, and built-in `web` with the same E0406 rules as
-  the CLI. Nine ready projects are generated from the repository examples
+  the CLI. Eleven ready projects are generated from the repository examples
   (XOR training, DOM panel, stateful handler, struct + match + list, two-file
   module, tensor shapes + matmul, JSON parse + edit, storage + fetch + timer,
-  Result and `?` end to end).
+  Result and `?` end to end, Map and Set, and Sheets formula engine — the
+  real Sheets engine in a two-file project).
   Output from async fetch and timer callbacks appears as it arrives. The
   project autosaves in this browser; Ctrl/Cmd+Enter runs; errors show file,
   line and column and jump to the spot. Compilation is local; only programs
@@ -211,6 +239,9 @@ node scripts/bench_matmul.mjs
 # Run the example test project on both back ends (native C and Wasm)
 node compiler/src/cli.ts test tests-project
 node compiler/src/cli.ts test --filter add tests-project
+
+# Run the Velith Sheets formula-engine tests (12 tests, native + Wasm)
+node compiler/src/cli.ts test demos/sheets_test.vel
 
 # Make a project with velith.toml and build it from the manifest
 node compiler/src/cli.ts init myapp
@@ -483,6 +514,21 @@ title, then done items. Ids are 1-based and move down after `remove`.
   test, failure shows the assert message and line, summary line, exit 1 on
   failure, `--filter <text>` selects tests by name. Test files need no
   `main`. Example project in `tests-project/` (4 passing tests).
+- Velith Sheets (`docs/sheets.html`, `demos/sheets.vel`,
+  `demos/sheets_engine.vel`, `demos/sheets_test.vel`, v0.20): the flagship
+  spreadsheet app written in Velith and compiled to Wasm. The engine is pure
+  Velith with a Map-backed store, a recursive-descent formula parser and
+  evaluator, reverse dependency graph with dependants-only recalc on edit
+  and full recalc on load/import/undo, CSV import/export, TSV range copy and
+  paste, serialization and per-cell/snapshot undo/redo. The app is an 80 x 26
+  grid with frozen headers, custom scrollbars, arrow/Tab/Enter/Shift range/
+  Home/End/PageUp/PageDown/Ctrl+Home/Ctrl+End navigation, formula bar,
+  toolbar and localStorage save. It does not do formatting, charts, multiple
+  sheets, a fill handle, relative-reference rewriting or column resizing
+  yet. Engine tests live in `demos/sheets_test.vel` (12 `#[test]` functions,
+  native C and Wasm); the demo build skips `_engine.vel` and `_test.vel` and
+  `scripts/check_demos.mjs` exercises the engine helpers, UI handlers,
+  copy/paste, CSV, undo/redo, persistence and page tokens.
 - Tasks app (`docs/app.html`, `demos/tasks.vel`): a complete interactive
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.

@@ -62,6 +62,32 @@ Rules:
 - The `web` module is a WebAssembly target feature. The C/native back end
   rejects a program that uses `web` with E0401 and a hint to build for Wasm.
 
+## App event, clipboard and download APIs (v0.20)
+
+The `web` module adds a small set of host APIs so grid and editor apps work
+without JavaScript handlers of their own:
+
+| Function | Signature | Job |
+| --- | --- | --- |
+| `event_key` | `event_key() -> String` | Key name of the event currently being handled (`"ArrowDown"`, `"Enter"`, `"Tab"`, `"c"`, ...). |
+| `event_shift` / `event_ctrl` / `event_alt` | `...() -> Bool` | Modifier keys; `event_ctrl` is true for Ctrl or Cmd. |
+| `prevent_default` | `prevent_default() -> Unit` | Call `preventDefault` on the current event. |
+| `focus` / `select` | `focus(node: Node) -> Unit`, `select(node: Node) -> Unit` | Focus or select an input node. |
+| `copy_text` | `copy_text(text: String) -> Bool` | Write text to the clipboard (async host call); returns false when blocked or unavailable. |
+| `download` | `download(name: String, text: String) -> Bool` | Trigger a browser download of a text file. |
+| `paste_text` | `paste_text(callback: fn(String) -> Unit) -> Unit` | Read the clipboard asynchronously, call `callback` with the text (empty on failure/denial), then drop the closure. |
+
+Imports are `env.web_event_key`, `web_event_shift`, `web_event_ctrl`,
+`web_event_alt`, `web_prevent_default`, `web_focus`, `web_select`,
+`web_copy_text`, `web_download` and `web_paste_text`, emitted only when used.
+The loader keeps the latest event object per listener. A module that uses
+`paste_text` exports `__vel_call_closure1s` even without `fetch`; `fetch`
+still adds `__vel_call_closure2is`. `docs/sheets.html` and
+`demos/sheets.vel` use these APIs for the Velith Sheets grid. The playground
+preset **Sheets formula engine** bundles `demos/sheets_engine.vel` beside
+`examples/playground/sheets.vel` as a two-file project; the preset count is
+now eleven.
+
 ## DOM app on the site (v0.7)
 
 `demos/tasks.vel` is a small task list app compiled to `docs/demos/tasks.wasm`.

@@ -1,0 +1,720 @@
+// Velith Sheets: a spreadsheet written in Velith, compiled to WebAssembly (v0.20).
+// The formula engine and sheet store live in sheets_engine.vel.
+import web
+import sheets_engine as se
+
+fn cols() -> Int {
+    return 26
+}
+
+fn rows() -> Int {
+    return 80
+}
+
+fn storage_key() -> String {
+    return "velith-sheets-v1"
+}
+
+fn set_status(msg: String) {
+    web::set_text(web::by_id("sheet-status"), msg)
+}
+
+fn set_save_state(sheet: se::Sheet) {
+    let text = "v1\n" + se::serialize_sheet(sheet)
+    let err = web::storage_set(storage_key(), text)
+    if err != "" {
+        web::set_text(web::by_id("sheet-save"), "Not saved: " + err)
+    } else {
+        web::set_text(web::by_id("sheet-save"), "Saved locally")
+    }
+}
+
+fn clamp_row(r: Int) -> Int {
+    if r < 0 {
+        return 0
+    }
+    if r >= rows() {
+        return rows() - 1
+    }
+    return r
+}
+
+fn clamp_col(c: Int) -> Int {
+    if c < 0 {
+        return 0
+    }
+    if c >= cols() {
+        return cols() - 1
+    }
+    return c
+}
+
+fn list_set(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn min_i(a: Int, b: Int) -> Int {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn max_i(a: Int, b: Int) -> Int {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn rect_bounds(ui: List<Int>) -> List<Int> {
+    let r1 = min_i(ui[0], ui[2])
+    let r2 = max_i(ui[0], ui[2])
+    let c1 = min_i(ui[1], ui[3])
+    let c2 = max_i(ui[1], ui[3])
+    return [r1, c1, r2, c2]
+}
+
+fn paint_cell_class(r: Int, c: Int, isActive: Bool) {
+    let node = web::by_id("cell-" + se::cell_name(c, r + 1))
+    if isActive {
+        web::set_attr(node, "class", "sh-cell sh-sel sh-active")
+    } else {
+        web::set_attr(node, "class", "sh-cell sh-sel")
+    }
+}
+
+fn clear_rect(r1: Int, c1: Int, r2: Int, c2: Int) {
+    var r = r1
+    while r <= r2 {
+        var c = c1
+        while c <= c2 {
+            let node = web::by_id("cell-" + se::cell_name(c, r + 1))
+            web::set_attr(node, "class", "sh-cell")
+            c = c + 1
+        }
+        r = r + 1
+    }
+}
+
+fn apply_selection(sheet: se::Sheet, ui: List<Int>) {
+    let oldR1 = ui[4]
+    let oldC1 = ui[5]
+    let oldR2 = ui[6]
+    let oldC2 = ui[7]
+    if oldR1 >= 0 {
+        clear_rect(oldR1, oldC1, oldR2, oldC2)
+    }
+    let b = rect_bounds(ui)
+    let r1 = b[0]
+    let c1 = b[1]
+    let r2 = b[2]
+    let c2 = b[3]
+    var r = r1
+    while r <= r2 {
+        var c = c1
+        while c <= c2 {
+            paint_cell_class(r, c, r == ui[0] && c == ui[1])
+            c = c + 1
+        }
+        r = r + 1
+    }
+    list_set(ui, 4, r1)
+    list_set(ui, 5, c1)
+    list_set(ui, 6, r2)
+    list_set(ui, 7, c2)
+    let activeAddr = se::cell_name(ui[1], ui[0] + 1)
+    web::set_text(web::by_id("sheet-address"), activeAddr)
+    web::set_value(web::by_id("sheet-formula"), se::get_raw(sheet, activeAddr))
+    let count = (r2 - r1 + 1) * (c2 - c1 + 1)
+    if count <= 1 {
+        web::set_text(web::by_id("sheet-range"), "")
+    } else {
+        let start = se::cell_name(c1, r1 + 1)
+        let end = se::cell_name(c2, r2 + 1)
+        web::set_text(
+            web::by_id("sheet-range"),
+            start + ":" + end + " · " + from_int(count) + " cells",
+        )
+    }
+}
+
+fn focus_active(ui: List<Int>) {
+    let node = web::by_id("cell-" + se::cell_name(ui[1], ui[0] + 1))
+    web::focus(node)
+    web::select(node)
+}
+
+fn paint_grid(sheet: se::Sheet) {
+    var r = 1
+    while r <= rows() {
+        var c = 0
+        while c < cols() {
+            let addr = se::cell_name(c, r)
+            let node = web::by_id("cell-" + addr)
+            web::set_value(node, se::get_display(sheet, addr))
+            c = c + 1
+        }
+        r = r + 1
+    }
+}
+
+fn commit_cell(target: Node, sheet: se::Sheet, ui: List<Int>) -> Bool {
+    let addr = web::get_attr(target, "data-addr")
+    if addr == "" {
+        return false
+    }
+    let oldDisplay = se::get_display(sheet, addr)
+    let entered = web::get_value(target)
+    if entered == oldDisplay {
+        return false
+    }
+    se::set_cell(sheet, addr, entered)
+    set_save_state(sheet)
+    paint_grid(sheet)
+    set_status("Edited " + addr + " · " + from_int(se::sheet_cell_count(sheet)) + " filled cells")
+    return true
+}
+
+fn move_active(sheet: se::Sheet, ui: List<Int>, r: Int, c: Int, extend: Bool) {
+    let rr = clamp_row(r)
+    let cc = clamp_col(c)
+    list_set(ui, 0, rr)
+    list_set(ui, 1, cc)
+    if !extend {
+        list_set(ui, 2, rr)
+        list_set(ui, 3, cc)
+    }
+    apply_selection(sheet, ui)
+    focus_active(ui)
+}
+
+fn goto_last_used(sheet: se::Sheet, ui: List<Int>, extend: Bool) {
+    let ur = se::used_rows(sheet)
+    let uc = se::used_cols(sheet)
+    if ur <= 0 || uc < 0 {
+        move_active(sheet, ui, 0, 0, extend)
+        return
+    }
+    move_active(sheet, ui, ur - 1, uc, extend)
+}
+
+fn do_undo(sheet: se::Sheet, ui: List<Int>) {
+    if se::undo_sheet(sheet) {
+        set_save_state(sheet)
+        paint_grid(sheet)
+        apply_selection(sheet, ui)
+        set_status("Undo")
+    } else {
+        set_status("Nothing to undo")
+    }
+}
+
+fn do_redo(sheet: se::Sheet, ui: List<Int>) {
+    if se::redo_sheet(sheet) {
+        set_save_state(sheet)
+        paint_grid(sheet)
+        apply_selection(sheet, ui)
+        set_status("Redo")
+    } else {
+        set_status("Nothing to redo")
+    }
+}
+
+fn copy_selection(sheet: se::Sheet, ui: List<Int>) {
+    let b = rect_bounds(ui)
+    let count = (b[2] - b[0] + 1) * (b[3] - b[1] + 1)
+    let tsv = se::range_tsv(sheet, b[0], b[1], b[2], b[3])
+    if web::copy_text(tsv) {
+        set_status("Copied " + from_int(count) + " cells as tab-separated text")
+    } else {
+        set_status("Clipboard write was blocked; CSV export is available")
+    }
+}
+
+fn tsv_size(text: String) -> List<Int> {
+    let norm = replace(text, "\r\n", "\n")
+    let lines = split(norm, "\n")
+    var maxCols = 0
+    var countLines = 0
+    for line in lines {
+        if len(line) > 0 || countLines == 0 {
+            let parts = split(line, "\t")
+            if len(parts) > maxCols {
+                maxCols = len(parts)
+            }
+            countLines = countLines + 1
+        }
+    }
+    if countLines == 0 {
+        countLines = 1
+    }
+    if maxCols == 0 {
+        maxCols = 1
+    }
+    return [countLines, maxCols]
+}
+
+fn apply_paste(sheet: se::Sheet, ui: List<Int>, text: String) {
+    if text == "" {
+        set_status(
+            "Clipboard is empty or blocked. Allow clipboard access and try again, or import CSV.",
+        )
+        return
+    }
+    let startR = ui[0]
+    let startC = ui[1]
+    se::paste_tsv(sheet, startR, startC, text)
+    let size = tsv_size(text)
+    let endR = clamp_row(startR + size[0] - 1)
+    let endC = clamp_col(startC + size[1] - 1)
+    list_set(ui, 2, startR)
+    list_set(ui, 3, startC)
+    list_set(ui, 0, endR)
+    list_set(ui, 1, endC)
+    set_save_state(sheet)
+    paint_grid(sheet)
+    apply_selection(sheet, ui)
+    focus_active(ui)
+    set_status("Pasted " + from_int(size[0]) + " rows × " + from_int(size[1]) + " columns")
+}
+
+fn paste_from_clipboard(sheet: se::Sheet, ui: List<Int>) {
+    fn on_text(text: String) {
+        apply_paste(sheet, ui, text)
+    }
+    web::paste_text(on_text)
+}
+
+fn handle_cell_key(target: Node, sheet: se::Sheet, ui: List<Int>) {
+    let key = web::event_key
+    let ctrl = web::event_ctrl
+    let shift = web::event_shift
+    let r = ui[0]
+    let c = ui[1]
+    if key == "ArrowLeft" || key == "ArrowRight" || key == "ArrowUp" || key == "ArrowDown" {
+        commit_cell(target, sheet, ui)
+        web::prevent_default
+        var nr = r
+        var nc = c
+        if key == "ArrowLeft" {
+            nc = c - 1
+        } else if key == "ArrowRight" {
+            nc = c + 1
+        } else if key == "ArrowUp" {
+            nr = r - 1
+        } else {
+            nr = r + 1
+        }
+        move_active(sheet, ui, nr, nc, shift)
+        return
+    }
+    if key == "Tab" {
+        commit_cell(target, sheet, ui)
+        web::prevent_default
+        var nc = c + 1
+        if shift {
+            nc = c - 1
+        }
+        if nc >= cols() {
+            move_active(sheet, ui, r + 1, 0, false)
+        } else if nc < 0 {
+            move_active(sheet, ui, r - 1, cols() - 1, false)
+        } else {
+            move_active(sheet, ui, r, nc, false)
+        }
+        return
+    }
+    if key == "Enter" {
+        commit_cell(target, sheet, ui)
+        web::prevent_default
+        var nr = r + 1
+        if shift {
+            nr = r - 1
+        }
+        move_active(sheet, ui, nr, c, false)
+        return
+    }
+    if key == "Home" {
+        commit_cell(target, sheet, ui)
+        web::prevent_default
+        if ctrl {
+            move_active(sheet, ui, 0, 0, shift)
+        } else {
+            move_active(sheet, ui, r, 0, shift)
+        }
+        return
+    }
+    if key == "End" {
+        commit_cell(target, sheet, ui)
+        web::prevent_default
+        if ctrl {
+            goto_last_used(sheet, ui, shift)
+        } else {
+            move_active(sheet, ui, r, cols() - 1, shift)
+        }
+        return
+    }
+    if key == "PageUp" || key == "PageDown" {
+        commit_cell(target, sheet, ui)
+        web::prevent_default
+        var nr = r + 15
+        if key == "PageUp" {
+            nr = r - 15
+        }
+        move_active(sheet, ui, nr, c, shift)
+        return
+    }
+    if key == "Escape" {
+        web::prevent_default
+        let addr = web::get_attr(target, "data-addr")
+        web::set_value(target, se::get_display(sheet, addr))
+        apply_selection(sheet, ui)
+        return
+    }
+    if ctrl && (key == "c" || key == "C") {
+        web::prevent_default
+        commit_cell(target, sheet, ui)
+        copy_selection(sheet, ui)
+        return
+    }
+    if ctrl && (key == "v" || key == "V") {
+        web::prevent_default
+        commit_cell(target, sheet, ui)
+        paste_from_clipboard(sheet, ui)
+        return
+    }
+    if ctrl && (key == "z" || key == "Z") {
+        web::prevent_default
+        if shift {
+            do_redo(sheet, ui)
+        } else {
+            do_undo(sheet, ui)
+        }
+        return
+    }
+    if ctrl && (key == "y" || key == "Y") {
+        web::prevent_default
+        do_redo(sheet, ui)
+        return
+    }
+}
+
+fn handle_cell_click(target: Node, sheet: se::Sheet, ui: List<Int>) {
+    let addr = web::get_attr(target, "data-addr")
+    let canon = se::parse_ref(addr)
+    if canon == "" {
+        return
+    }
+    let parts = se::ref_parts(canon)
+    let r = parts.1 - 1
+    let c = parts.0
+    let shift = web::event_shift
+    list_set(ui, 0, r)
+    list_set(ui, 1, c)
+    if !shift {
+        list_set(ui, 2, r)
+        list_set(ui, 3, c)
+    }
+    apply_selection(sheet, ui)
+    web::focus(target)
+    web::select(target)
+}
+
+fn handle_cell_change(target: Node, sheet: se::Sheet, ui: List<Int>) {
+    if commit_cell(target, sheet, ui) {
+        apply_selection(sheet, ui)
+    }
+}
+
+fn handle_formula_key(target: Node, sheet: se::Sheet, ui: List<Int>) {
+    let key = web::event_key
+    if key == "Enter" {
+        web::prevent_default
+        let addr = se::cell_name(ui[1], ui[0] + 1)
+        let val = web::get_value(target)
+        if val != se::get_raw(sheet, addr) {
+            se::set_cell(sheet, addr, val)
+            set_save_state(sheet)
+            paint_grid(sheet)
+            set_status("Edited " + addr + " from the formula bar")
+        }
+        apply_selection(sheet, ui)
+        move_active(sheet, ui, ui[0] + 1, ui[1], false)
+    } else if key == "Escape" {
+        web::prevent_default
+        apply_selection(sheet, ui)
+        focus_active(ui)
+    }
+}
+
+fn handle_formula_change(target: Node, sheet: se::Sheet, ui: List<Int>) {
+    let addr = se::cell_name(ui[1], ui[0] + 1)
+    let val = web::get_value(target)
+    if val != se::get_raw(sheet, addr) {
+        se::set_cell(sheet, addr, val)
+        set_save_state(sheet)
+        paint_grid(sheet)
+        apply_selection(sheet, ui)
+        set_status("Edited " + addr + " from the formula bar")
+    }
+}
+
+fn do_new(sheet: se::Sheet, ui: List<Int>) {
+    se::clear_sheet(sheet)
+    set_save_state(sheet)
+    paint_grid(sheet)
+    list_set(ui, 0, 0)
+    list_set(ui, 1, 0)
+    list_set(ui, 2, 0)
+    list_set(ui, 3, 0)
+    apply_selection(sheet, ui)
+    focus_active(ui)
+    set_status("New blank sheet")
+}
+
+fn show_io(title: String, text: String) {
+    web::set_text(web::by_id("sheet-io-title"), title)
+    web::set_value(web::by_id("sheet-csv"), text)
+    if title == "Import CSV" {
+        web::set_attr(web::by_id("sheet-io-load"), "style", "display:inline-flex")
+        web::set_attr(web::by_id("sheet-io-copy"), "style", "display:none")
+    } else {
+        web::set_attr(web::by_id("sheet-io-load"), "style", "display:none")
+        web::set_attr(web::by_id("sheet-io-copy"), "style", "display:inline-flex")
+    }
+    web::set_attr(web::by_id("sheet-io"), "style", "display:flex")
+    web::focus(web::by_id("sheet-csv"))
+}
+
+fn hide_io() {
+    web::set_attr(web::by_id("sheet-io"), "style", "display:none")
+}
+
+fn do_export_csv(sheet: se::Sheet) {
+    let csv = se::export_csv(sheet)
+    if csv == "" {
+        set_status("Nothing to export: the sheet is empty")
+        return
+    }
+    let ok = web::download("velith-sheets.csv", csv)
+    show_io("CSV export", csv)
+    if ok {
+        set_status("CSV downloaded as velith-sheets.csv. The text is also here to copy.")
+    } else {
+        set_status("Download was blocked; copy the CSV text below.")
+    }
+}
+
+fn do_import_csv(sheet: se::Sheet, ui: List<Int>) {
+    let text = web::get_value(web::by_id("sheet-csv"))
+    if trim(text) == "" {
+        set_status("Paste CSV text into the box first")
+        return
+    }
+    se::push_undo(sheet)
+    se::import_csv(sheet, text)
+    set_save_state(sheet)
+    paint_grid(sheet)
+    list_set(ui, 0, 0)
+    list_set(ui, 1, 0)
+    list_set(ui, 2, 0)
+    list_set(ui, 3, 0)
+    apply_selection(sheet, ui)
+    hide_io()
+    set_status("Imported CSV · " + from_int(se::sheet_cell_count(sheet)) + " filled cells")
+}
+
+fn do_copy_csv_text() {
+    let text = web::get_value(web::by_id("sheet-csv"))
+    if text == "" {
+        set_status("Nothing to copy")
+        return
+    }
+    if web::copy_text(text) {
+        set_status("CSV text copied")
+    } else {
+        set_status("Clipboard write was blocked; select the text and copy it")
+    }
+}
+
+fn seed_demo(sheet: se::Sheet) {
+    se::set_cell(sheet, "A1", "Item")
+    se::set_cell(sheet, "B1", "Qty")
+    se::set_cell(sheet, "C1", "Unit")
+    se::set_cell(sheet, "D1", "Total")
+    se::set_cell(sheet, "A2", "Notebook")
+    se::set_cell(sheet, "B2", "4")
+    se::set_cell(sheet, "C2", "3.5")
+    se::set_cell(sheet, "D2", "=B2*C2")
+    se::set_cell(sheet, "A3", "Pen")
+    se::set_cell(sheet, "B3", "10")
+    se::set_cell(sheet, "C3", "1.2")
+    se::set_cell(sheet, "D3", "=B3*C3")
+    se::set_cell(sheet, "A4", "Bag")
+    se::set_cell(sheet, "B4", "1")
+    se::set_cell(sheet, "C4", "24")
+    se::set_cell(sheet, "D4", "=B4*C4")
+    se::set_cell(sheet, "A6", "Subtotal")
+    se::set_cell(sheet, "D6", "=SUM(D2:D4)")
+    se::set_cell(sheet, "A7", "Average")
+    se::set_cell(sheet, "D7", "=ROUND(AVERAGE(D2:D4), 2)")
+    se::set_cell(sheet, "A8", "Max")
+    se::set_cell(sheet, "D8", "=MAX(D2:D4)")
+    se::set_cell(sheet, "A9", "Order 10+?")
+    se::set_cell(sheet, "D9", "=IF(D6>=10, \"yes\", \"no\")")
+    se::set_cell(sheet, "A11", "Tip: edit a cell, type =SUM(D2:D4) or press Ctrl+C / Ctrl+V")
+    se::clear_history(sheet)
+    se::recalc_all(sheet)
+}
+
+fn load_sheet(sheet: se::Sheet) {
+    let saved = web::storage_get(storage_key())
+    if starts_with(saved, "v1\n") {
+        se::restore_snapshot(sheet, slice(saved, 3, len(saved)))
+        se::recalc_all(sheet)
+        se::clear_history(sheet)
+    } else {
+        seed_demo(sheet)
+    }
+}
+
+// ---------- exported helpers for demos checks and benchmarks ----------
+fn sheets_eval_cell(formula: String, csv_data: String) -> String {
+    let sheet = se::new_sheet
+    se::import_csv(sheet, csv_data)
+    return se::eval_formula_text(sheet, formula)
+}
+
+fn fill_bench_sheet(sheet: se::Sheet, cell_count: Int) {
+    var count = 0
+    var row = 1
+    while row <= 80 {
+        var col = 0
+        while col < 25 {
+            if count < cell_count {
+                let addr = se::cell_name(col, row)
+                let rtext = from_int(row)
+                if col < 10 {
+                    se::set_raw_internal(sheet, addr, from_int(row * 10 + col))
+                } else if col == 10 {
+                    se::set_raw_internal(sheet, addr, "=SUM(A" + rtext + ":J" + rtext + ")")
+                } else if col == 11 {
+                    se::set_raw_internal(sheet, addr, "=K" + rtext + "*2")
+                } else if col == 12 {
+                    se::set_raw_internal(sheet, addr, "=L" + rtext + "-K" + rtext)
+                } else {
+                    se::set_raw_internal(sheet, addr, "=M" + rtext + "+" + from_int(col))
+                }
+                count = count + 1
+            }
+            col = col + 1
+        }
+        row = row + 1
+    }
+}
+
+// Fill `cell_count` cells (up to 2,000: 25 columns x 80 rows) and run full
+// recalculation `passes` times. Returns the Y80 display value (8069 at 2,000).
+fn sheets_bench_run(cell_count: Int, passes: Int) -> String {
+    let sheet = se::new_sheet
+    fill_bench_sheet(sheet, cell_count)
+    var p = 0
+    while p < passes {
+        se::recalc_all(sheet)
+        p = p + 1
+    }
+    return se::get_display(sheet, "Y80")
+}
+
+// Fill 2,000 cells, do one full recalculation, then edit A1 `edits` times.
+// Each edit uses the app's dependants-only recalc path and undo snapshot.
+fn sheets_bench_edit(cell_count: Int, edits: Int) -> Int {
+    let sheet = se::new_sheet
+    fill_bench_sheet(sheet, cell_count)
+    se::recalc_all(sheet)
+    var i = 0
+    while i < edits {
+        se::set_cell(sheet, "A1", from_int(i))
+        i = i + 1
+    }
+    return se::sheet_cell_count(sheet)
+}
+
+fn main() {
+    let sheet = se::new_sheet
+    // ui: [activeR, activeC, anchorR, anchorC, prevR1, prevC1, prevR2, prevC2]
+    let ui: List<Int> = [0, 0, 0, 0, -1, -1, -1, -1]
+    load_sheet(sheet)
+    let grid = web::by_id("sheet-grid")
+    web::clear_children(grid)
+    let corner = web::create("div")
+    web::set_attr(corner, "class", "sh-corner")
+    web::append(grid, corner)
+    var c = 0
+    while c < cols() {
+        let head = web::create("div")
+        web::set_attr(head, "class", "sh-col")
+        web::set_text(head, se::col_name(c))
+        web::append(grid, head)
+        c = c + 1
+    }
+    let on_cell_change = fn (target: Node) { handle_cell_change(target, sheet, ui) }
+    let on_cell_key = fn (target: Node) { handle_cell_key(target, sheet, ui) }
+    let on_cell_click = fn (target: Node) { handle_cell_click(target, sheet, ui) }
+    var r = 1
+    while r <= rows() {
+        let rh = web::create("div")
+        web::set_attr(rh, "class", "sh-rh")
+        web::set_text(rh, from_int(r))
+        web::append(grid, rh)
+        var cc = 0
+        while cc < cols() {
+            let addr = se::cell_name(cc, r)
+            let cell = web::create("input")
+            web::set_attr(cell, "id", "cell-" + addr)
+            web::set_attr(cell, "data-addr", addr)
+            web::set_attr(cell, "class", "sh-cell")
+            web::set_attr(cell, "type", "text")
+            web::set_attr(cell, "autocomplete", "off")
+            web::set_attr(cell, "spellcheck", "false")
+            web::set_attr(cell, "aria-label", addr)
+            web::append(grid, cell)
+            web::on(cell, "change", on_cell_change)
+            web::on(cell, "keydown", on_cell_key)
+            web::on(cell, "click", on_cell_click)
+            cc = cc + 1
+        }
+        r = r + 1
+    }
+    paint_grid(sheet)
+    apply_selection(sheet, ui)
+    // Toolbar and formula bar handlers.
+    let on_new = fn (target: Node) { do_new(sheet, ui) }
+    let on_undo = fn (target: Node) { do_undo(sheet, ui) }
+    let on_redo = fn (target: Node) { do_redo(sheet, ui) }
+    let on_copy = fn (target: Node) { copy_selection(sheet, ui) }
+    let on_paste = fn (target: Node) { paste_from_clipboard(sheet, ui) }
+    let on_export = fn (target: Node) { do_export_csv(sheet) }
+    let on_import = fn (target: Node) { show_io("Import CSV", "") }
+    let on_io_load = fn (target: Node) { do_import_csv(sheet, ui) }
+    let on_io_copy = fn (target: Node) { do_copy_csv_text() }
+    let on_io_close = fn (target: Node) { hide_io() }
+    let on_formula_key = fn (target: Node) { handle_formula_key(target, sheet, ui) }
+    let on_formula_change = fn (target: Node) { handle_formula_change(target, sheet, ui) }
+    web::on(web::by_id("sheet-new"), "click", on_new)
+    web::on(web::by_id("sheet-undo"), "click", on_undo)
+    web::on(web::by_id("sheet-redo"), "click", on_redo)
+    web::on(web::by_id("sheet-copy"), "click", on_copy)
+    web::on(web::by_id("sheet-paste"), "click", on_paste)
+    web::on(web::by_id("sheet-export"), "click", on_export)
+    web::on(web::by_id("sheet-import"), "click", on_import)
+    web::on(web::by_id("sheet-io-load"), "click", on_io_load)
+    web::on(web::by_id("sheet-io-copy"), "click", on_io_copy)
+    web::on(web::by_id("sheet-io-close"), "click", on_io_close)
+    web::on(web::by_id("sheet-formula"), "keydown", on_formula_key)
+    web::on(web::by_id("sheet-formula"), "change", on_formula_change)
+    set_save_state(sheet)
+    set_status("Ready · 80 rows × 26 columns · click a cell or use arrows")
+}

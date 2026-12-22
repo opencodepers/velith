@@ -111,6 +111,27 @@ a{color:inherit}
 .rail button:hover{color:var(--text); background:var(--surface)}
 .rail button[aria-current="true"]{color:var(--text); background:var(--surface-2)}
 .rail button[aria-current="true"] .n{color:var(--accent)}
+.rail-feature{
+  display:flex; flex-direction:column; gap:4px; margin-bottom:14px; padding:12px 13px;
+  border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line-strong)); border-radius:var(--r-3);
+  background:color-mix(in srgb, var(--accent) 8%, var(--surface)); color:var(--text); text-decoration:none;
+  transition:border-color var(--t-1), background var(--t-1), transform var(--t-1);
+}
+.rail-feature:hover{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 13%, var(--surface)); transform:translateY(-1px); text-decoration:none}
+.rail-feature .rf-kicker{font:500 9.5px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--accent)}
+.rail-feature .rf-title{font:400 23px/1 var(--serif); letter-spacing:-.01em}
+.rail-feature .rf-sub{font-size:11.5px; line-height:1.45; color:var(--muted)}
+.flagship{margin:0 0 14px; max-width:72ch}
+.flagship a{
+  display:block; padding:13px 16px; border:1px solid color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  border-radius:var(--r-3); background:color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color:var(--muted); font-size:13.5px; line-height:1.5; text-decoration:none;
+  transition:border-color var(--t-1), background var(--t-1);
+}
+.flagship a:hover{border-color:var(--accent); background:color-mix(in srgb, var(--accent) 12%, var(--surface)); text-decoration:none}
+.flagship strong{color:var(--text); font-weight:600}
+.flagship .fl-kicker{display:inline-block; margin-right:8px; font:500 9.5px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase; color:var(--accent)}
+.flagship .fl-go{display:inline-block; margin-left:4px; color:var(--accent); font-weight:500; white-space:nowrap}
 .rail-foot{margin-top:28px; padding:16px 10px 0; border-top:1px solid var(--line); font-size:12px; line-height:1.7; color:var(--faint)}
 .rail-foot kbd{font:500 10.5px/1 var(--mono); border:1px solid var(--line-strong); border-radius:4px; padding:2px 5px; color:var(--muted)}
 .rail-foot a{color:var(--muted)}
@@ -218,6 +239,9 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   }
   .rail nav{flex-direction:row; gap:4px}
   .rail button{white-space:nowrap; width:auto; padding:8px 12px}
+  .rail-feature{flex:row; flex-direction:row; align-items:center; gap:8px; margin:0 0 6px; padding:7px 11px; width:fit-content; white-space:nowrap}
+  .rail-feature .rf-sub{display:none}
+  .rail-feature .rf-title{font:500 13px/1 var(--sans)}
   .rail-foot{display:none}
   main{padding-top:28px}
   .workspace{grid-template-columns:1fr}

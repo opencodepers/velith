@@ -64,6 +64,9 @@
     var timeouts = new Map();
     var intervals = new Map();
     var timerSeq = 0;
+    var lastEvent = null;
+    var clipboard = opts.clipboard !== undefined ? opts.clipboard : (typeof navigator !== "undefined" ? navigator.clipboard : null);
+    var downloadFn = typeof opts.download === "function" ? opts.download : null;
 
     // DOM handle table (v0.7): a Velith Node is an i64 handle; this table maps
     // it to the real element. Handle 0 means "no element".
@@ -453,6 +456,7 @@
             }
             return;
           }
+          lastEvent = ev || null;
           var targetEl = (ev && ev.currentTarget) ? ev.currentTarget : el;
           var targetHandle = handleFor(targetEl);
           if (fn.length >= 1) fn(targetHandle);
@@ -478,6 +482,7 @@
         var handlerClosure = closurePtr;
         var listener = function (ev) {
           if (!instance) return;
+          lastEvent = ev || null;
           var targetEl = (ev && ev.target) ? ev.target : ((ev && ev.currentTarget) ? ev.currentTarget : el);
           var targetHandle = handleFor(targetEl);
           if (arity >= 1) instance.exports.__vel_call_closure1(handlerClosure, targetHandle);
@@ -485,6 +490,103 @@
         };
         el.addEventListener(eventName, listener);
         if (map) map[eventName] = { listener: listener, closure: handlerClosure };
+      },
+      // v0.20 event state, focus, clipboard and downloads.
+      web_event_key: function () {
+        var key = lastEvent && lastEvent.key != null ? String(lastEvent.key) : "";
+        return writeString(key);
+      },
+      web_event_shift: function () {
+        return lastEvent && lastEvent.shiftKey ? 1 : 0;
+      },
+      web_event_ctrl: function () {
+        return lastEvent && (lastEvent.ctrlKey || lastEvent.metaKey) ? 1 : 0;
+      },
+      web_event_alt: function () {
+        return lastEvent && lastEvent.altKey ? 1 : 0;
+      },
+      web_prevent_default: function () {
+        if (lastEvent && typeof lastEvent.preventDefault === "function") lastEvent.preventDefault();
+      },
+      web_focus: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        if (el && typeof el.focus === "function") el.focus();
+      },
+      web_select: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        if (el && typeof el.select === "function") el.select();
+      },
+      web_copy_text: function (ptr) {
+        var text = readString(ptr);
+        if (clipboard && typeof clipboard.writeText === "function") {
+          try {
+            Promise.resolve(clipboard.writeText(text)).catch(function () {});
+            return 1;
+          } catch (e) {
+            return 0;
+          }
+        }
+        if (!doc) return 0;
+        try {
+          var ta = doc.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          if (doc.body && doc.body.appendChild) doc.body.appendChild(ta);
+          if (typeof ta.select === "function") ta.select();
+          var ok = !!(doc.execCommand && doc.execCommand("copy"));
+          if (doc.body && doc.body.removeChild) doc.body.removeChild(ta);
+          return ok ? 1 : 0;
+        } catch (e) {
+          return 0;
+        }
+      },
+      web_download: function (namePtr, textPtr) {
+        var name = readString(namePtr);
+        var text = readString(textPtr);
+        if (downloadFn) {
+          try {
+            downloadFn(name, text);
+            return 1;
+          } catch (e) {
+            return 0;
+          }
+        }
+        try {
+          if (!doc || typeof Blob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return 0;
+          var blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+          var url = URL.createObjectURL(blob);
+          var a = doc.createElement("a");
+          a.href = url;
+          a.download = name;
+          if (doc.body && doc.body.appendChild) doc.body.appendChild(a);
+          if (typeof a.click === "function") a.click();
+          if (doc.body && doc.body.removeChild) doc.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          return 1;
+        } catch (e) {
+          return 0;
+        }
+      },
+      web_paste_text: function (closurePtr) {
+        var schedule = timerSetTimeout || function (fn) { return setTimeout(fn, 0); };
+        function deliver(text) {
+          try { callClosure1s(closurePtr, text); } finally { dropClosure(closurePtr); }
+        }
+        if (clipboard && typeof clipboard.readText === "function") {
+          try {
+            Promise.resolve(clipboard.readText()).then(function (text) {
+              schedule(function () { deliver(text == null ? "" : String(text)); }, 0);
+            }).catch(function () {
+              schedule(function () { deliver(""); }, 0);
+            });
+            return;
+          } catch (e) {
+            // fall through to an empty paste
+          }
+        }
+        schedule(function () { deliver(""); }, 0);
       },
       web_log: function (ptr) {
         var text = readString(ptr);

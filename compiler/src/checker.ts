@@ -1450,6 +1450,7 @@ class Checker {
     this.scopes.push(new Map());
     for (let k = 0; k < p.bindings.length; k++) {
       const b = p.bindings[k]!;
+      if (b.name === "_") continue;
       this.checkNoBuiltinName(b.name, b.pos, "a binding name");
       if (p.bindings.slice(0, k).some((x) => x.name === b.name)) {
         throw err("E0315", `binding \`${b.name}\` is given more than once`, b.pos, b.name.length, "give each binding a different name");
@@ -1786,6 +1787,15 @@ class Checker {
       this.checkWebCallback(e.args[1]!, [], display, "timer");
       this.webCalls.set(e, webOp);
       return INT;
+    }
+    if (webOp === "paste_text") {
+      const display = "web::paste_text";
+      if (e.args.length !== 1) {
+        throw err("E0303", `\`${display}\` takes 1 argument, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, "the signature is `web::paste_text(callback)` where callback is `fn(String) -> Unit`");
+      }
+      this.checkWebCallback(e.args[0]!, ["String"], display, "paste");
+      this.webCalls.set(e, "paste_text");
+      return UNIT;
     }
     if (webOp === "clear_timeout" || webOp === "clear_interval") {
       const display = `web::${webOp}`;
