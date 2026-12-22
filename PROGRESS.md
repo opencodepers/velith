@@ -85,6 +85,20 @@ anonymous functions, and Wasm cycle collection.
   adds 10 tests (suite 256 tests, demo checks 783 assertions, bundle 294,393
   bytes). Docs/spec 02/03/04/12/17/18, README, CHANGELOG, TASKS, DECISIONS
   D-0042 updated.
+- Release v0.19.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.19.0
+  Assets: `velith-v0.19.0.tar.gz` (sha256 173cdfbd74700dc42a2cbb746c8499191aff94e89e36ed56ed58233330ebf8c6),
+  `velith-v0.19.0.zip` (sha256 cb2c82423752f3733378094a591251acdb69d72d4460f73ed2d00b24450ef08a)
+  and `SHA256SUMS.txt` (173 bytes). PR #40 merged as `51a106e`; tag `v0.19.0`
+  is on `51a106e`; Pages build status `built` for `51a106e`.
+  Live checks from outside: all 22 shipped HTML pages returned 200, including
+  new `language-v019.html` (10,202 bytes); `style.css` (25,131), `velith.js`
+  (46,243), `playground.js` (16,877) and `playground-compiler.js` (294,393
+  bytes, byte-identical to local and containing the `WordKey` preset) returned
+  200; `demos/wordfreq.wasm` (9,909 bytes) returned 200 with
+  `application/wasm` and was byte-identical; `registry/index.json` returned
+  200; all three release assets returned 200 and were byte-identical to local
+  archives; tag `v0.19.0` points at `51a106e`.
 - v0.18.0: Phase 6 packages. `velith.lock` (exact version, source, content
   checksum, dependencies, `lock_hash`) enforced by build/run/check with
   clear E0408 manifest/lock mismatch errors; `velith update` re-resolves.
