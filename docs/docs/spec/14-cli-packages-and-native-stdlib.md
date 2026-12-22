@@ -758,3 +758,55 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   the file now reach the program via `programArgs`. Docs page
   `docs/https.html`; honest limits: no HTTP/2, no P-384/P-521 TLS key
   exchange, no revocation, no IPv6 host names, no proxy support, no cookie jar.
+
+## HTTPS server, TLS server and cert command (v0.42.0, D-0066)
+
+- `velith cert` / `velith cert self-signed` (compiler `cert` command,
+  `compiler/src/cert.ts`): writes a self-signed localhost certificate and key
+  in PEM (`cert.pem`/`key.pem` default, `--out`, `--cert`, `--key`), key type
+  `--type p256|ed25519` (alias `--key-type`), repeatable `--host` SANs added
+  to `localhost`/`127.0.0.1`/`::1`, `--days` (default 30), `--force` to
+  overwrite. Random serial, `basicConstraints CA:false`, `keyUsage digitalSignature`, EKU `serverAuth`. Refuses overwrite without `--force`,
+  wildcard/invalid host names, prints paths, SANs, key type, validity end and
+  leaf SHA-256 fingerprint; key mode is `0600`, cert `0644`. Uses Node crypto
+  and hand-built X.509 DER, not openssl. Not a CA, not ACME, not wildcard
+  issuance.
+- `std/sig` signing/private keys: Ed25519 (RFC 8032), deterministic ECDSA
+  P-256 (RFC 6979, SHA-256), PKCS#8/SEC1 private-key parsing for Ed25519 and
+  EC P-256, clear errors for unknown curves/lengths/encrypted/RSA keys,
+  `private_key_matches_public`. RSA PKCS#1 v1.5 SHA-256 signing is not
+  implemented; RSA keys are refused.
+- `std/tls_server` is native only: strict TLS 1.3 server over blocking
+  `std/net` with ClientHello validation, X25519/P-256 key shares and
+  HelloRetryRequest, suite 0x1301 only, offered/signable schemes only
+  (0x0403/0x0807), Certificate/CertificateVerify/Finished, client Finished
+  verification, app data, `close_notify`, KeyUpdate send/receive, ALPN
+  `http/1.1` when offered, and fail-closed MAC/order/duplicate/plaintext/
+  oversize/renegotiation checks. Wasm builds give E0401 naming the native-only
+  call.
+- `std/http` HTTPS server: `https_server(host, port, cert_path, key_path)` +
+  `.route(...)`/`.serve()`, `https_serve(port, cert_path, key_path, handler)`
+  and `https_serve_on(...)`. Reuses plain HTTP parsing and responses, cap 64
+  (over-cap closes before handshake), 5 s read timeout, clear startup errors
+  for unreadable cert, bad key and key/cert mismatch. Wasm E0401 names the
+  native-only call.
+- Tests: `scripts/test_tls_server.mjs` (`npm run test:httpsserver`, native
+  only, in `npm test`, offline-safe, skips when Node TLS is unavailable)
+  passes 66 checks with real Node `tls.connect` clients against real Velith
+  TLS servers: P-256 and Ed25519 certs, SNI/ALPN, 200 over TLS, KeyUpdate,
+  131072-byte body, 40000-byte POST echo, raw HRR, and forced failures
+  (untrusted cert, wrong hostname, expired cert, key/cert mismatch, tampered
+  Finished, unsupported ALPN, renegotiation injection, bad files), plus plain
+  HTTP unchanged and Wasm E0401. `npm run test:sig` is now 321 checks.
+- CLI example and docs: `examples/https-server/main.vel` serves `/` and
+  `/health` on `127.0.0.1:8443` with `HOST`/`PORT`/`CERT`/`KEY` overrides;
+  `examples/https-server/transcript.txt` is real output captured on
+  2026-12-22 (`velith cert self-signed`, server start, curl -v over TLS 1.3
+  with subject/leaf SHA-256 fingerprint/200/body, Node `tls.connect` second
+  request, and curl exit 60 refusal with a different CA).
+  `docs/https-server.html` gives the exact three commands, per-OS local trust
+  steps and what it is NOT (not public hosting, no ACME/Let's Encrypt, no
+  client certs, no HTTP/2, no session resumption, no OCSP stapling, no
+  wildcard issuance, no RSA signing; self-signed means other machines do not
+  trust it). Certificate issuance is specified in
+  [19-issuing-certificates.md](19-issuing-certificates.md).

@@ -1,0 +1,1465 @@
+// std/tls_server (v0.42): a real TLS 1.3 server state machine over std/net.
+// Native only: socket calls come from std/net (POSIX sockets). It uses
+// TLS_AES_128_GCM_SHA256 (0x1301) only, X25519 and P-256 (secp256r1) key
+// shares with HelloRetryRequest, and signs with Ed25519 (0x0807) or ECDSA
+// P-256 (0x0403) from a parsed private key. RSA signing is not implemented in
+// v0.42. No PSK/session resumption, no client certificates and no
+// renegotiation: post-handshake ClientHello messages are refused.
+import std::net
+import std::crypto as c
+import std::tls
+import std::sig
+import std::x509 as x
+import std::io
+
+fn tls_server_cipher_aes_128_gcm_sha256() -> Int {
+    return 4865
+}
+
+fn tls_server_group_x25519() -> Int {
+    return 29
+}
+
+fn tls_server_group_secp256r1() -> Int {
+    return 23
+}
+
+fn tls_server_version_tls13() -> Int {
+    return 772
+}
+
+fn tls_server_rekey_default_limit() -> Int {
+    return 1048576
+}
+
+/// Conservative hard cap below the RFC 8446 section 5.5 AES-GCM limit.
+fn tls_server_aes_gcm_hard_limit() -> Int {
+    return 16777216
+}
+
+/// Signature schemes this server can produce: ECDSA P-256 SHA-256 and Ed25519.
+/// RSA schemes 0x0804/0x0401 are not produced because RSA signing is not
+/// implemented in v0.42.
+fn tls_server_signature_schemes() -> List<Int> {
+    return [1027, 2055]
+}
+
+fn tls_server_scheme_for_key(kind: String) -> Result<Int, String> {
+    if kind == "p256" {
+        return Result::Ok(1027)
+    }
+    if kind == "ed25519" {
+        return Result::Ok(2055)
+    }
+    return Result::Err(
+        "tls_server: unsupported certificate key type `" + kind +
+            "` (only P-256 and Ed25519 sign in v0.42)",
+    )
+}
+
+fn tls_server_scheme_offered(schemes: List<Int>, scheme: Int) -> Bool {
+    var i = 0
+    while i < len(schemes) {
+        if schemes[i] == scheme {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn tls_server_contains_u16(values: List<Int>, want: Int) -> Bool {
+    var i = 0
+    while i < len(values) {
+        if values[i] == want {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+struct TlsServerCredentials {
+    chain: List<List<Int>>,
+    leaf_subject: String,
+    leaf_issuer: String,
+    leaf_dns_names: List<String>,
+    leaf_not_before: Int,
+    leaf_not_after: Int,
+    leaf_der: List<Int>,
+    cert_sha256: String,
+    spki_sha256: String,
+    key: sig::PrivateKey,
+    key_kind: String,
+    sig_scheme: Int,
+}
+
+/// Build server credentials from certificate PEM text (leaf first, optional
+/// intermediates) and private key PEM text (PKCS#8 or SEC1 for Ed25519/P-256).
+/// The private key is checked against the leaf certificate SPKI before any
+/// handshake can start. RSA keys and unknown curves are refused.
+fn tls_server_credentials(
+    cert_pem: String,
+    key_pem: String,
+) -> Result<TlsServerCredentials, String> {
+    let blocks = match x::split_pem_blocks(cert_pem) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: certificate: " + message)?,
+    }
+    if len(blocks) == 0 {
+        return Result::Err("tls_server: no certificate found")
+    }
+    let leaf = match x::parse_der_certificate(blocks[0]) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: certificate: " + message)?,
+    }
+    var chain: List<List<Int>> = []
+    push(chain, blocks[0])
+    var i = 1
+    while i < len(blocks) {
+        let parsed = match x::parse_der_certificate(blocks[i]) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("tls_server: certificate: " + message)?,
+        }
+        push(chain, blocks[i])
+        i = i + 1
+    }
+    let key = match sig::parse_private_key_pem(key_pem) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: invalid private key: " + message)?,
+    }
+    if leaf.key_kind != "p256" && leaf.key_kind != "ed25519" {
+        return Result::Err(
+            "tls_server: certificate public key type `" + leaf.key_kind +
+                "` cannot sign in v0.42 (only P-256 and Ed25519 are supported)",
+        )
+    }
+    if key.kind != leaf.key_kind {
+        return Result::Err(
+            "tls_server: private key type `" + key.kind + "` does not match certificate key type `" +
+                leaf.key_kind +
+                "`",
+        )
+    }
+    let matches = match sig::private_key_matches_public(key, leaf.key_bytes) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    if !matches {
+        return Result::Err("tls_server: private key does not match the certificate public key")
+    }
+    let scheme = tls_server_scheme_for_key(key.kind)?
+    return Result::Ok(
+        TlsServerCredentials {
+            chain: chain,
+            leaf_subject: leaf.subject,
+            leaf_issuer: leaf.issuer,
+            leaf_dns_names: leaf.dns_names,
+            leaf_not_before: leaf.not_before,
+            leaf_not_after: leaf.not_after,
+            leaf_der: leaf.der,
+            cert_sha256: c::hex_encode(c::sha256(leaf.der)),
+            spki_sha256: c::hex_encode(c::sha256(leaf.spki_der)),
+            key: key,
+            key_kind: key.kind,
+            sig_scheme: scheme,
+        },
+    )
+}
+
+/// Load certificate and key files and validate them. Unreadable files, bad
+/// keys, bad certificates and key/certificate mismatches return clear Errs.
+fn tls_server_load_credentials(
+    cert_path: String,
+    key_path: String,
+) -> Result<TlsServerCredentials, String> {
+    let cert_file = io::read_file(cert_path)
+    if cert_file.is_err() {
+        let msg = match cert_file {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(
+            "tls_server: could not read certificate file `" + cert_path + "`: " + msg,
+        )
+    }
+    let cert_pem = match cert_file {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    let key_file = io::read_file(key_path)
+    if key_file.is_err() {
+        let msg = match key_file {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("tls_server: could not read private key file `" + key_path + "`: " + msg)
+    }
+    let key_pem = match key_file {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    return tls_server_credentials(cert_pem, key_pem)
+}
+
+struct TlsServerIo {
+    fd: Int,
+    records_sent: List<Int>,
+    records_received: List<Int>,
+}
+
+struct TlsServerPending {
+    data: List<Int>,
+    pos: List<Int>,
+}
+
+struct TlsServerRaw {
+    kind: Int,
+    raw: List<Int>,
+}
+
+struct TlsServerClientHelloInfo {
+    hello: tls::ClientHello,
+    sni_present: Bool,
+    server_name: String,
+    supported_groups: List<Int>,
+    shares: List<tls::KeyShareEntry>,
+    offered_sigs: List<Int>,
+    alpn: String,
+}
+
+struct TlsServerConnection {
+    fd: Int,
+    server_name: String,
+    cipher_suite: Int,
+    group: Int,
+    sig_scheme: Int,
+    alpn: String,
+    cert_subject: String,
+    cert_issuer: String,
+    cert_dns_names: List<String>,
+    cert_not_before: Int,
+    cert_not_after: Int,
+    cert_sha256: String,
+    spki_sha256: String,
+    chain_length: Int,
+    records_sent: List<Int>,
+    records_received: List<Int>,
+    server_app: tls::RecordState,
+    client_app: tls::RecordState,
+    post_hs_pending: TlsServerPending,
+    peer_closed: List<Int>,
+    local_closed: List<Int>,
+    socket_open: List<Int>,
+    handshake_complete: Bool,
+    rekey_limit: List<Int>,
+    key_updates_sent: List<Int>,
+    key_updates_received: List<Int>,
+}
+
+fn tls_server_pending_new() -> TlsServerPending {
+    return TlsServerPending { data: [], pos: [0] }
+}
+
+fn tls_server_pending_available(p: TlsServerPending) -> Int {
+    return len(p.data) - p.pos[0]
+}
+
+fn tls_server_pending_append(p: TlsServerPending, bytes: List<Int>) {
+    var i = 0
+    while i < len(bytes) {
+        push(p.data, bytes[i] % 256)
+        i = i + 1
+    }
+}
+
+fn tls_server_alert_name(desc: Int) -> String {
+    if desc == 0 {
+        return "close_notify"
+    }
+    if desc == 10 {
+        return "unexpected_message"
+    }
+    if desc == 20 {
+        return "bad_record_mac"
+    }
+    if desc == 40 {
+        return "handshake_failure"
+    }
+    if desc == 47 {
+        return "illegal_parameter"
+    }
+    if desc == 50 {
+        return "decode_error"
+    }
+    if desc == 51 {
+        return "decrypt_error"
+    }
+    if desc == 70 {
+        return "protocol_version"
+    }
+    if desc == 71 {
+        return "insufficient_security"
+    }
+    if desc == 80 {
+        return "internal_error"
+    }
+    if desc == 109 {
+        return "missing_extension"
+    }
+    if desc == 120 {
+        return "no_application_protocol"
+    }
+    return "unknown"
+}
+
+fn tls_server_alert_from_bytes(bytes: List<Int>) -> Result<String, String> {
+    if len(bytes) != 2 {
+        return Result::Err("tls_server: malformed alert record")
+    }
+    let level = bytes[0]
+    let desc = bytes[1]
+    if level != 1 && level != 2 {
+        return Result::Err("tls_server: malformed alert level")
+    }
+    return Result::Ok(
+        "level " + from_int(level) + " description " + from_int(desc) + " (" +
+            tls_server_alert_name(desc) +
+            ")",
+    )
+}
+
+fn tls_server_read_exact(io: TlsServerIo, n: Int) -> Result<List<Int>, String> {
+    if n < 0 || n > 1048576 {
+        return Result::Err("tls_server: invalid read size")
+    }
+    var out: List<Int> = []
+    while len(out) < n {
+        let want = n - len(out)
+        let chunk = match net::read_bytes(io.fd, want) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("tls_server: socket read failed: " + message)?,
+        }
+        if len(chunk) == 0 {
+            return Result::Err("tls_server: connection closed before end of TLS record")
+        }
+        var i = 0
+        while i < len(chunk) {
+            push(out, chunk[i] % 256)
+            i = i + 1
+        }
+    }
+    return Result::Ok(out)
+}
+
+/// Read one complete TLS record (5-byte header plus body). Records over the
+/// RFC 8446 limit (2^14 + 256 ciphertext bytes) or with a bad type/version are
+/// refused before reading the body.
+fn tls_server_read_record(io: TlsServerIo) -> Result<List<Int>, String> {
+    let head = tls_server_read_exact(io, 5)?
+    let typ = head[0]
+    if typ != 20 && typ != 21 && typ != 22 && typ != 23 {
+        return Result::Err("tls_server: unexpected TLS record type " + from_int(typ))
+    }
+    // RFC 8446 section 5.1: legacy_record_version is 0x0303, except the
+    // initial ClientHello record may use 0x0301 for middlebox compatibility.
+    if head[1] != 3 || head[2] != 1 && head[2] != 3 {
+        return Result::Err("tls_server: unexpected TLS record version")
+    }
+    let body_len = head[3] * 256 + head[4]
+    if body_len == 0 {
+        return Result::Err("tls_server: empty TLS record")
+    }
+    if body_len > 16640 {
+        return Result::Err("tls_server: TLS record exceeds the 16640-byte limit")
+    }
+    let body = tls_server_read_exact(io, body_len)?
+    tls::set_at(io.records_received, 0, io.records_received[0] + 1)
+    var out: List<Int> = []
+    var i = 0
+    while i < 5 {
+        push(out, head[i])
+        i = i + 1
+    }
+    i = 0
+    while i < len(body) {
+        push(out, body[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn tls_server_write_record(io: TlsServerIo, record: List<Int>) -> Result<Bool, String> {
+    if len(record) < 5 || len(record) > 16645 {
+        return Result::Err("tls_server: invalid outgoing TLS record size")
+    }
+    let written = net::write_all_bytes(io.fd, record)
+    if written.is_ok() {
+        tls::set_at(io.records_sent, 0, io.records_sent[0] + 1)
+        return Result::Ok(true)
+    }
+    let write_message = match written {
+        Result::Ok(_) => "",
+        Result::Err(message) => message,
+    }
+    return Result::Err("tls_server: socket write failed: " + write_message)
+}
+
+fn tls_server_write_plain(io: TlsServerIo, handshake: List<Int>) -> Result<Bool, String> {
+    if len(handshake) == 0 || len(handshake) > 16384 {
+        return Result::Err("tls_server: plaintext handshake record too large")
+    }
+    var rec: List<Int> = [
+        tls::content_type_handshake,
+        3,
+        3,
+        len(handshake) / 256,
+        len(handshake) % 256,
+    ]
+    var i = 0
+    while i < len(handshake) {
+        push(rec, handshake[i] % 256)
+        i = i + 1
+    }
+    return tls_server_write_record(io, rec)
+}
+
+/// Read the next plaintext handshake message before ServerHello. A plaintext
+/// alert is reported as an error; compat ChangeCipherSpec is accepted only in
+/// its exact form (type 20, version 0x0303, one byte 0x01); any other
+/// plaintext record type is refused.
+fn tls_server_next_plain_message(
+    io: TlsServerIo,
+    pending: TlsServerPending,
+) -> Result<TlsServerRaw, String> {
+    while true {
+        let avail = tls_server_pending_available(pending)
+        if avail >= 4 {
+            let p = pending.pos[0]
+            let body_len = pending.data[p + 1] * 65536 + pending.data[p + 2] * 256 +
+                pending.data[p + 3]
+            if body_len > 1048576 {
+                return Result::Err("tls_server: handshake message exceeds the 1 MiB limit")
+            }
+            if avail >= 4 + body_len {
+                let raw = slice(pending.data, p, p + 4 + body_len)
+                tls::set_at(pending.pos, 0, p + 4 + body_len)
+                return Result::Ok(TlsServerRaw { kind: raw[0], raw: raw })
+            }
+        }
+        let rec = tls_server_read_record(io)?
+        let typ = rec[0]
+        let body = slice(rec, 5, len(rec))
+        if typ == 20 {
+            if len(rec) != 6 || rec[5] != 1 {
+                return Result::Err(
+                    "tls_server: unexpected plaintext ChangeCipherSpec before ServerHello",
+                )
+            }
+            // Compatibility-mode dummy CCS; ignored, does not change keys.
+        } else if typ == 21 {
+            let text = tls_server_alert_from_bytes(body)?
+            return Result::Err("tls_server: client sent alert before ServerHello: " + text)
+        } else if typ != 22 {
+            return Result::Err(
+                "tls_server: unexpected plaintext record type " + from_int(typ) +
+                    " before ServerHello",
+            )
+        } else {
+            tls_server_pending_append(pending, body)
+        }
+    }
+    return Result::Err("tls_server: unreachable plaintext read state")
+}
+
+/// Read the next handshake message protected by `state`. ChangeCipherSpec is
+/// accepted only once, only when allow_ccs[0] == 1, and only in its exact
+/// compatibility form. Plaintext handshake/alert/binary records after
+/// ServerHello, application data during the handshake, and bad MACs fail
+/// closed.
+fn tls_server_next_encrypted_handshake(
+    io: TlsServerIo,
+    state: tls::RecordState,
+    pending: TlsServerPending,
+    allow_ccs: List<Int>,
+) -> Result<TlsServerRaw, String> {
+    while true {
+        let avail = tls_server_pending_available(pending)
+        if avail >= 4 {
+            let p = pending.pos[0]
+            let body_len = pending.data[p + 1] * 65536 + pending.data[p + 2] * 256 +
+                pending.data[p + 3]
+            if body_len > 1048576 {
+                return Result::Err("tls_server: handshake message exceeds the 1 MiB limit")
+            }
+            if avail >= 4 + body_len {
+                let raw = slice(pending.data, p, p + 4 + body_len)
+                tls::set_at(pending.pos, 0, p + 4 + body_len)
+                return Result::Ok(TlsServerRaw { kind: raw[0], raw: raw })
+            }
+        }
+        let rec = tls_server_read_record(io)?
+        if rec[2] != 3 {
+            return Result::Err("tls_server: encrypted TLS record version must be 0x0303")
+        }
+        let typ = rec[0]
+        if typ == 20 {
+            if allow_ccs[0] == 1 && len(rec) == 6 && rec[5] == 1 {
+                tls::set_at(allow_ccs, 0, 0)
+            } else {
+                return Result::Err(
+                    "tls_server: unexpected plaintext ChangeCipherSpec after ServerHello",
+                )
+            }
+        } else if typ == 21 {
+            let text = tls_server_alert_from_bytes(slice(rec, 5, len(rec)))?
+            return Result::Err("tls_server: unexpected plaintext alert after ServerHello: " + text)
+        } else if typ != 23 {
+            return Result::Err(
+                "tls_server: unexpected plaintext record type " + from_int(typ) +
+                    " after ServerHello",
+            )
+        } else {
+            let plain = match tls::record_decrypt(state, rec) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            if plain.inner_type == 21 {
+                let text = tls_server_alert_from_bytes(plain.content)?
+                return Result::Err("tls_server: client sent alert: " + text)
+            }
+            if plain.inner_type == 22 {
+                tls_server_pending_append(pending, plain.content)
+            } else if plain.inner_type == 23 {
+                return Result::Err("tls_server: unexpected application data during handshake")
+            } else {
+                return Result::Err("tls_server: unknown encrypted inner content type")
+            }
+        }
+    }
+    return Result::Err("tls_server: unreachable encrypted handshake read state")
+}
+
+fn tls_server_generate_key(group: Int) -> Result<List<Int>, String> {
+    if group == tls_server_group_x25519() {
+        let raw = match c::random_bytes(32) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("tls_server: " + message)?,
+        }
+        return Result::Ok(raw)
+    }
+    if group == tls_server_group_secp256r1() {
+        var attempt = 0
+        while attempt < 32 {
+            let raw = match c::random_bytes(32) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            let valid = sig::p256_public_key_from_private(raw)
+            if valid.is_ok() {
+                return Result::Ok(raw)
+            }
+            attempt = attempt + 1
+        }
+        return Result::Err("tls_server: could not generate a valid P-256 private key")
+    }
+    return Result::Err(
+        "tls_server: unsupported key share group 0x" + c::hex_encode([group / 256, group % 256]),
+    )
+}
+
+fn tls_server_public_for_group(group: Int, private: List<Int>) -> Result<List<Int>, String> {
+    if group == tls_server_group_x25519() {
+        let public = match c::x25519_public(private) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("tls_server: " + message)?,
+        }
+        return Result::Ok(public)
+    }
+    if group == tls_server_group_secp256r1() {
+        let public = match sig::p256_public_key_from_private(private) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("tls_server: " + message)?,
+        }
+        return Result::Ok(public)
+    }
+    return Result::Err(
+        "tls_server: unsupported key share group 0x" + c::hex_encode([group / 256, group % 256]),
+    )
+}
+
+fn tls_server_shared_secret(
+    group: Int,
+    private: List<Int>,
+    peer_public: List<Int>,
+) -> Result<List<Int>, String> {
+    if group == tls_server_group_x25519() {
+        let shared = match c::x25519_shared(private, peer_public) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err(
+                "tls_server: client X25519 key share rejected: " + message,
+            )?,
+        }
+        return Result::Ok(shared)
+    }
+    if group == tls_server_group_secp256r1() {
+        let shared = match sig::p256_ecdh(private, peer_public) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err(
+                "tls_server: client P-256 key share rejected: " + message,
+            )?,
+        }
+        return Result::Ok(shared)
+    }
+    return Result::Err(
+        "tls_server: unsupported key share group 0x" + c::hex_encode([group / 256, group % 256]),
+    )
+}
+
+fn tls_server_extension_seen(seen_kinds: List<Int>, kind: Int) -> Bool {
+    var i = 0
+    while i < len(seen_kinds) {
+        if seen_kinds[i] == kind {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn tls_server_u16_list_has_duplicates(values: List<Int>) -> Bool {
+    var i = 0
+    while i < len(values) {
+        var j = i + 1
+        while j < len(values) {
+            if values[i] == values[j] {
+                return true
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Strict ClientHello parser: legacy_version 0x0303, 32-byte random, session
+/// id at most 32 bytes, non-empty even cipher suite list, null-only
+/// compression, unique extensions, TLS 1.3 in supported_versions, valid SNI,
+/// supported_groups, key_share (with strict lengths for X25519/P-256),
+/// signature_algorithms and ALPN. Malformed or duplicate known extensions give
+/// clear Errs. Unknown extensions are ignored, except that pre_shared_key is
+/// parsed for shape and ignored because PSK resumption is not supported.
+fn tls_server_parse_client_hello(raw: List<Int>) -> Result<TlsServerClientHelloInfo, String> {
+    let ch = match tls::decode_client_hello(raw) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    if len(ch.compression_methods) != 1 || ch.compression_methods[0] != 0 {
+        return Result::Err("tls_server: ClientHello compression_methods must be null only")
+    }
+    var seen_kinds: List<Int> = []
+    var seen_versions = false
+    var offers_tls13 = false
+    var seen_groups = false
+    var supported_groups: List<Int> = []
+    var seen_sigs = false
+    var offered_sigs: List<Int> = []
+    var seen_shares = false
+    var shares: List<tls::KeyShareEntry> = []
+    var seen_sni = false
+    var server_name = ""
+    var seen_alpn = false
+    var alpn = ""
+    var i = 0
+    while i < len(ch.extensions) {
+        let ext = ch.extensions[i]
+        if tls_server_extension_seen(seen_kinds, ext.kind) {
+            return Result::Err("tls_server: duplicate ClientHello extension " + from_int(ext.kind))
+        }
+        push(seen_kinds, ext.kind)
+        if ext.kind == tls::extension_type_server_name {
+            seen_sni = true
+            let host = match tls::parse_server_name(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            if len(host) == 0 {
+                return Result::Err("tls_server: empty SNI host_name in ClientHello")
+            }
+            server_name = host
+        } else if ext.kind == tls::extension_type_supported_groups {
+            seen_groups = true
+            supported_groups = match tls::parse_u16_list(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            if len(supported_groups) == 0 {
+                return Result::Err("tls_server: empty supported_groups in ClientHello")
+            }
+            if tls_server_u16_list_has_duplicates(supported_groups) {
+                return Result::Err("tls_server: duplicate group in ClientHello supported_groups")
+            }
+        } else if ext.kind == tls::extension_type_signature_algorithms {
+            seen_sigs = true
+            offered_sigs = match tls::parse_u16_list(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            if len(offered_sigs) == 0 {
+                return Result::Err("tls_server: empty signature_algorithms in ClientHello")
+            }
+            if tls_server_u16_list_has_duplicates(offered_sigs) {
+                return Result::Err(
+                    "tls_server: duplicate scheme in ClientHello signature_algorithms",
+                )
+            }
+        } else if ext.kind == tls::extension_type_alpn {
+            seen_alpn = true
+            let protos = match tls::parse_alpn(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            var found = false
+            var j = 0
+            while j < len(protos) {
+                if protos[j] == "http/1.1" {
+                    found = true
+                }
+                j = j + 1
+            }
+            if !found {
+                return Result::Err(
+                    "tls_server: client ALPN offer does not include http/1.1 (no_application_protocol)",
+                )
+            }
+            alpn = "http/1.1"
+        } else if ext.kind == tls::extension_type_supported_versions {
+            seen_versions = true
+            let versions = match tls::parse_supported_versions_client(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            if tls_server_u16_list_has_duplicates(versions) {
+                return Result::Err(
+                    "tls_server: duplicate version in ClientHello supported_versions",
+                )
+            }
+            offers_tls13 = tls_server_contains_u16(versions, tls_server_version_tls13())
+        } else if ext.kind == tls::extension_type_key_share {
+            seen_shares = true
+            shares = match tls::parse_client_key_share(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            var seen_groups_in_share: List<Int> = []
+            var j = 0
+            while j < len(shares) {
+                let entry = shares[j]
+                if tls_server_extension_seen(seen_groups_in_share, entry.group) {
+                    return Result::Err(
+                        "tls_server: duplicate key_share group 0x" +
+                            c::hex_encode([entry.group / 256, entry.group % 256]),
+                    )
+                }
+                push(seen_groups_in_share, entry.group)
+                if entry.group == tls_server_group_x25519() {
+                    if len(entry.key_exchange) != 32 {
+                        return Result::Err("tls_server: X25519 key share must be 32 bytes")
+                    }
+                } else if entry.group == tls_server_group_secp256r1() {
+                    if len(entry.key_exchange) != 65 || entry.key_exchange[0] != 4 {
+                        return Result::Err(
+                            "tls_server: P-256 key share must be a 65-byte uncompressed point",
+                        )
+                    }
+                }
+                j = j + 1
+            }
+        } else if ext.kind == tls::extension_type_pre_shared_key {
+            let _stub = match tls::parse_pre_shared_key_stub(ext.data) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+        }
+        i = i + 1
+    }
+    if !seen_versions || !offers_tls13 {
+        return Result::Err("tls_server: client does not offer TLS 1.3 (supported_versions)")
+    }
+    if !seen_sigs {
+        return Result::Err("tls_server: ClientHello is missing signature_algorithms")
+    }
+    if seen_shares && !seen_groups {
+        return Result::Err("tls_server: ClientHello key_share without supported_groups")
+    }
+    return Result::Ok(
+        TlsServerClientHelloInfo {
+            hello: ch,
+            sni_present: seen_sni,
+            server_name: server_name,
+            supported_groups: supported_groups,
+            shares: shares,
+            offered_sigs: offered_sigs,
+            alpn: alpn,
+        },
+    )
+}
+
+fn tls_server_share_for_group(
+    shares: List<tls::KeyShareEntry>,
+    group: Int,
+) -> Result<List<Int>, String> {
+    var i = 0
+    while i < len(shares) {
+        if shares[i].group == group {
+            return Result::Ok(shares[i].key_exchange)
+        }
+        i = i + 1
+    }
+    return Result::Err(
+        "tls_server: ClientHello has no key_share for group 0x" +
+            c::hex_encode([group / 256, group % 256]),
+    )
+}
+
+fn tls_server_choose_share_group(shares: List<tls::KeyShareEntry>) -> Int {
+    if tls_server_u16_contains_share(shares, tls_server_group_x25519()) {
+        return tls_server_group_x25519()
+    }
+    if tls_server_u16_contains_share(shares, tls_server_group_secp256r1()) {
+        return tls_server_group_secp256r1()
+    }
+    return 0
+}
+
+fn tls_server_u16_contains_share(shares: List<tls::KeyShareEntry>, group: Int) -> Bool {
+    var i = 0
+    while i < len(shares) {
+        if shares[i].group == group {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn tls_server_choose_retry_group(groups: List<Int>) -> Int {
+    if tls_server_contains_u16(groups, tls_server_group_x25519()) {
+        return tls_server_group_x25519()
+    }
+    if tls_server_contains_u16(groups, tls_server_group_secp256r1()) {
+        return tls_server_group_secp256r1()
+    }
+    return 0
+}
+
+fn tls_server_build_server_hello(
+    hello_random: List<Int>,
+    session_id: List<Int>,
+    extensions: List<tls::Extension>,
+) -> Result<List<Int>, String> {
+    let sh = tls::ServerHello {
+        hello_random: hello_random,
+        session_id_echo: session_id,
+        cipher_suite: tls_server_cipher_aes_128_gcm_sha256(),
+        compression_method: 0,
+        extensions: extensions,
+    }
+    return tls::encode_server_hello(sh)
+}
+
+fn tls_server_send_encrypted_handshake(
+    io: TlsServerIo,
+    state: tls::RecordState,
+    raw: List<Int>,
+) -> Result<Bool, String> {
+    let rec = tls::record_encrypt(state, tls::content_type_handshake, raw, 0)?
+    return tls_server_write_record(io, rec)
+}
+
+fn tls_server_do_handshake(
+    io: TlsServerIo,
+    creds: TlsServerCredentials,
+) -> Result<TlsServerConnection, String> {
+    let transcript = tls::transcript_new
+    let plain_pending = tls_server_pending_new()
+    let raw_ch1 = tls_server_next_plain_message(io, plain_pending)?
+    if raw_ch1.kind != tls::handshake_client_hello {
+        return Result::Err(
+            "tls_server: expected ClientHello, got handshake type " + from_int(raw_ch1.kind),
+        )
+    }
+    let ch1 = tls_server_parse_client_hello(raw_ch1.raw)?
+    if tls_server_pending_available(plain_pending) != 0 {
+        return Result::Err("tls_server: unexpected extra handshake bytes after ClientHello")
+    }
+    if !tls_server_scheme_offered(ch1.offered_sigs, creds.sig_scheme) {
+        return Result::Err(
+            "tls_server: client did not offer signature scheme 0x" +
+                c::hex_encode([creds.sig_scheme / 256, creds.sig_scheme % 256]) +
+                " for the certificate key (" +
+                creds.key_kind +
+                ")",
+        )
+    }
+    tls::transcript_update(transcript, raw_ch1.raw)
+    let group1 = tls_server_choose_share_group(ch1.shares)
+    var active = ch1
+    var final_group = group1
+    if final_group == 0 {
+        // HelloRetryRequest when the client supports one of our groups but did
+        // not send a usable key share for it.
+        let retry_group = tls_server_choose_retry_group(ch1.supported_groups)
+        if retry_group == 0 {
+            return Result::Err(
+                "tls_server: client offered no supported key share group (need X25519 or secp256r1)",
+            )
+        }
+        let hrr_raw = tls_server_build_server_hello(
+            tls::hello_retry_request_random,
+            ch1.hello.session_id,
+            [
+                tls::extension_supported_versions_server(tls_server_version_tls13()),
+                tls::extension_hello_retry_key_share(retry_group),
+            ],
+        )?
+        tls::transcript_add_hello_retry_request(transcript, hrr_raw)?
+        tls_server_write_plain(io, hrr_raw)?
+        let raw_ch2 = tls_server_next_plain_message(io, plain_pending)?
+        if raw_ch2.kind != tls::handshake_client_hello {
+            return Result::Err(
+                "tls_server: expected second ClientHello after HelloRetryRequest, got handshake type " +
+                    from_int(raw_ch2.kind),
+            )
+        }
+        let ch2 = tls_server_parse_client_hello(raw_ch2.raw)?
+        if tls_server_pending_available(plain_pending) != 0 {
+            return Result::Err(
+                "tls_server: unexpected extra handshake bytes after second ClientHello",
+            )
+        }
+        if !c::constant_time_eq(ch2.hello.hello_random, ch1.hello.hello_random) {
+            return Result::Err("tls_server: second ClientHello changed hello_random")
+        }
+        if !c::constant_time_eq(ch2.hello.session_id, ch1.hello.session_id) {
+            return Result::Err("tls_server: second ClientHello changed session_id")
+        }
+        if !c::constant_time_eq(ch2.hello.cipher_suites, ch1.hello.cipher_suites) {
+            return Result::Err("tls_server: second ClientHello changed cipher_suites")
+        }
+        if !tls_server_contains_u16(ch2.supported_groups, retry_group) {
+            return Result::Err(
+                "tls_server: second ClientHello dropped the requested supported_group",
+            )
+        }
+        if !tls_server_u16_contains_share(ch2.shares, retry_group) {
+            return Result::Err(
+                "tls_server: second ClientHello did not include the requested key_share group 0x" +
+                    c::hex_encode([retry_group / 256, retry_group % 256]),
+            )
+        }
+        if !tls_server_scheme_offered(ch2.offered_sigs, creds.sig_scheme) {
+            return Result::Err(
+                "tls_server: second ClientHello dropped the required signature scheme",
+            )
+        }
+        tls::transcript_update(transcript, raw_ch2.raw)
+        active = ch2
+        final_group = retry_group
+    }
+    let client_share = tls_server_share_for_group(active.shares, final_group)?
+    let server_private = tls_server_generate_key(final_group)?
+    let server_public = tls_server_public_for_group(final_group, server_private)?
+    let shared = tls_server_shared_secret(final_group, server_private, client_share)?
+    let server_random = match c::random_bytes(32) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    let sh_raw = tls_server_build_server_hello(
+        server_random,
+        active.hello.session_id,
+        [
+            tls::extension_supported_versions_server(tls_server_version_tls13()),
+            tls::extension_key_share_server(final_group, server_public)?,
+        ],
+    )?
+    tls_server_write_plain(io, sh_raw)?
+    tls::transcript_update(transcript, sh_raw)
+    let early = tls::early_secret([])
+    let hs_secret = tls::handshake_secret(early, shared)?
+    let th_sh = tls::transcript_hash(transcript)
+    let server_hs_secret = tls::server_handshake_traffic_secret(hs_secret, th_sh)?
+    let client_hs_secret = tls::client_handshake_traffic_secret(hs_secret, th_sh)?
+    let server_hs_state = tls::record_state(tls::traffic_keys(server_hs_secret)?)
+    let client_hs_state = tls::record_state(tls::traffic_keys(client_hs_secret)?)
+    let hs_pending = tls_server_pending_new()
+    let allow_ccs = [1]
+    // EncryptedExtensions
+    var ee_exts: List<tls::Extension> = []
+    if active.sni_present {
+        push(ee_exts, tls::Extension { kind: tls::extension_type_server_name, data: [] })
+    }
+    if len(active.alpn) > 0 {
+        let alpn_ext = match tls::extension_alpn_protocols([active.alpn]) {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("tls_server: " + message)?,
+        }
+        push(ee_exts, alpn_ext)
+    }
+    let ee_raw = match tls::encode_encrypted_extensions(tls::EncryptedExtensions { extensions: ee_exts }) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    tls_server_send_encrypted_handshake(io, server_hs_state, ee_raw)?
+    tls::transcript_update(transcript, ee_raw)
+    // Certificate (leaf first, each entry with empty extensions)
+    var chain_entries: List<tls::CertificateEntry> = []
+    var ci = 0
+    while ci < len(creds.chain) {
+        push(chain_entries, tls::CertificateEntry { cert_data: creds.chain[ci], extensions: [] })
+        ci = ci + 1
+    }
+    let cert_raw = match tls::encode_certificate(
+        tls::CertificateMessage { request_context: [], entries: chain_entries },
+    ) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    tls_server_send_encrypted_handshake(io, server_hs_state, cert_raw)?
+    tls::transcript_update(transcript, cert_raw)
+    // CertificateVerify
+    let cv_input = match tls::server_certificate_verify_input(tls::transcript_hash(transcript)) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    let signature = match sig::sign_dispatched(creds.sig_scheme, creds.key, cv_input) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    let cv_raw = match tls::encode_certificate_verify(
+        tls::CertificateVerify { algorithm: creds.sig_scheme, signature: signature },
+    ) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    tls_server_send_encrypted_handshake(io, server_hs_state, cv_raw)?
+    tls::transcript_update(transcript, cv_raw)
+    // Server Finished
+    let server_fin_data = match tls::verify_data(server_hs_secret, tls::transcript_hash(transcript)) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    let server_fin_raw = match tls::encode_finished(tls::Finished { verify_data: server_fin_data }) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    tls_server_send_encrypted_handshake(io, server_hs_state, server_fin_raw)?
+    tls::transcript_update(transcript, server_fin_raw)
+    let th_server_finished = tls::transcript_hash(transcript)
+    let master = tls::master_secret(hs_secret)?
+    let client_app_secret = tls::client_application_traffic_secret(master, th_server_finished)?
+    let server_app_secret = tls::server_application_traffic_secret(master, th_server_finished)?
+    let client_app_state = tls::record_state(tls::traffic_keys(client_app_secret)?)
+    let server_app_state = tls::record_state(tls::traffic_keys(server_app_secret)?)
+    // Client Finished, encrypted under the client handshake traffic keys.
+    let raw_cfin = tls_server_next_encrypted_handshake(io, client_hs_state, hs_pending, allow_ccs)?
+    if raw_cfin.kind != tls::handshake_finished {
+        return Result::Err(
+            "tls_server: expected client Finished, got handshake type " + from_int(raw_cfin.kind),
+        )
+    }
+    let client_fin = match tls::decode_finished(raw_cfin.raw) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    if tls_server_pending_available(hs_pending) != 0 {
+        return Result::Err("tls_server: unexpected extra handshake bytes after client Finished")
+    }
+    let expected_client_fin = match tls::verify_data(client_hs_secret, th_server_finished) {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("tls_server: " + message)?,
+    }
+    if !c::constant_time_eq(client_fin.verify_data, expected_client_fin) {
+        return Result::Err("tls_server: client Finished verification failed")
+    }
+    tls::transcript_update(transcript, raw_cfin.raw)
+    return Result::Ok(
+        TlsServerConnection {
+            fd: io.fd,
+            server_name: active.server_name,
+            cipher_suite: tls_server_cipher_aes_128_gcm_sha256(),
+            group: final_group,
+            sig_scheme: creds.sig_scheme,
+            alpn: active.alpn,
+            cert_subject: creds.leaf_subject,
+            cert_issuer: creds.leaf_issuer,
+            cert_dns_names: creds.leaf_dns_names,
+            cert_not_before: creds.leaf_not_before,
+            cert_not_after: creds.leaf_not_after,
+            cert_sha256: creds.cert_sha256,
+            spki_sha256: creds.spki_sha256,
+            chain_length: len(creds.chain),
+            records_sent: io.records_sent,
+            records_received: io.records_received,
+            server_app: server_app_state,
+            client_app: client_app_state,
+            post_hs_pending: tls_server_pending_new(),
+            peer_closed: [0],
+            local_closed: [0],
+            socket_open: [1],
+            handshake_complete: true,
+            rekey_limit: [tls_server_rekey_default_limit()],
+            key_updates_sent: [0],
+            key_updates_received: [0],
+        },
+    )
+}
+
+fn tls_server_accept_inner(
+    fd: Int,
+    creds: TlsServerCredentials,
+) -> Result<TlsServerConnection, String> {
+    let io = TlsServerIo { fd: fd, records_sent: [0], records_received: [0] }
+    let result = tls_server_do_handshake(io, creds)
+    if result.is_err() {
+        net::close(fd)
+    }
+    return result
+}
+
+/// Complete a TLS 1.3 server handshake on an accepted socket using validated
+/// credentials. On failure the socket is closed and a clear Err is returned.
+fn tls_server_accept(fd: Int, creds: TlsServerCredentials) -> Result<TlsServerConnection, String> {
+    return tls_server_accept_inner(fd, creds)
+}
+
+/// Load and validate cert/key files, then complete the handshake on fd.
+fn tls_server_accept_paths(
+    fd: Int,
+    cert_path: String,
+    key_path: String,
+) -> Result<TlsServerConnection, String> {
+    let loaded = tls_server_load_credentials(cert_path, key_path)
+    if loaded.is_err() {
+        net::close(fd)
+        let message = match loaded {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let creds = match loaded {
+        Result::Ok(value) => value,
+        Result::Err(_) => tls_server_load_credentials(cert_path, key_path)?,
+    }
+    return tls_server_accept_inner(fd, creds)
+}
+
+fn tls_server_send_key_update(
+    conn: TlsServerConnection,
+    request_update: Bool,
+) -> Result<Bool, String> {
+    if conn.local_closed[0] == 1 {
+        return Result::Err("tls_server: connection is already closed locally")
+    }
+    if conn.socket_open[0] != 1 {
+        return Result::Err("tls_server: socket is closed")
+    }
+    var req = 0
+    if request_update {
+        req = 1
+    }
+    let raw = tls::encode_key_update(tls::KeyUpdate { request_update: req })?
+    let rec = tls::record_encrypt(conn.server_app, tls::content_type_handshake, raw, 0)?
+    let io = TlsServerIo {
+        fd: conn.fd,
+        records_sent: conn.records_sent,
+        records_received: conn.records_received,
+    }
+    tls_server_write_record(io, rec)?
+    tls::record_state_rotate(conn.server_app)?
+    tls::set_at(conn.key_updates_sent, 0, conn.key_updates_sent[0] + 1)
+    return Result::Ok(true)
+}
+
+fn tls_server_maybe_rekey(conn: TlsServerConnection) -> Result<Bool, String> {
+    let limit = conn.rekey_limit[0]
+    if limit < 1 || limit > tls_server_aes_gcm_hard_limit() {
+        return Result::Err("tls_server: rekey limit is outside the allowed range")
+    }
+    if tls::record_state_seq(conn.server_app) >= limit - 1 {
+        let sent = tls_server_send_key_update(conn, false)?
+    }
+    return Result::Ok(true)
+}
+
+/// Decrypt and return the next application-data chunk from the client. Handles
+/// client KeyUpdate (rotates receive keys and sends our own KeyUpdate when the
+/// client asked for one). A client close_notify returns an empty list (check
+/// tls_server_peer_closed). Renegotiation and any other post-handshake
+/// handshake message fail closed. Bad MAC, reorder, duplicates, oversize
+/// records and plaintext records after ServerHello return clear Errs.
+fn tls_server_receive(conn: TlsServerConnection) -> Result<List<Int>, String> {
+    if conn.peer_closed[0] == 1 {
+        return Result::Ok([])
+    }
+    if conn.socket_open[0] != 1 {
+        return Result::Err("tls_server: socket is closed")
+    }
+    let io = TlsServerIo {
+        fd: conn.fd,
+        records_sent: conn.records_sent,
+        records_received: conn.records_received,
+    }
+    while true {
+        if tls::record_state_seq(conn.client_app) >= tls_server_aes_gcm_hard_limit() {
+            return Result::Err(
+                "tls_server: client exceeded the AES-GCM per-key record limit without KeyUpdate",
+            )
+        }
+        let avail = tls_server_pending_available(conn.post_hs_pending)
+        if avail > 0 {
+            if avail < 4 {
+                let rec = tls_server_read_record(io)?
+                if rec[2] != 3 {
+                    return Result::Err("tls_server: encrypted TLS record version must be 0x0303")
+                }
+                if rec[0] != 23 {
+                    return Result::Err(
+                        "tls_server: unexpected plaintext record inside post-handshake message",
+                    )
+                }
+                let plain = match tls::record_decrypt(conn.client_app, rec) {
+                    Result::Ok(value) => value,
+                    Result::Err(message) => Result::Err("tls_server: " + message)?,
+                }
+                if plain.inner_type != 22 {
+                    return Result::Err(
+                        "tls_server: unexpected record inside fragmented post-handshake message",
+                    )
+                }
+                tls_server_pending_append(conn.post_hs_pending, plain.content)
+            } else {
+                let p = conn.post_hs_pending.pos[0]
+                let blen = conn.post_hs_pending.data[p + 1] * 65536 +
+                    conn.post_hs_pending.data[p + 2] * 256 +
+                    conn.post_hs_pending.data[p + 3]
+                if blen > 1048576 {
+                    return Result::Err("tls_server: post-handshake message exceeds the 1 MiB limit")
+                }
+                if avail < 4 + blen {
+                    let rec = tls_server_read_record(io)?
+                    if rec[2] != 3 {
+                        return Result::Err(
+                            "tls_server: encrypted TLS record version must be 0x0303",
+                        )
+                    }
+                    if rec[0] != 23 {
+                        return Result::Err(
+                            "tls_server: unexpected plaintext record inside post-handshake message",
+                        )
+                    }
+                    let plain = match tls::record_decrypt(conn.client_app, rec) {
+                        Result::Ok(value) => value,
+                        Result::Err(message) => Result::Err("tls_server: " + message)?,
+                    }
+                    if plain.inner_type != 22 {
+                        return Result::Err(
+                            "tls_server: unexpected record inside fragmented post-handshake message",
+                        )
+                    }
+                    tls_server_pending_append(conn.post_hs_pending, plain.content)
+                } else {
+                    let raw = slice(conn.post_hs_pending.data, p, p + 4 + blen)
+                    tls::set_at(conn.post_hs_pending.pos, 0, p + 4 + blen)
+                    let msg = match tls::decode_handshake(raw) {
+                        Result::Ok(value) => value,
+                        Result::Err(message) => Result::Err("tls_server: " + message)?,
+                    }
+                    if msg.kind == tls::handshake_key_update {
+                        let ku = match tls::decode_key_update(raw) {
+                            Result::Ok(value) => value,
+                            Result::Err(message) => Result::Err("tls_server: " + message)?,
+                        }
+                        tls::record_state_rotate(conn.client_app)?
+                        tls::set_at(conn.key_updates_received, 0, conn.key_updates_received[0] + 1)
+                        if ku.request_update == 1 {
+                            let sent = tls_server_send_key_update(conn, false)?
+                        }
+                    } else if msg.kind == tls::handshake_client_hello {
+                        return Result::Err(
+                            "tls_server: renegotiation is not supported (unexpected post-handshake ClientHello)",
+                        )
+                    } else {
+                        return Result::Err(
+                            "tls_server: unexpected post-handshake handshake message " +
+                                from_int(msg.kind),
+                        )
+                    }
+                }
+            }
+        } else {
+            let rec = tls_server_read_record(io)?
+            if rec[2] != 3 {
+                return Result::Err("tls_server: encrypted TLS record version must be 0x0303")
+            }
+            if rec[0] != 23 {
+                return Result::Err(
+                    "tls_server: unexpected plaintext record type " + from_int(rec[0]) +
+                        " after handshake",
+                )
+            }
+            let plain = match tls::record_decrypt(conn.client_app, rec) {
+                Result::Ok(value) => value,
+                Result::Err(message) => Result::Err("tls_server: " + message)?,
+            }
+            if plain.inner_type == 21 {
+                let text = tls_server_alert_from_bytes(plain.content)?
+                if len(plain.content) == 2 && plain.content[1] == 0 {
+                    tls::set_at(conn.peer_closed, 0, 1)
+                    return Result::Ok([])
+                }
+                return Result::Err("tls_server: client sent alert: " + text)
+            }
+            if plain.inner_type == 22 {
+                tls_server_pending_append(conn.post_hs_pending, plain.content)
+            } else if plain.inner_type == 23 {
+                return Result::Ok(plain.content)
+            } else {
+                return Result::Err("tls_server: unknown encrypted inner content type")
+            }
+        }
+    }
+    return Result::Err("tls_server: unreachable receive state")
+}
+
+fn tls_server_read(conn: TlsServerConnection) -> Result<List<Int>, String> {
+    return tls_server_receive(conn)
+}
+
+fn tls_server_read_to_close(conn: TlsServerConnection) -> Result<List<Int>, String> {
+    var out: List<Int> = []
+    var done = false
+    while !done {
+        let chunk = tls_server_receive(conn)?
+        if conn.peer_closed[0] == 1 {
+            done = true
+        } else if len(chunk) == 0 {
+            done = true
+        } else {
+            var i = 0
+            while i < len(chunk) {
+                push(out, chunk[i] % 256)
+                i = i + 1
+            }
+            if len(out) > 4194304 {
+                return Result::Err("tls_server: request exceeds the 4 MiB limit")
+            }
+        }
+    }
+    return Result::Ok(out)
+}
+
+fn tls_server_send(conn: TlsServerConnection, data: List<Int>) -> Result<Int, String> {
+    if conn.local_closed[0] == 1 {
+        return Result::Err("tls_server: connection is already closed locally")
+    }
+    if conn.socket_open[0] != 1 {
+        return Result::Err("tls_server: socket is closed")
+    }
+    let io = TlsServerIo {
+        fd: conn.fd,
+        records_sent: conn.records_sent,
+        records_received: conn.records_received,
+    }
+    var offset = 0
+    while offset < len(data) {
+        let rekeyed = tls_server_maybe_rekey(conn)?
+        let remaining = len(data) - offset
+        var take = remaining
+        if take > 16383 {
+            take = 16383
+        }
+        let chunk = slice(data, offset, offset + take)
+        let rec = tls::record_encrypt(conn.server_app, tls::content_type_application_data, chunk, 0)?
+        tls_server_write_record(io, rec)?
+        offset = offset + take
+    }
+    return Result::Ok(len(data))
+}
+
+fn tls_server_send_text(conn: TlsServerConnection, text: String) -> Result<Int, String> {
+    return tls_server_send(conn, c::bytes_from_string(text))
+}
+
+/// Send an encrypted close_notify alert and close the TCP socket. Safe to call
+/// after the peer has already sent close_notify.
+fn tls_server_close(conn: TlsServerConnection) -> Result<Bool, String> {
+    if conn.local_closed[0] == 1 {
+        return Result::Ok(true)
+    }
+    if conn.socket_open[0] == 1 {
+        if conn.peer_closed[0] != 1 {
+            let rekeyed = tls_server_maybe_rekey(conn)?
+            let rec = tls::record_close_notify(conn.server_app)?
+            let io = TlsServerIo {
+                fd: conn.fd,
+                records_sent: conn.records_sent,
+                records_received: conn.records_received,
+            }
+            tls_server_write_record(io, rec)?
+        }
+        let closed = net::close(conn.fd)
+        tls::set_at(conn.socket_open, 0, 0)
+        tls::set_at(conn.local_closed, 0, 1)
+        if closed.is_ok() {
+            return Result::Ok(true)
+        }
+        let close_message = match closed {
+            Result::Ok(_) => "",
+            Result::Err(message) => message,
+        }
+        return Result::Err("tls_server: socket close failed: " + close_message)
+    }
+    tls::set_at(conn.local_closed, 0, 1)
+    return Result::Ok(true)
+}
+
+fn tls_server_peer_closed(conn: TlsServerConnection) -> Bool {
+    return conn.peer_closed[0] == 1
+}
+
+fn tls_server_records_sent(conn: TlsServerConnection) -> Int {
+    return conn.records_sent[0]
+}
+
+fn tls_server_records_received(conn: TlsServerConnection) -> Int {
+    return conn.records_received[0]
+}
+
+/// Send a KeyUpdate with request_update = 0 or 1 and rotate our send keys.
+fn tls_server_key_update(conn: TlsServerConnection, request_update: Bool) -> Result<Bool, String> {
+    return tls_server_send_key_update(conn, request_update)
+}
+
+fn tls_server_key_updates_sent(conn: TlsServerConnection) -> Int {
+    return conn.key_updates_sent[0]
+}
+
+fn tls_server_key_updates_received(conn: TlsServerConnection) -> Int {
+    return conn.key_updates_received[0]
+}
+
+/// Lower the automatic rekey threshold (for tests or stricter policy). The
+/// value must stay between 1 and the conservative hard AES-GCM cap.
+fn tls_server_set_rekey_limit(conn: TlsServerConnection, limit: Int) -> Result<Bool, String> {
+    if limit < 1 || limit > tls_server_aes_gcm_hard_limit() {
+        return Result::Err("tls_server: rekey limit is outside the allowed range")
+    }
+    tls::set_at(conn.rekey_limit, 0, limit)
+    return Result::Ok(true)
+}
+
+fn tls_server_rekey_limit(conn: TlsServerConnection) -> Int {
+    return conn.rekey_limit[0]
+}

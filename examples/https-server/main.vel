@@ -1,0 +1,87 @@
+// https-server: a local trusted HTTPS server with Velith (v0.42).
+//
+// From the repository root:
+//   velith cert self-signed
+//   velith run examples/https-server/main.vel
+//   curl --cacert cert.pem https://localhost:8443/
+//
+// The certificate is self-signed for localhost, 127.0.0.1 and ::1 only. Other
+// machines will not trust it unless they add cert.pem themselves.
+//
+// Environment overrides: HOST (default 127.0.0.1), PORT (default 8443),
+// CERT (default cert.pem), KEY (default key.pem).
+import std::http as http
+import std::io as io
+import std::json as json
+
+fn parse_port(text: String, fallback: Int) -> Int {
+    let cleaned = trim(text)
+    if len(cleaned) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(cleaned)
+    let value = match parsed {
+        Result::Ok(number) => number,
+        Result::Err(_) => fallback,
+    }
+    if value < 1 || value > 65535 {
+        return fallback
+    }
+    return value
+}
+
+fn env_or(name: String, fallback: String) -> String {
+    let value = trim(io::env(name))
+    if len(value) == 0 {
+        return fallback
+    }
+    return value
+}
+
+fn json_headers() -> Map<String, String> {
+    let headers: Map<String, String> = Map::new()
+    headers.insert("content-type", "application/json")
+    return headers
+}
+
+fn handle(req: http::Request) -> http::Response {
+    if req.path == "/" {
+        let headers: Map<String, String> = Map::new()
+        headers.insert("content-type", "text/plain; charset=utf-8")
+        return http::Response {
+            status: 200,
+            headers: headers,
+            body: "Hello over HTTPS from Velith!\n",
+        }
+    }
+    if req.path == "/health" {
+        let payload = json::set(
+            json::set(json::object, "status", json::string("ok")),
+            "tls",
+            json::string("TLS 1.3"),
+        )
+        return http::Response {
+            status: 200,
+            headers: json_headers(),
+            body: json::serialize(payload),
+        }
+    }
+    let headers: Map<String, String> = Map::new()
+    headers.insert("content-type", "text/plain; charset=utf-8")
+    return http::Response { status: 404, headers: headers, body: "not found\n" }
+}
+
+fn main() {
+    let host = env_or("HOST", "127.0.0.1")
+    let port = parse_port(io::env("PORT"), 8443)
+    let cert = env_or("CERT", "cert.pem")
+    let key = env_or("KEY", "key.pem")
+    let s = http::https_server(host, port, cert, key)
+    s.route("GET", "/", handle)
+    s.route("GET", "/health", handle)
+    let result = s.serve()
+    match result {
+        Result::Ok(_) => print("https-server: server stopped"),
+        Result::Err(message) => print("https-server: error: " + message),
+    }
+}

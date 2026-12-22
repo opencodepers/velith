@@ -18,6 +18,7 @@ import { configuredRegistry, readRegistryIndex } from "./pkg/registry.ts";
 import { sortVersionsDescending } from "./pkg/semver.ts";
 import { createProject, isNewTemplate, templateListText } from "./new.ts";
 import { runTestFile } from "./test_runner.ts";
+import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
@@ -45,6 +46,9 @@ Usage:
   velith publish [--skip-tests]                   Run package tests, pack and publish to the registry
   velith search <term>                            Search the registry index
   velith info <name>                              Show registry package details
+  velith cert [self-signed] [--type p256|ed25519] Write a self-signed localhost cert and key
+                [--host <name>]... [--out <dir>] [--cert <path>] [--key <path>]
+                [--days <n>] [--force]             SANs: localhost, 127.0.0.1, ::1, --host
   velith --version                                Print the version
   velith --help                                   Show this help
 
@@ -107,15 +111,22 @@ interface Options {
   list: boolean;
   wasm: boolean;
   noWasmFallback: boolean;
+  force: boolean;
   template?: string;
   filter?: string;
+  certType?: string;
+  hosts: string[];
+  outDir?: string;
+  certPath?: string;
+  keyPath?: string;
+  days?: number;
   programArgs: string[];
   help: boolean;
   version: boolean;
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, programArgs: [], help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], programArgs: [], help: false, version: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -133,7 +144,46 @@ function parseArgs(argv: string[]): Options {
     else if (a === "--list") opts.list = true;
     else if (a === "--wasm") opts.wasm = true;
     else if (a === "--no-wasm-fallback") opts.noWasmFallback = true;
-    else if (a === "--template") {
+    else if (a === "--force") opts.force = true;
+    else if (a === "--host") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--host` needs a value", pos(), 6, "for example `--host dev.local`");
+      opts.hosts.push(v);
+    } else if (a.startsWith("--host=")) {
+      opts.hosts.push(a.slice("--host=".length));
+    } else if (a === "--type" || a === "--key-type") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", `option \`${a}\` needs a value`, pos(), a.length, "use `p256` or `ed25519`");
+      opts.certType = v;
+    } else if (a.startsWith("--type=")) {
+      opts.certType = a.slice("--type=".length);
+    } else if (a.startsWith("--key-type=")) {
+      opts.certType = a.slice("--key-type=".length);
+    } else if (a === "--out") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--out` needs a value", pos(), 5, "for example `--out certs`");
+      opts.outDir = v;
+    } else if (a.startsWith("--out=")) {
+      opts.outDir = a.slice("--out=".length);
+    } else if (a === "--cert") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--cert` needs a value", pos(), 6, "for example `--cert cert.pem`");
+      opts.certPath = v;
+    } else if (a.startsWith("--cert=")) {
+      opts.certPath = a.slice("--cert=".length);
+    } else if (a === "--key") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--key` needs a value", pos(), 5, "for example `--key key.pem`");
+      opts.keyPath = v;
+    } else if (a.startsWith("--key=")) {
+      opts.keyPath = a.slice("--key=".length);
+    } else if (a === "--days") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--days` needs a value", pos(), 6, "for example `--days 30`");
+      opts.days = Number(v);
+    } else if (a.startsWith("--days=")) {
+      opts.days = Number(a.slice("--days=".length));
+    } else if (a === "--template") {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", "option `--template` needs a value", pos(), 10, "for example `--template web`; run `velith new --list`");
       opts.template = v;
@@ -226,7 +276,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -246,6 +296,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "publish") return await runPublish(opts);
   if (opts.command === "search") return await runSearch(opts);
   if (opts.command === "info") return await runInfo(opts);
+  if (opts.command === "cert") return runCert(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;
@@ -510,6 +561,38 @@ function runWasmCli(file: string, source: string, args: string[], modules: Modul
     process.stdout.write(text + "\n");
   }, { args });
   return 0;
+}
+
+function runCert(opts: Options): number {
+  if (opts.paths.length > 1 || (opts.paths.length === 1 && opts.paths[0] !== "self-signed")) {
+    return fail(err("E0405", "`velith cert` takes only the optional word `self-signed`", pos(), 4, "for example `velith cert self-signed`"), null);
+  }
+  const rawType = (opts.certType ?? "p256").toLowerCase();
+  if (rawType !== "p256" && rawType !== "ed25519") {
+    return fail(err("E0405", `unknown certificate key type \`${opts.certType}\``, pos(), 6, "use `p256` or `ed25519`"), null);
+  }
+  const keyType = rawType as CertKeyType;
+  const days = opts.days ?? 30;
+  if (!Number.isInteger(days) || days < 1 || days > 3650) {
+    return fail(err("E0405", `invalid validity days \`${String(opts.days)}\``, pos(), 6, "use an integer from 1 to 3650"), null);
+  }
+  try {
+    const outDir = opts.outDir !== undefined ? resolve(opts.outDir) : process.cwd();
+    const certPath = opts.certPath !== undefined ? resolve(opts.certPath) : join(outDir, "cert.pem");
+    const keyPath = opts.keyPath !== undefined ? resolve(opts.keyPath) : join(outDir, "key.pem");
+    const result = generateSelfSignedCert({ certPath, keyPath, keyType, hosts: opts.hosts, days, force: opts.force });
+    process.stdout.write(`wrote certificate: ${displayPath(result.certPath)}\n`);
+    process.stdout.write(`wrote private key: ${displayPath(result.keyPath)} (mode 600)\n`);
+    process.stdout.write(`subject: ${result.subject}\n`);
+    process.stdout.write(`SANs: ${result.sans.join(", ")}\n`);
+    process.stdout.write(`key type: ${result.keyType}\n`);
+    process.stdout.write(`valid until: ${result.notAfter}\n`);
+    process.stdout.write(`leaf SHA-256 fingerprint: ${result.fingerprint}\n`);
+    return 0;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return fail(err("E0405", `cert: ${msg}`, pos(), 4, "run `velith cert --help` for the options"), null);
+  }
 }
 
 function runNew(opts: Options): number {

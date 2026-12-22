@@ -549,3 +549,42 @@ compiler stops at the first error.
   `scripts/test_tls_client.mjs` (252 checks): P-256 HelloRetryRequest,
   unsupported HRR group 0x0018, HRR group already offered, KeyUpdate,
   automatic rekey and chain/hash outputs.
+
+## HTTPS server and cert checks (v0.42.0, D-0066)
+
+- `velith cert [self-signed]` is a native compiler command in
+  `compiler/src/cert.ts` using Node crypto and hand-built X.509 DER; it writes
+  `cert.pem`/`key.pem` by default and takes `--type p256|ed25519`, repeatable
+  `--host`, `--out`, `--cert`, `--key`, `--days` and `--force`. Existing files
+  need `--force`; key mode is `0600`; output prints paths, SANs, key type,
+  validity end and leaf SHA-256 fingerprint. See
+  [19-issuing-certificates.md](19-issuing-certificates.md).
+- `stdlib/sig.vel` (v0.42) adds Ed25519 (RFC 8032) and deterministic ECDSA
+  P-256 (RFC 6979) signing, PEM/DER private-key parsing for Ed25519 PKCS#8 and
+  EC P-256 PKCS#8/SEC1, and SPKI matching. RSA PKCS#1 v1.5 signing is not
+  implemented and RSA private keys are refused. `npm run test:sig` now runs
+  321 checks on native and Wasm.
+- `stdlib/tls_server.vel` is registered in `compiler/src/modules.ts` and
+  `compiler/src/analysis.ts` as `tls_server`; it is a native-only TLS 1.3
+  server over blocking `std/net`, and Wasm calls give E0401 naming the
+  native-only call. Its API and limits are in
+  [06-modules.md](06-modules.md).
+- `scripts/test_tls_server.mjs` (`npm run test:httpsserver`, also in
+  `npm test`, native only, offline-safe, skips when Node TLS is unavailable)
+  runs real Node `tls.connect` clients against real Velith TLS servers on
+  loopback: P-256 and Ed25519 certs, SNI/ALPN probes, 200 over TLS, KeyUpdate
+  with rotated keys, 131072-byte body, 40000-byte POST echo, raw HRR,
+  untrusted cert, wrong hostname, expired cert, key/cert mismatch, tampered
+  Finished, unsupported ALPN, renegotiation injection, bad cert/key files,
+  plain HTTP unchanged and Wasm E0401; 66 checks.
+- `examples/https-server/` contains `main.vel`, the generated `cert.pem` and
+  `key.pem`, and a real `transcript.txt` captured on 2026-12-22 (curl -v over
+  TLS 1.3 with subject and leaf fingerprint, 200 and body; a Node
+  `tls.connect` second request; a different-CA curl refusal with exit 60).
+  `docs/https-server.html` is linked from the docs rails, `https.html`,
+  `tls.html` and `index.html`; `docs/https.html` and `docs/tls.html` list the
+  v0.42.0 server and remaining limits.
+- Honest caveats: RSA signing is not implemented; CI push is still blocked by
+  token scope; Windows/macOS builds are not run in this workspace; the
+  badssl.com rows in `test:https` still prove handshake refusal (alert 40
+  before ServerHello), not certificate rejection.

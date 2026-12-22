@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { generateKeyPairSync } from "node:crypto";
 import { buildNative, buildWasm, runWasmBytes } from "../compiler/src/driver.ts";
 import { SIG_VECTORS as V } from "./sig_vectors.mjs";
 
@@ -57,6 +58,30 @@ const n2048Even = V.rsa["2048"].n.slice(0, -2) + ((parseInt(V.rsa["2048"].n.slic
 const pssTampered = V.rsa["2048"].pss.slice(0, -2) + ((parseInt(V.rsa["2048"].pss.slice(-2), 16) ^ 1) & 255).toString(16).padStart(2, "0");
 const pkcsTampered = V.rsa["2048"].pkcs1.slice(0, -2) + ((parseInt(V.rsa["2048"].pkcs1.slice(-2), 16) ^ 1) & 255).toString(16).padStart(2, "0");
 const p256N = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551";
+// v0.42 signing and private-key parse fixtures. The keys are generated fresh
+// by Node crypto each run; the values are checked against Node's public key.
+const edPair = generateKeyPairSync("ed25519");
+const edPkcs8Der = edPair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
+const edPkcs8Pem = edPair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+const edRawPub = edPair.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex");
+const ecPair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const ecPkcs8Der = ecPair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
+const ecPkcs8Pem = ecPair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+const ecSec1Pem = ecPair.privateKey.export({ type: "sec1", format: "pem" }).toString();
+const ecRawPub = ecPair.publicKey.export({ type: "spki", format: "der" }).subarray(-65).toString("hex");
+const rsaPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const rsaPkcs8Der = rsaPair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
+const rsaPkcs1Pem = rsaPair.privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+const p384Pair = generateKeyPairSync("ec", { namedCurve: "secp384r1" });
+const p384Pkcs8Der = p384Pair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
+const edSeed1 = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+const edPub1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+const edSig1 = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b";
+const edSeed2 = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb";
+const edPub2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
+const edSig2 = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00";
+const rfc6979Vector = V.p256.rfc6979.vectors[0];
+const rfc6979Test = V.p256.rfc6979.vectors[1];
 const edOrder2 = Buffer.from(((1n << 255n) - 19n - 1n).toString(16).padStart(64, "0"), "hex").reverse().toString("hex");
 
 function buildSource() {
@@ -193,6 +218,45 @@ function buildSource() {
   add("scheme_names", `s::tls_sig_scheme_name(1027) + "," + s::tls_sig_scheme_name(2055) + "," + s::tls_sig_scheme_name(2052) + "," + s::tls_sig_scheme_name(2057) + "," + s::tls_sig_scheme_name(1025) + "," + s::tls_sig_scheme_name(1029)`);
   add("scheme_supported", `to_string(s::tls_sig_scheme_supported(1027)) + "," + to_string(s::tls_sig_scheme_supported(2055)) + "," + to_string(s::tls_sig_scheme_supported(2052)) + "," + to_string(s::tls_sig_scheme_supported(2057)) + "," + to_string(s::tls_sig_scheme_supported(1025)) + "," + to_string(s::tls_sig_scheme_supported(1029))`);
 
+  // v0.42 signing: Ed25519 RFC 8032 vectors, deterministic ECDSA P-256
+  // RFC 6979 vectors, sign/verify round trips, private key parsing and errors.
+  add("sign_ed_pub1", `c::hex_encode(s::ed25519_public_from_private(${hx(edSeed1)}).unwrap())`);
+  add("sign_ed_sig1", `c::hex_encode(s::ed25519_sign(${hx(edSeed1)}, []).unwrap())`);
+  add("sign_ed_pub2", `c::hex_encode(s::ed25519_public_from_private(${hx(edSeed2)}).unwrap())`);
+  add("sign_ed_sig2", `c::hex_encode(s::ed25519_sign(${hx(edSeed2)}, ${hx("72")}).unwrap())`);
+  add("sign_ed_verify_roundtrip", `rb(s::verify_dispatched(2055, s::ed25519_public_key(${hx(edPub1)}).unwrap(), ${hx("68656c6c6f2076656c697468")}, s::ed25519_sign(${hx(edSeed1)}, ${hx("68656c6c6f2076656c697468")}).unwrap()))`);
+  add("sign_ed_verify_wrong_message", `rb(s::verify_dispatched(2055, s::ed25519_public_key(${hx(edPub1)}).unwrap(), ${hx("00")}, s::ed25519_sign(${hx(edSeed1)}, ${hx("68656c6c6f2076656c697468")}).unwrap()))`);
+  add("sign_ed_pub_wrong_seed", `c::hex_encode(s::ed25519_public_from_private(${hx(edSeed2)}).unwrap())`);
+  add("sign_ed_bad_seed", `rl(s::ed25519_sign(${hx("00")}, []))`);
+  add("sign_p256_rs_sample", `c::hex_encode(s::ecdsa_p256_sign_digest_rs(${hx(rfc6979Vector.private ?? V.p256.rfc6979.private)}, c::sha256(${hx(rfc6979Vector.message)})).unwrap())`);
+  add("sign_p256_der_sample", `c::hex_encode(s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx(rfc6979Vector.message)}).unwrap())`);
+  add("sign_p256_der_test", `c::hex_encode(s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx(rfc6979Test.message)}).unwrap())`);
+  add("sign_p256_verify_sample", `rb(s::verify_dispatched(1027, s::p256_public_key(${hx(V.p256.rfc6979.public)}).unwrap(), ${hx(rfc6979Vector.message)}, s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx(rfc6979Vector.message)}).unwrap()))`);
+  add("sign_p256_verify_roundtrip", `rb(s::verify_dispatched(1027, s::p256_public_key(${hx(V.p256.rfc6979.public)}).unwrap(), ${hx("61626364")}, s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx("61626364")}).unwrap()))`);
+  add("sign_p256_verify_wrong_message", `rb(s::verify_dispatched(1027, s::p256_public_key(${hx(V.p256.rfc6979.public)}).unwrap(), ${hx("616263")}, s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx("61626364")}).unwrap()))`);
+  add("sign_p256_deterministic", `to_string(c::constant_time_eq(s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx("73616d706c65")}).unwrap(), s::ecdsa_p256_sign_sha256(${hx(V.p256.rfc6979.private)}, ${hx("73616d706c65")}).unwrap()))`);
+  add("sign_p256_bad_scalar", `rl(s::ecdsa_p256_sign_digest_rs(${hx("00".repeat(32))}, ${hx("00".repeat(32))}))`);
+  add("sign_p256_bad_digest", `rl(s::ecdsa_p256_sign_digest_rs(${hx(V.p256.rfc6979.private)}, ${hx("00")}))`);
+  add("sign_rsa_err", `rl(s::sign_dispatched(2052, s::parse_private_key_der(${hx(edPkcs8Der)}).unwrap(), []))`);
+  add("sign_wrong_key_err", `rl(s::sign_dispatched(1027, s::parse_private_key_der(${hx(edPkcs8Der)}).unwrap(), []))`);
+  add("sign_bad_scheme_err", `rl(s::sign_dispatched(1029, s::parse_private_key_der(${hx(edPkcs8Der)}).unwrap(), []))`);
+  add("pk_ed_pkcs8_der", `rkey(s::parse_private_key_der(${hx(edPkcs8Der)}))`);
+  add("pk_ed_pkcs8_pem", `rkey(s::parse_private_key_pem(${JSON.stringify(edPkcs8Pem)}))`);
+  add("pk_ed_sign_verify", `rb(s::verify_dispatched(2055, s::ed25519_public_key(${hx(edRawPub)}).unwrap(), ${hx("616263")}, s::sign_dispatched(2055, s::parse_private_key_pem(${JSON.stringify(edPkcs8Pem)}).unwrap(), ${hx("616263")}).unwrap()))`);
+  add("pk_ec_pkcs8_der", `rkey(s::parse_private_key_der(${hx(ecPkcs8Der)}))`);
+  add("pk_ec_pkcs8_pem", `rkey(s::parse_private_key_pem(${JSON.stringify(ecPkcs8Pem)}))`);
+  add("pk_ec_sec1_pem", `rkey(s::parse_private_key_pem(${JSON.stringify(ecSec1Pem)}))`);
+  add("pk_ec_sign_verify", `rb(s::verify_dispatched(1027, s::p256_public_key(${hx(ecRawPub)}).unwrap(), ${hx("616263")}, s::sign_dispatched(1027, s::parse_private_key_pem(${JSON.stringify(ecPkcs8Pem)}).unwrap(), ${hx("616263")}).unwrap()))`);
+  add("pk_matches_own", `to_string(s::private_key_matches_public(s::parse_private_key_der(${hx(edPkcs8Der)}).unwrap(), ${hx(edRawPub)}).unwrap())`);
+  add("pk_matches_wrong", `to_string(s::private_key_matches_public(s::parse_private_key_der(${hx(edPkcs8Der)}).unwrap(), ${hx(edPub1)}).unwrap())`);
+  add("pk_rsa_pkcs8_err", `rkey(s::parse_private_key_der(${hx(rsaPkcs8Der)}))`);
+  add("pk_rsa_pkcs1_err", `rkey(s::parse_private_key_pem(${JSON.stringify(rsaPkcs1Pem)}))`);
+  add("pk_unknown_curve_err", `rkey(s::parse_private_key_der(${hx(p384Pkcs8Der)}))`);
+  add("pk_encrypted_err", `rkey(s::parse_private_key_pem("-----BEGIN ENCRYPTED PRIVATE KEY-----\\nAAAA\\n-----END ENCRYPTED PRIVATE KEY-----\\n"))`);
+  add("pk_no_block_err", `rkey(s::parse_private_key_pem("not a key"))`);
+  add("pk_truncated_err", `rkey(s::parse_private_key_der(${hx("3003020100")}))`);
+  add("pk_pkcs8_roundtrip", `rkey(s::parse_private_key_pem(s::private_key_to_pkcs8_pem(s::parse_private_key_der(${hx(ecPkcs8Der)}).unwrap()).unwrap()))`);
+
   return `import std::sig as s
 import std::tls as tls
 import std::crypto as c
@@ -225,6 +289,13 @@ fn rejp(result: Result<s::PublicKey, String>) -> String {
 fn rl(result: Result<List<Int>, String>) -> String {
     return match result {
         Result::Ok(v) => c::hex_encode(v),
+        Result::Err(m) => "err:" + m,
+    }
+}
+
+fn rkey(result: Result<s::PrivateKey, String>) -> String {
+    return match result {
+        Result::Ok(k) => k.kind + ":" + c::hex_encode(k.public_key),
         Result::Err(m) => "err:" + m,
     }
 }
@@ -351,6 +422,42 @@ try {
     disp_wrong_key_rsa: "err:sig: public key type does not match RSA-PSS",
     scheme_names: "ecdsa_secp256r1_sha256,ed25519,rsa_pss_rsae_sha256,rsa_pss_pss_sha256,rsa_pkcs1_sha256,unsupported",
     scheme_supported: "true,true,true,true,true,false",
+    sign_ed_pub1: edPub1,
+    sign_ed_sig1: edSig1,
+    sign_ed_pub2: edPub2,
+    sign_ed_sig2: edSig2,
+    sign_ed_verify_roundtrip: "true",
+    sign_ed_verify_wrong_message: "false",
+    sign_ed_pub_wrong_seed: edPub2,
+    sign_ed_bad_seed: "err:sig: ed25519 private key seed must be 32 bytes",
+    sign_p256_rs_sample: rfc6979Vector.rs,
+    sign_p256_der_sample: rfc6979Vector.der,
+    sign_p256_der_test: rfc6979Test.der,
+    sign_p256_verify_sample: "true",
+    sign_p256_verify_roundtrip: "true",
+    sign_p256_verify_wrong_message: "false",
+    sign_p256_deterministic: "true",
+    sign_p256_bad_scalar: "err:sig: P-256 private key scalar out of range",
+    sign_p256_bad_digest: "err:sig: ECDSA digest must be 32 bytes (SHA-256)",
+    sign_rsa_err: "err:sig: RSA signing (scheme 2052) is not implemented in v0.42.0; use an Ed25519 or P-256 key",
+    sign_wrong_key_err: "err:sig: ecdsa_secp256r1_sha256 scheme needs a P-256 private key",
+    sign_bad_scheme_err: "err:sig: unsupported signature scheme 1029",
+    pk_ed_pkcs8_der: `ed25519:${edRawPub}`,
+    pk_ed_pkcs8_pem: `ed25519:${edRawPub}`,
+    pk_ed_sign_verify: "true",
+    pk_ec_pkcs8_der: `p256:${ecRawPub}`,
+    pk_ec_pkcs8_pem: `p256:${ecRawPub}`,
+    pk_ec_sec1_pem: `p256:${ecRawPub}`,
+    pk_ec_sign_verify: "true",
+    pk_matches_own: "true",
+    pk_matches_wrong: "false",
+    pk_rsa_pkcs8_err: "err:sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
+    pk_rsa_pkcs1_err: "err:sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
+    pk_unknown_curve_err: "err:sig: unsupported EC curve (only prime256v1 / P-256 is supported)",
+    pk_encrypted_err: "err:sig: encrypted private keys are not supported; provide an unencrypted PKCS#8 or EC key",
+    pk_no_block_err: "err:sig: no PEM private key block found (expected PRIVATE KEY or EC PRIVATE KEY)",
+    pk_truncated_err: "err:sig: private key is too short",
+    pk_pkcs8_roundtrip: `p256:${ecRawPub}`,
   });
   V.p256.rfc6979.vectors.forEach((_, i) => {
     expected[`ecdsa_rfc_der_${i}`] = "true";

@@ -1972,3 +1972,754 @@ fn verify_dispatched(
     }
     return Result::Err("sig: unsupported TLS signature scheme")
 }
+
+// ---- Signing and private keys (v0.42) ----
+// Ed25519 (RFC 8032) and deterministic ECDSA P-256 (RFC 6979, SHA-256).
+// RSA PKCS#1/PSS signing is NOT implemented in v0.42; RSA private keys are
+// refused with a clear Err. Private keys are parsed from PKCS#8 or SEC1
+// ("EC PRIVATE KEY") PEM/DER. These operations are not constant-time and
+// must not be used where timing side channels matter.
+struct PrivateKey {
+    kind: String,
+    bytes: List<Int>,
+    public_key: List<Int>,
+}
+
+fn sig_bytes_eq(a: List<Int>, b: List<Int>) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        if a[i] % 256 != b[i] % 256 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn sig_append_bytes(out: List<Int>, bytes: List<Int>) {
+    var i = 0
+    while i < len(bytes) {
+        push(out, bytes[i] % 256)
+        i = i + 1
+    }
+}
+
+fn ed_scalar_mul(ctx: EdCtx, scalar: List<Int>, point: EdPoint) -> EdPoint {
+    var r = ed_identity(ctx)
+    var i = bi_bit_len(scalar) - 1
+    while i >= 0 {
+        r = ed_double(ctx, r)
+        if bi_bit(scalar, i) == 1 {
+            r = ed_add(ctx, r, point)
+        }
+        i = i - 1
+    }
+    return r
+}
+
+fn sig_ed_clamped_a(h: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < 32 {
+        let b = h[i] % 256
+        if i == 0 {
+            push(out, b - b % 8)
+        } else if i == 31 {
+            push(out, b % 64 + 64)
+        } else {
+            push(out, b)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn ed25519_public_from_private(private_key: List<Int>) -> Result<List<Int>, String> {
+    if len(private_key) != 32 {
+        return Result::Err("sig: ed25519 private key seed must be 32 bytes")
+    }
+    var seed: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(seed, private_key[i] % 256)
+        i = i + 1
+    }
+    let h = c::sha512(seed)
+    let a = bi_from_bytes_le(sig_ed_clamped_a(h))
+    let ctx = ed_ctx_new()
+    let base = ed_decode(ctx, ctx.base, "base point")?
+    let a_point = ed_scalar_mul(ctx, a, base)
+    return Result::Ok(ed_encode(ctx, a_point))
+}
+
+/// Sign a message with an Ed25519 private seed (32 bytes, RFC 8032 section
+/// 5.1.6). Returns a deterministic 64-byte signature R || S.
+fn ed25519_sign(private_key: List<Int>, message: List<Int>) -> Result<List<Int>, String> {
+    if len(private_key) != 32 {
+        return Result::Err("sig: ed25519 private key seed must be 32 bytes")
+    }
+    var seed: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(seed, private_key[i] % 256)
+        i = i + 1
+    }
+    let h = c::sha512(seed)
+    let a = bi_from_bytes_le(sig_ed_clamped_a(h))
+    var prefix: List<Int> = []
+    i = 32
+    while i < 64 {
+        push(prefix, h[i] % 256)
+        i = i + 1
+    }
+    let ctx = ed_ctx_new()
+    let base = ed_decode(ctx, ctx.base, "base point")?
+    let a_point = ed_scalar_mul(ctx, a, base)
+    let public_key = ed_encode(ctx, a_point)
+    var rinput: List<Int> = []
+    sig_append_bytes(rinput, prefix)
+    sig_append_bytes(rinput, message)
+    let r = bi_reduce_mod(bi_from_bytes_le(c::sha512(rinput)), ctx.l.m)
+    let r_point = ed_scalar_mul(ctx, r, base)
+    let rbytes = ed_encode(ctx, r_point)
+    var kinput: List<Int> = []
+    sig_append_bytes(kinput, rbytes)
+    sig_append_bytes(kinput, public_key)
+    sig_append_bytes(kinput, message)
+    let k = bi_reduce_mod(bi_from_bytes_le(c::sha512(kinput)), ctx.l.m)
+    let ka = mont_from(ctx.l, mont_mul(ctx.l, mont_to(ctx.l, k), mont_to(ctx.l, a)))
+    let s = bi_reduce_mod(bi_add(r, ka), ctx.l.m)
+    let sbytes = bi_to_bytes_le(s, 32)
+    var out: List<Int> = []
+    sig_append_bytes(out, rbytes)
+    sig_append_bytes(out, sbytes)
+    return Result::Ok(out)
+}
+
+fn sig_hmac_sha256_bytes(key: List<Int>, data: List<Int>) -> List<Int> {
+    return c::hmac_sha256(key, data)
+}
+
+fn sig_der_int_bytes32(bytes: List<Int>) -> List<Int> {
+    var start = 0
+    while start < len(bytes) - 1 && bytes[start] % 256 == 0 {
+        start = start + 1
+    }
+    let body = slice(bytes, start, len(bytes))
+    var out: List<Int> = [2]
+    var needs_zero = false
+    if len(body) > 0 && body[0] % 256 >= 128 {
+        needs_zero = true
+    }
+    if needs_zero {
+        push(out, len(body) + 1)
+        push(out, 0)
+    } else {
+        push(out, len(body))
+    }
+    sig_append_bytes(out, body)
+    return out
+}
+
+fn ecdsa_p256_der_from_rs(rs: List<Int>) -> Result<List<Int>, String> {
+    if len(rs) != 64 {
+        return Result::Err("sig: ECDSA fixed signature must be 64 bytes (r||s)")
+    }
+    var rb: List<Int> = []
+    var sb: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(rb, rs[i] % 256)
+        push(sb, rs[i + 32] % 256)
+        i = i + 1
+    }
+    let ri = sig_der_int_bytes32(rb)
+    let si = sig_der_int_bytes32(sb)
+    var body: List<Int> = []
+    sig_append_bytes(body, ri)
+    sig_append_bytes(body, si)
+    var out: List<Int> = [48]
+    if len(body) < 128 {
+        push(out, len(body))
+    } else {
+        push(out, 129)
+        push(out, len(body))
+    }
+    sig_append_bytes(out, body)
+    return Result::Ok(out)
+}
+
+/// Deterministic ECDSA P-256 signature over a 32-byte SHA-256 digest, as fixed
+/// 64-byte r||s, following RFC 6979 section 3.2 with HMAC-SHA-256.
+fn ecdsa_p256_sign_digest_rs(
+    private_key: List<Int>,
+    digest: List<Int>,
+) -> Result<List<Int>, String> {
+    if len(private_key) != 32 {
+        return Result::Err("sig: P-256 private key scalar must be 32 bytes")
+    }
+    if len(digest) != 32 {
+        return Result::Err("sig: ECDSA digest must be 32 bytes (SHA-256)")
+    }
+    let ctx = p256_ctx_new()
+    let order = ctx.n.m
+    let x = bi_from_bytes_be(private_key)
+    if bi_is_zero(x) || bi_cmp(x, order) >= 0 {
+        return Result::Err("sig: P-256 private key scalar out of range")
+    }
+    let z = bi_reduce_mod(bi_from_bytes_be(digest), order)
+    let xoct = bi_to_bytes_be(x, 32)
+    let zoct = bi_to_bytes_be(z, 32)
+    var v: List<Int> = []
+    var kstate: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(v, 1)
+        push(kstate, 0)
+        i = i + 1
+    }
+    var seed_material: List<Int> = []
+    sig_append_bytes(seed_material, xoct)
+    sig_append_bytes(seed_material, zoct)
+    var buf: List<Int> = []
+    sig_append_bytes(buf, v)
+    push(buf, 0)
+    sig_append_bytes(buf, seed_material)
+    kstate = sig_hmac_sha256_bytes(kstate, buf)
+    v = sig_hmac_sha256_bytes(kstate, v)
+    buf = []
+    sig_append_bytes(buf, v)
+    push(buf, 1)
+    sig_append_bytes(buf, seed_material)
+    kstate = sig_hmac_sha256_bytes(kstate, buf)
+    v = sig_hmac_sha256_bytes(kstate, v)
+    let nctx = ctx.n
+    let g = p256_make(ctx, ctx.gx, ctx.gy)
+    var attempt = 0
+    while attempt < 1000 {
+        let t = sig_hmac_sha256_bytes(kstate, v)
+        let k = bi_from_bytes_be(t)
+        if !bi_is_zero(k) && bi_cmp(k, order) < 0 {
+            let kp = p256_scalar_mul(ctx, bi_to_bytes_be(k, 32), g)
+            let aff = p256_affine_from_jac(ctx, kp)
+            if !aff.inf {
+                var r = aff.x
+                while bi_cmp(r, order) >= 0 {
+                    r = bi_sub(r, order)
+                }
+                if !bi_is_zero(r) {
+                    let kinv = mont_from(nctx, mont_inv(nctx, mont_to(nctx, k)))
+                    let rx = mont_from(nctx, mont_mul(nctx, mont_to(nctx, r), mont_to(nctx, x)))
+                    let zr = bi_reduce_mod(bi_add(z, rx), order)
+                    let s = mont_from(nctx, mont_mul(nctx, mont_to(nctx, kinv), mont_to(nctx, zr)))
+                    if !bi_is_zero(s) && bi_cmp(s, order) < 0 {
+                        var out: List<Int> = []
+                        sig_append_bytes(out, bi_to_bytes_be(r, 32))
+                        sig_append_bytes(out, bi_to_bytes_be(s, 32))
+                        return Result::Ok(out)
+                    }
+                }
+            }
+        }
+        var retry: List<Int> = []
+        sig_append_bytes(retry, v)
+        push(retry, 0)
+        kstate = sig_hmac_sha256_bytes(kstate, retry)
+        v = sig_hmac_sha256_bytes(kstate, v)
+        attempt = attempt + 1
+    }
+    return Result::Err("sig: RFC 6979 could not find a usable ECDSA nonce")
+}
+
+/// Deterministic ECDSA P-256 signature over SHA-256(message), ASN.1 DER.
+fn ecdsa_p256_sign_sha256(private_key: List<Int>, message: List<Int>) -> Result<List<Int>, String> {
+    let rs = ecdsa_p256_sign_digest_rs(private_key, c::sha256(message))?
+    return ecdsa_p256_der_from_rs(rs)
+}
+
+/// Deterministic ECDSA P-256 signature over a 32-byte digest, ASN.1 DER.
+fn ecdsa_p256_sign_digest(private_key: List<Int>, digest: List<Int>) -> Result<List<Int>, String> {
+    let rs = ecdsa_p256_sign_digest_rs(private_key, digest)?
+    return ecdsa_p256_der_from_rs(rs)
+}
+
+/// Sign with a parsed private key using one of the supported TLS 1.3 schemes:
+/// 0x0807 (ed25519) or 0x0403 (ecdsa_secp256r1_sha256). The RSA schemes
+/// 0x0804/0x0809/0x0401 return a clear Err because RSA signing is not
+/// implemented in v0.42.
+fn sign_dispatched(scheme: Int, key: PrivateKey, message: List<Int>) -> Result<List<Int>, String> {
+    if scheme == 2055 {
+        if key.kind != "ed25519" {
+            return Result::Err("sig: ed25519 scheme needs an Ed25519 private key")
+        }
+        return ed25519_sign(key.bytes, message)
+    }
+    if scheme == 1027 {
+        if key.kind != "p256" {
+            return Result::Err("sig: ecdsa_secp256r1_sha256 scheme needs a P-256 private key")
+        }
+        return ecdsa_p256_sign_sha256(key.bytes, message)
+    }
+    if scheme == 2052 || scheme == 1025 || scheme == 2049 {
+        return Result::Err(
+            "sig: RSA signing (scheme " + from_int(scheme) +
+                ") is not implemented in v0.42.0; use an Ed25519 or P-256 key",
+        )
+    }
+    return Result::Err("sig: unsupported signature scheme " + from_int(scheme))
+}
+
+// ---- strict DER and PEM parsing for private keys ----
+struct SigDerTlv {
+    cls: Int,
+    constructed: Bool,
+    number: Int,
+    start: Int,
+    value_start: Int,
+    end: Int,
+}
+
+fn sig_der_tlv(data: List<Int>, offset: Int) -> Result<SigDerTlv, String> {
+    let n = len(data)
+    if offset < 0 || offset >= n {
+        return Result::Err("sig: DER truncated (no tag)")
+    }
+    let first = data[offset] % 256
+    let cls = first / 64
+    let constructed = first / 32 % 2 == 1
+    let number = first % 32
+    var p = offset + 1
+    if number == 31 {
+        return Result::Err("sig: DER high tag numbers are not accepted in keys")
+    }
+    if p >= n {
+        return Result::Err("sig: DER truncated (no length)")
+    }
+    let lb = data[p] % 256
+    p = p + 1
+    var length = 0
+    if lb < 128 {
+        length = lb
+    } else if lb == 128 {
+        return Result::Err("sig: DER indefinite length is not allowed")
+    } else {
+        let count = lb - 128
+        if count > 4 || p + count > n {
+            return Result::Err("sig: DER bad long-form length")
+        }
+        if data[p] % 256 == 0 {
+            return Result::Err("sig: DER non-minimal length")
+        }
+        var i = 0
+        while i < count {
+            length = length * 256 + data[p + i] % 256
+            i = i + 1
+        }
+        p = p + count
+        if length < 128 {
+            return Result::Err("sig: DER long-form length for a short value")
+        }
+    }
+    if length > n - p {
+        return Result::Err("sig: DER length overruns input")
+    }
+    return Result::Ok(
+        SigDerTlv {
+            cls: cls,
+            constructed: constructed,
+            number: number,
+            start: offset,
+            value_start: p,
+            end: p + length,
+        },
+    )
+}
+
+fn sig_der_children(data: List<Int>, parent: SigDerTlv) -> Result<List<SigDerTlv>, String> {
+    if !parent.constructed {
+        return Result::Err("sig: DER expected a constructed value")
+    }
+    var out: List<SigDerTlv> = []
+    var p = parent.value_start
+    while p < parent.end {
+        let child = sig_der_tlv(data, p)?
+        if child.end > parent.end {
+            return Result::Err("sig: DER child overruns parent")
+        }
+        push(out, child)
+        p = child.end
+    }
+    if p != parent.end {
+        return Result::Err("sig: DER child length mismatch")
+    }
+    return Result::Ok(out)
+}
+
+fn sig_der_content(data: List<Int>, t: SigDerTlv) -> List<Int> {
+    return slice(data, t.value_start, t.end)
+}
+
+fn sig_der_expect(
+    t: SigDerTlv,
+    cls: Int,
+    constructed: Bool,
+    number: Int,
+    what: String,
+) -> Result<Bool, String> {
+    if t.cls != cls || t.constructed != constructed || t.number != number {
+        return Result::Err("sig: expected " + what)
+    }
+    return Result::Ok(true)
+}
+
+fn sig_der_positive_int(data: List<Int>, t: SigDerTlv, what: String) -> Result<Int, String> {
+    let _ok = sig_der_expect(t, 0, false, 2, what)?
+    let body = sig_der_content(data, t)
+    if len(body) == 0 || body[0] % 256 >= 128 {
+        return Result::Err("sig: " + what + " must be a positive DER INTEGER")
+    }
+    if len(body) > 2 {
+        return Result::Err("sig: " + what + " is too large")
+    }
+    var v = 0
+    var i = 0
+    while i < len(body) {
+        v = v * 256 + body[i] % 256
+        i = i + 1
+    }
+    return Result::Ok(v)
+}
+
+fn sig_der_oid_is(data: List<Int>, t: SigDerTlv, expected: List<Int>) -> Result<Bool, String> {
+    let _ok = sig_der_expect(t, 0, false, 6, "OBJECT IDENTIFIER")?
+    return Result::Ok(sig_bytes_eq(sig_der_content(data, t), expected))
+}
+
+fn sig_oid_ed25519() -> List<Int> {
+    return [43, 101, 112]
+}
+
+fn sig_oid_rsa() -> List<Int> {
+    return [42, 134, 72, 134, 247, 13, 1, 1, 1]
+}
+
+fn sig_oid_ec_public() -> List<Int> {
+    return [42, 134, 72, 206, 61, 2, 1]
+}
+
+fn sig_oid_prime256v1() -> List<Int> {
+    return [42, 134, 72, 206, 61, 3, 1, 7]
+}
+
+fn sig_parse_private_scalar(bytes: List<Int>, what: String) -> Result<List<Int>, String> {
+    if len(bytes) != 32 {
+        return Result::Err("sig: " + what + " scalar must be 32 bytes")
+    }
+    var out: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(out, bytes[i] % 256)
+        i = i + 1
+    }
+    let pubkey = p256_public_key_from_private(out)
+    if pubkey.is_err() {
+        let msg = match pubkey {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("sig: " + what + " rejected: " + msg)
+    }
+    return Result::Ok(out)
+}
+
+fn sig_make_ed25519_key(seed: List<Int>) -> Result<PrivateKey, String> {
+    if len(seed) != 32 {
+        return Result::Err("sig: Ed25519 PKCS#8 key must contain a 32-byte seed")
+    }
+    var bytes: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(bytes, seed[i] % 256)
+        i = i + 1
+    }
+    let pubkey = ed25519_public_from_private(bytes)?
+    return Result::Ok(PrivateKey { kind: "ed25519", bytes: bytes, public_key: pubkey })
+}
+
+fn sig_make_p256_key(scalar: List<Int>, what: String) -> Result<PrivateKey, String> {
+    let checked = sig_parse_private_scalar(scalar, what)?
+    let pubkey = p256_public_key_from_private(checked)
+    let pk = match pubkey {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("sig: " + message)?,
+    }
+    return Result::Ok(PrivateKey { kind: "p256", bytes: checked, public_key: pk })
+}
+
+// SEC1 ECPrivateKey: SEQUENCE { INTEGER 1, OCTET STRING privateKey,
+// [0] parameters OID (optional), [1] publicKey BIT STRING (optional) }.
+fn sig_parse_sec1_p256(der: List<Int>, what: String) -> Result<PrivateKey, String> {
+    let outer = sig_der_tlv(der, 0)?
+    if outer.end != len(der) {
+        return Result::Err("sig: trailing bytes after " + what + " EC private key")
+    }
+    let _ok = sig_der_expect(outer, 0, true, 16, what + " EC private key SEQUENCE")?
+    let kids = sig_der_children(der, outer)?
+    if len(kids) < 2 {
+        return Result::Err("sig: " + what + " EC private key is too short")
+    }
+    let version = sig_der_positive_int(der, kids[0], what + " version")?
+    if version != 1 {
+        return Result::Err("sig: " + what + " EC private key version must be 1")
+    }
+    let _ok2 = sig_der_expect(kids[1], 0, false, 4, what + " privateKey OCTET STRING")?
+    let scalar = sig_der_content(der, kids[1])
+    var i = 2
+    while i < len(kids) {
+        let kid = kids[i]
+        if kid.cls == 2 && kid.number == 0 {
+            let pchildren = sig_der_children(der, kid)?
+            if len(pchildren) != 1 {
+                return Result::Err("sig: " + what + " EC parameters must be one OID")
+            }
+            let curve = sig_der_oid_is(der, pchildren[0], sig_oid_prime256v1())?
+            if !curve {
+                return Result::Err(
+                    "sig: " + what +
+                        " uses an unsupported EC curve (only prime256v1 / P-256 is supported)",
+                )
+            }
+        } else if kid.cls == 2 && kid.number == 1 {
+            if kid.constructed {
+                let pchildren = sig_der_children(der, kid)?
+                if len(pchildren) != 1 {
+                    return Result::Err("sig: " + what + " publicKey [1] must hold one BIT STRING")
+                }
+                let _ok3 = sig_der_expect(pchildren[0], 0, false, 3, what + " publicKey BIT STRING")?
+            }
+        } else {
+            return Result::Err("sig: " + what + " has an unexpected EC private key field")
+        }
+        i = i + 1
+    }
+    if len(scalar) == 0 || len(scalar) > 32 {
+        return Result::Err("sig: " + what + " P-256 private key scalar must be 32 bytes")
+    }
+    var padded: List<Int> = []
+    var pad = 32 - len(scalar)
+    i = 0
+    while i < pad {
+        push(padded, 0)
+        i = i + 1
+    }
+    sig_append_bytes(padded, scalar)
+    return sig_make_p256_key(padded, what)
+}
+
+/// Parse a private key from DER: PKCS#8 (Ed25519 or EC P-256) or a SEC1
+/// ECPrivateKey ("EC PRIVATE KEY") for P-256. RSA private keys and unknown
+/// curves/algorithms are rejected with clear Errs.
+fn parse_private_key_der(der: List<Int>) -> Result<PrivateKey, String> {
+    if len(der) == 0 {
+        return Result::Err("sig: private key DER is empty")
+    }
+    let outer = sig_der_tlv(der, 0)?
+    if outer.end != len(der) {
+        return Result::Err("sig: trailing bytes after private key")
+    }
+    let _ok = sig_der_expect(outer, 0, true, 16, "private key SEQUENCE")?
+    let kids = sig_der_children(der, outer)?
+    if len(kids) < 2 {
+        return Result::Err("sig: private key is too short")
+    }
+    let version = sig_der_positive_int(der, kids[0], "private key version")?
+    if kids[1].cls == 0 && !kids[1].constructed && kids[1].number == 4 {
+        return sig_parse_sec1_p256(der, "SEC1")
+    }
+    if !(kids[1].cls == 0 && kids[1].constructed && kids[1].number == 16) {
+        return Result::Err("sig: private key is neither PKCS#8 nor SEC1 ECPrivateKey")
+    }
+    if len(kids) < 3 {
+        return Result::Err("sig: PKCS#8 private key is too short")
+    }
+    if version != 0 && version != 1 {
+        return Result::Err("sig: PKCS#8 version must be 0 or 1")
+    }
+    let alg = kids[1]
+    let alg_kids = sig_der_children(der, alg)?
+    if len(alg_kids) < 1 {
+        return Result::Err("sig: PKCS#8 algorithm identifier is empty")
+    }
+    let _ok2 = sig_der_expect(kids[2], 0, false, 4, "PKCS#8 privateKey OCTET STRING")?
+    let inner = sig_der_content(der, kids[2])
+    let is_ed = sig_der_oid_is(der, alg_kids[0], sig_oid_ed25519())?
+    if is_ed {
+        if len(alg_kids) != 1 {
+            return Result::Err("sig: Ed25519 PKCS#8 algorithm must have no parameters")
+        }
+        let seed_tlv = sig_der_tlv(inner, 0)?
+        if seed_tlv.end != len(inner) {
+            return Result::Err("sig: Ed25519 PKCS#8 key has trailing bytes")
+        }
+        let _ok3 = sig_der_expect(seed_tlv, 0, false, 4, "Ed25519 seed OCTET STRING")?
+        let seed = sig_der_content(inner, seed_tlv)
+        if len(seed) != 32 {
+            return Result::Err("sig: Ed25519 PKCS#8 seed must be 32 bytes")
+        }
+        return sig_make_ed25519_key(seed)
+    }
+    let is_rsa = sig_der_oid_is(der, alg_kids[0], sig_oid_rsa())?
+    if is_rsa {
+        return Result::Err(
+            "sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
+        )
+    }
+    let is_ec = sig_der_oid_is(der, alg_kids[0], sig_oid_ec_public())?
+    if !is_ec {
+        return Result::Err(
+            "sig: unsupported PKCS#8 key algorithm (only Ed25519 and EC P-256 are supported)",
+        )
+    }
+    if len(alg_kids) != 2 {
+        return Result::Err("sig: EC PKCS#8 key needs the named curve OID")
+    }
+    let curve = sig_der_oid_is(der, alg_kids[1], sig_oid_prime256v1())?
+    if !curve {
+        return Result::Err("sig: unsupported EC curve (only prime256v1 / P-256 is supported)")
+    }
+    return sig_parse_sec1_p256(inner, "PKCS#8")
+}
+
+fn sig_pem_private_block(pem: String) -> Result<List<Int>, String> {
+    let lines = split(replace(pem, "\r\n", "\n"), "\n")
+    var label = ""
+    var begin = -1
+    var finish = -1
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if starts_with(line, "-----BEGIN ") && ends_with(line, "-----") {
+            if begin >= 0 {
+                return Result::Err("sig: more than one PEM block in private key")
+            }
+            label = slice(line, 11, len(line) - 5)
+            if label == "ENCRYPTED PRIVATE KEY" {
+                return Result::Err(
+                    "sig: encrypted private keys are not supported; provide an unencrypted PKCS#8 or EC key",
+                )
+            }
+            if label == "RSA PRIVATE KEY" {
+                return Result::Err(
+                    "sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
+                )
+            }
+            if label != "PRIVATE KEY" && label != "EC PRIVATE KEY" {
+                return Result::Err("sig: unsupported PEM block `" + label + "` for a private key")
+            }
+            begin = i
+        } else if starts_with(line, "-----END ") && ends_with(line, "-----") {
+            if begin < 0 {
+                return Result::Err("sig: unmatched PEM END line in private key")
+            }
+            finish = i
+            break
+        }
+        i = i + 1
+    }
+    if begin < 0 {
+        return Result::Err(
+            "sig: no PEM private key block found (expected PRIVATE KEY or EC PRIVATE KEY)",
+        )
+    }
+    if finish < 0 {
+        return Result::Err("sig: unterminated PEM private key block")
+    }
+    var body = ""
+    i = begin + 1
+    while i < finish {
+        body = body + trim(lines[i])
+        i = i + 1
+    }
+    if len(body) == 0 {
+        return Result::Err("sig: empty PEM private key block")
+    }
+    return c::base64_decode(body)
+}
+
+/// Parse a private key from PEM text (PKCS#8 or SEC1 "EC PRIVATE KEY").
+/// Encrypted keys, RSA keys and unknown curves are rejected with clear Errs.
+fn parse_private_key_pem(pem: String) -> Result<PrivateKey, String> {
+    let der = sig_pem_private_block(pem)?
+    return parse_private_key_der(der)
+}
+
+/// Convert a private key to PKCS#8 PEM (used by tests and tooling). Ed25519
+/// and P-256 only.
+fn private_key_to_pkcs8_pem(key: PrivateKey) -> Result<String, String> {
+    var der: List<Int> = []
+    if key.kind == "ed25519" {
+        if len(key.bytes) != 32 {
+            return Result::Err("sig: ed25519 private key must be 32 bytes")
+        }
+        var inner: List<Int> = [4, 32]
+        sig_append_bytes(inner, key.bytes)
+        var body: List<Int> = [2, 1, 0]
+        sig_append_bytes(body, [48, 5, 6, 3, 43, 101, 112])
+        push(body, 4)
+        push(body, len(inner))
+        sig_append_bytes(body, inner)
+        der = [48, len(body)]
+        sig_append_bytes(der, body)
+    } else if key.kind == "p256" {
+        if len(key.bytes) != 32 {
+            return Result::Err("sig: p256 private key must be 32 bytes")
+        }
+        var sec1_body: List<Int> = [2, 1, 1, 4, 32]
+        sig_append_bytes(sec1_body, key.bytes)
+        var sec1: List<Int> = [48, len(sec1_body)]
+        sig_append_bytes(sec1, sec1_body)
+        let ec_oid = sig_oid_ec_public()
+        let curve_oid = sig_oid_prime256v1()
+        var alg_body: List<Int> = [6]
+        push(alg_body, len(ec_oid))
+        sig_append_bytes(alg_body, ec_oid)
+        push(alg_body, 6)
+        push(alg_body, len(curve_oid))
+        sig_append_bytes(alg_body, curve_oid)
+        var alg: List<Int> = [48, len(alg_body)]
+        sig_append_bytes(alg, alg_body)
+        var body: List<Int> = [2, 1, 0]
+        sig_append_bytes(body, alg)
+        push(body, 4)
+        push(body, len(sec1))
+        sig_append_bytes(body, sec1)
+        der = [48, len(body)]
+        sig_append_bytes(der, body)
+    } else {
+        return Result::Err("sig: only ed25519 and p256 private keys can be encoded as PKCS#8")
+    }
+    return Result::Ok(
+        "-----BEGIN PRIVATE KEY-----\n" + c::base64_encode(der) + "\n-----END PRIVATE KEY-----\n",
+    )
+}
+
+/// Check that a private key matches a certificate public key by deriving the
+/// public key from the private key and comparing the bytes.
+fn private_key_matches_public(key: PrivateKey, expected_public: List<Int>) -> Result<Bool, String> {
+    var derived: List<Int> = []
+    if key.kind == "ed25519" {
+        derived = ed25519_public_from_private(key.bytes)?
+    } else if key.kind == "p256" {
+        let pubkey = p256_public_key_from_private(key.bytes)
+        derived = match pubkey {
+            Result::Ok(value) => value,
+            Result::Err(message) => Result::Err("sig: " + message)?,
+        }
+    } else {
+        return Result::Err("sig: unsupported private key kind `" + key.kind + "`")
+    }
+    return Result::Ok(c::constant_time_eq(derived, expected_public))
+}

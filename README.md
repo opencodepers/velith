@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.41.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.42.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -519,7 +519,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.41.0)
+## What works today (v0.42.0)
 
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
@@ -1016,7 +1016,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   text/path. The default lookup checks `VELITH_CA_BUNDLE`, then
   `stdlib/ca-bundle.pem`, `../stdlib/ca-bundle.pem`,
   `../../stdlib/ca-bundle.pem`, then
-  `$HOME/.velith/share/velith-0.41.0/stdlib/ca-bundle.pem`. An empty trust
+  `$HOME/.velith/share/velith-0.42.0/stdlib/ca-bundle.pem`. An empty trust
   store or missing bundle is refused before any connection. `std/x509` also
   verifies P-384 ECDSA SHA-384/512 certificate signatures (needed for public
   P-384 chains such as example.com); TLS key exchange remains X25519/P-256.
@@ -1052,6 +1052,53 @@ title, then done items. Ids are 1-based and move down after `remove`.
   no cookie jar, no PSK resumption/0-RTT, no client certificates, no
   gzip/deflate decompression and one blocking connection at a time.
   `compiler/tests/v041.test.ts` checks the docs, tests and wiring.
+- HTTPS server (v0.42): `velith cert` / `velith cert self-signed` writes a
+  self-signed localhost certificate and key in PEM (`cert.pem`/`key.pem` by
+  default; SANs `localhost`, `127.0.0.1`, `::1` plus repeatable `--host`;
+  P-256 or Ed25519 with `--type`; 30 days by default; random serial;
+  `basicConstraints CA:false`, `keyUsage digitalSignature`, EKU
+  `serverAuth`; refuses overwrite without `--force`; prints paths, SANs and
+  leaf SHA-256 fingerprint; private key mode `0600`). `std/sig` gains Ed25519
+  signing (RFC 8032), deterministic ECDSA P-256 signing (RFC 6979, SHA-256),
+  PEM/DER private-key parsing for Ed25519 PKCS#8 and EC P-256 PKCS#8/SEC1,
+  clear errors for unknown curves/lengths/encrypted/RSA keys, and a
+  private-key/certificate SPKI match check. RSA PKCS#1 v1.5 SHA-256 signing
+  is not implemented; RSA private keys are refused with a clear error.
+  `std/tls_server` (native only, pure Velith over blocking `std/net`) is a
+  strict TLS 1.3 server: ClientHello validation (version, random, session-id
+  echo, offered suites, SNI, supported_groups, key_share,
+  signature_algorithms, ALPN), X25519 and P-256 key shares plus
+  HelloRetryRequest, `TLS_AES_128_GCM_SHA256` only, signature scheme only
+  when offered and signable (0x0403 ECDSA P-256 or 0x0807 Ed25519),
+  EncryptedExtensions, Certificate, CertificateVerify and Finished with
+  client-Finished verification, application data both ways, `close_notify`,
+  KeyUpdate send/receive, ALPN `http/1.1` only when offered, and fail-closed
+  handling of bad MAC, reorder, duplicates, plaintext after ServerHello
+  (compatibility CCS allowed), oversize records and post-handshake
+  renegotiation. `std/http` adds `HttpsServer` with
+  `https_server(host, port, cert_path, key_path)` + `.route(...)` +
+  `.serve()`, `https_serve(port, cert_path, key_path, handler)` and
+  `https_serve_on(...)`, reusing plain HTTP parsing and responses, the
+  64-connection cap and the 5 s read timeout, with clear startup errors for
+  unreadable cert, bad key or key/cert mismatch; Wasm builds fail with
+  E0401 naming the native-only call. `npm run test:httpsserver`
+  (`scripts/test_tls_server.mjs`, **66 checks**, native only) drives real
+  Velith TLS servers from real Node `tls.connect` clients: P-256 and Ed25519
+  certs, SNI/ALPN, 200 over TLS, KeyUpdate with rotated keys, 131072-byte
+  body, 40000-byte POST echo, raw HelloRetryRequest and forced failures
+  (untrusted cert, wrong hostname, expired cert, key/cert mismatch, tampered
+  Finished, unsupported ALPN, renegotiation attempt, bad files), plus plain
+  HTTP unchanged and Wasm E0401. `examples/https-server/` holds the program,
+  generated cert/key and a real `examples/https-server/transcript.txt` (curl -v TLS 1.3, leaf
+  subject/fingerprint, 200 and body; a Node `tls.connect` second request; a
+  different-CA curl refusal). `docs/https-server.html` gives the three
+  commands, per-OS local trust steps, API, transcript and an honest
+  "what it is NOT" list: not public hosting, no ACME/Let's Encrypt, no
+  client certificates, no HTTP/2, no session resumption, no OCSP stapling, no
+  wildcard issuance, no RSA signing; self-signed means other machines will
+  not trust it. `npm run test:sig` now runs **321 checks** including RFC 8032
+  and RFC 6979 vectors and private-key parsing. Spec chapter 15 covers
+  issuing local certificates; chapters 06/07/13/14 are updated.
 - `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
   method and path routing, response and JSON helpers, `srv.serve()` with a
@@ -1063,7 +1110,9 @@ title, then done items. Ids are 1-based and move down after `remove`.
   chunked request bodies, no WebSockets; response writes are blocking. v0.41
   adds the native-only `https://` client path described above (URL split, TLS
   1.3 via `std/tls_client`, chunked/Content-Length/close response decode,
-  redirects, caps, timeout and a replaceable trust store).
+  redirects, caps, timeout and a replaceable trust store). v0.42 adds the
+  native-only HTTPS serving path described above (`HttpsServer`,
+  `https_server`/`https_serve`, TLS 1.3 via `std/tls_server`).
 - `std::text` (v0.22, C and Wasm): `Builder { parts: List<String> }` with
   `push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`,
   `to_string()` and `length()`. `Builder` appends parts and joins once in
