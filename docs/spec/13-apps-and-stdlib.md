@@ -77,7 +77,17 @@ The C back end still rejects every `web` program with E0401.
 These functions are built-in and need no import, like `len`, `push`, `map`
 and `filter`. Names are reserved (E0316).
 
-### String functions
+### Text building (`std::text`)
+
+Building a long string with repeated `+` copies the whole result on every step.
+`import std::text` (v0.22) provides `text::Builder { parts: List<String> }` with
+`push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`, `to_string()`
+and `length()`. `push*` appends a part to the shared list without copying the
+earlier parts, and `to_string()` joins the parts once with `join(parts, "")`.
+It works on C and Wasm. The JSON parser/serializer, `tensor::shape_text` and the
+wordfreq, train and Sheets engine demos use it for loop-built strings.
+
+## String functions
 
 String indexes are UTF-8 byte offsets. `char_at` returns the UTF-8 character
 that starts at a byte offset, or `""` when the offset is out of range or is
@@ -97,6 +107,7 @@ to `end`, clamps both ends to `[0, len(s)]`, and returns `""` when `start >= end
 | `upper(s)`, `lower(s)` | `String` | ASCII letters change case; other bytes stay as they are. |
 | `parse_int(s)`, `parse_float(s)` | `Result<Int, String>`, `Result<Float, String>` | v0.15: bad input returns `Err` instead of stopping (see chapter 16). The old fallback forms are `parse_int_or(s, default)` and `parse_float_or(s, default)`. |
 | `char_at(s, i)` | `String` | One UTF-8 character at byte offset `i`, or `""`. |
+| `byte_at(s, i)` | `Int` | v0.22: UTF-8 byte 0-255 at byte offset `i`, or `-1` out of range (negative or past the end). O(1) on Wasm. |
 | `slice(s, start, end)` | `String` | Byte slice `[start, end)`. |
 | `from_int(x)`, `from_float(x)` | `String` | Format like `str(x)`. |
 
@@ -116,8 +127,8 @@ with the usual value semantics.
 | `index_of(xs, value)` | `Int` | First index equal to `value`, or `-1`; supports `Int`, `Float`, `Bool` and `String` elements. |
 | `contains(xs, value)` | `Bool` | True when `value` is in the list (same element types as `index_of`). |
 | `find(xs, pred)` | `Int` | Index of the first element where `pred(x)` is true, or `-1`; `pred: fn(T) -> Bool`. |
-| `sort(xs)` | `List<T>` | New ascending list; supports `Int`, `Float` and `String` elements; other element types are E0324. |
-| `sort_by(xs, less)` | `List<T>` | New stable sorted list; `less: fn(T, T) -> Bool` is true when the first value comes first. |
+| `sort(xs)` | `List<T>` | New ascending list; supports `Int`, `Float` and `String` elements; other element types are E0324. Since v0.22 this is a stable O(n log n) bottom-up merge sort on C and Wasm (O(n²) insertion sort before). |
+| `sort_by(xs, less)` | `List<T>` | New stable sorted list; `less: fn(T, T) -> Bool` is true when the first value comes first. Since v0.22 also a stable bottom-up merge sort on C and Wasm, preserving the input order of equal keys at any list size. |
 | `reverse(xs)` | `List<T>` | New list in reverse order. |
 | `slice(xs, start, end)` | `List<T>` | New list with elements `[start, end)`, clamped like string `slice`. |
 

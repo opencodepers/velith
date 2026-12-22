@@ -451,8 +451,8 @@ Rules:
 | `map(xs, f)` | `List<T>` and `fn(T) -> U` | `List<U>` | Implemented (v0.11) |
 | `filter(xs, pred)` | `List<T>` and `fn(T) -> Bool` | `List<T>` | Implemented (v0.11) |
 | `fold(xs, init, f)` | `List<T>`, `U` and `fn(U, T) -> U` | `U` | Implemented (v0.11) |
-| `split`, `join`, `trim`, `replace`, `contains`, `index_of`, `starts_with`, `ends_with`, `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `slice`, `from_int`, `from_float` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | string results | Implemented (v0.12) |
-| `pop`, `insert`, `remove_at`, `index_of`, `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | element, `Unit`, `Int`, `Bool` or list results | Implemented (v0.12) |
+| `split`, `join`, `trim`, `replace`, `contains`, `index_of`, `starts_with`, `ends_with`, `upper`, `lower`, `parse_int`, `parse_float`, `char_at`, `byte_at`, `slice`, `from_int`, `from_float` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | string, `Int` or byte results | Implemented (v0.12; `byte_at` v0.22) |
+| `pop`, `insert`, `remove_at`, `index_of`, `contains`, `find`, `sort`, `sort_by`, `reverse`, `slice` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | element, `Unit`, `Int`, `Bool` or list results | Implemented (v0.12; stable merge sort v0.22) |
 | `abs`, `floor`, `ceil`, `round`, `min`, `max`, `pow`, `sqrt`, `random` | see [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | numeric results (`random(seed)` is pure) | Implemented (v0.12) |
 | `from_codepoint(n)` | `Int` | `String` | One UTF-8 character for a Unicode code point, or `""` for an invalid code point (v0.13) |
 | `parse_int_or(s, default)` | `String`, `Int` | `Int` | Parsed integer, or `default` when `s` is not an integer (v0.15) |

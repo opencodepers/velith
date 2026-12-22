@@ -138,7 +138,7 @@ interface FnContext {
 const BUILTINS = new Set([
   "print", "len", "str", "to_string", "int", "float", "assert", "push", "map", "filter", "fold",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
-  "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "slice", "from_int", "from_float", "from_codepoint",
+  "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "byte_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
   "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random", "hash",
 ]);
@@ -2051,6 +2051,14 @@ class Checker {
       this.unify(STRING, this.checkExpr(s, STRING), s.pos, "`char_at` needs a `String` as its first argument");
       this.unify(INT, this.checkExpr(i, INT), i.pos, "the index of `char_at` has type `Int`");
       return STRING;
+    }
+    if (name === "byte_at") {
+      this.expectArgs(e, 2);
+      const s = e.args[0]!;
+      const i = e.args[1]!;
+      this.unify(STRING, this.checkExpr(s, STRING), s.pos, "`byte_at` needs a `String` as its first argument");
+      this.unify(INT, this.checkExpr(i, INT), i.pos, "the index of `byte_at` has type `Int`");
+      return INT;
     }
     if (name === "contains" || name === "index_of") {
       this.expectArgs(e, 2);

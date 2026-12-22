@@ -12,7 +12,7 @@ import { freshVar, resolve, resolveFully, substitute, typeToString, type Type } 
 const BUILTIN_CALLS = new Set([
   "len", "str", "to_string", "int", "float", "assert",
   "split", "join", "trim", "replace", "contains", "index_of", "starts_with", "ends_with", "upper", "lower",
-  "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "slice", "from_int", "from_float", "from_codepoint",
+  "parse_int", "parse_float", "parse_int_or", "parse_float_or", "panic", "char_at", "byte_at", "slice", "from_int", "from_float", "from_codepoint",
   "pop", "insert", "remove_at", "find", "sort", "sort_by", "reverse",
   "abs", "floor", "ceil", "round", "min", "max", "pow", "sqrt", "random", "hash",
 ]);

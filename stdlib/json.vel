@@ -1,5 +1,7 @@
 // Velith standard library: JSON values, parse, serialize, get and set (v0.13).
 // Works on C and Wasm. See docs/spec/14-cli-packages-and-native-stdlib.md.
+import std::text
+
 enum Json {
     Null,
     Bool(Bool),
@@ -57,89 +59,94 @@ fn set_pos(st: List<Int>, value: Int) {
     insert(st, 0, value)
 }
 
-fn is_digit(ch: String) -> Bool {
-    return len(ch) == 1 && contains("0123456789", ch)
+fn is_ws_byte(c: Int) -> Bool {
+    return c == 32 || c == 9 || c == 10 || c == 13
 }
 
-fn is_hex(ch: String) -> Bool {
-    return len(ch) == 1 && contains("0123456789abcdef", lower(ch))
+fn is_digit_byte(c: Int) -> Bool {
+    return c >= 48 && c <= 57
 }
 
-fn hex_value(ch: String) -> Int {
-    return index_of("0123456789abcdef", lower(ch))
+fn is_hex_byte(c: Int) -> Bool {
+    return c >= 48 && c <= 57 || c >= 97 && c <= 102 || c >= 65 && c <= 70
 }
 
-fn skip_ws(s: String, st: List<Int>) {
+fn hex_byte_value(c: Int) -> Int {
+    if c >= 48 && c <= 57 {
+        return c - 48
+    }
+    if c >= 97 && c <= 102 {
+        return c - 97 + 10
+    }
+    return c - 65 + 10
+}
+
+fn skip_ws(s: String, n: Int, st: List<Int>) {
     var i = st[0]
-    while i < len(s) {
-        let ch = char_at(s, i)
-        if ch == " " || ch == "\t" || ch == "\n" || ch == "\r" {
-            i = i + 1
-        } else {
-            break
-        }
+    while i < n && is_ws_byte(byte_at(s, i)) {
+        i = i + 1
     }
     set_pos(st, i)
 }
 
-fn parse_hex4(s: String, at: Int) -> Result<Int, String> {
-    if at + 4 > len(s) {
+fn parse_hex4(s: String, n: Int, at: Int) -> Result<Int, String> {
+    if at + 4 > n {
         return Result::Err("short \\u escape at byte " + from_int(at))
     }
     var value = 0
     var i = 0
     while i < 4 {
-        let ch = char_at(s, at + i)
-        if !is_hex(ch) {
+        let c = byte_at(s, at + i)
+        if !is_hex_byte(c) {
             return Result::Err("bad hex digit in \\u escape at byte " + from_int(at + i))
         }
-        value = value * 16 + hex_value(ch)
+        value = value * 16 + hex_byte_value(c)
         i = i + 1
     }
     return Result::Ok(value)
 }
 
-fn parse_escape(s: String, st: List<Int>) -> Result<String, String> {
+fn parse_escape(s: String, n: Int, st: List<Int>) -> Result<String, String> {
     // The caller consumed the backslash and put st at the escape letter.
-    if st[0] >= len(s) {
+    if st[0] >= n {
         return Result::Err("unterminated escape in string")
     }
-    let esc = char_at(s, st[0])
+    let esc = byte_at(s, st[0])
     set_pos(st, st[0] + 1)
-    if esc == "\"" {
+    if esc == 34 {
         return Result::Ok("\"")
     }
-    if esc == "\\" {
+    if esc == 92 {
         return Result::Ok("\\")
     }
-    if esc == "/" {
+    if esc == 47 {
         return Result::Ok("/")
     }
-    if esc == "b" {
+    if esc == 98 {
         return Result::Ok(from_codepoint(8))
     }
-    if esc == "f" {
+    if esc == 102 {
         return Result::Ok(from_codepoint(12))
     }
-    if esc == "n" {
+    if esc == 110 {
         return Result::Ok("\n")
     }
-    if esc == "r" {
+    if esc == 114 {
         return Result::Ok("\r")
     }
-    if esc == "t" {
+    if esc == 116 {
         return Result::Ok("\t")
     }
-    if esc == "u" {
-        var code = parse_hex4(s, st[0])?
+    if esc == 117 {
+        var code = parse_hex4(s, n, st[0])?
         set_pos(st, st[0] + 4)
         if code >= 55296 && code <= 56319 {
-            if st[0] + 2 > len(s) || char_at(s, st[0]) != "\\" || char_at(s, st[0] + 1) != "u" {
+            if st[0] + 2 > n || byte_at(s, st[0]) != 92 || byte_at(s, st[0] + 1) != 117 {
                 return Result::Err(
                     "high surrogate must be followed by a low surrogate at byte " + from_int(st[0]),
                 )
             }
-            let low = parse_hex4(s, st[0] + 2)?
+            let low = parse_hex4(s, n, st[0] + 2)?
             if low < 56320 || low > 57343 {
                 return Result::Err("bad low surrogate in \\u escape at byte " + from_int(st[0] + 2))
             }
@@ -154,36 +161,50 @@ fn parse_escape(s: String, st: List<Int>) -> Result<String, String> {
         }
         return Result::Ok(ch)
     }
-    return Result::Err("unknown string escape \\" + esc + " at byte " + from_int(st[0] - 1))
+    let shown = char_at(s, st[0] - 1)
+    return Result::Err("unknown string escape \\" + shown + " at byte " + from_int(st[0] - 1))
 }
 
-fn parse_string(s: String, st: List<Int>) -> Result<String, String> {
+fn parse_string(s: String, n: Int, st: List<Int>) -> Result<String, String> {
     // Caller saw the opening quote at st[0]; consume it.
     set_pos(st, st[0] + 1)
-    let parts: List<String> = []
-    while true {
-        if st[0] >= len(s) {
-            return Result::Err("unterminated string")
+    let out = text::Builder { parts: [] }
+    var i = st[0]
+    var run = i
+    while i < n {
+        let c = byte_at(s, i)
+        if c == 34 {
+            if i > run {
+                out.push(slice(s, run, i))
+            }
+            set_pos(st, i + 1)
+            return Result::Ok(out.to_string())
         }
-        let ch = char_at(s, st[0])
-        if ch == "\"" {
-            set_pos(st, st[0] + 1)
-            return Result::Ok(join(parts, ""))
-        }
-        if ch == "\\" {
-            set_pos(st, st[0] + 1)
-            push(parts, parse_escape(s, st)?)
+        if c == 92 {
+            if i > run {
+                out.push(slice(s, run, i))
+            }
+            set_pos(st, i + 1)
+            let piece = parse_escape(s, n, st)?
+            out.push(piece)
+            i = st[0]
+            run = i
         } else {
-            push(parts, ch)
-            set_pos(st, st[0] + len(ch))
+            i = i + 1
         }
     }
-    return Result::Ok("")
+    return Result::Err("unterminated string")
 }
 
-fn parse_literal(s: String, st: List<Int>, word: String, kind: Int) -> Result<Json, String> {
+fn parse_literal(
+    s: String,
+    n: Int,
+    st: List<Int>,
+    word: String,
+    kind: Int,
+) -> Result<Json, String> {
     let end = st[0] + len(word)
-    if end > len(s) || slice(s, st[0], end) != word {
+    if end > n || slice(s, st[0], end) != word {
         return Result::Err("expected `" + word + "` at byte " + from_int(st[0]))
     }
     set_pos(st, end)
@@ -196,27 +217,26 @@ fn parse_literal(s: String, st: List<Int>, word: String, kind: Int) -> Result<Js
     return Result::Ok(Json::Null)
 }
 
-fn parse_number(s: String, st: List<Int>) -> Result<Json, String> {
+fn parse_number(s: String, n: Int, st: List<Int>) -> Result<Json, String> {
     let start = st[0]
     var i = start
-    if char_at(s, i) == "-" {
+    if i < n && byte_at(s, i) == 45 {
         i = i + 1
     }
-    if i >= len(s) || !is_digit(char_at(s, i)) {
+    if i >= n || !is_digit_byte(byte_at(s, i)) {
         return Result::Err("expected digits in number at byte " + from_int(start))
     }
     let first_digit = i
-    while i < len(s) && is_digit(char_at(s, i)) {
+    while i < n && is_digit_byte(byte_at(s, i)) {
         i = i + 1
     }
-    let int_digits = i - first_digit
-    if int_digits > 1 && char_at(s, first_digit) == "0" {
+    if i - first_digit > 1 && byte_at(s, first_digit) == 48 {
         return Result::Err("number cannot have a leading zero at byte " + from_int(start))
     }
-    if i < len(s) && char_at(s, i) == "." {
+    if i < n && byte_at(s, i) == 46 {
         i = i + 1
         var frac = 0
-        while i < len(s) && is_digit(char_at(s, i)) {
+        while i < n && is_digit_byte(byte_at(s, i)) {
             frac = frac + 1
             i = i + 1
         }
@@ -224,13 +244,13 @@ fn parse_number(s: String, st: List<Int>) -> Result<Json, String> {
             return Result::Err("expected digits after decimal point at byte " + from_int(i))
         }
     }
-    if i < len(s) && (char_at(s, i) == "e" || char_at(s, i) == "E") {
+    if i < n && (byte_at(s, i) == 101 || byte_at(s, i) == 69) {
         i = i + 1
-        if i < len(s) && (char_at(s, i) == "+" || char_at(s, i) == "-") {
+        if i < n && (byte_at(s, i) == 43 || byte_at(s, i) == 45) {
             i = i + 1
         }
         var exp_digits = 0
-        while i < len(s) && is_digit(char_at(s, i)) {
+        while i < n && is_digit_byte(byte_at(s, i)) {
             exp_digits = exp_digits + 1
             i = i + 1
         }
@@ -238,37 +258,38 @@ fn parse_number(s: String, st: List<Int>) -> Result<Json, String> {
             return Result::Err("expected digits in exponent at byte " + from_int(i))
         }
     }
-    let text = slice(s, start, i)
+    let token = text::Builder { parts: [] }
+    token.push(slice(s, start, i))
     set_pos(st, i)
-    let value = parse_float(text)?
+    let value = parse_float(token.to_string())?
     return Result::Ok(Json::Number(value))
 }
 
-fn parse_array(s: String, st: List<Int>) -> Result<Json, String> {
+fn parse_array(s: String, n: Int, st: List<Int>) -> Result<Json, String> {
     set_pos(st, st[0] + 1)
     let items: List<Json> = []
-    skip_ws(s, st)
-    if st[0] < len(s) && char_at(s, st[0]) == "]" {
+    skip_ws(s, n, st)
+    if st[0] < n && byte_at(s, st[0]) == 93 {
         set_pos(st, st[0] + 1)
         return Result::Ok(Json::Array(items))
     }
     while true {
-        skip_ws(s, st)
-        if st[0] >= len(s) {
+        skip_ws(s, n, st)
+        if st[0] >= n {
             return Result::Err("unterminated array")
         }
-        if char_at(s, st[0]) == "]" {
+        if byte_at(s, st[0]) == 93 {
             return Result::Err("trailing comma in array at byte " + from_int(st[0]))
         }
-        push(items, parse_value(s, st)?)
-        skip_ws(s, st)
-        if st[0] >= len(s) {
+        push(items, parse_value(s, n, st)?)
+        skip_ws(s, n, st)
+        if st[0] >= n {
             return Result::Err("unterminated array")
         }
-        let ch = char_at(s, st[0])
-        if ch == "," {
+        let c = byte_at(s, st[0])
+        if c == 44 {
             set_pos(st, st[0] + 1)
-        } else if ch == "]" {
+        } else if c == 93 {
             set_pos(st, st[0] + 1)
             return Result::Ok(Json::Array(items))
         } else {
@@ -278,39 +299,39 @@ fn parse_array(s: String, st: List<Int>) -> Result<Json, String> {
     return Result::Ok(Json::Array(items))
 }
 
-fn parse_object(s: String, st: List<Int>) -> Result<Json, String> {
+fn parse_object(s: String, n: Int, st: List<Int>) -> Result<Json, String> {
     set_pos(st, st[0] + 1)
     let fields: List<JsonField> = []
-    skip_ws(s, st)
-    if st[0] < len(s) && char_at(s, st[0]) == "\}" {
+    skip_ws(s, n, st)
+    if st[0] < n && byte_at(s, st[0]) == 125 {
         set_pos(st, st[0] + 1)
         return Result::Ok(Json::Object(fields))
     }
     while true {
-        skip_ws(s, st)
-        if st[0] >= len(s) {
+        skip_ws(s, n, st)
+        if st[0] >= n {
             return Result::Err("unterminated object")
         }
-        if char_at(s, st[0]) != "\"" {
+        if byte_at(s, st[0]) != 34 {
             return Result::Err("expected a string key at byte " + from_int(st[0]))
         }
-        let key = parse_string(s, st)?
-        skip_ws(s, st)
-        if st[0] >= len(s) || char_at(s, st[0]) != ":" {
+        let key = parse_string(s, n, st)?
+        skip_ws(s, n, st)
+        if st[0] >= n || byte_at(s, st[0]) != 58 {
             return Result::Err("expected `:` after object key at byte " + from_int(st[0]))
         }
         set_pos(st, st[0] + 1)
-        skip_ws(s, st)
-        let value = parse_value(s, st)?
+        skip_ws(s, n, st)
+        let value = parse_value(s, n, st)?
         push(fields, JsonField { key: key, value: value })
-        skip_ws(s, st)
-        if st[0] >= len(s) {
+        skip_ws(s, n, st)
+        if st[0] >= n {
             return Result::Err("unterminated object")
         }
-        let ch = char_at(s, st[0])
-        if ch == "," {
+        let c = byte_at(s, st[0])
+        if c == 44 {
             set_pos(st, st[0] + 1)
-        } else if ch == "\}" {
+        } else if c == 125 {
             set_pos(st, st[0] + 1)
             return Result::Ok(Json::Object(fields))
         } else {
@@ -320,34 +341,35 @@ fn parse_object(s: String, st: List<Int>) -> Result<Json, String> {
     return Result::Ok(Json::Object(fields))
 }
 
-fn parse_value(s: String, st: List<Int>) -> Result<Json, String> {
-    skip_ws(s, st)
-    if st[0] >= len(s) {
+fn parse_value(s: String, n: Int, st: List<Int>) -> Result<Json, String> {
+    skip_ws(s, n, st)
+    if st[0] >= n {
         return Result::Err("unexpected end of input")
     }
-    let ch = char_at(s, st[0])
-    if ch == "\{" {
-        return parse_object(s, st)
+    let c = byte_at(s, st[0])
+    if c == 123 {
+        return parse_object(s, n, st)
     }
-    if ch == "[" {
-        return parse_array(s, st)
+    if c == 91 {
+        return parse_array(s, n, st)
     }
-    if ch == "\"" {
-        return Result::Ok(Json::String(parse_string(s, st)?))
+    if c == 34 {
+        return Result::Ok(Json::String(parse_string(s, n, st)?))
     }
-    if ch == "t" {
-        return parse_literal(s, st, "true", 0)
+    if c == 116 {
+        return parse_literal(s, n, st, "true", 0)
     }
-    if ch == "f" {
-        return parse_literal(s, st, "false", 1)
+    if c == 102 {
+        return parse_literal(s, n, st, "false", 1)
     }
-    if ch == "n" {
-        return parse_literal(s, st, "null", 2)
+    if c == 110 {
+        return parse_literal(s, n, st, "null", 2)
     }
-    if ch == "-" || is_digit(ch) {
-        return parse_number(s, st)
+    if c == 45 || is_digit_byte(c) {
+        return parse_number(s, n, st)
     }
-    return Result::Err("unexpected character `" + ch + "` at byte " + from_int(st[0]))
+    let shown = char_at(s, st[0])
+    return Result::Err("unexpected character `" + shown + "` at byte " + from_int(st[0]))
 }
 
 fn hex_digit(n: Int) -> String {
@@ -355,80 +377,81 @@ fn hex_digit(n: Int) -> String {
     return char_at(digits, n)
 }
 
-fn escape_control(ch: String) -> String {
-    // Control characters below space are written as \u00XX.
-    if ch == "\t" {
-        return "\\t"
+fn write_control_escape(out: text::Builder, c: Int) {
+    if c == 9 {
+        out.push("\\t")
+    } else if c == 10 {
+        out.push("\\n")
+    } else if c == 13 {
+        out.push("\\r")
+    } else if c == 8 {
+        out.push("\\b")
+    } else if c == 12 {
+        out.push("\\f")
+    } else {
+        out.push("\\u00")
+        out.push_char(hex_digit(c / 16))
+        out.push_char(hex_digit(c % 16))
     }
-    if ch == "\n" {
-        return "\\n"
-    }
-    if ch == "\r" {
-        return "\\r"
-    }
-    if ch == from_codepoint(8) {
-        return "\\b"
-    }
-    if ch == from_codepoint(12) {
-        return "\\f"
-    }
-    // Other controls: read the single byte value.
-    var i = 0
-    while i < 32 {
-        if ch == from_codepoint(i) {
-            return "\\u00" + hex_digit(i / 16) + hex_digit(i % 16)
-        }
-        i = i + 1
-    }
-    return ch
 }
 
-fn quote_string(s: String) -> String {
-    let parts: List<String> = []
-    push(parts, "\"")
+fn write_quoted(s: String, out: text::Builder) {
+    out.push("\"")
+    let n = len(s)
     var i = 0
-    while i < len(s) {
-        let ch = char_at(s, i)
-        if len(ch) == 0 {
+    var run = 0
+    while i < n {
+        let c = byte_at(s, i)
+        if c == 34 || c == 92 || c < 32 {
+            if i > run {
+                out.push(slice(s, run, i))
+            }
+            if c == 34 {
+                out.push("\\\"")
+            } else if c == 92 {
+                out.push("\\\\")
+            } else {
+                write_control_escape(out, c)
+            }
             i = i + 1
-        } else if ch == "\"" {
-            push(parts, "\\\"")
-            i = i + 1
-        } else if ch == "\\" {
-            push(parts, "\\\\")
-            i = i + 1
-        } else if ch == "\n" || ch == "\r" || ch == "\t" || ch == from_codepoint(8) ||
-            ch == from_codepoint(12) {
-            push(parts, escape_control(ch))
-            i = i + 1
+            run = i
         } else {
-            push(parts, ch)
-            i = i + len(ch)
+            i = i + 1
         }
     }
-    push(parts, "\"")
-    return join(parts, "")
+    if run < n {
+        out.push(slice(s, run, n))
+    }
+    out.push("\"")
 }
 
-fn serialize_array(xs: List<Json>) -> String {
-    let parts: List<String> = []
+fn write_array(xs: List<Json>, out: text::Builder) {
+    out.push("[")
     var i = 0
     while i < len(xs) {
-        push(parts, serialize(xs[i]))
+        if i > 0 {
+            out.push(",")
+        }
+        write_value(xs[i], out)
         i = i + 1
     }
-    return "[" + join(parts, ",") + "]"
+    out.push("]")
 }
 
-fn serialize_object(fields: List<JsonField>) -> String {
-    let parts: List<String> = []
+fn write_object(fields: List<JsonField>, out: text::Builder) {
+    out.push("\{")
     var i = 0
     while i < len(fields) {
+        if i > 0 {
+            out.push(",")
+        }
         let f = fields[i]
-        push(parts, quote_string(f.key) + ":" + serialize(f.value))
+        write_quoted(f.key, out)
+        out.push(":")
+        write_value(f.value, out)
         i = i + 1
     }
-    return "\{" + join(parts, ",") + "\}"
+    out.push("\}")
 }
 
 fn bool_text(value: Bool) -> String {
@@ -438,26 +461,33 @@ fn bool_text(value: Bool) -> String {
     return "false"
 }
 
-fn serialize(value: Json) -> String {
-    return match value {
-        Json::Null => "null",
-        Json::Bool(b) => bool_text(b),
-        Json::Number(n) => from_float(n),
-        Json::String(s) => quote_string(s),
-        Json::Array(xs) => serialize_array(xs),
-        Json::Object(fields) => serialize_object(fields),
+fn write_value(value: Json, out: text::Builder) {
+    match value {
+        Json::Null => out.push("null"),
+        Json::Bool(v) => out.push(bool_text(v)),
+        Json::Number(v) => out.push(from_float(v)),
+        Json::String(v) => write_quoted(v, out),
+        Json::Array(xs) => write_array(xs, out),
+        Json::Object(fields) => write_object(fields, out),
     }
+}
+
+fn serialize(value: Json) -> String {
+    let out = text::Builder { parts: [] }
+    write_value(value, out)
+    return out.to_string()
 }
 
 fn parse(text: String) -> Result<Json, String> {
     let st: List<Int> = [0]
-    skip_ws(text, st)
-    if st[0] >= len(text) {
+    let n = len(text)
+    skip_ws(text, n, st)
+    if st[0] >= n {
         return Result::Err("unexpected end of input")
     }
-    let value = parse_value(text, st)?
-    skip_ws(text, st)
-    if st[0] < len(text) {
+    let value = parse_value(text, n, st)?
+    skip_ws(text, n, st)
+    if st[0] < n {
         return Result::Err("unexpected text after value at byte " + from_int(st[0]))
     }
     return Result::Ok(value)

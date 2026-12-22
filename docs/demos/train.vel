@@ -2,6 +2,7 @@
 // Each checkpoint line is: step|loss|p(0,0)|p(0,1)|p(1,0)|p(1,1)
 import tensor
 import nn
+import std::text
 
 fn train_step(
     w1: tensor::Tensor,
@@ -51,14 +52,14 @@ fn train_report(steps: Int, lr: Float) -> String {
     if stride < 1 {
         stride = 1
     }
-    var out = ""
+    let out = text::Builder { parts: [] }
     var epoch = 0
     while epoch <= steps {
         if epoch % stride == 0 || epoch == steps {
-            if out != "" {
-                out = out + "\n"
+            if out.length() > 0 {
+                out.push("\n")
             }
-            out = out + report_line(w1, w2, xs, ys, epoch)
+            out.push(report_line(w1, w2, xs, ys, epoch))
         }
         if epoch < steps {
             let next = train_step(w1, w2, xs, ys, lr)
@@ -67,7 +68,7 @@ fn train_report(steps: Int, lr: Float) -> String {
         }
         epoch = epoch + 1
     }
-    return out
+    return out.to_string()
 }
 
 fn main() {

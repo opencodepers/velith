@@ -38,6 +38,7 @@ const HOST_BUILTIN_IMPORTS: Record<string, string> = {
   upper: "str_upper",
   lower: "str_lower",
   char_at: "str_char_at",
+  byte_at: "str_byte_at",
   from_codepoint: "from_codepoint",
   sort: "list_sort",
   pow: "pow_f64",
@@ -57,6 +58,7 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   str_upper: { params: [I32], results: [I32] },
   str_lower: { params: [I32], results: [I32] },
   str_char_at: { params: [I32, I64], results: [I32] },
+  str_byte_at: { params: [I32, I64], results: [I64] },
   from_codepoint: { params: [I64], results: [I32] },
   str_slice: { params: [I32, I64, I64], results: [I32] },
   list_index_of: { params: [I32, I64, I32], results: [I64] },
@@ -3358,6 +3360,18 @@ class WasmFunction {
       this.getLocal(res);
       return true;
     }
+    if (name === "byte_at") {
+      const s = strArg(0);
+      const i = intArg(1);
+      this.getLocal(s);
+      this.getLocal(i);
+      this.callImport("str_byte_at");
+      const res = this.declareTemp("Int");
+      this.setLocal(res);
+      dropStr(s);
+      this.getLocal(res);
+      return true;
+    }
     if (name === "contains" || name === "index_of") {
       if (argT[0] === "String") {
         const a = strArg(0);
@@ -3658,102 +3672,266 @@ class WasmFunction {
       this.br(0);
       this.end();
       this.end();
-      // Stable insertion sort by swapping adjacent raw slots.
-      const i = this.declareTemp("Int");
+      // Stable bottom-up merge sort over raw 8-byte slots. The temporary
+      // buffer is raw memory, so element reference counts do not change.
+      const n = this.declareTemp("Int");
       this.locals[this.locals.length - 1] = I64;
-      this.i64(1n);
-      this.setLocal(i);
-      const j = this.declareTemp("Int");
-      this.locals[this.locals.length - 1] = I64;
-      const addrJ = this.declareTemp("Int");
-      this.locals[this.locals.length - 1] = I32;
-      const bitsJ = this.declareTemp("Int");
-      this.locals[this.locals.length - 1] = I64;
-      const bitsP = this.declareTemp("Int");
-      this.locals[this.locals.length - 1] = I64;
-      const cond = this.declareTemp("Bool");
-      this.blockVoid();
-      this.loopVoid();
-      this.getLocal(i);
       this.getLocal(out);
       this.callHelper("list_len");
-      this.op(0x59);
-      this.brIf(1);
-      this.getLocal(i);
-      this.setLocal(j);
-      this.blockVoid();
-      this.loopVoid();
-      this.getLocal(j);
-      this.i64(0n);
-      this.op(0x57); // j <= 0
-      this.brIf(1);
+      this.setLocal(n);
+      const data = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      const tmp = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      const width = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const start = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const mid = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const end = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const i = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const j = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const k = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const addrI = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      const addrJ = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      const addrDst = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I32;
+      const bitsI = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const bitsJ = this.declareTemp("Int");
+      this.locals[this.locals.length - 1] = I64;
+      const cond = this.declareTemp("Bool");
+      let valI = bitsI;
+      let valJ = bitsJ;
+      if (elemType === "Float") {
+        valI = this.declareTemp("Float");
+        valJ = this.declareTemp("Float");
+      } else if (elemType === "Bool" || this.isHeap(elemType)) {
+        valI = this.declareTemp(elemType);
+        valJ = this.declareTemp(elemType);
+      }
+      const emitCopySlot = (srcAddr: number, index: number, destBase: number) => {
+        this.getLocal(destBase);
+        this.getLocal(index);
+        this.i64(8n);
+        this.op(0x7e);
+        this.op(0xa7);
+        this.op(0x6a);
+        this.setLocal(addrDst);
+        this.getLocal(addrDst);
+        this.getLocal(srcAddr);
+        this.w.load64(0);
+        this.w.store64(0);
+      };
+      const emitDataAddr = (index: number, dst: number) => {
+        this.getLocal(data);
+        this.getLocal(index);
+        this.i64(8n);
+        this.op(0x7e);
+        this.op(0xa7);
+        this.op(0x6a);
+        this.setLocal(dst);
+      };
+      // if (n > 1) { ... }
+      this.getLocal(n);
+      this.i64(1n);
+      this.op(0x55);
+      this.ifVoid();
       this.getLocal(out);
       this.w.load32(16);
-      this.getLocal(j);
+      this.setLocal(data);
+      this.getLocal(n);
       this.i64(8n);
       this.op(0x7e);
       this.op(0xa7);
-      this.op(0x6a);
-      this.setLocal(addrJ);
+      this.callHelper("alloc");
+      this.setLocal(tmp);
+      this.i64(1n);
+      this.setLocal(width);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(width);
+      this.getLocal(n);
+      this.op(0x59);
+      this.brIf(1);
+      this.i64(0n);
+      this.setLocal(start);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(start);
+      this.getLocal(n);
+      this.op(0x59);
+      this.brIf(1);
+      // mid = min(start + width, n)
+      this.getLocal(start);
+      this.getLocal(width);
+      this.op(0x7c);
+      this.setLocal(mid);
+      this.getLocal(mid);
+      this.getLocal(n);
+      this.op(0x55);
+      this.ifVoid();
+      this.getLocal(n);
+      this.setLocal(mid);
+      this.end();
+      // end = min(start + width * 2, n)
+      this.getLocal(start);
+      this.getLocal(width);
+      this.getLocal(width);
+      this.op(0x7c);
+      this.op(0x7c);
+      this.setLocal(end);
+      this.getLocal(end);
+      this.getLocal(n);
+      this.op(0x55);
+      this.ifVoid();
+      this.getLocal(n);
+      this.setLocal(end);
+      this.end();
+      this.getLocal(start);
+      this.setLocal(i);
+      this.getLocal(mid);
+      this.setLocal(j);
+      this.getLocal(start);
+      this.setLocal(k);
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.getLocal(mid);
+      this.op(0x59);
+      this.brIf(1);
+      this.getLocal(j);
+      this.getLocal(end);
+      this.op(0x59);
+      this.brIf(1);
+      emitDataAddr(i, addrI);
+      emitDataAddr(j, addrJ);
+      this.getLocal(addrI);
+      this.w.load64(0);
+      this.setLocal(bitsI);
       this.getLocal(addrJ);
       this.w.load64(0);
       this.setLocal(bitsJ);
-      this.getLocal(addrJ);
-      this.i32(8);
-      this.op(0x6b);
-      this.w.load64(0);
-      this.setLocal(bitsP);
-      let valJ = bitsJ;
-      let valP = bitsP;
       if (elemType === "Float") {
+        this.getLocal(bitsI);
+        this.op(0xbf);
+        this.setLocal(valI);
         this.getLocal(bitsJ);
         this.op(0xbf);
-        valJ = this.declareTemp("Float");
         this.setLocal(valJ);
-        this.getLocal(bitsP);
-        this.op(0xbf);
-        valP = this.declareTemp("Float");
-        this.setLocal(valP);
       } else if (elemType === "Bool" || this.isHeap(elemType)) {
+        this.getLocal(bitsI);
+        this.op(0xa7);
+        this.setLocal(valI);
         this.getLocal(bitsJ);
         this.op(0xa7);
-        valJ = this.declareTemp(elemType);
         this.setLocal(valJ);
-        this.getLocal(bitsP);
-        this.op(0xa7);
-        valP = this.declareTemp(elemType);
-        this.setLocal(valP);
+      } else {
+        this.getLocal(bitsI);
+        this.setLocal(valI);
+        this.getLocal(bitsJ);
+        this.setLocal(valJ);
       }
+      // Stable: take the right item only when right < left.
       this.callClosure(fn, fnType, [
         { idx: valJ, type: elemType },
-        { idx: valP, type: elemType },
+        { idx: valI, type: elemType },
       ]);
       this.setLocal(cond);
       this.getLocal(cond);
-      this.op(0x45);
-      this.brIf(1);
-      // swap raw slots j and j-1
-      this.getLocal(addrJ);
-      this.getLocal(bitsP);
-      this.w.store64(0);
-      this.getLocal(addrJ);
-      this.i32(8);
-      this.op(0x6b);
-      this.getLocal(bitsJ);
-      this.w.store64(0);
+      this.ifVoid();
+      emitCopySlot(addrJ, k, tmp);
       this.getLocal(j);
       this.i64(1n);
-      this.op(0x7d);
+      this.op(0x7c);
       this.setLocal(j);
-      this.br(0);
-      this.end();
-      this.end();
+      this.elseOp();
+      emitCopySlot(addrI, k, tmp);
       this.getLocal(i);
       this.i64(1n);
       this.op(0x7c);
       this.setLocal(i);
+      this.end();
+      this.getLocal(k);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(k);
       this.br(0);
       this.end();
+      this.end();
+      // Copy the rest of the left half.
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(i);
+      this.getLocal(mid);
+      this.op(0x59);
+      this.brIf(1);
+      emitDataAddr(i, addrI);
+      emitCopySlot(addrI, k, tmp);
+      this.getLocal(i);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(i);
+      this.getLocal(k);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(k);
+      this.br(0);
+      this.end();
+      this.end();
+      // Copy the rest of the right half.
+      this.blockVoid();
+      this.loopVoid();
+      this.getLocal(j);
+      this.getLocal(end);
+      this.op(0x59);
+      this.brIf(1);
+      emitDataAddr(j, addrJ);
+      emitCopySlot(addrJ, k, tmp);
+      this.getLocal(j);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(j);
+      this.getLocal(k);
+      this.i64(1n);
+      this.op(0x7c);
+      this.setLocal(k);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(start);
+      this.getLocal(width);
+      this.getLocal(width);
+      this.op(0x7c);
+      this.op(0x7c);
+      this.setLocal(start);
+      this.br(0);
+      this.end();
+      this.end();
+      // memcpy(data, tmp, n * 8)
+      this.getLocal(data);
+      this.getLocal(tmp);
+      this.getLocal(n);
+      this.i64(8n);
+      this.op(0x7e);
+      this.op(0xa7);
+      this.callHelper("memcpy");
+      this.getLocal(width);
+      this.i64(2n);
+      this.op(0x7e);
+      this.setLocal(width);
+      this.br(0);
+      this.end();
+      this.end();
+      this.getLocal(tmp);
+      this.callHelper("free_raw");
       this.end();
       this.getLocal(fn);
       this.dropTop(fnType);

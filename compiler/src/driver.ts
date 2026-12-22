@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.21.1";
+export const VERSION = "0.22.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -349,6 +349,13 @@ export function instantiateWasm(
       if (i + len > bytes.length) len = 1;
       return writeString(new TextDecoder().decode(bytes.subarray(i, i + len)));
     }) as never,
+    str_byte_at: ((ptr: number, idx: bigint): bigint => {
+      const buf = memory().buffer;
+      const len = new DataView(buf).getInt32(ptr, true);
+      const i = Number(idx);
+      if (i < 0 || i >= len) return -1n;
+      return BigInt(new Uint8Array(buf)[ptr + 4 + i]!);
+    }) as never,
     from_codepoint: ((cp: bigint): number => {
       const n = Number(cp);
       if (!Number.isInteger(n) || n < 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return writeString("");
@@ -400,11 +407,29 @@ export function instantiateWasm(
           vals.push({ bits: 0n, ptr: p, num: 0, bytes: readBytes(p) });
         }
       }
-      vals.sort((a, b) => {
+      const cmp = (a: (typeof vals)[number], b: (typeof vals)[number]): number => {
         if (kind === 0) return a.bits < b.bits ? -1 : a.bits > b.bits ? 1 : 0;
         if (kind === 1) return a.num < b.num ? -1 : a.num > b.num ? 1 : 0;
         return compareUtf8(a.bytes, b.bytes);
-      });
+      };
+      // Stable bottom-up merge sort (O(n log n)).
+      for (let width = 1; width < len; width *= 2) {
+        const merged: typeof vals = new Array(len);
+        for (let start = 0; start < len; start += width * 2) {
+          const mid = Math.min(start + width, len);
+          const end = Math.min(start + width * 2, len);
+          let li = start;
+          let ri = mid;
+          let oi = start;
+          while (li < mid && ri < end) {
+            if (cmp(vals[li]!, vals[ri]!) <= 0) merged[oi++] = vals[li++]!;
+            else merged[oi++] = vals[ri++]!;
+          }
+          while (li < mid) merged[oi++] = vals[li++]!;
+          while (ri < end) merged[oi++] = vals[ri++]!;
+        }
+        for (let i = 0; i < len; i++) vals[i] = merged[i]!;
+      }
       const dataOut = len > 0 ? alloc(len * 8) : 0;
       const listOut = alloc(24);
       const out = new DataView(memory().buffer);

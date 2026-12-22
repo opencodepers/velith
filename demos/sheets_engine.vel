@@ -1,6 +1,8 @@
 // Velith Sheets formula engine and sheet store (v0.20).
 // Pure Velith: tokenizer, parser, evaluator, Map-backed cell store, CSV and undo.
 // Used by demos/sheets.vel (Wasm app), the playground preset and Velith #[test] tests.
+import std::text
+
 fn max_cols() -> Int {
     return 26
 }
@@ -1078,11 +1080,11 @@ fn fn_concat(vals: List<Value>) -> Value {
     if e != "" {
         return Value::Err(e)
     }
-    var out = ""
+    let out = text::Builder { parts: [] }
     for v in vals {
-        out = out + display_text(v)
+        out.push(display_text(v))
     }
-    return Value::Text(out)
+    return Value::Text(out.to_string())
 }
 
 fn fn_one_text(vals: List<Value>, mode: Int) -> Value {
@@ -1385,16 +1387,16 @@ fn escape_field(raw: String) -> String {
 }
 
 fn serialize_sheet(sheet: Sheet) -> String {
-    var out = ""
+    let out = text::Builder { parts: [] }
     for addr in sheet.raws.keys() {
         let raw = sheet.raws.get_or(addr, "")
-        out = out + addr + "\t" + escape_field(raw) + "\n"
+        out.push(addr + "\t" + escape_field(raw) + "\n")
     }
     for addr in sheet.styles.keys() {
         let style = sheet.styles.get_or(addr, "")
-        out = out + "!" + addr + "\t" + escape_field(style) + "\n"
+        out.push("!" + addr + "\t" + escape_field(style) + "\n")
     }
-    return out
+    return out.to_string()
 }
 
 fn clear_strings(xs: List<String>) {
@@ -1420,7 +1422,7 @@ fn push_undo_cell(sheet: Sheet, addr: String, oldRaw: String) {
 }
 
 fn unescape_field(s: String) -> String {
-    var out = ""
+    let out = text::Builder { parts: [] }
     var i = 0
     let n = len(s)
     while i < n {
@@ -1428,23 +1430,23 @@ fn unescape_field(s: String) -> String {
         if ch == "\\" && i + 1 < n {
             let next = char_at(s, i + 1)
             if next == "n" {
-                out = out + "\n"
+                out.push("\n")
             } else if next == "t" {
-                out = out + "\t"
+                out.push("\t")
             } else if next == "r" {
-                out = out + "\r"
+                out.push("\r")
             } else if next == "\\" {
-                out = out + "\\"
+                out.push("\\")
             } else {
-                out = out + next
+                out.push(next)
             }
             i = i + 2
         } else {
-            out = out + ch
+            out.push(ch)
             i = i + 1
         }
     }
-    return out
+    return out.to_string()
 }
 
 fn restore_snapshot(sheet: Sheet, text: String) {
@@ -1618,24 +1620,24 @@ fn export_csv(sheet: Sheet) -> String {
     if maxC < 0 || maxR < 1 {
         return ""
     }
-    var out = ""
+    let out = text::Builder { parts: [] }
     var r = 1
     while r <= maxR {
         var c = 0
         while c <= maxC {
             if c > 0 {
-                out = out + ","
+                out.push(",")
             }
             let text = get_display(sheet, cell_name(c, r))
-            out = out + csv_escape(text)
+            out.push(csv_escape(text))
             c = c + 1
         }
         if r < maxR {
-            out = out + "\n"
+            out.push("\n")
         }
         r = r + 1
     }
-    return out
+    return out.to_string()
 }
 
 fn parse_csv_rows(text: String) -> List<List<String>> {
@@ -1722,24 +1724,24 @@ fn import_csv(sheet: Sheet, text: String) {
 
 // Range helpers for the app's copy/paste and selection.
 fn range_tsv(sheet: Sheet, r1: Int, c1: Int, r2: Int, c2: Int) -> String {
-    var out = ""
+    let out = text::Builder { parts: [] }
     var r = r1
     while r <= r2 {
         var c = c1
         while c <= c2 {
             if c > c1 {
-                out = out + "\t"
+                out.push("\t")
             }
             let raw = sheet.raws.get_or(cell_name(c, r + 1), "")
-            out = out + replace(replace(raw, "\t", " "), "\n", " ")
+            out.push(replace(replace(raw, "\t", " "), "\n", " "))
             c = c + 1
         }
         if r < r2 {
-            out = out + "\n"
+            out.push("\n")
         }
         r = r + 1
     }
-    return out
+    return out.to_string()
 }
 
 // ---------- formatting and number display (v0.21) ----------
@@ -1795,16 +1797,16 @@ fn style_set_number(sheet: Sheet, addr: String, mode: Int) -> String {
 
 fn group_digits(digits: String) -> String {
     let n = len(digits)
-    var out = ""
+    let out = text::Builder { parts: [] }
     var i = 0
     while i < n {
         if i > 0 && (n - i) % 3 == 0 {
-            out = out + ","
+            out.push(",")
         }
-        out = out + char_at(digits, i)
+        out.push(char_at(digits, i))
         i = i + 1
     }
-    return out
+    return out.to_string()
 }
 
 fn format_thousands(x: Float) -> String {
@@ -1871,21 +1873,22 @@ fn rewrite_formula(raw: String, dRow: Int, dCol: Int) -> String {
         return raw
     }
     let n = len(raw)
-    var out = "="
+    let out = text::Builder { parts: [] }
+    out.push("=")
     var i = 1
     while i < n {
         let ch = char_at(raw, i)
         if ch == "\"" {
-            out = out + ch
+            out.push(ch)
             i = i + 1
             var closed = false
             while i < n {
                 let c = char_at(raw, i)
-                out = out + c
+                out.push(c)
                 i = i + 1
                 if c == "\"" {
                     if i < n && char_at(raw, i) == "\"" {
-                        out = out + "\""
+                        out.push("\"")
                         i = i + 1
                     } else {
                         closed = true
@@ -1933,32 +1936,32 @@ fn rewrite_formula(raw: String, dRow: Int, dCol: Int) -> String {
                         let newCol = col + (if colAbs { 0 } else { dCol })
                         let newRow = row + (if rowAbs { 0 } else { dRow })
                         if newCol < 0 || newCol >= max_cols() || newRow < 1 || newRow > max_rows() {
-                            out = out + "#REF!"
+                            out.push("#REF!")
                         } else {
                             if colAbs {
-                                out = out + "$"
+                                out.push("$")
                             }
-                            out = out + col_name(newCol)
+                            out.push(col_name(newCol))
                             if rowAbs {
-                                out = out + "$"
+                                out.push("$")
                             }
-                            out = out + from_int(newRow)
+                            out.push(from_int(newRow))
                         }
                     } else {
-                        out = out + slice(raw, start, i)
+                        out.push(slice(raw, start, i))
                     }
                 } else {
-                    out = out + slice(raw, start, i)
+                    out.push(slice(raw, start, i))
                 }
             } else {
-                out = out + slice(raw, start, i)
+                out.push(slice(raw, start, i))
             }
         } else {
-            out = out + ch
+            out.push(ch)
             i = i + 1
         }
     }
-    return out
+    return out.to_string()
 }
 
 fn fill_rect(

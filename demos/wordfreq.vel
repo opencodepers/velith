@@ -1,19 +1,21 @@
 // wordfreq: count words with Map and Set, and report the most common words (v0.16).
+import std::text
+
 fn clean_word(raw: String) -> String {
     let low = lower(raw)
-    var out = ""
+    let out = text::Builder { parts: [] }
     var i = 0
     while i < len(low) {
         let ch = char_at(low, i)
         if len(ch) == 0 {
-            return out
+            return out.to_string()
         }
         if contains("abcdefghijklmnopqrstuvwxyz0123456789'", ch) {
-            out = out + ch
+            out.push(ch)
         }
         i = i + len(ch)
     }
-    return out
+    return out.to_string()
 }
 
 fn normalize(text: String) -> String {
@@ -105,18 +107,19 @@ fn analyze(text: String) -> String {
             repeated = repeated + 1
         }
     }
-    var lines = "Words: " + from_int(total) + "\n"
-    lines = lines + "Unique: " + from_int(unique.length()) + "\n"
-    lines = lines + "Repeated: " + from_int(repeated) + "\n\n"
-    lines = lines + "Most common:\n"
+    let lines = text::Builder { parts: [] }
+    lines.push("Words: " + from_int(total) + "\n")
+    lines.push("Unique: " + from_int(unique.length()) + "\n")
+    lines.push("Repeated: " + from_int(repeated) + "\n\n")
+    lines.push("Most common:\n")
     var shown = 0
     while shown < len(ranked) && shown < 8 {
         let word = ranked[shown]
         let count = counts.get_or(word, 0)
-        lines = lines + from_int(shown + 1) + ". " + word + " - " + from_int(count) + "\n"
+        lines.push(from_int(shown + 1) + ". " + word + " - " + from_int(count) + "\n")
         shown = shown + 1
     }
-    return trim(lines)
+    return trim(lines.to_string())
 }
 
 fn main() {

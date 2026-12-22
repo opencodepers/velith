@@ -13,6 +13,32 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.22.0] - 2026-12-22
+
+Faster sorting, string building and JSON on C and Wasm, with the same
+benchmark harness and honest before/after numbers.
+
+### Added
+
+- `stdlib/text.vel` / `std::text` module (v0.22): `text::Builder { parts: List<String> }` with `push`, `push_char`, `push_int`, `push_float`, `to_string` and `length`, working on C and Wasm. `to_string` joins all parts once instead of copying the accumulated result on every step.
+- Low-level `byte_at(s, i)` built-in on C and Wasm (UTF-8 byte 0-255, or `-1` out of range), used by the byte-level JSON scanner.
+- Before/after table and updated gap explanation on `docs/benchmarks.html`.
+- `compiler/tests/v022.test.ts`: 200,000-element stable sort and `sort_by` tests on mixed, sorted and reverse-sorted input on C and Wasm; Builder append/length/join tests on C and Wasm; 1 MB generated JSON round-trip test on native C and a smaller generated round trip on Wasm.
+
+### Changed
+
+- `sort` and `sort_by` are now stable O(n log n) bottom-up merge sorts on C and Wasm. C `sort` uses the runtime merge, C `sort_by` is inline merge code, Wasm `sort_by` uses inline Wasm bytecode and Wasm `sort` uses an explicit stable JS merge. Equal keys keep their input order at any list size.
+- `std::json` parse and serialize work over UTF-8 bytes with `byte_at` and build text with `text::Builder`; no per-character strings. Public API, `Json` values, error text and `Result` errors are unchanged.
+- `tensor::shape_text`, `demos/wordfreq.vel`, `demos/train.vel` and the Sheets engine (`demos/sheets_engine.vel`) build loop strings with `text::Builder`; `stdlib/tensor.vel` now imports `std::text`.
+- Spec chapters 02, 13 and 14, README, TASKS, PROGRESS and DECISIONS (D-0046) updated; version 0.22.0.
+
+### Benchmarks (same machine, baseline v0.21.0)
+
+- List sort: Velith 825.98 ms -> 7.11 ms (C 4.72 ms, Node 38.99 ms); the O(n²) gap is gone.
+- JSON parse: Velith 1,197.54 ms -> 73.57 ms (Node 23.65 ms, C streaming floor 1.28 ms); still a full-tree parser, 57x the task-specific C floor.
+- Other tasks (`matmul`, `wordfreq`, `stringjoin`, `fib`) stayed close to baseline; C and Node benchmark programs were not tuned this turn.
+- `jsonparse` still has no Wasm build because the benchmark reads its input with native-only `std/io::read_file` (E0401).
+
 ## [0.21.1] - 2026-12-22
 
 Visual fixes from a real-browser review of the v0.21.0 site, plus a static
