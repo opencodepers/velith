@@ -73,6 +73,31 @@ Wasm cycle collection, and GPU back ends when hardware is available.
   tests) brings the suite to 236 tests; 745 demo assertions; spec chapter 18,
   updated chapter 04/02, D-0040, README, TASKS and CHANGELOG. Wasm reference
   cycles remain a known limit.
+- Release v0.17.0 is published with notes, commands, checks and limits:
+  https://github.com/opencodepers/velith/releases/tag/v0.17.0
+  Assets: `velith-v0.17.0.tar.gz` (sha256 81ef639bd0cc810baccb58318f82b246bf85591c92db1f94a127080fd00074f0),
+  `velith-v0.17.0.zip` (sha256 364b926a123b401c451c99c2bbee23ba37b6d9176ba3948f463c8e075a0371ee)
+  and `SHA256SUMS.txt`. PR #36 merged as `3721d0d`; tag `v0.17.0` is on
+  `3721d0d`. Pages build status `built` for `3721d0d`.
+  Live checks from outside: all 20 shipped HTML pages returned 200, including
+  `index.html` (34,650 bytes), `app.html` (6,090), `budget.html` (9,888),
+  `weather.html` (8,194), `errors.html` (10,510), `todo.html` (9,260),
+  `design-system.html` (50,835), `playground.html` (6,362), `wordfreq.html`
+  (7,343) and the 12 rail pages; `style.css` (25,131), `velith.js` (46,243),
+  `playground.js` (16,556) and `playground-compiler.js` (258,401 bytes,
+  byte-identical to local) returned 200; `spec/18-native-memory.md` (11,032),
+  `spec/17-collections.md`, `spec/16-error-handling.md`, `spec/04-memory.md`
+  and `spec/README.md` returned 200; all 26 `demos/*.wasm` files returned
+  200 with `application/wasm` and were byte-identical to local (including
+  `wordfreq.wasm` 7,759 bytes, `budget.wasm` 39,953, `weather.wasm` 34,146,
+  `tasks.wasm` 7,096), and all `demos/*.vel` returned 200. Latest release is
+  `v0.17.0` on `3721d0d`; all three release assets returned 200 and were
+  byte-identical to the local archives; tag `v0.17.0` points at `3721d0d`.
+  Local checks before release: 236 tests pass (229 existing + 7 new v0.17
+  tests), 745 demo assertions, typecheck, fmt check (46 files), lint (19
+  known warnings) and repository lint pass; demo build and playground build
+  were rerun (bundle 258,401 bytes). Leak stress measured peak 432 bytes and
+  final 0 live bytes / 0 live allocations over 8,000,000 total allocations.
 - v0.16.0: `Map<K, V>` and `Set<T>` built-in hash collections with
   insertion order, `String`/`Int`/`Float` keys and E0328 diagnostics,
   reference semantics, C generic table and Wasm reference-counted table with
