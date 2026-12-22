@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.42.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.43.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -456,6 +456,10 @@ examples/todo/dist/todo --file /tmp/todo-demo.json add Buy milk
 examples/todo/dist/todo --file /tmp/todo-demo.json add "Pay rent"
 examples/todo/dist/todo --file /tmp/todo-demo.json list
 
+# Serve a real local site over HTTPS with one command
+cd examples/serve-site && node ../../compiler/src/cli.ts serve . --port 8443 --tls --gzip
+cd ../..
+
 # Run a struct, enum, list or built-in example
 node compiler/src/cli.ts run examples/points.vel
 node compiler/src/cli.ts run examples/shapes.vel
@@ -519,7 +523,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.42.0)
+## What works today (v0.43.0)
 
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
@@ -1016,7 +1020,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   text/path. The default lookup checks `VELITH_CA_BUNDLE`, then
   `stdlib/ca-bundle.pem`, `../stdlib/ca-bundle.pem`,
   `../../stdlib/ca-bundle.pem`, then
-  `$HOME/.velith/share/velith-0.42.0/stdlib/ca-bundle.pem`. An empty trust
+  `$HOME/.velith/share/velith-0.43.0/stdlib/ca-bundle.pem`. An empty trust
   store or missing bundle is refused before any connection. `std/x509` also
   verifies P-384 ECDSA SHA-384/512 certificate signatures (needed for public
   P-384 chains such as example.com); TLS key exchange remains X25519/P-256.
@@ -1054,7 +1058,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `compiler/tests/v041.test.ts` checks the docs, tests and wiring.
 - HTTPS server (v0.42): `velith cert` / `velith cert self-signed` writes a
   self-signed localhost certificate and key in PEM (`cert.pem`/`key.pem` by
-  default; SANs `localhost`, `127.0.0.1`, `::1` plus repeatable `--host`;
+  default; released in v0.42.0; SANs `localhost`, `127.0.0.1`, `::1` plus repeatable `--host`;
   P-256 or Ed25519 with `--type`; 30 days by default; random serial;
   `basicConstraints CA:false`, `keyUsage digitalSignature`, EKU
   `serverAuth`; refuses overwrite without `--force`; prints paths, SANs and
@@ -1099,20 +1103,26 @@ title, then done items. Ids are 1-based and move down after `remove`.
   not trust it. `npm run test:sig` now runs **321 checks** including RFC 8032
   and RFC 6979 vectors and private-key parsing. Spec chapter 15 covers
   issuing local certificates; chapters 06/07/13/14 are updated.
-- `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
+- Keep-alive and `velith serve` (v0.43): the plain and HTTPS servers in `std/http` now handle several HTTP/1.1 requests, one after another, on one connection. Keep-alive is the default (sequential requests, no pipelining); `http::server_once` and `http::https_server_once` keep the old one-request-per-connection path (`examples/server` uses `server_once` so the v0.34 transcript stays valid). Idle connections close after 5 s, the 64-connection cap stays, `connection: close` from a client is honored, responses use `Content-Length` or chunked framing, malformed requests fail closed with a JSON 400 and a clear `http: malformed request:` / `https: malformed request:` log line, and SIGINT/SIGTERM closes open connections and the listener through `std/net::interrupted()`. New `velith serve [dir]` (native only; `--wasm` / `--target wasm` fail with E0401) serves static files on `127.0.0.1:8080` by default with `--port`, `--host`, `--tls`, `--cert`, `--key`, `--index` (default `index.html`), `--no-index`, `--gzip`, `--log`, `--quiet` and `--cors` (off). `--tls` with no cert/key generates `.velith/cert.pem` and `.velith/key.pem` with the `velith cert` code path and prints the leaf SHA-256 plus the exact `curl --cacert .velith/cert.pem https://localhost:<port>/` line. Path safety refuses raw `..`, encoded `%2e%2e`, encoded slashes `%2f`/`%5c`, NUL `%00`, literal backslashes, invalid encoding and symlinks that resolve outside the root, returning 400 with a clear message; directory listings are never generated and `--no-index` disables the index file. Static responses have correct Content-Type for html/css/js/json/wasm/svg/png/jpg/webp/ico/woff2/txt/md/pem, ETag and Last-Modified, 304 for If-None-Match/If-Modified-Since, identical HEAD headers with no body, single byte ranges 206 with Content-Range and 416 for unsatisfiable ranges, a site `404.html` page, 405 for other methods (OPTIONS 204 only with `--cors`), and `--gzip` only for compressible types when `Accept-Encoding: gzip` is sent, with `Vary: Accept-Encoding`, never for ranges, and with the size saving in the log line (method, path, status, bytes, duration, tls=yes/no; no headers or query values). `scripts/test_serve.mjs` (`npm run test:serve`, in `npm test`) starts real `velith serve` processes on loopback and makes real Node `http`/`https` requests: **127 checks**, covering 200, 404, 405, HEAD, 304 after ETag/If-Modified-Since, 206/416, keep-alive reuse on one socket (same client port, reused socket, `connection: keep-alive`), gzip on/off/ranges/non-compressible types and the logged saving, raw and encoded traversal attempts plus an escaping symlink, CORS, `--quiet`, TLS with a generated certificate and matching leaf fingerprint, HTTPS keep-alive, the 5 s idle timeout closing a socket, SIGINT closing an open connection, and `--wasm` E0401. `examples/serve-site/` is a real site (`index.html`, `style.css`, `app.js`, `logo.svg`, `tiny.wasm`, `404.html`) with a real `transcript.txt` captured on 2026-12-22 (start log, `curl -sv --cacert .velith/cert.pem https://localhost:8443/` showing ALPN `http/1.1`/`using HTTP/1.x` and `Connection: keep-alive`, `curl -I` 304, `curl -r 0-99` 206, traversal 400, gzip `1448->781 (46% saved)`, SIGINT log) and a real browser screenshot at `docs/assets/serve-local-https.png`. New rail page `docs/serve.html` links from the rails, `https-server.html`, `https.html`, `server.html` and `index.html`. Limits: local only, no ACME/Let's Encrypt, no HTTP/2, no compression for ranges, no caching proxy, no virtual hosts, no CGI, no process manager, single-threaded event/poll loop so one slow client can hold the loop, no directory listing, no auth; self-signed certificates stay local. `compiler/tests/v043.test.ts`; spec chapter 20 and chapters 06/07/13/14 updated and mirrored.
+
+- `std/http` (v0.33/v0.34/v0.42/v0.43, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
   method and path routing, response and JSON helpers, `srv.serve()` with a
   single-threaded poll loop, bounded connections (64, JSON 503 when full), a
-  5 s read timeout and one request per connection, and client
-  `get`/`get_simple`/`get_json` with headers and timeout. Limits (server): single-threaded
-  poll loop, bounded connections, a slowloris client can hold a slot until the
-  read timeout, no TLS, no async syntax, one request per connection, no
+  5 s idle timeout and keep-alive by default since v0.43 (sequential
+  requests, no pipelining; `server_once` keeps one request per connection),
+  and client `get`/`get_simple`/`get_json` with headers and timeout. Limits (server):
+  single-threaded poll loop, bounded connections, a slowloris client can hold
+  a slot until the timeout, no TLS in the plain server, no async syntax, no
   chunked request bodies, no WebSockets; response writes are blocking. v0.41
   adds the native-only `https://` client path described above (URL split, TLS
   1.3 via `std/tls_client`, chunked/Content-Length/close response decode,
   redirects, caps, timeout and a replaceable trust store). v0.42 adds the
   native-only HTTPS serving path described above (`HttpsServer`,
-  `https_server`/`https_serve`, TLS 1.3 via `std/tls_server`).
+  `https_server`/`https_serve`, TLS 1.3 via `std/tls_server`). v0.43 adds
+  keep-alive to both servers and `https_server_once`; `velith serve [dir]`
+  uses its own native Node static server in `compiler/src/serve.ts` on the
+  same certificate generator.
 - `std::text` (v0.22, C and Wasm): `Builder { parts: List<String> }` with
   `push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`,
   `to_string()` and `length()`. `Builder` appends parts and joins once in
@@ -1326,8 +1336,12 @@ pre-releases and package tests before publish are built since v0.25;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
 writes compact JSON only; `std/net` and `std/http` are native only and have a
 single-threaded poll loop, bounded connections (64), a slowloris risk until
-the read timeout, no TLS, no async syntax, one request per connection, no
-HTTP/1.1 chunked bodies and no WebSockets; `std/crypto` has SHA-256, SHA-512,
+the idle/read timeout, no TLS in the plain server, no async syntax,
+keep-alive sequential requests with no pipelining (`server_once` restores one
+request per connection), no chunked request bodies and no WebSockets;
+`velith serve` is local only (no ACME, HTTP/2, compression for ranges, caching
+proxy, virtual hosts, CGI, process manager, directory listing or auth) and
+native only (`--wasm` is E0401); `std/crypto` has SHA-256, SHA-512,
 HMAC-SHA256, constant-time compare, base64, hex and native-only
 `random_bytes`, but no TLS, no AES, no X25519, no certificate parsing, no
 public-key signatures, no SHA-1 and no password-grade KDF; Wasm linear memory does not shrink after collection

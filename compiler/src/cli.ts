@@ -19,6 +19,7 @@ import { sortVersionsDescending } from "./pkg/semver.ts";
 import { createProject, isNewTemplate, templateListText } from "./new.ts";
 import { runTestFile } from "./test_runner.ts";
 import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
+import { runServe } from "./serve.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
@@ -32,6 +33,8 @@ Usage:
   velith build [file.vel] [-o <out>]              Build a native binary or project
   velith build --target wasm [file.vel] [-o <out.wasm>]
                                                   Build a WebAssembly module
+  velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
+                                                  Serve static files over HTTP or HTTPS (native only)
   velith emit-c [file.vel]                        Print the generated C
   velith fmt [--check] [file|dir ...]             Format Velith files in place
   velith lint [--deny] [file|dir ...]             Report lint warnings
@@ -120,13 +123,22 @@ interface Options {
   certPath?: string;
   keyPath?: string;
   days?: number;
+  servePort?: number;
+  serveHost?: string;
+  tls: boolean;
+  indexName?: string;
+  noIndex: boolean;
+  gzip: boolean;
+  logRequests: boolean;
+  quiet: boolean;
+  cors: boolean;
   programArgs: string[];
   help: boolean;
   version: boolean;
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], programArgs: [], help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -149,8 +161,35 @@ function parseArgs(argv: string[]): Options {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", "option `--host` needs a value", pos(), 6, "for example `--host dev.local`");
       opts.hosts.push(v);
+      opts.serveHost = v;
     } else if (a.startsWith("--host=")) {
-      opts.hosts.push(a.slice("--host=".length));
+      const hostValue = a.slice("--host=".length);
+      opts.hosts.push(hostValue);
+      opts.serveHost = hostValue;
+    } else if (a === "--port") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--port` needs a value", pos(), 6, "for example `--port 8080`");
+      opts.servePort = Number(v);
+    } else if (a.startsWith("--port=")) {
+      opts.servePort = Number(a.slice("--port=".length));
+    } else if (a === "--tls") {
+      opts.tls = true;
+    } else if (a === "--index") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--index` needs a file name", pos(), 7, "for example `--index index.html`");
+      opts.indexName = v;
+    } else if (a.startsWith("--index=")) {
+      opts.indexName = a.slice("--index=".length);
+    } else if (a === "--no-index") {
+      opts.noIndex = true;
+    } else if (a === "--gzip") {
+      opts.gzip = true;
+    } else if (a === "--log") {
+      opts.logRequests = true;
+    } else if (a === "--quiet") {
+      opts.quiet = true;
+    } else if (a === "--cors") {
+      opts.cors = true;
     } else if (a === "--type" || a === "--key-type") {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", `option \`${a}\` needs a value`, pos(), a.length, "use `p256` or `ed25519`");
@@ -276,7 +315,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -297,6 +336,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "search") return await runSearch(opts);
   if (opts.command === "info") return await runInfo(opts);
   if (opts.command === "cert") return runCert(opts);
+  if (opts.command === "serve") return await runServeCommand(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;
@@ -561,6 +601,35 @@ function runWasmCli(file: string, source: string, args: string[], modules: Modul
     process.stdout.write(text + "\n");
   }, { args });
   return 0;
+}
+
+async function runServeCommand(opts: Options): Promise<number> {
+  try {
+    if (opts.wasm || opts.target === "wasm") {
+      throw err("E0401", "`velith serve` needs native sockets; it does not run on the Wasm target", pos(), 5, "omit `--wasm` / `--target wasm`; `velith serve` is a native-only command");
+    }
+    if (opts.paths.length > 1) {
+      throw err("E0405", `serve takes at most one folder (got \`${opts.paths[1]}\`)`, pos(), 5, "for example `velith serve .` or `velith serve public`");
+    }
+    const port = opts.servePort ?? 8080;
+    const host = opts.serveHost ?? "127.0.0.1";
+    return await runServe({
+      dir: opts.paths[0] ?? ".",
+      port,
+      host,
+      tls: opts.tls,
+      certPath: opts.certPath,
+      keyPath: opts.keyPath,
+      indexName: opts.indexName ?? "index.html",
+      noIndex: opts.noIndex,
+      gzip: opts.gzip,
+      logRequests: opts.logRequests,
+      quiet: opts.quiet,
+      cors: opts.cors,
+    });
+  } catch (e) {
+    return fail(e, null);
+  }
 }
 
 function runCert(opts: Options): number {

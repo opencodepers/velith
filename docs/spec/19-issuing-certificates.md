@@ -92,3 +92,14 @@ leaf SHA-256 fingerprint, 200 and body, a Node client second request, and a
 curl refusal with a different CA). `compiler/tests/v042.test.ts` checks the CLI
 flags, overwrite refusal, key mode 0600, printed fingerprint and certificate
 fields.
+
+
+## Use from `velith serve --tls` (v0.43.0)
+
+`velith serve [dir] --tls` with no `--cert`/`--key` uses the same
+`generateSelfSignedCert` code path into `.velith/cert.pem` and
+`.velith/key.pem` (reusing both when they already exist), prints the leaf
+SHA-256 fingerprint computed from the certificate DER, and prints the exact
+`curl --cacert .velith/cert.pem https://localhost:<port>/` line. Certificates
+are self-signed and stay local; `velith serve` is not ACME and not public
+hosting. See [20-static-file-server.md](20-static-file-server.md).

@@ -1,0 +1,136 @@
+velith serve real transcript — 2026-12-22
+=========================================
+
+Working folder: examples/serve-site
+Command:       velith serve . --port 8443 --tls --gzip --log
+
+# Start log (server stdout). The certificate was made on this run with the
+# same code path as `velith cert`, into .velith/cert.pem and .velith/key.pem.
+[serve 2026-12-22T15:31:08.267Z] listening on https://127.0.0.1:8443 root=/workspace/chats/50d6a12ebc753f89ceb345a5/examples/serve-site tls=yes gzip=on cors=off
+[serve 2026-12-22T15:31:08.267Z] generated certificate .velith/cert.pem (key .velith/key.pem)
+[serve 2026-12-22T15:31:08.267Z] leaf SHA-256 fingerprint: B2:69:9C:6C:3A:C3:5A:BA:E9:DA:18:95:94:CE:BC:40:D7:07:A6:24:EB:EA:41:54:E8:0D:87:C6:F3:D4:AE:ED
+[serve 2026-12-22T15:31:08.267Z] trust it locally: curl --cacert .velith/cert.pem https://localhost:8443/
+
+$ curl -sv --cacert .velith/cert.pem https://localhost:8443/ -o /dev/null
+*   Trying [::1]:8443...
+* connect to ::1 port 8443 from ::1 port 51692 failed: Connection refused
+*   Trying 127.0.0.1:8443...
+* Connected to localhost (127.0.0.1) port 8443
+* ALPN: curl offers h2,http/1.1
+* TLSv1.3 (OUT), TLS handshake, Client hello (1):
+* TLSv1.3 (IN), TLS handshake, Server hello (2):
+* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):
+* TLSv1.3 (IN), TLS handshake, Certificate (11):
+* TLSv1.3 (IN), TLS handshake, CERT verify (15):
+* TLSv1.3 (IN), TLS handshake, Finished (20):
+* TLSv1.3 (OUT), TLS handshake, Finished (20):
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519 / id-ecPublicKey
+* ALPN: server accepted http/1.1
+* Server certificate:
+*  subject: CN=localhost
+*  start date: Dec 22 15:26:08 2026 GMT
+*  expire date: Jan 21 15:31:08 2027 GMT
+*  subjectAltName: host "localhost" matched cert's "localhost"
+*  issuer: CN=localhost
+*  SSL certificate verify ok.
+*   Certificate level 0: Public key type EC/prime256v1 (256/128 Bits/secBits), signed using ecdsa-with-SHA256
+* using HTTP/1.x
+> GET / HTTP/1.1
+> Host: localhost:8443
+> User-Agent: curl/8.5.0
+> Accept: */*
+>
+< HTTP/1.1 200 OK
+< content-type: text/html; charset=utf-8
+< etag: "5a8-1a29e5c5c67"
+< last-modified: Tue, 22 Dec 2026 15:26:22 GMT
+< accept-ranges: bytes
+< x-content-type-options: nosniff
+< vary: Accept-Encoding
+< content-length: 1448
+< Date: Tue, 22 Dec 2026 15:31:09 GMT
+< Connection: keep-alive
+< Keep-Alive: timeout=5
+<
+{ [1448 bytes data]
+* Connection #0 to host localhost left intact
+
+# HTTP/2 is not used: ALPN settles on http/1.1 and curl stays on HTTP/1.x.
+# Keep-alive is used: Connection: keep-alive, timeout 5 s, connection left intact.
+
+$ curl -sI --cacert .velith/cert.pem https://localhost:8443/
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+etag: "5a8-1a29e5c5c67"
+last-modified: Tue, 22 Dec 2026 15:26:22 GMT
+accept-ranges: bytes
+x-content-type-options: nosniff
+vary: Accept-Encoding
+content-length: 1448
+Date: Tue, 22 Dec 2026 15:31:09 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+$ curl -sI --cacert .velith/cert.pem -H 'If-None-Match: "5a8-1a29e5c5c67"' https://localhost:8443/
+HTTP/1.1 304 Not Modified
+content-type: text/html; charset=utf-8
+etag: "5a8-1a29e5c5c67"
+last-modified: Tue, 22 Dec 2026 15:26:22 GMT
+accept-ranges: bytes
+x-content-type-options: nosniff
+content-length: 0
+Date: Tue, 22 Dec 2026 15:31:09 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+$ curl -sS -D - -o /dev/null --cacert .velith/cert.pem -r 0-99 https://localhost:8443/
+HTTP/1.1 206 Partial Content
+content-type: text/html; charset=utf-8
+etag: "5a8-1a29e5c5c67"
+last-modified: Tue, 22 Dec 2026 15:26:22 GMT
+accept-ranges: bytes
+x-content-type-options: nosniff
+content-range: bytes 0-99/1448
+content-length: 100
+Date: Tue, 22 Dec 2026 15:31:09 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+$ curl -sS -i --path-as-is --cacert .velith/cert.pem 'https://localhost:8443/%2e%2e/secret.txt'
+HTTP/1.1 400 Bad Request
+content-type: text/plain; charset=utf-8
+content-length: 55
+x-content-type-options: nosniff
+vary: Accept-Encoding
+Date: Tue, 22 Dec 2026 15:31:09 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+400 bad request: `..` is not allowed in a request path
+
+$ curl -sS -D - -o /dev/null --cacert .velith/cert.pem -H 'Accept-Encoding: gzip' https://localhost:8443/
+HTTP/1.1 200 OK
+content-type: text/html; charset=utf-8
+etag: "5a8-1a29e5c5c67"
+last-modified: Tue, 22 Dec 2026 15:26:22 GMT
+accept-ranges: bytes
+x-content-type-options: nosniff
+vary: Accept-Encoding
+content-encoding: gzip
+content-length: 781
+Date: Tue, 22 Dec 2026 15:31:09 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+# Server request log for all of the above (method, path, status, bytes,
+# duration, tls=yes; query values and headers are not logged). The gzip line
+# states the size saving: 1448 -> 781 bytes, 46% saved.
+[serve 2026-12-22T15:31:09.081Z] GET / 200 1448 1.6ms tls=yes
+[serve 2026-12-22T15:31:09.088Z] HEAD / 200 0 0.3ms tls=yes
+[serve 2026-12-22T15:31:09.096Z] HEAD / 304 0 0.3ms tls=yes
+[serve 2026-12-22T15:31:09.101Z] GET / 206 100 0.3ms tls=yes range=0-99/1448
+[serve 2026-12-22T15:31:09.107Z] GET /%2e%2e/secret.txt 400 55 0.2ms tls=yes
+[serve 2026-12-22T15:31:09.113Z] GET / 200 781 0.8ms tls=yes gzip=1448->781 (46% saved)
+
+# Ctrl-C (SIGINT) clean shutdown.
+[serve 2026-12-22T15:31:09.115Z] SIGINT: closing 0 open connection(s) and stopping

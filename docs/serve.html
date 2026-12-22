@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>velith serve · Static files over local HTTP or HTTPS</title>
+  <meta name="description" content="velith serve in v0.43.0: point Velith at a folder and serve static files over HTTP or HTTPS with ETag, Last-Modified, Range, optional gzip, safe paths, keep-alive and automatic local certificates. Includes the flags table, real transcript, screenshot, tests and an honest what-it-is-not list.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to velith serve</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>serve</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="https-server.html">HTTPS server</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="velith serve sections">
+      <nav aria-label="velith serve sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#commands"><span class="n" aria-hidden="true">02</span>Three commands</a>
+        <a class="rail-btn" href="#flags"><span class="n" aria-hidden="true">03</span>Flags</a>
+        <a class="rail-btn" href="#keepalive"><span class="n" aria-hidden="true">04</span>Keep-alive</a>
+        <a class="rail-btn" href="#paths"><span class="n" aria-hidden="true">05</span>Path safety</a>
+        <a class="rail-btn" href="#responses"><span class="n" aria-hidden="true">06</span>Responses</a>
+        <a class="rail-btn" href="#proof"><span class="n" aria-hidden="true">07</span>Screenshot + transcript</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">08</span>Tests</a>
+        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">09</span>What it is NOT</a>
+        <a class="rail-btn" href="https-server.html"><span class="n" aria-hidden="true">10</span>HTTPS server</a>
+      </nav>
+      <div class="rail-foot">
+        <code>velith serve [dir]</code> turns a folder into a local website over HTTP or HTTPS.<br>
+        Native only: <code>--wasm</code> is refused with E0401. Directory listings are off.<br>
+        <a href="https-server.html">HTTPS server</a> · <a href="https.html">HTTPS client</a> · <a href="tls.html">TLS 1.3</a> · <a href="server.html">HTTP server</a> · <a href="index.html">Demos</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / velith serve · v0.43.0</p>
+      <h1 class="display">A folder, <em>on the web.</em></h1>
+      <p class="lead">Velith can now serve a local folder as a real website with one command. <code>velith serve [dir]</code> returns files with the right Content-Type, ETag, Last-Modified, conditional 304, HEAD, single byte ranges and optional gzip. Add <code>--tls</code> and it makes a local certificate with the same code path as <code>velith cert</code>, prints the leaf SHA-256 and the exact <code>--cacert</code> command. The HTTP and HTTPS servers in <code>std/http</code> also handle several requests on one connection now, with keep-alive on by default.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/serve.ts">compiler/src/serve.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_serve.mjs">scripts/test_serve.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/transcript.txt">examples/serve-site/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/index.html">examples/serve-site/index.html</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">What works in v0.43.0</span>
+          <span class="meta">local static server + keep-alive</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><code>velith serve [dir]</code>:</strong> serves static files from a folder on <code>127.0.0.1:8080</code> by default. It is native only: the CLI rejects <code>--wasm</code> and <code>--target wasm</code> with <code>E0401</code>, because it uses native sockets.</li>
+          <li><strong>HTTPS on the first try:</strong> with <code>--tls</code> and no <code>--cert</code>/<code>--key</code>, it generates <code>.velith/cert.pem</code> and <code>.velith/key.pem</code> through the <code>velith cert</code> generator, then prints the leaf SHA-256 fingerprint and the exact <code>curl --cacert .velith/cert.pem https://localhost:&lt;port&gt;/</code> line.</li>
+          <li><strong>Keep-alive in <code>std/http</code>:</strong> the plain and HTTPS Velith servers now handle several HTTP/1.1 requests, one after another, on one connection. Keep-alive is the default; <code>http::server_once</code> and <code>http::https_server_once</code> keep the old one-request-per-connection path. Idle connections close after 5 s, the 64-connection cap stays, and SIGINT/SIGTERM closes open connections cleanly.</li>
+          <li><strong>No mocks in the proof:</strong> <code>npm run test:serve</code> starts real <code>velith serve</code> processes and talks to them with Node <code>http</code>/<code>https</code> clients. <code>examples/serve-site/</code> is a real page, served over local HTTPS, loaded in a real browser and captured below.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="commands" aria-labelledby="commands-title">
+        <div class="tool-head">
+          <span class="label" id="commands-title">Serve the example in three commands</span>
+          <span class="meta">from the repository root</span>
+        </div>
+        <div class="code-block"><code>cd examples/serve-site
+velith serve . --port 8443 --tls --gzip
+curl --cacert .velith/cert.pem https://localhost:8443/</code></div>
+        <ul class="app-notes">
+          <li><strong>Plain HTTP:</strong> <code>velith serve examples/serve-site</code> listens on <code>http://127.0.0.1:8080/</code> with no flags. Change the address with <code>--host</code> and <code>--port</code>.</li>
+          <li><strong>HTTPS:</strong> <code>--tls</code> prints the exact <code>--cacert</code> path and command. The generated certificate is self-signed for <code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code> and the chosen host. It stays local: other machines do not trust it.</li>
+          <li><strong>Stop:</strong> Ctrl-C (SIGINT) closes open connections and exits cleanly. <code>--quiet</code> hides startup and request logs.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="flags" aria-labelledby="flags-title">
+        <div class="tool-head">
+          <span class="label" id="flags-title">Flags</span>
+          <span class="meta">all optional</span>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="velith serve flags">
+          <table class="flags">
+            <thead><tr><th>Flag</th><th>Default</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>[dir]</code></td><td><code>.</code></td><td>Folder served as the website root. Symlinks and resolved paths must stay inside it.</td></tr>
+              <tr><td><code>--port N</code></td><td><code>8080</code></td><td>TCP port (1-65535).</td></tr>
+              <tr><td><code>--host H</code></td><td><code>127.0.0.1</code></td><td>Listen address. The default is loopback only.</td></tr>
+              <tr><td><code>--tls</code></td><td>off</td><td>Serve HTTPS instead of HTTP.</td></tr>
+              <tr><td><code>--cert PATH</code></td><td>generated</td><td>Certificate PEM for <code>--tls</code>; must be paired with <code>--key</code>.</td></tr>
+              <tr><td><code>--key PATH</code></td><td>generated</td><td>Private-key PEM for <code>--tls</code>; must be paired with <code>--cert</code>.</td></tr>
+              <tr><td><code>--index NAME</code></td><td><code>index.html</code></td><td>File used for a directory request such as <code>/</code>.</td></tr>
+              <tr><td><code>--no-index</code></td><td>off</td><td>Do not serve the index file for directories; directory requests return 404. There is never a directory listing.</td></tr>
+              <tr><td><code>--gzip</code></td><td>off</td><td>Compress text-like responses when the client sends <code>Accept-Encoding: gzip</code>.</td></tr>
+              <tr><td><code>--log</code></td><td>on</td><td>Explicitly enable the request log line (one line per request; on by default, never headers or query values).</td></tr>
+              <tr><td><code>--quiet</code></td><td>off</td><td>Suppress startup and request logs.</td></tr>
+              <tr><td><code>--cors</code></td><td>off</td><td>Add <code>Access-Control-Allow-Origin: *</code> and answer OPTIONS with 204. Without it OPTIONS gets 405.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="app-hint">Unknown flags and bad values fail with a clear diagnostic. <code>--wasm</code> / <code>--target wasm</code> fail with <code>E0401</code>: <code>velith serve</code> needs native sockets.</p>
+      </section>
+
+      <section class="tool-card" id="keepalive" aria-labelledby="keepalive-title">
+        <div class="tool-head">
+          <span class="label" id="keepalive-title">What keep-alive changed</span>
+          <span class="meta">std/http plain + HTTPS</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Keep-alive is the default now.</strong> <code>http::server(host, port)</code> and <code>http::https_server(host, port, cert, key)</code> answer requests one after another on the same connection. Responses say <code>connection: keep-alive</code> and the next request is read only after the previous response is fully written; pipelining is not supported.</li>
+          <li><strong>The old path still works.</strong> <code>http::server_once</code> and <code>http::https_server_once</code> send <code>connection: close</code> and close after one request, as before. <code>examples/server/main.vel</code> uses <code>server_once</code> so the v0.34 HTTP transcript and its 64-connection test stay unchanged; the v0.42 HTTPS example keeps the new keep-alive default and existing clients that send <code>Connection: close</code> still get a close.</li>
+          <li><strong>Idle timeout 5 s:</strong> a kept-alive connection with no activity for 5 seconds is closed. The 64-connection cap is unchanged; the 65th connection still gets a JSON 503 (plain) or is closed before the handshake (HTTPS).</li>
+          <li><strong>Framing:</strong> responses use <code>Content-Length</code>; a handler that sets <code>transfer-encoding: chunked</code> gets chunked framing. <code>HEAD</code> keeps the same headers and sends no body. A client's <code>connection: close</code> is honored.</li>
+          <li><strong>Fail closed, clean stop:</strong> malformed request lines, headers or bodies get a JSON 400 and a clear <code>http: malformed request: ...</code> or <code>https: malformed request: ...</code> log line, never a panic. SIGINT and SIGTERM close open connections and the listener and return <code>Ok(true)</code>.</li>
+          <li><strong>Native only:</strong> the Velith server path still uses <code>std/net</code>; Wasm builds fail with <code>E0401</code> naming the native-only call. <code>std/net</code> gained <code>interrupted()</code> so the poll loop can shut down cleanly on a signal.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="paths" aria-labelledby="paths-title">
+        <div class="tool-head">
+          <span class="label" id="paths-title">Path safety rules</span>
+          <span class="meta">refuse before reading</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Resolve against the root:</strong> every request path is resolved against the served folder. Anything outside the root, including a symlink whose real path escapes the root, is refused.</li>
+          <li><strong>Refused request paths:</strong> raw <code>..</code>, encoded <code>%2e%2e</code> (any letter case), encoded slashes <code>%2f</code>/<code>%5c</code>, encoded NUL <code>%00</code>, literal backslashes and invalid percent-encoding. They return <code>400</code> with a plain message such as <code>400 bad request: `..` is not allowed in a request path</code>.</li>
+          <li><strong>Never outside the root:</strong> a missing file returns <code>404</code> and uses the site's <code>404.html</code> when present. The server never lists a directory and never follows <code>..</code> in a request.</li>
+          <li><strong>Methods:</strong> GET and HEAD only; other methods get <code>405</code> with an <code>Allow</code> header. OPTIONS is answered with 204 only when <code>--cors</code> is on.</li>
+          <li><strong>Tested attacks:</strong> <code>scripts/test_serve.mjs</code> sends raw <code>../secret.txt</code> over a raw socket plus <code>%2e%2e</code>, <code>..%2f</code>, <code>%2e%2e%2f</code>, <code>%2e%2e%5c</code>, literal backslash, <code>%00</code>, stacked encodings and a symlink pointing outside the root, and asserts the outside file is never served.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="responses" aria-labelledby="responses-title">
+        <div class="tool-head">
+          <span class="label" id="responses-title">Static responses, caching, ranges and gzip</span>
+          <span class="meta">HTTP/1.1</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Content-Type:</strong> html/htm, css, js/mjs, json, wasm, svg, png, jpg/jpeg, webp, ico, woff2, txt, md and pem, with <code>charset=utf-8</code> on text types; unknown extensions are <code>application/octet-stream</code>.</li>
+          <li><strong>Cache headers:</strong> every file response has <code>ETag</code>, <code>Last-Modified</code> and <code>Accept-Ranges: bytes</code>. <code>If-None-Match</code> or <code>If-Modified-Since</code> returns <code>304</code> with no body. <code>HEAD</code> has the same headers as GET and no body.</li>
+          <li><strong>One byte range:</strong> <code>Range: bytes=start-end</code>, <code>bytes=start-</code> and <code>bytes=-suffix</code> return <code>206</code> with <code>Content-Range</code> and the slice. An unsatisfiable range returns <code>416</code> with <code>Content-Range: bytes */size</code>. Multi-range and malformed headers fall back to a full 200 response.</li>
+          <li><strong>Gzip:</strong> only with <code>--gzip</code>, only for compressible types (html/css/js/json/wasm/svg/txt/md/pem), only when the client sends <code>Accept-Encoding: gzip</code>, with <code>Vary: Accept-Encoding</code>. Ranges are never compressed, and png/jpg/webp/ico/woff2 are never compressed. The log adds the saving, for example <code>gzip=1448-&gt;781 (46% saved)</code>.</li>
+          <li><strong>Log line per request:</strong> method, path (without query values), status, bytes, duration and <code>tls=yes|no</code>, for example <code>[serve 2026-12-22T15:31:09.113Z] GET / 200 781 0.8ms tls=yes gzip=1448-&gt;781 (46% saved)</code>. Headers and query values are not logged.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="proof" aria-labelledby="proof-title">
+        <div class="tool-head">
+          <span class="label" id="proof-title">Screenshot and real transcript</span>
+          <span class="meta">2026-12-22</span>
+        </div>
+        <p class="app-hint"><code>examples/serve-site/</code> served by <code>velith serve . --port 8443 --tls --gzip</code> and loaded in a real browser: the page, stylesheet, script, vector image and <code>tiny.wasm</code> all came from the local HTTPS server. The script validates the Wasm module and updates the status pill in the screenshot.</p>
+        <p><img src="assets/serve-local-https.png" alt="The Velith serve example site loaded over local HTTPS: cream page with three cards, a dark green Velith mark and a status pill saying tiny.wasm loaded (8 bytes) and is valid WebAssembly" loading="lazy"></p>
+        <p class="app-hint">The full real transcript is <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/transcript.txt">examples/serve-site/transcript.txt</a>. Excerpt:</p>
+        <div class="code-block"><code>[serve 2026-12-22T15:31:08.267Z] listening on https://127.0.0.1:8443 root=.../examples/serve-site tls=yes gzip=on cors=off
+[serve 2026-12-22T15:31:08.267Z] generated certificate .velith/cert.pem (key .velith/key.pem)
+[serve 2026-12-22T15:31:08.267Z] leaf SHA-256 fingerprint: B2:69:9C:6C:3A:C3:5A:BA:E9:DA:18:95:94:CE:BC:40:D7:07:A6:24:EB:EA:41:54:E8:0D:87:C6:F3:D4:AE:ED
+[serve 2026-12-22T15:31:08.267Z] trust it locally: curl --cacert .velith/cert.pem https://localhost:8443/
+
+$ curl -sv --cacert .velith/cert.pem https://localhost:8443/ -o /dev/null
+* ALPN: curl offers h2,http/1.1
+* ALPN: server accepted http/1.1
+* using HTTP/1.x
+&lt; HTTP/1.1 200 OK
+&lt; content-type: text/html; charset=utf-8
+&lt; etag: "5a8-1a29e5c5c67"
+&lt; last-modified: Tue, 22 Dec 2026 15:26:22 GMT
+&lt; content-length: 1448
+&lt; Connection: keep-alive
+&lt; Keep-Alive: timeout=5
+* Connection #0 to host localhost left intact
+
+$ curl -sI --cacert .velith/cert.pem -H 'If-None-Match: "5a8-1a29e5c5c67"' https://localhost:8443/
+HTTP/1.1 304 Not Modified
+
+$ curl -sS -D - -o /dev/null --cacert .velith/cert.pem -r 0-99 https://localhost:8443/
+HTTP/1.1 206 Partial Content
+content-range: bytes 0-99/1448
+
+$ curl -sS -i --path-as-is --cacert .velith/cert.pem 'https://localhost:8443/%2e%2e/secret.txt'
+HTTP/1.1 400 Bad Request
+400 bad request: `..` is not allowed in a request path
+
+[serve 2026-12-22T15:31:09.113Z] GET / 200 781 0.8ms tls=yes gzip=1448-&gt;781 (46% saved)</code></div>
+        <ul class="app-notes">
+          <li><strong>HTTP/2 is not used:</strong> curl offers <code>h2,http/1.1</code>; the server accepts <code>http/1.1</code> and curl reports <code>using HTTP/1.x</code>. Keep-alive is used: <code>Connection: keep-alive</code>, <code>Keep-Alive: timeout=5</code>, connection left intact.</li>
+          <li><strong>Certificate:</strong> generated on that run into <code>.velith/</code> with the same generator as <code>velith cert</code>. Later runs reuse those files when they exist. The certificate is local only; another machine will not trust it.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests</span>
+          <span class="meta">npm run test:serve</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Real processes and clients:</strong> <code>scripts/test_serve.mjs</code> starts real <code>velith serve</code> processes on loopback and makes real Node <code>http</code>/<code>https</code> requests. It runs 127 checks covering 200, 404 page, 405, HEAD, 304 after ETag and If-Modified-Since, 206 and 416, raw and encoded traversal attempts, an escaping symlink, keep-alive reuse on one socket (same client port, reused socket, <code>connection: keep-alive</code>), client <code>Connection: close</code>, gzip on/off/ranges/non-compressible types and the logged saving, log format and query redaction, <code>--quiet</code>, CORS, TLS with a generated certificate and matching fingerprint, HTTPS keep-alive, the 5 s idle timeout, SIGINT closing an open connection, and <code>velith serve --wasm</code> failing with <code>E0401</code>.</li>
+          <li><strong>HTTP and HTTPS servers:</strong> <code>npm run test:http</code> still passes 97 assertions for the one-request path (<code>server_once</code>), and <code>npm run test:httpsserver</code> passes 66 checks for TLS. The keep-alive path was also checked with a real TLS 1.3 curl session reusing one connection for two requests and with SIGINT closing the HTTPS listener.</li>
+          <li><strong>Local checks:</strong> <code>check_site</code>, <code>check_demos</code>, TypeScript tests, typecheck, formatter and linter all run in the release sweep.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="not" aria-labelledby="not-title">
+        <div class="tool-head">
+          <span class="label" id="not-title">What it is NOT</span>
+          <span class="meta">v0.43.0 limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Local only:</strong> the default host is <code>127.0.0.1</code>. It is for local development and trying a site, not public internet hosting. There is no privilege drop, no rate limiting, no TLS hardening for the public internet and no process manager.</li>
+          <li><strong>No ACME / Let's Encrypt:</strong> <code>--tls</code> makes a self-signed localhost certificate. It does not do domain validation, ACME challenges or renewal. Self-signed certificates stay local and other machines do not trust them unless you add the certificate yourself.</li>
+          <li><strong>No HTTP/2:</strong> HTTPS speaks HTTP/1.1 only. curl offers <code>h2,http/1.1</code> and the server selects <code>http/1.1</code>.</li>
+          <li><strong>No compression for ranges:</strong> a range response is never gzipped; only whole compressible responses are compressed, and only when the client asks for gzip.</li>
+          <li><strong>No caching proxy:</strong> this is an origin file server. It does not proxy another server, cache upstream responses, or rewrite headers from a backend.</li>
+          <li><strong>No virtual hosts:</strong> one served folder and one host/port per process. The Host header does not select a site.</li>
+          <li><strong>No CGI / no dynamic routes:</strong> it serves files only. There is no script execution, no server-side includes, no PHP/CGI and no route handler. Use a Velith program with <code>std/http</code> for dynamic routes.</li>
+          <li><strong>No process manager:</strong> one foreground process. Run it under your own supervisor if you need restarts or background service management.</li>
+          <li><strong>Single-threaded poll loop:</strong> one event loop serves all clients, so one slow client can hold the loop. <code>velith serve</code> uses Node's single-threaded event loop; the Velith <code>std/http</code> servers use one <code>net::poll</code> loop and read up to 8 KiB per ready event. A slow client can hold a slot until the 5 s timeout.</li>
+          <li><strong>No directory listing:</strong> listings are off by default and there is no flag to turn them on. Directory requests use <code>--index</code> or return 404. If you ever add a listing, escape every file name and never follow <code>..</code>.</li>
+          <li><strong>No auth:</strong> no passwords, tokens, client certificates, IP allow-lists or access control. Anyone who can reach the port can read every file in the folder.</li>
+          <li><strong>Native only:</strong> <code>--wasm</code> and <code>--target wasm</code> fail with <code>E0401</code>. The Velith <code>std/http</code> keep-alive server is also native only (Wasm fails with <code>E0401</code>).</li>
+        </ul>
+        <p class="app-hint"><strong>Companion pages:</strong> <a href="https-server.html">HTTPS server</a>, <a href="https.html">HTTPS client</a>, <a href="tls.html">TLS 1.3</a>, <a href="server.html">HTTP server</a>, <a href="index.html">Demos</a>.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith serve · static files over local HTTP or HTTPS · keep-alive in std/http · honest limits</span>
+        <span><a href="https-server.html">HTTPS server</a> · <a href="https.html">HTTPS client</a> · <a href="tls.html">TLS 1.3</a> · <a href="server.html">HTTP server</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

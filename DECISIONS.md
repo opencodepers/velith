@@ -2,6 +2,96 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0067: Keep-alive in std/http, static `velith serve`, path safety and the light-theme code-block fix (v0.43.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/http.vel`,
+`stdlib/net.vel`, `compiler/src/net.ts`, `compiler/src/codegen_c.ts`,
+`compiler/src/c_runtime.ts`, `compiler/src/serve.ts`,
+`compiler/src/cli.ts`, `scripts/test_serve.mjs`, `scripts/check_site.mjs`,
+`docs/style.css`, `docs/serve.html`, `examples/serve-site/`,
+`docs/assets/serve-local-https.png`, and spec chapter 20 plus chapters
+06/07/13/14.
+
+Reason: a folder should become a local website with one command, and a real
+local HTTPS site should not open a new TCP/TLS connection for every file.
+Before the feature, a real visual bug on the live Pages site made every
+`.code-block` a solid black rectangle in light theme.
+
+Visual bug decision: the root cause was CSS cascade specificity:
+`.tool-page code` (0,1,1) beat the block rule (0,1,0), so computed code colour
+was `rgb(20,20,23)` on `rgb(10,10,13)`. `docs/style.css` now has
+`.tool-page .code-block code { color: #E9E6DE }` after the page code rule.
+`scripts/check_site.mjs` resolves the static CSS cascade for every page with a
+`.code-block`, tests both themes and requires a contrast ratio of at least 4.5
+(2129 checks pass). Mobile spacing was tightened with a late
+`@media (max-width:520px)` block for cards, hints, notes and code blocks; the
+390 px page height dropped from 8291 to 7108 px and page scrollWidth stayed
+375 px. Before/after screenshots were taken and looked at.
+
+Keep-alive decision: keep-alive is the default in both `http::server` and
+`http::https_server`. Requests are served one after another on one connection
+with no pipelining; responses send `connection: keep-alive`, a client
+`Connection: close` is honored, and an idle connection closes after 5 s. The
+64-connection cap and the plain 503/HTTPS close behavior stay. Responses use
+`Content-Length`; a handler that sets `transfer-encoding: chunked` gets
+chunked framing, and HEAD gets headers without a body. Malformed requests
+return a JSON 400 and log `http: malformed request: ...` or
+`https: malformed request: ...`, never a panic. `server_once` and
+`https_server_once` keep the old one-request-per-connection path;
+`examples/server` uses `server_once` so the v0.34 HTTP transcript and
+connection-cap checks stay valid. SIGINT/SIGTERM close open connections and
+the listener: the C runtime installs a signal handler on `listen`, `net::poll`
+returns early when interrupted, and `std/net::interrupted()` lets both serve
+loops shut down cleanly; the Node `velith serve` command tracks sockets and
+destroys them on SIGINT/SIGTERM.
+
+Serve decision: `velith serve [dir]` lives in `compiler/src/serve.ts` and runs
+on Node's native http/https servers with `keepAliveTimeout = 5000`. It is
+native only and rejects `--wasm` / `--target wasm` with `E0401`. Flags:
+`--port` 8080, `--host` 127.0.0.1, `--tls`, `--cert`, `--key`, `--index`
+index.html, `--no-index`, `--gzip`, `--log` (request logs are on by default,
+the flag is accepted explicitly), `--quiet` and `--cors` (off). With `--tls`
+and no cert/key it generates `.velith/cert.pem` and `.velith/key.pem` with
+`generateSelfSignedCert` from `compiler/src/cert.ts` (same code path as
+`velith cert`), reuses both when they already exist, prints the leaf SHA-256
+computed from the certificate DER and the exact `curl --cacert .velith/cert.pem
+https://localhost:<port>/` line. Paths are refused before touching the
+filesystem for non-`/` targets, literal or encoded `..`, encoded slashes
+`%2f`/`%5c`, NUL/`%00`, backslashes, invalid percent-encoding, and symlinks
+whose real path escapes the root; the response is 400 with a clear message.
+Directory listings are not implemented; directory requests use `--index` or
+return 404 with the site's `404.html`. Responses carry MIME types for the
+listed static types, ETag and Last-Modified, 304 for If-None-Match or
+If-Modified-Since, HEAD without a body, single Range 206/416, 405 for other
+methods, and OPTIONS 204 only with `--cors`. Gzip is applied only with
+`--gzip`, only for compressible types, only when the client accepts gzip,
+never for ranges, with `Vary: Accept-Encoding`, and the log records the saved
+bytes; log lines contain method, path (query stripped), status, bytes,
+duration and `tls=yes|no`, with no headers or query values.
+
+Verification decision: `scripts/test_serve.mjs` (`npm run test:serve`, in
+`npm test`) uses real child `velith serve` processes on loopback and real Node
+http/https clients: **127 checks, 0 failed**, including keep-alive reuse on one
+socket (same client port and reused socket), generated TLS certificate and
+matching leaf fingerprint, HTTPS keep-alive, raw/encoded traversal attempts
+and an escaping symlink, gzip on/off/ranges/non-compressible types, the 5 s
+idle timeout and SIGINT closing an open connection. `examples/serve-site/`
+holds the real site and `transcript.txt` (2026-12-22: start log, curl -sv
+showing ALPN http/1.1 and keep-alive, curl -I 304, curl -r 0-99 206, traversal
+400, gzip 1448->781 46% saved, SIGINT shutdown); the browser screenshot
+`docs/assets/serve-local-https.png` was captured from the real HTTPS server
+through the preview-port proxy and viewed. Existing `test:http` (97
+assertions) and `test:httpsserver` (66 checks) still pass; a real TLS 1.3
+curl session reused one connection for two requests and SIGINT shut the
+HTTPS server down cleanly. Honest limits: not verified in CI because the
+token lacks workflow scope; Windows/macOS builds were not run; self-signed
+certificates stay local; the v0.41 badssl alert-40 caveat remains (badssl.com
+refuses TLS 1.3 before ServerHello, so those rows prove handshake refusal,
+not certificate rejection). `velith serve` is local-only: no ACME, HTTP/2,
+compression for ranges, caching proxy, virtual hosts, CGI, process manager,
+directory listing or auth, and its single-threaded event loop means one slow
+client can hold the loop.
+
 ## D-0066: HTTPS server, TLS 1.3 server, signing and local certificates (v0.42.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/sig.vel`,

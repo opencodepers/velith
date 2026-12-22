@@ -471,16 +471,18 @@ builds``.
 **Limits (on purpose):** one single-threaded poll loop (no threads, no thread
 pool, no multi-core server parallelism); bounded connections (64 open at
 once, a 65th gets a JSON 503); a slowloris client can still hold a slot until
-the read timeout (5 s without activity); no TLS; no async syntax (handlers are
-plain `fn(Request) -> Response`, no `async`/`await`, future or event-loop
-library); one request per connection (keep-alive is off; `connection: close`
-is always sent and the stream is closed after the response); no HTTP/1.1
-chunked bodies (request and response bodies use `content-length`); no
-WebSockets. Response writes for a completed request are blocking, so a client
-that stops reading a response can only delay the loop until the socket write
-timeout. There is also no cookie jar, session, auth, multipart upload,
-compression, HTTP/2 or redirect client. `std/http` is native only and the
-example server is not hardened for the public internet.
+the idle timeout (5 s without activity); no TLS in the plain server; no async
+syntax (handlers are plain `fn(Request) -> Response`, no `async`/`await`,
+future or event-loop library); keep-alive is the default since v0.43 (several
+sequential requests per connection, no pipelining; `server_once` keeps the
+old one-request-per-connection path with `connection: close`); no chunked
+request bodies (request and response bodies use `content-length`, except a
+handler-requested chunked response); no WebSockets. Response writes for a
+completed request are blocking, so a client that stops reading a response can
+only delay the loop until the socket write timeout. There is also no cookie
+jar, session, auth, multipart upload, compression, HTTP/2 or redirect client.
+`std/http` is native only and the example server is not hardened for the
+public internet.
 
 ### `examples/server/`
 
@@ -704,7 +706,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   sources, mirrors, signing and multiple versions of one package name remain
   planned.
 - `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
-- `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call (including `poll`, `read_bytes` and `write_all_bytes`) and `std/http` use fail with E0401. v0.40 adds byte-safe `read_bytes(fd, max)` / `write_all_bytes(fd, bytes)` for TLS records. Their limits are deliberate: single-threaded poll loop, bounded connections (64), a slowloris client can hold a slot until the read timeout, no TLS in `std/http`, no async syntax, one request per connection, no HTTP/1.1 chunked bodies, no WebSockets.
+- `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call (including `poll`, `read_bytes`, `write_all_bytes` and `interrupted`) and `std/http` use fail with E0401. v0.40 adds byte-safe `read_bytes(fd, max)` / `write_all_bytes(fd, bytes)` for TLS records; v0.43 adds `interrupted() -> Bool` for clean SIGINT/SIGTERM shutdown. Their limits are deliberate: single-threaded poll loop, bounded connections (64), a slowloris client can hold a slot until the idle timeout, no TLS in the plain server, no async syntax, keep-alive sequential requests by default since v0.43 (no pipelining; `server_once` restores one request per connection), no chunked request bodies, no WebSockets.
 - `std/tls_client` is native only (v0.40): a real TLS 1.3 client state machine over blocking `std/net` (ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished, application data, `close_notify`) offering only TLS 1.3, `TLS_AES_128_GCM_SHA256`, X25519 key_share, SNI for DNS names, ALPN `http/1.1` and schemes 0x0403/0x0807/0x0804/0x0401. Mandatory `std/x509` chain/hostname/validity checks against a caller PEM/DER trust store, `std/sig` CertificateVerify verification, fail-closed protocol checks, X25519 HRR handled and unsupported HRR groups/KeyUpdate refused. `npm run test:tlsclient` checks 152 assertions against real Node TLS 1.3 servers (native only, skips cleanly in Wasm-only runs); on Wasm TLS networking gives E0401. Limits: no public internet server tests yet, no `https://` in `std/http`, no CRL/OCSP, no P-384/P-521 or SHA-384/512 TLS schemes, no KeyUpdate rotation, no PSK/0-RTT, no client certificates, no IPv6 server_name, one blocking connection at a time, no AES-GCM usage limits. See `docs/tls.html#client`.
 - `std/crypto` is pure Velith on C and Wasm for SHA-256, HMAC-SHA256, constant-time compare, base64, hex, X25519, AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256; `random_bytes` is native only (`/dev/urandom`, limit 1 MiB) and gives E0401 on Wasm while `import std::crypto` still compiles. Limits: primitives only (the TLS handshake layer is `std::tls`, signatures `std::sig`, certificates/trust store `std::x509`, live handshake wiring `std::tls_client`), no ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt, no secure memory zeroing. Tested by `npm run test:crypto` (207 assertions) against published FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors; see `docs/crypto.html`.
 - `std/tls` is pure Velith on C and Wasm (no network) for the TLS 1.3 handshake layer: record layer with fail-closed sequence numbers and typed AEAD errors, SHA-256 key schedule, handshake message/extension codecs and transcript hash with HelloRetryRequest. Tested by `npm run test:tls` (181 assertions against RFC 8448 sections 3 and 5). Limits: no certificate parsing inside `std/tls`, no public-key signature verification inside `std/tls`, no trust store inside `std/tls`, no P-256 ECDH, PSK decode stub only, no KeyUpdate key rotation or AES-GCM usage limits, no sockets, no `https://` in `std/http`. The live client over `std/net` is `std/tls_client` v0.40. See `docs/tls.html`.
@@ -810,3 +812,67 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   wildcard issuance, no RSA signing; self-signed means other machines do not
   trust it). Certificate issuance is specified in
   [19-issuing-certificates.md](19-issuing-certificates.md).
+
+
+## Keep-alive and `velith serve` (v0.43.0, D-0067)
+
+- `std/net` gains `interrupted() -> Bool`: the C runtime installs SIGINT and
+  SIGTERM handlers at `net::listen`, makes `net::poll` return early when a
+  signal arrives, and `std/http`'s plain and HTTPS serve loops close all open
+  clients and the listener, returning `Ok(true)`. Both servers now default to
+  keep-alive: several sequential requests on one connection, no pipelining,
+  `connection: keep-alive`, client `Connection: close` honored, 5 s idle
+  timeout, 64-connection cap, `Content-Length` or chunked framing, JSON 400
+  plus a clear `malformed request` log line on bad input. `server_once` and
+  `https_server_once` preserve one request per connection. On Wasm every
+  socket call, including `interrupted`, fails with E0401 naming the native
+  target.
+- `velith serve [dir]` is a new native-only CLI command in
+  `compiler/src/serve.ts`, wired in `compiler/src/cli.ts`; `--wasm` and
+  `--target wasm` fail with E0401. Flags: `--port` (8080), `--host`
+  (127.0.0.1), `--tls`, `--cert`, `--key`, `--index` (index.html),
+  `--no-index`, `--gzip`, `--log`, `--quiet`, `--cors` (off). `--tls` with no
+  cert/key generates `.velith/cert.pem` and `.velith/key.pem` with the
+  `velith cert` code path (or reuses both when present), prints the leaf
+  SHA-256 fingerprint computed from the certificate DER and the exact
+  `curl --cacert .velith/cert.pem https://localhost:<port>/` command.
+- Serving rules: paths resolve against the root; raw `..`, encoded `%2e%2e`,
+  encoded slashes `%2f`/`%5c`, NUL/`%00`, literal backslashes, invalid
+  percent-encoding and symlinks escaping the root return 400 with a clear
+  message; missing files return 404 using the site `404.html`; directory
+  listings are never generated and `--no-index` disables the index file.
+  MIME types cover html/htm, css, js/mjs, json, wasm, svg, png, jpg/jpeg,
+  webp, ico, woff2, txt, md and pem (octet-stream otherwise). ETag,
+  Last-Modified, If-None-Match/If-Modified-Since 304 without a body, HEAD with
+  identical headers and no body, single Range 206 with Content-Range and 416
+  with `Content-Range: bytes */size`, 405 with Allow for other methods, and
+  OPTIONS 204 only with `--cors`. `--gzip` only compresses compressible types
+  when the client sends `Accept-Encoding: gzip`, sends `Vary: Accept-Encoding`,
+  never compresses ranges or png/jpg/webp/ico/woff2, and logs the saving
+  (`gzip=1448->781 (46% saved)`). Each request log line has method, path
+  without query values, status, bytes, duration and `tls=yes|no`; `--quiet`
+  suppresses logs and `--log` explicitly enables them.
+- Tests and proof: `scripts/test_serve.mjs` (`npm run test:serve`, 127 checks,
+  in `npm test`) starts real `velith serve` processes on loopback and uses
+  real Node http/https clients for 200, 404 page, 405, HEAD, 304 after ETag
+  and If-Modified-Since, 206/416, keep-alive reuse on one socket (same client
+  port, reused socket, `connection: keep-alive`), gzip on/off/ranges,
+  traversal attempts (raw `..`, `%2e%2e`, encoded slash, NUL, backslash,
+  escaping symlink), CORS, `--quiet`, generated TLS certificate with matching
+  leaf fingerprint, HTTPS keep-alive, 5 s idle timeout closing the socket,
+  SIGINT closing an open connection, and `--wasm` E0401. `examples/serve-site/`
+  holds the real site and `transcript.txt` (2026-12-22: start log, curl -sv
+  showing ALPN http/1.1/using HTTP/1.x and Connection: keep-alive, curl -I
+  304, curl -r 0-99 206, traversal 400, gzip saving, SIGINT shutdown).
+  `docs/serve.html` shows the commands, flags table, keep-alive change, path
+  rules, screenshot `docs/assets/serve-local-https.png`, transcript, tests and
+  what it is not. Honest limits: local only, no ACME/Let's Encrypt, no HTTP/2,
+  no compression for ranges, no caching proxy, no virtual hosts, no CGI, no
+  process manager, single-threaded event loop so one slow client can hold the
+  loop, no directory listing, no auth; self-signed certificates stay local.
+  Not verified: CI push (token lacks workflow scope), Windows/macOS builds;
+  the v0.41 badssl alert-40 caveat remains (badssl.com refuses TLS 1.3 before
+  ServerHello, so live negative rows prove handshake refusal, not certificate
+  rejection). HTML visual fix: `.code-block` code colour in light theme is
+  enforced by a cascade-aware contrast check in `scripts/check_site.mjs`
+  (>= 4.5, 2129 checks).

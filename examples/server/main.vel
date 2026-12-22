@@ -118,7 +118,7 @@ fn main() {
         push(todos, item)
         return http::json_response(201, item)
     }
-    let srv = http::server(configured_host(), configured_port())
+    let srv = http::server_once(configured_host(), configured_port())
     srv.route("GET", "/health", health)
     srv.route("GET", "/todos", list_todos)
     srv.route("POST", "/todos", create_todo)
