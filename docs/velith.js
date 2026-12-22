@@ -233,6 +233,9 @@
       print_str: function (ptr) {
         emit(readString(ptr));
       },
+      io_args: function () {
+        return buildStringList([]);
+      },
       str_f64: function (v) {
         return writeString(formatG(v));
       },

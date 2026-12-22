@@ -1,0 +1,50 @@
+# Velith specification
+
+This folder holds the design of the Velith language and its toolchain.
+Velith is in early development. Each file marks what is implemented and what
+is planned, with the phase number from [TASKS.md](../../TASKS.md).
+
+## Files
+
+| File | Contents |
+| --- | --- |
+| [01-overview.md](01-overview.md) | What Velith is, its goals, non-goals, target platforms and example programs |
+| [02-syntax.md](02-syntax.md) | Lexical rules, grammar, statements, expressions, precedence, built-ins, `assert` messages, `#[test]` attribute, entry point |
+| [03-types.md](03-types.md) | Type system, inference, coercions, error reporting, planned type features |
+| [04-memory.md](04-memory.md) | Memory model, safety, planned memory management, C ABI rules |
+| [05-concurrency.md](05-concurrency.md) | Planned async, tasks, threads, channels and the data-race rule |
+| [06-modules.md](06-modules.md) | Modules, imports, visibility and file layout |
+| [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, `velith run --wasm` and fallback, installers, diagnostics and planned tools |
+| [08-package-manager.md](08-package-manager.md) | Manifest, path/git/registry deps, `velith.lock`, `add`/`install`/`update`/`publish`/`search`/`info`, cache, git-backed index format and honest limits (v0.18) |
+| [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
+| [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |
+| [11-tensors.md](11-tensors.md) | `tensor` and `nn` modules, shape checks, reverse-mode autodiff, training example and benchmark |
+| [12-methods-and-functions.md](12-methods-and-functions.md) | Struct methods, enums as fields and list elements, function values, closures and `map`/`filter`/`fold` (v0.11) |
+| [13-apps-and-stdlib.md](13-apps-and-stdlib.md) | Stateful `web::on` closures, shared list state cells, string/list/math built-ins, stable sort and `std::text::Builder` (v0.12, v0.22) |
+| [14-cli-packages-and-native-stdlib.md](14-cli-packages-and-native-stdlib.md) | `velith.toml` projects, `velith new` templates, `velith init`, project-mode build/run, local path dependencies, `std/io`, `std/json` (byte-level parse/serialize v0.22), `std::text::Builder`, `byte_at`, the todo CLI and the Windows/no-compiler install branches (v0.13, v0.22, v0.26, v0.27) |
+| [15-browser-storage-fetch-timers.md](15-browser-storage-fetch-timers.md) | Browser storage, `web::fetch` callbacks with timeout, timers with cancel, budget persistence/reset, the live weather page and the playground `live` preset (v0.14) |
+| [16-error-handling.md](16-error-handling.md) | `Result<T, E>`, `Option<T>`, `?`, `unwrap`/`expect`/`panic`, fallible `parse_*`/`io`/`json`/`fetch` and the v0.15 migration notes |
+| [17-collections.md](17-collections.md) | `Map<K, V>` and `Set<T>` methods, key types, insertion order, Wasm memory, diagnostics and the v0.16 word-frequency demo |
+| [18-native-memory.md](18-native-memory.md) | C reference counting, cycle collector rule, what is freed and what is not, counting-allocator leak harness and the v0.17 stress numbers |
+
+## Status words used in this spec
+
+- **Implemented**: the compiler does this today and tests cover it.
+- **Planned (phase N)**: designed here, not built yet. The phase number is
+  the phase in which the work is scheduled.
+- **UNVERIFIED**: built or designed, but not tested on the real target.
+
+## The v0.1 core in one paragraph
+
+A Velith program is a set of `fn` declarations in a `.vel` file. It has the
+types `Int`, `Float`, `Bool`, `String` and `Unit`, local `let` and `var`
+bindings, `if`/`else`, `while`, `return`, `break`, `continue`, arithmetic and
+logic, function calls and the `print` built-in. Types are checked before the
+program runs. The compiler emits C99 for native builds and a WebAssembly
+binary for the web. The program starts at `fn main()`.
+
+## Changing this spec
+
+A change to this spec needs a note in [DECISIONS.md](../../DECISIONS.md) that
+says what changed and why. Code and spec must agree. If they differ, that is
+a bug.

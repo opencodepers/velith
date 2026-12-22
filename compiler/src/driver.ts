@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.26.0";
+export const VERSION = "0.27.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -209,7 +209,7 @@ export function parseVelithF64(s: string): number {
 export function instantiateWasm(
   bytes: Uint8Array,
   onPrint: (kind: PrintKind, text: string) => void,
-  options: { profile?: boolean } = {},
+  options: { profile?: boolean; args?: string[] } = {},
 ): WasmProgram {
   let instance: WebAssembly.Instance | null = null;
   const profile: WasmProfileStats = { gcMs: 0, hostCopyBytes: 0 };
@@ -310,6 +310,7 @@ export function instantiateWasm(
     print_f64: ((v: number): void => onPrint("Float", formatG(v))) as never,
     print_bool: ((v: number): void => onPrint("Bool", v !== 0 ? "true" : "false")) as never,
     print_str: ((ptr: number): void => onPrint("String", readString(ptr))) as never,
+    io_args: ((): number => buildStringList(options.args ?? [])) as never,
     str_f64: ((v: number): number => writeString(formatG(v))) as never,
     parse_i64: ((ptr: number): bigint => parseVelithI64(readString(ptr))) as never,
     parse_f64: ((ptr: number): number => parseVelithF64(readString(ptr))) as never,
@@ -500,8 +501,9 @@ export function runWasm(
 export function runWasmBytes(
   bytes: Uint8Array,
   onPrint: (kind: PrintKind, text: string) => void,
+  options: { args?: string[] } = {},
 ): number | bigint | void {
-  const program = instantiateWasm(bytes, onPrint);
+  const program = instantiateWasm(bytes, onPrint, options);
   const main = program.instance.exports.main as ((...args: unknown[]) => number | bigint | void) | undefined;
   if (!main) throw new Error("internal error: Wasm module has no main export");
   return main();

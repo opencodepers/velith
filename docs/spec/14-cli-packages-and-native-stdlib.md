@@ -1,6 +1,6 @@
 # 14. CLI projects, path dependencies and native standard library
 
-Status: **implemented in v0.13** (D-0036), updated through v0.26 (D-0050).
+Status: **implemented in v0.13** (D-0036), updated through v0.27 (D-0050, D-0051).
 This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
@@ -90,8 +90,14 @@ prints `Hello from <name>!`, and refuses a non-empty folder (E0407).
 Installation for Linux and macOS is `scripts/install.sh`: it downloads the
 release archive, checks Node.js 24 or newer, unpacks the compiler into
 `~/.velith/share/velith-<version>`, writes a `~/.velith/bin/velith` wrapper
-and prints the `PATH` line. The manual Windows steps are on `docs/start.html`
-and are UNVERIFIED.
+and prints the `PATH` line. The Windows installer is `scripts/install.ps1`:
+it downloads `velith-v<version>.zip`, checks Node.js 24 or newer, installs
+under `$HOME\.velith\share\velith-<version>`, writes a
+`$HOME\.velith\bin\velith.cmd` shim that works from cmd.exe and PowerShell,
+and prints the current-user PATH line. It is **UNVERIFIED-WINDOWS** (NOT
+TESTED on Windows yet); the manual steps and installer are on
+`docs/start.html`. `scripts/install.sh` also warns when no C compiler is
+found.
 
 ## Project mode and the CLI
 
@@ -104,7 +110,7 @@ folder or a parent folder.
 | `velith check` | Load the manifest project and type-check its entry file. |
 | `velith build` | Native binary to `dist/<name>` (or `-o <path>`). `dist/` is created when needed. |
 | `velith build --target wasm` | Wasm module to `dist/<name>.wasm`. |
-| `velith run` | Build for the host and run the entry file. Arguments after `--` reach the program's `io::args()`. |
+| `velith run [--wasm]` | Build for the host and run the entry file. Arguments after `--` reach the program's `io::args()`. Without a C compiler, plain `velith run` prints a note and falls back to Wasm; `--no-wasm-fallback` turns that off. `--wasm` always uses the Wasm back end and needs only Node.js. |
 | `velith emit-c` | Print generated C for the entry file. |
 | `velith run <file> -- args...` | Explicit file still works. The closest manifest is used for dependencies when one exists. |
 
@@ -172,7 +178,7 @@ E0401: ``the `io` module works only in native builds``.
 | `remove_file` | `(String) -> Unit` | Removes a file. Failure stops with a clear runtime error. |
 | `make_dir` | `(String) -> Unit` | Creates a folder and missing parents. |
 | `list_dir` | `(String) -> List<String>` | Folder entry names in sorted order (`.` and `..` are left out). |
-| `args` | `() -> List<String>` | Program arguments (`argv[1..]`). |
+| `args` | `() -> List<String>` | Program arguments (`argv[1..]`). On Wasm this is a host import: the CLI passes arguments after `--`, and the browser loader returns an empty list (v0.27). |
 | `env` | `(String) -> String` | Environment value, or `""` when unset. |
 | `read_line` | `() -> String` | One line from standard input without the line ending; `""` at end of input. |
 | `print` | `(String) -> Unit` | Writes the string to standard output with no added newline. |
@@ -351,9 +357,9 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   implemented in [08-package-manager.md](08-package-manager.md). Foreign
   sources, mirrors, signing and multiple versions of one package name remain
   planned.
-- `std/io` is native CLI only; Wasm programs get E0401.
+- `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
 - Path dependencies use local folders only.
 - `std/json` numbers are `Float`; the module has no file I/O (use native `std/json_file` for files; Wasm programs use `parse_text` on text). `serialize` has no pretty-print mode.
 - Missing object keys still return `Json::Null` (not `Option<Json>`), while
   parse failures now return `Err(String)` through `Result` (v0.15).
-- macOS, Windows, clang and iOS builds remain UNVERIFIED.
+- macOS, Windows, clang and iOS builds remain UNVERIFIED. The Windows installer `scripts/install.ps1` is UNVERIFIED-WINDOWS.

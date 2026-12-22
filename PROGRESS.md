@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.26.0).
+Last update: 2026-12-22 (v0.27.0).
 
 ## Current phase
 
@@ -99,10 +99,39 @@ table updated. v0.26 gives a beginner path from nothing to a running program:
 `velith new` with `cli`, `lib` and `web` templates, `--list`, exact next
 commands and refusal on non-empty folders; `scripts/install.sh` for Linux and
 macOS; a fixed one-screen `docs/start.html` with copyable commands and
-honest Windows manual steps.
+honest Windows manual steps. v0.27 adds a Windows installer
+(`scripts/install.ps1`, UNVERIFIED-WINDOWS), the no-compiler `velith run
+--wasm` path with automatic fallback and `io::args()` on Wasm, a fix for the
+spec page URLs, and Windows/no-compiler branches on `docs/start.html`.
 
 ## Done
 
+- v0.27.0: Windows installer, no-compiler run path and spec pages.
+  `scripts/install.ps1` mirrors `install.sh` for Windows: Node.js 24+ check,
+  `velith-v<version>.zip` download (or `VELITH_ARCHIVE`), install under
+  `$HOME\.velith\share\velith-<version>`, a `$HOME\.velith\bin\velith.cmd`
+  shim for cmd.exe and PowerShell, version check, no-compiler warning and
+  current-user PATH line. PowerShell was not available here, so it is
+  labelled UNVERIFIED-WINDOWS and NOT TESTED in docs and release notes; no
+  Windows transcript is claimed. `velith run --wasm` uses the existing Wasm
+  back end and prints the same output as native for the `cli` and `lib`
+  templates, passes arguments after `--`, and needs only Node.js. Plain
+  `velith run` catches E0402 when no C compiler is found, prints a clear note
+  and falls back to Wasm; `--no-wasm-fallback` disables the fallback and
+  shows the normal compiler error. Wasm now supports `io::args()` through an
+  `io_args` host import (Node passes program args; browser loader returns an
+  empty list); other `std/io` calls still fail with E0401 and help text
+  naming `io::args` as the Wasm-supported case. `docs/start.html` keeps the
+  fixed one-screen rail and design system with six steps: Linux/macOS
+  install, Windows installer (UNVERIFIED-WINDOWS / NOT TESTED), no-compiler
+  Wasm run, make a project, run it, browser. Spec pages: Pages source is
+  `main` + `/docs`, so the real live root is `/velith/spec/` where Jekyll
+  renders `.html` and serves `.md`; the old `/velith/docs/spec/` 404 was a
+  path-prefix error. Every chapter is mirrored under `docs/docs/spec/` so
+  both URL forms resolve. `v027.test.ts` adds 5 tests (292 total). README,
+  TASKS, PROGRESS, CHANGELOG, DECISIONS D-0051, spec 07/14, spec index,
+  `docs/packages.html` and the playground compiler bundle updated. Live
+  URLs and release assets are checked after deploy.
 - v0.26.0: beginner path and starter projects. `velith new <name>
   [--template cli|web|lib]` creates a folder with `velith.toml`, a formatted
   `src/main.vel` (or `src/lib.vel` for `lib`) and a README; the web template

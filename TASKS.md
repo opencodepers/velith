@@ -161,6 +161,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Release v0.25.0
 - [x] v0.26.0 beginner path: `velith new <name> [--template cli|web|lib]` and `velith new --list`; starter templates with manifest, entry, README, web `index.html` and `velith.js`, refusal on non-empty folders and exact next commands; `scripts/install.sh` for Linux/macOS; fixed one-screen `docs/start.html` with copyable commands and honest Windows manual steps; Start link next to Learn in site headers and README first-line link; `v026.test.ts` (5 tests), 287 tests total; README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0050/spec 07/14 updated; version 0.26.0 (v0.26)
 - [x] Release v0.26.0
+- [x] v0.27.0 Windows installer, no-compiler run path and spec pages: `scripts/install.ps1` with Node.js 24+ check, zip download, `$HOME\.velith\share\velith-<version>`, `velith.cmd` shim for cmd.exe/PowerShell and current-user PATH line (UNVERIFIED-WINDOWS; pwsh not available); `velith run --wasm` on the existing Wasm back end with same output as native for cli/lib, args after `--`, `io::args` host import, clear E0401 for other `std/io`, automatic fallback when no C compiler is found with a note and `--no-wasm-fallback`; spec chapters served at `/velith/spec/<chapter>.html` (Jekyll) and mirrored under `docs/docs/spec/` so the cited URLs work; `docs/start.html` six-step rail with Windows and no-compiler branches and honest UNVERIFIED-WINDOWS labels; `v027.test.ts` (5 tests), 292 tests total; README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0051/spec 07/14 updated; version 0.27.0 (v0.27)
+- [x] Release v0.27.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -173,6 +175,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [ ] Editor extension (VS Code)
 - [x] Package manager: manifest `velith.toml`, lockfile, path/git/registry sources, `add`/`remove`/`install`/`update`/`login`/`logout`/`publish`/`search`/`info`, git-backed test registry, real packages and site page (v0.13 manifest + path deps; v0.18 lockfile, registry, git, publish, add/install/update, packages page; v0.25 remove, dev-dependencies, login/logout, pre-releases, package tests before publish, lockfile v2 + migration). Still open: foreign sources and mirrors
 - [x] Starter projects and beginner path: `velith new` templates (`cli`, `lib`, `web`), `--list`, `scripts/install.sh`, `docs/start.html` (v0.26)
+- [x] Windows installer `scripts/install.ps1` (UNVERIFIED-WINDOWS) and no-compiler `velith run --wasm` with automatic fallback and Wasm `io::args()` (v0.27)
 - [x] Real CLI app in Velith (`examples/todo/`, v0.13)
 
 ## Phase 3: Web and desktop targets

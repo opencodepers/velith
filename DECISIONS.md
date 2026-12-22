@@ -2,6 +2,52 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0051: Windows installer, no-compiler Wasm run path and spec publishing (v0.27.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `scripts/install.ps1`,
+`compiler/src/cli.ts`, `compiler/src/codegen_wasm.ts`,
+`compiler/src/driver.ts`, `demos/velith.js`, `docs/start.html`,
+`docs/docs/spec/`, `compiler/tests/v027.test.ts`, `README.md`,
+`docs/spec/07-toolchain.md` and
+`docs/spec/14-cli-packages-and-native-stdlib.md`.
+
+- **Windows installer:** `scripts/install.ps1` mirrors `scripts/install.sh`
+  for Windows: Node.js 24 or newer check, `velith-v<version>.zip` download
+  (or `VELITH_ARCHIVE` local file), extraction and install under
+  `$HOME\.velith\share\velith-<version>`, a `$HOME\.velith\bin\velith.cmd`
+  shim that works from cmd.exe and PowerShell, version check, no-compiler
+  warning and the current-user PATH line. PowerShell was not installed in
+  this environment, so the script is **UNVERIFIED-WINDOWS** and marked NOT
+  TESTED in docs and release notes; no Windows transcript is claimed.
+- **No-compiler path:** `velith run --wasm` builds with the existing
+  `generateWasm` backend and executes with `instantiateWasm`/`runWasmBytes`,
+  printing every line exactly as the native path does for the `cli` and `lib`
+  templates and passing arguments after `--`. Plain `velith run` catches
+  E0402 (no C compiler) from the native path, prints a clear note and falls
+  back to Wasm; `--no-wasm-fallback` disables the fallback. Compile errors
+  and runtime errors are not hidden.
+- **Wasm `std/io`:** Wasm supports `io::args()` through a new `env.io_args`
+  host import returning a `List<String>` (Node CLI passes program arguments,
+  the browser loader returns an empty list). All other `std/io` calls still
+  fail with E0401 before codegen, with help text that names files, stdin and
+  environment as native-only and `io::args` as the Wasm-supported case.
+  The playground bundle is rebuilt so browser compilation matches.
+- **Spec pages:** GitHub Pages is configured with source branch `main`, path
+  `/docs`, legacy build. The cited `/velith/docs/spec/...` URLs were 404
+  because the site root is `docs/`; the real live URL is `/velith/spec/...`
+  where Jekyll renders `*.md` to `*.html` (and also serves raw `.md`). No
+  `.nojekyll` is added; that would stop Jekyll rendering `.html`. To make the
+  cited URLs work too, `docs/docs/spec/` mirrors every chapter, so both
+  `/velith/spec/<chapter>.html` and `/velith/docs/spec/<chapter>.md|html`
+  load readable content. All chapters are checked from outside after deploy.
+- **Getting started:** `docs/start.html` keeps the fixed one-screen rail and
+  design system, now with six steps: Linux/macOS install, Windows installer
+  (UNVERIFIED-WINDOWS / NOT TESTED), no-compiler Wasm run, make a project,
+  run it, browser. Copy buttons and honest labels are kept.
+- **Limits:** CI remains BLOCKED; macOS, Windows, clang and iOS remain
+  UNVERIFIED; PowerShell was unavailable so the Windows installer is
+  UNVERIFIED-WINDOWS; GPU remains BLOCKED.
+
 ## D-0050: Starter projects and the five-minute beginner path (v0.26.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/new.ts`,

@@ -1686,6 +1686,11 @@ for (const needle of [
   for (const needle of [
     "velith new hello",
     "velith run",
+    "velith run --wasm",
+    "velith run --wasm -- Velith",
+    "--no-wasm-fallback",
+    "scripts/install.ps1",
+    "UNVERIFIED-WINDOWS",
     "velith new --list",
     "velith new hello-web --template web",
     "velith build --target wasm",

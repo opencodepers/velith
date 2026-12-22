@@ -77,6 +77,7 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   web_clear_timeout: { params: [I64], results: [] },
   web_clear_interval: { params: [I64], results: [] },
   web_paste_text: { params: [I32], results: [] },
+  io_args: { params: [], results: [I32] },
 };
 
 const PRINT_IMPORTS: Partial<Record<IrType, { name: string; params: number[]; results: number[] }>> = {
@@ -2562,7 +2563,12 @@ function rejectUnsupported(mod: IrModule): void {
         for (const a of e.args) checkExpr(a);
         return;
       case "io":
-        throw err("E0401", "the `io` module works only in native builds", e.pos, 1, "build or run this program with the default native target (std/io reads files and stdin)");
+        if (e.op === "args") {
+          ensure(e.type, e.pos);
+          for (const a of e.args) checkExpr(a);
+          return;
+        }
+        throw err("E0401", "the `io` module works only in native builds", e.pos, 1, "build or run this program with the default native target (std/io reads files, stdin and environment variables; the Wasm backend supports only io::args)");
     }
   };
   const checkBlock = (b: IrBlock): void => {
@@ -5351,6 +5357,10 @@ class WasmFunction {
         return;
       }
       case "io":
+        if (e.op === "args") {
+          this.callImport("io_args");
+          return;
+        }
         throw new Error("internal error: io call reached the Wasm back end");
       case "web": {
         if (e.op === "fetch") {
@@ -5832,6 +5842,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
         for (const a of e.args) scanExpr(a);
         return;
       case "io":
+        if (e.op === "args") extraImports.add("io_args");
         visitType(e.type);
         for (const a of e.args) scanExpr(a);
         return;
