@@ -115,6 +115,20 @@
       <div class="bm-table-wrap"><div id="bm-native"><div class="bm-empty">Loading benchmark data...</div></div></div>
     </section>
 
+    <section class="bm-card" aria-labelledby="bm-compare-title">
+      <h2 id="bm-compare-title">Before and after v0.22.0</h2>
+      <p class="bm-sub">Velith native runtime on the same programs, flags and machine: the v0.21.0 baseline against this v0.22.0 run. Lower is faster. C and Node.js programs were not tuned for this turn and are shown from the same v0.22.0 run for context.</p>
+      <div class="bm-table-wrap"><table class="bm-table"><thead><tr><th>Task</th><th>v0.21.0 Velith</th><th>v0.22.0 Velith</th><th>Change</th><th>C · v0.22.0 run</th><th>Node · v0.22.0 run</th></tr></thead><tbody>
+        <tr><td>Matrix multiply</td><td>269.25 ms</td><td>256.33 ms</td><td>-12.92 ms (-4.8%)</td><td>90.23 ms</td><td>124.69 ms</td></tr>
+        <tr><td>Map-heavy word frequency</td><td>378.01 ms</td><td>374.89 ms</td><td>-3.12 ms (-0.8%)</td><td>131.19 ms</td><td>269.52 ms</td></tr>
+        <tr><td>String build and join</td><td>83.57 ms</td><td>77.35 ms</td><td>-6.22 ms (-7.4%)</td><td>41.56 ms</td><td>83.25 ms</td></tr>
+        <tr><td>List sort</td><td>825.98 ms</td><td>7.11 ms</td><td>-818.87 ms (-99.1%, 116x faster)</td><td>4.72 ms</td><td>38.99 ms</td></tr>
+        <tr><td>Recursion: Fibonacci</td><td>612.55 ms</td><td>454.44 ms</td><td>-158.11 ms (-25.8%)</td><td>152.27 ms</td><td>945.25 ms</td></tr>
+        <tr><td>JSON parse</td><td>1197.54 ms</td><td>73.57 ms</td><td>-1123.97 ms (-93.9%, 16.3x faster)</td><td>1.28 ms</td><td>23.65 ms</td></tr>
+      </tbody></table></div>
+      <p class="bm-sub">These are still one machine's numbers, measured as the median of three whole-process runs; they are not a general claim about Velith, C or Node.js. The C and Node.js programs did not change this turn, so changes in those columns are run-to-run variation; the unchanged <code>fib</code> source shows the same variance. The list sort change comes from replacing insertion sort with stable bottom-up merge sort; the JSON change comes from byte-level scanning with <code>std::text::Builder</code> instead of per-character strings.</p>
+    </section>
+
     <section class="bm-card" aria-labelledby="bm-wasm-title">
       <h2 id="bm-wasm-title">WebAssembly, kept separate</h2>
       <p class="bm-sub">The same Velith benchmark sources compiled to WebAssembly. Shown separately from the native comparison: no Wasm runtime or memory number is claimed here, and Wasm is not compared to C.</p>
@@ -124,12 +138,12 @@
     <section class="bm-card" aria-labelledby="bm-why-title">
       <h2 id="bm-why-title">Why Velith is slower where it is</h2>
       <ul class="bm-notes">
-        <li><strong>List sort:</strong> Velith's built-in <code>sort</code> is an insertion sort in the runtime, O(n²) on random data. C uses <code>qsort</code> and Node uses TimSort, both O(n log n). This is the largest gap and it is a runtime implementation choice, not a property of the language.</li>
-        <li><strong>JSON parse:</strong> Velith's <code>std::json</code> builds a full <code>Json</code> tree and allocates strings through <code>char_at</code>; Node uses native <code>JSON.parse</code>. The C number is not a like-for-like library comparison: it is a compact hand-written streaming parser for this document shape, kept only as a floor for the same file and checksum.</li>
+        <li><strong>List sort:</strong> since v0.22 <code>sort</code> and <code>sort_by</code> are stable O(n log n) merge sorts on C and Wasm, so the old O(n²) gap is gone: Velith is close to C <code>qsort</code> here and faster than Node on this workload.</li>
+        <li><strong>JSON parse:</strong> since v0.22 <code>std::json</code> scans bytes with <code>byte_at</code> and builds text with <code>std::text::Builder</code>, but it still builds a full typed <code>Json</code> tree with per-string allocations; Node uses its native <code>JSON.parse</code>. The C number is not a like-for-like library comparison: it is a compact hand-written streaming parser for this document shape, kept only as a floor for the same file and checksum, not a general JSON library.</li>
         <li><strong>Matrix multiply:</strong> Velith computes the same i-j-k dot products over <code>List&lt;Float&gt;</code> with bounds-checked indexing; C gets flat <code>double</code> arrays under <code>gcc -O2</code>. The gap is roughly the cost of the general list representation and index checks.</li>
         <li><strong>Word frequency:</strong> Velith's general <code>Map&lt;String, Int&gt;</code> is compared with a tiny open-addressing C table that reuses a stack buffer for keys. Velith still finishes ahead of Node's <code>Map</code> here.</li>
         <li><strong>Recursion:</strong> Naive Fibonacci is dominated by call overhead. Velith is slower than C and faster than Node on this workload.</li>
-        <li><strong>String build and join:</strong> Building a list of short strings and joining once is close to C and Node; no repeated string concatenation is hidden inside the measured loop.</li>
+        <li><strong>String build and join:</strong> the benchmark builds a list of short strings and joins once, which is close to C and Node; no repeated whole-string concatenation is hidden inside the measured loop. v0.22 adds <code>std::text::Builder</code> for code that does build strings in loops, and the JSON code, tensor helper and demo string loops now use it.</li>
       </ul>
     </section>
 

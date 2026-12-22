@@ -273,7 +273,16 @@ typedef struct {
 
 #define VEL_STR_HDR(s) ((Vel_Obj*)((char*)(s) - sizeof(Vel_Obj)))
 
+/* One-entry cache for byte_at: strings are immutable and freed memory clears
+   the entry, so a scan of the same string costs one strlen plus O(1) per byte. */
+static const char* vel_byte_cache_s = NULL;
+static int64_t vel_byte_cache_len = -1;
+
 static void vel_str_free_obj(Vel_Obj* o) {
+    if ((char*)o + sizeof(Vel_Obj) == vel_byte_cache_s) {
+        vel_byte_cache_s = NULL;
+        vel_byte_cache_len = -1;
+    }
     VEL_FREE(o);
 }
 
@@ -681,6 +690,16 @@ static const char* vel_str_lower(const char* s) {
     return out;
 }
 
+static int64_t vel_str_byte_at(const char* s, int64_t i) {
+    if (i < 0) return -1;
+    if (s != vel_byte_cache_s) {
+        vel_byte_cache_s = s;
+        vel_byte_cache_len = (int64_t)strlen(s);
+    }
+    if (i >= vel_byte_cache_len) return -1;
+    return (int64_t)(unsigned char)s[i];
+}
+
 static int64_t vel_str_index_of(const char* s, const char* sub) {
     const char* p = strstr(s, sub);
     return p ? (int64_t)(p - s) : -1;
@@ -820,19 +839,47 @@ static bool vel_sort_less(const void* a, const void* b, int kind) {
 
 static Vel_List vel_list_sorted(Vel_List h, int kind) {
     Vel_List out = vel_list_copy(h);
-    char* data = (char*)out->data;
-    char* key = (char*)VEL_ALLOC((size_t)out->elem_size);
-    if (!key) vel_oom();
-    for (int64_t i = 1; i < out->len; i++) {
-        memcpy(key, data + i * out->elem_size, (size_t)out->elem_size);
-        int64_t j = i - 1;
-        while (j >= 0 && vel_sort_less(key, data + j * out->elem_size, kind)) {
-            memcpy(data + (j + 1) * out->elem_size, data + j * out->elem_size, (size_t)out->elem_size);
-            j--;
+    int64_t n = out->len;
+    if (n > 1) {
+        size_t es = (size_t)out->elem_size;
+        char* data = (char*)out->data;
+        char* tmp = (char*)VEL_ALLOC(es * (size_t)n);
+        if (!tmp) vel_oom();
+        for (int64_t width = 1; width < n; width *= 2) {
+            for (int64_t start = 0; start < n; start += width * 2) {
+                int64_t mid = start + width;
+                if (mid > n) mid = n;
+                int64_t end = start + width * 2;
+                if (end > n) end = n;
+                int64_t i = start;
+                int64_t j = mid;
+                int64_t k = start;
+                while (i < mid && j < end) {
+                    /* Stable: take the right item only when it is strictly less. */
+                    if (vel_sort_less(data + j * (int64_t)es, data + i * (int64_t)es, kind)) {
+                        memcpy(tmp + k * (int64_t)es, data + j * (int64_t)es, es);
+                        j++;
+                    } else {
+                        memcpy(tmp + k * (int64_t)es, data + i * (int64_t)es, es);
+                        i++;
+                    }
+                    k++;
+                }
+                while (i < mid) {
+                    memcpy(tmp + k * (int64_t)es, data + i * (int64_t)es, es);
+                    i++;
+                    k++;
+                }
+                while (j < end) {
+                    memcpy(tmp + k * (int64_t)es, data + j * (int64_t)es, es);
+                    j++;
+                    k++;
+                }
+            }
+            memcpy(data, tmp, es * (size_t)n);
         }
-        memcpy(data + (j + 1) * out->elem_size, key, (size_t)out->elem_size);
+        VEL_FREE(tmp);
     }
-    VEL_FREE(key);
     return out;
 }
 

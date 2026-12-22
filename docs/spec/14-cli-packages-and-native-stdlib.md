@@ -75,7 +75,7 @@ project, a module name resolves in this order:
 2. An exact dependency package name: the dependency's manifest entry file.
 3. A plain module name found in each dependency's entry folder (and its
    dependencies) in load order.
-4. A standard library module (`tensor`, `nn`, `json`).
+4. A standard library module (`tensor`, `nn`, `json`, `text`).
 5. The built-in `io` module.
 
 `import greet` loads the entry file of a dependency named `greet`.
@@ -92,6 +92,9 @@ Standard module spellings:
   `stdlib/json.vel` with default alias `json`. Calls work as
   `json::parse(...)` or `std::json::parse(...)`.
 - `import std::json as j` gives alias `j`.
+- `import std::text`, `import std/text` and `import text` load
+  `stdlib/text.vel` with default alias `text` (v0.22). Calls work as
+  `text::Builder` or `std::text::Builder`.
 
 The linter treats all of these spellings as the import for W0501 unused
 import checks, and marks the import used by either the short or full path.
@@ -156,6 +159,42 @@ backslashes and control characters, and keeps object fields in list order.
 `\f`, `\n`, `\r`, `\t` and `\uXXXX` with surrogate pairs), numbers, `true`,
 `false` and `null`. It rejects trailing commas, leading zeros, bad escapes,
 lone surrogates, missing colons and extra text after the value.
+
+Since v0.22 parse and serialize work over the UTF-8 bytes with `byte_at`
+instead of allocating a string per character. `parse` computes the byte length
+once, scans runs of unescaped string text into `std::text::Builder`, and
+accumulates each number token in a `Builder` before `parse_float`. `serialize`
+writes every value, key and escape directly into one `Builder` and calls
+`to_string()` once. The public functions, `Json` enum, error messages and
+`Result` behaviour are unchanged.
+
+`std::text` (v0.22, `stdlib/text.vel`) is a small builder used by `json`,
+`tensor` and the demos:
+
+```vel
+import std::text
+
+let b = text::Builder { parts: [] }
+b.push("item-")
+b.push_int(42)
+b.push_char("!")
+let s = b.to_string()   // "item-42!"
+let n = b.length()      // 8 bytes in the parts
+```
+
+| Method | Signature | Behaviour |
+| --- | --- | --- |
+| `push` | `(String) -> Unit` | Appends a whole string part without copying the earlier parts. |
+| `push_char` | `(String) -> Unit` | Appends one character string (`""` is ignored). |
+| `push_int` | `(Int) -> Unit` | Appends `from_int(n)`. |
+| `push_float` | `(Float) -> Unit` | Appends `from_float(n)`. |
+| `to_string` | `() -> String` | Joins all parts once with `join(parts, "")`. |
+| `length` | `() -> Int` | Sum of the byte lengths of the parts. |
+
+`byte_at(s, i)` is a low-level built-in added in v0.22: it returns the UTF-8
+byte (0-255) at byte index `i`, or `-1` when `i` is negative or out of range.
+It works on C and Wasm and costs O(1) per byte on Wasm; callers that scan a
+string should read `len(s)` once and check indices against it.
 
 | Function | Signature | Behaviour |
 | --- | --- | --- |

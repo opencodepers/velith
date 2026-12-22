@@ -2,6 +2,79 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0046: Stable merge sort, text Builder and byte-level JSON (v0.22.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `compiler/src/c_runtime.ts`,
+`compiler/src/codegen_c.ts`, `compiler/src/codegen_wasm.ts`,
+`compiler/src/checker.ts`, `compiler/src/ir_builder.ts`,
+`compiler/src/driver.ts`, `demos/velith.js`, `stdlib/text.vel`,
+`stdlib/json.vel`, `compiler/src/modules.ts`, `stdlib/tensor.vel`,
+`demos/wordfreq.vel`, `demos/train.vel`, `demos/sheets_engine.vel`,
+`docs/benchmarks.html`, `docs/benchmarks-data.js` and
+`compiler/tests/v022.test.ts`.
+
+**Why.** The v0.21.0 benchmarks showed two causes that were implementation
+choices, not language properties: `sort` was an O(n²) insertion sort
+(826 ms vs C 4.8 ms and Node 41 ms), and `std::json` walked text with
+`char_at`, allocating a string per character (1,198 ms vs Node 22.6 ms).
+String building in loops also concatenated repeatedly in demos and stdlib.
+
+**Sorting.** `sort` and `sort_by` are stable O(n log n) bottom-up merge sorts
+on both back ends. C `sort` runs in `vel_list_sorted` over raw list slots and
+`sort_by` is inlined C code; Wasm `sort_by` is inline Wasm bytecode over raw
+8-byte slots and `sort` uses an explicit stable merge sort in the JS host
+runtime (`driver.ts` / `demos/velith.js`). A temporary raw buffer is allocated
+with `alloc`/`VEL_ALLOC` and freed without touching element reference counts.
+The merge takes the right item only when `less(right, left)` is true, so equal
+keys stay in input order. The existing `v0.12` stability test stays green and
+`v022.test.ts` checks 200,000-element mixed, already-sorted and reverse-sorted
+lists plus stable `sort_by` on sorted and reverse-sorted keys on C and Wasm.
+
+**Text Builder.** `stdlib/text.vel` defines `Builder { parts: List<String> }`
+with `push`, `push_char`, `push_int`, `push_float`, `to_string` and `length`.
+The methods append to the shared list handle and `to_string` calls `join` once,
+so no step copies the earlier result. `push_char` appends a one-character
+string. This was chosen over a mutable `Int` length field because Velith
+method receiver parameters are immutable (`let` binding error E0306); the list
+handle is shared so mutation through `push` works. `std::text` is registered
+in `STDLIB_NAMES`; the playground bundles it automatically from `stdlib/*.vel`.
+`tensor::shape_text`, the JSON parser/serializer and the wordfreq, train and
+Sheets engine demos now build loop strings with a Builder. `v022.test.ts`
+checks Builder output, length and a 20,000-part join on C and Wasm.
+
+**byte_at.** JSON scans bytes with a new low-level builtin `byte_at(s, i)`
+returning a byte 0-255 or `-1`. Wasm uses a length-prefixed string and reads
+one byte in O(1) through the host import. C strings are NUL-terminated; the
+runtime keeps a one-entry `(pointer, strlen)` cache that is cleared when the
+string object is freed, so repeated `byte_at` on the same string costs one
+scan then O(1) per byte and out-of-range indices still return `-1`.
+
+**JSON.** `parse` computes the byte length once and passes it down; text is
+sliced in runs into a Builder, escapes keep the old rules and messages,
+numbers accumulate their token in a Builder before `parse_float`, and the
+public API and `Result` errors are unchanged. `serialize` writes keys, values,
+numbers and escapes into one Builder and returns `to_string()` once. A test
+generates a 1,054,000+ byte JSON document in Velith, parses and re-serializes
+it on native C and checks the output is byte-identical. A smaller generated
+document runs the same round trip on Wasm; the 1 MB case is not in the
+automated Wasm test because a 1 MB JSON parse in this VM's Wasm harness hit a
+Wasm memory access error during development and Wasm runtime speed is not part
+of the native benchmark claim.
+
+**Measured result (same harness, same machine, same programs and flags).**
+`sort` dropped from 825.98 ms to 7.11 ms (C qsort 4.72 ms, Node Array.sort
+38.99 ms); `jsonparse` dropped from 1,197.54 ms to 73.57 ms (Node 23.65 ms,
+C streaming floor 1.28 ms). `matmul`, `wordfreq`, `fib` and
+`stringjoin` did not change materially; the benchmark C and Node programs were
+not touched this turn. Remaining gaps are honest and still measured: matmul is
+still about 3x C because of general `List<Float>` indexing, wordfreq is about
+2.8x C because of the general `Map<String, Int>` and per-token key strings,
+fib is about 3.0x C from call overhead, and JSON is still about 3.1x Node and
+57x the task-specific C streaming parser because it builds a full `Json`
+tree with per-string allocations and C's program is not a general JSON
+library. The `jsonparse` benchmark still has no Wasm build because its source
+uses native-only `std/io::read_file` (E0401), the same as v0.21.0.
+
 ## D-0045: Site controls and static layout sweep (v0.21.1)
 
 Date: 2026-12-22. Status: accepted. Implemented in `docs/style.css`,

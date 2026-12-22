@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.21.1, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.22.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -75,6 +75,11 @@ from one codebase.
 > cycles. The **Map and Set** playground preset uses tuples, struct keys and an
 > anonymous function, and `docs/language-v019.html` shows the new syntax with
 > runnable playground links.
+> v0.22 replaces the O(n²) insertion sort with stable O(n log n) merge sort for
+> `sort` and `sort_by` on C and Wasm, adds `std::text::Builder` for loop string
+> building, and rewrites `std::json` parse/serialize over UTF-8 bytes with
+> `byte_at` and `Builder`; the same benchmark harness shows list sort from
+> 826 ms to 7 ms and JSON parse from 1,198 ms to 74 ms.
 > v0.21 adds a guided **Learn** page with 13 steps that compile and run in the
 > page, a build script that verifies every snippet, an honest one-machine
 > **Benchmarks** page (Velith native vs gcc -O2 C vs Node.js, with Wasm kept
@@ -424,7 +429,14 @@ title, then done items. Ids are 1-based and move down after `remove`.
   at byte N`), `serialize`, `get`, `set`, `get_index`, `set_index`,
   `array_push`, `length`, `null_value`, `boolean`, `number`, `integer`,
   `string`, `object`, `array`, `as_string`, `as_bool`, `as_number`, `as_int`.
-  Wrong typed get/set has a clear runtime error.
+  Wrong typed get/set has a clear runtime error. Since v0.22 parse and
+  serialize scan bytes with `byte_at` and build text with `std::text::Builder`
+  instead of allocating a string per character.
+- `std::text` (v0.22, C and Wasm): `Builder { parts: List<String> }` with
+  `push(text)`, `push_char(ch)`, `push_int(n)`, `push_float(n)`,
+  `to_string()` and `length()`. `Builder` appends parts and joins once in
+  `to_string`, so long loop-built strings avoid copying the whole result on
+  every step. Also available as `text::Builder` via `import std::text`.
 - Type checker with local inference: return types, `let` types, integer
   literals that become `Float` when a `Float` is expected.
 - `if` used as an expression (`let x = if a { 1 } else { 2 }`) with both
@@ -639,7 +651,7 @@ packages and `pub` visibility. See
 | `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/packages/report/` is the v0.18 package CLI with its transcript in `examples/packages/transcript.txt`; `examples/playground/` holds playground preset sources) |
 | `packages/` | Source of the published test packages `velith-text` 1.0.0 and `velith-stats` 1.1.0 (v0.18) |
 | `registry/` | Git-backed test registry: `index.json` plus `packages/*.tar.gz` source archives (v0.18) |
-| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel` and `json.vel` |
+| `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel`, `json.vel` and `text.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |
 | `scripts/` | Repository lint, demo build and check, and the playground compiler bundle build (bundles `stdlib/` and generates presets from `examples/`) |

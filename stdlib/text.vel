@@ -1,0 +1,37 @@
+struct Builder {
+    parts: List<String>,
+}
+
+fn (b: Builder) push(text: String) {
+    if len(text) > 0 {
+        push(b.parts, text)
+    }
+}
+
+fn (b: Builder) push_char(ch: String) {
+    if len(ch) > 0 {
+        push(b.parts, ch)
+    }
+}
+
+fn (b: Builder) push_int(n: Int) {
+    push(b.parts, from_int(n))
+}
+
+fn (b: Builder) push_float(n: Float) {
+    push(b.parts, from_float(n))
+}
+
+fn (b: Builder) to_string() -> String {
+    return join(b.parts, "")
+}
+
+fn (b: Builder) length() -> Int {
+    var total = 0
+    var i = 0
+    while i < len(b.parts) {
+        total = total + len(b.parts[i])
+        i = i + 1
+    }
+    return total
+}

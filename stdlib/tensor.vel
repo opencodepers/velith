@@ -5,6 +5,8 @@
 // List<Int>. On Wasm List<Float> is a contiguous array of f64 slots in linear
 // memory; on C it is the list's contiguous double array.
 //
+import std::text
+
 // Graph op codes stored in Tensor.op:
 //   0 leaf, 1 add, 2 sub, 3 mul, 4 div, 5 matmul, 6 relu, 7 sigmoid,
 //   8 tanh, 9 scale, 10 sum, 11 mean, 12 reshape, 13 transpose,
@@ -35,16 +37,18 @@ fn numel(shape: List<Int>) -> Int {
 }
 
 fn shape_text(shape: List<Int>) -> String {
-    var s = "["
+    let b = text::Builder { parts: [] }
+    b.push("[")
     var i = 0
     while i < len(shape) {
         if i > 0 {
-            s = s + ", "
+            b.push(", ")
         }
-        s = s + str(shape[i])
+        b.push(str(shape[i]))
         i = i + 1
     }
-    return s + "]"
+    b.push("]")
+    return b.to_string()
 }
 
 fn shape_equal(a: List<Int>, b: List<Int>) -> Bool {

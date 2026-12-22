@@ -317,6 +317,13 @@
         if (i + len > bytes.length) len = 1;
         return writeString(new TextDecoder().decode(bytes.subarray(i, i + len)));
       },
+      str_byte_at: function (ptr, idx) {
+        var buf = memory().buffer;
+        var len = new DataView(buf).getInt32(ptr, true);
+        var i = Number(idx);
+        if (i < 0 || i >= len) return BigInt(-1);
+        return BigInt(new Uint8Array(buf)[ptr + 4 + i]);
+      },
       str_slice: function (ptr, start, end) {
         var bytes = readBytes(ptr);
         var s = Number(start);
@@ -363,11 +370,29 @@
             vals.push({ bits: BigInt(0), ptr: p, num: 0, bytes: readBytes(p) });
           }
         }
-        vals.sort(function (a, b) {
+        function cmp(a, b) {
           if (kind === 0) return a.bits < b.bits ? -1 : a.bits > b.bits ? 1 : 0;
           if (kind === 1) return a.num < b.num ? -1 : a.num > b.num ? 1 : 0;
           return compareUtf8(a.bytes, b.bytes);
-        });
+        }
+        // Stable bottom-up merge sort (O(n log n)).
+        for (var width = 1; width < len; width *= 2) {
+          var merged = new Array(len);
+          for (var start = 0; start < len; start += width * 2) {
+            var mid = Math.min(start + width, len);
+            var end = Math.min(start + width * 2, len);
+            var li = start;
+            var ri = mid;
+            var oi = start;
+            while (li < mid && ri < end) {
+              if (cmp(vals[li], vals[ri]) <= 0) merged[oi++] = vals[li++];
+              else merged[oi++] = vals[ri++];
+            }
+            while (li < mid) merged[oi++] = vals[li++];
+            while (ri < end) merged[oi++] = vals[ri++];
+          }
+          vals = merged;
+        }
         var dataOut = len > 0 ? allocBytes(len * 8) : 0;
         var listOut = allocBytes(24);
         var out = new DataView(memory().buffer);

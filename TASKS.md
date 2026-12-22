@@ -151,7 +151,8 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] `v021.test.ts` (3 tests), extended `sheets_test.vel` (15), `check_demos.mjs` Learn/bench/Sheets assertions; README/CHANGELOG/TASKS/PROGRESS/DECISIONS/spec chapters updated; version 0.21.0 (v0.21)
 - [x] Release v0.21.0
 - [x] v0.21.1 visual fixes: Learn card header/Copy button, footer insets and grid, `1 line` status and wrapping, step 1 copy, fitted cards; base button/input rules and classes on every built control; index header trimmed and wide links hidden below 980px; `.code-block` scrolls long guide lines; `scripts/check_site.mjs` static site sweep; version 0.21.1 (v0.21.1)
-- [x] Release v0.21.1
+- [x] v0.22.0 stable sort and string/JSON performance: stable O(n log n) merge sort for `sort`/`sort_by` on C and Wasm with 200,000-element sorted/reverse/stability tests; `std::text::Builder` (`push`, `push_char`, `push_int`, `push_float`, `to_string`, `length`); `byte_at` built-in; byte-level `std::json` parse/serialize with Builder and unchanged API/Result errors; 1 MB generated JSON round-trip test; Builder in stdlib tensor and wordfreq/train/Sheets demos; rerun `scripts/bench.mjs` and add v0.21.0 -> v0.22.0 table to `docs/benchmarks.html`; README/TASKS/PROGRESS/CHANGELOG/DECISIONS/spec 02/13/14 updated; demos and playground rebuilt (v0.22)
+- [x] Release v0.22.0
 
 ## Phase 2: Standard library, package manager, tooling
 

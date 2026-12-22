@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.21.1).
+Last update: 2026-12-22 (v0.22.0).
 
 ## Current phase
 
@@ -78,11 +78,23 @@ whose snippets are compiled and run by a build script, **honest benchmarks**
 on one machine with build/run/RSS numbers and plain explanations of the gaps,
 and **Sheets polish** (bold/italic/right-align, number formats, fill handle
 with relative rewriting, drag row/column resizing, copy/paste rewriting and
-a saved layout).
+a saved layout). v0.22 replaces insertion sort with a stable O(n log n) merge
+sort for `sort`/`sort_by` on C and Wasm, adds `std::text::Builder` for loop
+string building, and rewrites `std::json` parse/serialize over bytes with
+`byte_at` and Builder; the same benchmark harness now shows sort near C and
+JSON about 17x faster than v0.21.0 while still naming the remaining gaps.
 
 
 ## Done
 
+- v0.22.0: stable O(n log n) merge sort for `sort` and `sort_by` on C and
+  Wasm (`vel_list_sorted`, inline C/WasM merge, stable JS merge in the Wasm
+  host); `std::text::Builder` in `stdlib/text.vel` (`push`, `push_char`,
+  `push_int`, `push_float`, `to_string`, `length`) and `byte_at` built-in;
+  byte-level `std::json` parse/serialize with Builder preserving API and
+  errors; Builder used by `tensor::shape_text`, JSON, wordfreq, train and the
+  Sheets engine; 1 MB generated JSON round-trip test; before/after table on
+  `docs/benchmarks.html`; `v022.test.ts` (4 tests).
 - v0.21.1: visual fixes for Learn (styled code header and Copy button, footer
   grid with insets, one-line desktop meta and singular `1 line`, corrected
   step 1 copy, fitted code/output cards); base design-system button/input
