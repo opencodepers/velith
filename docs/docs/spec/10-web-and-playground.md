@@ -224,7 +224,17 @@ link to their recorded walkthrough instead. `scripts/check_site.mjs`
 recomputes the data and fails when `docs/built-data.js` is stale, when a
 live target is missing, or when an entry without a live link has no reason.
 
-## Phone rails and the editors page (v0.30)
+## Phone rails and the editors page (v0.30, editors page updated v0.31)
+
+Version labels: `docs/built-data.js` (generated) carries the package version
+from `compiler/package.json`; `docs/built.html` fills its kicker from
+`VELITH_BUILT.version`; every page kicker with a version uses the current
+package version. `scripts/check_site.mjs` fails when any page version label
+disagrees with the package version or when the built page has a hand-typed
+kicker version. `docs/editors.html` lists the working editor features
+(completion, hover, definition, diagnostics, formatting, VS Code server client)
+and the honest open limits (no rename, code actions, references, signature
+help, workspace symbols, semantic tokens or incremental sync).
 
 At `max-width: 900px`, the top rail in `docs/style.css` is a horizontal
 scroll strip for the section chips. Rail chips stay in one row

@@ -431,6 +431,7 @@ export function buildBuiltData(root = defaultRoot) {
   ];
 
   return {
+    version: JSON.parse(read("compiler/package.json")).version,
     generatedBy: "scripts/build_built.mjs",
     entryCount: entries.length,
     entries: entries.map((entry) => ({

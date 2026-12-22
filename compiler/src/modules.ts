@@ -49,6 +49,8 @@ export interface ModuleLoadOptions {
   packages?: Map<string, PackageInfo>;
   /** Extra folders searched for plain module imports (dependency entry folders). */
   searchDirs?: string[];
+  /** In-memory source overrides keyed by absolute path, for open editor buffers. */
+  overrides?: Map<string, string>;
 }
 
 /** Strip `std::` or `std/` from a standard library module name. */
@@ -123,8 +125,16 @@ class ModuleLoader {
     return undefined;
   }
 
+  private overrideFor(path: string): string | undefined {
+    if (!this.options.overrides) return undefined;
+    const direct = this.options.overrides.get(path);
+    if (direct !== undefined) return direct;
+    return this.options.overrides.get(resolve(path));
+  }
+
   private fileExists(path: string): boolean {
     if (this.virtual) return this.virtualSource(path) !== undefined;
+    if (this.overrideFor(path) !== undefined) return true;
     return existsSync(path);
   }
 
@@ -229,7 +239,8 @@ class ModuleLoader {
       }
       let source: string;
       try {
-        source = this.virtual ? (this.virtualSource(targetPath) ?? "") : readFileSync(targetPath, "utf8");
+        const override = this.overrideFor(targetPath);
+        source = override ?? (this.virtual ? (this.virtualSource(targetPath) ?? "") : readFileSync(targetPath, "utf8"));
       } catch {
         throw err("E0406", `cannot read module file \`${targetPath}\``, imp.module.pos, rawName.length);
       }

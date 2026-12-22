@@ -1,8 +1,17 @@
-// Minimal Velith language server: JSON-RPC 2.0 over stdin/stdout (v0.30).
-// Implements initialize, shutdown, exit, didOpen, didChange, didClose and
-// textDocument/formatting. Other methods get a clean Method not found error.
+// Velith language server: JSON-RPC 2.0 over stdin/stdout (v0.31).
+// Implements initialize, shutdown, exit, didOpen, didChange, didClose,
+// textDocument/formatting, textDocument/completion, textDocument/hover and
+// textDocument/definition. Other methods get a clean Method not found error.
 
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  analyzeProject,
+  completionsAt,
+  definitionAt,
+  hoverAt,
+  type AnalysisCompletionItem,
+  type ProjectAnalysis,
+} from "./analysis.ts";
 import { CompileError } from "./diagnostics.ts";
 import { compileSource, VERSION } from "./driver.ts";
 import { formatSource } from "./formatter.ts";
@@ -113,13 +122,72 @@ export class VelithLspServer {
     this.output({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params });
   }
 
+  private overrides(): Map<string, string> {
+    const map = new Map<string, string>();
+    for (const [uri, doc] of this.docs) map.set(uriToPath(uri), doc.text);
+    return map;
+  }
+
+  private analysisFor(uri: string): { path: string; text: string; overrides: Map<string, string>; analysis: ProjectAnalysis | null } | null {
+    const doc = this.docs.get(uri);
+    if (!doc) return null;
+    const path = uriToPath(uri);
+    const overrides = this.overrides();
+    return { path, text: doc.text, overrides, analysis: analyzeProject(path, doc.text, overrides) };
+  }
+
+  private completion(uri: string, position: { line?: unknown; character?: unknown } | undefined): AnalysisCompletionItem[] {
+    const ctx = this.analysisFor(uri);
+    if (!ctx) return [];
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    try {
+      return completionsAt(ctx.path, ctx.text, { line, character }, ctx.analysis, ctx.overrides);
+    } catch {
+      return [];
+    }
+  }
+
+  private hover(uri: string, position: { line?: unknown; character?: unknown } | undefined): { contents: { kind: "markdown"; value: string }; range?: LspRange } | null {
+    const ctx = this.analysisFor(uri);
+    if (!ctx) return null;
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    try {
+      const result = hoverAt(ctx.path, ctx.text, { line, character }, ctx.analysis);
+      if (!result) return null;
+      const hover: { contents: { kind: "markdown"; value: string }; range?: LspRange } = {
+        contents: { kind: "markdown", value: result.contents },
+      };
+      if (result.range) hover.range = result.range;
+      return hover;
+    } catch {
+      return null;
+    }
+  }
+
+  private definition(uri: string, position: { line?: unknown; character?: unknown } | undefined): { uri: string; range: LspRange } | null {
+    const ctx = this.analysisFor(uri);
+    if (!ctx) return null;
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    try {
+      const result = definitionAt(ctx.path, ctx.text, { line, character }, ctx.analysis);
+      if (!result) return null;
+      const uriTarget = result.file.startsWith("file://") ? result.file : pathToFileURL(result.file).toString();
+      return { uri: uriTarget, range: result.range };
+    } catch {
+      return null;
+    }
+  }
+
   private check(uri: string): void {
     const doc = this.docs.get(uri);
     if (!doc) return;
     const path = uriToPath(uri);
     const lineCount = doc.text.split("\n").length - 1;
     try {
-      compileSource(path, doc.text);
+      compileSource(path, doc.text, { allowNoMain: true, modules: { overrides: this.overrides() } });
       this.publish(uri, doc.version, []);
     } catch (e) {
       if (e instanceof CompileError) {
@@ -219,6 +287,9 @@ export class VelithLspServer {
         capabilities: {
           textDocumentSync: { openClose: true, change: 1 },
           documentFormattingProvider: true,
+          completionProvider: { triggerCharacters: [".", ":"] },
+          hoverProvider: true,
+          definitionProvider: true,
         },
         serverInfo: { name: "velith-lsp", version: VERSION },
       });
@@ -236,6 +307,33 @@ export class VelithLspServer {
         return false;
       }
       this.respond(id, this.format(uri));
+      return false;
+    }
+    if (method === "textDocument/completion") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, []);
+        return false;
+      }
+      this.respond(id, this.completion(uri, message.params?.position));
+      return false;
+    }
+    if (method === "textDocument/hover") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, null);
+        return false;
+      }
+      this.respond(id, this.hover(uri, message.params?.position));
+      return false;
+    }
+    if (method === "textDocument/definition") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, null);
+        return false;
+      }
+      this.respond(id, this.definition(uri, message.params?.position));
       return false;
     }
     this.fail(id, -32601, `Method not found: ${method}`);

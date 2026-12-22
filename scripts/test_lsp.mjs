@@ -4,9 +4,11 @@
 // Run from the repository root: node scripts/test_lsp.mjs
 
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -151,6 +153,9 @@ try {
       init.capabilities.textDocumentSync.change === 1,
     "initialize advertises full-text open/change sync",
   );
+  check(init.capabilities && init.capabilities.completionProvider && Array.isArray(init.capabilities.completionProvider.triggerCharacters), "initialize advertises completion");
+  check(init.capabilities && init.capabilities.hoverProvider === true, "initialize advertises hover");
+  check(init.capabilities && init.capabilities.definitionProvider === true, "initialize advertises definition");
   notify("initialized", {});
 
   // 2. didOpen with a known type error publishes a real compiler diagnostic.
@@ -224,10 +229,10 @@ try {
     "didClose clears diagnostics",
   );
 
-  // 6. Unknown methods are cleanly declined.
+  // 6. Unknown methods are cleanly declined (rename is not implemented yet).
   let hoverError = null;
   try {
-    await request("textDocument/hover", { textDocument: { uri: badUri }, position: { line: 0, character: 0 } });
+    await request("textDocument/rename", { textDocument: { uri: badUri }, position: { line: 0, character: 0 }, newName: "x" });
   } catch (e) {
     hoverError = e;
   }
@@ -263,6 +268,184 @@ try {
     options: { tabSize: 4, insertSpaces: true },
   });
   check(Array.isArray(stillWorks), "server answers a request after bad input and a partial file");
+
+  // 8b. Real two-file project: completion, hover and definition use compiler data.
+  const projectDir = mkdtempSync(path.join(tmpdir(), "velith-lsp-project-"));
+  const utilPath = path.join(projectDir, "util.vel");
+  const appPath = path.join(projectDir, "app.vel");
+  const utilText = [
+    "// A point on the grid.",
+    "struct Point {",
+    "    x: Int,",
+    "    y: Int,",
+    "}",
+    "",
+    "enum Kind {",
+    "    Small,",
+    "    Big,",
+    "}",
+    "",
+    "// Adds both coordinates.",
+    "fn (p: Point) total() -> Int {",
+    "    return p.x + p.y",
+    "}",
+    "",
+    "// Doubles a number.",
+    "fn double(n: Int) -> Int {",
+    "    return n * 2",
+    "}",
+    "",
+  ].join("\n");
+  const appText = [
+    "import util",
+    "import web",
+    "",
+    "// Entry point.",
+    "fn main() {",
+    "    let p = util::Point { x: 2, y: 3 }",
+    "    let n = util::double(p.total())",
+    "    print(n)",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(utilPath, utilText);
+  writeFileSync(appPath, appText);
+  const utilUri = pathToFileURL(utilPath).toString();
+  const appUri = pathToFileURL(appPath).toString();
+  const appLines = appText.split("\n");
+  const posOn = (needle, occurrence = 0, delta = 0) => {
+    let seen = 0;
+    for (let line = 0; line < appLines.length; line++) {
+      let from = 0;
+      for (;;) {
+        const at = appLines[line].indexOf(needle, from);
+        if (at < 0) break;
+        if (seen === occurrence) return { line, character: at + delta };
+        seen++;
+        from = at + 1;
+      }
+    }
+    throw new Error(`needle not found: ${needle}`);
+  };
+  notify("textDocument/didOpen", { textDocument: { uri: utilUri, languageId: "velith", version: 1, text: utilText } });
+  const utilDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(utilDiag.params.uri === utilUri && utilDiag.params.diagnostics.length === 0, "temp util.vel opens with no diagnostics");
+  notify("textDocument/didOpen", { textDocument: { uri: appUri, languageId: "velith", version: 1, text: appText } });
+  const appDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(appDiag.params.uri === appUri && appDiag.params.diagnostics.length === 0, "temp app.vel imports util.vel with no diagnostics");
+
+  // Completion after `web::` must contain `web::fetch` with Function kind.
+  const probeUri = pathToFileURL(path.join(projectDir, "probe.vel")).toString();
+  const probeWeb = "import web\nfn main() {\n    web::\n}\n";
+  notify("textDocument/didOpen", { textDocument: { uri: probeUri, languageId: "velith", version: 1, text: probeWeb } });
+  await waitNotification("textDocument/publishDiagnostics");
+  const webItems = await request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 9 } });
+  const fetchItem = Array.isArray(webItems) ? webItems.find((it) => it.label === "web::fetch") : null;
+  check(Boolean(fetchItem), "completion after web:: contains web::fetch");
+  check(fetchItem && fetchItem.kind === 3, "web::fetch is marked as a function");
+  const jsonItems = await (async () => {
+    const text = "fn main() {\n    json::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 2 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 10 } });
+  })();
+  check(Array.isArray(jsonItems) && jsonItems.some((it) => it.label === "json::parse_text" && it.kind === 3), "completion after json:: contains json::parse_text");
+  const mathItems = await (async () => {
+    const text = "fn main() {\n    math::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 3 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 10 } });
+  })();
+  check(Array.isArray(mathItems) && mathItems.some((it) => it.label === "math::sqrt" && it.kind === 3), "completion after math:: contains math::sqrt");
+  const tensorItems = await (async () => {
+    const text = "fn main() {\n    tensor::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 4 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 12 } });
+  })();
+  check(Array.isArray(tensorItems) && tensorItems.some((it) => it.label === "tensor::zeros" && it.kind === 3), "completion after tensor:: contains tensor::zeros");
+  const ioItems = await (async () => {
+    const text = "import std::io\nfn main() {\n    io::\n}\n";
+    notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 5 }, contentChanges: [{ text }] });
+    await waitNotification("textDocument/publishDiagnostics");
+    return request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 8 } });
+  })();
+  check(Array.isArray(ioItems) && ioItems.some((it) => it.label === "io::read_file" && it.kind === 3), "completion after io:: contains io::read_file");
+
+  // Dot completion for List methods recovers from an incomplete buffer.
+  const listText = "fn main() {\n    let xs: List<Int> = [1]\n    xs.\n}\n";
+  notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 6 }, contentChanges: [{ text: listText }] });
+  await waitNotification("textDocument/publishDiagnostics");
+  const listItems = await request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 7 } });
+  check(Array.isArray(listItems) && listItems.some((it) => it.label === "map" && it.kind === 2) && listItems.some((it) => it.label === "fold" && it.kind === 2), "completion after a List dot has map and fold methods");
+  const mapText = "fn main() {\n    let m = Map::new()\n    m.\n}\n";
+  notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 7 }, contentChanges: [{ text: mapText }] });
+  await waitNotification("textDocument/publishDiagnostics");
+  const mapItems = await request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 6 } });
+  check(Array.isArray(mapItems) && mapItems.some((it) => it.label === "insert" && it.kind === 2), "completion after a Map dot has insert method");
+  const optionText = "fn main() {\n    let o: Option<Int> = Some(1)\n    o.\n}\n";
+  notify("textDocument/didChange", { textDocument: { uri: probeUri, version: 8 }, contentChanges: [{ text: optionText }] });
+  await waitNotification("textDocument/publishDiagnostics");
+  const optionItems = await request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 2, character: 6 } });
+  check(Array.isArray(optionItems) && optionItems.some((it) => it.label === "unwrap_or" && it.kind === 2), "completion after an Option dot has unwrap_or method");
+
+  // General completion in the real project: keywords, types, functions, structs, enums, variants, modules.
+  const generalItems = await request("textDocument/completion", { textDocument: { uri: appUri }, position: { line: 7, character: 0 } });
+  const hasItem = (label, kind) => Array.isArray(generalItems) && generalItems.some((it) => it.label === label && it.kind === kind);
+  check(hasItem("fn", 14), "general completion has fn as a keyword");
+  check(hasItem("Int", 14), "general completion has built-in type Int");
+  check(hasItem("print", 3), "general completion has built-in function print");
+  check(hasItem("main", 3) && hasItem("Point", 22), "general completion has module functions and struct names");
+  check(hasItem("Kind", 13) && hasItem("Small", 20), "general completion has enum names and variants");
+  check(hasItem("web::", 9), "general completion has module paths");
+  check(Array.isArray(generalItems) && generalItems.some((it) => it.label === "p" && it.kind === 6), "general completion has local variables");
+
+  // Hover on a variable shows its compiler type.
+  const hoverVar = await request("textDocument/hover", { textDocument: { uri: appUri }, position: posOn("p.total") });
+  check(hoverVar && hoverVar.contents && /let p: Point/.test(hoverVar.contents.value), "hover on variable p shows let p: Point");
+  const hoverFn = await request("textDocument/hover", { textDocument: { uri: appUri }, position: posOn("double", 0, 2) });
+  check(
+    hoverFn && hoverFn.contents && /fn double\(n: Int\) -> Int/.test(hoverFn.contents.value) && /Doubles a number\./.test(hoverFn.contents.value),
+    "hover on imported function shows signature and one-line doc comment",
+  );
+  const hoverMethod = await request("textDocument/hover", { textDocument: { uri: appUri }, position: posOn("total", 0, 1) });
+  check(hoverMethod && hoverMethod.contents && /fn \(p: Point\) total\(\) -> Int/.test(hoverMethod.contents.value), "hover on struct method shows its signature");
+
+  // Definition jumps to the declaration line and file across modules.
+  const defFn = await request("textDocument/definition", { textDocument: { uri: appUri }, position: posOn("double", 0, 2) });
+  const utilLines = utilText.split("\n");
+  const doubleLine = utilLines.findIndex((line) => line.startsWith("fn double("));
+  const totalLine = utilLines.findIndex((line) => line.startsWith("fn (p: Point) total("));
+  check(defFn && defFn.uri === utilUri && defFn.range.start.line === doubleLine, "definition on imported call jumps to util.vel declaration line");
+  const defMethod = await request("textDocument/definition", { textDocument: { uri: appUri }, position: posOn("total", 0, 1) });
+  check(defMethod && defMethod.uri === utilUri && defMethod.range.start.line === totalLine, "definition on struct method call jumps to its declaration");
+  const defLocal = await request("textDocument/definition", { textDocument: { uri: appUri }, position: posOn("p.total") });
+  check(defLocal && defLocal.uri === appUri && defLocal.range.start.line === 5, "definition on local variable jumps to its let line");
+
+  // 8c. Cut-off files (mid-function, mid-string, mid-comment) never crash the server.
+  const partialCases = [
+    { uri: "file:///tmp/velith_lsp_cut_string.vel", text: 'fn main() {\n    let s = "cut off', code: "E0102" },
+    { uri: "file:///tmp/velith_lsp_cut_comment.vel", text: "fn main() {\n    /* cut off", code: "E0104" },
+  ];
+  for (const c of partialCases) {
+    notify("textDocument/didOpen", { textDocument: { uri: c.uri, languageId: "velith", version: 1, text: c.text } });
+    const diag = await waitNotification("textDocument/publishDiagnostics");
+    check(diag.params.uri === c.uri && diag.params.diagnostics.length === 1 && diag.params.diagnostics[0].code === c.code, `cut-off file gives compiler diagnostic ${c.code}`);
+    const comp = await request("textDocument/completion", { textDocument: { uri: c.uri }, position: { line: 1, character: 8 } });
+    const hov = await request("textDocument/hover", { textDocument: { uri: c.uri }, position: { line: 0, character: 3 } });
+    const def = await request("textDocument/definition", { textDocument: { uri: c.uri }, position: { line: 0, character: 3 } });
+    check(comp === null || Array.isArray(comp), `completion on cut-off file returns a clean result (${c.code})`);
+    check(hov === null, `hover on cut-off file returns null (${c.code})`);
+    check(def === null, `definition on cut-off file returns null (${c.code})`);
+  }
+  const aliveAfterCut = await request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 10 } });
+  check(aliveAfterCut === null || Array.isArray(aliveAfterCut), "server still answers after cut-off string and comment files");
+
+  try {
+    rmSync(projectDir, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors.
+  }
 
   // 9. Shutdown then exit ends the process cleanly.
   const shutdown = await request("shutdown", null);

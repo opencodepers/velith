@@ -1,8 +1,8 @@
 {
   "name": "velith",
   "displayName": "Velith",
-  "description": "Syntax highlighting, language configuration and snippets for the Velith programming language.",
-  "version": "0.30.0",
+  "description": "Syntax highlighting, snippets and language server support for the Velith programming language.",
+  "version": "0.31.0",
   "publisher": "opencodepers",
   "license": "MIT",
   "engines": {
@@ -11,7 +11,36 @@
   "categories": [
     "Programming Languages"
   ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:velith"
+  ],
   "contributes": {
+    "commands": [
+      {
+        "command": "velith.restartServer",
+        "title": "Velith: Restart Language Server"
+      },
+      {
+        "command": "velith.stopServer",
+        "title": "Velith: Stop Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "Velith",
+      "properties": {
+        "velith.server.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start the Velith language server for .vel files."
+        },
+        "velith.server.command": {
+          "type": "string",
+          "default": "velith",
+          "description": "Path or command name of the Velith executable. The extension runs it as: <command> lsp."
+        }
+      }
+    },
     "languages": [
       {
         "id": "velith",

@@ -12,6 +12,73 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
   visibility and more standard library modules.
 
+## [0.31.0] - 2026-12-22
+
+### Added
+
+- `velith lsp` editor intelligence, all from compiler data:
+  `textDocument/completion` lists keywords, built-in types and functions,
+  local/parameter/nested/module functions, struct and enum names, enum
+  variants, list/map/set/option/result methods after a dot, and members of
+  `web::`, `io::`, `json::`, `math::`, `tensor::` and `text::` with LSP kinds
+  (keyword, function, struct, enum, method, module, variable, field, variant).
+  `textDocument/hover` shows variable/field types, function and method
+  signatures, and a one-line `//` doc comment when present.
+  `textDocument/definition` jumps to struct, enum, variant, function, method,
+  local, parameter and imported declaration locations across files in the
+  module graph. Open editor buffers overlay the module loader.
+- VS Code extension runtime (`editors/vscode/extension.js`, plain CommonJS, no
+  npm dependencies): starts `velith lsp` with `child_process.spawn`, starts,
+  stops and restarts on `velith.server.enabled`/`velith.server.command`
+  changes, shows diagnostics through a `DiagnosticCollection`, forwards
+  completion, hover, definition and formatting providers, and reports a
+  missing `velith` executable with one clear message and no retry loop.
+  Commands `Velith: Restart Language Server` and `Velith: Stop Language
+  Server`.
+- `scripts/test_lsp.mjs` extended to a real temporary two-file project with a
+  struct method: it asserts `web::fetch` after `web::`, `json::`/`math::`/
+  `tensor::`/`io::` members, dot methods for List/Map/Option, completion kinds,
+  hover on a variable, imported function (with doc comment) and method,
+  cross-file definition and local definition, plus files cut off mid-string and
+  mid-comment. 65 assertions (was 29).
+- `compiler/tests/v031.test.ts` (4 tests) for version labels, analysis facts,
+  extension client contract and editors docs.
+
+### Fixed
+
+- Version labels no longer drift by hand: `docs/built.html` renders its kicker
+  version from generated `VELITH_BUILT.version`; `docs/built-data.js` carries
+  the version from `compiler/package.json`; all page kickers, extension package
+  and installer defaults match 0.31.0. `scripts/check_site.mjs` now fails when
+  any page version label disagrees with the package version or when the built
+  page has a hand-typed kicker version.
+- `velith lsp` accepts module files without `main` when checking an open editor
+  document, so imported files open clean.
+
+### Changed
+
+- `docs/editors.html` rewritten for the working features and honest limits (no
+  rename, code actions, references, signature help, workspace symbols,
+  semantic tokens, incremental sync or `velith.toml` packages).
+- `editors/vscode/README.md` install steps now start from installing the
+  `velith` command, then loading the folder and setting `velith.server.command`
+  if needed.
+- Version 0.31.0 in `compiler/package.json`, `compiler/src/driver.ts`, install
+  scripts, `docs/start.html`, `docs/packages.html`, extension package.
+  README/TASKS/PROGRESS/CHANGELOG/DECISIONS D-0055, spec chapters 07 and 10
+  updated and mirrored under `docs/docs/spec/`.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows installer is UNVERIFIED-WINDOWS. GPU is BLOCKED.
+- No rename, code actions, references, signature help, workspace symbols,
+  semantic tokens, incremental sync or project `velith.toml` packages in the
+  language server; the compiler still stops at the first diagnostic error.
+- `math::` completion lists the compiler's built-in numeric functions; there
+  is no `std::math` source file yet.
+
 ## [0.30.0] - 2026-12-22
 
 Editors: a plain VS Code extension, a minimal `velith lsp` language server,

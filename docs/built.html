@@ -62,7 +62,7 @@
 
     <main id="main" tabindex="-1">
       <div class="built-intro">
-        <p class="kicker">Built with Velith · v0.29.0</p>
+        <p class="kicker">Built with Velith · <span id="built-version"></span></p>
         <h1 class="display">Real things, <em>one language.</em></h1>
         <p class="lead">Every entry here is a real program or page in this repository. Pick one on the rail to see its source files, compiled size, features it uses, live link and what it proves.</p>
         <p class="built">Source, lines and compiled sizes are read from the repository by <code>scripts/build_built.mjs</code>, not typed by hand.</p>
@@ -77,6 +77,14 @@
   </div>
 
   <script src="built-data.js"></script>
+  <script>
+    (function () {
+      var el = document.getElementById("built-version");
+      if (el && window.VELITH_BUILT && window.VELITH_BUILT.version) {
+        el.textContent = "v" + window.VELITH_BUILT.version;
+      }
+    })();
+  </script>
   <script src="velith.js"></script>
   <script>
     (function () {
