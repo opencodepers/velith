@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Get started · Velith in five minutes</title>
-  <meta name="description" content="Install Velith, make a project with velith new, run it, and build for the browser. Real commands for Linux, macOS and Windows manual steps.">
+  <meta name="description" content="Install Velith on Linux, macOS or Windows, run it without a C compiler through Wasm, make a project with velith new, and build for the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -169,19 +169,20 @@
       <div class="st-progress">
         <div class="st-progress-row">
           <span class="label">Get started</span>
-          <span class="st-count" id="st-count">Step 1 of 5</span>
+          <span class="st-count" id="st-count">Step 1 of 6</span>
         </div>
         <div class="st-bar" aria-hidden="true"><i id="st-bar"></i></div>
       </div>
       <nav class="st-steps" id="st-steps" aria-label="Steps">
         <button type="button" class="st-step" data-step="0" aria-current="true"><span class="n">01</span>Install</button>
         <button type="button" class="st-step" data-step="1"><span class="n">02</span>Windows</button>
-        <button type="button" class="st-step" data-step="2"><span class="n">03</span>Make a project</button>
-        <button type="button" class="st-step" data-step="3"><span class="n">04</span>Run it</button>
-        <button type="button" class="st-step" data-step="4"><span class="n">05</span>Browser</button>
+        <button type="button" class="st-step" data-step="2"><span class="n">03</span>No C compiler</button>
+        <button type="button" class="st-step" data-step="3"><span class="n">04</span>Make a project</button>
+        <button type="button" class="st-step" data-step="4"><span class="n">05</span>Run it</button>
+        <button type="button" class="st-step" data-step="5"><span class="n">06</span>Browser</button>
       </nav>
       <div class="rail-foot">
-        Five short steps. Use the rail or Back and Next.<br>
+        Six short steps. Use the rail or Back and Next.<br>
         <a href="learn.html">Learn Velith</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
@@ -191,39 +192,61 @@
         <section class="st-panel on" data-panel="0" aria-labelledby="st-title-0">
           <p class="kicker">01 / Install · Linux and macOS</p>
           <h1 class="st-title" id="st-title-0">From nothing to <em>running.</em></h1>
-          <p class="st-lead">Install Node.js 24 or newer and a C compiler (clang or gcc). Then install Velith into <code>~/.velith/bin</code> with one command.</p>
+          <p class="st-lead">Install Node.js 24 or newer. A C compiler (clang or gcc) is optional: without one, step 3 runs programs through the Wasm back end. Then install Velith into <code>~/.velith/bin</code> with one command.</p>
           <div class="code">
             <div class="bar"><span>terminal · Linux and macOS</span><button class="copy" type="button" data-copy>Copy</button></div>
             <pre><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash
 export PATH="$HOME/.velith/bin:$PATH"
 velith --version</code></pre>
           </div>
-          <p class="st-note">The installer downloads the v0.26.0 release archive and prints the PATH line. The last command prints <code>velith 0.26.0</code>. On macOS, <code>clang</code> comes with the Xcode command line tools. On Linux, install <code>gcc</code> or <code>clang</code> with your package manager. Web builds do not need a C compiler.</p>
+          <p class="st-note">The installer downloads the v0.27.0 release archive and prints the PATH line. The last command prints <code>velith 0.27.0</code>. For native builds, install <code>gcc</code> or <code>clang</code> with your package manager; on macOS, <code>clang</code> comes with the Xcode command line tools. No C compiler? Use <code>velith run --wasm</code> in step 3.</p>
         </section>
 
         <section class="st-panel" data-panel="1" aria-labelledby="st-title-1">
-          <p class="kicker">02 / Manual steps · Windows</p>
+          <p class="kicker">02 / Install · Windows</p>
           <h1 class="st-title" id="st-title-1">Windows is <em>not tested.</em></h1>
-          <p class="st-lead">These are plain manual steps. Windows is not tested in this release, so small path or shell differences may exist.</p>
+          <p class="st-lead"><strong>UNVERIFIED-WINDOWS · NOT TESTED.</strong> Windows is not tested in this release, so small path or PowerShell differences may exist in the installer below. Manual zip steps are listed as a fallback.</p>
           <ul class="st-list">
             <li>Install Node.js 24 or newer from <a href="https://nodejs.org/">nodejs.org</a>.</li>
-            <li>Download <code>velith-v0.26.0.zip</code> from the <a href="https://github.com/opencodepers/velith/releases/tag/v0.26.0">v0.26.0 release</a> and extract it.</li>
-            <li>For native builds, put a C compiler such as <code>clang</code> or <code>gcc</code> on PATH. Browser builds do not need one.</li>
-            <li>Open PowerShell in the extracted folder that contains <code>compiler</code>.</li>
+            <li>A C compiler such as <code>clang</code> or <code>gcc</code> is optional for native builds. Without one, <code>velith run --wasm</code> works with Node.js only.</li>
           </ul>
           <div class="code">
-            <div class="bar"><span>PowerShell · in the extracted velith-v0.26.0 folder</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>PowerShell · install script (UNVERIFIED-WINDOWS)</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>powershell -ExecutionPolicy Bypass -Command "Invoke-WebRequest https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.ps1 -UseBasicParsing -OutFile $env:TEMP\velith-install.ps1; & $env:TEMP\velith-install.ps1"
+velith --version</code></pre>
+          </div>
+          <p class="st-note">The script downloads <code>velith-v0.27.0.zip</code>, checks Node.js 24 or newer, installs under <code>$HOME\.velith\share\velith-0.27.0</code>, creates <code>$HOME\.velith\bin\velith.cmd</code> for cmd.exe and PowerShell, and prints the current-user PATH line. It warns when no C compiler is found.</p>
+          <ul class="st-list">
+            <li>Manual fallback if the script fails: download <code>velith-v0.27.0.zip</code> from the <a href="https://github.com/opencodepers/velith/releases/tag/v0.27.0">v0.27.0 release</a>, extract it, and open PowerShell in the folder that contains <code>compiler</code>.</li>
+          </ul>
+          <div class="code">
+            <div class="bar"><span>PowerShell · in the extracted velith-v0.27.0 folder</span><button class="copy" type="button" data-copy>Copy</button></div>
             <pre><code>node .\compiler\src\cli.ts --version
 node .\compiler\src\cli.ts new hello
 cd hello
-node ..\compiler\src\cli.ts run</code></pre>
+node ..\compiler\src\cli.ts run --wasm</code></pre>
           </div>
-          <p class="st-note">The same compiler works with the other steps: use <code>node ..\compiler\src\cli.ts</code> in place of <code>velith</code>. For the browser template, run <code>node ..\compiler\src\cli.ts new hello-web --template web</code>, then <code>node ..\compiler\src\cli.ts build --target wasm</code> inside <code>hello-web</code>, and start the page with <code>node serve.mjs</code>.</p>
+          <p class="st-note">With the manual folder, use <code>node ..\compiler\src\cli.ts</code> in place of <code>velith</code>. Add <code>--wasm</code> if you have no C compiler. For the browser template, run <code>node ..\compiler\src\cli.ts new hello-web --template web</code>, then <code>node ..\compiler\src\cli.ts build --target wasm</code> inside <code>hello-web</code>, and start the page with <code>node serve.mjs</code>.</p>
         </section>
 
         <section class="st-panel" data-panel="2" aria-labelledby="st-title-2">
-          <p class="kicker">03 / Make a project</p>
-          <h1 class="st-title" id="st-title-2">A folder, a manifest, <em>a main.</em></h1>
+          <p class="kicker">03 / No C compiler · Node.js only</p>
+          <h1 class="st-title" id="st-title-2">No compiler? <em>Use Wasm.</em></h1>
+          <p class="st-lead">Every default project can run through the existing Wasm back end with only Node.js. <code>velith run --wasm</code> never calls clang or gcc and prints the same output as the native run for the <code>cli</code> and <code>lib</code> templates.</p>
+          <div class="code">
+            <div class="bar"><span>terminal · no C compiler needed</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <pre><code>velith new hello
+cd hello
+velith run --wasm
+velith run --wasm -- Velith</code></pre>
+          </div>
+          <pre class="st-out" aria-label="Wasm run output">Hello, world! This is hello.</pre>
+          <p class="st-note">Arguments after <code>--</code> reach <code>io::args()</code> on the Wasm path too, so the second run prints <code>Hello, Velith! This is hello.</code>. If you run plain <code>velith run</code> and no C compiler is found, Velith prints a note and falls back to Wasm automatically. Pass <code>--no-wasm-fallback</code> to turn that off. The Wasm path supports <code>io::args()</code>; other <code>std/io</code> functions (files, stdin, environment) need a native C compiler and stop with a clear E0401 error.</p>
+        </section>
+
+        <section class="st-panel" data-panel="3" aria-labelledby="st-title-3">
+          <p class="kicker">04 / Make a project</p>
+          <h1 class="st-title" id="st-title-3">A folder, a manifest, <em>a main.</em></h1>
           <p class="st-lead"><code>velith new</code> writes <code>velith.toml</code>, <code>src/main.vel</code> and a README, then prints the exact next commands.</p>
           <div class="code">
             <div class="bar"><span>terminal</span><button class="copy" type="button" data-copy>Copy</button></div>
@@ -237,17 +260,17 @@ cd hello</code></pre>
           </div>
         </section>
 
-        <section class="st-panel" data-panel="3" aria-labelledby="st-title-3">
-          <p class="kicker">04 / Run it</p>
-          <h1 class="st-title" id="st-title-3">Run the <em>program.</em></h1>
-          <p class="st-lead"><code>velith run</code> compiles the project in <code>velith.toml</code> with the C back end and runs it right away.</p>
+        <section class="st-panel" data-panel="4" aria-labelledby="st-title-4">
+          <p class="kicker">05 / Run it</p>
+          <h1 class="st-title" id="st-title-4">Run the <em>program.</em></h1>
+          <p class="st-lead">With a C compiler, <code>velith run</code> compiles the project in <code>velith.toml</code> with the C back end and runs it right away. Without one, it falls back to Wasm with a clear note; step 3 shows the explicit <code>--wasm</code> path.</p>
           <div class="code">
             <div class="bar"><span>terminal · inside hello</span><button class="copy" type="button" data-copy>Copy</button></div>
             <pre><code>velith run</code></pre>
           </div>
           <pre class="st-out" aria-label="Run output">Hello, world! This is hello.</pre>
           <div class="code">
-            <div class="bar"><span>terminal · build a binary and run it</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · build a binary and run it (needs a C compiler)</span><button class="copy" type="button" data-copy>Copy</button></div>
             <pre><code>velith build
 ./dist/hello</code></pre>
           </div>
@@ -256,10 +279,10 @@ Hello, world! This is hello.</pre>
           <p class="st-note">Edit <code>src/main.vel</code> and run the same commands again. Your compiler line may say clang instead of gcc. Arguments after <code>--</code> reach the program, for example <code>velith run -- Velith</code>. The <code>lib</code> template runs <code>velith test</code> too.</p>
         </section>
 
-        <section class="st-panel" data-panel="4" aria-labelledby="st-title-4">
-          <p class="kicker">05 / Build for the browser</p>
-          <h1 class="st-title" id="st-title-4">One language, <em>a page.</em></h1>
-          <p class="st-lead">The <code>web</code> template includes an <code>index.html</code> that loads <code>dist/hello-web.wasm</code> and shows the program output.</p>
+        <section class="st-panel" data-panel="5" aria-labelledby="st-title-5">
+          <p class="kicker">06 / Build for the browser</p>
+          <h1 class="st-title" id="st-title-5">One language, <em>a page.</em></h1>
+          <p class="st-lead">The <code>web</code> template includes an <code>index.html</code> that loads <code>dist/hello-web.wasm</code> and shows the program output. This path needs only Node.js, with or without a C compiler.</p>
           <div class="code">
             <div class="bar"><span>terminal · new web project</span><button class="copy" type="button" data-copy>Copy</button></div>
             <pre><code>cd

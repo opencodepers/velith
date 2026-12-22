@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CompileError, err, formatDiagnostic } from "./diagnostics.ts";
-import { VERSION, buildNative, buildWasm, defaultOutput, emitC, readSource, runNative } from "./driver.ts";
+import { VERSION, buildNative, buildWasm, defaultOutput, emitC, readSource, runNative, runWasmBytes } from "./driver.ts";
 import type { CCompiler } from "./driver.ts";
 import { collectVelithFiles } from "./files.ts";
 import { formatSource } from "./formatter.ts";
@@ -25,7 +25,8 @@ Usage:
   velith new --list                               List the starter templates
   velith init <name>                              Make a minimal project with velith.toml
   velith check [file.vel]                         Type-check a program or the current project
-  velith run [file.vel] [-- args...]              Build and run a native program or project
+  velith run [file.vel] [--wasm] [-- args...]     Build and run a program or project
+                                                  Native by default; --wasm needs only Node.js
   velith build [file.vel] [-o <out>]              Build a native binary or project
   velith build --target wasm [file.vel] [-o <out.wasm>]
                                                   Build a WebAssembly module
@@ -56,6 +57,10 @@ Project mode:
   velith remove and velith install write or use it. Pre-release versions are
   chosen only when a range asks for one or --pre is passed.
   Arguments after -- go to the program when you run with: velith run -- args...
+  If no C compiler is found, \`velith run\` falls back to the Wasm back end with
+  a clear note; pass --no-wasm-fallback to turn that off. --wasm always uses
+  the Wasm back end. The Wasm path supports io::args; other std/io functions
+  need a native build.
 
 Packages:
   velith.lock records exact versions, sources, checksums and dependencies.
@@ -91,6 +96,8 @@ interface Options {
   pre: boolean;
   skipTests: boolean;
   list: boolean;
+  wasm: boolean;
+  noWasmFallback: boolean;
   template?: string;
   filter?: string;
   programArgs: string[];
@@ -99,7 +106,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, programArgs: [], help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, programArgs: [], help: false, version: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -115,6 +122,8 @@ function parseArgs(argv: string[]): Options {
     else if (a === "--pre") opts.pre = true;
     else if (a === "--skip-tests") opts.skipTests = true;
     else if (a === "--list") opts.list = true;
+    else if (a === "--wasm") opts.wasm = true;
+    else if (a === "--no-wasm-fallback") opts.noWasmFallback = true;
     else if (a === "--template") {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", "option `--template` needs a value", pos(), 10, "for example `--template web`; run `velith new --list`");
@@ -249,8 +258,15 @@ async function main(argv: string[]): Promise<number> {
         return 0;
       }
       case "run": {
-        const code = runNative(file, source, opts.programArgs, modules);
-        return code;
+        if (opts.wasm) return runWasmCli(file, source, opts.programArgs, modules);
+        try {
+          const code = runNative(file, source, opts.programArgs, modules);
+          return code;
+        } catch (e) {
+          if (opts.noWasmFallback || !(e instanceof CompileError) || e.diag.code !== "E0402") throw e;
+          process.stderr.write("note: no C compiler found; running with the Wasm back end. Install clang or gcc for native builds, or pass --no-wasm-fallback to disable this fallback.\n");
+          return runWasmCli(file, source, opts.programArgs, modules);
+        }
       }
       case "build": {
         const wasm = opts.target === "wasm";
@@ -461,6 +477,14 @@ async function runInfo(opts: Options): Promise<number> {
   } catch (e) {
     return fail(e, null);
   }
+}
+
+function runWasmCli(file: string, source: string, args: string[], modules: ModuleLoadOptions | undefined): number {
+  const bytes = buildWasm(file, source, modules);
+  runWasmBytes(bytes, (_kind, text) => {
+    process.stdout.write(text + "\n");
+  }, { args });
+  return 0;
 }
 
 function runNew(opts: Options): number {

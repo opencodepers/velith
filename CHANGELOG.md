@@ -12,6 +12,65 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Foreign pip/npm/cargo packages, mirrors, debugger, language server, `pub`
   visibility and more standard library modules.
 
+## [0.27.0] - 2026-12-22
+
+A beginner path for Windows and for machines without a C compiler; spec pages
+fixed on GitHub Pages.
+
+### Added
+
+- `scripts/install.ps1` for Windows: checks Node.js 24 or newer, downloads
+  the `velith-v<version>.zip` release archive, installs under
+  `$HOME\.velith\share\velith-<version>`, writes
+  `$HOME\.velith\bin\velith.cmd` for cmd.exe and PowerShell, and prints
+  the current-user PATH line. **UNVERIFIED-WINDOWS**: PowerShell was not
+  available in this environment, so the script has not been run on Windows;
+  `docs/start.html` and these notes mark it NOT TESTED. `scripts/install.sh`
+  now defaults to v0.27.0.
+- No-compiler run path: `velith run --wasm` compiles and runs a project or
+  file with only Node.js through the existing Wasm back end. It prints the
+  same output as native for the `cli` and `lib` templates, accepts arguments
+  after `--`, and uses the existing compiler bundle for the browser path.
+  Plain `velith run` now falls back to Wasm when no C compiler is found,
+  prints a clear note, and keeps working; `velith run --no-wasm-fallback`
+  turns the fallback off and shows the E0402 compiler error instead.
+- Wasm `io::args()` support through the `io_args` host import, so the `cli`
+  template runs with `velith run --wasm` and receives arguments. Other
+  `std/io` calls (files, stdin, environment) still fail with E0401 and a clear
+  help text naming the supported `io::args` case. The browser loader returns
+  an empty list for `io::args`.
+- `compiler/tests/v027.test.ts` (5 tests): Wasm run parity for cli/lib
+  templates with empty PATH and no C compiler, argument passing, automatic
+  fallback vs `--no-wasm-fallback`, Wasm `io::args` and clear E0401 errors for
+  other `std/io` calls, and Windows installer script checks. 292 tests total.
+
+### Changed
+
+- Spec page URLs fixed: GitHub Pages publishes the repository `docs/` folder
+  as the site root, so `docs/spec/*.md` is served at
+  `https://opencodepers.github.io/velith/spec/*.html` (rendered by Jekyll),
+  not at `/velith/docs/spec/`. Every chapter is now also mirrored under
+  `docs/docs/spec/` so the previously cited
+  `/velith/docs/spec/<chapter>.md` and `.html` URLs resolve with readable
+  content. No `.nojekyll` is added because Jekyll is what renders the `.html`
+  pages; the spec is linked from `docs/spec/README.md`.
+- `docs/start.html` now has six steps with a Windows branch using
+  `scripts/install.ps1` and a no-compiler branch using `velith run --wasm`
+  and the automatic fallback, keeping the one-screen rail, copy buttons and
+  design system. Windows is labelled UNVERIFIED-WINDOWS / NOT TESTED.
+- Version 0.27.0. README, TASKS, PROGRESS, DECISIONS D-0051, spec chapters
+  07 and 14, spec index, `docs/packages.html` and the rebuilt playground
+  compiler bundle updated.
+
+### Limits
+
+- CI stays BLOCKED (the token has no workflow scope).
+- Linux was tested here. macOS, Windows, clang and iOS are UNVERIFIED; the
+  Windows installer is UNVERIFIED-WINDOWS and PowerShell was not available to
+  run it. GPU is BLOCKED.
+- Wasm runs support `io::args()` only from `std/io`; files, stdin and
+  environment variables need a native C compiler.
+
 ## [0.26.0] - 2026-12-22
 
 A beginner path from nothing to a running program in five minutes.

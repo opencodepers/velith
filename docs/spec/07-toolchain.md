@@ -64,7 +64,7 @@ new back ends easy to add.
 | Back end | File | Output | Status |
 | --- | --- | --- | --- |
 | C99 | `compiler/src/codegen_c.ts` | C source, built with `clang` (LLVM) or `gcc` | Implemented for all current features (structs, enums, match, lists, generics, built-ins including `from_codepoint`, `if` expressions, interpolation lowered to string concatenation, nested/module functions, native `std/io`, `main(int argc, char** argv)` with program args) |
-| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13), `web` storage / fetch / timer host imports and closure callback wrappers (v0.14); `std/io` calls are rejected with E0401 |
+| WebAssembly | `compiler/src/codegen_wasm.ts` | `.wasm` binary, written directly (no external assembler) | Implemented for all current language features: `Int`, `Float`, `Bool`, `String`, `Unit`, `List<T>`, structs, enums, `match`, `for`, generics, string concat/equality, `len`, `str`/`to_string`, `int`/`float` conversions, `push` and `assert`, with reference-counted freeing (v0.5); `if` expressions use result-typed Wasm `if` blocks, interpolation lowers to string concat, nested functions (`outer$inner`) and imported module functions (`__modN__name`) are not exported (v0.6); `from_codepoint` host import (v0.13), `web` storage / fetch / timer host imports and closure callback wrappers (v0.14); `io::args()` is a host import (v0.27); other `std/io` calls are rejected with E0401 |
 | LLVM IR | planned | `.ll` file for `llc` and `opt` | Planned (phase 7) |
 
 Why C first: `clang` compiles C with LLVM, and `gcc` is on almost every
@@ -183,7 +183,7 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 | `velith new --list` | List the three starter templates with one line each. | Implemented (v0.26) |
 | `velith init <name>` | Create the minimal `<name>/velith.toml` and `<name>/src/main.vel`. | Implemented (v0.13) |
 | `velith check [<file>]` | Lex, parse and type-check. With no file, use the closest `velith.toml` entry. Print errors. No output files. | Implemented |
-| `velith run [<file>] [-- args...]` | Build for the host and run. With no file, use the project entry; arguments after `--` reach `io::args()`. | Implemented (project mode v0.13) |
+| `velith run [<file>] [--wasm] [-- args...]` | Build for the host and run. With no file, use the project entry; arguments after `--` reach `io::args()`. Without a C compiler, plain `velith run` prints a note and falls back to the Wasm back end; `--no-wasm-fallback` turns that off. `--wasm` always runs through Wasm and needs only Node.js (v0.27). | Implemented (project mode v0.13; Wasm run v0.27) |
 | `velith build [<file>] [-o <out>]` | Build a native binary. With no file, write `dist/<name>` from the manifest. | Implemented (project mode v0.13) |
 | `velith build --target wasm [<file>] [-o <out.wasm>]` | Build a Wasm module. With no file, write `dist/<name>.wasm`. | Implemented (project mode v0.13) |
 | `velith emit-c [<file>]` | Print the generated C to standard output. | Implemented |
@@ -194,8 +194,14 @@ The command is `velith` (run from source as `node compiler/src/cli.ts`).
 | `velith repl` | Interactive prompt. | Planned (phase 2) |
 
 `scripts/install.sh` installs the compiler from a GitHub release archive on
-Linux and macOS into `~/.velith/bin` and prints the PATH line; the Windows
-manual steps live on `docs/start.html` and are UNVERIFIED.
+Linux and macOS into `~/.velith/bin` and prints the PATH line.
+`scripts/install.ps1` does the same on Windows (Node.js 24+ check, archive
+download, install under `$HOME\.velith\share\velith-<version>`, a
+`$HOME\.velith\bin\velith.cmd` shim for cmd.exe and PowerShell, PATH line
+for the current user). It is **UNVERIFIED-WINDOWS**: no PowerShell was
+available to test it, and the getting started page marks it NOT TESTED.
+`scripts/install.sh` also prints a note when no C compiler is found, pointing
+to `velith run --wasm` and web builds.
 
 `check`, `run`, `build` and `emit-c` take an optional root `.vel` file. With
 no file they read the closest `velith.toml` upward from the current folder

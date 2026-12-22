@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.26.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.27.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -132,12 +132,19 @@ from one codebase.
 > patterns in enum payloads; `-lm` for native C links; and a Wasm struct-clone
 > fix for `Map`/`Set` fields. The playground has an eleventh preset, **Sheets
 > formula engine**, using the real engine in a two-file project.
+> v0.27 adds `scripts/install.ps1` for Windows (UNVERIFIED-WINDOWS), a
+> no-compiler path with `velith run --wasm` plus automatic fallback when no C
+> compiler is found, Wasm `io::args()`, a fix for the spec page URLs, and
+> Windows/no-compiler branches on the getting started page.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
 
-On Linux or macOS, install Node.js 24 or newer and a C compiler (`clang` or
-`gcc`), then run:
+Install Node.js 24 or newer. A C compiler (`clang` or `gcc`) is optional: with
+no compiler, `velith run` falls back to the Wasm back end, or use
+`velith run --wasm` directly.
+
+Linux or macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash
@@ -147,12 +154,32 @@ cd hello
 velith run
 ```
 
+Windows (PowerShell, **UNVERIFIED-WINDOWS / NOT TESTED** in this release):
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command "Invoke-WebRequest https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.ps1 -UseBasicParsing -OutFile $env:TEMP\velith-install.ps1; & $env:TEMP\velith-install.ps1"
+velith --version
+```
+
+No C compiler path (Node.js only):
+
+```sh
+velith new hello
+cd hello
+velith run --wasm
+velith run --wasm -- Velith
+```
+
 `velith new` makes a project from the default `cli` template, `lib`, or
 `web`; `velith new --list` shows all three. The `web` template builds with
 `velith build --target wasm` and its `index.html` loads the built Wasm. The
 [getting started page](https://opencodepers.github.io/velith/start.html) has
-the browser steps and manual Windows steps. Windows and macOS are not tested
-in this environment.
+Linux/macOS, Windows and no-compiler branches plus the browser steps.
+macOS and Windows are not tested in this environment; the Windows installer
+is marked UNVERIFIED-WINDOWS. Spec chapters are published at
+`https://opencodepers.github.io/velith/spec/` (HTML from Jekyll) and at the
+explicit chapter URLs such as
+`https://opencodepers.github.io/velith/spec/07-toolchain.html`.
 
 ## Live demos
 
@@ -271,7 +298,9 @@ $ node compiler/src/cli.ts run examples/fib.vel
 
 ## Quick start (from source)
 
-Requirements: Node.js 24 or later and a C compiler (`gcc` or `clang`).
+Requirements: Node.js 24 or later. A C compiler (`gcc` or `clang`) is needed
+for native builds, but not for `velith run --wasm` or `velith build --target
+wasm`; plain `velith run` falls back to Wasm when no compiler is found.
 
 ```sh
 # Check a program
@@ -387,7 +416,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.26.0)
+## What works today (v0.27.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -402,7 +431,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `velith new --list` lists the templates with one line each. `velith init
   <name>` remains as the minimal hello project. `scripts/install.sh` installs
   the compiler from a release archive into `~/.velith/bin` on Linux and
-  macOS. `velith build`, `velith run` and
+  macOS; `scripts/install.ps1` does the same on Windows (UNVERIFIED-WINDOWS)
+  and writes `$HOME\.velith\bin\velith.cmd`. `velith run --wasm` runs a
+  program with only Node.js through the Wasm back end; plain `velith run`
+  falls back to Wasm with a clear note when no C compiler is found, and
+  `--no-wasm-fallback` turns that off. `velith build`, `velith run` and
   `velith check` read the closest manifest when no file is given and write
   native builds to `dist/<name>` (`.wasm` with `--target wasm`). Local path
   dependencies use `greet = { path = "../lib" }`; `import greet` loads that
@@ -488,8 +521,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   Result<Bool, String>`, `append_file`, `file_exists`, `remove_file`,
   `make_dir`, `list_dir`, `args`, `env`, `read_line`, `print` and `eprintln`.
   `print` writes to stdout and `eprintln` to stderr, both without an added
-  newline. `import std::io`, `import std/io` and `import io` all work. Wasm
-  builds reject it with E0401.
+  newline. `import std::io`, `import std/io` and `import io` all work. The
+  Wasm back end supports `io::args()` through the `io_args` host import
+  (v0.27), so the `cli` template runs with `velith run --wasm` and receives
+  program arguments; files, stdin and environment calls still need native
+  builds and fail with E0401.
 - `std/json` (v0.13, C and Wasm; v0.15 `parse` Result): `stdlib/json.vel` is
   pure Velith with an `enum Json` for null, bool, number, string, array and
   object. Functions: `parse -> Result<Json, String>` (error text is `<reason>
@@ -685,7 +721,9 @@ are whole-file only with no `pub` visibility; closures capture by value and
 cannot capture mutable references; custom hash functions on built-in key
 types are not built (use a wrapper struct with `hash` and `eq`); the C back
 end rejects the `web` module and `std/io` with E0401; `std/io` works only on
-native builds; C frees heap memory and collects cycles since v0.17;
+native builds except `io::args()` on Wasm since v0.27; `velith run --wasm`
+needs only Node.js and plain `velith run` falls back to Wasm when no C
+compiler is found; C frees heap memory and collects cycles since v0.17;
 path, git and registry dependencies work with `velith.lock` (v0.18), but
 foreign pip/npm/cargo packages, mirrors, install scripts, package signing,
 registry-side review and multiple versions of one package name are not built
