@@ -70,6 +70,7 @@ const EXTRA_IMPORT_SIGS: Record<string, { params: number[]; results: number[] }>
   web_set_interval: { params: [I64, I32], results: [I64] },
   web_clear_timeout: { params: [I64], results: [] },
   web_clear_interval: { params: [I64], results: [] },
+  web_paste_text: { params: [I32], results: [] },
 };
 
 const PRINT_IMPORTS: Partial<Record<IrType, { name: string; params: number[]; results: number[] }>> = {
@@ -3158,6 +3159,7 @@ class WasmFunction {
       this.pushScope();
       for (let k = 0; k < arm.bindings.length; k++) {
         const b = arm.bindings[k]!;
+        if (b.name === "_") continue;
         this.getLocal(scrut);
         const off = SLOT * (1 + k);
         if (this.isHeap(b.type)) {
@@ -4884,6 +4886,21 @@ class WasmFunction {
           this.dropTop("String");
           return;
         }
+        if (e.op === "paste_text") {
+          const argTemps: { idx: number; type: IrType }[] = [];
+          for (const a of e.args) {
+            const at = exprType(a);
+            this.expr(a);
+            const t = this.declareTemp(at);
+            this.setLocal(t);
+            argTemps.push({ idx: t, type: at });
+          }
+          this.getLocal(argTemps[0]!.idx);
+          this.op(0x10);
+          this.w.uleb(this.ctx.importIndex("web_paste_text"));
+          // The callback closure moves to the loader and is dropped after it runs.
+          return;
+        }
         if (e.op === "set_timeout" || e.op === "set_interval") {
           const argTemps: { idx: number; type: IrType }[] = [];
           for (const a of e.args) {
@@ -5130,7 +5147,7 @@ function emitCloneField(
     c.load32(off);
     c.call(cloneIndex(ft));
     c.store32(off);
-  } else if (ft === "String" || ft.startsWith("List<") || isFnType(ft)) {
+  } else if (ft === "String" || ft.startsWith("List<") || isFnType(ft) || isMapType(ft) || isSetType(ft)) {
     c.lget(newLocal);
     c.lget(oldLocal);
     c.load32(off);
@@ -5633,7 +5650,9 @@ export function generateWasm(mod: IrModule): Uint8Array {
   }
   const usesOnClosure = webOps.has("on_closure");
   const usesFetch = webOps.has("fetch");
-  const usesClosureGlue = usesOnClosure || usesFetch || webOps.has("set_timeout") || webOps.has("set_interval");
+  const usesPaste = webOps.has("paste_text");
+  const usesStringCallback = usesFetch || usesPaste;
+  const usesClosureGlue = usesOnClosure || usesFetch || usesPaste || webOps.has("set_timeout") || webOps.has("set_interval");
   let callClosure0Type = -1;
   let callClosure1Type = -1;
   let callClosure0Idx: number | null = null;
@@ -5650,8 +5669,10 @@ export function generateWasm(mod: IrModule): Uint8Array {
   let callFetchErrorIdx: number | null = null;
   if (usesFetch) {
     callFetchDoneType = internType([I32, I64, I32], []);
-    callFetchErrorType = internType([I32, I32], []);
     callFetchDoneIdx = nextFnIndex++;
+  }
+  if (usesStringCallback) {
+    callFetchErrorType = internType([I32, I32], []);
     callFetchErrorIdx = nextFnIndex++;
   }
 
@@ -5718,7 +5739,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const w = new Writer();
     const closureFnCount = closurePlans.reduce((n, p) => n + (p.wrapperIdx !== null ? 1 : 0) + 1, 0);
-    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesClosureGlue ? 2 : 0) + (usesFetch ? 2 : 0) + structKeyTypes.length * 2);
+    w.uleb(RUNTIME_ORDER.length + generatedCount + mod.functions.length + closureFnCount + (usesClosureGlue ? 2 : 0) + (usesFetch ? 1 : 0) + (usesStringCallback ? 1 : 0) + structKeyTypes.length * 2);
     for (const name of RUNTIME_ORDER) w.uleb(helperTypeIdx[name]);
     const dropType = internType([I32], []);
     for (let k = 0; k < dropTypes.length; k++) w.uleb(dropType);
@@ -5740,10 +5761,8 @@ export function generateWasm(mod: IrModule): Uint8Array {
       w.uleb(callClosure0Type);
       w.uleb(callClosure1Type);
     }
-    if (usesFetch) {
-      w.uleb(callFetchDoneType);
-      w.uleb(callFetchErrorType);
-    }
+    if (usesFetch) w.uleb(callFetchDoneType);
+    if (usesStringCallback) w.uleb(callFetchErrorType);
     for (let k = 0; k < structKeyTypes.length; k++) {
       w.uleb(keyHashType);
       w.uleb(keyEqType);
@@ -5798,7 +5817,7 @@ export function generateWasm(mod: IrModule): Uint8Array {
   {
     const exported = mod.functions.filter((f) => !f.name.includes("$") && !f.name.startsWith("__mod"));
     const w = new Writer();
-    w.uleb(exported.length + 2 + (usesClosureGlue ? 3 : 0) + (usesFetch ? 2 : 0));
+    w.uleb(exported.length + 2 + (usesClosureGlue ? 3 : 0) + (usesFetch ? 1 : 0) + (usesStringCallback ? 1 : 0));
     for (const fn of exported) {
       w.str(fn.name);
       w.byte(0x00);
@@ -5825,6 +5844,8 @@ export function generateWasm(mod: IrModule): Uint8Array {
       w.str("__vel_call_closure2is");
       w.byte(0x00);
       w.uleb(callFetchDoneIdx!);
+    }
+    if (usesStringCallback) {
       w.str("__vel_call_closure1s");
       w.byte(0x00);
       w.uleb(callFetchErrorIdx!);
@@ -6971,6 +6992,8 @@ export function generateWasm(mod: IrModule): Uint8Array {
       cd.lget(2);
       cd.call(helperIndices.drop_string);
       bodies.push(bodyBytes([], cd));
+    }
+    if (usesStringCallback) {
       const ce = new Code();
       ce.lget(0);
       ce.lget(1);

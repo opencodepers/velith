@@ -32,10 +32,21 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   set_interval: { params: ["Int", "String"], ret: "Int" },
   clear_timeout: { params: ["Int"], ret: "Unit" },
   clear_interval: { params: ["Int"], ret: "Unit" },
+  // v0.20: keyboard event state, focus, clipboard and downloads for apps such as Velith Sheets.
+  event_key: { params: [], ret: "String" },
+  event_shift: { params: [], ret: "Bool" },
+  event_ctrl: { params: [], ret: "Bool" },
+  event_alt: { params: [], ret: "Bool" },
+  prevent_default: { params: [], ret: "Unit" },
+  focus: { params: ["Node"], ret: "Unit" },
+  select: { params: ["Node"], ret: "Unit" },
+  copy_text: { params: ["String"], ret: "Bool" },
+  download: { params: ["String", "String"], ret: "Bool" },
+  paste_text: { params: ["String"], ret: "Unit" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */
-export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval"];
+export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval", "paste_text"];
 
 export const WEB_FUNCTION_ORDER = Object.keys(WEB_FUNCTIONS);
 

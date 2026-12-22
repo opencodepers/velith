@@ -1,0 +1,1745 @@
+// Velith Sheets formula engine and sheet store (v0.20).
+// Pure Velith: tokenizer, parser, evaluator, Map-backed cell store, CSV and undo.
+// Used by demos/sheets.vel (Wasm app), the playground preset and Velith #[test] tests.
+fn max_cols() -> Int {
+    return 26
+}
+
+fn max_rows() -> Int {
+    return 80
+}
+
+enum Value {
+    Empty,
+    Num(Float),
+    Text(String),
+    Bool(Bool),
+    Err(String),
+}
+
+enum Expr {
+    Num(Float),
+    Text(String),
+    BoolLit(Bool),
+    Ref(String),
+    Range(String, String),
+    Neg(Int),
+    Pos(Int),
+    Bin(String, Int, Int),
+    Call(String, List<Int>),
+    Bad(String),
+}
+
+enum Token {
+    TokNum(Float),
+    TokStr(String),
+    TokIdent(String),
+    TokOp(String),
+    TokEnd,
+}
+
+struct Sheet {
+    raws: Map<String, String>,
+    roots: Map<String, Int>,
+    values: Map<String, Value>,
+    status: Map<String, Int>,
+    arena: List<Expr>,
+    undo: List<String>,
+    redo: List<String>,
+    deps: Map<String, String>,
+}
+
+struct PState {
+    toks: List<Token>,
+    pos: List<Int>,
+    arena: List<Expr>,
+    err: List<Int>,
+}
+
+// ---------- addresses ----------
+fn is_upper_letter(ch: String) -> Bool {
+    return len(ch) == 1 && contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ch)
+}
+
+fn is_digit_text(ch: String) -> Bool {
+    return len(ch) == 1 && contains("0123456789", ch)
+}
+
+fn col_name(col: Int) -> String {
+    return from_codepoint(65 + col)
+}
+
+fn cell_name(col: Int, row: Int) -> String {
+    return from_codepoint(65 + col) + from_int(row)
+}
+
+// Parse a cell reference like A1 or $A$1 into canonical "A1". Returns "" when invalid.
+fn parse_ref(text: String) -> String {
+    let n = len(text)
+    var i = 0
+    if i < n && char_at(text, i) == "$" {
+        i = i + 1
+    }
+    let colStart = i
+    while i < n {
+        let ch = upper(char_at(text, i))
+        if is_upper_letter(ch) {
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    let letters = i - colStart
+    if letters != 1 {
+        return ""
+    }
+    let col = index_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ", upper(char_at(text, colStart)))
+    if col < 0 || col >= max_cols() {
+        return ""
+    }
+    if i < n && char_at(text, i) == "$" {
+        i = i + 1
+    }
+    let rowStart = i
+    while i < n {
+        let ch = char_at(text, i)
+        if is_digit_text(ch) {
+            i = i + 1
+        } else {
+            break
+        }
+    }
+    if i != n || i == rowStart {
+        return ""
+    }
+    let row = parse_int_or(slice(text, rowStart, n), 0)
+    if row < 1 || row > max_rows() {
+        return ""
+    }
+    return col_name(col) + from_int(row)
+}
+
+fn ref_parts(addr: String) -> tuple<Int, Int> {
+    let col = index_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ", slice(addr, 0, 1))
+    let row = parse_int_or(slice(addr, 1, len(addr)), 0)
+    return (col, row)
+}
+
+fn looks_like_ref(text: String) -> Bool {
+    if contains(text, "$") {
+        return true
+    }
+    let n = len(text)
+    if n < 2 {
+        return false
+    }
+    let last = char_at(text, n - 1)
+    let first = upper(char_at(text, 0))
+    return is_upper_letter(first) && is_digit_text(last)
+}
+
+// ---------- sheet state ----------
+fn new_sheet() -> Sheet {
+    let raws: Map<String, String> = Map::new()
+    let roots: Map<String, Int> = Map::new()
+    let values: Map<String, Value> = Map::new()
+    let status: Map<String, Int> = Map::new()
+    let arena: List<Expr> = []
+    let undo: List<String> = []
+    let redo: List<String> = []
+    let deps: Map<String, String> = Map::new()
+    return Sheet {
+        raws: raws,
+        roots: roots,
+        values: values,
+        status: status,
+        arena: arena,
+        undo: undo,
+        redo: redo,
+        deps: deps,
+    }
+}
+
+// ---------- value helpers ----------
+fn num_text(x: Float) -> String {
+    if x == 0.0 {
+        return "0"
+    }
+    if x == floor(x) && abs(x) < 1000000000000000.0 {
+        return from_int(int(x))
+    }
+    return str(x)
+}
+
+fn display_text(v: Value) -> String {
+    return match v {
+        Value::Empty => "",
+        Value::Num(n) => num_text(n),
+        Value::Text(s) => s,
+        Value::Bool(b) => if b { "TRUE" } else { "FALSE" },
+        Value::Err(e) => e,
+    }
+}
+
+fn is_err(v: Value) -> Bool {
+    return match v {
+        Value::Err(_) => true,
+        Value::Empty => false,
+        Value::Num(_) => false,
+        Value::Text(_) => false,
+        Value::Bool(_) => false,
+    }
+}
+
+fn err_text(v: Value) -> String {
+    return match v {
+        Value::Err(e) => e,
+        Value::Empty => "",
+        Value::Num(_) => "",
+        Value::Text(_) => "",
+        Value::Bool(_) => "",
+    }
+}
+
+// Parse a text value to a number. Empty is 0; bad text gives #VALUE!.
+fn text_to_num(s: String) -> Value {
+    let t = trim(s)
+    if t == "" {
+        return Value::Num(0.0)
+    }
+    let sentinel = -999999999999999.0
+    let n = parse_float_or(t, sentinel)
+    if n == sentinel {
+        return Value::Err("#VALUE!")
+    }
+    return Value::Num(n)
+}
+
+fn to_num(v: Value) -> Value {
+    return match v {
+        Value::Num(n) => Value::Num(n),
+        Value::Empty => Value::Num(0.0),
+        Value::Bool(b) => Value::Num(if b { 1.0 } else { 0.0 }),
+        Value::Text(s) => text_to_num(s),
+        Value::Err(e) => Value::Err(e),
+    }
+}
+
+fn text_to_bool(s: String) -> Value {
+    let u = upper(trim(s))
+    if u == "TRUE" {
+        return Value::Bool(true)
+    }
+    if u == "FALSE" || u == "" {
+        return Value::Bool(false)
+    }
+    return Value::Err("#VALUE!")
+}
+
+fn to_bool(v: Value) -> Value {
+    return match v {
+        Value::Bool(b) => Value::Bool(b),
+        Value::Num(n) => Value::Bool(n != 0.0),
+        Value::Empty => Value::Bool(false),
+        Value::Text(s) => text_to_bool(s),
+        Value::Err(e) => Value::Err(e),
+    }
+}
+
+fn char_rank(ch: String) -> Int {
+    let c = lower(ch)
+    var i = 32
+    while i < 127 {
+        if from_codepoint(i) == c {
+            return i
+        }
+        i = i + 1
+    }
+    return 1000
+}
+
+fn str_cmp(a: String, b: String) -> Int {
+    let la = len(a)
+    let lb = len(b)
+    var i = 0
+    while i < la && i < lb {
+        let ra = char_rank(char_at(a, i))
+        let rb = char_rank(char_at(b, i))
+        if ra < rb {
+            return -1
+        }
+        if ra > rb {
+            return 1
+        }
+        i = i + 1
+    }
+    if la < lb {
+        return -1
+    }
+    if la > lb {
+        return 1
+    }
+    return 0
+}
+
+// Compare two values for =, <>, <, <=, >, >=. Returns a Value::Num in {-1, 0, 1}.
+fn is_num_like(v: Value) -> Bool {
+    return match v {
+        Value::Num(_) => true,
+        Value::Empty => true,
+        Value::Bool(_) => true,
+        Value::Text(_) => false,
+        Value::Err(_) => false,
+    }
+}
+
+fn value_num(v: Value) -> Float {
+    return match v {
+        Value::Num(n) => n,
+        Value::Empty => 0.0,
+        Value::Text(_) => 0.0,
+        Value::Bool(_) => 0.0,
+        Value::Err(_) => 0.0,
+    }
+}
+
+fn bool_value(v: Value) -> Bool {
+    return match v {
+        Value::Bool(b) => b,
+        Value::Empty => false,
+        Value::Num(_) => false,
+        Value::Text(_) => false,
+        Value::Err(_) => false,
+    }
+}
+
+fn is_text_value(v: Value) -> Bool {
+    return match v {
+        Value::Text(_) => true,
+        Value::Empty => false,
+        Value::Num(_) => false,
+        Value::Bool(_) => false,
+        Value::Err(_) => false,
+    }
+}
+
+fn num_cmp(x: Float, y: Float) -> Value {
+    if x < y {
+        return Value::Num(-1.0)
+    }
+    if x > y {
+        return Value::Num(1.0)
+    }
+    return Value::Num(0.0)
+}
+
+fn compare_values(a: Value, b: Value) -> Value {
+    if is_err(a) {
+        return a
+    }
+    if is_err(b) {
+        return b
+    }
+    let aNum = is_num_like(a)
+    let bNum = is_num_like(b)
+    if aNum && bNum {
+        return num_cmp(value_num(to_num(a)), value_num(to_num(b)))
+    }
+    // Mixed number/text: try numeric coercion for one text operand.
+    if aNum && is_text_value(b) {
+        let tb = to_num(b)
+        if !is_err(tb) {
+            return num_cmp(value_num(to_num(a)), value_num(tb))
+        }
+    }
+    if is_text_value(a) && bNum {
+        let ta = to_num(a)
+        if !is_err(ta) {
+            return num_cmp(value_num(ta), value_num(to_num(b)))
+        }
+    }
+    let sa = display_text(a)
+    let sb = display_text(b)
+    return Value::Num(float(str_cmp(sa, sb)))
+}
+
+fn apply_bin(op: String, a: Value, b: Value) -> Value {
+    if is_err(a) {
+        return a
+    }
+    if is_err(b) {
+        return b
+    }
+    if op == "&" {
+        return Value::Text(display_text(a) + display_text(b))
+    }
+    if op == "=" || op == "<>" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+        let cVal = compare_values(a, b)
+        if is_err(cVal) {
+            return cVal
+        }
+        let c = value_num(cVal)
+        let res = if op == "=" {
+            c == 0.0
+        } else {
+            if op == "<>" {
+                c != 0.0
+            } else {
+                if op == "<" {
+                    c < 0.0
+                } else {
+                    if op == "<=" { c <= 0.0 } else { if op == ">" { c > 0.0 } else { c >= 0.0 } }
+                }
+            }
+        }
+        return Value::Bool(res)
+    }
+    let na = to_num(a)
+    if is_err(na) {
+        return na
+    }
+    let nb = to_num(b)
+    if is_err(nb) {
+        return nb
+    }
+    let x = value_num(na)
+    let y = value_num(nb)
+    if op == "+" {
+        return Value::Num(x + y)
+    }
+    if op == "-" {
+        return Value::Num(x - y)
+    }
+    if op == "*" {
+        return Value::Num(x * y)
+    }
+    if op == "/" {
+        if y == 0.0 {
+            return Value::Err("#DIV/0!")
+        }
+        return Value::Num(x / y)
+    }
+    return Value::Err("#VALUE!")
+}
+
+// ---------- lexer ----------
+fn is_ident_char(ch: String) -> Bool {
+    if len(ch) != 1 {
+        return false
+    }
+    return contains("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$", ch)
+}
+
+fn is_digit_char(ch: String) -> Bool {
+    return is_digit_text(ch)
+}
+
+fn lex_formula(src: String) -> List<Token> {
+    let toks: List<Token> = []
+    let n = len(src)
+    var i = 0
+    while i < n {
+        let ch = char_at(src, i)
+        if ch == " " || ch == "\t" || ch == "\n" || ch == "\r" {
+            i = i + 1
+        } else if ch == "\"" {
+            // Excel-style string literal: "" inside a string is one quote.
+            var s = ""
+            i = i + 1
+            var closed = false
+            while i < n {
+                let c = char_at(src, i)
+                if c == "\"" {
+                    if i + 1 < n && char_at(src, i + 1) == "\"" {
+                        s = s + "\""
+                        i = i + 2
+                    } else {
+                        closed = true
+                        i = i + 1
+                        break
+                    }
+                } else {
+                    s = s + c
+                    i = i + 1
+                }
+            }
+            if closed {
+                push(toks, Token::TokStr(s))
+            } else {
+                push(toks, Token::TokOp("?"))
+            }
+        } else if is_digit_char(ch) || ch == "." && i + 1 < n && is_digit_char(char_at(src, i + 1)) {
+            let start = i
+            while i < n && is_digit_char(char_at(src, i)) {
+                i = i + 1
+            }
+            if i < n && char_at(src, i) == "." {
+                i = i + 1
+                while i < n && is_digit_char(char_at(src, i)) {
+                    i = i + 1
+                }
+            }
+            if i < n && (char_at(src, i) == "e" || char_at(src, i) == "E") {
+                let mark = i
+                i = i + 1
+                if i < n && (char_at(src, i) == "+" || char_at(src, i) == "-") {
+                    i = i + 1
+                }
+                let digits = i
+                while i < n && is_digit_char(char_at(src, i)) {
+                    i = i + 1
+                }
+                if i == digits {
+                    i = mark
+                }
+            }
+            let text = slice(src, start, i)
+            let value = parse_float_or(text, 0.0)
+            push(toks, Token::TokNum(value))
+        } else if is_ident_char(ch) {
+            let start = i
+            while i < n && is_ident_char(char_at(src, i)) {
+                i = i + 1
+            }
+            push(toks, Token::TokIdent(slice(src, start, i)))
+        } else if ch == "<" {
+            if i + 1 < n && char_at(src, i + 1) == "=" {
+                push(toks, Token::TokOp("<="))
+                i = i + 2
+            } else if i + 1 < n && char_at(src, i + 1) == ">" {
+                push(toks, Token::TokOp("<>"))
+                i = i + 2
+            } else {
+                push(toks, Token::TokOp("<"))
+                i = i + 1
+            }
+        } else if ch == ">" {
+            if i + 1 < n && char_at(src, i + 1) == "=" {
+                push(toks, Token::TokOp(">="))
+                i = i + 2
+            } else {
+                push(toks, Token::TokOp(">"))
+                i = i + 1
+            }
+        } else if ch == "=" || ch == "+" || ch == "-" || ch == "*" || ch == "/" || ch == "&" ||
+            ch == "(" ||
+            ch == ")" ||
+            ch == "," ||
+            ch == ":" {
+            push(toks, Token::TokOp(ch))
+            i = i + 1
+        } else {
+            push(toks, Token::TokOp("?"))
+            i = i + 1
+        }
+    }
+    push(toks, Token::TokEnd)
+    return toks
+}
+
+// ---------- parser ----------
+fn p_peek(p: PState) -> Token {
+    let at = p.pos[0]
+    if at >= len(p.toks) {
+        return Token::TokEnd
+    }
+    return p.toks[at]
+}
+
+fn list_set(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn p_advance(p: PState) {
+    list_set(p.pos, 0, p.pos[0] + 1)
+}
+
+fn p_op_is(p: PState, op: String) -> Bool {
+    return match p_peek(p) {
+        Token::TokOp(o) => o == op,
+        Token::TokNum(_) => false,
+        Token::TokStr(_) => false,
+        Token::TokIdent(_) => false,
+        Token::TokEnd => false,
+    }
+}
+
+fn p_mark_err(p: PState) {
+    list_set(p.err, 0, 1)
+}
+
+fn p_push(p: PState, node: Expr) -> Int {
+    push(p.arena, node)
+    return len(p.arena) - 1
+}
+
+fn tok_kind(t: Token) -> Int {
+    return match t {
+        Token::TokEnd => 0,
+        Token::TokNum(_) => 1,
+        Token::TokStr(_) => 2,
+        Token::TokIdent(_) => 3,
+        Token::TokOp(_) => 4,
+    }
+}
+
+fn tok_num(t: Token) -> Float {
+    return match t {
+        Token::TokNum(v) => v,
+        Token::TokStr(_) => 0.0,
+        Token::TokIdent(_) => 0.0,
+        Token::TokOp(_) => 0.0,
+        Token::TokEnd => 0.0,
+    }
+}
+
+fn tok_str(t: Token) -> String {
+    return match t {
+        Token::TokStr(v) => v,
+        Token::TokNum(_) => "",
+        Token::TokIdent(_) => "",
+        Token::TokOp(_) => "",
+        Token::TokEnd => "",
+    }
+}
+
+fn tok_ident(t: Token) -> String {
+    return match t {
+        Token::TokIdent(v) => v,
+        Token::TokNum(_) => "",
+        Token::TokStr(_) => "",
+        Token::TokOp(_) => "",
+        Token::TokEnd => "",
+    }
+}
+
+fn tok_op(t: Token) -> String {
+    return match t {
+        Token::TokOp(v) => v,
+        Token::TokNum(_) => "",
+        Token::TokStr(_) => "",
+        Token::TokIdent(_) => "",
+        Token::TokEnd => "",
+    }
+}
+
+fn p_primary(p: PState) -> Int {
+    let tok = p_peek(p)
+    let kind = tok_kind(tok)
+    if kind == 1 {
+        p_advance(p)
+        return p_push(p, Expr::Num(tok_num(tok)))
+    }
+    if kind == 2 {
+        p_advance(p)
+        return p_push(p, Expr::Text(tok_str(tok)))
+    }
+    if kind == 4 {
+        let o = tok_op(tok)
+        if o == "(" {
+            p_advance(p)
+            let inner = p_expr(p)
+            if p_op_is(p, ")") {
+                p_advance(p)
+            } else {
+                p_mark_err(p)
+            }
+            return inner
+        }
+        if o == "-" {
+            p_advance(p)
+            let inner = p_unary(p)
+            return p_push(p, Expr::Neg(inner))
+        }
+        if o == "+" {
+            p_advance(p)
+            let inner = p_unary(p)
+            return p_push(p, Expr::Pos(inner))
+        }
+        p_mark_err(p)
+        p_advance(p)
+        return p_push(p, Expr::Bad("#VALUE!"))
+    }
+    if kind == 3 {
+        let name = tok_ident(tok)
+        p_advance(p)
+        if p_op_is(p, "(") {
+            p_advance(p)
+            let args: List<Int> = []
+            if !p_op_is(p, ")") {
+                var more = true
+                while more {
+                    let arg = p_expr(p)
+                    push(args, arg)
+                    if p_op_is(p, ",") {
+                        p_advance(p)
+                    } else {
+                        more = false
+                    }
+                }
+            }
+            if p_op_is(p, ")") {
+                p_advance(p)
+            } else {
+                p_mark_err(p)
+            }
+            return p_push(p, Expr::Call(name, args))
+        }
+        let u = upper(name)
+        if u == "TRUE" {
+            return p_push(p, Expr::BoolLit(true))
+        }
+        if u == "FALSE" {
+            return p_push(p, Expr::BoolLit(false))
+        }
+        if p_op_is(p, ":") {
+            p_advance(p)
+            let endTok = p_peek(p)
+            if tok_kind(endTok) != 3 {
+                p_mark_err(p)
+                return p_push(p, Expr::Bad("#REF!"))
+            }
+            let endName = tok_ident(endTok)
+            p_advance(p)
+            let a = parse_ref(name)
+            let b = parse_ref(endName)
+            if a == "" || b == "" {
+                return p_push(p, Expr::Bad("#REF!"))
+            }
+            let pa = ref_parts(a)
+            let pb = ref_parts(b)
+            let c1 = if pa.0 <= pb.0 { pa.0 } else { pb.0 }
+            let c2 = if pa.0 <= pb.0 { pb.0 } else { pa.0 }
+            let r1 = if pa.1 <= pb.1 { pa.1 } else { pb.1 }
+            let r2 = if pa.1 <= pb.1 { pb.1 } else { pa.1 }
+            return p_push(p, Expr::Range(cell_name(c1, r1), cell_name(c2, r2)))
+        }
+        let ref = parse_ref(name)
+        if ref != "" {
+            return p_push(p, Expr::Ref(ref))
+        }
+        if looks_like_ref(name) {
+            return p_push(p, Expr::Bad("#REF!"))
+        }
+        return p_push(p, Expr::Bad("#NAME?"))
+    }
+    p_mark_err(p)
+    return p_push(p, Expr::Bad("#VALUE!"))
+}
+
+fn p_unary(p: PState) -> Int {
+    if p_op_is(p, "-") {
+        p_advance(p)
+        let inner = p_unary(p)
+        return p_push(p, Expr::Neg(inner))
+    }
+    if p_op_is(p, "+") {
+        p_advance(p)
+        let inner = p_unary(p)
+        return p_push(p, Expr::Pos(inner))
+    }
+    return p_primary(p)
+}
+
+fn p_mul(p: PState) -> Int {
+    var left = p_unary(p)
+    var more = true
+    while more {
+        if p_op_is(p, "*") {
+            p_advance(p)
+            let right = p_unary(p)
+            left = p_push(p, Expr::Bin("*", left, right))
+        } else if p_op_is(p, "/") {
+            p_advance(p)
+            let right = p_unary(p)
+            left = p_push(p, Expr::Bin("/", left, right))
+        } else {
+            more = false
+        }
+    }
+    return left
+}
+
+fn p_add(p: PState) -> Int {
+    var left = p_mul(p)
+    var more = true
+    while more {
+        if p_op_is(p, "+") {
+            p_advance(p)
+            let right = p_mul(p)
+            left = p_push(p, Expr::Bin("+", left, right))
+        } else if p_op_is(p, "-") {
+            p_advance(p)
+            let right = p_mul(p)
+            left = p_push(p, Expr::Bin("-", left, right))
+        } else {
+            more = false
+        }
+    }
+    return left
+}
+
+fn p_concat(p: PState) -> Int {
+    var left = p_add(p)
+    var more = true
+    while more {
+        if p_op_is(p, "&") {
+            p_advance(p)
+            let right = p_add(p)
+            left = p_push(p, Expr::Bin("&", left, right))
+        } else {
+            more = false
+        }
+    }
+    return left
+}
+
+fn p_cmp(p: PState) -> Int {
+    var left = p_concat(p)
+    var more = true
+    while more {
+        let op = tok_op(p_peek(p))
+        if op == "=" || op == "<>" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+            p_advance(p)
+            let right = p_concat(p)
+            left = p_push(p, Expr::Bin(op, left, right))
+        } else {
+            more = false
+        }
+    }
+    return left
+}
+
+fn p_expr(p: PState) -> Int {
+    return p_cmp(p)
+}
+
+// Compile a formula (with leading "=") into the arena and return its root index.
+fn compile_formula(sheet: Sheet, raw: String) -> Int {
+    if len(raw) <= 1 {
+        push(sheet.arena, Expr::Bad("#VALUE!"))
+        return len(sheet.arena) - 1
+    }
+    let body = slice(raw, 1, len(raw))
+    let toks = lex_formula(body)
+    let p = PState { toks: toks, pos: [0], arena: sheet.arena, err: [0] }
+    let root = p_expr(p)
+    let leftover = p.pos[0] < len(p.toks) && tok_kind(p_peek(p)) != 0
+    if p.err[0] != 0 || leftover {
+        return p_push(p, Expr::Bad("#VALUE!"))
+    }
+    return root
+}
+
+// ---------- evaluator ----------
+fn raw_to_value(raw: String) -> Value {
+    let t = trim(raw)
+    if t == "" {
+        return Value::Empty
+    }
+    let u = upper(t)
+    if u == "TRUE" {
+        return Value::Bool(true)
+    }
+    if u == "FALSE" {
+        return Value::Bool(false)
+    }
+    let sentinel = -999999999999999.0
+    let n = parse_float_or(t, sentinel)
+    if n != sentinel {
+        return Value::Num(n)
+    }
+    return Value::Text(raw)
+}
+
+fn empty_num(x: Float) -> Bool {
+    return x == -999999999999999.0
+}
+
+fn eval_cell(sheet: Sheet, addr: String) -> Value {
+    if addr == "" {
+        return Value::Err("#REF!")
+    }
+    if sheet.values.contains(addr) {
+        return sheet.values.get_or(addr, Value::Empty)
+    }
+    if !sheet.raws.contains(addr) {
+        return Value::Empty
+    }
+    let raw = sheet.raws.get_or(addr, "")
+    if raw == "" {
+        return Value::Empty
+    }
+    let st = sheet.status.get_or(addr, 0)
+    if st == 1 {
+        return Value::Err("#CIRC!")
+    }
+    if !starts_with(raw, "=") {
+        let v = raw_to_value(raw)
+        sheet.values.insert(addr, v)
+        return v
+    }
+    sheet.status.insert(addr, 1)
+    let root = sheet.roots.get_or(addr, -1)
+    var result = Value::Err("#VALUE!")
+    if root >= 0 && root < len(sheet.arena) {
+        result = eval_node(sheet, root)
+    }
+    sheet.status.insert(addr, 2)
+    sheet.values.insert(addr, result)
+    return result
+}
+
+fn range_values(sheet: Sheet, start: String, end: String) -> List<Value> {
+    let out: List<Value> = []
+    let a = ref_parts(start)
+    let b = ref_parts(end)
+    var r = a.1
+    while r <= b.1 {
+        var c = a.0
+        while c <= b.0 {
+            push(out, eval_cell(sheet, cell_name(c, r)))
+            c = c + 1
+        }
+        r = r + 1
+    }
+    return out
+}
+
+fn range_start_of(node: Expr) -> String {
+    return match node {
+        Expr::Range(s, _) => s,
+        Expr::Num(_) => "",
+        Expr::Text(_) => "",
+        Expr::BoolLit(_) => "",
+        Expr::Ref(_) => "",
+        Expr::Neg(_) => "",
+        Expr::Pos(_) => "",
+        Expr::Bin(_, _, _) => "",
+        Expr::Call(_, _) => "",
+        Expr::Bad(_) => "",
+    }
+}
+
+fn range_end_of(node: Expr) -> String {
+    return match node {
+        Expr::Range(_, e) => e,
+        Expr::Num(_) => "",
+        Expr::Text(_) => "",
+        Expr::BoolLit(_) => "",
+        Expr::Ref(_) => "",
+        Expr::Neg(_) => "",
+        Expr::Pos(_) => "",
+        Expr::Bin(_, _, _) => "",
+        Expr::Call(_, _) => "",
+        Expr::Bad(_) => "",
+    }
+}
+
+fn eval_arg_values(sheet: Sheet, nodeIdx: Int) -> List<Value> {
+    let out: List<Value> = []
+    let idx = nodeIdx
+    if idx >= 0 && idx < len(sheet.arena) {
+        let node = sheet.arena[idx]
+        let start = range_start_of(node)
+        let endAddr = range_end_of(node)
+        if start != "" && endAddr != "" {
+            let vals = range_values(sheet, start, endAddr)
+            for v in vals {
+                push(out, v)
+            }
+            return out
+        }
+    }
+    push(out, eval_node(sheet, nodeIdx))
+    return out
+}
+
+fn first_err(vals: List<Value>) -> String {
+    for v in vals {
+        let e = err_text(v)
+        if e != "" {
+            return e
+        }
+    }
+    return ""
+}
+
+fn is_num_value(v: Value) -> Bool {
+    return match v {
+        Value::Num(_) => true,
+        Value::Empty => false,
+        Value::Text(_) => false,
+        Value::Bool(_) => false,
+        Value::Err(_) => false,
+    }
+}
+
+fn collect_args(sheet: Sheet, args: List<Int>) -> List<Value> {
+    let out: List<Value> = []
+    for argIdx in args {
+        let vals = eval_arg_values(sheet, argIdx)
+        for v in vals {
+            push(out, v)
+        }
+    }
+    return out
+}
+
+fn fn_sum(vals: List<Value>) -> Value {
+    let e = first_err(vals)
+    if e != "" {
+        return Value::Err(e)
+    }
+    var total = 0.0
+    for v in vals {
+        if is_num_value(v) {
+            total = total + value_num(v)
+        }
+    }
+    return Value::Num(total)
+}
+
+fn fn_average(vals: List<Value>) -> Value {
+    let e = first_err(vals)
+    if e != "" {
+        return Value::Err(e)
+    }
+    var total = 0.0
+    var count = 0
+    for v in vals {
+        if is_num_value(v) {
+            total = total + value_num(v)
+            count = count + 1
+        }
+    }
+    if count == 0 {
+        return Value::Err("#DIV/0!")
+    }
+    return Value::Num(total / float(count))
+}
+
+fn fn_minmax(vals: List<Value>, wantMax: Bool) -> Value {
+    let e = first_err(vals)
+    if e != "" {
+        return Value::Err(e)
+    }
+    var found = false
+    var best = 0.0
+    for v in vals {
+        if is_num_value(v) {
+            let n = value_num(v)
+            if !found {
+                best = n
+                found = true
+            } else if wantMax && n > best {
+                best = n
+            } else if !wantMax && n < best {
+                best = n
+            }
+        }
+    }
+    if !found {
+        return Value::Num(0.0)
+    }
+    return Value::Num(best)
+}
+
+fn fn_count(vals: List<Value>) -> Value {
+    var count = 0
+    for v in vals {
+        if is_num_value(v) {
+            count = count + 1
+        }
+    }
+    return Value::Num(float(count))
+}
+
+fn fn_concat(vals: List<Value>) -> Value {
+    let e = first_err(vals)
+    if e != "" {
+        return Value::Err(e)
+    }
+    var out = ""
+    for v in vals {
+        out = out + display_text(v)
+    }
+    return Value::Text(out)
+}
+
+fn fn_one_text(vals: List<Value>, mode: Int) -> Value {
+    // mode 0 = LEN, 1 = UPPER, 2 = LOWER
+    if len(vals) != 1 {
+        return Value::Err("#VALUE!")
+    }
+    let v = vals[0]
+    if is_err(v) {
+        return v
+    }
+    let s = display_text(v)
+    if mode == 0 {
+        return Value::Num(float(len(s)))
+    }
+    if mode == 1 {
+        return Value::Text(upper(s))
+    }
+    return Value::Text(lower(s))
+}
+
+fn fn_round(vals: List<Value>) -> Value {
+    if len(vals) != 2 {
+        return Value::Err("#VALUE!")
+    }
+    let e = first_err(vals)
+    if e != "" {
+        return Value::Err(e)
+    }
+    let nx = to_num(vals[0])
+    if is_err(nx) {
+        return nx
+    }
+    let nd = to_num(vals[1])
+    if is_err(nd) {
+        return nd
+    }
+    let x = value_num(nx)
+    let dRaw = value_num(nd)
+    let d = int(dRaw)
+    let factor = pow(10.0, float(d))
+    return Value::Num(round(x * factor) / factor)
+}
+
+fn fn_abs(vals: List<Value>) -> Value {
+    if len(vals) != 1 {
+        return Value::Err("#VALUE!")
+    }
+    if is_err(vals[0]) {
+        return vals[0]
+    }
+    let n = to_num(vals[0])
+    if is_err(n) {
+        return n
+    }
+    let x = value_num(n)
+    return Value::Num(abs(x))
+}
+
+fn eval_call(sheet: Sheet, name: String, args: List<Int>) -> Value {
+    let fname = upper(name)
+    if fname == "IF" {
+        if len(args) != 3 {
+            return Value::Err("#VALUE!")
+        }
+        let condVal = eval_node(sheet, args[0])
+        if is_err(condVal) {
+            return condVal
+        }
+        let b = to_bool(condVal)
+        if is_err(b) {
+            return b
+        }
+        let truth = bool_value(b)
+        if truth {
+            return eval_node(sheet, args[1])
+        }
+        return eval_node(sheet, args[2])
+    }
+    if fname != "SUM" && fname != "AVERAGE" && fname != "MIN" && fname != "MAX" && fname != "COUNT" &&
+        fname != "CONCAT" &&
+        fname != "LEN" &&
+        fname != "UPPER" &&
+        fname != "LOWER" &&
+        fname != "ROUND" &&
+        fname != "ABS" {
+        return Value::Err("#NAME?")
+    }
+    let vals = collect_args(sheet, args)
+    if fname == "SUM" {
+        return fn_sum(vals)
+    }
+    if fname == "AVERAGE" {
+        return fn_average(vals)
+    }
+    if fname == "MIN" {
+        return fn_minmax(vals, false)
+    }
+    if fname == "MAX" {
+        return fn_minmax(vals, true)
+    }
+    if fname == "COUNT" {
+        return fn_count(vals)
+    }
+    if fname == "CONCAT" {
+        return fn_concat(vals)
+    }
+    if fname == "LEN" {
+        return fn_one_text(vals, 0)
+    }
+    if fname == "UPPER" {
+        return fn_one_text(vals, 1)
+    }
+    if fname == "LOWER" {
+        return fn_one_text(vals, 2)
+    }
+    if fname == "ROUND" {
+        return fn_round(vals)
+    }
+    return fn_abs(vals)
+}
+
+fn eval_neg_node(sheet: Sheet, child: Int) -> Value {
+    let v = eval_node(sheet, child)
+    if is_err(v) {
+        return v
+    }
+    let n = to_num(v)
+    if is_err(n) {
+        return n
+    }
+    return Value::Num(-value_num(n))
+}
+
+fn eval_bin_node(sheet: Sheet, op: String, l: Int, r: Int) -> Value {
+    let lv = eval_node(sheet, l)
+    let rv = eval_node(sheet, r)
+    return apply_bin(op, lv, rv)
+}
+
+fn eval_node(sheet: Sheet, idx: Int) -> Value {
+    if idx < 0 || idx >= len(sheet.arena) {
+        return Value::Err("#VALUE!")
+    }
+    let node = sheet.arena[idx]
+    return match node {
+        Expr::Num(n) => Value::Num(n),
+        Expr::Text(s) => Value::Text(s),
+        Expr::BoolLit(b) => Value::Bool(b),
+        Expr::Ref(addr) => eval_cell(sheet, addr),
+        Expr::Range(_, _) => Value::Err("#VALUE!"),
+        Expr::Neg(child) => eval_neg_node(sheet, child),
+        Expr::Pos(child) => eval_node(sheet, child),
+        Expr::Bin(op, l, r) => eval_bin_node(sheet, op, l, r),
+        Expr::Call(name, args) => eval_call(sheet, name, args),
+        Expr::Bad(msg) => Value::Err(msg),
+    }
+}
+
+// Full recalculation. Formula ASTs are cached; values are evaluated once per
+// recalculating pass with a memo Map and visiting status for cycle detection.
+fn recalc_all(sheet: Sheet) {
+    sheet.status.clear()
+    sheet.values.clear()
+    let keys = sheet.raws.keys()
+    for addr in keys {
+        eval_cell(sheet, addr)
+    }
+}
+
+// ---------- public cell operations ----------
+fn nothing() {
+}
+
+fn collect_range_cells(start: String, end: String, out: List<String>) {
+    let a = ref_parts(start)
+    let b = ref_parts(end)
+    var r = a.1
+    while r <= b.1 {
+        var c = a.0
+        while c <= b.0 {
+            push(out, cell_name(c, r))
+            c = c + 1
+        }
+        r = r + 1
+    }
+}
+
+fn collect_bin_refs(sheet: Sheet, l: Int, r: Int, out: List<String>) {
+    collect_refs_in(sheet, l, out)
+    collect_refs_in(sheet, r, out)
+}
+
+fn collect_call_refs(sheet: Sheet, args: List<Int>, out: List<String>) {
+    for arg in args {
+        collect_refs_in(sheet, arg, out)
+    }
+}
+
+fn collect_refs_in(sheet: Sheet, idx: Int, out: List<String>) {
+    if idx < 0 || idx >= len(sheet.arena) {
+        return
+    }
+    let node = sheet.arena[idx]
+    match node {
+        Expr::Num(_) => nothing(),
+        Expr::Text(_) => nothing(),
+        Expr::BoolLit(_) => nothing(),
+        Expr::Ref(a) => push(out, a),
+        Expr::Range(s, e) => collect_range_cells(s, e, out),
+        Expr::Neg(c) => collect_refs_in(sheet, c, out),
+        Expr::Pos(c) => collect_refs_in(sheet, c, out),
+        Expr::Bin(_, l, r) => collect_bin_refs(sheet, l, r, out),
+        Expr::Call(_, args) => collect_call_refs(sheet, args, out),
+        Expr::Bad(_) => nothing(),
+    }
+}
+
+fn remove_dep(sheet: Sheet, dep: String, cell: String) {
+    let cur = sheet.deps.get_or(dep, "")
+    let marker = "|" + cell + "|"
+    let next = replace(cur, marker, "|")
+    if next == "|" || next == "" {
+        sheet.deps.remove(dep)
+    } else {
+        sheet.deps.insert(dep, next)
+    }
+}
+
+fn add_dep(sheet: Sheet, dep: String, cell: String) {
+    let cur = sheet.deps.get_or(dep, "|")
+    let marker = "|" + cell + "|"
+    if !contains(cur, marker) {
+        sheet.deps.insert(dep, cur + cell + "|")
+    }
+}
+
+fn recalc_from(sheet: Sheet, addr: String) {
+    let dirty: List<String> = [addr]
+    let seen: Map<String, Int> = Map::new()
+    seen.insert(addr, 1)
+    var i = 0
+    while i < len(dirty) {
+        let cur = dirty[i]
+        let packed = sheet.deps.get_or(cur, "")
+        if packed != "" {
+            let parts = split(packed, "|")
+            for dep in parts {
+                if dep != "" && !seen.contains(dep) {
+                    seen.insert(dep, 1)
+                    push(dirty, dep)
+                }
+            }
+        }
+        i = i + 1
+    }
+    sheet.status.clear()
+    for d in dirty {
+        sheet.values.remove(d)
+    }
+    for d in dirty {
+        eval_cell(sheet, d)
+    }
+}
+
+fn set_raw_internal(sheet: Sheet, addr: String, raw: String) {
+    let oldRoot = sheet.roots.get_or(addr, -1)
+    if oldRoot >= 0 {
+        let oldRefs: List<String> = []
+        collect_refs_in(sheet, oldRoot, oldRefs)
+        for d in oldRefs {
+            remove_dep(sheet, d, addr)
+        }
+    }
+    if raw == "" {
+        sheet.raws.remove(addr)
+        sheet.roots.remove(addr)
+        return
+    }
+    sheet.raws.insert(addr, raw)
+    if starts_with(raw, "=") {
+        let root = compile_formula(sheet, raw)
+        sheet.roots.insert(addr, root)
+        let newRefs: List<String> = []
+        collect_refs_in(sheet, root, newRefs)
+        for d in newRefs {
+            add_dep(sheet, d, addr)
+        }
+    } else {
+        sheet.roots.remove(addr)
+    }
+}
+
+fn escape_field(raw: String) -> String {
+    var esc = replace(raw, "\\", "\\\\")
+    esc = replace(esc, "\t", "\\t")
+    esc = replace(esc, "\n", "\\n")
+    esc = replace(esc, "\r", "\\r")
+    return esc
+}
+
+fn serialize_sheet(sheet: Sheet) -> String {
+    var out = ""
+    for addr in sheet.raws.keys() {
+        let raw = sheet.raws.get_or(addr, "")
+        out = out + addr + "\t" + escape_field(raw) + "\n"
+    }
+    return out
+}
+
+fn clear_strings(xs: List<String>) {
+    while len(xs) > 0 {
+        pop(xs)
+    }
+}
+
+fn push_undo(sheet: Sheet) {
+    while len(sheet.undo) >= 80 {
+        remove_at(sheet.undo, 0)
+    }
+    push(sheet.undo, "s" + serialize_sheet(sheet))
+    clear_strings(sheet.redo)
+}
+
+fn push_undo_cell(sheet: Sheet, addr: String, oldRaw: String) {
+    while len(sheet.undo) >= 80 {
+        remove_at(sheet.undo, 0)
+    }
+    push(sheet.undo, "c" + addr + "\n" + escape_field(oldRaw))
+    clear_strings(sheet.redo)
+}
+
+fn unescape_field(s: String) -> String {
+    var out = ""
+    var i = 0
+    let n = len(s)
+    while i < n {
+        let ch = char_at(s, i)
+        if ch == "\\" && i + 1 < n {
+            let next = char_at(s, i + 1)
+            if next == "n" {
+                out = out + "\n"
+            } else if next == "t" {
+                out = out + "\t"
+            } else if next == "r" {
+                out = out + "\r"
+            } else if next == "\\" {
+                out = out + "\\"
+            } else {
+                out = out + next
+            }
+            i = i + 2
+        } else {
+            out = out + ch
+            i = i + 1
+        }
+    }
+    return out
+}
+
+fn restore_snapshot(sheet: Sheet, text: String) {
+    sheet.raws.clear()
+    sheet.roots.clear()
+    sheet.values.clear()
+    sheet.status.clear()
+    sheet.deps.clear()
+    if text == "" {
+        return
+    }
+    let lines = split(text, "\n")
+    for line in lines {
+        if line != "" {
+            let tab = index_of(line, "\t")
+            if tab > 0 {
+                let addr = slice(line, 0, tab)
+                let raw = unescape_field(slice(line, tab + 1, len(line)))
+                if raw != "" && parse_ref(addr) != "" {
+                    set_raw_internal(sheet, addr, raw)
+                }
+            }
+        }
+    }
+}
+
+fn set_cell(sheet: Sheet, addr: String, raw: String) {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return
+    }
+    let oldRaw = sheet.raws.get_or(canon, "")
+    push_undo_cell(sheet, canon, oldRaw)
+    set_raw_internal(sheet, canon, raw)
+    recalc_from(sheet, canon)
+}
+
+fn clear_sheet(sheet: Sheet) {
+    sheet.raws.clear()
+    sheet.roots.clear()
+    sheet.values.clear()
+    sheet.status.clear()
+    sheet.deps.clear()
+    clear_strings(sheet.undo)
+    clear_strings(sheet.redo)
+}
+
+fn undo_sheet(sheet: Sheet) -> Bool {
+    if len(sheet.undo) == 0 {
+        return false
+    }
+    let record = pop(sheet.undo)
+    if starts_with(record, "s") {
+        push(sheet.redo, "s" + serialize_sheet(sheet))
+        restore_snapshot(sheet, slice(record, 1, len(record)))
+        recalc_all(sheet)
+        return true
+    }
+    if starts_with(record, "c") {
+        let nl = index_of(record, "\n")
+        if nl < 0 {
+            return false
+        }
+        let addr = slice(record, 1, nl)
+        let oldRaw = unescape_field(slice(record, nl + 1, len(record)))
+        let curRaw = sheet.raws.get_or(addr, "")
+        push(sheet.redo, "c" + addr + "\n" + escape_field(curRaw))
+        set_raw_internal(sheet, addr, oldRaw)
+        recalc_from(sheet, addr)
+        return true
+    }
+    return false
+}
+
+fn redo_sheet(sheet: Sheet) -> Bool {
+    if len(sheet.redo) == 0 {
+        return false
+    }
+    let record = pop(sheet.redo)
+    if starts_with(record, "s") {
+        push(sheet.undo, "s" + serialize_sheet(sheet))
+        restore_snapshot(sheet, slice(record, 1, len(record)))
+        recalc_all(sheet)
+        return true
+    }
+    if starts_with(record, "c") {
+        let nl = index_of(record, "\n")
+        if nl < 0 {
+            return false
+        }
+        let addr = slice(record, 1, nl)
+        let newRaw = unescape_field(slice(record, nl + 1, len(record)))
+        let curRaw = sheet.raws.get_or(addr, "")
+        push(sheet.undo, "c" + addr + "\n" + escape_field(curRaw))
+        set_raw_internal(sheet, addr, newRaw)
+        recalc_from(sheet, addr)
+        return true
+    }
+    return false
+}
+
+fn get_raw(sheet: Sheet, addr: String) -> String {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return ""
+    }
+    return sheet.raws.get_or(canon, "")
+}
+
+fn get_value(sheet: Sheet, addr: String) -> Value {
+    let canon = parse_ref(addr)
+    if canon == "" {
+        return Value::Err("#REF!")
+    }
+    return eval_cell(sheet, canon)
+}
+
+fn get_display(sheet: Sheet, addr: String) -> String {
+    return display_text(get_value(sheet, addr))
+}
+
+fn eval_formula_text(sheet: Sheet, formula: String) -> String {
+    // Evaluate a formula without storing it: compile into the arena and evaluate.
+    let root = compile_formula(sheet, formula)
+    return display_text(eval_node(sheet, root))
+}
+
+// ---------- CSV ----------
+fn csv_escape(s: String) -> String {
+    if contains(s, ",") || contains(s, "\"") || contains(s, "\n") || contains(s, "\r") {
+        return "\"" + replace(s, "\"", "\"\"") + "\""
+    }
+    return s
+}
+
+fn used_cols(sheet: Sheet) -> Int {
+    var maxC = -1
+    for addr in sheet.raws.keys() {
+        let parts = ref_parts(addr)
+        if parts.0 > maxC {
+            maxC = parts.0
+        }
+    }
+    return maxC
+}
+
+fn used_rows(sheet: Sheet) -> Int {
+    var maxR = 0
+    for addr in sheet.raws.keys() {
+        let parts = ref_parts(addr)
+        if parts.1 > maxR {
+            maxR = parts.1
+        }
+    }
+    return maxR
+}
+
+fn export_csv(sheet: Sheet) -> String {
+    let maxC = used_cols(sheet)
+    let maxR = used_rows(sheet)
+    if maxC < 0 || maxR < 1 {
+        return ""
+    }
+    var out = ""
+    var r = 1
+    while r <= maxR {
+        var c = 0
+        while c <= maxC {
+            if c > 0 {
+                out = out + ","
+            }
+            let text = get_display(sheet, cell_name(c, r))
+            out = out + csv_escape(text)
+            c = c + 1
+        }
+        if r < maxR {
+            out = out + "\n"
+        }
+        r = r + 1
+    }
+    return out
+}
+
+fn parse_csv_rows(text: String) -> List<List<String>> {
+    let rows: List<List<String>> = []
+    var row: List<String> = []
+    var field = ""
+    var inQuotes = false
+    var pending = false
+    var i = 0
+    let n = len(text)
+    while i < n {
+        let ch = char_at(text, i)
+        if inQuotes {
+            if ch == "\"" {
+                if i + 1 < n && char_at(text, i + 1) == "\"" {
+                    field = field + "\""
+                    i = i + 2
+                } else {
+                    inQuotes = false
+                    i = i + 1
+                }
+            } else {
+                field = field + ch
+                i = i + 1
+            }
+        } else if ch == "\"" && field == "" {
+            inQuotes = true
+            pending = true
+            i = i + 1
+        } else if ch == "," {
+            push(row, field)
+            field = ""
+            pending = true
+            i = i + 1
+        } else if ch == "\n" || ch == "\r" {
+            if ch == "\r" && i + 1 < n && char_at(text, i + 1) == "\n" {
+                i = i + 1
+            }
+            push(row, field)
+            push(rows, row)
+            row = []
+            field = ""
+            pending = false
+            i = i + 1
+        } else {
+            field = field + ch
+            pending = true
+            i = i + 1
+        }
+    }
+    if pending || field != "" || len(row) > 0 {
+        push(row, field)
+        push(rows, row)
+    }
+    return rows
+}
+
+fn import_csv(sheet: Sheet, text: String) {
+    let rows = parse_csv_rows(text)
+    sheet.raws.clear()
+    sheet.roots.clear()
+    sheet.values.clear()
+    sheet.status.clear()
+    sheet.deps.clear()
+    var r = 0
+    for row in rows {
+        let rowNum = r + 1
+        if rowNum <= max_rows() {
+            var c = 0
+            for field in row {
+                if c < max_cols() {
+                    if field != "" {
+                        set_raw_internal(sheet, cell_name(c, rowNum), field)
+                    }
+                    c = c + 1
+                }
+            }
+        }
+        r = r + 1
+    }
+    recalc_all(sheet)
+}
+
+// Range helpers for the app's copy/paste and selection.
+fn range_tsv(sheet: Sheet, r1: Int, c1: Int, r2: Int, c2: Int) -> String {
+    var out = ""
+    var r = r1
+    while r <= r2 {
+        var c = c1
+        while c <= c2 {
+            if c > c1 {
+                out = out + "\t"
+            }
+            let raw = sheet.raws.get_or(cell_name(c, r + 1), "")
+            out = out + replace(replace(raw, "\t", " "), "\n", " ")
+            c = c + 1
+        }
+        if r < r2 {
+            out = out + "\n"
+        }
+        r = r + 1
+    }
+    return out
+}
+
+fn paste_tsv(sheet: Sheet, startRow: Int, startCol: Int, text: String) {
+    if text == "" {
+        return
+    }
+    push_undo(sheet)
+    let rowTexts = split(replace(text, "\r\n", "\n"), "\n")
+    var r = 0
+    for line in rowTexts {
+        let targetRow = startRow + r + 1
+        if targetRow <= max_rows() {
+            let cells = split(line, "\t")
+            var c = 0
+            for field in cells {
+                let targetCol = startCol + c
+                if targetCol < max_cols() {
+                    set_raw_internal(sheet, cell_name(targetCol, targetRow), field)
+                    c = c + 1
+                }
+            }
+        }
+        r = r + 1
+    }
+    recalc_all(sheet)
+}
+
+fn clear_history(sheet: Sheet) {
+    clear_strings(sheet.undo)
+    clear_strings(sheet.redo)
+}
+
+fn sheet_cell_count(sheet: Sheet) -> Int {
+    return sheet.raws.length()
+}

@@ -484,6 +484,7 @@ class CFunction {
       this.pushFrame();
       for (let k = 0; k < arm.bindings.length; k++) {
         const b = arm.bindings[k]!;
+        if (b.name === "_") continue;
         const cname = this.bind(b.name);
         this.emit(`${cType(b.type)} ${cname} = ${scrut.c}.data.v_${arm.variant}._${k};`);
       }

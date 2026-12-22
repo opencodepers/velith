@@ -104,6 +104,16 @@ const presets = [
     entry: "main.vel",
     files: [{ name: "main.vel", source: repoFile("examples/playground/collections.vel") }],
   },
+  {
+    id: "sheets",
+    name: "Sheets formula engine",
+    description: "A Velith Sheets subset: two-file project with the real parser, evaluator, ranges, errors and CSV export.",
+    entry: "main.vel",
+    files: [
+      { name: "main.vel", source: repoFile("examples/playground/sheets.vel") },
+      { name: "sheets_engine.vel", source: repoFile("demos/sheets_engine.vel") },
+    ],
+  },
 ];
 
 const virtualModules = {

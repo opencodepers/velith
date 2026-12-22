@@ -135,6 +135,14 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Demo/preset rewrite (`examples/playground/collections.vel`) using tuples, struct keys and an anonymous function; `docs/language-v019.html` (v0.19)
 - [x] `v019.test.ts` (10 tests), docs/spec 02/03/04/12/17/18, README/CHANGELOG/TASKS/PROGRESS/D-0042, demo and playground rebuild (v0.19)
 - [x] Release v0.19.0
+- [x] Velith Sheets engine in pure Velith: formula parser/evaluator, cell and `$A$1` refs, ranges, precedence, concat, comparisons, SUM/AVERAGE/MIN/MAX/COUNT/IF/ROUND/ABS/CONCAT/LEN/UPPER/LOWER, error values and propagation, `#CIRC!` cycles, Map-backed store, reverse deps with dependants-only recalc plus full recalc, CSV import/export, TSV ranges, serialization, undo/redo (v0.20)
+- [x] Velith Sheets Wasm app `demos/sheets.vel`: 80 x 26 frozen-header grid, navigation keys, Shift range selection, formula bar, toolbar, clipboard, CSV panel, localStorage save, download (v0.20)
+- [x] `demos/sheets_test.vel`: 12 `#[test]` functions run on native C and Wasm (v0.20)
+- [x] `docs/sheets.html` in the site design system, linked as the featured app from the index rail and page; intro with what it does not do; viewport fit and phone layout (v0.20)
+- [x] Web API v0.20 (`event_*`, `prevent_default`, `focus`, `select`, `copy_text`, `download`, `paste_text`), enum `_` placeholders, `-lm` native link, Wasm Map/Set struct clone; `v020.test.ts` (4 tests) (v0.20)
+- [x] Demo build skips `_engine.vel`/`_test.vel`; `check_demos.mjs` Sheets assertions (889 total); playground preset **Sheets formula engine** (11 presets) (v0.20)
+- [x] README/TASKS/PROGRESS/CHANGELOG/DECISIONS/spec chapters 02/03/04/07/10 updated; version 0.20.0 (v0.20)
+- [x] Release v0.20.0
 
 ## Phase 2: Standard library, package manager, tooling
 

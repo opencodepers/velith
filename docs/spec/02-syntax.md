@@ -303,7 +303,9 @@ fn area(s: Shape) -> Float {
   `Name::Empty`.
 - `match value { Pattern => result, ... }` is an expression. Every arm names
   one variant: `Name::Variant` or `Name::Variant(x, y)`. Bindings are
-  immutable and exist only in the arm.
+  immutable and exist only in the arm. Inside a variant payload pattern `_`
+  ignores that slot and does not bind; it may appear several times
+  (`Shape::Rect(_, _)`).
 - `match` must cover every variant of the enum exactly once (exhaustive
   check, error E0322). `_` wildcards are planned.
 - All arms must have the same type. `match` arms are single expressions;

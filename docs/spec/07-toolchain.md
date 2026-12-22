@@ -347,6 +347,16 @@ The exact list of codes lives in the compiler source and grows with it.
 | Docs site | Generated reference plus guides. Hosted on GitHub Pages. | Implemented (v0.7) |
 | Playground | Compile and run Velith in the browser with the Wasm back end. Hosted on GitHub Pages. | Implemented (v0.7) |
 
+## v0.20 app build notes
+
+Native C links pass `-lm` after the object so math functions resolve on Linux
+and other toolchains. `scripts/build_demos.mjs` skips `*_engine.vel`,
+`*_test.vel` and `_*` files (library/test modules without `main`) and builds
+`demos/sheets.vel` into `docs/demos/sheets.wasm`. `velith test
+demos/sheets_test.vel` runs the 12 Sheets engine tests on native C and Wasm;
+`compiler/tests/v020.test.ts` adds 4 tests for the v0.20 web APIs, enum `_`
+patterns, Wasm Map/Set struct cloning and the engine suite.
+
 ## Testing
 
 - Unit tests for the lexer, parser and type checker.

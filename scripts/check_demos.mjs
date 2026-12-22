@@ -676,6 +676,258 @@ function load(name) {
   function indexHasLink(html, href) { return html.includes(`href="${href}"`) || html.includes(`src="${href}"`); }
 }
 
+// Velith Sheets (v0.20): the flagship spreadsheet app, engine helpers and page.
+{
+  class SheetEl {
+    constructor(tag, doc) {
+      this.tagName = tag;
+      this.textContent = "";
+      this.value = "";
+      this.attrs = new Map();
+      this.children = [];
+      this.firstChild = null;
+      this.listeners = new Map();
+      this.doc = doc;
+    }
+    setAttribute(name, value) {
+      this.attrs.set(name, String(value));
+      if (name === "id" && this.doc) this.doc.byId.set(String(value), this);
+    }
+    getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
+    appendChild(child) {
+      this.children.push(child);
+      this.firstChild = this.children[0] || null;
+      return child;
+    }
+    removeChild(child) {
+      const i = this.children.indexOf(child);
+      if (i >= 0) this.children.splice(i, 1);
+      this.firstChild = this.children[0] || null;
+      return child;
+    }
+    addEventListener(name, fn) { this.listeners.set(name, fn); }
+    removeEventListener(name) { this.listeners.delete(name); }
+    focus() { if (this.doc) this.doc.focused = this; }
+    select() { if (this.doc) this.doc.selected = this; }
+    dispatch(name, extra) {
+      const fn = this.listeners.get(name);
+      if (!fn) return null;
+      const ev = Object.assign({ currentTarget: this, target: this, defaultPrevented: false }, extra || {});
+      if (!ev.target) ev.target = this;
+      if (!ev.currentTarget) ev.currentTarget = this;
+      if (typeof ev.preventDefault !== "function") ev.preventDefault = function () { this.defaultPrevented = true; };
+      fn(ev);
+      return ev;
+    }
+  }
+  function makeSheetPage() {
+    const byId = new Map();
+    const doc = { byId, focused: null, selected: null, getElementById: (id) => byId.get(id) || null, createElement: (tag) => new SheetEl(tag, doc) };
+    const ids = [
+      "sheet-grid", "sheet-new", "sheet-undo", "sheet-redo", "sheet-copy", "sheet-paste",
+      "sheet-export", "sheet-import", "sheet-save", "sheet-address", "sheet-formula", "sheet-range",
+      "sheet-status", "sheet-io", "sheet-io-title", "sheet-csv", "sheet-io-copy", "sheet-io-load", "sheet-io-close",
+    ];
+    for (const id of ids) {
+      const el = new SheetEl(id.startsWith("sheet-") && id.endsWith("io") ? "div" : "div", doc);
+      byId.set(id, el);
+    }
+    byId.get("sheet-io").setAttribute("style", "display:none");
+    return { doc, byId, el: (id) => byId.get(id) };
+  }
+  function makeStore() {
+    const map = new Map();
+    return {
+      map,
+      getItem(k) { return map.has(k) ? map.get(k) : null; },
+      setItem(k, v) { map.set(k, String(v)); },
+      removeItem(k) { map.delete(k); },
+      clear() { map.clear(); },
+    };
+  }
+  const sbytes = readFileSync(join(root, "docs", "demos", "sheets.wasm"));
+  const direct = Velith.instantiate(sbytes, () => {}, { document: null, storage: null });
+  const evalCell = (formula, csv) => direct.readString(direct.call("sheets_eval_cell", direct.writeString(formula), direct.writeString(csv)));
+  check(evalCell("=SUM(A1:B1)+ROUND(A2,1)", "1,2\n3.14159,4"), "6.1", "sheets exported eval helper uses the Velith engine");
+  check(evalCell("=IF(A1>10,\"yes\",\"no\")", "12"), "yes", "sheets exported eval helper runs IF");
+  check(evalCell("=1/0", ""), "#DIV/0!", "sheets exported eval helper returns an error value");
+  check(direct.readString(direct.call("sheets_bench_run", 2000n, 1n)), "8069", "sheets fills and recalculates 2,000 cells in Wasm");
+  check(String(direct.call("sheets_bench_edit", 2000n, 1n)), "2000", "sheets edits a 2,000-cell sheet with dependants-only recalc");
+
+  const storage = makeStore();
+  const clipboard = { lastText: "", nextText: "", writeText(t) { this.lastText = String(t); return Promise.resolve(); }, readText() { return Promise.resolve(this.nextText); } };
+  const downloads = [];
+  let page = makeSheetPage();
+  const sapp = Velith.instantiate(sbytes, () => {}, { document: page.doc, storage, clipboard, download: (name, text) => downloads.push({ name, text }) });
+  assert.ok(sapp.has("main"), "sheets: no main export");
+  sapp.run("main");
+  const el = page.el;
+  check(el("sheet-grid").children.length, 2187, "sheets builds the frozen header grid: 80x26 cells plus headers");
+  check(el("cell-A1").value, "Item", "sheets seeds a sample sheet on first load");
+  check(el("cell-D2").value, "14", "sheets evaluates =B2*C2 on load");
+  check(el("cell-D6").value, "50", "sheets evaluates =SUM(D2:D4) on load");
+  check(el("cell-D7").value, "16.67", "sheets evaluates ROUND(AVERAGE()) on load");
+  check(el("cell-D8").value, "24", "sheets evaluates MAX on load");
+  check(el("cell-D9").value, "yes", "sheets evaluates IF on load");
+  check(el("sheet-address").textContent, "A1", "sheets starts with A1 active");
+  check(el("sheet-formula").value, "Item", "sheets formula bar shows the raw active cell");
+  check(storage.map.has("velith-sheets-v1"), true, "sheets saves to localStorage storage");
+
+  // Keyboard navigation and shift range selection.
+  let ev = el("cell-A1").dispatch("keydown", { key: "ArrowDown" });
+  check(ev.defaultPrevented, true, "sheets prevents default on arrow navigation");
+  check(el("sheet-address").textContent, "A2", "sheets arrow down moves the selection");
+  check(el("sheet-formula").value, "Notebook", "sheets formula bar follows the selection");
+  el("cell-A2").dispatch("keydown", { key: "ArrowDown", shiftKey: true });
+  check(el("sheet-range").textContent, "A2:A3 · 2 cells", "sheets Shift+arrow extends the range");
+  el("cell-A3").dispatch("keydown", { key: "Home" });
+  check(el("sheet-address").textContent, "A3", "sheets Home stays in the row");
+  el("cell-A3").dispatch("keydown", { key: "End" });
+  check(el("sheet-address").textContent, "Z3", "sheets End moves to the last column");
+  el("cell-Z3").dispatch("keydown", { key: "PageDown" });
+  check(el("sheet-address").textContent, "Z18", "sheets PageDown moves by a page");
+  el("cell-Z18").dispatch("keydown", { key: "ArrowLeft" });
+  el("cell-Y18").dispatch("keydown", { key: "Tab" });
+  check(el("sheet-address").textContent, "Z18", "sheets Tab moves one cell right");
+  el("cell-Z18").dispatch("keydown", { key: "Tab" });
+  check(el("sheet-address").textContent, "A19", "sheets Tab wraps to the next row");
+  el("cell-A19").dispatch("keydown", { key: "Enter" });
+  check(el("sheet-address").textContent, "A20", "sheets Enter moves down one row");
+
+  // Shift+click range and direct cell edit with recalculation.
+  el("cell-B2").dispatch("click");
+  check(el("sheet-address").textContent, "B2", "sheets click selects a cell");
+  el("cell-C3").dispatch("click", { shiftKey: true });
+  check(el("sheet-range").textContent, "B2:C3 · 4 cells", "sheets Shift+click extends the range");
+  el("cell-B2").dispatch("click");
+  el("cell-B2").value = "5";
+  el("cell-B2").dispatch("change");
+  check(el("cell-D2").value, "17.5", "sheets recalculates dependants after an edit");
+  check(el("cell-D6").value, "53.5", "sheets updates a range SUM after an edit");
+  check(el("sheet-status").textContent.includes("Edited B2"), true, "sheets reports the edited cell");
+  check(el("sheet-save").textContent, "Saved locally", "sheets reports saved state");
+
+  // Editing through the cell then pressing Enter commits and moves down.
+  el("cell-B2").value = "6";
+  el("cell-B2").dispatch("keydown", { key: "Enter" });
+  check(el("cell-B2").value, "6", "sheets Enter commits the cell value");
+  check(el("cell-D2").value, "21", "sheets Enter recalculates dependants");
+  check(el("sheet-address").textContent, "B3", "sheets Enter moves down after commit");
+
+  // Formula bar edit.
+  el("cell-C1").dispatch("click");
+  el("sheet-formula").value = "=SUM(B2:B3)";
+  el("sheet-formula").dispatch("keydown", { key: "Enter" });
+  check(el("cell-C1").value, "16", "sheets formula bar Enter edits the active cell");
+
+  // Error values render and propagate through dependants.
+  el("cell-A30").dispatch("click");
+  el("cell-A30").value = "=1/0";
+  el("cell-A30").dispatch("change");
+  check(el("cell-A30").value, "#DIV/0!", "sheets renders #DIV/0!");
+  el("cell-B30").dispatch("click");
+  el("cell-B30").value = "=A30+1";
+  el("cell-B30").dispatch("change");
+  check(el("cell-B30").value, "#DIV/0!", "sheets propagates errors through dependants");
+  el("cell-C30").dispatch("click");
+  el("cell-C30").value = "=C30";
+  el("cell-C30").dispatch("change");
+  check(el("cell-C30").value, "#CIRC!", "sheets detects a circular reference");
+
+  // Copy range as TSV and paste back from the clipboard.
+  el("cell-D6").dispatch("click");
+  el("cell-D6").dispatch("keydown", { key: "c", ctrlKey: true });
+  check(clipboard.lastText, "=SUM(D2:D4)", "sheets Ctrl+C copies the selected cell formula as TSV");
+  check(el("sheet-status").textContent.includes("Copied 1 cells"), true, "sheets status confirms copy");
+  el("cell-A40").dispatch("click");
+  clipboard.nextText = "7\t8\n9\t=SUM(A40:B40)";
+  el("sheet-paste").dispatch("click");
+  await new Promise((r) => setTimeout(r, 30));
+  check(el("cell-A40").value, "7", "sheets paste writes the first pasted cell");
+  check(el("cell-B40").value, "8", "sheets paste writes the second pasted cell");
+  check(el("cell-B41").value, "15", "sheets paste parses a pasted formula and recalculates");
+  check(el("sheet-range").textContent, "A40:B41 · 4 cells", "sheets selects the pasted range");
+
+  // Undo and redo work across paste and cell edits.
+  el("sheet-undo").dispatch("click");
+  check(el("cell-A40").value, "", "sheets undo restores the sheet before paste");
+  check(el("sheet-status").textContent, "Undo", "sheets reports undo");
+  el("sheet-redo").dispatch("click");
+  check(el("cell-B41").value, "15", "sheets redo restores the pasted cells");
+
+  // CSV export opens the copyable panel and calls download.
+  el("sheet-export").dispatch("click");
+  check(downloads.length, 1, "sheets export calls download once");
+  check(downloads[0].name, "velith-sheets.csv", "sheets export file name");
+  assert.ok(downloads[0].text.startsWith("Item,Qty,16,Total\nNotebook,6,3.5,21"), "sheets CSV export starts with the header and rows");
+  checks++;
+  check(el("sheet-io").getAttribute("style"), "display:flex", "sheets export shows the CSV panel");
+  check(el("sheet-io-copy").getAttribute("style"), "display:inline-flex", "sheets export shows Copy CSV");
+  check(el("sheet-io-load").getAttribute("style"), "display:none", "sheets export hides Load CSV");
+  check(el("sheet-io-title").textContent, "CSV export", "sheets export panel title");
+  assert.ok(el("sheet-csv").value.includes("\"a,b \"\"quoted\"\"\"") || el("sheet-csv").value.includes("Item"), "sheets export fills the textarea");
+  checks++;
+  el("sheet-io-copy").dispatch("click");
+  check(clipboard.lastText, downloads[0].text, "sheets Copy CSV copies the export text");
+  el("sheet-io-close").dispatch("click");
+  check(el("sheet-io").getAttribute("style"), "display:none", "sheets Close hides the CSV panel");
+
+  // CSV import.
+  el("sheet-import").dispatch("click");
+  check(el("sheet-io-title").textContent, "Import CSV", "sheets import panel title");
+  check(el("sheet-io-load").getAttribute("style"), "display:inline-flex", "sheets import shows Load CSV");
+  el("sheet-csv").value = "x,\"y,z\"\n1,=A2*2";
+  el("sheet-io-load").dispatch("click");
+  check(el("cell-A1").value, "x", "sheets import writes cell A1");
+  check(el("cell-B1").value, "y,z", "sheets import handles quoted commas");
+  check(el("cell-B2").value, "2", "sheets import parses formulas and evaluates them");
+  check(el("sheet-io").getAttribute("style"), "display:none", "sheets import closes the panel");
+
+  // Persistence across a reload and New sheet.
+  el("cell-A2").dispatch("click");
+  el("cell-A2").value = "hello";
+  el("cell-A2").dispatch("change");
+  let page2 = makeSheetPage();
+  let sapp2 = Velith.instantiate(sbytes, () => {}, { document: page2.doc, storage, clipboard, download: () => {} });
+  sapp2.run("main");
+  check(page2.el("cell-A2").value, "hello", "sheets loads saved cells from storage on reload");
+  page2.el("sheet-new").dispatch("click");
+  check(page2.el("cell-A1").value, "", "sheets New clears the grid");
+  check(storage.map.get("velith-sheets-v1"), "v1\n", "sheets New saves an empty sheet marker");
+  let page3 = makeSheetPage();
+  let sapp3 = Velith.instantiate(sbytes, () => {}, { document: page3.doc, storage, clipboard, download: () => {} });
+  sapp3.run("main");
+  check(page3.el("cell-A1").value, "", "sheets reload after New stays blank");
+
+  // Page markup and design checks.
+  const sheetsHtml = readFileSync(join(root, "docs", "sheets.html"), "utf8");
+  for (const needle of [
+    "demos/sheets.wasm", "id=\"sheet-grid\"", "id=\"sheet-formula\"", "id=\"sheet-status\"",
+    "id=\"sheet-new\"", "id=\"sheet-undo\"", "id=\"sheet-redo\"", "id=\"sheet-copy\"", "id=\"sheet-paste\"",
+    "id=\"sheet-export\"", "id=\"sheet-import\"", "demos/sheets.vel", "style.css", "velith.js",
+    "Velith.initTheme()", "velith-theme", "Instrument+Serif", "IBM+Plex+Mono", "velith-theme",
+    "M5.6 4.5h6.6L16 15.1", "Not yet:", "overflow: auto", "position: sticky", "100dvh", "overflow: hidden", "resize: vertical",
+    "grid-template-columns: 46px repeat(26, 88px)", "::-webkit-scrollbar", "@media (max-width: 760px)",
+    "href=\"index.html\"", "href=\"playground.html\"", "aria-label=\"About Velith Sheets\"",
+  ]) {
+    assert.ok(sheetsHtml.includes(needle), `sheets.html contains ${needle}`);
+    checks++;
+  }
+  const indexHtml = readFileSync(join(root, "docs", "index.html"), "utf8");
+  assert.ok(indexHtml.includes('href="sheets.html"'), "index links Velith Sheets");
+  checks++;
+  assert.ok(indexHtml.includes('class="rail-feature"') || indexHtml.includes('class="rail-feature'), "index rail features Velith Sheets");
+  checks++;
+  assert.ok(readFileSync(join(root, "docs", "playground.html"), "utf8").includes('href="sheets.html"'), "playground links Velith Sheets");
+  checks++;
+  const sheetsSource = readFileSync(join(root, "demos", "sheets.vel"), "utf8");
+  assert.ok(sheetsSource.includes("import sheets_engine as se") && sheetsSource.includes("web::paste_text"), "sheets.vel uses the Velith engine and clipboard API");
+  checks++;
+  const loaderSrc = readFileSync(join(root, "docs", "velith.js"), "utf8");
+  assert.ok(loaderSrc.includes("web_event_key") && loaderSrc.includes("web_copy_text") && loaderSrc.includes("web_download") && loaderSrc.includes("web_paste_text"), "loader has the v0.20 web APIs");
+  checks++;
+}
+
 // Playground page and bundled compiler (v0.7, multi-file IDE in v0.10).
 {
   const pgHtml = readFileSync(join(root, "docs", "playground.html"), "utf8");
@@ -686,7 +938,7 @@ function load(name) {
   checks++;
   const bundle = readFileSync(bundlePath, "utf8");
   const size = Buffer.byteLength(bundle, "utf8");
-  assert.ok(size > 40000 && size < 340000, `playground compiler bundle stays small (${size} bytes)`);
+  assert.ok(size > 40000 && size < 360000, `playground compiler bundle stays small (${size} bytes)`);
   checks++;
   for (const needle of [
     "id=\"pg-source\"",
@@ -807,7 +1059,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors,collections", "playground has the ten generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors,collections,sheets", "playground has the eleven generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -865,6 +1117,23 @@ function load(name) {
       "blue x2 = 4",
       "green x2 = 2",
       "next red: 4",
+    ],
+    sheets: [
+      "C2 = 13.5",
+      "C3 = 20",
+      "Sum = 33.5",
+      "Avg = 16.75",
+      "Big? = yes",
+      "Error = #DIV/0!",
+      "CSV:",
+      "Qty,Price,Total",
+      "3,4.5,13.5",
+      "2,10,20",
+      ",,",
+      "Sum,,33.5",
+      "Avg,,16.75",
+      "Big?,,yes",
+      "Error,,#DIV/0!",
     ],
   };
   for (const preset of presets) {

@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.19.0";
+export const VERSION = "0.20.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -82,7 +82,7 @@ export function buildNative(file: string, source: string, outPath: string, modul
   try {
     const cFile = join(dir, "out.c");
     writeFileSync(cFile, cSource, "utf8");
-    const r = spawnSync(cc.command, [...cc.args, ...C_FLAGS, cFile, "-o", outPath], { encoding: "utf8" });
+    const r = spawnSync(cc.command, [...cc.args, ...C_FLAGS, cFile, "-o", outPath, "-lm"], { encoding: "utf8" });
     if (r.error) {
       throw err("E0403", `cannot run the C compiler \`${cc.command}\``, { file, line: 1, col: 1, offset: 0 }, 1, r.error.message);
     }
@@ -132,7 +132,7 @@ export function runNativeIR(ir: IrModule, entry: string): NativeEntryResult {
   try {
     const cFile = join(dir, "out.c");
     writeFileSync(cFile, cSource, "utf8");
-    const c = spawnSync(cc.command, [...cc.args, ...C_FLAGS, cFile, "-o", exe], { encoding: "utf8" });
+    const c = spawnSync(cc.command, [...cc.args, ...C_FLAGS, cFile, "-o", exe, "-lm"], { encoding: "utf8" });
     if (c.error) {
       throw err("E0403", `cannot run the C compiler \`${cc.command}\``, { file: entry, line: 1, col: 1, offset: 0 }, 1, c.error.message);
     }

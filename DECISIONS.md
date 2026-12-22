@@ -2,6 +2,55 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0043: Velith Sheets flagship app, language/compiler support and app limits (v0.20)
+
+Date: 2026-12-22. Status: accepted. Implemented in `demos/sheets_engine.vel`,
+`demos/sheets.vel`, `demos/sheets_test.vel`, `docs/sheets.html`,
+`compiler/src/web.ts`, `checker.ts`, `codegen_wasm.ts`, `codegen_c.ts`,
+`driver.ts`, `demos/velith.js`, `scripts/build_demos.mjs`,
+`scripts/build_playground.mjs`, `scripts/check_demos.mjs` and
+`examples/playground/sheets.vel`.
+
+**Why.** The language was capable enough for small demos but the site had no
+substantial app a visitor would try first. A spreadsheet exercises strings,
+floats, structs, lists, maps, closures, DOM events, storage, clipboard,
+downloads and non-trivial algorithms entirely in Velith; where it hit a
+missing capability we fixed the language rather than moving work to JS.
+
+**Engine and split.** The pure engine lives in `demos/sheets_engine.vel`
+(same-folder module import) and is built by the app, the Velith tests and the
+playground preset. The Wasm app is `demos/sheets.vel`; `demos/sheets_test.vel`
+holds 12 `#[test]` functions. The demo build skips `_engine.vel` and
+`_test.vel` because they have no `main`. Values are stored as raw cell text
+plus computed display values and error state in the engine; the store is a
+`Map<String, String>` per cell; reverse dependencies are packed as
+`"|A1|B2|"` strings in `Map<String, String>` (a `Map<String, List<String>>`
+had corrupted on Wasm during development). Editing a cell uses
+`recalc_from` over the reverse dependency graph (dependants only, typically
+about 15 ms per edit in a 2,000-cell sheet including undo record and
+serialization); load, import and undo snapshots use `recalc_all` (about
+200 ms for 2,000 filled cells in Node's Wasm VM). Both are kept and tested.
+
+**Language/compiler changes.** `web` gained `event_key`, `event_shift`,
+`event_ctrl`, `event_alt`, `prevent_default`, `focus`, `select`, `copy_text`,
+`download` and `paste_text(callback)` so a real grid can handle keyboard,
+clipboard and file actions without JS handlers. The codegen now emits
+`__vel_call_closure1s` for `paste_text` alone, not only for `fetch`. `_`
+placeholders are allowed multiple times in enum variant payload patterns and
+skipped by checker/codegen. Native links pass `-lm`. Wasm struct clone copies
+`Map`/`Set` fields instead of losing them. Each fix has a test in
+`compiler/tests/v020.test.ts` or the Sheets test suite.
+
+**App limits.** The grid is fixed at 80 rows x 26 columns; no cell formatting,
+charts, multiple sheets, fill handle, relative-reference rewriting on copy,
+column resizing or formula auto-complete yet. Copy exports raw cell text
+(formulas stay formulas); CSV export/import uses the stored/displayed sheet
+text; errors are real string values displayed in cells. The app saves to
+`localStorage` under `velith-sheets-v1`; no server or hosted service is used.
+Bundle sizes grew: playground compiler 340,997 bytes (limit raised to
+360,000), Sheets Wasm about 83.6 KB. CI remains BLOCKED by token scope;
+macOS/Windows/clang/iOS remain UNVERIFIED and GPU remains BLOCKED.
+
 ## D-0041: Package manager, lockfile, git/registry sources and git-backed test registry (v0.18)
 
 Date: 2026-12-22. Status: accepted. Design and formats in

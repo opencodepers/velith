@@ -174,6 +174,9 @@ if so the collector scans `[heapStart, g0)`, computes trial counts by tracing
 children, marks roots and reachable objects, prunes references held by garbage,
 and frees unmarked objects' payload buffers and blocks back to the free list.
 Strings created by host imports are stamped as kind `1`, and cloned structs and
-enums carry the same kind as constructed values. Collector functions are
+enums carry the same kind as constructed values. Since v0.20 cloning a struct
+also copies its `Map`/`Set` pointer fields (the field clone emitter handles
+them like lists) instead of dropping them, so struct copies keep collections
+alive on Wasm. Native C builds link with `-lm` for math-library calls. Collector functions are
 generated only from the types used by the module. See chapter 18 for the
 long-running flat-memory proof.

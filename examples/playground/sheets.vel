@@ -1,0 +1,32 @@
+// Velith Sheets subset: the real formula engine from demos/sheets_engine.vel.
+// Try changing a cell or a formula, then press Run.
+import sheets_engine as se
+
+fn main() {
+    let sheet = se::new_sheet
+    se::set_cell(sheet, "A1", "Qty")
+    se::set_cell(sheet, "B1", "Price")
+    se::set_cell(sheet, "C1", "Total")
+    se::set_cell(sheet, "A2", "3")
+    se::set_cell(sheet, "B2", "4.5")
+    se::set_cell(sheet, "C2", "=A2*B2")
+    se::set_cell(sheet, "A3", "2")
+    se::set_cell(sheet, "B3", "10")
+    se::set_cell(sheet, "C3", "=A3*B3")
+    se::set_cell(sheet, "A5", "Sum")
+    se::set_cell(sheet, "C5", "=SUM(C2:C3)")
+    se::set_cell(sheet, "A6", "Avg")
+    se::set_cell(sheet, "C6", "=ROUND(AVERAGE(C2:C3), 2)")
+    se::set_cell(sheet, "A7", "Big?")
+    se::set_cell(sheet, "C7", "=IF(C5>30, \"yes\", \"no\")")
+    se::set_cell(sheet, "A8", "Error")
+    se::set_cell(sheet, "C8", "=1/0")
+    print("C2 = " + se::get_display(sheet, "C2"))
+    print("C3 = " + se::get_display(sheet, "C3"))
+    print("Sum = " + se::get_display(sheet, "C5"))
+    print("Avg = " + se::get_display(sheet, "C6"))
+    print("Big? = " + se::get_display(sheet, "C7"))
+    print("Error = " + se::get_display(sheet, "C8"))
+    print("CSV:")
+    print(se::export_csv(sheet))
+}

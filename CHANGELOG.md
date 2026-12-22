@@ -13,6 +13,60 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
   packages, mirrors, debugger, language server, `pub` visibility and more
   standard library modules.
 
+## [0.20.0] - 2026-12-22
+
+The flagship app: **Velith Sheets**, a working spreadsheet written in Velith
+and compiled to WebAssembly, plus the `web` APIs and small compiler fixes it
+needed.
+
+### Added
+
+- Velith Sheets: `demos/sheets_engine.vel` (pure Velith formula parser,
+  evaluator and sheet store with a Map-backed value store, cell and `$A$1`
+  references, ranges, arithmetic precedence and parentheses, `&`
+  concatenation, comparisons, `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`,
+  `ROUND`, `ABS`, `CONCAT`, `LEN`, `UPPER`, `LOWER`, error values
+  `#DIV/0!`, `#REF!`, `#NAME?`, `#VALUE!` with propagation, `#CIRC!` cycle
+  detection, reverse dependency graph, dependants-only recalc on edit, full
+  recalc, CSV export/import, TSV range copy/paste, serialization and
+  per-cell/snapshot undo/redo), `demos/sheets.vel` (80 x 26 frozen-header
+  grid app with keyboard navigation, Shift range selection, formula bar,
+  toolbar, CSV panel, localStorage save and clipboard/download actions) and
+  `demos/sheets_test.vel` (12 `#[test]` functions, run on native C and Wasm).
+- `docs/sheets.html`: flagship page in the site design system (tokens,
+  Instrument Serif / Inter / IBM Plex Mono, ember accent, `velith-theme`,
+  custom scrollbars, viewport fit with internal grid scroll, phone layout),
+  with a short intro saying what it does and does not do. Linked from the
+  index rail as the featured app and from the index, playground and rail.
+- `web` API additions for apps: `event_key`, `event_shift`, `event_ctrl`,
+  `event_alt`, `prevent_default`, `focus`, `select`, `copy_text`,
+  `download` and `paste_text(callback)`. The loader tracks the current event
+  and supports clipboard read/write, downloads and focus/select; a module
+  using `paste_text` exports `__vel_call_closure1s` without needing `fetch`.
+- Playground preset **Sheets formula engine**: a two-file project with
+  `examples/playground/sheets.vel` importing the real
+  `demos/sheets_engine.vel`.
+- `compiler/tests/v020.test.ts` (4 tests) covers the new web APIs and paste
+  bridge, multiple `_` enum-pattern placeholders, Wasm `Map`/`Set` struct
+  clone fields and the 12 Velith engine tests.
+
+### Fixed
+
+- Wasm struct clone now keeps `Map` and `Set` fields instead of nulling them.
+- Multiple `_` placeholders in one enum payload pattern are accepted and do
+  not bind; checker and codegen skip placeholder bindings.
+- Native C links now pass `-lm` so math-library calls link cleanly.
+
+### Changed
+
+- `scripts/build_demos.mjs` skips `_engine.vel`, `_test.vel` and `_` files
+  when building standalone demo modules.
+- `scripts/check_demos.mjs` covers the Sheets engine helpers, app DOM and
+  keyboard/edit/copy/paste/CSV/undo/redo/storage flows and page tokens
+  (889 assertions); playground bundle guard raised to 360,000 bytes.
+- Spec chapters 02, 03, 04, 07 and 10 document the v0.20 changes.
+- Version bumped to 0.20.0.
+
 ## [0.19.0] - 2026-12-22
 
 Closes the remaining language limits on both C and Wasm back ends: tuples and
