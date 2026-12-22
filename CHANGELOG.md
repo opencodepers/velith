@@ -19,6 +19,7 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 ### Changed
 - `stdlib/auth.vel` defaults to Argon2id; `verify_password` dispatches `$argon2` vs PBKDF2; dummy record is Argon2id. `stdlib/crypto.vel` adds SHA-1/HMAC-SHA1 helpers. `docs/auth.html` adds Argon2id and two-factor sections, updated protected-vs-not table, honest limits (no email verification, no password reset yet, recovery codes are the only way back in, phone/email story still missing) and tests; spec chapter `docs/spec/25-argon2-2fa.md` (+ mirror), spec READMEs, DECISIONS D-0073/D-0074/D-0075, README, PROGRESS, TASKS updated; version 0.49.0.
 - `test_auth` updated for Argon2id default/PBKDF2 rehash (205 checks); `test_persist` updated for Argon2id PHC (42 checks); `test_security` updated for users.json v4 (252 checks).
+
 ## [0.48.0] - 2026-12-22
 
 ### Added
