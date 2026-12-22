@@ -1206,6 +1206,70 @@ for (const needle of [
     assert.ok(specErrors.includes(needle), `spec chapter 16 has ${needle}`);
     checks++;
   }
+
+  // v0.18 packages page, live registry copy, real packages and transcript.
+  assert.ok(existsSync(join(root, "docs", "packages.html")), "docs/packages.html exists");
+  checks++;
+  const packagesHtml = readFileSync(join(root, "docs", "packages.html"), "utf8");
+  for (const needle of [
+    "registry/index.json",
+    'fetch("registry/index.json"',
+    "velith add ",
+    "velith publish",
+    "velith install",
+    "git-backed JSON index",
+    "not a hosted service",
+    "GITHUB_TOKEN",
+    "style.css",
+    "Velith.initTheme()",
+    "velith-theme",
+    "var(--accent)",
+    "var(--mono)",
+    "animation:rise",
+    "prefers-reduced-motion",
+    'href="index.html"',
+    'href="playground.html"',
+    "M5.6 4.5h6.6L16 15.1",
+  ]) {
+    assert.ok(packagesHtml.includes(needle), `packages.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(index.includes('href="packages.html"'), "index links the packages page from the site rail");
+  checks++;
+  const registryIndexPath = join(root, "docs", "registry", "index.json");
+  assert.ok(existsSync(registryIndexPath), "docs/registry/index.json is shipped with the site");
+  checks++;
+  assert.equal(readFileSync(registryIndexPath, "utf8"), readFileSync(join(root, "registry", "index.json"), "utf8"), "docs registry copy matches registry/");
+  checks++;
+  const registryIndex = JSON.parse(readFileSync(registryIndexPath, "utf8"));
+  assert.equal(registryIndex.format, 1, "registry index format is 1");
+  checks++;
+  for (const pkgName of ["velith-text", "velith-stats"]) {
+    assert.ok(registryIndex.packages[pkgName], `registry has ${pkgName}`);
+    checks++;
+    const versions = Object.keys(registryIndex.packages[pkgName].versions);
+    assert.ok(versions.length >= 1, `${pkgName} has a published version`);
+    checks++;
+    const archive = join(root, "registry", registryIndex.packages[pkgName].versions[versions[0]].archive);
+    assert.ok(existsSync(archive), `${pkgName} archive exists`);
+    checks++;
+  }
+  const packagesTranscript = readFileSync(join(root, "examples", "packages", "transcript.txt"), "utf8");
+  for (const needle of [
+    "published velith-text 1.0.0",
+    "published velith-stats 1.1.0",
+    "added velith-text = \"^1.0.0\" in velith.toml",
+    "installed 2 package(s) from velith.lock (fetched 2, cached 0)",
+    "installed 2 package(s) from velith.lock (fetched 0, cached 2)",
+    "wrote dist/report",
+    "slug: the-quick-brown-fox-jumps-over-the-lazy-dog",
+    "mean length: 3.88888888888889",
+  ]) {
+    assert.ok(packagesTranscript.includes(needle), `packages transcript has ${needle}`);
+    checks++;
+  }
+  assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes('href="packages.html"'), "index rail links packages");
+  checks++;
 }
 
 console.log(`demo checks passed (${checks} assertions).`);

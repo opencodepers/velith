@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.17.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.18.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -57,6 +57,17 @@ from one codebase.
 > program exit; a counting-allocator leak harness in normal tests covers all
 > of these plus the todo app and JSON, and a 1,000,000-iteration stress case
 > peaks at 432 bytes and ends at 0 live bytes.
+> v0.18 adds packages: a committed `velith.lock` with exact versions,
+> sources, checksums and a lock hash; path, git (`tag`/`rev`/`branch`) and
+> registry semver dependencies with transitive resolution, highest matching
+> version, conflict detection and cycle errors; `velith add`, `velith
+> install`, `velith update`, `velith publish`, `velith search` and `velith
+> info`; a cache under the user's home; a git-backed JSON registry in this
+> repo (`registry/index.json` plus archives) with two real packages,
+> `velith-text` and `velith-stats`, used by `examples/packages/report`; a
+> live `docs/packages.html` page; and a real captured session in
+> `examples/packages/transcript.txt`. The registry is a git-backed index, not
+> a hosted service.
 > Syntax and features can change before v1.0.
 
 ## Live demos
@@ -92,6 +103,9 @@ More pages use the same design system:
   and shows temperature, humidity and wind for Berlin, Tokyo or New York.
   It has loading, error and Retry states and ignores late answers after a
   city change.
+- **Packages:** https://opencodepers.github.io/velith/packages.html — reads
+  the git-backed test registry index live and shows package names, versions,
+  descriptions, copyable `velith add` commands and the honest limits.
 - **Word frequency:** https://opencodepers.github.io/velith/wordfreq.html — a
   text counter written in Velith (`demos/wordfreq.vel`) that groups words in a
   `Map<String, Int>`, tracks distinct words in a `Set<String>`, sorts
@@ -195,6 +209,12 @@ node compiler/src/cli.ts test --filter add tests-project
 node compiler/src/cli.ts init myapp
 (cd myapp && node ../compiler/src/cli.ts build && node ../compiler/src/cli.ts run)
 
+# Publish a package, add a dependency, install from the lockfile and run
+(cd packages/velith-text && node ../../compiler/src/cli.ts publish)
+(cd examples/packages/report && node ../../../compiler/src/cli.ts add velith-stats)
+(cd examples/packages/report && node ../../../compiler/src/cli.ts install)
+(cd examples/packages/report && node ../../../compiler/src/cli.ts run -- hello world)
+
 # Build and use the real todo CLI in examples/todo
 (cd examples/todo && node ../../compiler/src/cli.ts build)
 examples/todo/dist/todo --file /tmp/todo-demo.json add Buy milk
@@ -264,7 +284,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.17.0)
+## What works today (v0.18.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -278,8 +298,30 @@ title, then done items. Ids are 1-based and move down after `remove`.
   native builds to `dist/<name>` (`.wasm` with `--target wasm`). Local path
   dependencies use `greet = { path = "../lib" }`; `import greet` loads that
   package's entry and `import helper` searches its entry folder. Broken,
-  missing or cyclic manifests give E0407 with the manifest location. A
-  registry and lockfile are still planned.
+  missing or cyclic manifests give E0407 with the manifest location.
+- Packages (v0.18, `docs/spec/08-package-manager.md`, D-0041): `velith.lock`
+  records exact versions, sources, SHA-256 checksums and a `lock_hash`;
+  `velith build`/`run`/`check` honor it and fail with E0408 when the
+  manifest and lockfile disagree. Dependencies can be path, git (`tag`,
+  `rev` or `branch`, locked to a commit) or registry semver ranges (`^`,
+  `~`, comparisons, `*`, `||`). Resolution handles transitive deps, picks
+  the highest matching version, reports conflicts with each requester and
+  detects cycles (`dependency cycle: a -> b -> a`). `velith add <name>[@range]`
+  edits the manifest, resolves and reports lock changes; `velith update`
+  re-resolves; `velith install` restores locked packages into
+  `~/.velith/cache` (or `VELITH_HOME`), never inside the project, and is
+  idempotent. `velith publish` validates name, strict semver version, license,
+  registry-only deps and version-not-taken, packs source files only (never
+  build output) and records the release in a git-backed JSON registry
+  (`registry/index.json` plus `registry/packages/*.tar.gz` in this repo).
+  `velith search <term>` and `velith info <name>` read the index. Two real
+  packages (`velith-text` 1.0.0, `velith-stats` 1.1.0) and
+  `examples/packages/report` use the workflow; `examples/packages/transcript.txt`
+  is a real captured session and `docs/packages.html` shows the index live.
+  The registry is a git-backed static index, not a hosted service; publish
+  does not run package tests; `velith remove`, `velith login`,
+  `dev-dependencies`, foreign pip/npm/cargo packages, mirrors and multiple
+  versions of one package name are not built yet.
 - Error handling (v0.15): `Result<T, E>` (`Ok`, `Err`) and `Option<T>`
   (`Some`, `None`) built-in enums with payloads, usable in return types,
   struct fields, list elements and `match`; `expr?` propagates `Err`/`None`
@@ -464,7 +506,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   examples at build time, including a stateful handler preset, a JSON parse +
   edit preset, a storage + fetch + timer preset, a `Result`/`?` end-to-end
   preset and a **Map and Set** preset; output from async callbacks appears as
-  it arrives. Bundle: 258,401 bytes (252.3 KB).
+  it arrives. Bundle: 258,450 bytes (252.4 KB).
 - Native `from_codepoint(Int) -> String` built-in (v0.13) on C and Wasm;
   used by `std/json` for `\u` escapes, including surrogate pairs.
 - Typed IR shared by the back ends.
@@ -491,9 +533,12 @@ generic functions cannot be used as values (E0326); closures still have no
 anonymous `fn(...)` expression syntax; imports are whole-file only with no
 `pub` visibility; the C back
 end rejects the `web` module and `std/io` with E0401; `std/io` works only on
-native builds; C frees heap memory and collects cycles since v0.17; path
-dependencies are local
-folders only, with no registry, lockfile, publish or version resolution yet;
+native builds; C frees heap memory and collects cycles since v0.17;
+path, git and registry dependencies work with `velith.lock` (v0.18), but
+`velith remove`, `velith login`, `dev-dependencies`, foreign pip/npm/cargo
+packages, mirrors and multiple versions of one package name are not built
+yet; the registry is a git-backed JSON index in this repo, not a hosted
+service, and publishing does not run package tests;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
 writes compact JSON only;
 reference cycles (including cycles through closures) in Wasm are not
@@ -506,18 +551,21 @@ function called only from another file or from JavaScript still gets W0507
 in its own file; formatter comments inside expressions may move to the next
 statement boundary. Known v0.9 limits: CPU only (GPU back ends are blocked);
 `Tensor / Float` is not included. Planned next: more standard library,
-registry packages, debugger, language server and `pub` visibility. See
+debugger, language server, `velith remove`, `dev-dependencies`, foreign
+packages and `pub` visibility. See
 [ROADMAP.md](ROADMAP.md) and [TASKS.md](TASKS.md).
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI |
+| `compiler/src/` | The Velith compiler: lexer, parser, checker, IR, C and Wasm back ends, formatter, linter, test runner, CLI and package manager (`pkg/`) |
 | `compiler/tests/` | Tests for the compiler, run with `node:test` |
 | `demos/` | Velith demo sources (`tasks.vel`, `budget.vel` and `weather.vel` are the apps), the single-file Wasm loader with DOM glue and a README |
-| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the live weather page (`weather.html`), the todo CLI walkthrough (`todo.html`) and the playground (`playground.html`) served by GitHub Pages |
-| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/playground/` holds playground preset sources) |
+| `docs/` | Spec in `docs/spec/`, the design system, the static demo site, the tasks app (`app.html`), the budget app (`budget.html`), the live weather page (`weather.html`), the todo CLI walkthrough (`todo.html`), the packages page (`packages.html`) and the playground (`playground.html`) served by GitHub Pages |
+| `examples/` | Runnable example programs (`train_xor.vel` trains with tensors; `examples/todo/` is the v0.13 CLI project; `examples/packages/report/` is the v0.18 package CLI with its transcript in `examples/packages/transcript.txt`; `examples/playground/` holds playground preset sources) |
+| `packages/` | Source of the published test packages `velith-text` 1.0.0 and `velith-stats` 1.1.0 (v0.18) |
+| `registry/` | Git-backed test registry: `index.json` plus `packages/*.tar.gz` source archives (v0.18) |
 | `stdlib/` | Standard library Velith modules: `tensor.vel`, `nn.vel` and `json.vel` |
 | `benchmarks/` | Matmul benchmark source and `scripts/bench_matmul.mjs` |
 | `tests-project/` | Example Velith project with `#[test]` functions for `velith test` |

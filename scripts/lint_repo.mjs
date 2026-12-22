@@ -53,8 +53,8 @@ if (problems.length > 0) {
 
 // Project tools on the repository's own Velith files (v0.8).
 const checks = [
-  ["velith fmt --check", ["compiler/src/cli.ts", "fmt", "--check", "examples", "demos", "tests-project", "benchmarks", "stdlib"]],
-  ["velith lint", ["compiler/src/cli.ts", "lint", "examples", "demos", "tests-project", "benchmarks"]],
+  ["velith fmt --check", ["compiler/src/cli.ts", "fmt", "--check", "examples", "demos", "tests-project", "benchmarks", "stdlib", "packages"]],
+  ["velith lint", ["compiler/src/cli.ts", "lint", "examples", "demos", "tests-project", "benchmarks", "packages"]],
   ["velith test", ["compiler/src/cli.ts", "test", "tests-project"]],
 ];
 

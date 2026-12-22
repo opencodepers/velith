@@ -1,20 +1,34 @@
-// velith.toml manifest loader and project resolver (v0.13).
+// velith.toml manifest loader and project resolver (v0.13, extended v0.18).
 // Supports a small, clear TOML subset:
-//   name = "app"
+//   name = "app"              (or [package] name = "app")
 //   version = "0.1.0"
 //   entry = "src/main.vel"
+//   description = "..."       optional
+//   license = "MIT"           optional
+//   files = ["src", "README"] optional package files
+//   authors = ["..."]         optional
 //   [dependencies]
 //   util = { path = "../util" }
+//   text = "1.0"              registry range (or { version = "^1.0" })
+//   lib = { git = "url", tag = "v1.0.0" }  (tag, rev or branch)
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { err } from "./diagnostics.ts";
 import type { ModuleLoadOptions, PackageInfo } from "./modules.ts";
+import { isSemverRange, parseVersion } from "./pkg/semver.ts";
+
+export type GitRefKind = "tag" | "rev" | "branch";
+
+export type DependencySource =
+  | { kind: "path"; path: string; dir: string }
+  | { kind: "git"; url: string; refKind: GitRefKind; ref: string }
+  | { kind: "registry"; range: string };
 
 export interface DependencySpec {
   name: string;
-  path: string;
-  dir: string;
+  source: DependencySource;
+  line: number;
 }
 
 export interface Manifest {
@@ -24,6 +38,10 @@ export interface Manifest {
   version: string;
   entry: string;
   entryText: string;
+  description: string;
+  license: string;
+  files: string[] | null;
+  authors: string[];
   dependencies: DependencySpec[];
 }
 
@@ -33,23 +51,30 @@ export interface Project {
   modules: ModuleLoadOptions;
 }
 
-function manifestError(file: string, line: number, message: string, help?: string) {
+export function manifestError(file: string, line: number, message: string, help?: string) {
   return err("E0407", message, { file, line, col: 1, offset: 0 }, 1, help);
+}
+
+export function packageError(message: string, help?: string) {
+  return err("E0408", message, { file: "velith.toml", line: 1, col: 1, offset: 0 }, 1, help);
 }
 
 function stripComment(line: string): string {
   let quote = false;
+  let bracket = 0;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]!;
-    if (ch === '"' && line[i - 1] !== "\\") quote = !quote;
-    else if (ch === "#" && !quote) return line.slice(0, i);
+    if (ch === "\"" && line[i - 1] !== "\\") quote = !quote;
+    else if (!quote && ch === "[") bracket++;
+    else if (!quote && ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "#" && !quote && bracket === 0) return line.slice(0, i);
   }
   return line;
 }
 
 function parseString(raw: string, file: string, line: number, what: string): string {
   const text = raw.trim();
-  if (text.length < 2 || text[0] !== '"' || text[text.length - 1] !== '"') {
+  if (text.length < 2 || text[0] !== "\"" || text[text.length - 1] !== "\"") {
     throw manifestError(file, line, `${what} must be a quoted string`, `write ${what} = "..."`);
   }
   const inner = text.slice(1, -1);
@@ -65,24 +90,128 @@ function parseString(raw: string, file: string, line: number, what: string): str
     if (next === "n") out += "\n";
     else if (next === "t") out += "\t";
     else if (next === "r") out += "\r";
-    else if (next === '"' || next === "\\") out += next;
+    else if (next === "\"" || next === "\\") out += next;
     else throw manifestError(file, line, `unknown escape \\${next} in ${what}`, "use \\n, \\t, \\r, \\\" or \\\\");
   }
   return out;
 }
 
-function parsePathValue(raw: string, file: string, line: number, depName: string): string {
-  const text = raw.trim();
-  if (text.startsWith("\"")) return parseString(text, file, line, `path for dependency \`${depName}\``);
-  if (text.startsWith("{") && text.endsWith("}")) {
-    const inner = text.slice(1, -1).trim();
-    const m = /^path\s*=\s*("(?:\\.|[^"\\])*")$/.exec(inner);
-    if (!m) {
-      throw manifestError(file, line, `dependency \`${depName}\` needs a \`path\``, `write ${depName} = { path = "../folder" }`);
+function splitTopLevel(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let quote = false;
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "\"" && text[i - 1] !== "\\") quote = !quote;
+    else if (!quote && (ch === "[" || ch === "{")) depth++;
+    else if (!quote && (ch === "]" || ch === "}")) depth--;
+    else if (!quote && depth === 0 && ch === sep) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
     }
-    return parseString(m[1]!, file, line, `path for dependency \`${depName}\``);
   }
-  throw manifestError(file, line, `dependency \`${depName}\` has a bad value`, `write ${depName} = { path = "../folder" }`);
+  parts.push(text.slice(start));
+  return parts;
+}
+
+function parseStringArray(raw: string, file: string, line: number, what: string): string[] {
+  const text = raw.trim();
+  if (!text.startsWith("[") || !text.endsWith("]")) {
+    throw manifestError(file, line, `${what} must be a list of strings`, `write ${what} = ["src", "README.md"]`);
+  }
+  const inner = text.slice(1, -1).trim();
+  if (inner === "") return [];
+  return splitTopLevel(inner, ",").map((part, idx) => {
+    const t = part.trim();
+    if (t === "") throw manifestError(file, line, `${what} has an empty item`, "remove the extra comma");
+    return parseString(t, file, line, `${what} item ${idx + 1}`);
+  });
+}
+
+function parseInlineTable(raw: string, file: string, line: number, depName: string): Map<string, string> {
+  const text = raw.trim();
+  if (!text.startsWith("{") || !text.endsWith("}")) {
+    throw manifestError(file, line, `dependency \`${depName}\` has a bad value`, `write ${depName} = { version = "^1.0" } or ${depName} = { path = "../folder" }`);
+  }
+  const inner = text.slice(1, -1).trim();
+  const map = new Map<string, string>();
+  if (inner === "") return map;
+  for (const part of splitTopLevel(inner, ",")) {
+    const t = part.trim();
+    if (t === "") continue;
+    const eq = t.indexOf("=");
+    if (eq <= 0) throw manifestError(file, line, `dependency \`${depName}\` has a bad entry \`${t}\``, "use key = value pairs");
+    const key = t.slice(0, eq).trim();
+    const value = t.slice(eq + 1).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key)) {
+      throw manifestError(file, line, `dependency \`${depName}\` has a bad field \`${key}\``, "use letters, digits, `_` or `-`");
+    }
+    if (map.has(key)) throw manifestError(file, line, `dependency \`${depName}\` gives \`${key}\` more than once`, "keep one value for each field");
+    map.set(key, value);
+  }
+  return map;
+}
+
+function looksLikePath(text: string): boolean {
+  if (isSemverRange(text)) return false;
+  return true;
+}
+
+export function parseDependencyValue(raw: string, file: string, line: number, depName: string, manifestDir: string): DependencySpec {
+  const text = raw.trim();
+  if (text.startsWith("\"")) {
+    const value = parseString(text, file, line, `dependency \`${depName}\``);
+    if (value === "") throw manifestError(file, line, `dependency \`${depName}\` must not be empty`, "give a version range or a path");
+    if (looksLikePath(value)) {
+      return { name: depName, source: { kind: "path", path: value, dir: resolve(manifestDir, value) }, line };
+    }
+    return { name: depName, source: { kind: "registry", range: value }, line };
+  }
+  if (!text.startsWith("{")) {
+    throw manifestError(file, line, `dependency \`${depName}\` has a bad value`, `write ${depName} = { path = "../folder" } or ${depName} = { version = "^1.0" }`);
+  }
+  const fields = parseInlineTable(text, file, line, depName);
+  const hasPath = fields.has("path");
+  const hasGit = fields.has("git") || fields.has("url");
+  const hasRegistry = fields.has("version") || fields.has("registry");
+  const sources = Number(hasPath) + Number(hasGit) + Number(hasRegistry);
+  if (sources !== 1) {
+    throw manifestError(file, line, `dependency \`${depName}\` must have exactly one source`, `use { path = "..." }, { git = "...", tag|rev|branch = "..." } or { version = "^1.0" }`);
+  }
+  const allowed = hasPath ? new Set(["path"]) : hasGit ? new Set(["git", "url", "tag", "rev", "branch"]) : new Set(["version", "registry"]);
+  for (const key of fields.keys()) {
+    if (!allowed.has(key)) {
+      throw manifestError(file, line, `dependency \`${depName}\` has unknown field \`${key}\``, `known fields here are ${[...allowed].join(", ")}`);
+    }
+  }
+  if (hasPath) {
+    const value = parseString(fields.get("path")!, file, line, `path for dependency \`${depName}\``);
+    if (value.trim() === "") throw manifestError(file, line, `dependency \`${depName}\` has an empty path`, "give a folder path");
+    return { name: depName, source: { kind: "path", path: value, dir: resolve(manifestDir, value) }, line };
+  }
+  if (hasGit) {
+    if (fields.has("git") && fields.has("url")) {
+      throw manifestError(file, line, `dependency \`${depName}\` gives both \`git\` and \`url\``, "use one URL field");
+    }
+    const url = parseString(fields.get("git") ?? fields.get("url")!, file, line, `url for dependency \`${depName}\``);
+    const refs: { kind: GitRefKind; value: string }[] = [];
+    if (fields.has("tag")) refs.push({ kind: "tag", value: parseString(fields.get("tag")!, file, line, `tag for dependency \`${depName}\``) });
+    if (fields.has("rev")) refs.push({ kind: "rev", value: parseString(fields.get("rev")!, file, line, `rev for dependency \`${depName}\``) });
+    if (fields.has("branch")) refs.push({ kind: "branch", value: parseString(fields.get("branch")!, file, line, `branch for dependency \`${depName}\``) });
+    if (refs.length !== 1) {
+      throw manifestError(file, line, `git dependency \`${depName}\` needs exactly one of tag, rev or branch`, `write ${depName} = { git = "${url}", tag = "v1.0.0" }`);
+    }
+    const ref = refs[0]!;
+    if (url.trim() === "" || ref.value.trim() === "") throw manifestError(file, line, `git dependency \`${depName}\` has an empty url or ref`, "give a URL and a tag, rev or branch");
+    return { name: depName, source: { kind: "git", url, refKind: ref.kind, ref: ref.value }, line };
+  }
+  const rangeKey = fields.has("version") ? "version" : "registry";
+  const range = parseString(fields.get(rangeKey)!, file, line, `version for dependency \`${depName}\``);
+  if (!isSemverRange(range)) {
+    throw manifestError(file, line, `dependency \`${depName}\` has a bad version range \`${range}\``, "use a range like ^1.2.3, ~1.2.3, >=1.2.0, <2.0.0, 1.2.3 or *");
+  }
+  return { name: depName, source: { kind: "registry", range }, line };
 }
 
 /** Parse one velith.toml file. Entry and dependency paths are resolved against its folder. */
@@ -96,7 +225,8 @@ export function readManifest(file: string): Manifest {
   const dir = dirname(resolve(file));
   let section = "root";
   const values = new Map<string, { value: string; line: number }>();
-  const deps: { name: string; path: string; line: number }[] = [];
+  const deps: DependencySpec[] = [];
+  const seenDeps = new Set<string>();
   const lines = source.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const lineNo = i + 1;
@@ -119,17 +249,18 @@ export function readManifest(file: string): Manifest {
       throw manifestError(file, lineNo, `bad key \`${key}\``, "use letters, digits, `_` or `-`");
     }
     if (section === "dependencies") {
-      const pathText = parsePathValue(rawValue, file, lineNo, key);
-      deps.push({ name: key, path: pathText, line: lineNo });
+      if (seenDeps.has(key)) throw manifestError(file, lineNo, `dependency \`${key}\` is given more than once`, "keep one entry for each dependency");
+      seenDeps.add(key);
+      deps.push(parseDependencyValue(rawValue, file, lineNo, key, dir));
     } else {
       if (values.has(key)) throw manifestError(file, lineNo, `key \`${key}\` is given more than once`, "keep one value for each key");
       values.set(key, { value: rawValue, line: lineNo });
     }
   }
-  const allowed = new Set(["name", "version", "entry"]);
+  const allowed = new Set(["name", "version", "entry", "description", "license", "files", "authors"]);
   for (const key of values.keys()) {
     if (!allowed.has(key)) {
-      throw manifestError(file, values.get(key)!.line, `unknown key \`${key}\` in velith.toml`, "known keys are name, version and entry");
+      throw manifestError(file, values.get(key)!.line, `unknown key \`${key}\` in velith.toml`, "known keys are name, version, entry, description, license, files and authors");
     }
   }
   const needed = ["name", "version", "entry"] as const;
@@ -144,16 +275,41 @@ export function readManifest(file: string): Manifest {
   if (!/^[A-Za-z0-9_-]+$/.test(out.name!)) {
     throw manifestError(file, values.get("name")!.line, `package name \`${out.name}\` has bad characters`, "use letters, digits, `_` or `-`");
   }
+  const optionalString = (key: string): string => {
+    const v = values.get(key);
+    if (!v) return "";
+    return parseString(v.value, file, v.line, key);
+  };
+  const description = optionalString("description");
+  const license = optionalString("license");
+  let files: string[] | null = null;
+  if (values.has("files")) {
+    const v = values.get("files")!;
+    files = parseStringArray(v.value, file, v.line, "files");
+  }
+  let authors: string[] = [];
+  if (values.has("authors")) {
+    const v = values.get("authors")!;
+    authors = parseStringArray(v.value, file, v.line, "authors");
+  }
   const entry = resolve(dir, out.entry!);
   if (!existsSync(entry) || !statSync(entry).isFile()) {
     const line = values.get("entry")!.line;
     throw manifestError(file, line, `entry file \`${out.entry}\` does not exist`, "create the file or fix `entry` in velith.toml");
   }
-  const dependencies = deps.map((d) => {
-    const depDir = resolve(dir, d.path);
-    return { name: d.name, path: d.path, dir: depDir };
-  });
-  return { dir, file: resolve(file), name: out.name!, version: out.version!, entry, entryText: out.entry!, dependencies };
+  return {
+    dir,
+    file: resolve(file),
+    name: out.name!,
+    version: out.version!,
+    entry,
+    entryText: out.entry!,
+    description,
+    license,
+    files,
+    authors,
+    dependencies: deps,
+  };
 }
 
 /** Find velith.toml in this folder or the closest parent folder. */
@@ -168,7 +324,7 @@ export function findManifest(startDir: string): string | null {
   }
 }
 
-/** Load the project that owns `startDir`, or give a clear E0407 error when no manifest exists. */
+/** Load the project that owns `startDir` using path dependencies only (legacy sync loader). */
 export function loadProject(startDir: string = process.cwd()): Project {
   const file = findManifest(startDir);
   if (file === null) {
@@ -180,6 +336,14 @@ export function loadProject(startDir: string = process.cwd()): Project {
     );
   }
   const root = readManifest(file);
+  for (const dep of root.dependencies) {
+    if (dep.source.kind !== "path") {
+      throw packageError(
+        `dependency \`${dep.name}\` is not a path dependency; use the CLI with velith.lock`,
+        "run `velith update` or `velith install` in the project",
+      );
+    }
+  }
   const packages = new Map<string, PackageInfo>();
   const searchDirs: string[] = [];
   const visiting = new Set<string>();
@@ -194,12 +358,20 @@ export function loadProject(startDir: string = process.cwd()): Project {
     if (loaded.has(key)) return;
     visiting.add(key);
     for (const dep of manifest.dependencies) {
-      const depManifestFile = join(dep.dir, "velith.toml");
-      if (!existsSync(dep.dir) || !statSync(dep.dir).isDirectory()) {
-        throw manifestError(manifest.file, 1, `dependency \`${dep.name}\` points to a missing folder \`${dep.path}\``, "check the path in [dependencies]");
+      if (dep.source.kind !== "path") {
+        throw packageError(
+          `dependency \`${dep.name}\` is not a path dependency; use the CLI with velith.lock`,
+          "run `velith update` or `velith install` in the project",
+        );
+      }
+      const depDir = dep.source.dir;
+      const depPath = dep.source.path;
+      const depManifestFile = join(depDir, "velith.toml");
+      if (!existsSync(depDir) || !statSync(depDir).isDirectory()) {
+        throw manifestError(manifest.file, 1, `dependency \`${dep.name}\` points to a missing folder \`${depPath}\``, "check the path in [dependencies]");
       }
       if (!existsSync(depManifestFile)) {
-        throw manifestError(manifest.file, 1, `dependency \`${dep.name}\` has no velith.toml in \`${dep.path}\``, "each path dependency needs its own velith.toml");
+        throw manifestError(manifest.file, 1, `dependency \`${dep.name}\` has no velith.toml in \`${depPath}\``, "each path dependency needs its own velith.toml");
       }
       const child = readManifest(depManifestFile);
       if (child.name !== dep.name) {
@@ -230,4 +402,9 @@ export function projectForFile(file: string): Project | null {
   if (found === null) return null;
   const project = loadProject(dirname(found));
   return project;
+}
+
+/** True when a version string is strict MAJOR.MINOR.PATCH. */
+export function validManifestVersion(version: string): boolean {
+  return parseVersion(version) !== null;
 }

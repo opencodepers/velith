@@ -3,7 +3,7 @@
 // and copy the loader to docs/velith.js.
 // Run from the repository root: node scripts/build_demos.mjs
 
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildWasm } from "../compiler/src/driver.ts";
@@ -40,3 +40,12 @@ for (const file of files) {
 
 copyFileSync(join(demosDir, "velith.js"), join(root, "docs", "velith.js"));
 console.log("copied demos/velith.js to docs/velith.js");
+
+// Publish the git-backed registry folder with the site so docs/packages.html can read it live.
+const registryDir = join(root, "registry");
+const docsRegistry = join(root, "docs", "registry");
+if (existsSync(registryDir)) {
+  rmSync(docsRegistry, { recursive: true, force: true });
+  cpSync(registryDir, docsRegistry, { recursive: true });
+  console.log("copied registry/ to docs/registry/");
+}

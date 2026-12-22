@@ -1,0 +1,66 @@
+$ node compiler/src/cli.ts --version
+velith 0.18.0
+
+$ (cd packages/velith-text && node ../../compiler/src/cli.ts publish)
+packed velith-text 1.0.0 (3 file(s), 1020 bytes, sha256:b3b35cf1918fda27cc1baf9b3b8c526f4d0449bf6d6266bf4950d25faf72b2a7)
+published velith-text 1.0.0 to registry+https://github.com/opencodepers/velith
+
+$ (cd packages/velith-stats && node ../../compiler/src/cli.ts publish)
+packed velith-stats 1.1.0 (3 file(s), 867 bytes, sha256:a3eb10a1290b2fc51b8df265cda3dc28172b1098c9760a9bfc9037196be30bcc)
+published velith-stats 1.1.0 to registry+https://github.com/opencodepers/velith
+
+$ (cd examples/packages/report && node ../../../compiler/src/cli.ts add velith-text)
+added velith-text = "^1.0.0" in velith.toml
+resolved 1 package(s); velith-text 1.0.0
+velith.lock changed:
+  + velith-text 1.0.0
+wrote velith.lock
+
+$ (cd examples/packages/report && node ../../../compiler/src/cli.ts add velith-stats)
+added velith-stats = "^1.1.0" in velith.toml
+resolved 2 package(s); velith-stats 1.1.0
+velith.lock changed:
+  + velith-stats 1.1.0
+wrote velith.lock
+
+$ node compiler/src/cli.ts search text
+velith-text 1.0.0 - Small text helpers for Velith: slugify, words, title_case and truncate
+
+$ node compiler/src/cli.ts info velith-text
+velith-text 1.0.0
+Small text helpers for Velith: slugify, words, title_case and truncate
+license: MIT
+source: registry+https://github.com/opencodepers/velith
+versions:
+  1.0.0  sha256:b3b35cf1918fda27cc1baf9b3b8c526f4d0449bf6d6266bf4950d25faf72b2a7  deps: none
+install:
+  velith add velith-text@^1.0.0
+
+$ rm -rf ~/.velith/cache
+
+$ (cd examples/packages/report && node ../../../compiler/src/cli.ts install)
+installed 2 package(s) from velith.lock (fetched 2, cached 0)
+
+$ (cd examples/packages/report && node ../../../compiler/src/cli.ts install)
+installed 2 package(s) from velith.lock (fetched 0, cached 2)
+
+$ (cd examples/packages/report && node ../../../compiler/src/cli.ts build)
+wrote dist/report (compiled with gcc)
+
+$ (cd examples/packages/report && ./dist/report The quick brown fox jumps over the lazy dog)
+slug: the-quick-brown-fox-jumps-over-the-lazy-dog
+title: The Quick Brown Fox Jumps Over The Lazy Dog
+short: The quick brown fox j...
+words: 9
+mean length: 3.88888888888889
+median length: 4
+p90 length: 5
+
+$ (cd examples/packages/report && node ../../../compiler/src/cli.ts run -- The quick brown fox jumps over the lazy dog)
+slug: the-quick-brown-fox-jumps-over-the-lazy-dog
+title: The Quick Brown Fox Jumps Over The Lazy Dog
+short: The quick brown fox j...
+words: 9
+mean length: 3.88888888888889
+median length: 4
+p90 length: 5

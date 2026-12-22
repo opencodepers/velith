@@ -15,7 +15,7 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [05-concurrency.md](05-concurrency.md) | Planned async, tasks, threads, channels and the data-race rule |
 | [06-modules.md](06-modules.md) | Modules, imports, visibility and file layout |
 | [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, diagnostics and planned tools |
-| [08-package-manager.md](08-package-manager.md) | Manifest and local path dependencies (v0.13), planned lockfile, registry and foreign sources |
+| [08-package-manager.md](08-package-manager.md) | Manifest, path/git/registry deps, `velith.lock`, `add`/`install`/`update`/`publish`/`search`/`info`, cache, git-backed index format and honest limits (v0.18) |
 | [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
 | [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks app and the browser playground |
 | [11-tensors.md](11-tensors.md) | `tensor` and `nn` modules, shape checks, reverse-mode autodiff, training example and benchmark |

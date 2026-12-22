@@ -2,6 +2,96 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0041: Package manager, lockfile, git/registry sources and git-backed test registry (v0.18)
+
+Date: 2026-12-22. Status: accepted. Design and formats in
+`docs/spec/08-package-manager.md`; implemented in `compiler/src/pkg/` and
+`compiler/src/manifest.ts`/`cli.ts`. Extends D-0036 (v0.13 manifests and local
+path dependencies) and fills its planned lockfile, registry and publish parts.
+
+**Why.** Velith built cleanly in one repo but had no way for another person
+to depend on a package. The user asked for a real package ecosystem in the
+language's own tooling with no hosted service, no account and no money:
+lockfile, git and registry dependencies, add/install/update, publish/search/
+info, proof with real packages and tests, honest docs and a live site page.
+
+**Lockfile.** `velith.lock` has `version = 1`, `lock_hash`, and one sorted
+`[[package]]` result per resolved package with exact `version`, `source`,
+`checksum` and direct `dependencies` (`"name version"`). Sources are
+`path+<rel>`, `git+<url>?tag=<t>#<commit>` (also `rev`/`branch`) and
+`registry+<id>`. Checksums are SHA-256 of the archive for registry packages
+and of sorted source files for path/git packages; `lock_hash` is SHA-256 of
+the lock version and sorted entries. Resolution is deterministic and picks
+one version per package name. Build/run/check validate the lock against the
+manifest (missing/extra deps, source/git ref mismatch, range mismatch,
+checksum/content changes, bad hash) and fail with E0408 naming
+`velith update`; they materialize only locked packages. A path-only project
+with no lock still builds as in v0.13; `velith update` writes a lock for it.
+
+**Semver and resolution.** Versions are strict `MAJOR.MINOR.PATCH`; ranges
+support exact, `^`, `~`, comparisons, `*`, AND (`/`comma/space) and `||` OR,
+with 0.x minor as breaking. The resolver keeps constraints from every
+requester, selects the highest registry version satisfying all ranges,
+fetches git refs into a bare mirror and locks the full commit, reads
+path/git manifests for transitive deps and the registry index metadata for
+registry deps, reports source/range conflicts naming each requester, and
+detects cycles before writing the lock. Registry archives are verified by
+checksum before extraction; dependency cycles through registry packages are
+E0408 errors, matching the requirement to detect them.
+
+**Cache.** Everything fetched lives under `~/.velith/cache` (`VELITH_HOME`
+overrides for tests/CI): git mirrors/checkouts by URL hash and commit,
+registry extraction by name/version with a checksum marker. Nothing is
+fetched into the project folder. `velith install` reads only the lockfile
+(after validation), never picks a version, verifies checksums and is
+idempotent (second run reports cached and changes nothing).
+
+**Git-backed registry, not a service.** The official test registry is
+`registry/` in opencodepers/velith: `index.json` (format 1, packages ->
+name/description/license/versions -> archive/checksum/dependencies ranges)
+and `registry/packages/<name>-<version>.tar.gz`. Archives are deterministic
+ustar+gzip built in pure TypeScript from source files only: manifest
+`files` when present, else `velith.toml`, `README.md`, `LICENSE` and `.vel`
+files, skipping build/hidden/cache folders. Publishing checks lowercase
+name, strict semver, allow-listed SPDX license, registry-only dependencies,
+entry inclusion and version-not-taken, then writes archive+index for a
+local registry checkout (this repo's `registry/`) or commits both to `main`
+via the GitHub Git Data API with `GITHUB_TOKEN` for the official remote.
+Token is read from the environment only and never written to any file,
+lock, log or transcript. This gives publish/search/info with no server, no
+account and no fee. Honest limits: no moderation, signatures, revocation,
+mirrors, server-side tests, pre-release versions or multiple versions of
+one package name in one build. Other remote URLs are read-only for publish.
+
+**Names and imports.** Registry package names allow lowercase letters,
+digits, `_`, `-` (start with a letter, max 64). Velith import names cannot
+contain `-`, so packages with `-` are imported with `_` in its place
+(`velith-text` -> `import velith_text`); the module loader tries the exact
+name then `_` -> `-`. The dependency key still matches the package's own
+name in `velith.toml`.
+
+**Proof.** `v018.test.ts` (10 tests) covers semver and highest matching
+version, archive source-only rules and determinism, publish validation and
+version-taken rejection, `add` manifest edit and lock changes, clean-cache
+`install` and idempotence, build/run through lock, transitive deps and
+conflicts, registry cycle detection, git tag/rev/branch commit locks and
+cache location, manifest/lock mismatch and lock-hash errors, path content
+hash changes and changed registry archive checksums. Real shipped packages:
+`velith-text` 1.0.0 and `velith-stats` 1.1.0 in `packages/`; `report` in
+`examples/packages/report` imports both through its committed lock;
+`examples/packages/transcript.txt` is captured from a real publish, add,
+delete-cache, install, build and run session. `docs/packages.html` reads
+`registry/index.json` live (the demo build copies `registry/` to
+`docs/registry/` for GitHub Pages) and the index is linked from the site
+rail.
+
+**Not built yet.** `velith remove`, `velith login`, `dev-dependencies`,
+foreign pip/npm/cargo sources, mirrors, hosted registry features,
+pre-release versions, multiple versions per package name in one build,
+signing and install scripts. Remote publish race on `main` is resolved by
+the losing commit being rejected; no server-side lock. Wasm cycle collection
+and the v0.17 platform/CI blocks are unchanged.
+
 ## D-0040: C reference counting, cycle collector and leak harness (v0.17)
 
 Date: 2026-12-22. Status: accepted. Design in `docs/spec/18-native-memory.md`;

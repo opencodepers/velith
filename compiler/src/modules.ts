@@ -188,8 +188,9 @@ class ModuleLoader {
         ? virtualJoin(dirname(absPath), `${rawName}.vel`)
         : resolve(dirname(absPath), `${rawName}.vel`);
       if (!this.fileExists(targetPath)) {
-        // Path dependency with the same name: load its manifest entry file.
-        const pkg = this.options.packages?.get(rawName);
+        // Dependency package: package names with `-` are imported with `_` (v0.18),
+        // for example package `velith-text` is imported as `import velith_text`.
+        const pkg = this.options.packages?.get(rawName) ?? this.options.packages?.get(rawName.replace(/_/g, "-"));
         if (pkg && !this.virtual && this.fileExists(pkg.entry)) {
           targetPath = pkg.entry;
         } else {

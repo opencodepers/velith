@@ -119,6 +119,13 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Counting-allocator leak harness in normal `npm test` over strings, lists, maps, sets, closures, enums, cycles, JSON parse/serialize, the real todo CLI, C/Wasm parity, and a 1,000,000-iteration stress case (measured peak 432 bytes, final 0 live bytes) (v0.17)
 - [x] Docs and spec: `docs/spec/18-native-memory.md`, updated `04-memory.md`, D-0040, README, CHANGELOG, TASKS and PROGRESS; removed the C does not free heap memory limit (v0.17)
 - [x] Release v0.17.0
+- [x] `velith.lock` with exact version, source, content checksum and dependencies per package plus a `lock_hash`; `velith build`/`run`/`check` honor it and fail clearly when the manifest and lockfile disagree; `velith update` re-resolves (v0.18)
+- [x] Path, git (`tag`/`rev`/`branch`) and registry semver dependencies with highest matching version, transitive resolution, conflict diagnostics and cycle detection; cache under `~/.velith/cache` (`VELITH_HOME`), never inside the project (v0.18)
+- [x] `velith add <name>[@range]`, `velith install` (idempotent restore from lockfile on a clean cache), `velith update`, `velith publish` (name/version/semver/license validation, version-taken rejection, source-only packing), `velith search` and `velith info` (v0.18)
+- [x] Git-backed test registry in `registry/` (`index.json` format 1 plus `packages/*.tar.gz`) documented in spec chapter 08; publish local or official GitHub token commit; honest limits note that it is a git-backed index, not a hosted service (v0.18)
+- [x] Real packages `velith-text` 1.0.0 and `velith-stats` 1.1.0, `examples/packages/report` CLI with committed lockfile, real captured session in `examples/packages/transcript.txt`, and live `docs/packages.html` linked from the site rail (v0.18)
+- [x] `v018.test.ts` (10 tests), updated README/CHANGELOG/TASKS/PROGRESS/D-0041, demo build and playground rebuild (v0.18)
+- [x] Release v0.18.0
 
 ## Phase 2: Standard library, package manager, tooling
 
@@ -129,7 +136,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [ ] Debugger
 - [ ] Language server
 - [ ] Editor extension (VS Code)
-- [~] Package manager with manifest `velith.toml` and lockfile (manifest + local path dependencies v0.13; lockfile, registry, publish and `velith add` still planned)
+- [x] Package manager: manifest `velith.toml`, lockfile, path/git/registry sources, `add`/`install`/`update`/`publish`/`search`/`info`, git-backed test registry, real packages and site page (v0.13 manifest + path deps; v0.18 lockfile, registry, git, publish, add/install/update, packages page). Still open: `velith remove`, `velith login`, `dev-dependencies`, foreign sources and mirrors
 - [x] Real CLI app in Velith (`examples/todo/`, v0.13)
 
 ## Phase 3: Web and desktop targets

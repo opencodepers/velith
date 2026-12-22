@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.17.0).
+Last update: 2026-12-22 (v0.18.0).
 
 ## Current phase
 
@@ -53,12 +53,52 @@ strings, lists, maps, sets, closures and captured environments, enum payloads
 and structs holding heap values, collects list/map/closure cycles with a
 trial-deletion collector at block/loop exits and program exit, and proves it
 with a counting-allocator leak harness in normal tests plus a
-1,000,000-iteration stress case. Next is the rest of Phase 2 and Phase 5:
-registry packages and lockfile, debugger, language server, `pub` visibility,
-Wasm cycle collection, and GPU back ends when hardware is available.
+1,000,000-iteration stress case. v0.18 starts Phase 6 with a real package
+ecosystem: `velith.lock` with exact versions, sources, checksums and a lock
+hash; path, git and registry semver dependencies with transitive resolution,
+highest matching version, conflict messages and cycle errors; `velith add`,
+`install`, `update`, `publish`, `search` and `info`; a cache under the
+user's home; a git-backed JSON test registry in this repo with two real
+packages, `report` CLI and a captured real session; `docs/packages.html`
+shows the registry index live. Next is the rest of Phase 2 and Phase 5:
+debugger, language server, `velith remove`/`login`, `dev-dependencies`,
+foreign sources, `pub` visibility, Wasm cycle collection, and GPU back ends
+when hardware is available.
 
 ## Done
 
+- v0.18.0: Phase 6 packages. `velith.lock` (exact version, source, content
+  checksum, dependencies, `lock_hash`) enforced by build/run/check with
+  clear E0408 manifest/lock mismatch errors; `velith update` re-resolves.
+  Manifest supports path, git (`tag`/`rev`/`branch`, locked to a commit) and
+  registry semver ranges (`^`, `~`, comparisons, `*`, `||`), optional
+  description/license/files/authors; package names with `-` import with `_`.
+  Semver resolver picks the highest matching version, handles transitive
+  deps, names conflicting requesters and detects cycles. Cache under
+  `~/.velith/cache` (`VELITH_HOME` override), never inside the project; git
+  mirrors/checkouts and verified registry extraction; `velith install`
+  restores from the lockfile and is idempotent. Commands: `add`, `install`,
+  `update`, `publish`, `search`, `info`. Publish validates name/version/
+  license/deps, rejects a taken version, packs source files only (never
+  build output) into deterministic `.tar.gz`; git-backed test registry
+  `registry/index.json` format 1 + `registry/packages/*.tar.gz`; local
+  publish writes files, official remote publish commits through GitHub API
+  with `GITHUB_TOKEN` (token never stored). Two real packages:
+  `velith-text` 1.0.0 (slugify, words, title_case, truncate) and
+  `velith-stats` 1.1.0 (total, mean, median, percentile);
+  `examples/packages/report` depends on both via committed lock;
+  `examples/packages/transcript.txt` captured from a real publish/add/
+  delete-cache/install/build/run session. `docs/packages.html` live index
+  page in the design system, linked from the site rail; demo build copies
+  `registry/` to `docs/registry/`. Spec chapter 08 updated, D-0041,
+  README/TASKS/CHANGELOG/PROGRESS updated. `v018.test.ts` (10 tests) covers
+  semver, archive rules, publish validation and version-taken, registry
+  resolution/add/install clean-cache/build/run, transitive deps and
+  conflicts, cycles, git tag/rev/branch, lockfile mismatch/hash/path
+  mismatch and archive checksum failure; suite is 246 tests and demo checks
+  are 783 assertions; playground bundle rebuilt at 258,450 bytes. Registry
+  is a git-backed index, not a hosted service;
+  `remove`/`login`/`dev-dependencies`/foreign sources are not built yet.
 - v0.17.0: native memory fixed with C reference counting for every heap
   type (strings, lists, maps/sets, closures and captured environments, enum
   payloads, structs holding heap values) via `Vel_Obj` headers and per-type

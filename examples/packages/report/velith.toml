@@ -1,0 +1,10 @@
+[package]
+name = "report"
+version = "0.1.0"
+description = "Small CLI that reports word statistics using published Velith packages"
+license = "MIT"
+entry = "src/main.vel"
+
+[dependencies]
+velith-text = "^1.0.0"
+velith-stats = "^1.1.0"
