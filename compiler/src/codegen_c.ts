@@ -853,6 +853,9 @@ class CFunction {
         this.emit(`if (${ok}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
         return res;
       }
+      if (op === "interrupted") {
+        return this.primTemp("Bool", "vel_net_interrupted()");
+      }
       this.dropAll(vals);
       throw new Error(`internal error: unknown net op ${op}`);
     }

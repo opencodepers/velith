@@ -588,3 +588,40 @@ compiler stops at the first error.
   token scope; Windows/macOS builds are not run in this workspace; the
   badssl.com rows in `test:https` still prove handshake refusal (alert 40
   before ServerHello), not certificate rejection.
+
+
+## Keep-alive and `velith serve` (v0.43.0, D-0067)
+
+Keep-alive is now the default in `std/http::server` and
+`std/http::https_server`: several HTTP/1.1 requests are served one after
+another on one connection, in order, with no pipelining (the next request is
+read only after the previous response is fully written). Responses send
+`connection: keep-alive`; a client `Connection: close` closes the connection;
+an idle connection closes after 5 s; the 64-connection cap stays; responses
+use `Content-Length` or chunked framing when a handler sets
+`transfer-encoding: chunked`; malformed requests get a JSON 400 and a clear
+`http: malformed request:` / `https: malformed request:` log line; and
+SIGINT/SIGTERM closes open connections and the listener through
+`std/net::interrupted()` and C runtime signal handling. `http::server_once`
+and `http::https_server_once` keep the old one-request-per-connection path.
+
+`velith serve [dir]` is a new native-only CLI command (`compiler/src/serve.ts`,
+`compiler/src/cli.ts`); `--wasm` / `--target wasm` fail with E0401. Flags:
+`--port` (8080), `--host` (127.0.0.1), `--tls`, `--cert`, `--key`, `--index`
+(index.html), `--no-index`, `--gzip`, `--log`, `--quiet`, `--cors` (off).
+With `--tls` and no cert/key it generates `.velith/cert.pem` and
+`.velith/key.pem` with the same generator as `velith cert` (or reuses both
+when present), prints the leaf SHA-256 fingerprint and the exact
+`curl --cacert .velith/cert.pem https://localhost:<port>/` command. Path
+safety, MIME types, ETag/Last-Modified/304, HEAD, single Range 206/416, the
+site 404 page, 405, CORS, gzip rules and logging are specified in
+[20-static-file-server.md](20-static-file-server.md). Tested by
+`scripts/test_serve.mjs` (`npm run test:serve`, 127 checks) with real
+`velith serve` processes on loopback and Node http/https clients. Docs page:
+`docs/serve.html`. Limits: local only, no ACME, no HTTP/2, no compression for
+ranges, no caching proxy, no virtual hosts, no CGI, no process manager,
+single-threaded event loop, no directory listing and no auth; self-signed
+certificates stay local. Honest gaps: CI push is blocked by token workflow
+scope and Windows/macOS builds were not run; the badssl.com alert-40 caveat
+from v0.41 remains (badssl refuses TLS 1.3 before ServerHello, so the live
+negative rows prove handshake refusal, not certificate rejection).

@@ -27,6 +27,7 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [17-collections.md](17-collections.md) | `Map<K, V>` and `Set<T>` methods, key types, insertion order, Wasm memory, diagnostics and the v0.16 word-frequency demo |
 | [18-native-memory.md](18-native-memory.md) | C reference counting, cycle collector rule, what is freed and what is not, counting-allocator leak harness and the v0.17 stress numbers |
 | [19-issuing-certificates.md](19-issuing-certificates.md) | `velith cert` / `velith cert self-signed` in v0.42.0: command flags, generated X.509/PKCS#8 fields, key mode 0600, key/cert SPKI match, local trust steps, and what it is not (no ACME, no public hosting, no wildcard, no RSA signing) |
+| [20-static-file-server.md](20-static-file-server.md) | `velith serve [dir]` and keep-alive in v0.43.0: flags, generated TLS certificate, path safety rules, static responses (MIME, ETag/Last-Modified, 304, HEAD, Range 206/416, 404 page, 405, CORS), gzip rules, request log line, tests and the honest what-it-is-not list |
 
 ## Status words used in this spec
 

@@ -518,17 +518,19 @@ blocking other clients. A deliberately slow client sending its request a byte
 at a time does not block another client's request. It keeps a cap of **64 open
 connections**; when a new client arrives at the cap it gets a JSON `503`
 (`{"error":"server busy: too many open connections"}`) and is closed. A
-client with no activity for 5 s is closed by the read timeout. Each connection
-still carries one request and gets `Connection: close`.
+client with no activity for 5 s is closed by the idle timeout. Since v0.43
+each connection handles requests one after another with keep-alive by
+default (sequential, no pipelining; `server_once` keeps the old
+one-request-per-connection path and `Connection: close`).
 
 The deliberate limits, also stated on `docs/server.html` and in chapter 14:
 single-threaded poll loop (no threads or multi-core parallelism); bounded
 connections (64, JSON 503 when full); a slowloris client can still hold a slot
-until the read timeout (5 s without activity); no TLS; no async syntax
-(handlers are plain `fn(Request) -> Response` functions, no `async`/`await` or
-future library); one request per connection (always `Connection: close`); no
-HTTP/1.1 chunked bodies; and no WebSockets. `std/http` is native only and is
-not a hardened public web server.
+until the idle timeout (5 s without activity); no TLS in the plain server
+(see the HTTPS server section); no async syntax (handlers are plain
+`fn(Request) -> Response` functions, no `async`/`await` or future library);
+keep-alive sequential requests with no pipelining since v0.43 (`server_once`
+restores one request per connection); no chunked request bodies; and no WebSockets. `std/http` is native only and is not a hardened public web server.
 
 ## Errors and limits
 
@@ -656,3 +658,49 @@ client certificates, no HTTP/2, no session resumption, no OCSP stapling, no
 wildcard issuance, no RSA signing; other machines do not trust the
 certificate unless it is added to their trust store. Certificate issuance is
 specified in [19-issuing-certificates.md](19-issuing-certificates.md).
+
+
+## Keep-alive, `velith serve` and path safety (v0.43.0, D-0067)
+
+The plain and HTTPS HTTP/1.1 servers in `std/http` now serve several requests
+on one connection, in order, with keep-alive as the default. A response
+carries `connection: keep-alive`; a client `Connection: close` ends the
+connection after the response; an idle connection closes after 5 s; the
+64-connection cap stays (the 65th plain client gets the JSON 503, the 65th
+HTTPS client is closed before the handshake). Responses are framed with
+`Content-Length`, or with chunks when a handler sets
+`transfer-encoding: chunked`; `HEAD` gets the same headers and no body. No
+pipelining is attempted: the next request is read only after the response is
+fully written. Malformed requests get a JSON 400 and a clear
+`http: malformed request: ...` or `https: malformed request: ...` log line,
+never a panic. SIGINT and SIGTERM close open connections and the listener;
+the C runtime installs the signal handler at `net::listen`, `net::poll` returns
+early when interrupted, and `std/net::interrupted()` lets the serve loops
+exit. `http::server_once` and `http::https_server_once` preserve the old
+one-request-per-connection path (`examples/server` uses `server_once`). The
+Velith server path remains native only: Wasm calls fail with E0401 naming the
+native-only call.
+
+`velith serve [dir]` (`compiler/src/serve.ts`) is a native-only CLI command for
+static files: `--wasm`/`--target wasm` fail with E0401. With `--tls` and no
+`--cert`/`--key` it generates `.velith/cert.pem` and `.velith/key.pem` through
+the existing `velith cert` generator and prints the leaf SHA-256 fingerprint
+and exact `--cacert` command. Request paths are resolved against the root;
+raw `..`, encoded `%2e%2e`, encoded slashes `%2f`/`%5c`, NUL/`%00`, literal
+backslashes, invalid percent-encoding and escaping symlinks return 400 with a
+clear message; no file outside the root is served and no directory listing is
+ever generated. The rest of the serving rules (MIME types, ETag/Last-Modified
+and 304, HEAD, single Range 206/416, 404 page, 405, OPTIONS only with
+`--cors`, gzip rules and the request log line) are in
+[20-static-file-server.md](20-static-file-server.md). `scripts/test_serve.mjs`
+(`npm run test:serve`, in `npm test`, 127 checks) starts real `velith serve`
+processes on loopback and makes real Node http/https requests, including
+keep-alive reuse on one socket, generated TLS certificate and matching
+fingerprint, HTTPS keep-alive, traversal attempts, gzip on/off, idle timeout
+and SIGINT. `examples/serve-site/` has the real site, a 2026-12-22
+`transcript.txt` and the browser screenshot `docs/assets/serve-local-https.png`;
+`docs/serve.html` documents the commands, flags, keep-alive change, security
+rules, proof, tests and what it is not (local only, no ACME, no HTTP/2, no
+compression for ranges, no caching proxy, no virtual hosts, no CGI, no process
+manager, single-threaded event loop so one slow client can hold the loop, no
+directory listing, no auth; self-signed certificates stay local).

@@ -9,6 +9,7 @@ export const C_RUNTIME = `#define _POSIX_C_SOURCE 200809L
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -1280,7 +1281,21 @@ static bool vel_net_connect(const char* host, int64_t port, int64_t* out_fd, con
     return vel_net_connect_timeout(host, port, -1, out_fd, err);
 }
 
+static volatile sig_atomic_t vel_net_interrupted_flag = 0;
+static void vel_net_on_signal(int sig) {
+    (void)sig;
+    vel_net_interrupted_flag = 1;
+}
+static void vel_net_install_signals(void) {
+    signal(SIGINT, vel_net_on_signal);
+    signal(SIGTERM, vel_net_on_signal);
+}
+static bool vel_net_interrupted(void) {
+    return vel_net_interrupted_flag != 0;
+}
+
 static bool vel_net_listen(const char* host, int64_t port, int64_t* out_fd, const char** err) {
+    vel_net_install_signals();
     if (!host) host = "";
     if (port < 1 || port > 65535) {
         *err = vel_copy_bytes("net::listen: port must be between 1 and 65535", strlen("net::listen: port must be between 1 and 65535"));
@@ -1406,10 +1421,24 @@ static Vel_List vel_net_poll_list(Vel_List fds, int64_t timeout_ms, bool* ok, co
         }
     }
     int timeout = timeout_ms < 0 ? -1 : (timeout_ms > INT_MAX ? INT_MAX : (int)timeout_ms);
+    if (vel_net_interrupted_flag) {
+        if (pfds) VEL_FREE(pfds);
+        *ok = true;
+        return vel_list_new(&vel_ops_Int);
+    }
     int ready;
-    do {
+    for (;;) {
         ready = poll(pfds, (nfds_t)count, timeout);
-    } while (ready < 0 && errno == EINTR);
+        if (ready < 0 && errno == EINTR) {
+            if (vel_net_interrupted_flag) {
+                if (pfds) VEL_FREE(pfds);
+                *ok = true;
+                return vel_list_new(&vel_ops_Int);
+            }
+            continue;
+        }
+        break;
+    }
     if (ready < 0) {
         int saved = errno;
         if (pfds) VEL_FREE(pfds);

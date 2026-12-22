@@ -37,6 +37,149 @@ function block(source, selector) {
   return "";
 }
 
+// v0.43: computed code-block contrast. Resolve the shared stylesheet (and any
+// inline page rules) for a <code> inside .code-block in both themes, so a
+// generic `.tool-page code` colour can never turn a code block into a solid
+// rectangle on the light theme again.
+function stripAtBlocks(source) {
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    if (source[i] === "@") {
+      const brace = source.indexOf("{", i);
+      if (brace < 0) break;
+      let depth = 0;
+      let j = brace;
+      for (; j < source.length; j++) {
+        if (source[j] === "{") depth++;
+        else if (source[j] === "}") {
+          depth--;
+          if (depth === 0) break;
+        }
+      }
+      i = j + 1;
+      continue;
+    }
+    out += source[i++];
+  }
+  return out;
+}
+function parseDecls(body) {
+  const decls = {};
+  for (const part of body.replace(/[{}]/g, "").split(";")) {
+    const colon = part.indexOf(":");
+    if (colon < 0) continue;
+    const prop = part.slice(0, colon).trim().toLowerCase();
+    const value = part.slice(colon + 1).trim();
+    if (prop) decls[prop] = value;
+  }
+  return decls;
+}
+function parseFlatRules(source) {
+  const rules = [];
+  const re = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  let order = 0;
+  while ((m = re.exec(stripAtBlocks(source)))) {
+    const selector = m[1].trim();
+    if (!selector || selector.startsWith("@")) continue;
+    rules.push({ selector, decls: parseDecls(m[2]), order: order++ });
+  }
+  return rules;
+}
+function resolveCssValue(value, vars) {
+  let out = String(value || "").trim();
+  for (let i = 0; i < 10 && out.includes("var("); i++) {
+    out = out.replace(/var\((--[A-Za-z0-9-]+)\)/g, (whole, name) => vars[name] || whole);
+  }
+  return out;
+}
+function cssColor(value, vars) {
+  const text = resolveCssValue(value, vars).toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(text);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].split("").map((c) => c + c).join("") : hex[1];
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(text);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  return null;
+}
+function contrastRatio(a, b) {
+  const lum = (rgb) => {
+    const f = (v) => {
+      const x = v / 255;
+      return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+  };
+  const la = lum(a), lb = lum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function selectorMatches(selector, target, context) {
+  let best = null;
+  for (const rawPart of selector.split(",")) {
+    const part = rawPart.trim();
+    if (!part || /[:\[>+~]/.test(part)) continue;
+    const classes = (part.match(/\.[A-Za-z0-9_-]+/g) || []).map((c) => c.slice(1));
+    if (target === "code") {
+      if (!/(^|\s)code$/.test(part)) continue;
+      if (classes.includes("app-notes") || classes.includes("lead")) continue;
+      if (classes.some((c) => !["tool-page", "code-block"].includes(c))) continue;
+      if (classes.includes("tool-page") && !context.toolPage) continue;
+      if (classes.includes("code-block") && !context.codeBlock) continue;
+    } else {
+      if (!/\.code-block$/.test(part)) continue;
+      if (classes.some((c) => !["tool-page", "code-block"].includes(c))) continue;
+      if (classes.includes("tool-page") && !context.toolPage) continue;
+    }
+    const ids = (part.match(/#[A-Za-z0-9_-]+/g) || []).length;
+    const classCount = classes.length + (part.match(/:[A-Za-z0-9_-]+/g) || []).length;
+    const elementCount = (part.replace(/\.[A-Za-z0-9_-]+|#[A-Za-z0-9_-]+|:[A-Za-z0-9_-]+/g, "").match(/\b[a-zA-Z][a-zA-Z0-9-]*\b/g) || []).length;
+    const spec = ids * 10000 + classCount * 100 + elementCount;
+    if (!best || spec > best.spec || (spec === best.spec && best.order === undefined)) best = { part, spec };
+    // Caller keeps the highest cascade entry; encode order below.
+    best.parts = best.parts || [];
+  }
+  return best ? best.spec : null;
+}
+function computedRuleValue(rules, target, prop, context, vars) {
+  let best = null;
+  for (const rule of rules) {
+    if (!Object.prototype.hasOwnProperty.call(rule.decls, prop)) continue;
+    const spec = selectorMatches(rule.selector, target, context);
+    if (spec === null) continue;
+    if (!best || spec > best.spec || (spec === best.spec && rule.order >= best.order)) {
+      best = { spec, order: rule.order, value: rule.decls[prop] };
+    }
+  }
+  return best ? resolveCssValue(best.value, vars) : null;
+}
+function codeBlockContrast(cssText, html) {
+  const root = parseDecls(block(cssText, ":root{"));
+  const themes = {
+    dark: { ...root, ...parseDecls(block(cssText, ':root,[data-theme="dark"]{')) },
+    light: { ...root, ...parseDecls(block(cssText, '[data-theme="light"]{')) },
+  };
+  const rules = parseFlatRules(cssText);
+  const context = { toolPage: /class="[^"]*\btool-page\b/.test(html), codeBlock: true };
+  const result = {};
+  for (const [theme, vars] of Object.entries(themes)) {
+    const bgText = computedRuleValue(rules, "block", "background", context, vars) || computedRuleValue(rules, "block", "background-color", context, vars);
+    const bg = cssColor(bgText, vars);
+    let fgText = computedRuleValue(rules, "code", "color", context, vars);
+    if (!fgText || fgText === "inherit") {
+      fgText = computedRuleValue(rules, "block", "color", context, vars) || resolveCssValue("var(--text)", vars);
+    }
+    const fg = cssColor(fgText, vars);
+    result[theme] = {
+      bg: bgText, fg: fgText,
+      ratio: bg && fg ? contrastRatio(fg, bg) : 0,
+    };
+  }
+  return result;
+}
+
 const tokens = [
   "--serif", "--sans", "--mono",
   "--t-1", "--t-2", "--ease", "--ease-soft",
@@ -79,6 +222,20 @@ ok(/\.table-wrap::-webkit-scrollbar\s*\{[^}]*width:\s*10px/.test(css), "docs/sty
 const codeBlock = block(css, ".code-block{");
 ok(/overflow-x:\s*auto/.test(codeBlock), "docs/style.css", "guide code blocks do not scroll long lines");
 ok(/font:[^;]*var\(--mono\)/.test(codeBlock), "docs/style.css", "guide code blocks do not use the mono font");
+// v0.43: every page with .code-block must render readable code text on the
+// dark block in both themes; a generic light-theme text colour must not win.
+const codeBlockPages = files.filter((name) => fs.readFileSync(path.join(docs, name), "utf8").includes("code-block"));
+ok(codeBlockPages.length >= 5, "docs", `expected at least 5 pages with .code-block, found ${codeBlockPages.length}`);
+for (const name of codeBlockPages) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  ok(/href="style\.css"/.test(html), name, "code-block page does not load shared style.css");
+  const inlineStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
+  const contrast = codeBlockContrast(css + "\n" + inlineStyles, html);
+  for (const theme of ["dark", "light"]) {
+    const row = contrast[theme];
+    ok(row.ratio >= 4.5, name, `code-block ${theme} text contrast ${row.ratio.toFixed(2)} is too low (text ${row.fg} on ${row.bg}); need >= 4.5`);
+  }
+}
 ok(/\.brand\{[^}]*flex:\s*none/.test(css), "docs/style.css", "brand can collapse in the header");
 ok(/@media \(max-width:980px\)\s*\{\s*\.wide-only\{display:none\}/.test(css), "docs/style.css", "wide header links are not hidden before they overflow");
 

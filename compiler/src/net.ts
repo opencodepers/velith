@@ -32,6 +32,7 @@ export const NET_FUNCTIONS: Record<string, NetSpec> = {
   set_timeout: { params: ["Int", "Int"], ret: "Result<Bool, String>" },
   poll: { params: ["List<Int>", "Int"], ret: "Result<List<Int>, String>" },
   close: { params: ["Int"], ret: "Result<Bool, String>" },
+  interrupted: { params: [], ret: "Bool" },
 };
 
 export const NET_FUNCTION_ORDER = Object.keys(NET_FUNCTIONS);

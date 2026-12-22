@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Velith serve — local site</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <p class="kicker">velith serve · example site</p>
+    <h1>Served from a folder, over local HTTPS.</h1>
+    <p class="lead">This page, its stylesheet, script, vector image and tiny WebAssembly module are files in <code>examples/serve-site/</code>. One command serves them on this machine with ETag, Last-Modified, Range and optional gzip.</p>
+    <div class="cards">
+      <article><h2>HTTP or HTTPS</h2><p><code>--tls</code> makes a local certificate in <code>.velith/</code> with the same code as <code>velith cert</code> and prints the exact curl command.</p></article>
+      <article><h2>Safe paths</h2><p><code>..</code>, <code>%2e%2e</code>, encoded slashes, NUL and backslashes are refused before the filesystem is touched.</p></article>
+      <article><h2>Cache friendly</h2><p>ETag and Last-Modified return 304; one byte range returns 206; gzip compresses text only when the client asks.</p></article>
+    </div>
+    <p class="status" id="status">Checking the tiny Wasm module…</p>
+    <img src="/logo.svg" alt="Velith mark" width="96" height="96">
+    <footer>velith v0.43.0 · local only · no directory listings</footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

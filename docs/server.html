@@ -55,12 +55,12 @@
       <div class="rail-foot">
         Not a live demo: GitHub Pages cannot host a TCP server.<br>
         <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="todo.html">Todo CLI</a><br>
-        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+        <a href="serve.html">velith serve</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Native server · v0.42.0</p>
+      <p class="kicker">Docs / Native server · v0.43.0</p>
       <h1 class="display">A real server, <em>from stdlib.</em></h1>
       <p class="lead"><code>examples/server/main.vel</code> is a small in-memory todo JSON API written in Velith. It uses <code>std/net</code> for TCP sockets and <code>std/http</code> for HTTP/1.1 parsing, routing, responses and JSON. A real test builds it, starts it on a free port, makes actual HTTP requests, checks the JSON, a 404 and a 400, stalls a slow client while 20 parallel requests finish, then stops the process cleanly.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/server/main.vel">main.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/server/transcript.txt">transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_http.mjs">scripts/test_http.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/net.vel">stdlib/net.vel</a></p>
@@ -254,6 +254,7 @@ HTTP test: 32 requests, 97 assertions, 0 failed</code></pre>
           <span class="meta">not a production web server</span>
         </div>
         <ul class="app-notes">
+          <li><strong>Keep-alive (v0.43):</strong> <code>http::server</code> now handles several requests on one connection by default (sequential, no pipelining, 5 s idle timeout). This example uses <code>http::server_once</code> on purpose so the recorded one-request-per-connection transcript stays valid; the old path still sends <code>connection: close</code>. <a href="serve.html">velith serve</a> and <a href="https-server.html">the HTTPS server</a> use the new default.</li>
           <li><strong>Single-threaded poll loop:</strong> one thread waits on <code>std/net::poll</code> and handles many sockets at once. There is no thread pool and no multi-core server parallelism.</li>
           <li><strong>No async syntax:</strong> handlers are ordinary <code>fn(Request) -&gt; Response</code> functions. There is no <code>async</code>/<code>await</code>, future or event-loop library in the language or stdlib.</li>
           <li><strong>Bounded connections:</strong> at most 64 client connections are open at once. When the slots are full, the next client gets a JSON 503 <code>{"error":"server busy: too many open connections"}</code> with <code>connection: close</code>, not a crash.</li>
@@ -412,7 +413,7 @@ fn main() {
 
       <footer class="foot">
         <span>velith http server · prose that runs</span>
-        <span><a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="todo.html">Todo CLI</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="todo.html">Todo CLI</a> · <a href="serve.html">velith serve</a> · <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
