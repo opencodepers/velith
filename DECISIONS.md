@@ -2,6 +2,89 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0040: C reference counting, cycle collector and leak harness (v0.17)
+
+Date: 2026-12-22. Status: accepted. Design in `docs/spec/18-native-memory.md`;
+cross-references in `04-memory.md`, `02-syntax.md`, `docs/spec/README.md` and
+`README.md`. Supersedes every earlier "the C back end does not free heap
+memory" limit (v0.5, v0.11, v0.12, v0.16); the old limits were honest for
+their release, and native memory is now freed.
+
+**Why.** The C back end never freed heap memory, so long-running native
+tools leaked on every string, list, map, set, closure, enum payload or struct
+holding one. Wasm already had expression ownership, refcounting and drop at
+scope exit. The user asked to fix native memory without changing the
+language or Wasm rules, prove it with a counting allocator, and update the
+docs honestly.
+
+**Managed objects and type ops.** Every C heap object starts with a `Vel_Obj`
+header: `refs` (`-1` means immortal), `kind`, class callbacks (drop,
+free-storage, trace), registry links and cycle-collector `trial`/`mark`.
+Strings are `const char*` into the bytes after the header; string literals
+become static immortal objects (`refs = -1`), not registered. Lists, maps,
+sets and closures are pointer handles with headers. `Vel_TypeOps` carries
+size plus clone/drop/trace callbacks; primitives use `memcpy`, strings and
+handles retain/release, and generated struct/enum functions walk fields or
+the active variant payload. Lists and maps/sets store their element, key
+and value operations in their headers, so one generic runtime copies,
+drops and traces any nested Velith type. Closures carry a `Vel_ClosureOps`
+for the generated capture environment; drop/trace release and visit every
+captured value. Runtime allocations go through `VEL_ALLOC`/`VEL_CALLOC`/
+`VEL_REALLOC`/`VEL_FREE` so the leak harness can interpose a counting
+allocator without changing generated C.
+
+**Ownership in generated C.** This mirrors the Wasm rules: every expression
+result is owned; reading a variable clones/retains; parameters, captures and
+match bindings are borrowed; function/closure arguments are owned temps
+dropped after the call; constructors and container inserts take ownership
+where documented, while container copies/remove paths clone and drop keys
+and values; locals and temporaries drop in reverse at block exit; `break`,
+`continue`, `return` and `?` run the same cleanup for the scopes they leave.
+Structs and enums have value semantics and deep-clone fields (nested handles
+retain, so recursive structs are safe), while strings, lists, maps, sets
+and closures are shared handles. Generated C stays readable with calls to
+`vel_ops_clone`/`vel_ops_drop`/`vel_ops_trace` rather than raw pointer
+juggling.
+
+**Cycle rule.** Reference counting alone cannot free cycles, for example a
+`Node` whose `List<Node>` children list contains a copy of that node, or a
+closure that captures the list holding it. The C runtime registers every
+non-immortal managed object in a global list and uses trial deletion: save
+`trial = refs`; for every internal trace edge subtract one from the child's
+`trial`; mark objects with `trial > 0` (they have an external reference) and
+propagate liveness through children; every unmarked object is cyclic garbage.
+Before freeing the garbage group, decrement the `refs` of live children for
+every garbage-to-live edge, then free each garbage object's storage without
+recursively dropping its garbage children. Collection is attempted at every
+block exit via `vel_cycle_maybe_collect()` after scope cleanup, when
+allocations since the last pass reach a threshold (`1024`, or the live object
+count if larger), and at function returns/loop bodies; `main` runs a full
+`vel_cycle_collect()` at program exit. The rule is: cyclic garbage is freed at
+the next collection point after the external reference drops, reachable
+cycles stay valid, and recursive data cannot leak forever in a long loop.
+Wasm keeps its existing rule (cycles in Wasm are still not collected, known
+limit) because this release targets the native leak and adding Wasm tracing
+would touch its heap layout.
+
+**Proof.** `compiler/tests/leak_harness.ts` compiles generated C with
+`-DVEL_COUNTING_ALLOC`, renames the entry to `vel_program_main`, links a
+counting allocator (live allocation count, live bytes, peak bytes, total
+allocations) and a driver that calls the entry repeatedly. It fails on any
+growth between iterations or any live allocation at the end. `v017.test.ts`
+wires this into normal `npm test` for strings, lists, maps, sets, closures,
+structs, enums, recursive list/map/closure cycles, reachable-cycle and
+garbage-to-live-edge cases, JSON parse/serialize, the real todo CLI, and a
+1,000,000-iteration create/drop stress case. Measured with gcc `-O2 -std=c99`
+and the counting allocator: stress peak **432 bytes**, final **0 live bytes /
+0 live allocations** over 8,000,000 total allocations; every other program
+also ended at 0 live bytes across repeated runs.
+
+**What is not freed.** Static literals are immortal static storage. Cyclic
+garbage waits for the next collection point. A runtime error/panic exits
+without cleanup (OS reclaims the process). libc may cache freed blocks; the
+runtime calls `free` on every allocation. Wasm cycles are still not
+collected. No GC threshold is exposed to user code.
+
 ## D-0039: Map and Set as built-in hash collections (v0.16)
 
 Date: 2026-12-21. Status: accepted. Design in `docs/spec/17-collections.md`;
@@ -51,8 +134,8 @@ scratch slots for returned `Option` payloads. Arrays are allocated with
 `Map`/`Set` type release contained heap keys/values, free the arrays and
 the table. `clear` drops contents and resets arrays. The allocator reuses
 the freed blocks, so create/insert/remove/drop loops stay flat (tested over
-100,000 iterations). C uses a generic `Vel_Map` runtime helper; C still
-does not free heap memory.
+100,000 iterations). C uses a generic `Vel_Map` runtime helper; at v0.16 C
+still did not free heap memory (superseded by D-0040 in v0.17).
 
 **Tools, code and docs.** Formatter prints `Map<K, V>`, `Set<T>`,
 `Map::new()` and `Set::new()` canonically and is idempotent; linter has no

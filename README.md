@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.16.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.17.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -51,6 +51,12 @@ from one codebase.
 > drop iterations; todo looks up ids with a `Map`, budget totals categories
 > with a `Map`, a new `docs/wordfreq.html` counts words with `Map` and `Set`,
 > and the playground has a tenth **Map and Set** preset.
+> v0.17 fixes native memory: the C runtime reference-counts strings, lists,
+> maps, sets, closures and captured environments, enum payloads and structs
+> holding them, with a trial-deletion cycle collector at block exits and
+> program exit; a counting-allocator leak harness in normal tests covers all
+> of these plus the todo app and JSON, and a 1,000,000-iteration stress case
+> peaks at 432 bytes and ends at 0 live bytes.
 > Syntax and features can change before v1.0.
 
 ## Live demos
@@ -258,7 +264,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.16.0)
+## What works today (v0.17.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -296,6 +302,14 @@ title, then done items. Ids are 1-based and move down after `remove`.
   the table arrays and contained heap values; memory stays flat over 100,000
   create/insert/remove/drop iterations. Formatter and linter support the new
   types and methods.
+- Native memory (v0.17, `docs/spec/18-native-memory.md`, D-0040): C reference
+  counting frees heap strings, lists, maps, sets, closures and captured
+  environments, enum payloads and structs that hold them; a trial-deletion
+  cycle collector frees recursive list/map/closure cycles at block exits and
+  program exit. The counting-allocator leak harness in `npm test` checks
+  strings, lists, maps, sets, closures, enums, cycles, JSON and the todo CLI,
+  plus a 1,000,000-iteration create/drop stress case (peak 432 bytes, final
+  0 live bytes). Wasm reference cycles remain a known limit.
 - `std/io` (v0.13, native C back end and native CLI only; v0.15 Result
   returns): `read_file -> Result<String, String>`, `write_file ->
   Result<Bool, String>`, `append_file`, `file_exists`, `remove_file`,
@@ -476,8 +490,9 @@ functions and top-level functions); methods are not first-class values;
 generic functions cannot be used as values (E0326); closures still have no
 anonymous `fn(...)` expression syntax; imports are whole-file only with no
 `pub` visibility; the C back
-end does not free heap memory yet and rejects the `web` module and `std/io`
-with E0401; `std/io` works only on native builds; path dependencies are local
+end rejects the `web` module and `std/io` with E0401; `std/io` works only on
+native builds; C frees heap memory and collects cycles since v0.17; path
+dependencies are local
 folders only, with no registry, lockfile, publish or version resolution yet;
 `std/json` numbers are `Float` (no separate integer type) and `serialize`
 writes compact JSON only;

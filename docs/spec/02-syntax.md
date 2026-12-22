@@ -336,10 +336,11 @@ fn main() {
 - A list is a shared handle: copies of a list see the same elements, and
   `push` through one copy is seen through all copies. `let` stops rebinding
   the variable, not `push`.
-- Lists are allocated on the heap. The Wasm back end frees them by reference
-  counting (see [04-memory.md](04-memory.md)); the C back end does not free
-  heap memory yet. Element assignment `xs[i] = v`, `pop` and slices are
-  planned.
+- Lists are allocated on the heap. Both back ends free them by reference
+  counting, and the C back end also collects reference cycles (see
+  [04-memory.md](04-memory.md) and [18-native-memory.md](18-native-memory.md)).
+  Wasm reference cycles remain a known limit. Element assignment `xs[i] = v`
+  is not in the grammar yet.
 
 ## Generic functions
 

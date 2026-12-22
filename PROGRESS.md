@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-21 (v0.16.0).
+Last update: 2026-12-22 (v0.17.0).
 
 ## Current phase
 
@@ -48,12 +48,31 @@ adds real collections: `Map<K, V>` and `Set<T>` built-in hash collections
 with insertion-ordered iteration, `String`/`Int`/`Float` keys, C and Wasm
 back ends, flat Wasm memory over 100,000 create/insert/remove/drop
 iterations, updated todo/budget code, a word-frequency page and a tenth
-playground preset. Next is the rest of Phase 2 and Phase 5: registry
-packages and lockfile, debugger, language server, `pub` visibility, and GPU
-back ends when hardware is available.
+playground preset. v0.17 fixes native memory: the C runtime reference-counts
+strings, lists, maps, sets, closures and captured environments, enum payloads
+and structs holding heap values, collects list/map/closure cycles with a
+trial-deletion collector at block/loop exits and program exit, and proves it
+with a counting-allocator leak harness in normal tests plus a
+1,000,000-iteration stress case. Next is the rest of Phase 2 and Phase 5:
+registry packages and lockfile, debugger, language server, `pub` visibility,
+Wasm cycle collection, and GPU back ends when hardware is available.
 
 ## Done
 
+- v0.17.0: native memory fixed with C reference counting for every heap
+  type (strings, lists, maps/sets, closures and captured environments, enum
+  payloads, structs holding heap values) via `Vel_Obj` headers and per-type
+  clone/drop/trace ops; trial-deletion cycle collector at block exits (when
+  the allocation threshold passes), function returns/loop bodies and full
+  program exit; counting-allocator leak harness (`compiler/tests/leak_harness.ts`)
+  in normal `npm test` over strings, lists, maps, sets, closures, structs,
+  enums, list/map/closure cycles, reachable and garbage-to-live cycles, JSON
+  parse/serialize, the real todo CLI, C/Wasm parity, and a 1,000,000-iteration
+  create/drop stress case (measured peak 432 bytes, final 0 live bytes /
+  0 live allocations over 8,000,000 total allocations); `v017.test.ts` (7
+  tests) brings the suite to 236 tests; 745 demo assertions; spec chapter 18,
+  updated chapter 04/02, D-0040, README, TASKS and CHANGELOG. Wasm reference
+  cycles remain a known limit.
 - v0.16.0: `Map<K, V>` and `Set<T>` built-in hash collections with
   insertion order, `String`/`Int`/`Float` keys and E0328 diagnostics,
   reference semantics, C generic table and Wasm reference-counted table with
@@ -114,7 +133,8 @@ back ends when hardware is available.
   counted; scope end, `break`/`continue`/`return` and field overwrite drop
   owned values; a best-fit free-list allocator with splitting reuses freed
   blocks and grows memory with `memory.grow` only when needed. Cycles leak
-  (documented limit); the C back end still does not free heap memory.
+  (documented limit). The C back end did not free heap memory at v0.5;
+  v0.17 (D-0040) adds C reference counting and a cycle collector.
 - v0.5 tests: 124 pass (`npm test`), including new Wasm list/struct/enum/
   `match`/`for` tests, a loop-allocation test that checks Wasm memory stays
   at 65536 bytes across 100000 iterations, and a differential test that runs
@@ -623,9 +643,8 @@ back ends when hardware is available.
    repo settings if the API allows it.
 3. Rest of Phase 2: standard library, package manager, debugger, language
    server, `pub` visibility and selective imports.
-4. Phase 3 remaining: optional cycle collector for Wasm reference cycles,
-   C back end freeing and a C implementation of the `web` API; optional
-   desktop targets after that.
+4. Phase 3 remaining: optional cycle collector for Wasm reference cycles and
+   a C implementation of the `web` API; optional desktop targets after that.
 
 ## Open questions
 

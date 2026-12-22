@@ -12,6 +12,74 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Registry packages, lockfile, debugger, language server, `pub` visibility
   and more standard library modules.
 
+## [0.17.0] - 2026-12-22
+
+Native memory is fixed: the C back end now reference-counts every heap type,
+collects reference cycles with a small trial-deletion collector, and is
+proven by a counting-allocator leak harness in the normal test run.
+
+### Added
+
+- C runtime reference counting for every heap type: heap strings, lists,
+  maps and sets (keys, values, buckets and arrays), closures and their
+  captured environments, enum payloads, and structs/enums that hold heap
+  fields (D-0040, spec `docs/spec/18-native-memory.md`). `Vel_Obj` headers,
+  a global registry and `Vel_TypeOps` clone/drop/trace per type keep
+  generated C readable; static string literals are immortal objects with
+  refcount `-1`.
+- C cycle collector: trial deletion over the registered managed objects,
+  attempted at block exits and loop bodies when the allocation threshold
+  passes, on function returns and in full at program exit. Reachable cycles
+  stay valid, recursive list/map/closure cycles are freed, and a long loop
+  of create/drop recursive values ends at zero live bytes.
+- Counting-allocator leak harness (`compiler/tests/leak_harness.ts`) wired
+  into `npm test`. It compiles generated C with `-DVEL_COUNTING_ALLOC`, links
+  a counting allocator and a repeated-entry driver, and fails if live
+  allocation count or bytes grow or remain after a run. New `v017.test.ts`
+  covers strings, lists, maps, sets, closures, structs, enums, list/map/
+  closure cycles, reachable and garbage-to-live cycles, JSON parse/serialize,
+  the real todo CLI, C/Wasm ownership parity, and a 1,000,000-iteration
+  create/drop stress case. gcc `-O2 -std=c99` + counting allocator measured:
+  stress peak **432 bytes**, final **0 live bytes / 0 live allocations**
+  over 8,000,000 total allocations.
+
+### Changed
+
+- C back end ownership mirrors Wasm: owned expression results, borrowed
+  parameters/captures/match bindings, clone/retain on variable reads,
+  drop on scope exit, `break`/`continue`/`return`/`?` cleanup, ownership
+  transfer into containers and constructors, and drop of replaced values on
+  assignment, field assignment, map overwrite and `clear`.
+- Runtime allocations in C go through `VEL_ALLOC`/`VEL_CALLOC`/
+  `VEL_REALLOC`/`VEL_FREE` hooks (standard C library by default, counting
+  allocator under the harness).
+- Docs corrected: README, TASKS and spec no longer claim that the C back
+  end does not free heap memory; `04-memory.md` and new chapter 18 state
+  what is freed and what is not; D-0040 records the cycle rule and limits.
+- Version `0.17.0` in the compiler driver, package manifest and lockfile;
+  playground rebuilt (bundle unchanged at 258,401 bytes).
+
+### Fixed
+
+- Native binaries no longer leak strings, lists, maps, sets, closures,
+  captured environments, enum payloads or structs holding heap values.
+- `Map::clear`, key/value replacement, `remove` and `keys`/`values` copies
+  now drop or clone keys and values correctly in C.
+- `std/io` file reads, `env`, `args`, `list_dir`, `std/json` parse/serialize
+  and the todo CLI no longer leak temporary buffers or result strings in C.
+
+### Known limits
+
+- Wasm reference cycles (including cycles through closures) are still not
+  collected; the cycle collector in v0.17 is in the C runtime.
+- C cyclic garbage waits for the next collection point; runtime errors and
+  panic exit without cleanup. Static literal strings are immortal static
+  storage. The C library allocator may cache freed blocks.
+- macOS, Windows, clang and iOS remain UNVERIFIED here (no Mac and no Windows
+  machine); GPU remains BLOCKED; CI remains BLOCKED (the token has no workflow
+  scope; `.github/workflows/` is not staged).
+- `std/io` remains native-only and `web` remains Wasm-only.
+
 ## [0.16.0] - 2026-12-21
 
 Real collections on C and Wasm: `Map<K, V>` and `Set<T>` hash collections

@@ -27,9 +27,9 @@ equals `numel(shape)`.
 Because the data is a `List<Float>`, a tensor uses the existing heap and
 reference counting rules. On Wasm the existing reference counting frees the
 data and shape when the last handle drops; the autodiff graph is also acyclic
-and is freed the same way. The native C back end still has the known global
-limit from v0.5: C heap allocations are not freed at scope end, including list
-and tensor buffers.
+and is freed the same way. Since v0.17 the C back end also reference-counts
+lists and frees tensor data and shapes at scope end (chapter 18, D-0040);
+Wasm reference cycles remain a known limit.
 
 ## Operations
 
