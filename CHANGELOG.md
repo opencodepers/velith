@@ -12,6 +12,62 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 - Registry packages, lockfile, debugger, language server, `pub` visibility
   and more standard library modules.
 
+## [0.16.0] - 2026-12-21
+
+Real collections on C and Wasm: `Map<K, V>` and `Set<T>` hash collections
+with insertion-ordered iteration, flat Wasm memory, updated apps and a new
+word-frequency page.
+
+### Added
+
+- `Map<K, V>` built-in hash map with `insert` (replaces an existing key),
+  `get` (`Option<V>`), `get_or`, `remove` (`Option<V>`), `contains`,
+  `length`, `is_empty`, `clear`, `keys` (`List<K>`) and `values` (`List<V>`)
+  (D-0039, spec `docs/spec/17-collections.md`). Keys may be `String`, `Int`
+  or `Float`; other key types give E0328 with a clear message and help line.
+- `Set<T>` built-in hash set on the same table with `add`, `remove`
+  (`Bool`), `contains`, `length`, `clear` and `to_list`; same key rules and
+  memory behavior.
+- Deterministic insertion order on both back ends: replacing a key keeps its
+  position, removing shifts later entries down, adding a removed key appends.
+  `for key in map.keys()` is the documented iteration form; tuple
+  destructuring is not in the grammar, so `for (key, value) in map` is not
+  added and `for x in map` gives E0301 with a hint.
+- Reference semantics for Map and Set (copying shares the table, like
+  `List<T>`), usable in locals, parameters, return types, struct fields and
+  list elements. `get` and `remove` reuse `Option<V>` with `match`, `?`,
+  `unwrap` and `expect`.
+- C runtime generic hash table (`Vel_Map` / `vel_map_*`) and Wasm runtime
+  helpers with a reference-counted 80-byte map payload, dense key/value slot
+  arrays, bucket index array, scratch slots for Option results and
+  specialized drop functions. Remove, replacement, clear and drop free
+  contained heap keys/values and table arrays; Wasm memory stays flat over
+  100,000 create/insert/remove/drop iterations for Map and Set.
+- Word-frequency page `docs/wordfreq.html` and demo `demos/wordfreq.vel`:
+  counts words with `Map<String, Int>`, tracks distinct words with
+  `Set<String>`, sorts `keys()` by count and word and prints totals and the
+  top eight words. Built to `docs/demos/wordfreq.wasm` and linked from the
+  home page and playground.
+- Playground preset `collections` (**Map and Set**) from
+  `examples/playground/collections.vel`; ten generated presets; bundle
+  rebuilt at 258,401 bytes (252.3 KB).
+- Real code updated: `examples/todo/src/main.vel` resolves ids through a
+  `Map<Int, Int>` (`id_index` + `ids.get(id)`); `demos/budget.vel` builds
+  per-category totals in a `Map<String, Float>`.
+- `compiler/tests/v016.test.ts`: 5 new tests cover Map/Set methods and key
+  types on C and Wasm, insertion order across rehash/removal, reference
+  sharing, the 100,000-iteration flat-memory test, E0328/E0323/E0320/E0301/
+  E0303 diagnostics, formatter/linter and updated apps/demos.
+- `scripts/check_demos.mjs` covers the new wordfreq page, demo output and
+  the tenth preset: 745 assertions.
+
+### Changed
+
+- `velith fmt` prints `Map<K, V>`, `Set<T>`, `Map::new()` and `Set::new()`
+  in canonical form; formatting is idempotent and `velith lint` handles
+  collection values without false warnings.
+- Version 0.16.0 in `compiler/package.json`, lockfile and CLI.
+
 ## [0.15.0] - 2026-12-21
 
 Proper error handling on C and Wasm: `Result<T, E>` and `Option<T>` as

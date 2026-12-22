@@ -26,6 +26,8 @@ import {
   enumType,
   freshVar,
   listType,
+  mapType,
+  setType,
   paramType,
   primType,
   resetTypeIds,
@@ -200,7 +202,7 @@ class Checker {
       if (item.kind !== "struct" && item.kind !== "enum") continue;
       const name = item.name.name;
       const kind = item.kind;
-      if (PRIMITIVES.has(name) || name === "List" || name === "Result" || name === "Option") {
+      if (PRIMITIVES.has(name) || name === "List" || name === "Result" || name === "Option" || name === "Map" || name === "Set") {
         throw err(kind === "struct" ? "E0320" : "E0321", `\`${name}\` is a built-in type and cannot be redefined`, item.name.pos, name.length, "choose another name");
       }
       if (this.typeNames.has(name)) {
@@ -338,7 +340,7 @@ class Checker {
       if (typeParams.includes(tp.name)) {
         throw err("E0323", `type parameter \`${tp.name}\` is declared more than once`, tp.pos, tp.name.length);
       }
-      if (PRIMITIVES.has(tp.name) || tp.name === "List" || this.typeNames.has(tp.name)) {
+      if (PRIMITIVES.has(tp.name) || tp.name === "List" || tp.name === "Map" || tp.name === "Set" || this.typeNames.has(tp.name)) {
         throw err("E0323", `type parameter \`${tp.name}\` has the same name as a type`, tp.pos, tp.name.length, "use a name like `T`");
       }
       typeParams.push(tp.name);
@@ -462,13 +464,43 @@ class Checker {
       }
       return enumType(name, te.args.map((a) => this.resolveTypeExpr(a, typeParams)));
     }
+    if (name === "Map") {
+      if (te.args.length !== 2) {
+        throw err("E0323", "`Map` needs two type arguments", te.pos, 3, "write `Map<String, Int>`");
+      }
+      const key = this.resolveTypeExpr(te.args[0]!, typeParams);
+      const value = this.resolveTypeExpr(te.args[1]!, typeParams);
+      this.validateKeyType(key, te.args[0]!.pos, "Map");
+      return mapType(key, value);
+    }
+    if (name === "Set") {
+      if (te.args.length !== 1) {
+        throw err("E0323", "`Set` needs one type argument", te.pos, 3, "write `Set<String>`");
+      }
+      const elem = this.resolveTypeExpr(te.args[0]!, typeParams);
+      this.validateKeyType(elem, te.args[0]!.pos, "Set");
+      return setType(elem);
+    }
     if (te.args.length > 0) {
       throw err("E0323", `type \`${name}\` does not take type arguments`, te.pos, name.length);
     }
     const kind = this.typeNames.get(name);
     if (kind === "struct") return structType(name);
     if (kind === "enum") return enumType(name);
-    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, fn(T) -> R, and the structs and enums declared in this file");
+    throw err("E0314", `unknown type \`${name}\``, te.pos, name.length, "known types are Int, Float, Bool, String, Unit, List<T>, Map<K, V>, Set<T>, fn(T) -> R, and the structs and enums declared in this file");
+  }
+
+  private validateKeyType(t: Type, pos: Pos, owner: "Map" | "Set"): void {
+    const r = resolve(t);
+    if (r.kind === "Error" || r.kind === "Var" || r.kind === "IntLit") return;
+    if (r.kind === "Int" || r.kind === "Float" || r.kind === "String") return;
+    throw err(
+      "E0328",
+      `${owner} keys must be \`String\`, \`Int\` or \`Float\`, found \`${typeToString(r)}\``,
+      pos,
+      owner.length,
+      `use a \`String\`, \`Int\` or \`Float\` ${owner === "Map" ? "key type" : "element type"}; other types do not have a stable hash`,
+    );
   }
 
   private checkTypeCycles(): void {
@@ -613,6 +645,15 @@ class Checker {
       const elem = this.unify(a.elem, b.elem, pos, help, length);
       return listType(elem);
     }
+    if (a.kind === "Map" && b.kind === "Map") {
+      const key = this.unify(a.key, b.key, pos, help, length);
+      const value = this.unify(a.value, b.value, pos, help, length);
+      return mapType(key, value);
+    }
+    if (a.kind === "Set" && b.kind === "Set") {
+      const elem = this.unify(a.elem, b.elem, pos, help, length);
+      return setType(elem);
+    }
     if (a.kind === "Fn" && b.kind === "Fn" && a.params.length === b.params.length) {
       for (let i = 0; i < a.params.length; i++) this.unify(a.params[i]!, b.params[i]!, pos, help, length);
       this.unify(a.ret, b.ret, pos, help, length);
@@ -713,7 +754,8 @@ class Checker {
         const iterType = this.checkExpr(s.iterable);
         const r = resolve(iterType);
         if (r.kind !== "List") {
-          throw err("E0301", `the value in a \`for\` loop must be a \`List\`, found \`${typeToString(iterType)}\``, s.iterable.pos, 1, "iterate over a list, for example `for x in xs`");
+          const hint = r.kind === "Map" ? "iterate with `for key in map.keys()`" : r.kind === "Set" ? "iterate with `for value in set.to_list()`" : "iterate over a list, for example `for x in xs`";
+          throw err("E0301", `the value in a \`for\` loop must be a \`List\`, found \`${typeToString(iterType)}\``, s.iterable.pos, 1, hint);
         }
         this.checkNoBuiltinName(s.name.name, s.name.pos, "a loop variable name");
         this.scopes.push(new Map());
@@ -995,6 +1037,22 @@ class Checker {
 
   private checkVariant(e: Extract<Expr, { kind: "variant" }>, expected?: Type): Type {
     const name = e.enumName;
+    if (name === "Map" || name === "Set") {
+      if (e.variant.name !== "new") {
+        throw err("E0321", `\`${name}\` has no variant \`${e.variant.name}\``, e.variant.pos, e.variant.name.length, name === "Map" ? "create an empty map with `Map::new()`" : "create an empty set with `Set::new()`");
+      }
+      if (e.args.length !== 0) {
+        throw err("E0321", `\`${name}::new\` takes no arguments`, e.pos, name.length, `write \`${name}::new()\``);
+      }
+      const result = name === "Map" ? mapType(freshVar(), freshVar()) : setType(freshVar());
+      if (expected !== undefined) {
+        this.unify(expected, result, e.pos, `the expected type is \`${typeToString(resolve(expected))}\``, name.length);
+      }
+      const r = resolve(result);
+      if (r.kind === "Map") this.validateKeyType(r.key, e.pos, "Map");
+      if (r.kind === "Set") this.validateKeyType(r.elem, e.pos, "Set");
+      return result;
+    }
     const kind = this.typeNames.get(name);
     if (kind === undefined) {
       throw err("E0321", `cannot find enum \`${name}\``, e.enumPos, name.length, `declare it with \`enum ${name} { ... }\``);
@@ -1233,6 +1291,8 @@ class Checker {
       }
       throw err("E0320", `\`${display}\` has no method \`${mname}\``, e.method.pos, mname.length, "use `unwrap()`, `expect(message)`, or `match` on Result and Option values");
     }
+    if (b.kind === "Map") return this.checkMapMethod(e, b);
+    if (b.kind === "Set") return this.checkSetMethod(e, b);
     if (b.kind === "Var") {
       throw err("E0320", `cannot call method \`${mname}\` because the receiver type is not known yet`, e.method.pos, mname.length, "add a type annotation to the variable");
     }
@@ -1291,6 +1351,70 @@ class Checker {
     if (ok && retKind === "Var") (resolve(r.ret) as VarType).instance = UNIT;
     if (ok && (retKind === "Unit" || retKind === "Var")) return;
     throw err("E0301", `the ${label} callback of \`${display}\` must be \`${wanted}\`, found \`${typeToString(t)}\``, arg.pos, undefined, `the expected type is \`${wanted}\``);
+  }
+
+  private checkMapMethod(e: Extract<Expr, { kind: "method_call" }>, b: Extract<Type, { kind: "Map" }>): Type {
+    const mname = e.method.name;
+    const K = b.key;
+    const V = b.value;
+    const optV = (): Type => enumType("Option", [V]);
+    const desc: Record<string, { args: Type[]; ret: () => Type }> = {
+      insert: { args: [K, V], ret: () => UNIT },
+      get: { args: [K], ret: optV },
+      get_or: { args: [K, V], ret: () => V },
+      remove: { args: [K], ret: optV },
+      contains: { args: [K], ret: () => BOOL },
+      length: { args: [], ret: () => INT },
+      is_empty: { args: [], ret: () => BOOL },
+      clear: { args: [], ret: () => UNIT },
+      keys: { args: [], ret: () => listType(K) },
+      values: { args: [], ret: () => listType(V) },
+    };
+    const d = desc[mname];
+    if (!d) {
+      throw err("E0320", `\`${typeToString(b)}\` has no method \`${mname}\``, e.method.pos, mname.length, "methods of Map: insert, get, get_or, remove, contains, length, is_empty, clear, keys, values");
+    }
+    if (e.args.length !== d.args.length) {
+      const n = d.args.length;
+      throw err("E0303", `method \`Map.${mname}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length);
+    }
+    for (let i = 0; i < e.args.length; i++) {
+      const arg = e.args[i]!;
+      const pt = d.args[i]!;
+      const at = this.checkExpr(arg, pt);
+      this.unify(pt, at, arg.pos, `argument ${i + 1} of \`Map.${mname}\` has type \`${typeToString(pt)}\``);
+    }
+    this.validateKeyType(K, e.method.pos, "Map");
+    return d.ret();
+  }
+
+  private checkSetMethod(e: Extract<Expr, { kind: "method_call" }>, b: Extract<Type, { kind: "Set" }>): Type {
+    const mname = e.method.name;
+    const T = b.elem;
+    const desc: Record<string, { args: Type[]; ret: () => Type }> = {
+      add: { args: [T], ret: () => UNIT },
+      remove: { args: [T], ret: () => BOOL },
+      contains: { args: [T], ret: () => BOOL },
+      length: { args: [], ret: () => INT },
+      clear: { args: [], ret: () => UNIT },
+      to_list: { args: [], ret: () => listType(T) },
+    };
+    const d = desc[mname];
+    if (!d) {
+      throw err("E0320", `\`${typeToString(b)}\` has no method \`${mname}\``, e.method.pos, mname.length, "methods of Set: add, remove, contains, length, clear, to_list");
+    }
+    if (e.args.length !== d.args.length) {
+      const n = d.args.length;
+      throw err("E0303", `method \`Set.${mname}\` takes ${n} ${n === 1 ? "argument" : "arguments"}, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, mname.length);
+    }
+    for (let i = 0; i < e.args.length; i++) {
+      const arg = e.args[i]!;
+      const pt = d.args[i]!;
+      const at = this.checkExpr(arg, pt);
+      this.unify(pt, at, arg.pos, `argument ${i + 1} of \`Set.${mname}\` has type \`${typeToString(pt)}\``);
+    }
+    this.validateKeyType(T, e.method.pos, "Set");
+    return d.ret();
   }
 
   private checkCall(e: Extract<Expr, { kind: "call" }>, expected?: Type): Type {

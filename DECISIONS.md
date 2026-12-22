@@ -2,6 +2,67 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0039: Map and Set as built-in hash collections (v0.16)
+
+Date: 2026-12-21. Status: accepted. Design in `docs/spec/17-collections.md`;
+cross-references in `02-syntax.md`, `03-types.md`, `docs/spec/README.md` and
+`README.md`.
+
+**Built-in types, not a library class.** `Map<K, V>` and `Set<T>` are
+built-in checker types, IR `collection` expressions and back-end runtime
+hash tables. The language has generic functions but not generic structs or
+user enums, and no traits, so a hash map written in Velith could not provide
+one API over `String`, `Int` and `Float` keys with value-type storage. The
+checker resolves `Map`/`Set`, reserves the names, requires the type argument
+count (E0323) and validates key types. `Map::new()` and `Set::new()` parse as
+variant nodes and are special-cased in the checker and IR builder. `Map` and
+`Set` are heap values with reference semantics like `List<T>`: copying shares
+the table.
+
+**API.** `Map`: `insert(K, V) -> Unit`, `get(K) -> Option<V>`,
+`get_or(K, V) -> V`, `remove(K) -> Option<V>`, `contains(K) -> Bool`,
+`length() -> Int`, `is_empty() -> Bool`, `clear() -> Unit`,
+`keys() -> List<K>`, `values() -> List<V>`. `Set`: `add(T) -> Unit`,
+`remove(T) -> Bool`, `contains(T) -> Bool`, `length() -> Int`,
+`clear() -> Unit`, `to_list() -> List<T>`. `get`/`remove` reuse `Option<T>`
+from v0.15, so they work with `match`, `?` and `unwrap`/`expect`.
+`insert` returns `Unit` rather than the old value; replacement still drops
+the replaced heap value on Wasm.
+
+**Key types and hashing.** Keys are `String` (UTF-8 byte hash and byte
+equality), `Int` (64-bit mix) and `Float` (bit pattern). Other key types are
+E0328 with the found type and a help line. The key kind is stored in the
+table header, so one generic implementation handles all three types and
+`Set` reuses the map table with a dummy value slot. `keys`, `values` and
+`to_list` are dense arrays, which gives deterministic insertion order:
+replace keeps position, remove shifts later entries down, re-add appends.
+Rehash changes only the bucket index array, never the dense arrays.
+
+**Iteration.** There is no tuple type or destructuring pattern in the
+grammar. Adding `for (key, value) in map` would require new syntax and
+match machinery beyond this release, so v0.16 keeps `for key in map.keys()`
+(read the value with `get_or` or `get`) and documents it. `for x in map` is
+E0301 with that exact hint.
+
+**Memory.** Wasm maps use an 80-byte payload with a 16-byte standard block
+header, dense i64 key/value slot arrays, an i32 bucket index array and
+scratch slots for returned `Option` payloads. Arrays are allocated with
+`__vel_alloc` and freed with `free_raw`. Drop functions specialized per
+`Map`/`Set` type release contained heap keys/values, free the arrays and
+the table. `clear` drops contents and resets arrays. The allocator reuses
+the freed blocks, so create/insert/remove/drop loops stay flat (tested over
+100,000 iterations). C uses a generic `Vel_Map` runtime helper; C still
+does not free heap memory.
+
+**Tools, code and docs.** Formatter prints `Map<K, V>`, `Set<T>`,
+`Map::new()` and `Set::new()` canonically and is idempotent; linter has no
+false unused warnings on collection values. Real code is updated:
+`examples/todo` resolves ids with `Map<Int, Int>`, `demos/budget.vel` totals
+categories with `Map<String, Float>`, a new `demos/wordfreq.vel` and
+`docs/wordfreq.html` group and count words with `Map` and `Set`, and the
+playground gets a tenth preset, **Map and Set**. Tests and limits are in
+chapter 17.
+
 ## D-0038: Error handling with Result, Option, `?` and panic (v0.15)
 
 Date: 2026-12-21. Status: accepted. Design in

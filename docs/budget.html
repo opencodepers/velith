@@ -118,7 +118,7 @@
             <li><span class="cat-dot" data-category="Other" aria-hidden="true"></span><span>Other</span><strong id="total-other">$0.00</strong></li>
           </ul>
           <ul class="app-notes">
-            <li><code>main</code> loads expenses from browser storage and keeps two shared list cells: the <code>Expense</code> list and the active filter.</li>
+            <li><code>main</code> loads expenses from browser storage and keeps two shared list cells: the <code>Expense</code> list and the active filter. Since v0.16, a <code>Map&lt;String, Float&gt;</code> totals expenses per category with <code>get_or</code> and <code>insert</code>.</li>
             <li><code>web::storage_set</code> saves the list as JSON with <code>std/json</code> after every add, delete and reset. <code>web::storage_get</code> loads it on start.</li>
             <li>Local handler functions capture those cells by value and change them with <code>push</code>, <code>insert</code>, <code>remove_at</code> and <code>pop</code>.</li>
             <li><code>web::on(node, "click", handler)</code> takes a function value, so each button, reset and the list container get a capturing closure.</li>

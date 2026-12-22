@@ -3,7 +3,7 @@
 import { C_RUNTIME } from "./c_runtime.ts";
 import { err } from "./diagnostics.ts";
 import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
-import { exprType, isFnType, isListType, listElemType, parseFnType } from "./ir.ts";
+import { exprType, isFnType, isListType, listElemType, isMapType, isSetType, keyKindOf, parseFnType } from "./ir.ts";
 
 function cType(t: IrType): string {
   switch (t) {
@@ -19,6 +19,7 @@ function cType(t: IrType): string {
       return "void";
     default:
       if (isFnType(t)) return "Vel_Fn";
+      if (isMapType(t) || isSetType(t)) return "Vel_Map";
       return t.startsWith("List<") ? "Vel_List" : `Vel_${t}`;
   }
 }
@@ -67,9 +68,14 @@ function cZero(t: IrType): string {
   if (t === "Int") return "0";
   if (t === "Float") return "0.0";
   if (t === "Bool") return "false";
-  if (t === "String" || isFnType(t) || isListType(t)) return "NULL";
+  if (t === "String" || isFnType(t) || isListType(t) || isMapType(t) || isSetType(t)) return "NULL";
   if (t === "Unit") return "((void)0)";
   return `(Vel_${t}){0}`;
+}
+
+function cSize(t: IrType): string {
+  if (t === "Unit") return "INT64_C(1)";
+  return `(int64_t)sizeof(${cType(t)})`;
 }
 
 function cFloat(v: number): string {
@@ -587,6 +593,100 @@ class CFunction {
     }
   }
 
+  collection(e: Extract<IrExpr, { kind: "collection" }>): string {
+    const keyType = e.keyType;
+    const keyC = cType(keyType);
+    const valC = cType(e.valueType);
+    const kind = keyKindOf(keyType);
+    if (e.op === "new") {
+      return `vel_map_new(${kind}, ${cSize(keyType)}, ${cSize(e.valueType)})`;
+    }
+    const m = this.temp();
+    this.emit(`Vel_Map ${m} = ${this.expr(e.base!)};`);
+    if (e.op === "insert" || e.op === "add") {
+      const key = this.temp();
+      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      if (e.op === "insert") {
+        const val = this.temp();
+        this.emit(`${valC} ${val} = ${this.expr(e.args[1]!)};`);
+        const old = this.temp();
+        this.emit(`${valC} ${old} = ${cZero(e.valueType)};`);
+        this.emit(`vel_map_insert(${m}, &${key}, &${val}, &${old});`);
+      } else {
+        this.emit(`bool ${this.temp()};`);
+        const dummy = this.temp();
+        this.emit(`bool ${dummy} = true;`);
+        this.emit(`vel_map_insert(${m}, &${key}, &${dummy}, NULL);`);
+      }
+      return "((void)0)";
+    }
+    if (e.op === "get") {
+      const key = this.temp();
+      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      const out = this.temp();
+      this.emit(`${valC} ${out} = ${cZero(e.valueType)};`);
+      const found = this.temp();
+      this.emit(`bool ${found} = vel_map_get(${m}, &${key}, &${out});`);
+      const res = this.temp();
+      this.emit(`${cType(e.type)} ${res};`);
+      this.emit(`if (${found}) { ${res} = vel_make_${e.type}_Some(${out}); } else { ${res} = vel_make_${e.type}_None(); }`);
+      return res;
+    }
+    if (e.op === "get_or") {
+      const key = this.temp();
+      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      const def = this.temp();
+      this.emit(`${valC} ${def} = ${this.expr(e.args[1]!)};`);
+      const out = this.temp();
+      this.emit(`${valC} ${out} = ${cZero(e.valueType)};`);
+      const found = this.temp();
+      this.emit(`bool ${found} = vel_map_get(${m}, &${key}, &${out});`);
+      const res = this.temp();
+      this.emit(`${valC} ${res} = ${found} ? ${out} : ${def};`);
+      return res;
+    }
+    if (e.op === "remove") {
+      const key = this.temp();
+      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      const oldKey = this.temp();
+      this.emit(`${keyC} ${oldKey} = ${cZero(keyType)};`);
+      const out = this.temp();
+      this.emit(`${valC} ${out} = ${cZero(e.valueType)};`);
+      const found = this.temp();
+      this.emit(`bool ${found} = vel_map_remove(${m}, &${key}, &${oldKey}, &${out});`);
+      const res = this.temp();
+      if (e.container === "map") {
+        this.emit(`${cType(e.type)} ${res};`);
+        this.emit(`if (${found}) { ${res} = vel_make_${e.type}_Some(${out}); } else { ${res} = vel_make_${e.type}_None(); }`);
+      } else {
+        this.emit(`bool ${res} = ${found};`);
+      }
+      return res;
+    }
+    if (e.op === "contains") {
+      const key = this.temp();
+      this.emit(`${keyC} ${key} = ${this.expr(e.args[0]!)};`);
+      return `vel_map_contains(${m}, &${key})`;
+    }
+    if (e.op === "length") return `vel_map_len(${m})`;
+    if (e.op === "is_empty") return `(vel_map_len(${m}) == 0)`;
+    if (e.op === "clear") {
+      this.emit(`vel_map_clear(${m});`);
+      return "((void)0)";
+    }
+    if (e.op === "keys" || e.op === "to_list") {
+      const out = this.temp();
+      this.emit(`Vel_List ${out} = vel_map_keys(${m});`);
+      return out;
+    }
+    if (e.op === "values") {
+      const out = this.temp();
+      this.emit(`Vel_List ${out} = vel_map_values(${m});`);
+      return out;
+    }
+    throw new Error(`internal error: unknown collection op ${e.op}`);
+  }
+
   expr(e: IrExpr): string {
     switch (e.kind) {
       case "int":
@@ -771,6 +871,8 @@ class CFunction {
       }
       case "builtin":
         return this.builtin(e);
+      case "collection":
+        return this.collection(e);
     }
   }
 }
@@ -901,6 +1003,10 @@ function rejectWebProgram(mod: IrModule): void {
       case "push":
         visitExpr(e.list);
         visitExpr(e.value);
+        return;
+      case "collection":
+        if (e.base) visitExpr(e.base);
+        for (const a of e.args) visitExpr(a);
         return;
     }
   };

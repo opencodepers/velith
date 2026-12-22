@@ -452,6 +452,51 @@ function load(name) {
     check(be["budget-status"].textContent, "Browser storage is not available. Changes will not be saved.", "budget notes unavailable storage");
   }
 
+  // Word frequency demo (v0.16): Map and Set counting in Wasm, plus the page.
+  {
+    const { program, lines } = load("wordfreq");
+    check(lines.length, 1, "wordfreq main prints one report");
+    assert.ok(lines[0].startsWith("Words: 23\nUnique: 14\nRepeated: 5"), "wordfreq main report totals");
+    checks++;
+    assert.ok(lines[0].includes("1. fox - 4") && lines[0].includes("2. the - 4"), "wordfreq main ranking is stable");
+    checks++;
+    const analyze = (text) => program.readString(program.call("analyze", program.writeString(text)));
+    check(
+      analyze("One fish, two fish. Red fish, blue fish!"),
+      "Words: 8\nUnique: 5\nRepeated: 1\n\nMost common:\n1. fish - 4\n2. blue - 1\n3. one - 1\n4. red - 1\n5. two - 1",
+      "wordfreq analyze counts words with Map and Set",
+    );
+    check(analyze("   "), "Type some words first.", "wordfreq handles empty text");
+    const wordfreqHtml = readFileSync(join(root, "docs", "wordfreq.html"), "utf8");
+    for (const needle of [
+      "wordfreq.wasm", "wordfreq-text", "wordfreq-run", "wordfreq-reset", "wordfreq-output",
+      "wordfreq.vel source", "style.css", "velith.js", "Velith.initTheme()", "velith-theme",
+      "M5.6 4.5h6.6L16 15.1", 'href="index.html"', 'href="playground.html"', 'href="budget.html"',
+      "Map&lt;String, Int&gt;", "Set&lt;String&gt;",
+    ]) {
+      assert.ok(wordfreqHtml.includes(needle), `wordfreq.html contains ${needle}`);
+      checks++;
+    }
+    const wordCss = readFileSync(join(root, "docs", "style.css"), "utf8");
+    for (const needle of [".wordfreq-input", ".wordfreq-output", ".wordfreq-actions"]) {
+      assert.ok(wordCss.includes(needle), `wordfreq styles include ${needle}`);
+      checks++;
+    }
+    assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes('href="wordfreq.html"'), "index links the word frequency page");
+    checks++;
+    assert.ok(readFileSync(join(root, "docs", "playground.html"), "utf8").includes('href="wordfreq.html"'), "playground links the word frequency page");
+    checks++;
+    const wordSource = readFileSync(join(root, "demos", "wordfreq.vel"), "utf8");
+    assert.ok(wordSource.includes("Map<String, Int>") && wordSource.includes("Set<String>"), "wordfreq.vel uses Map and Set");
+    checks++;
+    const budgetSource = readFileSync(join(root, "demos", "budget.vel"), "utf8");
+    assert.ok(budgetSource.includes("Map<String, Float>") && budgetSource.includes("totals.get_or("), "budget.vel totals categories with a Map");
+    checks++;
+    const todoSource = readFileSync(join(root, "examples", "todo", "src", "main.vel"), "utf8");
+    assert.ok(todoSource.includes("Map<Int, Int>") && todoSource.includes("ids.get(id)"), "todo looks up ids with a Map");
+    checks++;
+  }
+
   // Live weather page (v0.14): fetch, loading, stale answers, errors and retry.
   {
     const ids = [
@@ -762,7 +807,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors", "playground has the nine generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,errors,collections", "playground has the ten generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -803,6 +848,16 @@ function load(name) {
       "negative error: age must be zero or more",
       "fallback: 0",
       "answer: 42",
+    ],
+    collections: [
+      "words: 3",
+      "red = 3",
+      "blue = 2",
+      "green = 1",
+      "unique: 3",
+      "red, blue, green",
+      "lookup 2: two",
+      "has 3: false",
     ],
   };
   for (const preset of presets) {

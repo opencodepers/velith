@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.15.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.16.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -45,6 +45,12 @@ from one codebase.
 > back ends, and honest fallible `parse_int`/`parse_float`, `std/io`,
 > `std/json` and `web::fetch` APIs; todo, budget and weather use them, and
 > `docs/errors.html` teaches the feature in five examples.
+> v0.16 adds real collections: `Map<K, V>` and `Set<T>` built-in hash
+> collections with insertion-ordered iteration, `String`/`Int`/`Float` keys,
+> reference semantics and flat Wasm memory over 100,000 create/insert/remove/
+> drop iterations; todo looks up ids with a `Map`, budget totals categories
+> with a `Map`, a new `docs/wordfreq.html` counts words with `Map` and `Set`,
+> and the playground has a tenth **Map and Set** preset.
 > Syntax and features can change before v1.0.
 
 ## Live demos
@@ -69,8 +75,8 @@ More pages use the same design system:
 - **Budget app:** https://opencodepers.github.io/velith/budget.html — a budget
   tracker written in Velith (`demos/budget.vel`) with `import web`,
   capturing `web::on` handlers, shared list state cells, add and delete,
-  category filters in the rail, a total, per-category totals, and empty and
-  error states. Expenses are saved in browser storage with
+  category filters in the rail, a total, per-category totals (now from a
+  `Map<String, Float>`), and empty and error states. Expenses are saved in browser storage with
   `web::storage_set` as JSON and loaded on start, so they stay across
   reloads; Reset clears the list and removes the saved key. Storage errors
   (unavailable or full) appear in the status line.
@@ -80,6 +86,11 @@ More pages use the same design system:
   and shows temperature, humidity and wind for Berlin, Tokyo or New York.
   It has loading, error and Retry states and ignores late answers after a
   city change.
+- **Word frequency:** https://opencodepers.github.io/velith/wordfreq.html — a
+  text counter written in Velith (`demos/wordfreq.vel`) that groups words in a
+  `Map<String, Int>`, tracks distinct words in a `Set<String>`, sorts
+  `keys()` by count and word, and shows totals and the top eight words. All
+  counting runs in `wordfreq.wasm`; edit the sample and run it again.
 - **Todo CLI walkthrough:** https://opencodepers.github.io/velith/todo.html —
   the `examples/todo/` project, its `velith.toml`, the `std/io` and
   `std/json` calls, and the recorded terminal transcript with commands and
@@ -247,7 +258,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.15.0)
+## What works today (v0.16.0)
 
 - Lexer and parser with line and column positions and clear errors.
 - Modules: `import name` and `import name as alias` load `.vel` files next
@@ -272,6 +283,19 @@ title, then done items. Ids are 1-based and move down after `remove`.
   Wasm logs through the console and throws into the page error state.
   Formatter, linter and tests support them; `docs/spec/16-error-handling.md`
   is the reference and `docs/errors.html` teaches five examples.
+- Collections (v0.16): `Map<K, V>` and `Set<T>` built-in hash collections
+  with reference semantics on C and Wasm (`docs/spec/17-collections.md`,
+  D-0039). `Map::new()` and `Set::new()` take `String`, `Int` or `Float`
+  keys (other key types are E0328 with a help line); Map methods are
+  `insert`, `get` (`Option<V>`), `get_or`, `remove` (`Option<V>`),
+  `contains`, `length`, `is_empty`, `clear`, `keys` and `values`; Set methods
+  are `add`, `remove` (`Bool`), `contains`, `length`, `clear` and `to_list`.
+  `keys()`, `values()` and `to_list()` are insertion-ordered lists; use
+  `for key in map.keys()` (there is no tuple destructuring, so
+  `for (key, value) in map` is not in the grammar). Wasm map/set drop frees
+  the table arrays and contained heap values; memory stays flat over 100,000
+  create/insert/remove/drop iterations. Formatter and linter support the new
+  types and methods.
 - `std/io` (v0.13, native C back end and native CLI only; v0.15 Result
   returns): `read_file -> Result<String, String>`, `write_file ->
   Result<Bool, String>`, `append_file`, `file_exists`, `remove_file`,
@@ -386,7 +410,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   list app written in Velith with structs, an enum, `match`, a list,
   interpolation, `if` and the DOM API. It runs from real Wasm on the site.
 - Budget app (`docs/budget.html`, `demos/budget.vel`, v0.12; browser storage
-  v0.14; error handling v0.15): a real app in Velith with a rail category
+  v0.14; error handling v0.15; Map totals v0.16): a real app in Velith with a rail category
   filter, add and delete expenses, total and per-category totals,
   invalid-amount and empty states, and capturing handlers sharing state
   lists in Wasm memory. Expenses are saved as JSON in browser storage
@@ -394,8 +418,10 @@ title, then done items. Ids are 1-based and move down after `remove`.
   and returns to the empty state; unavailable or full storage shows a clear
   status message. v0.15 uses `parse_float` for amounts, `Result`/`?` for
   stored JSON (invalid data shows `Saved data could not be read: ...`) and a
-  `Result` wrapper for blocked storage (`Not saved: ...`). Built from
-  `budget.vel` to `budget.wasm` by `scripts/build_demos.mjs`.
+  `Result` wrapper for blocked storage (`Not saved: ...`). Since v0.16 the
+  per-category totals come from a `Map<String, Float>` built with `get_or`
+  and `insert`. Built from `budget.vel` to `budget.wasm` by
+  `scripts/build_demos.mjs`.
 - Live weather (`docs/weather.html`, `demos/weather.vel`, v0.14; error
   handling v0.15): fetches current weather JSON from the keyless Open-Meteo
   public API with `web::fetch`, parses it with `std/json` and shows
@@ -403,12 +429,13 @@ title, then done items. Ids are 1-based and move down after `remove`.
   error and Retry states. v0.15 uses `on_done(body)` and reports network,
   timeout, HTTP (`HTTP <status>: <body>`) and JSON parse errors through the
   error state. Built by `scripts/build_demos.mjs` from `weather.vel`.
-- Todo CLI (`examples/todo/`, v0.13; v0.15 error handling): a real
+- Todo CLI (`examples/todo/`, v0.13; v0.15 error handling; v0.16 Map ids): a real
   command-line app with a `velith.toml` manifest, JSON file storage, `add`,
   `list` with `all`/`open`/`done` filters, `done`, `remove`, `clear` and
   `help`. Open items come first and are sorted by title; ids are 1-based.
-  `Result`/`?` handle file reads, writes and JSON, and invalid JSON, missing
-  ids and save failures print clear messages and exit 1. See
+  `Result`/`?` handle file reads, writes and JSON, invalid JSON, missing ids
+  and save failures print clear messages and exit 1, and since v0.16
+  `id_index` resolves ids through a `Map<Int, Int>`. See
   `examples/todo/transcript.txt`, `examples/todo/README.md` and
   `docs/todo.html`.
 - Browser playground (`docs/playground.html`, v0.10): a local TypeScript
@@ -419,12 +446,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `localStorage`; Ctrl/Cmd+Enter runs; errors list file, line, column and a
   plain message and clicking one jumps to the spot. `import tensor`,
   `import nn` and `import web` work, and `import name` resolves project files
-  with the CLI module rules. Nine ready projects come from the repository
+  with the CLI module rules. Ten ready projects come from the repository
   examples at build time, including a stateful handler preset, a JSON parse +
-  edit preset, a storage + fetch + timer preset and a `Result`/`?` end-to-end
-  preset; output from async
-  callbacks appears as it arrives. Bundle:
-  235,620 bytes (230.1 KB).
+  edit preset, a storage + fetch + timer preset, a `Result`/`?` end-to-end
+  preset and a **Map and Set** preset; output from async callbacks appears as
+  it arrives. Bundle: 258,401 bytes (252.3 KB).
 - Native `from_codepoint(Int) -> String` built-in (v0.13) on C and Wasm;
   used by `std/json` for `\u` escapes, including surrogate pairs.
 - Typed IR shared by the back ends.

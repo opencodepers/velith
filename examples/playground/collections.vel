@@ -1,0 +1,23 @@
+fn main() {
+    let counts: Map<String, Int> = Map::new()
+    let words: List<String> = ["red", "blue", "red", "green", "blue", "red"]
+    for word in words {
+        let old = counts.get_or(word, 0)
+        counts.insert(word, old + 1)
+    }
+    print("words: " + from_int(counts.length()))
+    for key in counts.keys() {
+        print(key + " = " + from_int(counts.get_or(key, 0)))
+    }
+    let seen: Set<String> = Set::new()
+    for word in words {
+        seen.add(word)
+    }
+    print("unique: " + from_int(seen.length()))
+    print(join(seen.to_list(), ", "))
+    let lookup: Map<Int, String> = Map::new()
+    lookup.insert(1, "one")
+    lookup.insert(2, "two")
+    print("lookup 2: " + lookup.get_or(2, "missing"))
+    print("has 3: " + to_string(lookup.contains(3)))
+}

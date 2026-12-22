@@ -239,6 +239,9 @@ function flatExpr(e: Expr, parentPrec = 0, side: Side = "none", noStructLit = fa
     case "variant": {
       const base = `${e.enumName}::${e.variant.name}`;
       if (e.args.length === 0) {
+        if ((e.enumName === "Map" || e.enumName === "Set") && e.variant.name === "new") {
+          return parenthesize(`${base}()`, parentPrec > 8);
+        }
         const wrap = parentPrec > 9;
         return parenthesize(base, wrap);
       }
@@ -580,7 +583,12 @@ class Formatter {
         return baseLines;
       }
       case "variant": {
-        if (e.args.length === 0) return [flat ?? `${e.enumName}::${e.variant.name}`];
+        if (e.args.length === 0) {
+          if ((e.enumName === "Map" || e.enumName === "Set") && e.variant.name === "new") {
+            return [flat ?? `${e.enumName}::new()`];
+          }
+          return [flat ?? `${e.enumName}::${e.variant.name}`];
+        }
         if (flat !== null && parentPrec > 8) return [flat];
         const pad = indent(level);
         const argPad = indent(level + 1);

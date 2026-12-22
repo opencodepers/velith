@@ -108,6 +108,12 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Teaching page `docs/errors.html` with five examples and real outputs, linked from the home page and playground (v0.15)
 - [x] Formatter/linter support for `?`, Result/Option and new built-ins; `v015.test.ts` (10 tests), demo assertions, spec chapter 16, D-0038, README, CHANGELOG, TASKS and PROGRESS (v0.15)
 - [x] Release v0.15.0
+- [x] `Map<K, V>` built-in hash map with insert/replace, get (`Option<V>`), get_or, remove (`Option<V>`), contains, length, is_empty, clear, keys and values; `Set<T>` with add, remove, contains, length, clear and to_list; `String`/`Int`/`Float` keys with E0328 diagnostics (v0.16)
+- [x] Deterministic insertion order on C and Wasm; reference semantics; `for key in map.keys()` documented (no tuple destructuring in grammar); Wasm flat memory over 100,000 create/insert/remove/drop iterations for Map and Set (v0.16)
+- [x] Rewrite todo id lookup (`Map<Int, Int>`) and budget per-category totals (`Map<String, Float>`); add `demos/wordfreq.vel` and `docs/wordfreq.html` using Map and Set with real output (v0.16)
+- [x] Playground `collections` preset showing Map and Set (ten presets), bundle rebuilt at 258,401 bytes; demo assertions updated to 745 (v0.16)
+- [x] Formatter/linter support for Map/Set; `v016.test.ts` (5 tests), spec chapter 17, D-0039, README, CHANGELOG, TASKS and PROGRESS (v0.16)
+- [x] Release v0.16.0
 
 ## Phase 2: Standard library, package manager, tooling
 

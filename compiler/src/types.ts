@@ -54,6 +54,15 @@ export interface ListType {
   kind: "List";
   elem: Type;
 }
+export interface MapType {
+  kind: "Map";
+  key: Type;
+  value: Type;
+}
+export interface SetType {
+  kind: "Set";
+  elem: Type;
+}
 /** A type parameter of a generic function, for example `T`. */
 export interface ParamType {
   kind: "Param";
@@ -75,6 +84,8 @@ export type Type =
   | StructType
   | EnumType
   | ListType
+  | MapType
+  | SetType
   | ParamType;
 
 export const INT: IntType = { kind: "Int" };
@@ -105,6 +116,14 @@ export function enumType(name: string, args: Type[] = []): EnumType {
 
 export function listType(elem: Type): ListType {
   return { kind: "List", elem };
+}
+
+export function mapType(key: Type, value: Type): MapType {
+  return { kind: "Map", key, value };
+}
+
+export function setType(elem: Type): SetType {
+  return { kind: "Set", elem };
 }
 
 export function paramType(name: string, index: number): ParamType {
@@ -140,6 +159,10 @@ export function resolveFully(t: Type): Type {
       return enumType(r.name, r.args.map(resolveFully));
     case "List":
       return listType(resolveFully(r.elem));
+    case "Map":
+      return mapType(resolveFully(r.key), resolveFully(r.value));
+    case "Set":
+      return setType(resolveFully(r.elem));
     case "Fn":
       return { kind: "Fn", params: r.params.map(resolveFully), ret: resolveFully(r.ret) };
   }
@@ -190,6 +213,10 @@ export function typeToString(t: Type): string {
       return t.name;
     case "List":
       return `List<${typeToString(t.elem)}>`;
+    case "Map":
+      return `Map<${typeToString(t.key)}, ${typeToString(t.value)}>`;
+    case "Set":
+      return `Set<${typeToString(t.elem)}>`;
     case "Fn":
       return `fn(${t.params.map(typeToString).join(", ")}) -> ${typeToString(t.ret)}`;
   }
@@ -205,6 +232,10 @@ export function substitute(t: Type, map: Map<string, Type>): Type {
     }
     case "List":
       return listType(substitute(r.elem, map));
+    case "Map":
+      return mapType(substitute(r.key, map), substitute(r.value, map));
+    case "Set":
+      return setType(substitute(r.elem, map));
     case "Enum":
       return enumType(r.name, r.args.map((a) => substitute(a, map)));
     case "Fn":
@@ -235,6 +266,8 @@ export function concrete(t: Type, defaultPrim: Prim = "Int"): Prim {
     case "Struct":
     case "Enum":
     case "List":
+    case "Map":
+    case "Set":
     case "Param":
     case "Fn":
     case "Error":
