@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Public-key signatures · Velith std/sig</title>
+  <meta name="description" content="Velith std/sig in v0.38.0: pure-Velith public-key signature verification (Ed25519, ECDSA P-256, RSA-PSS and PKCS#1 v1.5 with SHA-256), P-256 ECDH, SHA-512 in std/crypto, TLS SignatureScheme dispatch and CertificateVerify input construction, proved against published vectors on native and Wasm, with an honest status: no certificate parsing, no trust store and not safe to connect anywhere.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to std/sig</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>signatures</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only" href="tls.html">TLS 1.3</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Signatures sections">
+      <nav aria-label="Signatures sections">
+        <a class="rail-btn" href="#proves" aria-current="true"><span class="n" aria-hidden="true">01</span>What a signature proves</a>
+        <a class="rail-btn" href="#examples"><span class="n" aria-hidden="true">02</span>Worked examples</a>
+        <a class="rail-btn" href="#algorithms"><span class="n" aria-hidden="true">03</span>Algorithms &amp; TLS codes</a>
+        <a class="rail-btn" href="#timing"><span class="n" aria-hidden="true">04</span>Timing</a>
+        <a class="rail-btn" href="#rfc8448"><span class="n" aria-hidden="true">05</span>RFC 8448 check</a>
+        <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">06</span>Honest status</a>
+      </nav>
+      <div class="rail-foot">
+        Signature verification; the handshake layer is on the <a href="tls.html">TLS 1.3 page</a> and the primitives are on the <a href="crypto.html">cryptography page</a>.<br>
+        <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="server.html">HTTP server</a><br>
+        <a href="editors.html">Editors</a> · <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Signatures · v0.38.0</p>
+      <h1 class="display">A signature proves <em>who</em>, not just <em>what</em>.</h1>
+      <p class="lead"><code>std/sig</code> adds public-key signature verification in pure Velith: Ed25519 (RFC 8032), ECDSA over P-256 with SHA-256 (ASN.1 DER or fixed <code>r||s</code>), RSA-PSS with SHA-256 (salt length 32) and RSA PKCS#1 v1.5 with SHA-256. It also adds P-256 key agreement, the TLS SignatureScheme dispatch, and <code>std/tls</code> builds the RFC 8446 section 4.4.3 CertificateVerify input. Every result on this page was run on native C and Wasm by <code>npm run test:sig</code> (<strong>249 checks</strong>). This is verification only, and it is <strong>not safe to connect anywhere</strong>: there is no certificate parsing and no trust store yet.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_sig.mjs">scripts/test_sig.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/sig_vectors.mjs">scripts/sig_vectors.mjs</a></p>
+
+      <section class="tool-card" id="proves" aria-labelledby="proves-title">
+        <div class="tool-head">
+          <span class="label" id="proves-title">What a signature proves</span>
+          <span class="meta">public key verifies · private key signs · v0.38.0</span>
+        </div>
+        <p class="app-hint"><strong>A signature proves that the holder of a private key signed exact bytes.</strong> Anyone can hold the matching public key. Only the signer has the private key. If a signature verifies over a message, then someone with the private key made that signature for that exact message, and the message was not changed.</p>
+        <ul class="app-notes">
+          <li><strong>In TLS 1.3:</strong> the server signs a handshake transcript with the private key that matches its certificate. Verifying that signature proves the server controls the certificate's private key <em>for this handshake</em>, including the client random and the key share. It does not prove the certificate is trusted; that is the certificate chain and trust store step, which is still missing.</li>
+          <li><strong>What it does not prove:</strong> a valid signature does not prove the key belongs to the website name, the certificate is in date, or the issuer is trusted. It only binds this message to this key.</li>
+          <li><strong>Why a MAC cannot replace it:</strong> <code>HMAC-SHA256</code> (and the new <code>HMAC-SHA512</code>) uses one shared secret. Both sides can compute the same tag, so a verifier cannot tell which side made it. Anyone who can verify a MAC can also forge it. A signature uses two separate keys: the public key verifies but cannot sign. On the public internet the server must not give the client a key that can forge the server's signature.</li>
+          <li><strong>What is added in std/crypto:</strong> <code>SHA-512</code> and <code>HMAC-SHA512</code> in pure Velith, checked against FIPS 180-4 vectors (empty, "abc", 112-byte and 113-byte boundaries, multi-block) and RFC 4231 cases. Ed25519 uses SHA-512 internally.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="examples" aria-labelledby="examples-title">
+        <div class="tool-head">
+          <span class="label" id="examples-title">Worked examples from the test vectors</span>
+          <span class="meta">real vectors · accepted and tampered rejected</span>
+        </div>
+        <p class="app-hint">Each key fingerprint is the first 16 hex characters of SHA-256 over the raw public key bytes (for RSA, over the modulus). The verification calls below use the exact constants embedded in <code>scripts/sig_vectors.mjs</code>, and <code>npm run test:sig</code> checks both the accepted and rejected lines on native and Wasm.</p>
+
+        <div class="tool-head"><span class="label">Ed25519 (RFC 8032 test vector 1)</span><span class="meta">empty message · 32-byte key · 64-byte signature</span></div>
+        <pre class="code-block"><code>public key  d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+fingerprint 21fe31dfa154a261
+message     (empty, 0 bytes)
+signature   e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155
+            5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b
+result      accepted (Ok(true))
+
+tampered    same key and signature, message 00 (1 byte)
+result      rejected (Ok(false))
+
+bad inputs  signature length 63 or 65, S >= L (including S = L + 1 and S = L),
+            non-canonical public key, point not on curve, small-order public key
+            (identity, order 2, order 4), forged identity, non-canonical R
+result      rejected with a typed Err("sig: ...")</code></pre>
+
+        <div class="tool-head"><span class="label">ECDSA P-256 with SHA-256 (RFC 6979 "sample")</span><span class="meta">DER and raw r||s · 32-byte digest · 64-byte r||s</span></div>
+        <pre class="code-block"><code>public key  0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29f
+            b67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299
+fingerprint b18b86ce1389e46d
+message     "sample" (hex 73616d706c65)
+signature   3046022100efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d
+            0ea84eaf3716022100f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff406
+            4dc4ab2f843acda8
+raw r||s    efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716
+            f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8
+result      accepted (Ok(true)), DER and raw r||s
+
+tampered    DER with the last bit of r flipped (...3717), and s flipped (...cda9)
+            raw r||s with r or s bit flipped, wrong message
+result      rejected (Ok(false))
+
+bad inputs  r = 0, s = 0, r = n, s = n, malformed DER (truncated, wrong tags,
+            non-minimal INTEGER, negative INTEGER, trailing byte, long-form length)
+result      rejected (Err("sig: ..."))</code></pre>
+
+        <div class="tool-head"><span class="label">RSA-PSS with SHA-256 (2048-bit key)</span><span class="meta">salt length 32 · 256-byte signature</span></div>
+        <pre class="code-block"><code>key         RSA-2048, public exponent 65537 (010001)
+modulus fingerprint c9824a9219bb75e5
+message     "Velith v0.38 RSA 2048 test message"
+signature   80f234d819f90a25664209f444be9ad4743481a8fe2cdbbd9563f91eaa938a6d
+            44b760aba85ab83345ab0f90c9c6b8349963e4e5b12436dac6a0461fb49d1e85
+            c45273c0b60d58aa868bb54dc96c2dbffe1190bf1c71c2d129593e0e72ee0f6e
+            d69644d43015095c2b97d09523604928a577de86f8406aa7e7438318d815c5b2
+            f35aa9ca6cf488e8134eea9b824a2748ff7e3f7221c5f01c25b1f52e17587353
+            67f2117b75df0088236d7617aa91a27ad4b2d7da8b8be7ef2cb2e41012a32031
+            0754b42f1344db55891077fb341cad5e521cdabdc76caddd0c672e657330ddee
+            dedc40b15c26153e2ca1db9f65a082196a8dd0c7ac2ad5ed5324190f913ce9e8
+result      accepted (Ok(true)); a 3072-bit key and PSS with explicit salt 32 also pass
+
+tampered    last byte e8 -> e9; wrong message; wrong padding (PSS bytes under
+            PKCS#1 v1.5 and the reverse); salt length 20 with SHA-256
+result      rejected: Ok(false) for wrong bytes/padding, and
+            Err("sig: RSA-PSS salt length must be 32 (SHA-256 digest length)")
+            for salt 20</code></pre>
+
+        <div class="tool-head"><span class="label">RSA PKCS#1 v1.5 with SHA-256 (2048-bit key)</span><span class="meta">legacy padding · same 2048-bit key</span></div>
+        <pre class="code-block"><code>key         RSA-2048, public exponent 65537, modulus fingerprint c9824a9219bb75e5
+message     "Velith v0.38 RSA 2048 test message"
+signature   6bc18f20d3e57d3b1282b89151bbe3d9af4d089366fd94d6b4d7a8884158e90b
+            f27ce2249bf22650a31041bbafc592edee46cbf78dfbcc66cdd8ed92ea1aa0af
+            35835b2693ad3b7dd52d2f1e7d43f70de578a8861da98c6d2e0aedcdd346589d
+            ba457d27388dd74cb68dbe3be1ea4f60c69567866714e040ca3ae90c27201d24
+            8b001f52d1ce40f21a775dfb327a86d255ecbc1d26f54a5f09f2a35d01984e20
+            4b809041afeaeee6d7817b778fc44f7c17aa3e82d2cbbb3daabcab0e09b2f4f7
+            25339d10d97c90c03352263c1ba32877c67af86b02dc817367756cf6d4aa68e9
+            4fc5c03e19aa2b0466c25fa1397e6fc7bc5c5aafa2ff48573c6b8f1deb7e550f
+result      accepted (Ok(true)); a 3072-bit key also passes
+
+tampered    last byte flipped, wrong message, PSS signature under PKCS#1 v1.5
+result      rejected (Ok(false))</code></pre>
+
+        <div class="tool-head"><span class="label">P-256 ECDH key agreement (RFC 5903 section 8.1)</span><span class="meta">not a signature · shared secret</span></div>
+        <pre class="code-block"><code>private key c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
+public key  derived with p256_public_key_from_private
+shared      d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de
+result      both directions (i with Gr, r with Gi) match the RFC 5903 secret;
+            an off-curve point, wrong prefix/length and out-of-range coordinates
+            are rejected with typed Err("sig: ...")</code></pre>
+      </section>
+
+      <section class="tool-card" id="algorithms" aria-labelledby="algorithms-title">
+        <div class="tool-head">
+          <span class="label" id="algorithms-title">Algorithms and TLS SignatureScheme code points</span>
+          <span class="meta">strict allow-list · everything else rejected</span>
+        </div>
+        <p class="app-hint"><code>verify_dispatched(scheme, public_key, signed_bytes, signature)</code> accepts only the five code points below. Any other code point returns <code>Err("sig: unsupported TLS signature scheme")</code>. A scheme paired with the wrong key type also returns a typed error before verification.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>TLS scheme</th><th>Code point</th><th>Key type</th><th>Hash / signature form</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td><code>ecdsa_secp256r1_sha256</code></td><td><code>0x0403</code> (1027)</td><td>P-256 public key, 65-byte uncompressed point</td><td>SHA-256, ECDSA; DER or raw 64-byte r||s</td><td>verifies; tested with RFC 6979 and NIST CAVP vectors</td></tr>
+              <tr><td><code>ed25519</code></td><td><code>0x0807</code> (2055)</td><td>Ed25519 public key, 32 bytes</td><td>SHA-512 internally, RFC 8032 section 5.1.7</td><td>verifies; RFC 8032 tests 1, 2, 3 and longer messages</td></tr>
+              <tr><td><code>rsa_pss_rsae_sha256</code></td><td><code>0x0804</code> (2052)</td><td>RSA key (certificate carries the RSA key); modulus at least 2048 bits</td><td>RSA-PSS, SHA-256, salt 32, MGF1-SHA256</td><td>verifies; 2048 and 3072-bit keys; salt other than 32 rejected</td></tr>
+              <tr><td><code>rsa_pss_pss_sha256</code></td><td><code>0x0809</code> (2057)</td><td>RSA key (subjectPublicKeyInfo carries an RSASSA-PSS key)</td><td>RSA-PSS, SHA-256, salt 32, MGF1-SHA256</td><td>verifies with the same strict PSS check</td></tr>
+              <tr><td><code>rsa_pkcs1_sha256</code></td><td><code>0x0401</code> (1025)</td><td>RSA key, modulus at least 2048 bits</td><td>RSASSA-PKCS1-v1_5, SHA-256 DigestInfo</td><td>verifies; kept for older CAs and test servers</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Strict rejection rules:</strong> RSA moduli below 2048 bits are rejected with <code>Err("sig: RSA modulus must be at least 2048 bits")</code>; even moduli, even exponents and exponents below 3 are rejected; signatures whose representative is out of range are rejected; PSS salt lengths other than 32 are rejected.</li>
+          <li><strong>P-256 validation:</strong> public keys must be 65-byte uncompressed points starting with <code>0x04</code>, coordinates must be below the field prime, and the point must satisfy the curve equation. The point at infinity and off-curve points are rejected. Private scalars must be in 1..n-1.</li>
+          <li><strong>CertificateVerify input in std/tls:</strong> <code>server_certificate_verify_input(transcript_hash)</code> and <code>client_certificate_verify_input(transcript_hash)</code> build 64 spaces (0x20), then "TLS 1.3, server CertificateVerify" or "TLS 1.3, client CertificateVerify", then one 0x00 byte, then the 32-byte transcript hash (130 bytes total). A transcript hash that is not 32 bytes is rejected. The handshake layer still keeps Certificate and CertificateVerify payloads opaque; this helper only builds the signed bytes.</li>
+          <li><strong>Not implemented in std/sig:</strong> signing, SHA-384 or SHA-512 RSA/ECDSA schemes, P-384/P-521, RSA-PSS with explicit parameters or salt lengths other than 32 beyond the explicit-32 call, and SHA-1. Verification is correctness-first: big integers use simple base-2^16 limbs with Montgomery multiplication for odd moduli.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="timing" aria-labelledby="timing-title">
+        <div class="tool-head">
+          <span class="label" id="timing-title">Timing on this machine</span>
+          <span class="meta">milliseconds per single verification · native and Wasm</span>
+        </div>
+        <p class="app-hint">Measured during <code>npm run test:sig</code> with <code>std::time::now_ms</code> around one call per operation on the build machine (single warm run, rounded to the nearest millisecond). These are correctness-first numbers, not a benchmark; the point is that pure Velith verification is fast enough to use for TLS handshakes.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Operation</th><th>Native C</th><th>Wasm</th></tr></thead>
+            <tbody>
+              <tr><td>Ed25519 verify</td><td>69 ms</td><td>155 ms</td></tr>
+              <tr><td>ECDSA P-256 verify (SHA-256, DER)</td><td>57 ms</td><td>117 ms</td></tr>
+              <tr><td>P-256 ECDH shared secret (one scalar multiply)</td><td>44 ms</td><td>87 ms</td></tr>
+              <tr><td>RSA-PSS verify, 2048-bit</td><td>18 ms</td><td>38 ms</td></tr>
+              <tr><td>RSA-PSS verify, 3072-bit</td><td>39 ms</td><td>77 ms</td></tr>
+              <tr><td>RSA PKCS#1 v1.5 verify, 2048-bit</td><td>18 ms</td><td>36 ms</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="app-hint">The full <code>test:sig</code> run takes about 2.4 s on native and 4.7 s on Wasm for 124 outputs on each target (249 checks in total). RSA is not skipped on Wasm; it runs at roughly twice the native time. The RSA path is fast here because verification uses a small public exponent (65537); no private-key operation is implemented.</p>
+      </section>
+
+      <section class="tool-card" id="rfc8448" aria-labelledby="rfc8448-title">
+        <div class="tool-head">
+          <span class="label" id="rfc8448-title">RFC 8448 CertificateVerify integration</span>
+          <span class="meta">real trace · scheme 0x0804 · 1024-bit cert key</span>
+        </div>
+        <p class="app-hint"><strong>The real-handshake check works end to end.</strong> The test feeds the four RFC 8448 section 3 handshake messages before CertificateVerify (ClientHello, ServerHello, EncryptedExtensions, Certificate) through <code>std/tls</code> transcript hashing, decodes the RFC's CertificateVerify with <code>tls::decode_certificate_verify</code>, builds the signed input with <code>tls::server_certificate_verify_input</code>, and verifies the RFC's 128-byte signature against the RSA public key extracted from the RFC's own Certificate DER bytes.</p>
+        <pre class="code-block"><code>transcript hash   764d6632b3c35c3f3205e3499ac3edbaabb88295fba751461d3678e2e5ea0687
+signed input      130 bytes: 64 x 0x20 || "TLS 1.3, server CertificateVerify" || 00 || hash
+decoded algorithm 0x0804 (2052) = rsa_pss_rsae_sha256
+signature length  128 bytes, matches the RFC bytes
+certificate key   RSA modulus from the RFC Certificate DER (1024 bits), e = 010001
+result            verified with rsa_pss_verify_sha256_min_bits(..., 1024)
+default policy    rejected: Err("sig: RSA modulus must be at least 2048 bits")</code></pre>
+        <p class="app-hint"><strong>One honest wrinkle:</strong> the RFC 8448 example certificate has a 1024-bit RSA key, which conflicts with the rule that production verification rejects keys below 2048 bits. The default <code>rsa_pss_verify_sha256</code> and <code>verify_dispatched</code> enforce the 2048-bit minimum and reject that certificate. The test-only <code>rsa_pss_verify_sha256_min_bits(..., 1024)</code> exists solely to prove the RFC 8448 signature against the RFC's own key; it is not a policy for real connections.</p>
+      </section>
+
+      <section class="tool-card" id="status" aria-labelledby="status-title">
+        <div class="tool-head">
+          <span class="label" id="status-title">Honest status</span>
+          <span class="meta">verification works · no certificate parsing · no trust store</span>
+        </div>
+        <p class="app-hint"><strong>What works and was tested:</strong></p>
+        <ul class="app-notes">
+          <li><strong>SHA-512 and HMAC-SHA512</strong> in <code>std/crypto</code>, pure Velith, against FIPS 180-4 boundaries and RFC 4231 cases.</li>
+          <li><strong>Ed25519 verification</strong> (RFC 8032 section 5.1.7): tests 1, 2, 3, a 1024-byte message, and rejection of malformed lengths, non-canonical S and R, off-curve or non-canonical keys, small-order keys and wrong messages.</li>
+          <li><strong>P-256:</strong> scalar multiplication, public-key derivation, ECDH (RFC 5903), point validation, ECDSA over SHA-256 in DER and fixed r||s forms (RFC 6979 and NIST CAVP vectors), with negative tests for wrong messages, flipped bits, out-of-range r/s and malformed DER.</li>
+          <li><strong>RSA:</strong> PSS with SHA-256 and salt 32, and PKCS#1 v1.5 with SHA-256, on 2048-bit and 3072-bit keys generated with Node's crypto; negative tests for wrong padding, wrong salt, wrong message, tampered signatures and keys below 2048 bits.</li>
+          <li><strong>TLS wiring:</strong> strict SignatureScheme allow-list and dispatch for 0x0403, 0x0807, 0x0804, 0x0809 and 0x0401; CertificateVerify signed-input construction in <code>std/tls</code>; RFC 8448 section 3 CertificateVerify verified against the RFC certificate's key.</li>
+          <li><strong>Tests:</strong> <code>npm run test:sig</code> reports 249 checks; <code>npm run test:tls</code> keeps its 181 checks and <code>npm run test:crypto</code> its 207 checks.</li>
+        </ul>
+        <p class="app-hint"><strong>What is still missing — do not treat std/sig as a TLS client yet:</strong></p>
+        <ul class="app-notes">
+          <li><strong>NO certificate parsing:</strong> <code>std/tls</code> and <code>std/sig</code> do not parse X.509 certificates. There is no ASN.1/DER certificate decoder, no subject or SAN hostname matching, and no validity-date check. The RFC 8448 test extracts its RSA modulus with a narrow helper inside the test harness only.</li>
+          <li><strong>NO trust store:</strong> there are no root CAs, no pinning, no explicit test CA policy, and no chain validation. A valid signature only shows that a key signed bytes; it does not show that the key is trusted.</li>
+          <li><strong>NOT wired into a handshake:</strong> <code>std/tls</code> still keeps Certificate and CertificateVerify payloads opaque. The next turn adds X.509 parsing, chain validation and the trust store, then the handshake state machine can call <code>std/sig::verify_dispatched</code> over the transcript input.</li>
+          <li><strong>NOT safe to connect anywhere:</strong> there is no network code in <code>std/sig</code> or <code>std/tls</code>, no TLS client, and <code>std/http</code> still has no <code>https://</code> path. No real server has been contacted yet.</li>
+          <li><strong>Scope limits:</strong> verification only (no signing), no P-384/P-521, no RSA-PSS SHA-384/SHA-512, no SHA-1, no KeyUpdate or PSK. <code>std/sig</code> is pure Velith with simple big integers, not constant-time or hardened against side-channel attacks; signature verification uses public data only, but do not reuse the internal big-integer code for private-key operations.</li>
+        </ul>
+        <p class="app-hint"><strong>Bottom line:</strong> Velith can now verify the signatures TLS 1.3 uses, in pure Velith, on native and Wasm, and it builds the exact CertificateVerify bytes. It still cannot parse a certificate or decide whether to trust one, so it is <strong>not safe to connect anywhere</strong>. Certificate parsing and a trust store come next; the handshake wiring, socket integration and real interop tests follow after that.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith std/sig · signature verification, not a TLS client</span>
+        <span><a href="crypto.html">Cryptography</a> · <a href="tls.html">TLS 1.3</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+    })();
+  </script>
+</body>
+</html>

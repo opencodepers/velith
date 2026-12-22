@@ -2,6 +2,82 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0062: Public-key signatures, SHA-512 and CertificateVerify input (v0.38.0)
+
+Date: 2026-12-22. Status: accepted. Implemented in `stdlib/sig.vel`,
+`stdlib/crypto.vel`, `stdlib/tls.vel`, `scripts/sig_vectors.mjs`,
+`scripts/test_sig.mjs`, `docs/signatures.html`, `docs/tls.html`,
+`docs/crypto.html`, `docs/index.html`, `scripts/check_demos.mjs`,
+`scripts/built_data.mjs`, `compiler/src/modules.ts`,
+`compiler/src/analysis.ts`, `compiler/tests/v038.test.ts`, and spec chapters
+06, 07, 13 and 14.
+
+- **A new pure module, named `std::sig`:** `stdlib/sig.vel` is imported as
+  `import std::sig as s` and registered in the compiler stdlib module list,
+  analysis source list and loader metadata. It imports `std::crypto` and uses
+  no native built-ins, network or time, so every verification runs on native C
+  and Wasm. Signing is deliberately not implemented; TLS clients only verify.
+  Certificate and CertificateVerify payloads in `std/tls` stay opaque.
+- **Big integers are correctness-first:** values are little-endian base-2^16
+  limbs (`List<Int>`) with Montgomery multiplication and inversion for odd
+  moduli (P-256 p and n, Ed25519 p and L, RSA odd n). Montgomery conversion is
+  computed with an explicit R^2 mod n rather than relying on 64-bit literals.
+  The code is not constant-time; it is for public verification and P-256 ECDH
+  test vectors only, not for private-key operations against an attacker who
+  can measure time.
+- **SHA-512 represents 64-bit words as two 32-bit halves:** `U64 { hi, lo }`
+  avoids Velith Int overflow, and the compression, padding and HMAC follow
+  FIPS 180-4 and RFC 2104/4231. Ed25519 uses SHA-512 from `std/crypto`.
+- **Ed25519 is strict RFC 8032 section 5.1.7 verification:** malformed
+  lengths, non-canonical public keys or R, off-curve points, S >= L and
+  small-order public keys or R return a typed `Err("sig: ...")`; a well-formed
+  signature over the wrong message returns `Ok(false)`. Rejecting small-order
+  keys and R is stricter than some implementations and matches the published
+  bad vectors the RFC lists.
+- **P-256 validation and ECDSA forms:** public keys are 65-byte uncompressed
+  points starting 0x04 with x and y below p and on the curve; infinity and
+  off-curve points are rejected, and private scalars must be in 1..n-1.
+  ECDSA accepts strict DER (when the bytes start 0x30 and length >= 8) or a
+  raw 64-byte r||s; the explicit `_rs` function rejects non-64-byte input.
+  DER rejects bad tags, non-minimal or negative INTEGERs, long-form SEQUENCE
+  length and trailing bytes; r and s must be in 1..n-1. `List<Int>` is built
+  by appending, since Velith has no index assignment.
+- **RSA policies and the RFC 8448 conflict:** RSA-PSS with SHA-256 requires
+  salt length 32 (the explicit `_salt` function rejects any other length);
+  PKCS#1 v1.5 checks the SHA-256 DigestInfo and exact padding. Odd moduli
+  below 2048 bits, even moduli, exponents below 3 or even, and signatures
+  whose representative is >= n are rejected. The RFC 8448 section 3
+  certificate has a 1024-bit RSA key and its CertificateVerify is scheme
+  0x0804 (`rsa_pss_rsae_sha256`, not 0x0807). The default verifier and
+  `verify_dispatched` reject that certificate by policy; a test-only
+  `rsa_pss_verify_sha256_min_bits(..., 1024)` proves the RFC signature against
+  the RFC certificate key so the integration is still tested. The certificate
+  modulus is extracted by a narrow helper inside the test harness; it is not
+  a certificate parser.
+- **Shared dispatch:** `PublicKey` is an enum over Ed25519 bytes, P-256 bytes
+  and RSA modulus/exponent; constructors validate key encodings. The allow-list
+  is 0x0403, 0x0807, 0x0804, 0x0809 and 0x0401; any other code point or a
+  key type that does not match the scheme returns a typed error before
+  verification. `verify_dispatched(scheme, public_key, signed_bytes,
+  signature)` takes the signature as an explicit fourth parameter (the task
+  wording listed three inputs) because a verifier obviously needs the
+  signature bytes.
+- **CertificateVerify input lives in std/tls:** `certificate_verify_input`,
+  `server_certificate_verify_input` and `client_certificate_verify_input`
+  build 64 spaces, the exact RFC 8446 context string, one 0x00 and the 32-byte
+  transcript hash; other hash lengths return an error. The helper does not
+  parse certificates or perform verification.
+- **Tests and docs are separate and count honestly:** `npm run test:sig` runs
+  the generated native and Wasm programs (124 outputs each, 249 checks) and a
+  small timing program; RSA is not skipped on Wasm. `docs/signatures.html`
+  reports measured single-run timings, not benchmarks. `test_crypto` keeps
+  207 checks (SHA-512/HMAC vectors are in `test_sig`) and `test_tls` keeps
+  181.
+- **Still next:** X.509 certificate parsing, chain validation and a trust store
+  come in the next turn, then the handshake state machine can call the
+  verifier. No network, no TLS client, no `https://` in `std/http` yet; this
+  is not safe to connect anywhere.
+
 ## D-0061: TLS 1.3 handshake layer, fail-closed records and nowrap-label guard (v0.37.0)
 
 Date: 2026-12-22. Status: accepted. Implemented in `stdlib/tls.vel`,

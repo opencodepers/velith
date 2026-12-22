@@ -1,0 +1,1531 @@
+// Velith standard library: public-key signature verification (v0.38).
+//
+// Pure Velith on C and Wasm. No network calls, no certificate parsing and no
+// trust store. This module verifies signatures; it does not sign.
+//
+//   - Ed25519 (RFC 8032 section 5.1.7)
+//   - ECDSA over P-256 (secp256r1) with SHA-256, DER or fixed r||s signatures
+//   - P-256 ECDH key agreement and public-key derivation
+//   - RSA-PSS with SHA-256 (MGF1-SHA-256, salt length 32)
+//   - RSASSA-PKCS1-v1_5 with SHA-256
+//   - TLS 1.3 SignatureScheme dispatch for the five schemes in v0.38
+//
+// Big integers are little-endian lists of 16-bit limbs. Modular multiplication
+// uses Montgomery multiplication, which works because every modulus here is odd.
+// Correctness comes first; speed is not yet optimized.
+import std::crypto as c
+
+// ---- small helpers ----
+fn sig_set_at(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn sig_copy(xs: List<Int>) -> List<Int> {
+    return c::list_copy(xs)
+}
+
+fn sig_zero_list(n: Int) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i < n {
+        push(out, 0)
+        i = i + 1
+    }
+    return out
+}
+
+fn sig_bit_pow2(n: Int) -> Int {
+    var v = 1
+    var i = 0
+    while i < n {
+        v = v * 2
+        i = i + 1
+    }
+    return v
+}
+
+fn sig_low8(x: Int) -> Int {
+    return x % 256
+}
+
+// ---- unsigned big integers: little-endian base 2^16 limbs ----
+fn bi_limb(a: List<Int>, i: Int) -> Int {
+    if i < 0 || i >= len(a) {
+        return 0
+    }
+    return a[i] % 65536
+}
+
+fn bi_trim(a: List<Int>) -> List<Int> {
+    var out = sig_copy(a)
+    while len(out) > 0 && out[len(out) - 1] == 0 {
+        remove_at(out, len(out) - 1)
+    }
+    return out
+}
+
+fn bi_eff_len(a: List<Int>) -> Int {
+    var n = len(a)
+    while n > 0 && a[n - 1] == 0 {
+        n = n - 1
+    }
+    return n
+}
+
+fn bi_from_int(v: Int) -> List<Int> {
+    if v <= 0 {
+        return []
+    }
+    return bi_trim([v % 65536, v / 65536])
+}
+
+fn bi_from_bytes_be(bytes: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = len(bytes)
+    while i > 0 {
+        var v = bytes[i - 1] % 256
+        if i >= 2 {
+            v = v + bytes[i - 2] % 256 * 256
+        }
+        push(out, v)
+        i = i - 2
+    }
+    return bi_trim(out)
+}
+
+fn bi_from_bytes_le(bytes: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var i = 0
+    while i + 1 < len(bytes) {
+        push(out, bytes[i] % 256 + bytes[i + 1] % 256 * 256)
+        i = i + 2
+    }
+    if i < len(bytes) {
+        push(out, bytes[i] % 256)
+    }
+    return bi_trim(out)
+}
+
+fn bi_to_bytes_be(a: List<Int>, length: Int) -> List<Int> {
+    var le: List<Int> = []
+    var i = 0
+    while i < len(a) {
+        let v = a[i] % 65536
+        push(le, v % 256)
+        push(le, v / 256)
+        i = i + 1
+    }
+    var out: List<Int> = []
+    var j = length - 1
+    while j >= 0 {
+        if j < len(le) {
+            push(out, le[j])
+        } else {
+            push(out, 0)
+        }
+        j = j - 1
+    }
+    return out
+}
+
+fn bi_to_bytes_le(a: List<Int>, length: Int) -> List<Int> {
+    var le: List<Int> = []
+    var i = 0
+    while i < len(a) {
+        let v = a[i] % 65536
+        push(le, v % 256)
+        push(le, v / 256)
+        i = i + 1
+    }
+    var out: List<Int> = []
+    var j = 0
+    while j < length {
+        if j < len(le) {
+            push(out, le[j])
+        } else {
+            push(out, 0)
+        }
+        j = j + 1
+    }
+    return out
+}
+
+fn bi_from_hex_be(text: String) -> List<Int> {
+    let bytes = c::hex_decode(text).unwrap()
+    return bi_from_bytes_be(bytes)
+}
+
+fn bi_from_hex_le(text: String) -> List<Int> {
+    let bytes = c::hex_decode(text).unwrap()
+    return bi_from_bytes_le(bytes)
+}
+
+fn bi_cmp(a: List<Int>, b: List<Int>) -> Int {
+    let la = bi_eff_len(a)
+    let lb = bi_eff_len(b)
+    if la < lb {
+        return -1
+    }
+    if la > lb {
+        return 1
+    }
+    var i = la - 1
+    while i >= 0 {
+        let av = a[i] % 65536
+        let bv = b[i] % 65536
+        if av < bv {
+            return -1
+        }
+        if av > bv {
+            return 1
+        }
+        i = i - 1
+    }
+    return 0
+}
+
+fn bi_is_zero(a: List<Int>) -> Bool {
+    return bi_eff_len(a) == 0
+}
+
+fn bi_add(a: List<Int>, b: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var carry = 0
+    var i = 0
+    while i < len(a) || i < len(b) || carry > 0 {
+        let cur = bi_limb(a, i) + bi_limb(b, i) + carry
+        push(out, cur % 65536)
+        carry = cur / 65536
+        i = i + 1
+    }
+    return bi_trim(out)
+}
+
+fn bi_sub(a: List<Int>, b: List<Int>) -> List<Int> {
+    var out: List<Int> = []
+    var borrow = 0
+    var i = 0
+    while i < len(a) {
+        var d = bi_limb(a, i) - bi_limb(b, i) - borrow
+        if d < 0 {
+            d = d + 65536
+            borrow = 1
+        } else {
+            borrow = 0
+        }
+        push(out, d)
+        i = i + 1
+    }
+    return bi_trim(out)
+}
+
+fn bi_div_small(a: List<Int>, d: Int) -> List<Int> {
+    var q_be: List<Int> = []
+    var rem = 0
+    var i = len(a) - 1
+    while i >= 0 {
+        let cur = rem * 65536 + bi_limb(a, i)
+        push(q_be, cur / d)
+        rem = cur % d
+        i = i - 1
+    }
+    var q: List<Int> = []
+    var j = len(q_be) - 1
+    while j >= 0 {
+        push(q, q_be[j])
+        j = j - 1
+    }
+    return bi_trim(q)
+}
+
+fn bi_bit_len(a: List<Int>) -> Int {
+    let n = bi_eff_len(a)
+    if n == 0 {
+        return 0
+    }
+    var bits = (n - 1) * 16
+    var top = a[n - 1] % 65536
+    while top > 0 {
+        bits = bits + 1
+        top = top / 2
+    }
+    return bits
+}
+
+fn bi_bit(a: List<Int>, i: Int) -> Int {
+    if i < 0 {
+        return 0
+    }
+    let limb = i / 16
+    if limb >= len(a) {
+        return 0
+    }
+    return bi_limb(a, limb) / sig_bit_pow2(i % 16) % 2
+}
+
+fn bi_reduce_mod(x: List<Int>, m: List<Int>) -> List<Int> {
+    var r: List<Int> = []
+    var i = bi_bit_len(x) - 1
+    while i >= 0 {
+        r = bi_add(r, r)
+        if bi_bit(x, i) == 1 {
+            r = bi_add(r, [1])
+        }
+        if bi_cmp(r, m) >= 0 {
+            r = bi_sub(r, m)
+        }
+        i = i - 1
+    }
+    return r
+}
+
+fn bi_public_limbs_to_hex(a: List<Int>, length: Int) -> String {
+    return c::hex_encode(bi_to_bytes_be(a, length))
+}
+
+// ---- Montgomery arithmetic for odd moduli ----
+struct Mont {
+    m: List<Int>,
+    n: Int,
+    n0inv: Int,
+    r2: List<Int>,
+    one: List<Int>,
+}
+
+fn mont_new(modulus: List<Int>) -> Mont {
+    let m = bi_trim(modulus)
+    let n = len(m)
+    let m0 = m[0] % 65536
+    var inv = 1
+    var it = 0
+    while it < 4 {
+        var t = (2 - m0 * inv % 65536) % 65536
+        if t < 0 {
+            t = t + 65536
+        }
+        inv = inv * t % 65536
+        it = it + 1
+    }
+    let n0inv = (65536 - inv) % 65536
+    var x: List<Int> = [1]
+    var k = 0
+    let half = 16 * n
+    let steps = 32 * n
+    var one: List<Int> = []
+    while k < steps {
+        x = bi_add(x, x)
+        if bi_cmp(x, m) >= 0 {
+            x = bi_sub(x, m)
+        }
+        if k == half - 1 {
+            one = sig_copy(x)
+        }
+        k = k + 1
+    }
+    return Mont { m: m, n: n, n0inv: n0inv, r2: x, one: one }
+}
+
+fn mont_mul(ctx: Mont, a: List<Int>, b: List<Int>) -> List<Int> {
+    let m = ctx.m
+    let n = ctx.n
+    var t = sig_zero_list(n + 2)
+    var outer = 0
+    while outer < n {
+        let ai = bi_limb(a, outer)
+        var nt: List<Int> = []
+        var carry = 0
+        var j = 0
+        while j < n {
+            let cur = bi_limb(t, j) + ai * bi_limb(b, j) + carry
+            push(nt, cur % 65536)
+            carry = cur / 65536
+            j = j + 1
+        }
+        var cur = bi_limb(t, n) + carry
+        push(nt, cur % 65536)
+        carry = cur / 65536
+        push(nt, bi_limb(t, n + 1) + carry)
+        t = nt
+        let mcoef = bi_limb(t, 0) * ctx.n0inv % 65536
+        var nt2: List<Int> = []
+        var c2 = (bi_limb(t, 0) + mcoef * bi_limb(m, 0)) / 65536
+        var j2 = 1
+        while j2 < n {
+            let cur2 = bi_limb(t, j2) + mcoef * bi_limb(m, j2) + c2
+            push(nt2, cur2 % 65536)
+            c2 = cur2 / 65536
+            j2 = j2 + 1
+        }
+        let curn = bi_limb(t, n) + c2
+        push(nt2, curn % 65536)
+        c2 = curn / 65536
+        push(nt2, bi_limb(t, n + 1) + c2)
+        t = nt2
+        outer = outer + 1
+    }
+    var res = bi_trim(t)
+    if bi_cmp(res, m) >= 0 {
+        res = bi_sub(res, m)
+    }
+    return res
+}
+
+fn mont_to(ctx: Mont, a: List<Int>) -> List<Int> {
+    return mont_mul(ctx, a, ctx.r2)
+}
+
+fn mont_from(ctx: Mont, a: List<Int>) -> List<Int> {
+    return mont_mul(ctx, a, [1])
+}
+
+fn mont_pow(ctx: Mont, base_m: List<Int>, exp: List<Int>) -> List<Int> {
+    var res = ctx.one
+    var i = bi_bit_len(exp) - 1
+    while i >= 0 {
+        res = mont_mul(ctx, res, res)
+        if bi_bit(exp, i) == 1 {
+            res = mont_mul(ctx, res, base_m)
+        }
+        i = i - 1
+    }
+    return res
+}
+
+fn mont_inv(ctx: Mont, a: List<Int>) -> List<Int> {
+    let exp = bi_sub(ctx.m, bi_from_int(2))
+    return mont_pow(ctx, a, exp)
+}
+
+fn f_add(ctx: Mont, a: List<Int>, b: List<Int>) -> List<Int> {
+    var r = bi_add(a, b)
+    if bi_cmp(r, ctx.m) >= 0 {
+        r = bi_sub(r, ctx.m)
+    }
+    return r
+}
+
+fn f_sub(ctx: Mont, a: List<Int>, b: List<Int>) -> List<Int> {
+    if bi_cmp(a, b) >= 0 {
+        return bi_sub(a, b)
+    }
+    return bi_sub(bi_add(a, ctx.m), b)
+}
+
+fn f_mul(ctx: Mont, a: List<Int>, b: List<Int>) -> List<Int> {
+    return mont_mul(ctx, a, b)
+}
+
+fn f_small(ctx: Mont, v: Int) -> List<Int> {
+    return mont_to(ctx, bi_from_int(v))
+}
+
+// ---- Ed25519 (RFC 8032 section 5.1.7) ----
+struct EdCtx {
+    p: Mont,
+    l: Mont,
+    d_m: List<Int>,
+    two_d_m: List<Int>,
+    sqrt_m1_m: List<Int>,
+    two_m: List<Int>,
+    base: List<Int>,
+}
+
+struct EdPoint {
+    x: List<Int>,
+    y: List<Int>,
+    z: List<Int>,
+    t: List<Int>,
+}
+
+fn ed_p_bytes() -> List<Int> {
+    return bi_from_hex_le("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+}
+
+fn ed_l_bytes() -> List<Int> {
+    return bi_from_hex_le("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010")
+}
+
+fn ed_ctx_new() -> EdCtx {
+    let p_bi = ed_p_bytes()
+    let p = mont_new(p_bi)
+    let l = mont_new(ed_l_bytes())
+    let d = mont_to(
+        p,
+        bi_from_hex_le("a3785913ca4deb75abd841414d0a700098e879777940c78c73fe6f2bee6c0352"),
+    )
+    let two_d = mont_to(
+        p,
+        bi_from_hex_le("59f1b226949bd6eb56b183829a14e00030d1f3eef2808e19e7fcdf56dcd90624"),
+    )
+    let sqrt_m1 = mont_to(
+        p,
+        bi_from_hex_le("b0a00e4a271beec478e42fad0618432fa7d7fb3d99004d2b0bdfc14f8024832b"),
+    )
+    return EdCtx {
+        p: p,
+        l: l,
+        d_m: d,
+        two_d_m: two_d,
+        sqrt_m1_m: sqrt_m1,
+        two_m: f_small(p, 2),
+        base: c::hex_decode("5866666666666666666666666666666666666666666666666666666666666666").unwrap(),
+    }
+}
+
+fn ed_identity(ctx: EdCtx) -> EdPoint {
+    return EdPoint { x: [], y: ctx.p.one, z: ctx.p.one, t: [] }
+}
+
+fn ed_double(ctx: EdCtx, p: EdPoint) -> EdPoint {
+    let pctx = ctx.p
+    let a = f_mul(pctx, p.x, p.x)
+    let b = f_mul(pctx, p.y, p.y)
+    let c = f_mul(pctx, ctx.two_m, f_mul(pctx, p.z, p.z))
+    let d = f_sub(pctx, [], a)
+    let xy = f_add(pctx, p.x, p.y)
+    let e = f_sub(pctx, f_sub(pctx, f_mul(pctx, xy, xy), a), b)
+    let g = f_add(pctx, d, b)
+    let f = f_sub(pctx, g, c)
+    let h = f_sub(pctx, d, b)
+    return EdPoint {
+        x: f_mul(pctx, e, f),
+        y: f_mul(pctx, g, h),
+        z: f_mul(pctx, f, g),
+        t: f_mul(pctx, e, h),
+    }
+}
+
+fn ed_add(ctx: EdCtx, p: EdPoint, q: EdPoint) -> EdPoint {
+    let pctx = ctx.p
+    let a = f_mul(pctx, f_sub(pctx, p.y, p.x), f_sub(pctx, q.y, q.x))
+    let b = f_mul(pctx, f_add(pctx, p.y, p.x), f_add(pctx, q.y, q.x))
+    let cc = f_mul(pctx, f_mul(pctx, p.t, ctx.two_d_m), q.t)
+    let d = f_mul(pctx, ctx.two_m, f_mul(pctx, p.z, q.z))
+    let e = f_sub(pctx, b, a)
+    let f = f_sub(pctx, d, cc)
+    let g = f_add(pctx, d, cc)
+    let h = f_add(pctx, b, a)
+    return EdPoint {
+        x: f_mul(pctx, e, f),
+        y: f_mul(pctx, g, h),
+        z: f_mul(pctx, f, g),
+        t: f_mul(pctx, e, h),
+    }
+}
+
+fn ed_neg(ctx: EdCtx, p: EdPoint) -> EdPoint {
+    return EdPoint { x: f_sub(ctx.p, [], p.x), y: p.y, z: p.z, t: f_sub(ctx.p, [], p.t) }
+}
+
+fn ed_decode(ctx: EdCtx, bytes: List<Int>, label: String) -> Result<EdPoint, String> {
+    if len(bytes) != 32 {
+        return Result::Err("sig: ed25519 " + label + " must be 32 bytes")
+    }
+    let sign = bytes[31] / 128
+    var yb = sig_copy(bytes)
+    sig_set_at(yb, 31, bytes[31] % 128)
+    let y = bi_from_bytes_le(yb)
+    if bi_cmp(y, ctx.p.m) >= 0 {
+        return Result::Err("sig: ed25519 " + label + " is not canonical")
+    }
+    let pctx = ctx.p
+    let ym = mont_to(pctx, y)
+    let y2 = f_mul(pctx, ym, ym)
+    let u = f_sub(pctx, y2, pctx.one)
+    let v = f_add(pctx, f_mul(pctx, ctx.d_m, y2), pctx.one)
+    let x2 = f_mul(pctx, u, mont_inv(pctx, v))
+    let exp = bi_div_small(bi_add(pctx.m, bi_from_int(3)), 8)
+    var x = mont_pow(pctx, x2, exp)
+    if bi_cmp(f_mul(pctx, x, x), x2) != 0 {
+        x = f_mul(pctx, x, ctx.sqrt_m1_m)
+        if bi_cmp(f_mul(pctx, x, x), x2) != 0 {
+            return Result::Err("sig: ed25519 " + label + " is not on curve")
+        }
+    }
+    let x_can = mont_from(pctx, x)
+    let x_odd = bi_limb(x_can, 0) % 2
+    if bi_is_zero(x_can) {
+        if sign == 1 {
+            return Result::Err("sig: ed25519 " + label + " has invalid sign")
+        }
+    } else if x_odd != sign {
+        x = f_sub(pctx, [], x)
+    }
+    return Result::Ok(EdPoint { x: x, y: ym, z: pctx.one, t: f_mul(pctx, x, ym) })
+}
+
+fn ed_encode(ctx: EdCtx, p: EdPoint) -> List<Int> {
+    let pctx = ctx.p
+    let zinv = mont_inv(pctx, p.z)
+    let x = mont_from(pctx, f_mul(pctx, p.x, zinv))
+    let y = mont_from(pctx, f_mul(pctx, p.y, zinv))
+    let xb = bi_to_bytes_le(x, 32)
+    var yb = bi_to_bytes_le(y, 32)
+    if bi_limb(xb, 0) % 2 == 1 {
+        sig_set_at(yb, 31, yb[31] + 128)
+    }
+    return yb
+}
+
+fn ed_is_small_order(ctx: EdCtx, p: EdPoint) -> Bool {
+    let q = ed_double(ctx, ed_double(ctx, ed_double(ctx, p)))
+    return bi_is_zero(q.x) && bi_cmp(q.y, q.z) == 0
+}
+
+fn ed_double_scalar(ctx: EdCtx, s1: List<Int>, p1: EdPoint, s2: List<Int>, p2: EdPoint) -> EdPoint {
+    let psum = ed_add(ctx, p1, p2)
+    var r = ed_identity(ctx)
+    var bl = bi_bit_len(s1)
+    if bi_bit_len(s2) > bl {
+        bl = bi_bit_len(s2)
+    }
+    var i = bl - 1
+    while i >= 0 {
+        r = ed_double(ctx, r)
+        let b1 = bi_bit(s1, i)
+        let b2 = bi_bit(s2, i)
+        if b1 == 1 && b2 == 1 {
+            r = ed_add(ctx, r, psum)
+        } else if b1 == 1 {
+            r = ed_add(ctx, r, p1)
+        } else if b2 == 1 {
+            r = ed_add(ctx, r, p2)
+        }
+        i = i - 1
+    }
+    return r
+}
+
+/// Verify an Ed25519 signature (RFC 8032 section 5.1.7). Returns Ok(false) for a
+/// well-formed signature that does not verify, and Err for malformed input,
+/// non-canonical encodings, points off the curve, S out of range or a small-order
+/// public key.
+fn ed25519_verify(
+    public_key: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    if len(public_key) != 32 {
+        return Result::Err("sig: ed25519 public key must be 32 bytes")
+    }
+    if len(signature) != 64 {
+        return Result::Err("sig: ed25519 signature must be 64 bytes")
+    }
+    let ctx = ed_ctx_new()
+    let a = ed_decode(ctx, public_key, "public key")?
+    if ed_is_small_order(ctx, a) {
+        return Result::Err("sig: ed25519 public key has small order")
+    }
+    var rbytes: List<Int> = []
+    var sbytes: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(rbytes, signature[i])
+        push(sbytes, signature[i + 32])
+        i = i + 1
+    }
+    let r_point = ed_decode(ctx, rbytes, "signature R")?
+    if ed_is_small_order(ctx, r_point) {
+        return Result::Err("sig: ed25519 signature R has small order")
+    }
+    let s = bi_from_bytes_le(sbytes)
+    if bi_cmp(s, ctx.l.m) >= 0 {
+        return Result::Err("sig: ed25519 signature S is out of range")
+    }
+    var hinput: List<Int> = []
+    i = 0
+    while i < 32 {
+        push(hinput, rbytes[i])
+        i = i + 1
+    }
+    i = 0
+    while i < 32 {
+        push(hinput, public_key[i])
+        i = i + 1
+    }
+    i = 0
+    while i < len(message) {
+        push(hinput, message[i] % 256)
+        i = i + 1
+    }
+    let k = bi_reduce_mod(bi_from_bytes_le(c::sha512(hinput)), ctx.l.m)
+    let base = ed_decode(ctx, ctx.base, "base point")?
+    let neg_a = ed_neg(ctx, a)
+    let rcalc = ed_double_scalar(ctx, s, base, k, neg_a)
+    let enc = ed_encode(ctx, rcalc)
+    var same = true
+    i = 0
+    while i < 32 {
+        if enc[i] != rbytes[i] {
+            same = false
+        }
+        i = i + 1
+    }
+    return Result::Ok(same)
+}
+
+// ---- P-256 (secp256r1): ECDH and ECDSA over SHA-256 ----
+struct P256Ctx {
+    p: Mont,
+    n: Mont,
+    b_m: List<Int>,
+    three_m: List<Int>,
+    two_m: List<Int>,
+    eight_m: List<Int>,
+    gx: List<Int>,
+    gy: List<Int>,
+}
+
+struct P256FieldPoint {
+    x: List<Int>,
+    y: List<Int>,
+    z: List<Int>,
+}
+
+struct P256Affine {
+    x: List<Int>,
+    y: List<Int>,
+    inf: Bool,
+}
+
+fn p256_p_hex() -> String {
+    return "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+}
+
+fn p256_n_hex() -> String {
+    return "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+}
+
+fn p256_ctx_new() -> P256Ctx {
+    let p_bi = bi_from_hex_be(p256_p_hex())
+    let p = mont_new(p_bi)
+    let n = mont_new(bi_from_hex_be(p256_n_hex()))
+    let b = bi_from_hex_be("5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b")
+    return P256Ctx {
+        p: p,
+        n: n,
+        b_m: mont_to(p, b),
+        three_m: f_small(p, 3),
+        two_m: f_small(p, 2),
+        eight_m: f_small(p, 8),
+        gx: bi_from_hex_be("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"),
+        gy: bi_from_hex_be("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"),
+    }
+}
+
+fn p256_inf() -> P256FieldPoint {
+    return P256FieldPoint { x: [], y: [], z: [] }
+}
+
+fn p256_is_inf(p: P256FieldPoint) -> Bool {
+    return bi_is_zero(p.z)
+}
+
+fn p256_make(ctx: P256Ctx, x: List<Int>, y: List<Int>) -> P256FieldPoint {
+    return P256FieldPoint { x: mont_to(ctx.p, x), y: mont_to(ctx.p, y), z: ctx.p.one }
+}
+
+fn p256_double(ctx: P256Ctx, p: P256FieldPoint) -> P256FieldPoint {
+    if p256_is_inf(p) || bi_is_zero(p.y) {
+        return p256_inf()
+    }
+    let f = ctx.p
+    let delta = f_mul(f, p.z, p.z)
+    let gamma = f_mul(f, p.y, p.y)
+    let beta = f_mul(f, p.x, gamma)
+    let alpha = f_mul(f, ctx.three_m, f_mul(f, f_sub(f, p.x, delta), f_add(f, p.x, delta)))
+    let two_beta = f_add(f, beta, beta)
+    let four_beta = f_add(f, two_beta, two_beta)
+    let eight_beta = f_add(f, four_beta, four_beta)
+    let x3 = f_sub(f, f_mul(f, alpha, alpha), eight_beta)
+    let yz = f_add(f, p.y, p.z)
+    let z3 = f_sub(f, f_sub(f, f_mul(f, yz, yz), gamma), delta)
+    let g2 = f_mul(f, gamma, gamma)
+    let g2_2 = f_add(f, g2, g2)
+    let g2_4 = f_add(f, g2_2, g2_2)
+    let g2_8 = f_add(f, g2_4, g2_4)
+    let y3 = f_sub(f, f_mul(f, alpha, f_sub(f, four_beta, x3)), g2_8)
+    return P256FieldPoint { x: x3, y: y3, z: z3 }
+}
+
+fn p256_add(ctx: P256Ctx, p: P256FieldPoint, q: P256FieldPoint) -> P256FieldPoint {
+    if p256_is_inf(p) {
+        return q
+    }
+    if p256_is_inf(q) {
+        return p
+    }
+    let f = ctx.p
+    let z1z1 = f_mul(f, p.z, p.z)
+    let z2z2 = f_mul(f, q.z, q.z)
+    let u1 = f_mul(f, p.x, z2z2)
+    let u2 = f_mul(f, q.x, z1z1)
+    let s1 = f_mul(f, f_mul(f, p.y, q.z), z2z2)
+    let s2 = f_mul(f, f_mul(f, q.y, p.z), z1z1)
+    let h = f_sub(f, u2, u1)
+    let r = f_sub(f, s2, s1)
+    if bi_is_zero(h) {
+        if bi_is_zero(r) {
+            return p256_double(ctx, p)
+        }
+        return p256_inf()
+    }
+    let hh = f_mul(f, h, h)
+    let hhh = f_mul(f, h, hh)
+    let v = f_mul(f, u1, hh)
+    let x3 = f_sub(f, f_sub(f, f_mul(f, r, r), hhh), f_add(f, v, v))
+    let y3 = f_sub(f, f_mul(f, r, f_sub(f, v, x3)), f_mul(f, s1, hhh))
+    let z3 = f_mul(f, f_mul(f, p.z, q.z), h)
+    return P256FieldPoint { x: x3, y: y3, z: z3 }
+}
+
+fn p256_scalar_mul(ctx: P256Ctx, scalar_be: List<Int>, point: P256FieldPoint) -> P256FieldPoint {
+    var r = p256_inf()
+    var i = 0
+    while i < 256 {
+        r = p256_double(ctx, r)
+        let bit = scalar_be[i / 8] / sig_bit_pow2(7 - i % 8) % 2
+        if bit == 1 {
+            r = p256_add(ctx, r, point)
+        }
+        i = i + 1
+    }
+    return r
+}
+
+fn p256_double_scalar(
+    ctx: P256Ctx,
+    k1: List<Int>,
+    p1: P256FieldPoint,
+    k2: List<Int>,
+    p2: P256FieldPoint,
+) -> P256FieldPoint {
+    let psum = p256_add(ctx, p1, p2)
+    var r = p256_inf()
+    var i = 0
+    while i < 256 {
+        r = p256_double(ctx, r)
+        let b1 = k1[i / 8] / sig_bit_pow2(7 - i % 8) % 2
+        let b2 = k2[i / 8] / sig_bit_pow2(7 - i % 8) % 2
+        if b1 == 1 && b2 == 1 {
+            r = p256_add(ctx, r, psum)
+        } else if b1 == 1 {
+            r = p256_add(ctx, r, p1)
+        } else if b2 == 1 {
+            r = p256_add(ctx, r, p2)
+        }
+        i = i + 1
+    }
+    return r
+}
+
+fn p256_affine_from_jac(ctx: P256Ctx, p: P256FieldPoint) -> P256Affine {
+    if p256_is_inf(p) || bi_is_zero(p.z) {
+        return P256Affine { x: [], y: [], inf: true }
+    }
+    let f = ctx.p
+    let zinv = mont_inv(f, p.z)
+    let zinv2 = f_mul(f, zinv, zinv)
+    let zinv3 = f_mul(f, zinv2, zinv)
+    let x = mont_from(f, f_mul(f, p.x, zinv2))
+    let y = mont_from(f, f_mul(f, p.y, zinv3))
+    return P256Affine { x: x, y: y, inf: false }
+}
+
+fn p256_on_curve(ctx: P256Ctx, x: List<Int>, y: List<Int>) -> Bool {
+    let f = ctx.p
+    let xm = mont_to(f, x)
+    let ym = mont_to(f, y)
+    let lhs = f_mul(f, ym, ym)
+    let x2 = f_mul(f, xm, xm)
+    let x3 = f_mul(f, x2, xm)
+    let rhs = f_add(f, f_sub(f, x3, f_mul(f, ctx.three_m, xm)), ctx.b_m)
+    return bi_cmp(lhs, rhs) == 0
+}
+
+fn p256_decode_public(ctx: P256Ctx, public_key: List<Int>) -> Result<P256FieldPoint, String> {
+    if len(public_key) != 65 {
+        return Result::Err("sig: P-256 public key must be 65 bytes (uncompressed)")
+    }
+    if public_key[0] != 4 {
+        return Result::Err("sig: P-256 public key must be uncompressed (0x04)")
+    }
+    var xb: List<Int> = []
+    var yb: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(xb, public_key[1 + i])
+        push(yb, public_key[33 + i])
+        i = i + 1
+    }
+    let x = bi_from_bytes_be(xb)
+    let y = bi_from_bytes_be(yb)
+    if bi_cmp(x, ctx.p.m) >= 0 || bi_cmp(y, ctx.p.m) >= 0 {
+        return Result::Err("sig: P-256 point coordinates out of range")
+    }
+    if !p256_on_curve(ctx, x, y) {
+        return Result::Err("sig: P-256 point is not on curve")
+    }
+    return Result::Ok(p256_make(ctx, x, y))
+}
+
+fn p256_encode_point(a: P256Affine) -> List<Int> {
+    var out: List<Int> = [4]
+    var xb = bi_to_bytes_be(a.x, 32)
+    var yb = bi_to_bytes_be(a.y, 32)
+    var i = 0
+    while i < 32 {
+        push(out, xb[i])
+        i = i + 1
+    }
+    i = 0
+    while i < 32 {
+        push(out, yb[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn p256_check_private(private_key: List<Int>, order: List<Int>) -> Result<List<Int>, String> {
+    if len(private_key) != 32 {
+        return Result::Err("sig: P-256 private key must be 32 bytes")
+    }
+    let d = bi_from_bytes_be(private_key)
+    if bi_is_zero(d) || bi_cmp(d, order) >= 0 {
+        return Result::Err("sig: P-256 private key out of range")
+    }
+    return Result::Ok(d)
+}
+
+/// P-256 public key derivation: private scalar (32 bytes) -> 0x04 || x || y (65 bytes).
+fn p256_public_key_from_private(private_key: List<Int>) -> Result<List<Int>, String> {
+    let ctx = p256_ctx_new()
+    let d = p256_check_private(private_key, ctx.n.m)?
+    let g = p256_make(ctx, ctx.gx, ctx.gy)
+    let r = p256_affine_from_jac(ctx, p256_scalar_mul(ctx, private_key, g))
+    if r.inf {
+        return Result::Err("sig: P-256 public key is the point at infinity")
+    }
+    return Result::Ok(p256_encode_point(r))
+}
+
+/// P-256 ECDH: returns the 32-byte x coordinate of d * peer_public. Rejects a
+/// malformed, off-curve, out-of-range or infinite peer point.
+fn p256_ecdh(private_key: List<Int>, peer_public: List<Int>) -> Result<List<Int>, String> {
+    let ctx = p256_ctx_new()
+    let d = p256_check_private(private_key, ctx.n.m)?
+    let q = p256_decode_public(ctx, peer_public)?
+    let r = p256_affine_from_jac(ctx, p256_scalar_mul(ctx, private_key, q))
+    if r.inf || bi_is_zero(r.x) {
+        return Result::Err("sig: P-256 ECDH produced the point at infinity")
+    }
+    return Result::Ok(bi_to_bytes_be(r.x, 32))
+}
+
+struct DerValue {
+    value: List<Int>,
+    next: Int,
+}
+
+fn ecdsa_parse_der_int(sig: List<Int>, start: Int, total: Int) -> Result<DerValue, String> {
+    if start >= total || sig[start] != 2 {
+        return Result::Err("sig: invalid DER signature (expected INTEGER)")
+    }
+    let lp = start + 1
+    if lp >= total {
+        return Result::Err("sig: invalid DER signature (truncated INTEGER length)")
+    }
+    let l = sig[lp]
+    if l == 0 {
+        return Result::Err("sig: invalid DER signature (zero-length INTEGER)")
+    }
+    if l >= 128 {
+        return Result::Err("sig: invalid DER signature (long form INTEGER length)")
+    }
+    if lp + 1 + l > total {
+        return Result::Err("sig: invalid DER signature (truncated INTEGER)")
+    }
+    let data_start = lp + 1
+    let first = sig[data_start]
+    if first >= 128 {
+        return Result::Err("sig: invalid DER signature (negative INTEGER)")
+    }
+    if l > 1 && first == 0 && sig[data_start + 1] < 128 {
+        return Result::Err("sig: invalid DER signature (non-minimal INTEGER)")
+    }
+    if l > 33 {
+        return Result::Err("sig: invalid DER signature (INTEGER too long for P-256)")
+    }
+    var real_start = data_start
+    if l > 1 && first == 0 {
+        real_start = data_start + 1
+    }
+    var bytes: List<Int> = []
+    var i = real_start
+    while i < data_start + l {
+        push(bytes, sig[i])
+        i = i + 1
+    }
+    return Result::Ok(DerValue { value: bi_from_bytes_be(bytes), next: data_start + l })
+}
+
+fn ecdsa_parse_der(sig: List<Int>) -> Result<List<Int>, String> {
+    let total = len(sig)
+    if total < 8 {
+        return Result::Err("sig: invalid DER signature (too short)")
+    }
+    if sig[0] != 48 {
+        return Result::Err("sig: invalid DER signature (missing SEQUENCE)")
+    }
+    let l = sig[1]
+    if l >= 128 {
+        return Result::Err("sig: invalid DER signature (long form SEQUENCE length)")
+    }
+    if total != 2 + l {
+        return Result::Err("sig: invalid DER signature (length mismatch)")
+    }
+    let rv = ecdsa_parse_der_int(sig, 2, total)?
+    let sv = ecdsa_parse_der_int(sig, rv.next, total)?
+    if sv.next != total {
+        return Result::Err("sig: invalid DER signature (trailing bytes)")
+    }
+    var out: List<Int> = []
+    var out: List<Int> = []
+    // Pack r and s as fixed 32-byte big-endian values; the caller checks the
+    // P-256 order range.
+    let rb = bi_to_bytes_be(rv.value, 32)
+    let sb = bi_to_bytes_be(sv.value, 32)
+    var i = 0
+    while i < 32 {
+        push(out, rb[i])
+        i = i + 1
+    }
+    i = 0
+    while i < 32 {
+        push(out, sb[i])
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn ecdsa_decode_rs(signature: List<Int>) -> Result<List<Int>, String> {
+    if len(signature) == 64 {
+        if len(signature) >= 8 && signature[0] == 48 {
+            let der = ecdsa_parse_der(signature)
+            if match der {
+                Result::Ok(_) => true,
+                Result::Err(_) => false,
+            } {
+                return der
+            }
+        }
+        var out: List<Int> = []
+        var i = 0
+        while i < 64 {
+            push(out, signature[i])
+            i = i + 1
+        }
+        return Result::Ok(out)
+    }
+    if len(signature) >= 2 && signature[0] == 48 {
+        return ecdsa_parse_der(signature)
+    }
+    if len(signature) < 8 {
+        return Result::Err("sig: invalid DER signature (too short)")
+    }
+    return Result::Err("sig: invalid DER signature (missing SEQUENCE)")
+}
+
+fn ecdsa_p256_verify_digest(
+    public_key: List<Int>,
+    digest: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    if len(digest) != 32 {
+        return Result::Err("sig: ECDSA digest must be 32 bytes (SHA-256)")
+    }
+    let ctx = p256_ctx_new()
+    let q = p256_decode_public(ctx, public_key)?
+    let rs = ecdsa_decode_rs(signature)?
+    var rb: List<Int> = []
+    var sb: List<Int> = []
+    var i = 0
+    while i < 32 {
+        push(rb, rs[i])
+        push(sb, rs[i + 32])
+        i = i + 1
+    }
+    let r = bi_from_bytes_be(rb)
+    let s = bi_from_bytes_be(sb)
+    let order = ctx.n.m
+    if bi_is_zero(r) || bi_cmp(r, order) >= 0 {
+        return Result::Err("sig: ECDSA r out of range")
+    }
+    if bi_is_zero(s) || bi_cmp(s, order) >= 0 {
+        return Result::Err("sig: ECDSA s out of range")
+    }
+    let nctx = ctx.n
+    let z = bi_reduce_mod(bi_from_bytes_be(digest), order)
+    let sm = mont_to(nctx, s)
+    let wm = mont_inv(nctx, sm)
+    let u1 = mont_from(nctx, f_mul(nctx, mont_to(nctx, z), wm))
+    let u2 = mont_from(nctx, f_mul(nctx, mont_to(nctx, r), wm))
+    let u1b = bi_to_bytes_be(u1, 32)
+    let u2b = bi_to_bytes_be(u2, 32)
+    let g = p256_make(ctx, ctx.gx, ctx.gy)
+    let rp = p256_double_scalar(ctx, u1b, g, u2b, q)
+    let aff = p256_affine_from_jac(ctx, rp)
+    if aff.inf {
+        return Result::Ok(false)
+    }
+    var x = aff.x
+    while bi_cmp(x, order) >= 0 {
+        x = bi_sub(x, order)
+    }
+    return Result::Ok(bi_cmp(x, r) == 0)
+}
+
+/// ECDSA P-256 verification over a 32-byte SHA-256 digest. Accepts strict ASN.1
+/// DER signatures (X.509 form) and fixed 64-byte r||s signatures for tests.
+fn ecdsa_p256_verify_digest_rs(
+    public_key: List<Int>,
+    digest: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    if len(signature) != 64 {
+        return Result::Err("sig: ECDSA fixed signature must be 64 bytes (r||s)")
+    }
+    return ecdsa_p256_verify_digest(public_key, digest, signature)
+}
+
+/// ECDSA P-256 verification over SHA-256(message). Accepts DER or fixed r||s.
+fn ecdsa_p256_verify_sha256(
+    public_key: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    return ecdsa_p256_verify_digest(public_key, c::sha256(message), signature)
+}
+
+// ---- RSA public operations, PSS (SHA-256) and PKCS#1 v1.5 (SHA-256) ----
+struct RsaCtx {
+    n: List<Int>,
+    e: List<Int>,
+    k: Int,
+    bits: Int,
+    mon: Mont,
+}
+
+fn rsa_ctx_new(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    min_bits: Int,
+) -> Result<RsaCtx, String> {
+    let n = bi_from_bytes_be(modulus_bytes)
+    let e = bi_from_bytes_be(exponent_bytes)
+    let bits = bi_bit_len(n)
+    if bits < min_bits {
+        return Result::Err("sig: RSA modulus must be at least " + from_int(min_bits) + " bits")
+    }
+    if bi_is_zero(n) || bi_limb(n, 0) % 2 == 0 {
+        return Result::Err("sig: RSA modulus must be odd")
+    }
+    if bi_is_zero(e) || bi_cmp(e, bi_from_int(3)) < 0 || bi_bit(e, 0) != 1 {
+        return Result::Err("sig: RSA public exponent must be odd and at least 3")
+    }
+    var k = (bits + 7) / 8
+    return Result::Ok(RsaCtx { n: n, e: e, k: k, bits: bits, mon: mont_new(n) })
+}
+
+fn rsa_public_operation(ctx: RsaCtx, signature: List<Int>) -> Result<List<Int>, String> {
+    if len(signature) != ctx.k {
+        return Result::Err(
+            "sig: RSA signature must be " + from_int(ctx.k) + " bytes for this modulus",
+        )
+    }
+    let s = bi_from_bytes_be(signature)
+    if bi_cmp(s, ctx.n) >= 0 {
+        return Result::Err("sig: RSA signature representative out of range")
+    }
+    let sm = mont_to(ctx.mon, s)
+    let em = mont_from(ctx.mon, mont_pow(ctx.mon, sm, ctx.e))
+    return Result::Ok(bi_to_bytes_be(em, ctx.k))
+}
+
+fn mgf1_sha256(seed: List<Int>, length: Int) -> List<Int> {
+    var out: List<Int> = []
+    var counter = 0
+    while len(out) < length {
+        var input = sig_copy(seed)
+        push(input, counter / 16777216 % 256)
+        push(input, counter / 65536 % 256)
+        push(input, counter / 256 % 256)
+        push(input, counter % 256)
+        let h = c::sha256(input)
+        var i = 0
+        while i < len(h) && len(out) < length {
+            push(out, h[i])
+            i = i + 1
+        }
+        counter = counter + 1
+    }
+    return out
+}
+
+fn rsa_pss_verify_sha256_salt_len(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+    salt_len: Int,
+    min_bits: Int,
+) -> Result<Bool, String> {
+    if salt_len != 32 {
+        return Result::Err("sig: RSA-PSS salt length must be 32 (SHA-256 digest length)")
+    }
+    let ctx = rsa_ctx_new(modulus_bytes, exponent_bytes, min_bits)?
+    let em_full = rsa_public_operation(ctx, signature)?
+    let em_bits = ctx.bits - 1
+    let em_len = (em_bits + 7) / 8
+    let skip = ctx.k - em_len
+    var i = 0
+    while i < skip {
+        if em_full[i] != 0 {
+            return Result::Ok(false)
+        }
+        i = i + 1
+    }
+    var em: List<Int> = []
+    i = skip
+    while i < ctx.k {
+        push(em, em_full[i])
+        i = i + 1
+    }
+    if em_len < 32 + salt_len + 2 {
+        return Result::Ok(false)
+    }
+    if em[em_len - 1] != 188 {
+        return Result::Ok(false)
+    }
+    let db_len = em_len - 32 - 1
+    let unused = 8 * em_len - em_bits
+    var top_mask = 256
+    if unused > 0 {
+        top_mask = sig_bit_pow2(8 - unused)
+        if em[0] / top_mask != 0 {
+            return Result::Ok(false)
+        }
+    }
+    var masked: List<Int> = []
+    var h: List<Int> = []
+    i = 0
+    while i < db_len {
+        push(masked, em[i])
+        i = i + 1
+    }
+    i = db_len
+    while i < db_len + 32 {
+        push(h, em[i])
+        i = i + 1
+    }
+    let db_mask = mgf1_sha256(h, db_len)
+    var db: List<Int> = []
+    i = 0
+    while i < db_len {
+        push(db, c::byte_xor(masked[i], db_mask[i]))
+        i = i + 1
+    }
+    if unused > 0 {
+        sig_set_at(db, 0, db[0] % top_mask)
+    }
+    let ps_len = db_len - salt_len - 1
+    if ps_len < 0 {
+        return Result::Ok(false)
+    }
+    i = 0
+    while i < ps_len {
+        if db[i] != 0 {
+            return Result::Ok(false)
+        }
+        i = i + 1
+    }
+    if db[ps_len] != 1 {
+        return Result::Ok(false)
+    }
+    var salt: List<Int> = []
+    i = ps_len + 1
+    while i < db_len {
+        push(salt, db[i])
+        i = i + 1
+    }
+    var mprime: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0]
+    let mhash = c::sha256(message)
+    i = 0
+    while i < len(mhash) {
+        push(mprime, mhash[i])
+        i = i + 1
+    }
+    i = 0
+    while i < len(salt) {
+        push(mprime, salt[i])
+        i = i + 1
+    }
+    let hprime = c::sha256(mprime)
+    return Result::Ok(c::constant_time_eq(h, hprime))
+}
+
+/// RSA-PSS with SHA-256, MGF1-SHA-256 and salt length 32 (RFC 8017). Rejects
+/// RSA moduli below 2048 bits.
+fn rsa_pss_verify_sha256(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    return rsa_pss_verify_sha256_salt_len(
+        modulus_bytes,
+        exponent_bytes,
+        message,
+        signature,
+        32,
+        2048,
+    )
+}
+
+/// RSA-PSS with an explicit salt length; only 32 (the SHA-256 digest length) is
+/// accepted. Other values return a typed error. Rejects moduli below 2048 bits.
+fn rsa_pss_verify_sha256_salt(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+    salt_len: Int,
+) -> Result<Bool, String> {
+    return rsa_pss_verify_sha256_salt_len(
+        modulus_bytes,
+        exponent_bytes,
+        message,
+        signature,
+        salt_len,
+        2048,
+    )
+}
+
+/// Same as rsa_pss_verify_sha256, but with an explicit minimum modulus size.
+/// The RFC 8448 test certificate uses a 1024-bit RSA key; tests call this with
+/// min_bits = 1024 to check that trace. TLS dispatch always uses 2048.
+fn rsa_pss_verify_sha256_min_bits(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+    min_bits: Int,
+) -> Result<Bool, String> {
+    return rsa_pss_verify_sha256_salt_len(
+        modulus_bytes,
+        exponent_bytes,
+        message,
+        signature,
+        32,
+        min_bits,
+    )
+}
+
+fn rsa_pkcs1_digest_info_sha256() -> List<Int> {
+    return c::hex_decode("3031300d060960864801650304020105000420").unwrap()
+}
+
+/// RSASSA-PKCS1-v1_5 with SHA-256 (RFC 8017 section 8.2.2). Rejects moduli
+/// below 2048 bits.
+fn rsa_pkcs1_verify_sha256(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+    message: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    let ctx = rsa_ctx_new(modulus_bytes, exponent_bytes, 2048)?
+    let em = rsa_public_operation(ctx, signature)?
+    let k = ctx.k
+    let prefix = rsa_pkcs1_digest_info_sha256()
+    let digest = c::sha256(message)
+    let t_len = len(prefix) + len(digest)
+    if k < t_len + 11 {
+        return Result::Err("sig: RSA modulus too small for PKCS#1 v1.5 SHA-256")
+    }
+    if em[0] != 0 || em[1] != 1 {
+        return Result::Ok(false)
+    }
+    let ps_len = k - t_len - 3
+    var i = 2
+    while i < 2 + ps_len {
+        if em[i] != 255 {
+            return Result::Ok(false)
+        }
+        i = i + 1
+    }
+    if em[2 + ps_len] != 0 {
+        return Result::Ok(false)
+    }
+    var expected: List<Int> = []
+    i = 0
+    while i < len(prefix) {
+        push(expected, prefix[i])
+        i = i + 1
+    }
+    i = 0
+    while i < len(digest) {
+        push(expected, digest[i])
+        i = i + 1
+    }
+    var actual: List<Int> = []
+    i = 3 + ps_len
+    while i < k {
+        push(actual, em[i])
+        i = i + 1
+    }
+    return Result::Ok(c::constant_time_eq(expected, actual))
+}
+
+// ---- TLS 1.3 SignatureScheme dispatch ----
+enum PublicKey {
+    Ed25519(List<Int>),
+    EcdsaP256(List<Int>),
+    Rsa(List<Int>, List<Int>),
+}
+
+fn ed25519_public_key(public_key: List<Int>) -> Result<PublicKey, String> {
+    let ctx = ed_ctx_new()
+    let pt = ed_decode(ctx, public_key, "public key")?
+    if ed_is_small_order(ctx, pt) {
+        return Result::Err("sig: ed25519 public key has small order")
+    }
+    return Result::Ok(PublicKey::Ed25519(public_key))
+}
+
+fn p256_public_key(public_key: List<Int>) -> Result<PublicKey, String> {
+    let ctx = p256_ctx_new()
+    let pt = p256_decode_public(ctx, public_key)?
+    return Result::Ok(PublicKey::EcdsaP256(public_key))
+}
+
+fn rsa_public_key(
+    modulus_bytes: List<Int>,
+    exponent_bytes: List<Int>,
+) -> Result<PublicKey, String> {
+    let n = bi_from_bytes_be(modulus_bytes)
+    let e = bi_from_bytes_be(exponent_bytes)
+    let bits = bi_bit_len(n)
+    if bits < 512 {
+        return Result::Err("sig: RSA modulus too small (at least 512 bits for a key object)")
+    }
+    if bi_is_zero(n) || bi_limb(n, 0) % 2 == 0 {
+        return Result::Err("sig: RSA modulus must be odd")
+    }
+    if bi_is_zero(e) || bi_cmp(e, bi_from_int(3)) < 0 || bi_bit(e, 0) != 1 {
+        return Result::Err("sig: RSA public exponent must be odd and at least 3")
+    }
+    return Result::Ok(PublicKey::Rsa(modulus_bytes, exponent_bytes))
+}
+
+fn tls_scheme_ecdsa_secp256r1_sha256() -> Int {
+    return 1027
+}
+
+fn tls_scheme_ed25519() -> Int {
+    return 2055
+}
+
+fn tls_scheme_rsa_pss_rsae_sha256() -> Int {
+    return 2052
+}
+
+fn tls_scheme_rsa_pss_pss_sha256() -> Int {
+    return 2057
+}
+
+fn tls_scheme_rsa_pkcs1_sha256() -> Int {
+    return 1025
+}
+
+fn tls_sig_scheme_supported(scheme: Int) -> Bool {
+    return scheme == 1027 || scheme == 2055 || scheme == 2052 || scheme == 2057 || scheme == 1025
+}
+
+fn tls_sig_scheme_name(scheme: Int) -> String {
+    if scheme == 1027 {
+        return "ecdsa_secp256r1_sha256"
+    }
+    if scheme == 2055 {
+        return "ed25519"
+    }
+    if scheme == 2052 {
+        return "rsa_pss_rsae_sha256"
+    }
+    if scheme == 2057 {
+        return "rsa_pss_pss_sha256"
+    }
+    if scheme == 1025 {
+        return "rsa_pkcs1_sha256"
+    }
+    return "unsupported"
+}
+
+/// Verify a TLS 1.3 signature with the SignatureScheme code point, the public
+/// key and the signed bytes (for CertificateVerify, the RFC 8446 section 4.4.3
+/// input built by std::tls). Rejects any scheme not in the five supported here
+/// and rejects a key type that does not match the scheme.
+fn verify_dispatched(
+    scheme: Int,
+    public_key: PublicKey,
+    signed_bytes: List<Int>,
+    signature: List<Int>,
+) -> Result<Bool, String> {
+    if scheme == 1027 {
+        return match public_key {
+            PublicKey::EcdsaP256(key) => ecdsa_p256_verify_sha256(key, signed_bytes, signature),
+            PublicKey::Ed25519(_) => Result::Err(
+                "sig: public key type does not match ecdsa_secp256r1_sha256",
+            ),
+            PublicKey::Rsa(_, _) => Result::Err(
+                "sig: public key type does not match ecdsa_secp256r1_sha256",
+            ),
+        }
+    }
+    if scheme == 2055 {
+        return match public_key {
+            PublicKey::Ed25519(key) => ed25519_verify(key, signed_bytes, signature),
+            PublicKey::EcdsaP256(_) => Result::Err("sig: public key type does not match ed25519"),
+            PublicKey::Rsa(_, _) => Result::Err("sig: public key type does not match ed25519"),
+        }
+    }
+    if scheme == 2052 || scheme == 2057 {
+        return match public_key {
+            PublicKey::Rsa(modulus, exponent) => rsa_pss_verify_sha256(
+                modulus,
+                exponent,
+                signed_bytes,
+                signature,
+            ),
+            PublicKey::Ed25519(_) => Result::Err("sig: public key type does not match RSA-PSS"),
+            PublicKey::EcdsaP256(_) => Result::Err("sig: public key type does not match RSA-PSS"),
+        }
+    }
+    if scheme == 1025 {
+        return match public_key {
+            PublicKey::Rsa(modulus, exponent) => rsa_pkcs1_verify_sha256(
+                modulus,
+                exponent,
+                signed_bytes,
+                signature,
+            ),
+            PublicKey::Ed25519(_) => Result::Err(
+                "sig: public key type does not match rsa_pkcs1_sha256",
+            ),
+            PublicKey::EcdsaP256(_) => Result::Err(
+                "sig: public key type does not match rsa_pkcs1_sha256",
+            ),
+        }
+    }
+    return Result::Err("sig: unsupported TLS signature scheme")
+}

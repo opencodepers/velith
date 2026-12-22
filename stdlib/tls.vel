@@ -1211,6 +1211,37 @@ fn decode_certificate_verify(bytes: List<Int>) -> Result<CertificateVerify, Stri
     return Result::Ok(CertificateVerify { algorithm: algorithm, signature: signature })
 }
 
+/// RFC 8446 section 4.4.3 CertificateVerify signed input for a 32-byte SHA-256
+/// transcript hash: 64 spaces (0x20), the context string, one 0x00 byte, then
+/// the transcript hash. The server and client helpers use the exact TLS 1.3
+/// context strings.
+fn certificate_verify_input(
+    transcript_hash: List<Int>,
+    context: String,
+) -> Result<List<Int>, String> {
+    if len(transcript_hash) != 32 {
+        return Result::Err("tls: CertificateVerify transcript hash must be 32 bytes (SHA-256)")
+    }
+    var out: List<Int> = []
+    var i = 0
+    while i < 64 {
+        push(out, 32)
+        i = i + 1
+    }
+    push_ascii(out, context)
+    push_u8(out, 0)
+    push_bytes(out, transcript_hash)
+    return Result::Ok(out)
+}
+
+fn server_certificate_verify_input(transcript_hash: List<Int>) -> Result<List<Int>, String> {
+    return certificate_verify_input(transcript_hash, "TLS 1.3, server CertificateVerify")
+}
+
+fn client_certificate_verify_input(transcript_hash: List<Int>) -> Result<List<Int>, String> {
+    return certificate_verify_input(transcript_hash, "TLS 1.3, client CertificateVerify")
+}
+
 fn encode_finished(fin: Finished) -> Result<List<Int>, String> {
     if len(fin.verify_data) != 32 {
         return Result::Err("tls: Finished verify_data must be 32 bytes (SHA-256)")

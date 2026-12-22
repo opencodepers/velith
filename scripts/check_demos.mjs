@@ -218,7 +218,7 @@ function load(name) {
   const cryptoHtml = readFileSync(join(root, "docs", "crypto.html"), "utf8");
   for (const needle of [
     "stdlib/crypto.vel", "demos/crypto.wasm", "pw-record", "sig-output", "not encryption", "not</strong> password-grade",
-    "No TLS", "No ChaCha20-Poly1305", "No certificate parsing", "No public-key signatures", "no TLS client yet",
+    "No TLS", "No ChaCha20-Poly1305", "No certificate parsing or trust store yet", "Public-key signatures live in std/sig", "no TLS client yet",
     "RFC 7748", "RFC 5869", "RFC 7914", "SP 800-38D", "TLS 1.3", "X25519", "AES-128-GCM", "AES-256-GCM",
     "HKDF-SHA256", "PBKDF2-HMAC-SHA256", "velith-pbkdf2-sha256$2000$", "legacy",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -233,16 +233,30 @@ function load(name) {
     checks++;
   }
   assert.ok(cryptoHtml.includes(`href="tls.html"`), "crypto.html links the TLS 1.3 page"); checks++;
+  assert.ok(cryptoHtml.includes(`href="signatures.html"`), "crypto.html links the signatures page"); checks++;
   assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes(`href="tls.html"`), "index rail links tls.html"); checks++;
+  assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes(`href="signatures.html"`), "index rail links signatures.html"); checks++;
   const tlsHtml = readFileSync(join(root, "docs", "tls.html"), "utf8");
   for (const needle of [
     "stdlib/tls.vel", "scripts/test_tls.mjs", "RFC 8448", "181", "message_hash", "fsm-step", "17030302a2",
-    "tls13 ", "P-256", "NO certificate parsing", "NO public-key signature verification", "NO trust store",
+    "tls13 ", "P-256", "NO certificate parsing", "NO signature wiring yet", "NO trust store",
     "NO https:// in std/http", "not safe to connect anywhere yet", "KeyUpdate", "close_notify", "record authentication failed",
+    "CertificateVerify input (v0.38.0)", "signatures.html",
   ]) {
     assert.ok(tlsHtml.includes(needle), `tls.html contains ${needle}`);
     checks++;
   }
+  const sigHtml = readFileSync(join(root, "docs", "signatures.html"), "utf8");
+  for (const needle of [
+    "stdlib/sig.vel", "scripts/test_sig.mjs", "RFC 8448", "249", "Ed25519", "ECDSA", "RSA-PSS", "PKCS#1",
+    "0x0403", "0x0807", "0x0804", "0x0809", "0x0401", "What a signature proves", "MAC cannot replace", "NO certificate parsing",
+    "NO trust store", "not safe to connect", "69 ms", "155 ms", "1024",
+  ]) {
+    assert.ok(sigHtml.includes(needle), `signatures.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(sigHtml.includes(`href="tls.html"`), "signatures.html links the TLS page"); checks++;
+  assert.ok(sigHtml.includes(`href="crypto.html"`), "signatures.html links the crypto page"); checks++;
 }
 
 // loader helpers

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.37.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.38.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -219,6 +219,20 @@ from one codebase.
 > verification, no trust store, no P-256 ECDH, and no `https://` in `std/http`.
 > The phone-width fix lets `.tool-head .label` wrap on narrow screens and
 > `check_site.mjs` now fails a nowrap label/meta without a narrow override.
+> v0.38 adds public-key signature verification in `std/sig` on C and Wasm,
+> all in pure Velith: Ed25519 (RFC 8032), ECDSA P-256 with SHA-256 (DER and
+> raw r||s), RSA-PSS with SHA-256 and salt 32, and RSA PKCS#1 v1.5 with
+> SHA-256; P-256 key agreement (RFC 5903); strict TLS SignatureScheme dispatch
+> for 0x0403, 0x0807, 0x0804, 0x0809 and 0x0401; and the RFC 8446 section 4.4.3
+> CertificateVerify input helper in `std/tls` (64 spaces + label + 0x00 +
+> 32-byte transcript hash). `std/crypto` adds SHA-512 and HMAC-SHA512.
+> `npm run test:sig` checks 249 assertions on native and Wasm, including the
+> RFC 8448 section 3 CertificateVerify signature against the public key in the
+> RFC's certificate bytes, plus negative tests for every algorithm.
+> `docs/signatures.html` explains what a signature proves and why a MAC cannot
+> replace it, with worked accepted/tampered examples and measured timings.
+> Honest status: no certificate parsing, no trust store, no handshake wiring,
+> and not safe to connect anywhere yet.
 > Syntax and features can change before v1.0.
 
 ## Get started in five minutes
@@ -505,7 +519,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.37.0)
+## What works today (v0.38.0)
 
 - Cryptography (v0.36): `std/crypto` (`stdlib/crypto.vel`) is pure Velith on
   C and Wasm for SHA-256 (`sha256`, `sha256_hex`, `sha256_bytes_hex`),
@@ -532,11 +546,15 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `velith-pbkdf2-sha256$2000$salt$hash`; the old v0.35
   `velith-sha256$1000$...` format is legacy; HMAC-SHA256 API request signer)
   and the native transcript in `examples/crypto/transcript.txt`. Velith is
-  still not a complete TLS client: v0.37 adds `std/tls` with the record layer
-  and handshake messages, but there is still no certificate parsing,
-  public-key signature verification or trust store, and `std/http` cannot do
-  HTTPS. No SHA-1, no Argon2/scrypt and no secure memory zeroing. See
-  `compiler/tests/v035.test.ts` and `compiler/tests/v036.test.ts`.
+  `std/crypto` also adds SHA-512 (`sha512`, `sha512_hex`, `sha512_bytes_hex`)
+  and HMAC-SHA512 (`hmac_sha512`, `hmac_sha512_hex`) in pure Velith, checked
+  by `npm run test:sig` against FIPS 180-4 boundaries and RFC 4231 cases.
+  Velith is still not a complete TLS client: v0.37 adds `std/tls` with the
+  record layer and handshake messages and v0.38 adds `std/sig` signature
+  verification, but there is still no certificate parsing, no trust store and
+  no handshake wiring, and `std/http` cannot do HTTPS. No SHA-1, no
+  Argon2/scrypt and no secure memory zeroing. See `compiler/tests/v035.test.ts`
+  and `compiler/tests/v036.test.ts`.
 - TLS 1.3 handshake layer (v0.37): `std/tls` (`stdlib/tls.vel`) is pure Velith
   on top of `std/crypto` with no network code: TLSCiphertext framing, inner
   content type and optional padding, nonce = IV XOR sequence, per-direction
@@ -554,11 +572,38 @@ title, then done items. Ids are 1-based and move down after `remove`.
   against RFC 8448 section 3 (simple 1-RTT) and section 5 (HelloRetryRequest),
   including byte-for-byte encrypted records, Finished for both sides and
   negative record tests. `docs/tls.html` shows the decoded trace and CSS state
-  machine. Not covered: certificate parsing, public-key signature
-  verification, trust store, P-256 ECDH (the HRR test supplies the RFC shared
-  secret), PSK resumption handshake, KeyUpdate state and AES-GCM usage limits,
-  socket integration and HTTPS in `std/http`; it is not safe to connect
-  anywhere yet. `compiler/tests/v037.test.ts` checks the docs and wiring.
+  machine. v0.38 adds `certificate_verify_input`, `server_certificate_verify_input`
+  and `client_certificate_verify_input` for the RFC 8446 section 4.4.3 signed
+  bytes, tested in `npm run test:sig`; Certificate and CertificateVerify stay
+  opaque in the codec. Not covered: certificate parsing, signature wiring
+  (verification itself is in `std/sig`), trust store, P-256 key_share wiring
+  (P-256 ECDH exists in `std/sig`), PSK resumption handshake, KeyUpdate state
+  and AES-GCM usage limits, socket integration and HTTPS in `std/http`; it is
+  not safe to connect anywhere yet. `compiler/tests/v037.test.ts` checks the
+  docs and wiring.
+- Signature verification (v0.38): `std/sig` (`stdlib/sig.vel`, import as
+  `std::sig`) is pure Velith on C and Wasm with big integers as little-endian
+  base-2^16 limbs and Montgomery multiplication for odd moduli. It verifies
+  Ed25519 (RFC 8032 section 5.1.7, tests 1, 2, 3 and a 1024-byte message, plus
+  rejection of bad lengths, non-canonical S/R, off-curve keys, small-order keys
+  and R and wrong messages), ECDSA P-256 over SHA-256 (RFC 6979 and NIST CAVP
+  vectors, strict DER or raw 64-byte r||s, negative r/s range and DER tests),
+  RSA-PSS with SHA-256 and salt 32, and RSA PKCS#1 v1.5 with SHA-256 (2048 and
+  3072-bit Node-generated keys, wrong padding/salt/message/tampered and
+  modulus below 2048 rejected). It adds P-256 scalar multiplication, public
+  key derivation, ECDH (RFC 5903) and point validation, the strict TLS
+  SignatureScheme allow-list (0x0403, 0x0807, 0x0804, 0x0809, 0x0401) with
+  `verify_dispatched`, and the RFC 8448 section 3 CertificateVerify check.
+  `npm run test:sig` (also in `npm test`) reports **249 checks** on native and
+  Wasm (124 outputs each) and prints per-operation timings (Ed25519 69 ms
+  native / 155 ms Wasm; ECDSA 57 / 117; P-256 ECDH 44 / 87; RSA-PSS 2048
+  18 / 38; RSA-PSS 3072 39 / 77; PKCS#1 2048 18 / 36). `docs/signatures.html`
+  has the plain-language explanation, worked vectors, TLS code points, timing
+  table and honest status. Limits: verification only (no signing), no X.509
+  parsing, no trust store, not wired into the handshake state machine, no
+  P-384/P-521 or SHA-384/512 schemes, no SHA-1, and the big-integer code is
+  not constant-time and must not be used for private-key operations.
+  `compiler/tests/v038.test.ts` checks the docs and wiring.
 - Network server loop (v0.34): `std/net::poll(fds, timeout_ms) ->
   Result<List<Int>, String>` waits on a list of socket descriptors and returns
   the readable ones; invalid sockets give `net::poll: invalid socket`, timeout
@@ -802,7 +847,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `SocketAddr`, `socket_addr`, `parse_addr` and `text()`. `poll(fds,
   timeout_ms)` returns the readable descriptors as `Result<List<Int>, String>`.
   On Wasm an import compiles and a call (including `poll`) gives E0401.
-- `std/crypto` (v0.36, C and Wasm, pure Velith; `random_bytes` native only):
+- `std/crypto` (v0.36, v0.38 adds SHA-512/HMAC-SHA512, C and Wasm, pure Velith; `random_bytes` native only):
   byte lists are `List<Int>` 0..255; `bytes_from_string`, `sha256`,
   `sha256_hex`, `sha256_bytes_hex`, `hmac_sha256`, `hmac_sha256_hex`,
   `constant_time_eq`, `base64_encode`, `base64_decode`, `hex_encode`,
@@ -812,8 +857,10 @@ title, then done items. Ids are 1-based and move down after `remove`.
   `hkdf_extract`/`hkdf_expand`/`hkdf_sha256` (RFC 5869),
   `pbkdf2_hmac_sha256` (RFC 7914) and `random_bytes(n) ->
   Result<List<Int>, String>` from the OS (`/dev/urandom`, limit 1 MiB).
-  Tested against FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D,
-  RFC 5869 and RFC 7914 vectors; limits: no TLS client by itself (no
+  Also `sha512`, `sha512_hex`, `sha512_bytes_hex`, `hmac_sha512` and
+  `hmac_sha512_hex` (tested in `npm run test:sig`). Tested against FIPS 180-4,
+  RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914
+  vectors; limits: no TLS client by itself (no
   certificate parsing, signature verification or trust store), no
   ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt.
 - `std/tls` (v0.37, C and Wasm, pure Velith on `std/crypto`, no network):
@@ -827,10 +874,22 @@ title, then done items. Ids are 1-based and move down after `remove`.
   (`encode_*`/`decode_*` for ClientHello, ServerHello, EncryptedExtensions,
   Certificate, CertificateVerify, Finished, NewSessionTicket, KeyUpdate),
   extension helpers and the transcript + HRR `message_hash` functions.
-  Tested by `npm run test:tls` against RFC 8448 (181 assertions). Limits: no
-  certificate parsing, no public-key signature verification, no trust store,
-  no P-256 ECDH, pre_shared_key decode stub only, no KeyUpdate key rotation
-  or AEAD usage limits, no sockets and no `https://` in `std/http`.
+  v0.38 adds `certificate_verify_input`, `server_certificate_verify_input`
+  and `client_certificate_verify_input`. Tested by `npm run test:tls` against
+  RFC 8448 (181 assertions), and the CertificateVerify input and signature
+  against RFC 8448 section 3 in `npm run test:sig`. Limits: no certificate
+  parsing, no signature wiring (verification is in `std/sig`), no trust store,
+  no P-256 key_share wiring, pre_shared_key decode stub only, no KeyUpdate key
+  rotation or AEAD usage limits, no sockets and no `https://` in `std/http`.
+- `std/sig` (v0.38, C and Wasm, pure Velith): `ed25519_verify`,
+  `p256_public_key_from_private`, `p256_ecdh`, `ecdsa_p256_verify_sha256`,
+  `ecdsa_p256_verify_digest`, `ecdsa_p256_verify_digest_rs`,
+  `rsa_pss_verify_sha256`, `rsa_pss_verify_sha256_salt`,
+  `rsa_pkcs1_verify_sha256`, `PublicKey` and constructors,
+  `tls_sig_scheme_supported`, `tls_sig_scheme_name`, `verify_dispatched`.
+  Tested by `npm run test:sig` (249 checks, native and Wasm). Limits:
+  verification only, no certificate parsing, no trust store, not constant-time
+  for private-key use.
 - `std/http` (v0.33/v0.34, native only, pure Velith): `Request`, `Response`,
   `Route`, `Server` and `ClientResponse`; request line/header/body parsing,
   method and path routing, response and JSON helpers, `srv.serve()` with a
@@ -1054,7 +1113,7 @@ pre-releases and package tests before publish are built since v0.25;
 writes compact JSON only; `std/net` and `std/http` are native only and have a
 single-threaded poll loop, bounded connections (64), a slowloris risk until
 the read timeout, no TLS, no async syntax, one request per connection, no
-HTTP/1.1 chunked bodies and no WebSockets; `std/crypto` has SHA-256,
+HTTP/1.1 chunked bodies and no WebSockets; `std/crypto` has SHA-256, SHA-512,
 HMAC-SHA256, constant-time compare, base64, hex and native-only
 `random_bytes`, but no TLS, no AES, no X25519, no certificate parsing, no
 public-key signatures, no SHA-1 and no password-grade KDF; Wasm linear memory does not shrink after collection
@@ -1096,6 +1155,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 
 - [Design system](docs/design-system.html)
 - [HTTP server walkthrough](docs/server.html)
+- [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)
 - [Specification index](docs/spec/README.md)
 - [Toolchain and `fmt`/`lint`/`test` rules](docs/spec/07-toolchain.md)

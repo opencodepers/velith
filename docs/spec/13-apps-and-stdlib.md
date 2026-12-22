@@ -215,9 +215,10 @@ with different seeds to get a sequence.
 
 ### Cryptography (`std::crypto`, v0.35, primitives v0.36, D-0059, D-0060)
 
-`std/crypto` (`stdlib/crypto.vel`) is pure Velith for SHA-256, HMAC-SHA256,
-base64, hex, constant-time comparison, X25519, AES-128/256-GCM, HKDF-SHA256
-and PBKDF2-HMAC-SHA256, so those functions run on C and Wasm. The byte type is
+`std/crypto` (`stdlib/crypto.vel`) is pure Velith for SHA-256, SHA-512,
+HMAC-SHA256, HMAC-SHA512, base64, hex, constant-time comparison, X25519,
+AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256, so those functions run
+on C and Wasm. The byte type is
 `List<Int>` with each value 0..255: `String` is UTF-8 text and there is no raw
 byte-string type, while `List<Int>` already works on both back ends and carries
 NUL and high bytes safely.
@@ -228,6 +229,8 @@ NUL and high bytes safely.
 | `sha256(bytes)` / `sha256_bytes_hex(bytes)` | `List<Int>` / `String` | SHA-256 of raw bytes, 32 bytes or lowercase hex |
 | `sha256_hex(text)` | `String` | SHA-256 of UTF-8 text as lowercase hex |
 | `hmac_sha256(key, message)` / `hmac_sha256_hex(key, message)` | `List<Int>` / `String` | HMAC-SHA256 over byte lists; keys over 64 bytes are hashed first |
+| `sha512(bytes)` / `sha512_bytes_hex(bytes)` / `sha512_hex(text)` | `List<Int>` / `String` | v0.38: SHA-512 of bytes or UTF-8 text, 64 bytes or lowercase hex (FIPS 180-4) |
+| `hmac_sha512(key, message)` / `hmac_sha512_hex(key, message)` | `List<Int>` / `String` | v0.38: HMAC-SHA512 over byte lists (RFC 4231); keys over 128 bytes are hashed first |
 | `constant_time_eq(a, b)` | `Bool` | Equal-length compare with no early exit; different lengths return false |
 | `base64_encode(data)` | `String` | Standard alphabet, always padded |
 | `base64_decode(text)` | `Result<List<Int>, String>` | Accepts padded or unpadded input; clear errors for bad characters, length, padding and non-zero trailing bits |
@@ -263,10 +266,55 @@ OS salt in `examples/crypto/transcript.txt`. The page says PBKDF2 at 2000
 iterations is a browser-demo cost, not password-grade like Argon2.
 
 Limits: these are primitives; the TLS 1.3 handshake layer is `std::tls`
-(v0.37). No certificate parsing, public-key signatures
-(Ed25519/ECDSA/RSA-PSS), trust store, ChaCha20-Poly1305 or stream cipher, no
+(v0.37) and public-key signature verification is `std::sig` (v0.38). No
+certificate parsing, trust store, ChaCha20-Poly1305 or stream cipher, no
 SHA-1, no Argon2/scrypt and no secure memory zeroing. `std/http` cannot do
 HTTPS.
+
+### Signature verification (`std::sig`, v0.38, D-0062)
+
+`std/sig` (`stdlib/sig.vel`) is pure Velith on C and Wasm, verification only,
+with no network and no private-key operations. Big integers are little-endian
+base-2^16 limbs with Montgomery multiplication for odd moduli (correctness
+first; not constant-time).
+
+- Ed25519: `ed25519_verify(public_key, message, signature)` follows RFC 8032
+  section 5.1.7. Malformed lengths, non-canonical keys or R, off-curve points,
+  S >= L and small-order public keys or R return `Err("sig: ...")`; a
+  well-formed signature over a different message returns `Ok(false)`.
+- P-256: `p256_public_key_from_private(private)`,
+  `p256_ecdh(private, peer_public)`, `p256_public_key(bytes)` and
+  `verify_dispatched`. Points are 65-byte uncompressed 0x04 with coordinates
+  below the field prime and on the curve; infinity, off-curve points and
+  scalars outside 1..n-1 are rejected. RFC 5903 ECDH vectors are checked.
+- ECDSA P-256: `ecdsa_p256_verify_sha256(public_key, message, signature)`
+  hashes with SHA-256 then calls `ecdsa_p256_verify_digest`; strict DER is
+  accepted (or raw 64-byte r||s, also `ecdsa_p256_verify_digest_rs`). DER
+  rejects bad tags, non-minimal or negative INTEGERs, long-form length and
+  trailing bytes; r and s must be in 1..n-1. RFC 6979 and NIST CAVP vectors
+  are checked.
+- RSA: `rsa_pss_verify_sha256(n, e, message, signature)` uses PSS with salt 32
+  and MGF1-SHA256; `rsa_pss_verify_sha256_salt` rejects salt lengths other than
+  32. `rsa_pkcs1_verify_sha256` checks PKCS#1 v1.5 padding and SHA-256
+  DigestInfo. Moduli below 2048 bits, even moduli, exponents below 3 or even,
+  and representatives >= n are rejected. The test-only
+  `rsa_pss_verify_sha256_min_bits(..., 1024)` proves the RFC 8448 1024-bit
+  certificate signature; it is not a production policy.
+- Dispatch: `PublicKey` (Ed25519, EcdsaP256, Rsa) with
+  `ed25519_public_key`, `p256_public_key`, `rsa_public_key`;
+  `tls_sig_scheme_supported`/`tls_sig_scheme_name`;
+  `verify_dispatched(scheme, public_key, signed_bytes, signature)` accepts
+  only 0x0403 `ecdsa_secp256r1_sha256`, 0x0807 `ed25519`, 0x0804
+  `rsa_pss_rsae_sha256`, 0x0809 `rsa_pss_pss_sha256` and 0x0401
+  `rsa_pkcs1_sha256`, rejecting other code points and mismatched key types.
+
+Proof: `scripts/test_sig.mjs` (`npm run test:sig`, also in `npm test`) checks
+249 assertions on native and Wasm (124 outputs each), including the RFC 8448
+section 3 CertificateVerify signature against the public key in the RFC
+certificate bytes (scheme 0x0804; test-only min_bits 1024). `docs/signatures.html`
+shows worked examples, TLS code points, measured timings and honest status.
+Not covered: certificate parsing, trust store, handshake wiring, signing,
+P-384/P-521, SHA-384/512 schemes and SHA-1; not safe to connect anywhere.
 
 ### TLS 1.3 handshake layer (`std::tls`, v0.37, D-0061)
 
@@ -302,6 +350,12 @@ HTTPS.
   `transcript_message_hash` and `transcript_add_hello_retry_request` implement
   the RFC 8446 order including synthetic `message_hash`
   (`fe 00 00 20 || SHA-256(ClientHello1)`).
+- **CertificateVerify input (v0.38):** `certificate_verify_input`,
+  `server_certificate_verify_input` and `client_certificate_verify_input`
+  build 64 spaces + "TLS 1.3, server CertificateVerify" or "TLS 1.3, client
+  CertificateVerify" + one 0x00 + the 32-byte transcript hash (130 bytes);
+  other hash lengths are rejected. Certificate and CertificateVerify stay
+  opaque, and the handshake does not call `std::sig` yet.
 
 Proof: `scripts/test_tls.mjs` (`npm run test:tls`, also in `npm test`) runs
 181 checks against hard-coded RFC 8448 vectors (sections 3 and 5): simple
@@ -310,11 +364,11 @@ byte-for-byte encrypted handshake, NewSessionTicket, application_data and alert
 records, message/extension round-trips and negative tests (tampered ciphertext
 and tag, wrong sequence number, replay, wrong/missing inner type, truncated or
 trailing records, bad outer type/version, sequence exhaustion). Not covered and
-listed in `docs/tls.html`: P-256 ECDH computation (the HRR test supplies the
-RFC's published shared secret), P-384/P-521/ffdhe, PSK resumption/0-RTT,
-certificate parsing, public-key signature verification, trust store, KeyUpdate
-key rotation, AES-GCM per-key usage limits, sockets and `https://` in
-`std/http`. It is not safe to connect anywhere yet.
+listed in `docs/tls.html`: certificate parsing, signature wiring (verification
+is in `std::sig` v0.38), trust store, P-256 key_share wiring (P-256 ECDH is in
+`std::sig`), P-384/P-521/ffdhe, PSK resumption/0-RTT, KeyUpdate key rotation,
+AES-GCM per-key usage limits, sockets and `https://` in `std/http`. It is not
+safe to connect anywhere yet.
 
 ### TCP and HTTP (`std::net` and `std::http`, v0.33, poll loop v0.34)
 
