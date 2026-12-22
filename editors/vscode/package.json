@@ -2,7 +2,7 @@
   "name": "velith",
   "displayName": "Velith",
   "description": "Syntax highlighting, snippets and language server support for the Velith programming language.",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "publisher": "opencodepers",
   "license": "MIT",
   "engines": {

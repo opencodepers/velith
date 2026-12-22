@@ -10,6 +10,9 @@
 import std::json as json
 import std::net as net
 import std::time as time
+import std::crypto as c
+import std::io as io
+import std::tls_client as tc
 
 struct Request {
     method: String,
@@ -42,6 +45,18 @@ struct ClientResponse {
     status: Int,
     headers: Map<String, String>,
     body: String,
+    final_url: String,
+    redirects: Int,
+    cipher_suite: Int,
+    group: Int,
+    cert_subject: String,
+    cert_issuer: String,
+    chain_length: Int,
+    cert_sha256: String,
+    spki_sha256: String,
+    bytes_sent: Int,
+    bytes_received: Int,
+    elapsed_ms: Int,
 }
 
 fn empty_headers() -> Map<String, String> {
@@ -658,7 +673,25 @@ fn parse_response(raw: String) -> Result<ClientResponse, String> {
         }
         body = slice(body, 0, length)
     }
-    return Result::Ok(ClientResponse { status: status, headers: headers, body: body })
+    return Result::Ok(
+        ClientResponse {
+            status: status,
+            headers: headers,
+            body: body,
+            final_url: "",
+            redirects: 0,
+            cipher_suite: 0,
+            group: 0,
+            cert_subject: "",
+            cert_issuer: "",
+            chain_length: 0,
+            cert_sha256: "",
+            spki_sha256: "",
+            bytes_sent: 0,
+            bytes_received: 0,
+            elapsed_ms: 0,
+        },
+    )
 }
 
 fn read_response_raw(stream: Int) -> Result<String, String> {
@@ -759,4 +792,1252 @@ fn (resp: ClientResponse) header(name: String) -> String {
 
 fn (resp: ClientResponse) parse_json() -> Result<json::Json, String> {
     return json::parse_text(resp.body)
+}
+
+// ---- HTTPS client (v0.41) ----
+// Native builds only: this path uses std::tls_client over std::net. On Wasm the
+// compiler rejects those calls with E0401 (native target required). Certificate
+// verification is always on; there is no option to disable it. The trust store
+// is a PEM bundle (shipped bundle or a caller-supplied PEM/path). Pinning adds
+// a leaf certificate or SPKI SHA-256 check on top of normal verification.
+struct HttpsUrl {
+    scheme: String,
+    host: String,
+    port: Int,
+    path: String,
+    host_header: String,
+}
+
+struct HttpsOptions {
+    method: String,
+    headers: Map<String, String>,
+    body: String,
+    trust_store: String,
+    timeout_ms: Int,
+    follow_redirects: Bool,
+    max_redirects: Int,
+    max_response_bytes: Int,
+    pin_kind: String,
+    pin_sha256: String,
+    user_agent: String,
+}
+
+struct HttpsHead {
+    status: Int,
+    headers: Map<String, String>,
+}
+
+fn https_version() -> String {
+    return "0.41.0"
+}
+
+fn https_max_request_body() -> Int {
+    return 1048576
+}
+
+fn https_max_header_bytes() -> Int {
+    return 65536
+}
+
+fn https_default_bundle_path() -> Result<String, String> {
+    let from_env = trim(io::env("VELITH_CA_BUNDLE"))
+    if len(from_env) > 0 {
+        return Result::Ok(from_env)
+    }
+    let candidates = [
+        "stdlib/ca-bundle.pem",
+        "../stdlib/ca-bundle.pem",
+        "../../stdlib/ca-bundle.pem",
+    ]
+    var i = 0
+    while i < len(candidates) {
+        if io::file_exists(candidates[i]) {
+            return Result::Ok(candidates[i])
+        }
+        i = i + 1
+    }
+    let home = trim(io::env("HOME"))
+    if len(home) > 0 {
+        let installed = home + "/.velith/share/velith-" + https_version() + "/stdlib/ca-bundle.pem"
+        if io::file_exists(installed) {
+            return Result::Ok(installed)
+        }
+    }
+    return Result::Err(
+        "https: default CA bundle not found (looked for stdlib/ca-bundle.pem); set VELITH_CA_BUNDLE or pass a trust store path or PEM to https_get",
+    )
+}
+
+/// Load the shipped CA bundle. Callers can replace stdlib/ca-bundle.pem or
+/// point VELITH_CA_BUNDLE at a different file. Never uses compiled-in roots.
+fn https_default_trust_store() -> Result<String, String> {
+    let path = https_default_bundle_path()?
+    let text_res = io::read_file(path)
+    if text_res.is_err() {
+        let message = match text_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("https: could not read CA bundle `" + path + "`: " + message)
+    }
+    let text = match text_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    if len(trim(text)) == 0 {
+        return Result::Err("https: CA bundle `" + path + "` is empty")
+    }
+    return Result::Ok(text)
+}
+
+fn https_resolve_trust(value: String) -> Result<String, String> {
+    let text = trim(value)
+    if len(text) == 0 {
+        return Result::Err(
+            "https: trust store is empty; pass a PEM, a path, or use https_get_default with the shipped bundle",
+        )
+    }
+    if contains(text, "-----BEGIN CERTIFICATE-----") {
+        return Result::Ok(value)
+    }
+    if io::file_exists(text) {
+        let read_res = io::read_file(text)
+        if read_res.is_err() {
+            let message = match read_res {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return Result::Err("https: could not read trust store `" + text + "`: " + message)
+        }
+        let pem = match read_res {
+            Result::Ok(content) => content,
+            Result::Err(_) => "",
+        }
+        if len(trim(pem)) == 0 {
+            return Result::Err("https: trust store file `" + text + "` is empty")
+        }
+        return Result::Ok(pem)
+    }
+    return Result::Err(
+        "https: trust store is empty or not a readable file (no PEM block and no such path): " +
+            text,
+    )
+}
+
+/// Default HTTPS options: GET, shipped CA bundle, 15 s timeout, redirects on
+/// with limit 10, 4 MiB response cap, no pin.
+fn https_options(trust_store: String) -> HttpsOptions {
+    let headers: Map<String, String> = Map::new()
+    return HttpsOptions {
+        method: "GET",
+        headers: headers,
+        body: "",
+        trust_store: trust_store,
+        timeout_ms: 15000,
+        follow_redirects: true,
+        max_redirects: 10,
+        max_response_bytes: 4194304,
+        pin_kind: "spki",
+        pin_sha256: "",
+        user_agent: "velith/" + https_version(),
+    }
+}
+
+fn https_options_default() -> Result<HttpsOptions, String> {
+    let trust = https_default_trust_store()?
+    return Result::Ok(https_options(trust))
+}
+
+fn https_with_timeout(opts: HttpsOptions, timeout_ms: Int) -> HttpsOptions {
+    return HttpsOptions {
+        method: opts.method,
+        headers: opts.headers,
+        body: opts.body,
+        trust_store: opts.trust_store,
+        timeout_ms: timeout_ms,
+        follow_redirects: opts.follow_redirects,
+        max_redirects: opts.max_redirects,
+        max_response_bytes: opts.max_response_bytes,
+        pin_kind: opts.pin_kind,
+        pin_sha256: opts.pin_sha256,
+        user_agent: opts.user_agent,
+    }
+}
+
+fn https_with_redirects(
+    opts: HttpsOptions,
+    follow_redirects: Bool,
+    max_redirects: Int,
+) -> HttpsOptions {
+    return HttpsOptions {
+        method: opts.method,
+        headers: opts.headers,
+        body: opts.body,
+        trust_store: opts.trust_store,
+        timeout_ms: opts.timeout_ms,
+        follow_redirects: follow_redirects,
+        max_redirects: max_redirects,
+        max_response_bytes: opts.max_response_bytes,
+        pin_kind: opts.pin_kind,
+        pin_sha256: opts.pin_sha256,
+        user_agent: opts.user_agent,
+    }
+}
+
+fn https_with_max_response_bytes(opts: HttpsOptions, max_response_bytes: Int) -> HttpsOptions {
+    return HttpsOptions {
+        method: opts.method,
+        headers: opts.headers,
+        body: opts.body,
+        trust_store: opts.trust_store,
+        timeout_ms: opts.timeout_ms,
+        follow_redirects: opts.follow_redirects,
+        max_redirects: opts.max_redirects,
+        max_response_bytes: max_response_bytes,
+        pin_kind: opts.pin_kind,
+        pin_sha256: opts.pin_sha256,
+        user_agent: opts.user_agent,
+    }
+}
+
+fn https_with_user_agent(opts: HttpsOptions, user_agent: String) -> HttpsOptions {
+    return HttpsOptions {
+        method: opts.method,
+        headers: opts.headers,
+        body: opts.body,
+        trust_store: opts.trust_store,
+        timeout_ms: opts.timeout_ms,
+        follow_redirects: opts.follow_redirects,
+        max_redirects: opts.max_redirects,
+        max_response_bytes: opts.max_response_bytes,
+        pin_kind: opts.pin_kind,
+        pin_sha256: opts.pin_sha256,
+        user_agent: user_agent,
+    }
+}
+
+/// Enable pinning. kind is "spki" (SHA-256 of the leaf SubjectPublicKeyInfo
+/// DER) or "cert" (SHA-256 of the leaf certificate DER). Normal chain and
+/// hostname verification still runs; a mismatch refuses the connection.
+fn https_with_pin(opts: HttpsOptions, kind: String, sha256_hex: String) -> HttpsOptions {
+    return HttpsOptions {
+        method: opts.method,
+        headers: opts.headers,
+        body: opts.body,
+        trust_store: opts.trust_store,
+        timeout_ms: opts.timeout_ms,
+        follow_redirects: opts.follow_redirects,
+        max_redirects: opts.max_redirects,
+        max_response_bytes: opts.max_response_bytes,
+        pin_kind: lower(trim(kind)),
+        pin_sha256: trim(sha256_hex),
+        user_agent: opts.user_agent,
+    }
+}
+
+fn https_options_post(
+    opts: HttpsOptions,
+    headers: Map<String, String>,
+    body: String,
+) -> HttpsOptions {
+    return HttpsOptions {
+        method: "POST",
+        headers: headers,
+        body: body,
+        trust_store: opts.trust_store,
+        timeout_ms: opts.timeout_ms,
+        follow_redirects: opts.follow_redirects,
+        max_redirects: opts.max_redirects,
+        max_response_bytes: opts.max_response_bytes,
+        pin_kind: opts.pin_kind,
+        pin_sha256: opts.pin_sha256,
+        user_agent: opts.user_agent,
+    }
+}
+
+fn https_parse_url(url: String) -> Result<HttpsUrl, String> {
+    let text = trim(url)
+    let low = lower(text)
+    if starts_with(low, "http://") {
+        return Result::Err("https: http:// URLs are refused; only https:// is supported")
+    }
+    if !starts_with(low, "https://") {
+        return Result::Err("https: URL must start with https://")
+    }
+    let rest = slice(text, 8, len(text))
+    if len(rest) == 0 {
+        return Result::Err("https: URL has no host")
+    }
+    var authority = rest
+    var path = "/"
+    let slash = index_of(rest, "/")
+    let question = index_of(rest, "?")
+    if slash >= 0 {
+        authority = slice(rest, 0, slash)
+        path = slice(rest, slash, len(rest))
+    } else if question >= 0 {
+        let query = slice(rest, question, len(rest))
+        authority = slice(rest, 0, question)
+        path = "/" + query
+    }
+    let hash_pos = index_of(path, "#")
+    if hash_pos >= 0 {
+        path = slice(path, 0, hash_pos)
+    }
+    if len(authority) == 0 {
+        return Result::Err("https: URL has no host")
+    }
+    if contains(authority, "@") {
+        return Result::Err("https: userinfo in URLs is not supported")
+    }
+    if starts_with(authority, "[") {
+        return Result::Err("https: IPv6 literal hosts are not supported")
+    }
+    var host = authority
+    var port = 443
+    let colon = index_of(authority, ":")
+    if colon >= 0 {
+        host = slice(authority, 0, colon)
+        let port_text = slice(authority, colon + 1, len(authority))
+        let parsed = parse_int(port_text)
+        if parsed.is_err() {
+            return Result::Err("https: bad port `" + port_text + "`")
+        }
+        port = match parsed {
+            Result::Ok(value) => value,
+            Result::Err(_) => 0,
+        }
+        if port < 1 || port > 65535 {
+            return Result::Err("https: port out of range `" + port_text + "`")
+        }
+    }
+    if len(host) == 0 {
+        return Result::Err("https: URL has no host")
+    }
+    if contains(host, ":") {
+        return Result::Err("https: IPv6 literal hosts are not supported")
+    }
+    let normalized = lower(host)
+    var host_header = normalized
+    if port != 443 {
+        host_header = normalized + ":" + from_int(port)
+    }
+    return Result::Ok(
+        HttpsUrl {
+            scheme: "https",
+            host: normalized,
+            port: port,
+            path: path,
+            host_header: host_header,
+        },
+    )
+}
+
+fn https_format_url(url: HttpsUrl) -> String {
+    return "https://" + url.host_header + url.path
+}
+
+fn https_resolve_location(base: HttpsUrl, location: String) -> Result<HttpsUrl, String> {
+    let loc = trim(location)
+    if len(loc) == 0 {
+        return Result::Err("https: redirect Location header is empty")
+    }
+    let low = lower(loc)
+    if starts_with(low, "http://") {
+        return Result::Err("https: redirect to http:// refused (HTTPS downgrade)")
+    }
+    if starts_with(loc, "//") {
+        return https_parse_url("https:" + loc)
+    }
+    if starts_with(low, "https://") {
+        return https_parse_url(loc)
+    }
+    var new_path = loc
+    if !starts_with(loc, "/") {
+        var base_path = base.path
+        let q = index_of(base_path, "?")
+        if q >= 0 {
+            base_path = slice(base_path, 0, q)
+        }
+        var slash = -1
+        var i = 0
+        while i < len(base_path) {
+            if byte_at(base_path, i) == 47 {
+                slash = i
+            }
+            i = i + 1
+        }
+        let directory = slice(base_path, 0, slash + 1)
+        new_path = directory + loc
+    }
+    let hash_pos = index_of(new_path, "#")
+    if hash_pos >= 0 {
+        new_path = slice(new_path, 0, hash_pos)
+    }
+    return Result::Ok(
+        HttpsUrl {
+            scheme: "https",
+            host: base.host,
+            port: base.port,
+            path: new_path,
+            host_header: base.host_header,
+        },
+    )
+}
+
+fn https_find_header_end(buf: List<Int>) -> Int {
+    var i = 0
+    while i + 3 < len(buf) {
+        if buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn https_find_crlf(buf: List<Int>, start: Int) -> Int {
+    var i = start
+    while i + 1 < len(buf) {
+        if buf[i] == 13 && buf[i + 1] == 10 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn https_bytes_to_text(bytes: List<Int>, start: Int, end: Int) -> Result<String, String> {
+    var out = ""
+    var i = start
+    while i < end {
+        let b = bytes[i]
+        if b < 128 {
+            out = out + from_codepoint(b)
+            i = i + 1
+        } else if b >= 194 && b <= 223 {
+            if i + 1 >= end {
+                return Result::Err("https: truncated UTF-8 sequence in response")
+            }
+            let b1 = bytes[i + 1]
+            if b1 < 128 || b1 > 191 {
+                return Result::Err("https: invalid UTF-8 continuation byte in response")
+            }
+            out = out + from_codepoint((b - 192) * 64 + (b1 - 128))
+            i = i + 2
+        } else if b >= 224 && b <= 239 {
+            if i + 2 >= end {
+                return Result::Err("https: truncated UTF-8 sequence in response")
+            }
+            let b1 = bytes[i + 1]
+            let b2 = bytes[i + 2]
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 {
+                return Result::Err("https: invalid UTF-8 continuation byte in response")
+            }
+            if b == 224 && b1 < 160 {
+                return Result::Err("https: overlong UTF-8 sequence in response")
+            }
+            if b == 237 && b1 > 159 {
+                return Result::Err("https: UTF-8 surrogate code point in response")
+            }
+            out = out + from_codepoint((b - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128))
+            i = i + 3
+        } else if b >= 240 && b <= 244 {
+            if i + 3 >= end {
+                return Result::Err("https: truncated UTF-8 sequence in response")
+            }
+            let b1 = bytes[i + 1]
+            let b2 = bytes[i + 2]
+            let b3 = bytes[i + 3]
+            if b1 < 128 || b1 > 191 || b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+                return Result::Err("https: invalid UTF-8 continuation byte in response")
+            }
+            if b == 240 && b1 < 144 {
+                return Result::Err("https: overlong UTF-8 sequence in response")
+            }
+            if b == 244 && b1 > 143 {
+                return Result::Err("https: UTF-8 code point out of range in response")
+            }
+            let cp = (b - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+            out = out + from_codepoint(cp)
+            i = i + 4
+        } else {
+            return Result::Err("https: invalid UTF-8 leading byte in response")
+        }
+    }
+    return Result::Ok(out)
+}
+
+fn https_parse_head(text: String) -> Result<HttpsHead, String> {
+    let lines = split(replace(text, "\r\n", "\n"), "\n")
+    if len(lines) == 0 {
+        return Result::Err("https: bad status line: empty response")
+    }
+    let parts = split(trim(lines[0]), " ")
+    if len(parts) < 2 || !starts_with(parts[0], "HTTP/1.") || len(parts[1]) != 3 {
+        return Result::Err("https: bad status line `" + lines[0] + "`")
+    }
+    let parsed = parse_int(parts[1])
+    if parsed.is_err() {
+        return Result::Err("https: bad status line `" + lines[0] + "`")
+    }
+    let status = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => 0,
+    }
+    if status < 100 || status > 599 {
+        return Result::Err("https: bad status code `" + parts[1] + "`")
+    }
+    let headers_res = collect_headers(lines, 1)
+    if headers_res.is_err() {
+        let message = match headers_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("https: " + message)
+    }
+    let headers = match headers_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => empty_headers(),
+    }
+    return Result::Ok(HttpsHead { status: status, headers: headers })
+}
+
+fn https_parse_hex_size(text: String) -> Result<Int, String> {
+    var digits = trim(text)
+    let semi = index_of(digits, ";")
+    if semi >= 0 {
+        digits = trim(slice(digits, 0, semi))
+    }
+    if len(digits) == 0 {
+        return Result::Err("https: malformed chunked response (empty chunk size)")
+    }
+    var value = 0
+    var i = 0
+    while i < len(digits) {
+        let code = byte_at(digits, i)
+        var d = -1
+        if code >= 48 && code <= 57 {
+            d = code - 48
+        } else if code >= 97 && code <= 102 {
+            d = code - 87
+        } else if code >= 65 && code <= 70 {
+            d = code - 55
+        }
+        if d < 0 {
+            return Result::Err(
+                "https: malformed chunked response (bad chunk size `" + digits + "`)",
+            )
+        }
+        if value > 1048576 {
+            return Result::Err("https: malformed chunked response (chunk size too large)")
+        }
+        value = value * 16 + d
+        i = i + 1
+    }
+    return Result::Ok(value)
+}
+
+fn https_validate_pin_hex(value: String) -> Result<String, String> {
+    var out = ""
+    var i = 0
+    while i < len(value) {
+        let code = byte_at(value, i)
+        if code != 58 && code != 32 {
+            if code >= 48 && code <= 57 {
+                out = out + from_codepoint(code)
+            } else if code >= 97 && code <= 102 {
+                out = out + from_codepoint(code)
+            } else if code >= 65 && code <= 70 {
+                out = out + from_codepoint(code + 32)
+            } else {
+                return Result::Err("https: pin must be a SHA-256 hex digest")
+            }
+        }
+        i = i + 1
+    }
+    if len(out) != 64 {
+        return Result::Err("https: pin must be a 64-character SHA-256 hex digest")
+    }
+    return Result::Ok(out)
+}
+
+fn https_check_pin(conn: tc::TlsClientConnection, opts: HttpsOptions) -> Result<Bool, String> {
+    if len(trim(opts.pin_sha256)) == 0 {
+        return Result::Ok(true)
+    }
+    let kind = lower(trim(opts.pin_kind))
+    let expected = https_validate_pin_hex(opts.pin_sha256)?
+    var actual = ""
+    if kind == "spki" {
+        actual = conn.spki_sha256
+    } else if kind == "cert" {
+        actual = conn.cert_sha256
+    } else {
+        return Result::Err("https: pin kind must be `spki` or `cert`")
+    }
+    if lower(actual) != expected {
+        return Result::Err(
+            "https: certificate pin mismatch (" + kind + " expected " + expected + ", got " +
+                lower(actual) +
+                ")",
+        )
+    }
+    return Result::Ok(true)
+}
+
+fn https_validate_options(opts: HttpsOptions) -> Result<Bool, String> {
+    if opts.timeout_ms < 1 || opts.timeout_ms > 600000 {
+        return Result::Err("https: timeout_ms must be between 1 and 600000")
+    }
+    if opts.max_redirects < 0 || opts.max_redirects > 20 {
+        return Result::Err("https: max_redirects must be between 0 and 20")
+    }
+    if opts.max_response_bytes < 1 || opts.max_response_bytes > 8388608 {
+        return Result::Err("https: max_response_bytes must be between 1 and 8388608")
+    }
+    let pin = trim(opts.pin_sha256)
+    if len(pin) > 0 {
+        let kind = lower(trim(opts.pin_kind))
+        if kind != "spki" && kind != "cert" {
+            return Result::Err("https: pin kind must be `spki` or `cert`")
+        }
+        let checked = https_validate_pin_hex(pin)?
+    }
+    return Result::Ok(true)
+}
+
+fn https_build_request(
+    method: String,
+    url: HttpsUrl,
+    headers: Map<String, String>,
+    body: String,
+    opts: HttpsOptions,
+) -> Result<String, String> {
+    var out = method + " " + url.path + " HTTP/1.1\r\n"
+    out = out + "Host: " + url.host_header + "\r\n"
+    var has_user_agent = false
+    var has_accept = false
+    var has_accept_encoding = false
+    for name in headers.keys() {
+        let key = lower(trim(name))
+        let value = trim(headers.get_or(name, ""))
+        if contains(key, "\r") || contains(key, "\n") || contains(value, "\r") ||
+            contains(value, "\n") {
+            return Result::Err("https: header contains CR or LF")
+        }
+        if len(key) == 0 {
+            return Result::Err("https: empty header name")
+        }
+        if key != "host" && key != "connection" && key != "content-length" &&
+            key != "transfer-encoding" {
+            out = out + key + ": " + value + "\r\n"
+            if key == "user-agent" {
+                has_user_agent = true
+            }
+            if key == "accept" {
+                has_accept = true
+            }
+            if key == "accept-encoding" {
+                has_accept_encoding = true
+            }
+        }
+    }
+    if !has_user_agent {
+        out = out + "User-Agent: " + opts.user_agent + "\r\n"
+    }
+    if !has_accept {
+        out = out + "Accept: */*\r\n"
+    }
+    if !has_accept_encoding {
+        out = out + "Accept-Encoding: identity\r\n"
+    }
+    let body_length = len(c::bytes_from_string(body))
+    if method == "POST" || body_length > 0 {
+        out = out + "Content-Length: " + from_int(body_length) + "\r\n"
+    }
+    out = out + "Connection: close\r\n\r\n"
+    out = out + body
+    return Result::Ok(out)
+}
+
+fn https_read_response(
+    conn: tc::TlsClientConnection,
+    opts: HttpsOptions,
+    start_ms: Int,
+    sent_bytes: Int,
+) -> Result<ClientResponse, String> {
+    var buf: List<Int> = []
+    var total_received = 0
+    var head_parsed = false
+    var status = 0
+    var headers: Map<String, String> = Map::new()
+    var header_end = 0
+    var chunked = false
+    var content_length = -1
+    var body_bytes: List<Int> = []
+    var body_done = false
+    var peer_closed = false
+    var chunk_state = 0
+    var chunk_pos = 0
+    var chunk_remaining = 0
+    var chunk_done = false
+    while !body_done {
+        let elapsed = time::now_ms - start_ms
+        if elapsed > opts.timeout_ms {
+            let closed = tc::tls_client_close(conn)
+            return Result::Err(
+                "https: request timed out after " + from_int(opts.timeout_ms) + " ms",
+            )
+        }
+        if !peer_closed {
+            let rec_res = tc::tls_client_receive(conn)
+            if rec_res.is_err() {
+                let message = match rec_res {
+                    Result::Ok(_) => "",
+                    Result::Err(error) => error,
+                }
+                let closed = tc::tls_client_close(conn)
+                if contains(lower(message), "timed out") {
+                    return Result::Err(
+                        "https: request timed out after " + from_int(opts.timeout_ms) + " ms",
+                    )
+                }
+                return Result::Err("https: TLS receive failed: " + message)
+            }
+            let chunk = match rec_res {
+                Result::Ok(value) => value,
+                Result::Err(_) => [],
+            }
+            if len(chunk) > 0 {
+                total_received = total_received + len(chunk)
+                var j = 0
+                while j < len(chunk) {
+                    push(buf, chunk[j])
+                    j = j + 1
+                }
+            } else if tc::tls_client_peer_closed(conn) {
+                peer_closed = true
+            }
+            if len(buf) > opts.max_response_bytes * 2 + 131072 {
+                let closed = tc::tls_client_close(conn)
+                return Result::Err(
+                    "https: response too large (limit " + from_int(opts.max_response_bytes) +
+                        " bytes)",
+                )
+            }
+        }
+        if !head_parsed {
+            let sep = https_find_header_end(buf)
+            if sep >= 0 {
+                if sep > https_max_header_bytes() {
+                    let closed = tc::tls_client_close(conn)
+                    return Result::Err("https: response headers too large")
+                }
+                let head_res = https_bytes_to_text(buf, 0, sep)
+                if head_res.is_err() {
+                    let message = match head_res {
+                        Result::Ok(_) => "",
+                        Result::Err(error) => error,
+                    }
+                    let closed = tc::tls_client_close(conn)
+                    return Result::Err(message)
+                }
+                let head_text = match head_res {
+                    Result::Ok(value) => value,
+                    Result::Err(_) => "",
+                }
+                let parsed_res = https_parse_head(head_text)
+                if parsed_res.is_err() {
+                    let message = match parsed_res {
+                        Result::Ok(_) => "",
+                        Result::Err(error) => error,
+                    }
+                    let closed = tc::tls_client_close(conn)
+                    return Result::Err(message)
+                }
+                let head = match parsed_res {
+                    Result::Ok(value) => value,
+                    Result::Err(_) => HttpsHead { status: 0, headers: empty_headers() },
+                }
+                status = head.status
+                headers = head.headers
+                header_end = sep + 4
+                head_parsed = true
+                if contains(lower(headers.get_or("transfer-encoding", "")), "chunked") {
+                    chunked = true
+                    chunk_pos = header_end
+                } else if headers.contains("content-length") {
+                    let cl_text = trim(headers.get_or("content-length", ""))
+                    let cl_res = parse_int(cl_text)
+                    if cl_res.is_err() {
+                        let closed = tc::tls_client_close(conn)
+                        return Result::Err("https: bad content-length header `" + cl_text + "`")
+                    }
+                    content_length = match cl_res {
+                        Result::Ok(value) => value,
+                        Result::Err(_) => -1,
+                    }
+                    if content_length < 0 {
+                        let closed = tc::tls_client_close(conn)
+                        return Result::Err("https: bad content-length header `" + cl_text + "`")
+                    }
+                    if content_length > opts.max_response_bytes {
+                        let closed = tc::tls_client_close(conn)
+                        return Result::Err(
+                            "https: response too large (Content-Length " + from_int(content_length) +
+                                " exceeds limit " +
+                                from_int(opts.max_response_bytes) +
+                                " bytes)",
+                        )
+                    }
+                    if content_length == 0 {
+                        body_done = true
+                    }
+                }
+            }
+        }
+        if head_parsed && !body_done {
+            if chunked {
+                var progress = true
+                while progress && !chunk_done {
+                    if chunk_state == 0 {
+                        let line_end = https_find_crlf(buf, chunk_pos)
+                        if line_end < 0 {
+                            progress = false
+                        } else {
+                            let size_res = https_bytes_to_text(buf, chunk_pos, line_end)
+                            if size_res.is_err() {
+                                let message = match size_res {
+                                    Result::Ok(_) => "",
+                                    Result::Err(error) => error,
+                                }
+                                let closed = tc::tls_client_close(conn)
+                                return Result::Err(message)
+                            }
+                            let size_text = match size_res {
+                                Result::Ok(value) => value,
+                                Result::Err(_) => "",
+                            }
+                            let hex_res = https_parse_hex_size(size_text)
+                            if hex_res.is_err() {
+                                let message = match hex_res {
+                                    Result::Ok(_) => "",
+                                    Result::Err(error) => error,
+                                }
+                                let closed = tc::tls_client_close(conn)
+                                return Result::Err(message)
+                            }
+                            let size = match hex_res {
+                                Result::Ok(value) => value,
+                                Result::Err(_) => 0,
+                            }
+                            chunk_pos = line_end + 2
+                            if size == 0 {
+                                chunk_state = 4
+                            } else {
+                                if len(body_bytes) + size > opts.max_response_bytes {
+                                    let closed = tc::tls_client_close(conn)
+                                    return Result::Err(
+                                        "https: response too large (chunked body exceeds limit " +
+                                            from_int(opts.max_response_bytes) +
+                                            " bytes)",
+                                    )
+                                }
+                                chunk_remaining = size
+                                chunk_state = 1
+                            }
+                        }
+                    } else if chunk_state == 1 {
+                        let available = len(buf) - chunk_pos
+                        if available <= 0 {
+                            progress = false
+                        } else {
+                            var take = chunk_remaining
+                            if available < take {
+                                take = available
+                            }
+                            var k = 0
+                            while k < take {
+                                push(body_bytes, buf[chunk_pos + k])
+                                k = k + 1
+                            }
+                            chunk_pos = chunk_pos + take
+                            chunk_remaining = chunk_remaining - take
+                            if chunk_remaining == 0 {
+                                chunk_state = 2
+                            }
+                        }
+                    } else if chunk_state == 2 {
+                        if len(buf) - chunk_pos < 2 {
+                            progress = false
+                        } else {
+                            if buf[chunk_pos] != 13 || buf[chunk_pos + 1] != 10 {
+                                let closed = tc::tls_client_close(conn)
+                                return Result::Err(
+                                    "https: malformed chunked response (missing CRLF after chunk data)",
+                                )
+                            }
+                            chunk_pos = chunk_pos + 2
+                            chunk_state = 0
+                        }
+                    } else if chunk_state == 4 {
+                        let line_end = https_find_crlf(buf, chunk_pos)
+                        if line_end < 0 {
+                            progress = false
+                        } else {
+                            if line_end == chunk_pos {
+                                chunk_pos = line_end + 2
+                                chunk_done = true
+                            } else {
+                                chunk_pos = line_end + 2
+                            }
+                        }
+                    }
+                }
+                if chunk_done {
+                    body_done = true
+                }
+            } else if content_length >= 0 {
+                let available = len(buf) - header_end
+                if available >= content_length {
+                    var k = 0
+                    while k < content_length {
+                        push(body_bytes, buf[header_end + k])
+                        k = k + 1
+                    }
+                    body_done = true
+                } else if peer_closed {
+                    let closed = tc::tls_client_close(conn)
+                    return Result::Err(
+                        "https: response body ended early (got " + from_int(available) + " of " +
+                            from_int(content_length) +
+                            " bytes)",
+                    )
+                }
+            } else {
+                let available = len(buf) - header_end
+                if available > opts.max_response_bytes {
+                    let closed = tc::tls_client_close(conn)
+                    return Result::Err(
+                        "https: response too large (limit " + from_int(opts.max_response_bytes) +
+                            " bytes)",
+                    )
+                }
+                if peer_closed {
+                    var k = 0
+                    while k < available {
+                        push(body_bytes, buf[header_end + k])
+                        k = k + 1
+                    }
+                    body_done = true
+                }
+            }
+        }
+        if peer_closed && !body_done {
+            if !head_parsed {
+                let closed = tc::tls_client_close(conn)
+                return Result::Err("https: connection closed before response headers")
+            }
+            if chunked && !chunk_done {
+                let closed = tc::tls_client_close(conn)
+                return Result::Err("https: connection closed before end of chunked response")
+            }
+            if content_length >= 0 {
+                let available = len(buf) - header_end
+                if available < content_length {
+                    let closed = tc::tls_client_close(conn)
+                    return Result::Err(
+                        "https: response body ended early (got " + from_int(available) + " of " +
+                            from_int(content_length) +
+                            " bytes)",
+                    )
+                }
+            }
+        }
+    }
+    let elapsed_ms = time::now_ms - start_ms
+    let body_res = https_bytes_to_text(body_bytes, 0, len(body_bytes))
+    let closed = tc::tls_client_close(conn)
+    if body_res.is_err() {
+        let message = match body_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let body = match body_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    return Result::Ok(
+        ClientResponse {
+            status: status,
+            headers: headers,
+            body: body,
+            final_url: "",
+            redirects: 0,
+            cipher_suite: conn.cipher_suite,
+            group: conn.group,
+            cert_subject: conn.cert_subject,
+            cert_issuer: conn.cert_issuer,
+            chain_length: conn.chain_length,
+            cert_sha256: conn.cert_sha256,
+            spki_sha256: conn.spki_sha256,
+            bytes_sent: sent_bytes,
+            bytes_received: total_received,
+            elapsed_ms: elapsed_ms,
+        },
+    )
+}
+
+fn https_single(
+    url: HttpsUrl,
+    method: String,
+    headers: Map<String, String>,
+    body: String,
+    opts: HttpsOptions,
+    trust_pem: String,
+    start_ms: Int,
+) -> Result<ClientResponse, String> {
+    let tls_opts = tc::tls_client_options(
+        url.host,
+        url.port,
+        url.host,
+        trust_pem,
+        [],
+        time::now_secs,
+        300,
+        opts.timeout_ms,
+    )
+    let conn_res = tc::tls_client_connect(tls_opts)
+    if conn_res.is_err() {
+        let message = match conn_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        let low = lower(message)
+        if contains(low, "timed out") || contains(low, "timeout") {
+            return Result::Err(
+                "https: request timed out after " + from_int(opts.timeout_ms) + " ms: " + message,
+            )
+        }
+        return Result::Err("https: TLS failure: " + message)
+    }
+    let conn = match conn_res {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err("https: TLS failure: " + message)?,
+    }
+    let pin_res = https_check_pin(conn, opts)
+    if pin_res.is_err() {
+        let message = match pin_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        let closed = tc::tls_client_close(conn)
+        return Result::Err(message)
+    }
+    let req_res = https_build_request(method, url, headers, body, opts)
+    if req_res.is_err() {
+        let message = match req_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        let closed = tc::tls_client_close(conn)
+        return Result::Err(message)
+    }
+    let request = match req_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    let sent_bytes = len(c::bytes_from_string(request))
+    let send_res = tc::tls_client_send_text(conn, request)
+    if send_res.is_err() {
+        let message = match send_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        let closed = tc::tls_client_close(conn)
+        return Result::Err("https: TLS send failed: " + message)
+    }
+    let resp_res = https_read_response(conn, opts, start_ms, sent_bytes)
+    if resp_res.is_err() {
+        let message = match resp_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let resp = match resp_res {
+        Result::Ok(value) => value,
+        Result::Err(message) => Result::Err(message)?,
+    }
+    return Result::Ok(
+        ClientResponse {
+            status: resp.status,
+            headers: resp.headers,
+            body: resp.body,
+            final_url: https_format_url(url),
+            redirects: 0,
+            cipher_suite: resp.cipher_suite,
+            group: resp.group,
+            cert_subject: resp.cert_subject,
+            cert_issuer: resp.cert_issuer,
+            chain_length: resp.chain_length,
+            cert_sha256: resp.cert_sha256,
+            spki_sha256: resp.spki_sha256,
+            bytes_sent: resp.bytes_sent,
+            bytes_received: resp.bytes_received,
+            elapsed_ms: resp.elapsed_ms,
+        },
+    )
+}
+
+/// Make an HTTPS request. method is GET or POST. headers are lowercased on the
+/// wire; Host, Content-Length, Connection and Transfer-Encoding are managed by
+/// the client. trust_store is PEM text or a path; pass "" to get a clear empty
+/// trust store error. Use https_get_default for the shipped CA bundle.
+fn https_request(
+    method: String,
+    url_text: String,
+    headers: Map<String, String>,
+    body: String,
+    opts: HttpsOptions,
+) -> Result<ClientResponse, String> {
+    let verb = upper(trim(method))
+    if verb != "GET" && verb != "POST" {
+        return Result::Err("https: only GET and POST are supported (got `" + method + "`)")
+    }
+    let body_size = len(c::bytes_from_string(body))
+    if body_size > https_max_request_body() {
+        return Result::Err(
+            "https: request body too large (" + from_int(body_size) + " bytes; limit " +
+                from_int(https_max_request_body()) +
+                " bytes)",
+        )
+    }
+    let valid_res = https_validate_options(opts)
+    if valid_res.is_err() {
+        let message = match valid_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let trust_pem = https_resolve_trust(opts.trust_store)?
+    let start_ms = time::now_ms
+    var current_url = https_parse_url(url_text)?
+    var current_method = verb
+    var current_body = body
+    var redirects = 0
+    var done = false
+    while !done {
+        let single = https_single(
+            current_url,
+            current_method,
+            headers,
+            current_body,
+            opts,
+            trust_pem,
+            start_ms,
+        )?
+        let is_redirect = single.status == 301 || single.status == 302 || single.status == 303 ||
+            single.status == 307 ||
+            single.status == 308
+        if opts.follow_redirects && is_redirect && single.headers.contains("location") {
+            if redirects >= opts.max_redirects {
+                return Result::Err(
+                    "https: too many redirects (limit " + from_int(opts.max_redirects) + ")",
+                )
+            }
+            let location = single.headers.get_or("location", "")
+            current_url = https_resolve_location(current_url, location)?
+            redirects = redirects + 1
+            if single.status == 301 || single.status == 302 || single.status == 303 {
+                if current_method == "POST" {
+                    current_method = "GET"
+                    current_body = ""
+                }
+            }
+        } else {
+            done = true
+            return Result::Ok(
+                ClientResponse {
+                    status: single.status,
+                    headers: single.headers,
+                    body: single.body,
+                    final_url: https_format_url(current_url),
+                    redirects: redirects,
+                    cipher_suite: single.cipher_suite,
+                    group: single.group,
+                    cert_subject: single.cert_subject,
+                    cert_issuer: single.cert_issuer,
+                    chain_length: single.chain_length,
+                    cert_sha256: single.cert_sha256,
+                    spki_sha256: single.spki_sha256,
+                    bytes_sent: single.bytes_sent,
+                    bytes_received: single.bytes_received,
+                    elapsed_ms: time::now_ms - start_ms,
+                },
+            )
+        }
+    }
+    return Result::Err("https: request ended without a response")
+}
+
+/// GET with a caller-supplied trust store (PEM text or path).
+fn https_get(url: String, trust_store: String) -> Result<ClientResponse, String> {
+    let opts = https_options(trust_store)
+    let headers: Map<String, String> = Map::new()
+    return https_request("GET", url, headers, "", opts)
+}
+
+/// GET using the shipped CA bundle (or VELITH_CA_BUNDLE).
+fn https_get_default(url: String) -> Result<ClientResponse, String> {
+    let opts = https_options_default()?
+    let headers: Map<String, String> = Map::new()
+    return https_request("GET", url, headers, "", opts)
+}
+
+/// GET with a specific leaf SPKI or certificate SHA-256 pin on top of normal
+/// trust and hostname verification.
+fn https_get_pinned(
+    url: String,
+    trust_store: String,
+    kind: String,
+    sha256_hex: String,
+) -> Result<ClientResponse, String> {
+    let opts = https_with_pin(https_options(trust_store), kind, sha256_hex)
+    let headers: Map<String, String> = Map::new()
+    return https_request("GET", url, headers, "", opts)
+}
+
+fn https_get_default_pinned(
+    url: String,
+    kind: String,
+    sha256_hex: String,
+) -> Result<ClientResponse, String> {
+    let opts = https_with_pin(https_options_default()?, kind, sha256_hex)
+    let headers: Map<String, String> = Map::new()
+    return https_request("GET", url, headers, "", opts)
+}
+
+/// POST with headers and body using a caller-supplied trust store.
+fn https_post(
+    url: String,
+    headers: Map<String, String>,
+    body: String,
+    trust_store: String,
+) -> Result<ClientResponse, String> {
+    let opts = https_options_post(https_options(trust_store), headers, body)
+    return https_request("POST", url, headers, body, opts)
+}
+
+fn https_post_default(
+    url: String,
+    headers: Map<String, String>,
+    body: String,
+) -> Result<ClientResponse, String> {
+    let opts = https_options_post(https_options_default()?, headers, body)
+    return https_request("POST", url, headers, body, opts)
 }

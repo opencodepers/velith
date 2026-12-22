@@ -218,7 +218,7 @@ function load(name) {
   const cryptoHtml = readFileSync(join(root, "docs", "crypto.html"), "utf8");
   for (const needle of [
     "stdlib/crypto.vel", "demos/crypto.wasm", "pw-record", "sig-output", "not encryption", "not</strong> password-grade",
-    "No TLS", "No ChaCha20-Poly1305", "X.509 parsing and chain verification live in std/x509", "Public-key signatures live in std/sig", "no https:// in std/http",
+    "HTTPS in std/http since v0.41.0", "stdlib/ca-bundle.pem", "No ChaCha20-Poly1305", "X.509 parsing and chain verification live in std/x509", "Public-key signatures live in std/sig",
     "RFC 7748", "RFC 5869", "RFC 7914", "SP 800-38D", "TLS 1.3", "X25519", "AES-128-GCM", "AES-256-GCM",
     "HKDF-SHA256", "PBKDF2-HMAC-SHA256", "velith-pbkdf2-sha256$2000$", "legacy",
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -236,12 +236,24 @@ function load(name) {
   assert.ok(cryptoHtml.includes(`href="signatures.html"`), "crypto.html links the signatures page"); checks++;
   assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes(`href="tls.html"`), "index rail links tls.html"); checks++;
   assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes(`href="signatures.html"`), "index rail links signatures.html"); checks++;
+  assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes(`href="https.html"`), "index rail links https.html"); checks++;
+  const httpsHtml = readFileSync(join(root, "docs", "https.html"), "utf8");
+  for (const needle of [
+    "stdlib/ca-bundle.pem", "scripts/update_ca_bundle.mjs", "curl.se/ca/cacert.pem", "VELITH_CA_BUNDLE",
+    "https_get", "https_get_default", "--pin-spki", "Example Domain", "api.github.com", "expired.badssl.com",
+    "wrong.host.badssl.com", "self-signed.badssl.com", "untrusted-root.badssl.com", "tls-v1-2.badssl.com",
+    "no HTTP/2", "no P-384/P-521", "no revocation", "no IPv6 host names", "no proxy support", "no cookie jar",
+    "https://github.com/opencodepers/velith/blob/main/examples/https-get/transcript.txt", `href="tls.html"`, `href="index.html"`,
+  ]) {
+    assert.ok(httpsHtml.includes(needle), `https.html contains ${needle}`);
+    checks++;
+  }
   const tlsHtml = readFileSync(join(root, "docs", "tls.html"), "utf8");
   for (const needle of [
     "stdlib/tls.vel", "scripts/test_tls.mjs", "RFC 8448", "181", "message_hash", "fsm-step", "17030302a2",
-    "tls13 ", "P-256", "NO https:// in std/http", "KeyUpdate", "close_notify", "record authentication failed",
+    "tls13 ", "P-256", "HTTPS in std/http with live public tests", "KeyUpdate", "close_notify", "record authentication failed",
     "CertificateVerify input (v0.39.0)", "signatures.html", "X.509 certificates (v0.39.0", "std/x509", "313",
-    "std/tls_client", "stdlib/tls_client.vel", "scripts/test_tls_client.mjs", "test:tlsclient", "152", "0x1301", "0x001d",
+    "std/tls_client", "stdlib/tls_client.vel", "scripts/test_tls_client.mjs", "test:tlsclient", "252", "0x1301", "0x001d",
     "rsa_pss_rsae_sha256", "ecdsa_secp256r1_sha256", "ed25519", "velith tls 1.3 interop ok", "tampered Certificate",
     "HelloRetryRequest requested unsupported group", "E0401", "not a general-purpose TLS client", "examples/tls-client/transcript.txt",
   ]) {

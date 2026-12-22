@@ -6,7 +6,8 @@
 // response, and checks failure cases: empty trust store, wrong hostname,
 // expired certificate, TLS 1.2-only server (no downgrade), close mid-handshake,
 // plaintext alert, tampered encrypted Certificate record in flight, and an
-// unsupported HelloRetryRequest group.
+// HelloRetryRequest for P-256 (secp256r1) success, unsupported HelloRetryRequest
+// group (P-384) and KeyUpdate send/receive plus automatic rekey.
 // Run from the compiler folder: npm run test:tlsclient
 // or from the repository root: node scripts/test_tls_client.mjs
 // Wasm-only runs skip cleanly; the script also checks that building
@@ -114,6 +115,7 @@ fn main() {
     let trust_path = arg_or(args, 2, "")
     let unix_time = parse_or(arg_or(args, 3, "1798761600"), 1798761600)
     let trust_der_hex = arg_or(args, 4, "")
+    let op = arg_or(args, 5, "default")
     var trust = ""
     var trust_der: List<Int> = []
     if len(trust_der_hex) > 0 {
@@ -145,7 +147,33 @@ fn main() {
     print("issuer=" + conn.cert_issuer)
     print("alpn=" + conn.alpn)
     print("handshake_complete=" + to_string(conn.handshake_complete))
-    let request = "GET / HTTP/1.1\\r\\nHost: " + server_name + "\\r\\nConnection: close\\r\\n\\r\\n"
+    print("chain_length=" + from_int(conn.chain_length))
+    print("cert_sha256=" + conn.cert_sha256)
+    print("spki_sha256=" + conn.spki_sha256)
+    if op == "keyupdate" {
+        let ku_res = tc::tls_client_key_update(conn, true)
+        if ku_res.is_err() {
+            print("ERR=" + match ku_res { Result::Ok(_) => "", Result::Err(e) => e })
+            let closed = tc::tls_client_close(conn)
+            return
+        }
+    }
+    var request = "GET / HTTP/1.1\\r\\nHost: " + server_name + "\\r\\nConnection: close\\r\\n\\r\\n"
+    if op == "rekey" {
+        let limit_res = tc::tls_client_set_rekey_limit(conn, 2)
+        if limit_res.is_err() {
+            print("ERR=" + match limit_res { Result::Ok(_) => "", Result::Err(e) => e })
+            let closed = tc::tls_client_close(conn)
+            return
+        }
+        var pad = ""
+        var pi = 0
+        while pi < 40000 {
+            pad = pad + "A"
+            pi = pi + 1
+        }
+        request = "GET / HTTP/1.1\\r\\nHost: " + server_name + "\\r\\nX-Pad: " + pad + "\\r\\nConnection: close\\r\\n\\r\\n"
+    }
     let sent_res = tc::tls_client_send_text(conn, request)
     if sent_res.is_err() {
         print("ERR=" + match sent_res { Result::Ok(_) => "", Result::Err(e) => e })
@@ -165,6 +193,9 @@ fn main() {
     print("records_sent=" + from_int(tc::tls_client_records_sent(conn)))
     print("records_received=" + from_int(tc::tls_client_records_received(conn)))
     print("response=" + trim(replace(bytes_text(resp), "\\r\\n", " | ")))
+    print("key_updates_sent=" + from_int(tc::tls_client_key_updates_sent(conn)))
+    print("key_updates_received=" + from_int(tc::tls_client_key_updates_received(conn)))
+    print("rekey_limit=" + from_int(tc::tls_client_rekey_limit(conn)))
     let close_res = tc::tls_client_close(conn)
     if close_res.is_err() {
         print("ERR=" + match close_res { Result::Ok(_) => "", Result::Err(e) => e })
@@ -228,13 +259,15 @@ async function closeServer(server, sockets) {
   });
 }
 
-async function startTlsServer({ mode, minVersion = "TLSv1.3", maxVersion = "TLSv1.3", response = true }) {
+async function startTlsServer({ mode, minVersion = "TLSv1.3", maxVersion = "TLSv1.3", response = true, ecdhCurve = undefined }) {
   const cert = readFileSync(path.join(certDir, `chain-${mode}.pem`));
   const key = readFileSync(path.join(certDir, `leaf-${mode}.key`));
+  const serverOptions = { cert, key, minVersion, maxVersion, ALPNProtocols: ["http/1.1"] };
+  if (ecdhCurve) serverOptions.ecdhCurve = ecdhCurve;
   const sockets = new Set();
   const sessions = [];
   const errors = [];
-  const server = tls.createServer({ cert, key, minVersion, maxVersion, ALPNProtocols: ["http/1.1"] }, (socket) => {
+  const server = tls.createServer(serverOptions, (socket) => {
     sockets.add(socket);
     const session = {
       protocol: typeof socket.getProtocol === "function" ? socket.getProtocol() : "",
@@ -406,18 +439,18 @@ async function main() {
   check(wasmMessage.includes("E0401"), "Wasm build of std/tls_client gives E0401");
   check(/native/i.test(wasmMessage) && /TLS networking/i.test(wasmMessage), "Wasm E0401 says TLS networking needs native");
 
-  async function successCase(label, { mode, serverName, expectedSig, trustDer = false, expectSni = "" }) {
-    const srv = await startTlsServer({ mode });
+  async function successCase(label, { mode, serverName, expectedSig, trustDer = false, expectSni = "", expectedGroup = "0x001d", op = "default", hrr = false }) {
+    const srv = await startTlsServer({ mode, ecdhCurve: hrr ? "prime256v1" : undefined });
     allServers.push(srv);
     try {
       const args = trustDer
-        ? [String(srv.port), serverName, "", String(TEST_TIME), rootDerHex]
-        : [String(srv.port), serverName, rootPemPath, String(TEST_TIME)];
+        ? [String(srv.port), serverName, "", String(TEST_TIME), rootDerHex, op]
+        : [String(srv.port), serverName, rootPemPath, String(TEST_TIME), "", op];
       const r = await runClient(exe, args);
       checkEqual(r.status, 0, `${label}: client exit status`);
       check(r.stdout.includes("suite="), `${label}: client completed a session (stdout: ${r.stdout.trim()})`);
       checkEqual(r.map.get("suite"), "0x1301", `${label}: negotiated TLS_AES_128_GCM_SHA256`);
-      checkEqual(r.map.get("group"), "0x001d", `${label}: negotiated X25519`);
+      checkEqual(r.map.get("group"), expectedGroup, `${label}: negotiated expected group`);
       checkEqual(r.map.get("sig"), expectedSig, `${label}: CertificateVerify scheme`);
       checkEqual(r.map.get("subject"), "CN=localhost", `${label}: server certificate subject`);
       checkEqual(r.map.get("issuer"), "CN=Velith Interop Intermediate", `${label}: server certificate issuer`);
@@ -425,6 +458,17 @@ async function main() {
       checkEqual(r.map.get("handshake_complete"), "true", `${label}: handshake marked complete`);
       checkEqual(r.map.get("peer_closed"), "true", `${label}: server close_notify received`);
       checkEqual(r.map.get("close"), "ok", `${label}: client close_notify sent`);
+      checkEqual(r.map.get("chain_length"), "2", `${label}: chain length reported`);
+      check(/^[0-9a-f]{64}$/.test(r.map.get("cert_sha256") ?? ""), `${label}: leaf certificate SHA-256 reported`);
+      check(/^[0-9a-f]{64}$/.test(r.map.get("spki_sha256") ?? ""), `${label}: leaf SPKI SHA-256 reported`);
+      if (op === "keyupdate") {
+        check(Number(r.map.get("key_updates_sent") ?? 0) >= 1, `${label}: client sent a KeyUpdate`);
+        check(Number(r.map.get("key_updates_received") ?? 0) >= 1, `${label}: client processed server KeyUpdate`);
+      }
+      if (op === "rekey") {
+        check(Number(r.map.get("key_updates_sent") ?? 0) >= 2, `${label}: automatic rekey sent KeyUpdate before limit`);
+        checkEqual(r.map.get("rekey_limit"), "2", `${label}: custom rekey limit reported`);
+      }
       const response = r.map.get("response") ?? "";
       check(response.startsWith("HTTP/1.1 200 OK"), `${label}: HTTP status line in decrypted response`);
       check(response.includes(MARKER), `${label}: marker in decrypted response body`);
@@ -489,7 +533,10 @@ async function main() {
   {
     const srv = await startTlsServer({ mode: "rsa" });
     allServers.push(srv);
-    await failureCase("empty trust store", [String(srv.port), "localhost", "", String(TEST_TIME)], ["trust store is empty"]);
+      await successCase("hrr-p256", { mode: "rsa", serverName: "localhost", expectedSig: "rsa_pss_rsae_sha256 0x0804", expectSni: "localhost", expectedGroup: "0x0017", hrr: true });
+  await successCase("keyupdate", { mode: "rsa", serverName: "localhost", expectedSig: "rsa_pss_rsae_sha256 0x0804", expectSni: "localhost", op: "keyupdate" });
+  await successCase("rekey", { mode: "rsa", serverName: "localhost", expectedSig: "rsa_pss_rsae_sha256 0x0804", expectSni: "localhost", op: "rekey" });
+await failureCase("empty trust store", [String(srv.port), "localhost", "", String(TEST_TIME)], ["trust store is empty"]);
     checkEqual(srv.sessions.length, 0, "empty trust store: no TLS session completed");
     await srv.close();
   }
@@ -547,23 +594,46 @@ async function main() {
     await relay.close();
     await srv.close();
   }
-  // 8. HelloRetryRequest for an unsupported group (P-256) gives a clear Err.
+  // 8. HelloRetryRequest for an unsupported group (P-384) gives a clear Err.
   {
     const raw = await startRawServer((socket) => {
       let received = Buffer.alloc(0);
+      let sent = false;
       socket.on("data", (chunk) => {
         received = Buffer.concat([received, chunk]);
-        if (received.length > 5) {
+        if (!sent && received.length > 5) {
           const len = received.readUInt16BE(3);
           if (received.length >= 5 + len) {
+            sent = true;
             const sid = extractClientHelloSessionId(received);
-            socket.write(buildClientHelloHrr(sid, 0x0017));
+            socket.write(buildClientHelloHrr(sid, 0x0018));
           }
         }
       });
     });
     allServers.push(raw);
-    await failureCase("HelloRetryRequest unsupported group", [String(raw.port), "localhost", rootPemPath, String(TEST_TIME)], ["HelloRetryRequest", "unsupported group", "0x0017"]);
+    await failureCase("HelloRetryRequest unsupported group", [String(raw.port), "localhost", rootPemPath, String(TEST_TIME)], ["HelloRetryRequest", "unsupported group", "0x0018"]);
+    await raw.close();
+  }
+  // 9. HelloRetryRequest for a group already offered in key_share (X25519) is refused.
+  {
+    const raw = await startRawServer((socket) => {
+      let received = Buffer.alloc(0);
+      let sent = false;
+      socket.on("data", (chunk) => {
+        received = Buffer.concat([received, chunk]);
+        if (!sent && received.length > 5) {
+          const len = received.readUInt16BE(3);
+          if (received.length >= 5 + len) {
+            sent = true;
+            const sid = extractClientHelloSessionId(received);
+            socket.write(buildClientHelloHrr(sid, 0x001d));
+          }
+        }
+      });
+    });
+    allServers.push(raw);
+    await failureCase("HelloRetryRequest already offered group", [String(raw.port), "localhost", rootPemPath, String(TEST_TIME)], ["HelloRetryRequest", "already offered", "0x001d"]);
     await raw.close();
   }
 }
@@ -590,4 +660,4 @@ if (failures.length > 0) {
   for (const f of failures) console.error("  - " + f);
   process.exit(1);
 }
-console.log(`tls_client interop tests passed: ${checks} checks (real Node TLS 1.3 servers: RSA-PSS, ECDSA P-256, Ed25519, IPv4 SAN, DER trust store; failures: empty trust, wrong host, expired, TLS 1.2 refused, close mid-handshake, alert, tampered Certificate record, HRR unsupported group; Wasm E0401)`);
+console.log(`tls_client interop tests passed: ${checks} checks (real Node TLS 1.3 servers: RSA-PSS, ECDSA P-256, Ed25519, IPv4 SAN, DER trust store; failures: empty trust, wrong host, expired, TLS 1.2 refused, close mid-handshake, alert, tampered Certificate record, HRR P-256 success, HRR unsupported and already-offered groups, KeyUpdate and auto rekey; Wasm E0401)`);

@@ -63,7 +63,7 @@ fn main() {
 
 test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.40.0");
+  assert.equal(pkg.version, "0.41.0");
   assert.equal(pkg.scripts["test:sig"], "node ../scripts/test_sig.mjs");
   assert.match(pkg.scripts.test, /test_sig\.mjs/);
 
@@ -118,7 +118,7 @@ test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   assert.ok(index.includes('href="signatures.html"'), "index rail links signatures.html");
 
   const readme = read("README.md");
-  for (const needle of ["v0.40.0", "std/sig", "test:sig", "249", "docs/signatures.html", "SHA-512"]) {
+  for (const needle of ["v0.41.0", "std/sig", "test:sig", "249", "docs/signatures.html", "SHA-512"]) {
     assert.ok(readme.includes(needle), `README contains ${needle}`);
   }
   assert.match(read("CHANGELOG.md"), /## \[0\.38\.0\] - 2026-12-22/);
@@ -139,7 +139,7 @@ test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   }
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.40.0");
+  assert.equal(builtData.version, "0.41.0");
   const cryptoEntry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "stdlib/sig.vel"));
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "scripts/test_sig.mjs"));
