@@ -82,11 +82,11 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
     assert.ok(serveLower.includes(needle), `serve.ts contains ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.66.0");
+  assert.equal(pkg.version, "0.67.0");
   assert.ok(pkg.scripts["test:serve"] === "node ../scripts/test_serve.mjs", "package.json has test:serve");
   assert.ok(pkg.scripts.test.includes("test_serve.mjs"), "npm test includes test_serve.mjs");
   const driver = read("compiler/src/driver.ts");
-  assert.ok(driver.includes('VERSION = "0.66.0"'), "driver VERSION is 0.48.0");
+  assert.ok(driver.includes('VERSION = "0.67.0"'), "driver VERSION is 0.48.0");
 
   const style = read("docs/style.css");
   assert.ok(style.includes(".tool-page .code-block code"), "style.css has a more specific code-block code colour");
@@ -98,7 +98,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
 
   const servePage = read("docs/serve.html");
   for (const needle of [
-    "v0.66.0",
+    "v0.67.0",
     "velith serve . --port 8443 --tls --gzip",
     "--no-index",
     "--cors",
@@ -128,7 +128,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
     assert.ok(read(rel).includes("serve.html"), `${rel} links serve.html`);
   }
   const hs = read("docs/https-server.html");
-  assert.ok(hs.includes("v0.66.0"), "https-server page is v0.48.0");
+  assert.ok(hs.includes("v0.67.0"), "https-server page is v0.48.0");
   assert.ok(hs.includes("Keep-alive is the default now"), "https-server page explains keep-alive");
   assert.ok(!hs.includes("one request per connection, blocking connections"), "https-server page no longer says one request per connection");
 
@@ -152,7 +152,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   }
 
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.66.0"), "README is v0.48.0");
+  assert.ok(readme.includes("v0.67.0"), "README is v0.48.0");
   assert.ok(readme.includes("velith serve") && readme.includes("127 checks"), "README documents velith serve and tests");
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.43.0] - 2026-12-22"), "CHANGELOG has 0.43.0 section");
@@ -160,7 +160,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   assert.ok(tasks.includes("v0.43.0 keep-alive"), "TASKS records v0.43 work");
   assert.ok(tasks.includes("Release v0.43.0"), "TASKS records Release v0.43.0");
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-23 (v0.66.0)"), "PROGRESS is v0.44.0");
+  assert.ok(progress.includes("Last update: 2026-12-23 (v0.67.0)"), "PROGRESS is v0.44.0");
   assert.ok(progress.includes("v0.43.0: keep-alive"), "PROGRESS records v0.43 work");
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0067:"), "DECISIONS records D-0067");
@@ -186,9 +186,9 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   }
 
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.66.0"), "built-data.js version is 0.48.0");
+  assert.ok(builtData.includes("0.67.0"), "built-data.js version is 0.48.0");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.66.0"), "start page is v0.48.0");
+  assert.ok(start.includes("v0.67.0"), "start page is v0.48.0");
 
   // The CLI rejects the Wasm target for serve with E0401.
   const serveWasm = spawnSync(process.execPath, ["compiler/src/cli.ts", "serve", "--wasm", root], { cwd: root, encoding: "utf8", timeout: 15000 });

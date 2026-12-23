@@ -4464,3 +4464,71 @@ Reason: honest benchmark reporting and a second real graphics demo show
 that Velith itself (not only page JavaScript) can draw and animate 3D-ish
 interactive content, within the 390 px width constraint.
 
+## D-0125: WebGL 1 API shape (`web::gl_*`) (v0.67.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `compiler/src/web.ts`,
+`compiler/src/checker.ts`, `compiler/src/codegen_wasm.ts`,
+`demos/velith.js`, `docs/velith.js`, `scripts/check_demos.mjs`,
+`docs/spec/39-webgl.md` and its mirror.
+
+Decision: add a small WebGL 1 module to `web` named `web::gl_*` rather than a
+new module, so the existing Wasm-only rule and native E0401 diagnostic apply
+unchanged. The API is function-based with integer handles:
+`gl_context(canvas) -> Int` (`0` when WebGL is unavailable),
+`gl_compile_shader(ctx, kind, source) -> Result<Int, String>`,
+`gl_link_program(ctx, vs, fs) -> Result<Int, String>`, `gl_use_program`,
+`gl_attrib_location`, `gl_vertex_attrib`, `gl_buffer`, `gl_upload_floats`,
+`gl_upload_indices`, `gl_uniform_vec3`, `gl_uniform_mat4`,
+`gl_draw_triangles`, `gl_draw_indexed`, `gl_draw_lines`, `gl_depth_test`,
+`gl_clear_color`, `gl_clear`, `gl_resize` and `gl_polygon_offset`.
+`gl_resize` reads CSS size times device pixel ratio and sets the canvas
+backing store and `gl.viewport`. Shader and link failures are values, not
+panics: the JS host builds a `Result<Int, String>` enum in linear memory
+(tag `0` + `i64` payload for `Ok`, tag `1` + string pointer for `Err`) with
+the `getShaderInfoLog`/`getProgramInfoLog` text, and deletes failed objects.
+`gl_vertex_attrib` takes the buffer explicitly because WebGL 1 has no vertex
+array objects and the cube demo switches between a solid interleaved buffer
+and a wireframe position buffer. `gl_polygon_offset` is included so a depth-
+tested wire overlay can sit on shaded faces without z-fighting.
+
+Reason: the features requested (context, shader compile/link with error text,
+vec/mat uniforms, float/index uploads, triangles and indexed triangles, depth
+test, clear colour, DPR resize) map one-to-one to WebGL 1 calls and stay
+small enough to check against a stub; integer handles follow the existing
+`Node`/canvas style in `web`.
+
+Honest limits: WebGL 1 only, no textures/framebuffers/VAOs/instancing,
+Uint16 indices only, no explicit buffer disposal, no context-loss handling,
+host-created Result values are for immediate `match` handling. Real GPU
+compilation, pixels and fps are browser-only and not asserted by the stub.
+
+## D-0126: Pure-Velith mat4 helpers and WebGL lit cube demo (v0.67.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `stdlib/mat4.vel`,
+`compiler/src/modules.ts`, `demos/gl.vel`, `docs/gl.html`,
+`docs/style.css`, `docs/built-data.js`, `scripts/built_data.mjs`,
+`scripts/check_demos.mjs`, `scripts/doc_counts.mjs` and
+`compiler/tests/v067.test.ts`.
+
+Decision: ship the vector and matrix helpers as `stdlib/mat4.vel` in pure
+Velith (no `web` imports), so they compile and run on C and Wasm and are
+tested on both. Matrices are `List<Float>` of 16 values in column-major
+order; helpers are `mat4_identity`, `mat4_perspective` (radians),
+`mat4_look_at`, `mat4_rotate` (Rodrigues about any axis), `mat4_rotate_x/y/z`,
+`mat4_mul`, plus `Vec3` and `vec3_*` functions. The demo `demos/gl.vel` uses
+two programs (lit solid with `a_pos`/`a_normal` and `u_model`/`u_mvp`/
+`u_light`/`u_color`; flat wire with `a_pos`, `u_mvp`, `u_color`), 24
+interleaved cube vertices (stride 24), 36 indices, 24 wire line vertices,
+Lambert plus a small rim term, depth test and polygon offset, pointer drag,
+idle spin, Pause/Reset and ms/fps/vertex readout. Shader sources are Velith
+functions with escaped braces (`\{`, `\}`). `check_demos` drives `gl.wasm`
+against a stub WebGL context at 390×300 CSS DPR 2 and checks calls, uniforms,
+draw counts, drag, pause, reset, stats, HTML/CSS and a compiled probe for
+shader/link `Result::Err` text. `compiler/tests/v067.test.ts` checks the
+matrix helpers against hard-coded known values on C and Wasm. `doc_counts`
+moves demos 1282 -> 1348 and Node tests 364 -> 367.
+
+Reason: users should not have to write matrix maths or JavaScript geometry
+code to get a 3D object on screen, and a stub plus C/Wasm matrix tests give
+honest automated coverage without claiming GPU or frame-rate measurements
+that need a real browser.

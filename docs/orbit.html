@@ -93,7 +93,7 @@
             <li><b>Pointer control:</b> <code>web::on(canvas, "pointermove", ...)</code> with <code>web::canvas_pointer_x/y</code> sets the target yaw and pitch. When the pointer leaves, the cube drifts on its own.</li>
             <li>Pause stops state updates and still redraws; Reset returns to the starting corner view.</li>
           </ul>
-          <p class="app-hint">Honest limits today: 2D canvas only. No WebGL, no shaders, no depth buffer and no hidden-face removal: back edges are drawn first and dimmed, then the point cloud, then the front edges. The flat lists and projection fit a 390 px screen.</p>
+          <p class="app-hint">Honest limits for this page: 2D canvas only. No WebGL, no shaders, no depth buffer and no hidden-face removal here: back edges are drawn first and dimmed, then the point cloud, then the front edges. The flat lists and projection fit a 390 px screen. WebGL has a separate module and demo on <a href="gl.html">the WebGL lit cube page</a>.</p>
         </aside>
       </div>
 

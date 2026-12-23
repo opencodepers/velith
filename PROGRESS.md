@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.66.0).
+Last update: 2026-12-23 (v0.67.0).
 
 ## Current phase
 
@@ -131,6 +131,15 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.67.0: WebGL module, mat4 helpers and lit cube demo
+
+- `web::gl_*` (Wasm only, native E0401): WebGL 1 context on a canvas, shader compile and program link returning `Result<Int, String>` with driver logs, attribute lookup and vertex attributes, buffers with float and Uint16 index uploads, vec3 and mat4 uniforms, indexed triangle, array triangle and line draws, depth test, clear colour and depth, DPR-aware `gl_resize`, polygon offset. Host code in `demos/velith.js` (copied to `docs/velith.js`); checker and Wasm import wiring updated for `Result<Int, String>`.
+- `stdlib/mat4.vel` pure-Velith vec3 and column-major mat4 helpers (`mat4_identity`, `mat4_perspective`, `mat4_look_at`, `mat4_rotate`, `mat4_rotate_x/y/z`, `mat4_mul`, `vec3_*`), added to the stdlib module list.
+- `demos/gl.vel` -> `docs/gl.html` / `docs/demos/gl.wasm`: lit shaded cube (24 vertices, 36 indices) plus wireframe overlay (24 line vertices) from two GLSL programs, pointer drag, idle auto-spin, Pause/Reset, measured ms/fps and `24 verts` readout, 390 px stage with existing rail/tokens, no external library.
+- Tests and checks: `compiler/tests/v067.test.ts` (matrix helpers on C and Wasm against known values, Wasm imports and native E0401, loader/pages/spec mirrors); `check_demos` stub WebGL block plus a compiled probe for shader/link `Result::Err` text; stub checks are not GPU measurements.
+- Docs/spec: chapter 39 + mirror, chapter 37 and README spec mirrors, `docs/gl.html`, links from index/built/canvas/flow, rebuilt `docs/built-data.js`, DECISIONS D-0125/D-0126, README/TASKS/CHANGELOG, version 0.67.0, Node tests 367, `check_demos` 1348.
+- Open: real browser GPU compilation, pixels, depth output, pointer input and fps are not verified in this environment; the stub and clock-only checks are honest about that.
 
 ### v0.66.0: List element assignment, faster particle loop and orbit demo
 

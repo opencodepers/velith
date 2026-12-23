@@ -6300,7 +6300,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   for (const op of WEB_FUNCTION_ORDER) {
     if (!webOps.has(op) || webSpecial.has(op)) continue;
     const spec = WEB_FUNCTIONS[op]!;
-    const val = (t: string): number => (t === "String" || t === "Bool" || t === "List<Int>" || t === "List<Float>" ? I32 : t === "Node" || t === "Int" ? I64 : t === "Float" ? F64 : 0);
+    const val = (t: string): number => (t === "String" || t === "Bool" || t === "List<Int>" || t === "List<Float>" || t === "Result<Int, String>" ? I32 : t === "Node" || t === "Int" ? I64 : t === "Float" ? F64 : 0);
     const params = spec.params.map(val);
     const results = spec.ret === "Unit" ? [] : [val(spec.ret)];
     addImport(webImportName(op), params, results);

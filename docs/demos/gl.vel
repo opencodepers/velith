@@ -1,0 +1,293 @@
+// gl: a lit, shaded rotating cube with a wireframe overlay drawn by Velith
+// through WebGL (v0.67). Geometry, matrices, shaders, draw calls, pointer
+// drag rotation, idle spin and the fps/vertex readout are all Velith Wasm.
+// Only the WebGL calls cross into the browser through the web::gl_* module.
+import web
+import std::math as math
+import std::mat4 as m
+
+fn solid_vs() -> String {
+    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nuniform mat4 u_model;\nuniform mat4 u_mvp;\nvarying vec3 v_normal;\nvoid main() \{\n    v_normal = mat3(u_model) * a_normal;\n    gl_Position = u_mvp * vec4(a_pos, 1.0);\n\}\n"
+}
+
+fn solid_fs() -> String {
+    return "precision mediump float;\nvarying vec3 v_normal;\nuniform vec3 u_light;\nuniform vec3 u_color;\nvoid main() \{\n    vec3 n = normalize(v_normal);\n    float d = max(dot(n, normalize(u_light)), 0.0);\n    float rim = pow(1.0 - max(dot(n, vec3(0.0, 0.0, 1.0)), 0.0), 2.0);\n    vec3 lit = u_color * (0.26 + 0.74 * d) + vec3(1.0, 0.95, 0.88) * rim * 0.22;\n    gl_FragColor = vec4(lit, 1.0);\n\}\n"
+}
+
+fn wire_vs() -> String {
+    return "attribute vec3 a_pos;\nuniform mat4 u_mvp;\nvoid main() \{\n    gl_Position = u_mvp * vec4(a_pos, 1.0);\n\}\n"
+}
+
+fn wire_fs() -> String {
+    return "precision mediump float;\nuniform vec3 u_color;\nvoid main() \{\n    gl_FragColor = vec4(u_color, 1.0);\n\}\n"
+}
+
+fn build_program(ctx: Int, vs_source: String, fs_source: String) -> Result<Int, String> {
+    return match web::gl_compile_shader(ctx, 0, vs_source) {
+        Result::Err(e) => Result::Err("vertex shader: " + e),
+        Result::Ok(vs) => match web::gl_compile_shader(ctx, 1, fs_source) {
+            Result::Err(e) => Result::Err("fragment shader: " + e),
+            Result::Ok(fs) => web::gl_link_program(ctx, vs, fs),
+        },
+    }
+}
+
+fn result_value(r: Result<Int, String>) -> Int {
+    return match r {
+        Result::Ok(v) => v,
+        Result::Err(_) => -1,
+    }
+}
+
+fn result_error(r: Result<Int, String>) -> String {
+    return match r {
+        Result::Ok(_) => "",
+        Result::Err(e) => e,
+    }
+}
+
+fn push_cube_vertex(
+    data: List<Float>,
+    x: Float,
+    y: Float,
+    z: Float,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+) {
+    push(data, x)
+    push(data, y)
+    push(data, z)
+    push(data, nx)
+    push(data, ny)
+    push(data, nz)
+}
+
+fn push_cube_face(
+    data: List<Float>,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+    ux: Float,
+    uy: Float,
+    uz: Float,
+    vx: Float,
+    vy: Float,
+    vz: Float,
+) {
+    let cx = nx
+    let cy = ny
+    let cz = nz
+    push_cube_vertex(data, cx - ux - vx, cy - uy - vy, cz - uz - vz, nx, ny, nz)
+    push_cube_vertex(data, cx + ux - vx, cy + uy - vy, cz + uz - vz, nx, ny, nz)
+    push_cube_vertex(data, cx + ux + vx, cy + uy + vy, cz + uz + vz, nx, ny, nz)
+    push_cube_vertex(data, cx - ux + vx, cy - uy + vy, cz - uz + vz, nx, ny, nz)
+}
+
+fn build_cube(vertices: List<Float>, indices: List<Int>, wire: List<Float>) {
+    push_cube_face(vertices, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    push_cube_face(vertices, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    var f = 0
+    while f < 6 {
+        let b = f * 4
+        push(indices, b)
+        push(indices, b + 1)
+        push(indices, b + 2)
+        push(indices, b)
+        push(indices, b + 2)
+        push(indices, b + 3)
+        f = f + 1
+    }
+    // 12 cube edges as 24 position-only vertices for the wireframe overlay.
+    push_edge(wire, -1.0, -1.0, -1.0, 1.0, -1.0, -1.0)
+    push_edge(wire, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0)
+    push_edge(wire, 1.0, 1.0, -1.0, -1.0, 1.0, -1.0)
+    push_edge(wire, -1.0, 1.0, -1.0, -1.0, -1.0, -1.0)
+    push_edge(wire, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0)
+    push_edge(wire, 1.0, -1.0, 1.0, 1.0, 1.0, 1.0)
+    push_edge(wire, 1.0, 1.0, 1.0, -1.0, 1.0, 1.0)
+    push_edge(wire, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0)
+    push_edge(wire, -1.0, -1.0, -1.0, -1.0, -1.0, 1.0)
+    push_edge(wire, 1.0, -1.0, -1.0, 1.0, -1.0, 1.0)
+    push_edge(wire, 1.0, 1.0, -1.0, 1.0, 1.0, 1.0)
+    push_edge(wire, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0)
+}
+
+fn push_edge(wire: List<Float>, ax: Float, ay: Float, az: Float, bx: Float, by: Float, bz: Float) {
+    push(wire, ax)
+    push(wire, ay)
+    push(wire, az)
+    push(wire, bx)
+    push(wire, by)
+    push(wire, bz)
+}
+
+fn set_status(text: String) {
+    web::set_text(web::by_id("gl-status"), text)
+}
+
+fn update_stats(cells: List<Float>, delta: Int) {
+    if cells[5] == 1.0 {
+        return
+    }
+    if delta > 0 {
+        if cells[6] <= 0.0 {
+            cells[6] = float(delta)
+        } else {
+            cells[6] = cells[6] * 0.88 + float(delta) * 0.12
+        }
+    }
+    let count = web::frame_count
+    if count - int(float(count) / 6.0) * 6 == 0 {
+        let ms = cells[6]
+        let fps = 1000.0 / ms
+        web::set_text(web::by_id("gl-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
+        web::set_text(web::by_id("gl-fps"), from_float(math::round(fps)))
+        web::set_text(web::by_id("gl-verts"), "24 verts")
+    }
+}
+
+fn main() {
+    let c = web::by_id("gl-canvas")
+    let ctx = web::gl_context(c)
+    if ctx == 0 {
+        set_status("WebGL is not available in this browser.")
+        return
+    }
+    web::gl_resize(ctx)
+    let solid_res = build_program(ctx, solid_vs(), solid_fs())
+    let solid = result_value(solid_res)
+    if solid < 0 {
+        set_status("Solid shader error: " + result_error(solid_res))
+        return
+    }
+    let wire_res = build_program(ctx, wire_vs(), wire_fs())
+    let wire_prog = result_value(wire_res)
+    if wire_prog < 0 {
+        set_status("Wire shader error: " + result_error(wire_res))
+        return
+    }
+    let vertices: List<Float> = []
+    let indices: List<Int> = []
+    let wire_data: List<Float> = []
+    build_cube(vertices, indices, wire_data)
+    let vbo = web::gl_buffer(ctx)
+    let ibo = web::gl_buffer(ctx)
+    let wbo = web::gl_buffer(ctx)
+    web::gl_upload_floats(ctx, vbo, vertices)
+    web::gl_upload_indices(ctx, ibo, indices)
+    web::gl_upload_floats(ctx, wbo, wire_data)
+    let solid_pos = web::gl_attrib_location(ctx, solid, "a_pos")
+    let solid_norm = web::gl_attrib_location(ctx, solid, "a_normal")
+    let wire_pos = web::gl_attrib_location(ctx, wire_prog, "a_pos")
+    // cells: 0 yaw, 1 pitch, 2 dragging, 3 last pointer x, 4 last pointer y,
+    // 5 paused, 6 smoothed frame ms, 7 clock ms.
+    let cells: List<Float> = [0.6, -0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    fn draw_frame(delta: Int) {
+        web::gl_resize(ctx)
+        let cw = float(web::canvas_css_width(c))
+        let ch = float(web::canvas_css_height(c))
+        var aspect = 1.0
+        if ch > 0.0 {
+            aspect = cw / ch
+        }
+        let proj = m::mat4_perspective(0.8726646259971648, aspect, 0.1, 100.0)
+        let view = m::mat4_look_at(
+            m::vec3(0.0, 0.0, 4.6),
+            m::vec3(0.0, 0.0, 0.0),
+            m::vec3(0.0, 1.0, 0.0),
+        )
+        let model = m::mat4_mul(m::mat4_rotate_y(cells[0]), m::mat4_rotate_x(cells[1]))
+        let mvp = m::mat4_mul(proj, m::mat4_mul(view, model))
+        web::gl_clear_color(ctx, 0.031, 0.031, 0.039, 1.0)
+        web::gl_clear(ctx)
+        web::gl_depth_test(ctx, true)
+        web::gl_polygon_offset(ctx, 1.0, 1.0)
+        web::gl_use_program(ctx, solid)
+        web::gl_uniform_mat4(ctx, solid, "u_mvp", mvp)
+        web::gl_uniform_mat4(ctx, solid, "u_model", model)
+        web::gl_uniform_vec3(ctx, solid, "u_light", 0.45, 0.75, 0.65)
+        web::gl_uniform_vec3(ctx, solid, "u_color", 0.95, 0.42, 0.20)
+        web::gl_vertex_attrib(ctx, vbo, solid_pos, 3, 24, 0)
+        web::gl_vertex_attrib(ctx, vbo, solid_norm, 3, 24, 12)
+        web::gl_draw_indexed(ctx, ibo, 36)
+        web::gl_use_program(ctx, wire_prog)
+        web::gl_uniform_mat4(ctx, wire_prog, "u_mvp", mvp)
+        web::gl_uniform_vec3(ctx, wire_prog, "u_color", 0.95, 0.94, 0.91)
+        web::gl_vertex_attrib(ctx, wbo, wire_pos, 3, 12, 0)
+        web::gl_draw_lines(ctx, 0, 24)
+        update_stats(cells, delta)
+    }
+    fn on_frame(delta: Int) {
+        if cells[5] == 0.0 {
+            var dt = float(delta) / 16.6667
+            if dt > 3.0 {
+                dt = 3.0
+            }
+            if dt < 0.0 {
+                dt = 0.0
+            }
+            cells[7] = cells[7] + float(delta)
+            if cells[2] == 0.0 {
+                cells[0] = cells[0] + dt * 0.0006
+                cells[1] = cells[1] + math::sin(cells[7] * 0.0003) * 0.0003
+            }
+        }
+        draw_frame(delta)
+    }
+    fn on_down(target: Node) {
+        cells[2] = 1.0
+        cells[3] = float(web::canvas_pointer_x(c))
+        cells[4] = float(web::canvas_pointer_y(c))
+        web::capture(c)
+    }
+    fn on_move(target: Node) {
+        if cells[2] == 1.0 {
+            let px = float(web::canvas_pointer_x(c))
+            let py = float(web::canvas_pointer_y(c))
+            cells[0] = cells[0] + (px - cells[3]) * 0.012
+            var pitch = cells[1] + (py - cells[4]) * 0.012
+            if pitch > 1.25 {
+                pitch = 1.25
+            }
+            if pitch < -1.25 {
+                pitch = -1.25
+            }
+            cells[1] = pitch
+            cells[3] = px
+            cells[4] = py
+        }
+    }
+    fn on_up(target: Node) {
+        cells[2] = 0.0
+    }
+    fn on_pause(target: Node) {
+        if cells[5] == 0.0 {
+            cells[5] = 1.0
+            web::set_text(web::by_id("gl-pause"), "Resume")
+            web::set_attr(web::by_id("gl-pause"), "aria-pressed", "true")
+        } else {
+            cells[5] = 0.0
+            web::set_text(web::by_id("gl-pause"), "Pause")
+            web::set_attr(web::by_id("gl-pause"), "aria-pressed", "false")
+        }
+    }
+    fn on_reset(target: Node) {
+        cells[0] = 0.6
+        cells[1] = -0.35
+        cells[2] = 0.0
+    }
+    web::on(c, "pointerdown", on_down)
+    web::on(c, "pointermove", on_move)
+    web::on(c, "pointerup", on_up)
+    web::on(c, "pointercancel", on_up)
+    web::on(web::by_id("gl-pause"), "click", on_pause)
+    web::on(web::by_id("gl-reset"), "click", on_reset)
+    set_status("WebGL ready: 24 vertices, 12 triangles, 12 wire edges, 2 shader programs.")
+    web::set_text(web::by_id("gl-verts"), "24 verts")
+    web::animation_start(c, on_frame)
+}
