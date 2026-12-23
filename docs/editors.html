@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Editors · Velith extension and language server</title>
-  <meta name="description" content="The Velith VS Code extension and velith lsp language server in v0.62.0: completion, hover, go-to-definition, diagnostics, formatting, rename, references, signature help and document symbols, with the honest limits.">
+  <meta name="description" content="The Velith VS Code extension and velith lsp language server in v0.63.0: completion, hover, go-to-definition, diagnostics, formatting, rename, references, signature help, document symbols, workspace symbols, quick fixes and inlay hints, with the honest limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -45,7 +45,7 @@
   </header>
 
   <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Docs / Editors · v0.62.0</p>
+    <p class="kicker">Docs / Editors · v0.63.0</p>
     <h1 class="display">Editors that <em>fit Velith.</em></h1>
     <p class="lead">The VS Code extension adds color, snippets, compiler errors and editor intelligence for <code>.vel</code> files. It starts <code>velith lsp</code> over stdio with no npm dependencies, and the server uses the real compiler, module loader and type checker for completion, hover, go-to-definition, diagnostics and formatting. This page lists what works now and what still does not.</p>
     <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/tree/main/editors/vscode">editors/vscode</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/lsp.ts">compiler/src/lsp.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/analysis.ts">compiler/src/analysis.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_lsp.mjs">scripts/test_lsp.mjs</a></p>
@@ -62,7 +62,7 @@
           <li><strong>Language configuration:</strong> line and block comments, brackets, auto-closing and surrounding pairs, indentation rules, and a comment-on-enter rule.</li>
           <li><strong>Snippets:</strong> <code>fn</code>, <code>struct</code>, <code>enum</code>, <code>match</code>, <code>for</code>, <code>if let</code> and <code>test</code>. Velith has no <code>if let</code> syntax yet, so that snippet inserts the matching <code>match</code> form.</li>
           <li><strong>Server lifecycle:</strong> starts on a Velith file, sends <code>initialize</code> and opens every open <code>.vel</code> document, forwards <code>didOpen</code>/<code>didChange</code>/<code>didClose</code>, and stops and restarts when <code>velith.server.enabled</code> or <code>velith.server.command</code> changes. Commands: <code>Velith: Restart Language Server</code> and <code>Velith: Stop Language Server</code>.</li>
-          <li><strong>Shared editor features:</strong> shows server diagnostics in the Problems panel and forwards completion, hover, go-to-definition, Format Document, Rename (F2), Find All References (Shift+F12), Signature Help (trigger characters <code>(</code> and <code>,</code>) and Document Symbols requests to the server.</li>
+          <li><strong>Shared editor features:</strong> shows server diagnostics in the Problems panel and forwards completion, hover, go-to-definition, Format Document, Rename (F2), Find All References (Shift+F12), Signature Help (trigger characters <code>(</code> and <code>,</code>), Document Symbols, Workspace Symbols (v0.63, Ctrl+T), Code Action quick fixes (v0.63) and Inlay Hints (v0.63) requests to the server.</li>
           <li><strong>Missing binary:</strong> if the <code>velith</code> executable cannot be found, you get one clear error message with the fix. It does not retry in a loop.</li>
         </ul>
         <div class="code">
@@ -80,7 +80,7 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"
 # 3. open a .vel file: colour, errors, completion and hover work
 # if velith is elsewhere, set velith.server.command to its full path</code></pre>
         </div>
-        <p class="app-hint"><strong>Not yet:</strong> no code actions or quick fixes, no workspace symbol search, no semantic tokens, no call hierarchy, no inlay hints, no snippets inside completion and no incremental sync. The extension is not published to the VS Code Marketplace; load the folder as above. The editor providers are wired in <code>extension.js</code> and the server side is tested end to end by <code>scripts/test_lsp.mjs</code>, but interactive VS Code UI actions were not run in this repository (no VS Code binary or display in the test environment).</p>
+        <p class="app-hint"><strong>Not yet:</strong> still no semantic tokens, no call hierarchy, no snippets inside completion and no incremental sync. The extension is not published to the VS Code Marketplace; load the folder as above. The editor providers are wired in <code>extension.js</code> and the server side is tested end to end by <code>scripts/test_lsp.mjs</code>; interactive VS Code UI actions (Workspace Symbols picker, Quick Fix menu, Inlay Hints toggle) are unverified in this repository (no VS Code binary or display in the test environment).</p>
       </section>
 
       <section class="tool-card" aria-labelledby="lsp-title">
@@ -88,7 +88,7 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"
           <span class="label" id="lsp-title">Language server</span>
           <span class="meta">velith lsp · JSON-RPC over stdio</span>
         </div>
-        <p class="app-hint"><code>velith lsp</code> reads JSON-RPC 2.0 messages with <code>Content-Length</code> headers on stdin and writes replies on stdout. Completion, hover, definition, references, rename, signature help and document symbols use the compiler's own parse, module, type and standard-library data; they do not guess signatures with regexes.</p>
+        <p class="app-hint"><code>velith lsp</code> reads JSON-RPC 2.0 messages with <code>Content-Length</code> headers on stdin and writes replies on stdout. Completion, hover, definition, references, rename, signature help, document symbols, workspace symbols, code actions and inlay hints use the compiler's own parse, module, type and standard-library data; they do not guess signatures with regexes.</p>
         <ul class="app-notes">
           <li><strong>Diagnostics:</strong> <code>textDocument/didOpen</code>, <code>didChange</code> and <code>didClose</code> publish compiler errors with the real code such as <code>E0301</code>, the message, line, column and help text. Closing a file clears its diagnostics. Module files without <code>main</code> are accepted in the editor.</li>
           <li><strong>Completion:</strong> <code>textDocument/completion</code> lists keywords, built-in types, built-in functions, local variables, parameters, nested and module-level functions, struct and enum names, enum variants, and list/map/set/option/result methods after a dot. Module paths <code>web::</code>, <code>io::</code>, <code>json::</code>, <code>math::</code>, <code>tensor::</code>, <code>text::</code>, <code>format::</code>, <code>time::</code>, <code>net::</code> and <code>http::</code> list their real members (for example <code>web::fetch</code>, <code>json::parse_text</code>, <code>tensor::zeros</code>, <code>format::format_fixed</code>, <code>time::now_ms</code>, <code>net::connect</code>, <code>http::get_json</code> and the constant <code>math::PI</code>). Each item has a kind: keyword, function, struct, enum, method, module, variable, field, variant or constant.</li>
@@ -99,9 +99,12 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"
           <li><strong>References (v0.62):</strong> <code>textDocument/references</code> lists uses across files in the module graph and includes the declaration only when <code>context.includeDeclaration</code> is true. Example: Shift+F12 on a struct field in <code>util.vel</code> finds field accesses in <code>app.vel</code>; toggling include-declaration adds or drops the declaration line.</li>
           <li><strong>Signature help (v0.62):</strong> <code>textDocument/signatureHelp</code> returns the signature label, parameter labels and the active parameter from the caret position, with correct order and types for functions, struct methods, imported functions, built-ins that take arguments and <code>std/</code> members. Commas inside nested calls, strings and <code>{...}</code> interpolation do not advance the parameter, and outside a call the answer is <code>null</code>. Example: with <code>fn add(a: Int, b: Int) -&gt; Int</code>, the caret in <code>add(1, add(2, 3))</code> inside the inner second argument shows <code>b: Int</code> active; a comma inside <code>"{a, b}"</code> leaves the active parameter on <code>a</code>.</li>
           <li><strong>Document symbols (v0.62):</strong> <code>textDocument/documentSymbol</code> returns a hierarchical outline: structs with their fields, enums with their variants, functions, struct methods, <code>#[test]</code> functions and top-level declarations, each with its LSP kind and a full-line range. Velith has no top-level <code>const</code> declaration syntax, so the outline lists structs, enums, functions, methods and test functions only.</li>
+          <li><strong>Workspace symbols (v0.63):</strong> <code>workspace/symbol</code> indexes every <code>.vel</code> file in the workspace roots the server knows plus open buffers, and returns functions, structs, enums, enum variants, struct methods and <code>#[test]</code> functions with their name, LSP kind, file URI, full-line range and containing symbol (struct for methods, enum for variants, empty for top-level items). Matching is case-insensitive substring on name and container. An empty query returns a bounded list (at most 100). Unsaved buffer text overrides the file on disk; a broken file is skipped without breaking the index. Velith has no type-alias syntax, so no type aliases are emitted.</li>
+          <li><strong>Quick fixes (v0.63):</strong> <code>textDocument/codeAction</code> returns <code>CodeAction</code> items with <code>kind: "quickfix"</code> and a <code>WorkspaceEdit</code> (<code>edit.changes</code>) for real compiler diagnostics: add a missing <code>import</code>, add a missing struct field with a typed default value, change a misspelled identifier to the nearest known name, remove an unused local (<code>W0502</code>), change <code>let</code> to <code>var</code> when a <code>let</code> is reassigned, and insert a missing <code>;</code> at the next token. Every candidate edit is validated by re-running the real analysis, so an action is offered only when the resulting code compiles; a clean file returns an empty list.</li>
+          <li><strong>Inlay hints (v0.63):</strong> <code>textDocument/inlayHint</code> returns plain hints with string labels: inferred types for unannotated <code>let</code>/<code>var</code> bindings (<code>: Int</code>, <code>: Point</code>, kind 1) and parameter name hints at call sites for functions, imported functions, struct methods and built-ins (<code>a:</code>, kind 2). Annotated <code>let</code> bindings get no type hint; a range with no hints and a broken file return an empty list.</li>
           <li><strong>Unsaved buffers and broken files:</strong> all of the above run on the open unsaved text and on open-buffer overrides for imported files, so a rename or reference request before saving uses the editor buffer. A file with a syntax error returns an empty or partial result for these requests (never a crash or hung reply) while its diagnostic is still published.</li>
-          <li><strong>Clean handling:</strong> unknown requests (for example <code>textDocument/codeAction</code>) get <code>-32601</code> Method not found. Invalid JSON gets <code>-32700</code> and the server keeps running. A file cut off mid-function, mid-string or mid-comment gets its compiler diagnostic; completion, hover, definition, references, prepare-rename, rename, signature help and document symbols return clean empty or null results and the server stays alive.</li>
-          <li><strong>Lifecycle:</strong> <code>initialize</code> advertises full-text sync, formatting, completion (trigger characters <code>.</code> and <code>:</code>), hover, definition, rename with prepare support (<code>renameProvider: { prepareProvider: true }</code>), references, signature help (trigger characters <code>(</code> and <code>,</code>) and document symbols; <code>shutdown</code> and <code>exit</code> stop the process cleanly.</li>
+          <li><strong>Clean handling:</strong> unknown requests (for example <code>textDocument/semanticTokens/full</code>) get <code>-32601</code> Method not found. Invalid JSON gets <code>-32700</code> and the server keeps running. A file cut off mid-function, mid-string or mid-comment gets its compiler diagnostic; completion, hover, definition, references, prepare-rename, rename, signature help, document symbols, workspace symbols, code actions and inlay hints return clean empty or null results and the server stays alive.</li>
+          <li><strong>Lifecycle:</strong> <code>initialize</code> advertises full-text sync, formatting, completion (trigger characters <code>.</code> and <code>:</code>), hover, definition, rename with prepare support (<code>renameProvider: { prepareProvider: true }</code>), references, signature help (trigger characters <code>(</code> and <code>,</code>) document symbols, workspace symbols (<code>workspaceSymbolProvider: true</code>), code actions (<code>codeActionProvider: true</code>) and inlay hints (<code>inlayHintProvider: true</code>); <code>shutdown</code> and <code>exit</code> stop the process cleanly.</li>
         </ul>
         <div class="code">
           <div class="bar"><span>terminal</span></div>
@@ -109,8 +112,8 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"
 # speaks LSP over stdin/stdout
 
 $ cd compiler &amp;&amp; npm run test:lsp
-# test:lsp — 148 assertions against a real temporary two-file project
-lsp test passed: 148 assertions.</code></pre>
+# test:lsp — 203 assertions against a real temporary two-file project
+lsp test passed: 203 assertions.</code></pre>
         </div>
         <div class="code">
           <div class="bar"><span>rename example: F2 on greet</span></div>
@@ -123,7 +126,31 @@ fn main() { print(greet("Ada")); }
 #   greet in the call        -&gt; welcome
 # no unrelated file or unrelated symbol is edited</code></pre>
         </div>
-        <p class="app-hint"><strong>Not yet:</strong> no code actions or quick fixes, no workspace symbol search, no semantic tokens, no call hierarchy, no inlay hints, no snippets in completion and no incremental sync. The compiler stops at the first error, so the server publishes one diagnostic at a time. Imports use the normal file loader; project <code>velith.toml</code> packages are not loaded by the server yet. Stdlib member lists come from compiler metadata and bundled sources: <code>std::math</code> is a built-in module with the full numeric set plus constants <code>PI</code> and <code>E</code>, <code>std::time</code> lists the clock and date helpers plus the native-only <code>sleep_ms</code>, and <code>std::format</code> lists the formatting functions. Hidden <code>__time__*</code> built-ins are not shown. There is no TCP or WebSocket transport.</p>
+        <div class="code">
+          <div class="bar"><span>workspace symbol example: Ctrl+T for "ws_method"</span></div>
+          <pre><code># workspace/symbol {"query": "ws_method"} across two files, one broken file present:
+#   ws_method  kind 6 (Method)  container "WsThing"  file ws_b.vel  full-line range
+#   broken ws_broken.vel is skipped; unsaved buffer symbols are included
+#   {"query": "no_such_symbol_xyz"} returns []</code></pre>
+        </div>
+        <div class="code">
+          <div class="bar"><span>quick fix examples: textDocument/codeAction</span></div>
+          <pre><code># missing import: let n = util::double(2)  -&gt;  "Add import `import util`"
+# missing field:  Point { x: 1 }            -&gt;  "Add missing field `y`" (y: 0)
+# typo:           print(cuont)              -&gt;  "Change `cuont` to `count`"
+# unused local:   let unused = 1            -&gt;  "Remove unused variable `unused`"
+# let reassigned: let x = 1; x = 2          -&gt;  "Change `let x` to `var x`"
+# missing semi:   let x = 1 let y = 2       -&gt;  "Insert `;`"
+# each fix is re-analysed: only edits that compile are returned</code></pre>
+        </div>
+        <div class="code">
+          <div class="bar"><span>inlay hint example: textDocument/inlayHint</span></div>
+          <pre><code># let n = util::double(2)  shows  let n: Int = util::double(n: 2)
+# let m = add(1, 2)        shows  let m: Int = add(a: 1, b: 2)
+# let q = p.shift(4, 5)    shows  let q: Point = p.shift(dx: 4, dy: 5)
+# let t: Int = 5           gets no type hint (already annotated)</code></pre>
+        </div>
+        <p class="app-hint"><strong>Not yet:</strong> still no semantic tokens, no call hierarchy, no snippets in completion and no incremental sync. Workspace symbols index <code>.vel</code> files in the workspace roots the server knows plus open buffers, not project <code>velith.toml</code> packages; Velith has no type-alias syntax, so no type aliases are emitted. Quick fixes cover the listed diagnostics only and need the fixed source to compile. Interactive VS Code UI actions are unverified; the server side is tested end to end by <code>scripts/test_lsp.mjs</code>. The compiler stops at the first error, so the server publishes one diagnostic at a time. Imports use the normal file loader; project <code>velith.toml</code> packages are not loaded by the server yet. Stdlib member lists come from compiler metadata and bundled sources: <code>std::math</code> is a built-in module with the full numeric set plus constants <code>PI</code> and <code>E</code>, <code>std::time</code> lists the clock and date helpers plus the native-only <code>sleep_ms</code>, and <code>std::format</code> lists the formatting functions. Hidden <code>__time__*</code> built-ins are not shown. There is no TCP or WebSocket transport.</p>
       </section>
     </div>
 

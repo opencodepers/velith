@@ -3,8 +3,8 @@
 A plain VS Code extension folder for the Velith programming language. It has
 no build step and no dependencies. It also starts the Velith language server
 (`velith lsp`) over stdio and shows its diagnostics, completion, hover,
-go-to-definition, formatting, rename, references, signature help and
-document symbols.
+go-to-definition, formatting, rename, references, signature help, document
+symbols, workspace symbols, code action quick fixes and inlay hints.
 
 ## What it does
 
@@ -26,8 +26,9 @@ document symbols.
   column, message and help text. The server also formats on
   `textDocument/formatting`.
 - Adds completion, hover, go-to-definition, formatting, rename (F2),
-  references (Shift+F12), signature help (trigger characters `(` and `,`) and
-  document symbols providers that forward requests to the server:
+  references (Shift+F12), signature help (trigger characters `(` and `,`),
+  document symbols, workspace symbols (Ctrl+T), code action quick fixes and
+  inlay hints providers that forward requests to the server:
   - completion: keywords, built-in types and functions, local and imported
     names in scope, struct/enum names, enum variants, list/map/set/option/result
     methods after `.`, and `web::`, `io::`, `json::`, `math::`, `tensor::`
@@ -85,11 +86,14 @@ the `velith` executable (or to its `.cmd` file on Windows) and run
 
 ## What it does not do yet
 
-- No code actions or quick fixes, no workspace symbol search, no semantic
-  tokens, no call hierarchy, no inlay hints and no incremental sync.
-- Rename, references, signature help and document symbols are wired here and
-  tested at the LSP server level by `scripts/test_lsp.mjs`; the VS Code
-  interactive UI actions were not exercised in this repository.
+- Still no semantic tokens, no call hierarchy, no snippets inside completion
+  and no incremental sync. Quick fixes cover missing imports, missing struct
+  fields, misspelled identifiers, unused variables, `let` to `var` and a
+  missing `;`; they are offered only when the fixed code compiles.
+- Workspace symbols, quick fixes and inlay hints are wired here and tested at
+  the LSP server level by `scripts/test_lsp.mjs`; interactive VS Code UI
+  actions (Workspace Symbols picker, Quick Fix menu, Inlay Hints toggle) are
+  unverified in this repository.
 - Diagnostic checking stops at the first compiler error, so one error is
   published at a time. Imports use the normal file loader; project
   `velith.toml` packages are not loaded by the server yet.

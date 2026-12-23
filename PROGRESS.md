@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.62.0).
+Last update: 2026-12-23 (v0.63.0).
 
 ## Current phase
 
@@ -131,6 +131,34 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.63.0: Workspace symbols, quick fixes and inlay hints
+
+- **Workspace symbols:** `compiler/src/editor_more.ts` adds `workspaceSymbolsFor`;
+  `workspace/symbol` indexes `.vel` files in workspace roots from `initialize`,
+  open-file roots with `velith.toml`, and open buffers (unsaved text overrides
+  disk), returning functions, structs, enums, enum variants, struct methods and
+  `#[test]` functions with name, kind, file URI, full-line range and containing
+  symbol. Case-insensitive substring match, empty query bounded to 100, broken
+  files skipped, no type aliases (Velith has no syntax for them).
+- **Quick fixes:** `textDocument/codeAction` returns `kind: "quickfix"`
+  `CodeAction` items with `WorkspaceEdit` for missing `import`, missing struct
+  field, misspelled identifier (nearest known name), unused local (`W0502`),
+  `let` to `var` on reassignment and missing `;` at the next token. Each edit is
+  validated with the real compiler before it is returned.
+- **Inlay hints:** `textDocument/inlayHint` returns plain hints for inferred
+  `let`/`var` types and call-site parameter names with exact positions.
+- **LSP and VS Code:** `compiler/src/lsp.ts` advertises `workspaceSymbolProvider:
+  true`, `codeActionProvider: true`, `inlayHintProvider: true` and wires the
+  handlers; `editors/vscode/extension.js` registers WorkspaceSymbolProvider,
+  CodeActionProvider and InlayHintsProvider.
+- **Tests and docs:** `scripts/test_lsp.mjs` **203 assertions** (all 148
+  previous retained), `lsp: 203` in `scripts/doc_counts.mjs`;
+  `compiler/tests/v063.test.ts`; Node tests 351. Docs: `docs/editors.html`
+  examples for each action and honest limits (still no semantic tokens, no call
+  hierarchy, no snippets, no incremental sync, interactive VS Code UI actions
+  unverified), spec 07/10 + mirrors, spec README, README, TASKS, CHANGELOG,
+  DECISIONS D-0117/D-0118, rebuilt `docs/built-data.js`. Version 0.63.0.
 
 ### v0.62.0: Editor intelligence (rename, references, signature help, document symbols), CLI anchor default v2 and shared LSP count
 

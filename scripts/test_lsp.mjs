@@ -168,6 +168,9 @@ try {
     "initialize advertises signature help with ( and , triggers",
   );
   check(init.capabilities && init.capabilities.documentSymbolProvider === true, "initialize advertises document symbols");
+  check(init.capabilities && init.capabilities.workspaceSymbolProvider === true, "initialize advertises workspace symbols");
+  check(init.capabilities && init.capabilities.codeActionProvider === true, "initialize advertises code actions");
+  check(init.capabilities && init.capabilities.inlayHintProvider === true, "initialize advertises inlay hints");
   notify("initialized", {});
 
   // 2. didOpen with a known type error publishes a real compiler diagnostic.
@@ -244,7 +247,7 @@ try {
   // 6. Unknown methods are cleanly declined.
   let hoverError = null;
   try {
-    await request("textDocument/codeAction", { textDocument: { uri: badUri }, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, context: { diagnostics: [] } });
+    await request("textDocument/semanticTokens/full", { textDocument: { uri: badUri } });
   } catch (e) {
     hoverError = e;
   }
@@ -770,6 +773,176 @@ try {
   check(brokenPrep === null && brokenRename === null && Array.isArray(brokenRefs) && brokenRefs.length === 0 && brokenSig === null && Array.isArray(brokenSyms) && brokenSyms.length === 0, "broken file gives null/empty results for all four editor requests");
   const aliveEditor = await request("textDocument/documentSymbol", { textDocument: { uri: utilUri } });
   check(Array.isArray(aliveEditor) && aliveEditor.some((s) => s.name === "unsaved_extra"), "server still answers after a broken file");
+
+
+  // 8e. v0.63 workspace symbols, quick fixes and inlay hints.
+  const wsAPath = path.join(projectDir, "ws_a.vel");
+  const wsBPath = path.join(projectDir, "ws_b.vel");
+  const wsBrokenPath = path.join(projectDir, "ws_broken.vel");
+  const wsADisk = "struct WsAlpha {\n    x: Int,\n}\n\nfn ws_disk_a() -> Int {\n    return 1\n}\n";
+  const wsAText = [
+    "struct WsAlpha {",
+    "    x: Int,",
+    "}",
+    "",
+    "fn ws_disk_a() -> Int {",
+    "    return 1",
+    "}",
+    "",
+    "fn ws_unsaved_fn(n: Int) -> Int {",
+    "    return n",
+    "}",
+    "",
+    "#[test]",
+    "fn ws_test_fn() {",
+    "    let p = WsAlpha { x: 1 }",
+    "    assert(p.x == 1)",
+    "}",
+    "",
+  ].join("\n");
+  const wsBText = [
+    "enum WsKind {",
+    "    WsSmall,",
+    "    WsBig,",
+    "}",
+    "",
+    "fn ws_disk_b(k: WsKind) -> Int {",
+    "    return 2",
+    "}",
+    "",
+    "struct WsThing {",
+    "    v: Int,",
+    "}",
+    "",
+    "fn (t: WsThing) ws_method(step: Int) -> Int {",
+    "    return t.v + step",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(wsAPath, wsADisk);
+  writeFileSync(wsBPath, wsBText);
+  writeFileSync(wsBrokenPath, "fn broken_syntax( {\n");
+  const wsAUri = pathToFileURL(wsAPath).toString();
+  const wsBUri = pathToFileURL(wsBPath).toString();
+  notify("textDocument/didOpen", { textDocument: { uri: wsAUri, languageId: "velith", version: 1, text: wsAText } });
+  const wsADiag = await waitNotification("textDocument/publishDiagnostics");
+  check(wsADiag.params.uri === wsAUri && wsADiag.params.diagnostics.length === 0, "workspace symbol test file opens clean");
+  const wsQuery = (q) => request("workspace/symbol", { query: q });
+  const wsAlpha = await wsQuery("wsalpha");
+  check(Array.isArray(wsAlpha) && wsAlpha.some((x) => x.name === "WsAlpha" && x.kind === 23 && x.containerName === "" && x.location.uri === wsAUri && x.location.range.start.character === 0), "workspace/symbol finds struct with kind, container, file and full-line range");
+  const wsUnsaved = await wsQuery("WS_UNSAVED");
+  check(Array.isArray(wsUnsaved) && wsUnsaved.some((x) => x.name === "ws_unsaved_fn" && x.kind === 12 && x.location.uri === wsAUri), "workspace/symbol includes unsaved buffer symbols and matches case-insensitively");
+  const wsDiskB = await wsQuery("ws_disk_b");
+  check(Array.isArray(wsDiskB) && wsDiskB.some((x) => x.name === "ws_disk_b" && x.kind === 12 && x.location.uri === wsBUri), "workspace/symbol indexes another file in the workspace");
+  const wsVariant = await wsQuery("wssmall");
+  check(Array.isArray(wsVariant) && wsVariant.some((x) => x.name === "WsSmall" && x.kind === 22 && x.containerName === "WsKind" && x.location.uri === wsBUri), "workspace/symbol finds enum variants with containing enum");
+  const wsMethod = await wsQuery("ws_method");
+  check(Array.isArray(wsMethod) && wsMethod.some((x) => x.name === "ws_method" && x.kind === 6 && x.containerName === "WsThing" && x.location.uri === wsBUri), "workspace/symbol finds struct methods with containing struct");
+  const wsTest = await wsQuery("ws_test_fn");
+  check(Array.isArray(wsTest) && wsTest.some((x) => x.name === "ws_test_fn" && x.kind === 12 && x.location.uri === wsAUri), "workspace/symbol finds #[test] functions");
+  const wsEmpty = await wsQuery("");
+  check(Array.isArray(wsEmpty) && wsEmpty.length > 0 && wsEmpty.length <= 100 && wsEmpty.some((x) => x.name === "ws_disk_b"), "workspace/symbol empty query returns a bounded list");
+  const wsNone = await wsQuery("no_such_symbol_xyz");
+  check(Array.isArray(wsNone) && wsNone.length === 0, "workspace/symbol negative: unknown query returns an empty list");
+  const wsBroken = await wsQuery("broken_syntax");
+  check(Array.isArray(wsBroken) && wsBroken.length === 0, "workspace/symbol negative: broken file is skipped without failing the index");
+
+  // Quick fixes: each offered action applies, makes diagnostics clean, and is absent after the fix.
+  const posToOff = (text, p) => {
+    let line = 0;
+    let i = 0;
+    while (line < p.line) {
+      const next = text.indexOf("\n", i);
+      if (next < 0) return text.length;
+      i = next + 1;
+      line++;
+    }
+    return Math.min(text.length, i + p.character);
+  };
+  const applyEdits = (text, edits) => {
+    let out = text;
+    const sorted = [...edits].sort((a, b) => posToOff(text, b.range.start) - posToOff(text, a.range.start));
+    for (const e of sorted) {
+      const start = posToOff(text, e.range.start);
+      const end = posToOff(text, e.range.end);
+      out = out.slice(0, start) + e.newText + out.slice(end);
+    }
+    return out;
+  };
+  const fixCases = [
+    { name: "fix_import", text: "fn main() {\n    let n = util::double(2)\n    print(n)\n}\n", line: 1, diagCount: 1, title: "Add import `import util`" },
+    { name: "fix_field", text: "struct FixPoint {\n    x: Int,\n    y: Int,\n}\n\nfn main() {\n    let p = FixPoint { x: 1 }\n    print(p.x)\n}\n", line: 6, diagCount: 1, title: "Add missing field `y`" },
+    { name: "fix_typo", text: "fn main() {\n    let count = 1\n    print(cuont)\n}\n", line: 2, diagCount: 1, title: "Change `cuont` to `count`" },
+    { name: "fix_unused", text: "fn main() {\n    let unused = 1\n    print(2)\n}\n", line: 1, diagCount: 0, title: "Remove unused variable `unused`" },
+    { name: "fix_var", text: "fn main() {\n    let x = 1\n    x = 2\n    print(x)\n}\n", line: 2, diagCount: 1, title: "Change `let x` to `var x`" },
+    { name: "fix_semi", text: "fn main() {\n    let x = 1 let y = 2\n    print(x + y)\n}\n", line: 1, diagCount: 1, title: "Insert `;`" },
+  ];
+  for (const c of fixCases) {
+    const p = path.join(projectDir, c.name + ".vel");
+    writeFileSync(p, c.text);
+    const uri = pathToFileURL(p).toString();
+    notify("textDocument/didOpen", { textDocument: { uri, languageId: "velith", version: 1, text: c.text } });
+    const d0 = await waitNotification("textDocument/publishDiagnostics");
+    check(d0.params.uri === uri && d0.params.diagnostics.length === c.diagCount, `${c.name}: opens with expected diagnostics`);
+    const range = { start: { line: c.line, character: 0 }, end: { line: c.line, character: 200 } };
+    const actions = await request("textDocument/codeAction", { textDocument: { uri }, range, context: { diagnostics: [] } });
+    const act = Array.isArray(actions) ? actions.find((a) => a.title === c.title) : null;
+    check(Boolean(act), `${c.name}: offers quick fix ${c.title}`);
+    check(Boolean(act && act.kind === "quickfix" && act.edit && act.edit.changes && act.edit.changes[uri] && Array.isArray(act.edit.changes[uri])), `${c.name}: returns quickfix with WorkspaceEdit`);
+    const fixed = applyEdits(c.text, act.edit.changes[uri]);
+    notify("textDocument/didChange", { textDocument: { uri, version: 2 }, contentChanges: [{ text: fixed }] });
+    const d1 = await waitNotification("textDocument/publishDiagnostics");
+    check(d1.params.uri === uri && d1.params.diagnostics.length === 0, `${c.name}: fixed code compiles with no diagnostics`);
+    const after = await request("textDocument/codeAction", { textDocument: { uri }, range, context: { diagnostics: [] } });
+    check(Array.isArray(after) && after.length === 0, `${c.name}: no quick fix remains where nothing applies`);
+  }
+  const cleanUri = "file:///tmp/velith_lsp_clean_fix.vel";
+  const cleanText = "fn main() {\n    let used = 1\n    print(used)\n}\n";
+  notify("textDocument/didOpen", { textDocument: { uri: cleanUri, languageId: "velith", version: 1, text: cleanText } });
+  await waitNotification("textDocument/publishDiagnostics");
+  const cleanActions = await request("textDocument/codeAction", { textDocument: { uri: cleanUri }, range: { start: { line: 0, character: 0 }, end: { line: 3, character: 0 } }, context: { diagnostics: [] } });
+  check(Array.isArray(cleanActions) && cleanActions.length === 0, "codeAction negative: clean file with no unused local returns no quick fixes");
+
+  // Inlay hints: inferred let types and parameter name hints at call sites.
+  const hintsPath = path.join(projectDir, "hints63.vel");
+  const hintsText = [
+    "import util",
+    "",
+    "fn add(a: Int, b: Int) -> Int {",
+    "    return a + b",
+    "}",
+    "",
+    "fn main() {",
+    "    let n = util::double(2)",
+    "    let m = add(1, 2)",
+    "    let p = util::Point { x: 1, y: 2 }",
+    "    let q = p.shift(4, 5)",
+    "    let t: Int = 5",
+    "    print(m + t)",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(hintsPath, hintsText);
+  const hintsUri = pathToFileURL(hintsPath).toString();
+  notify("textDocument/didOpen", { textDocument: { uri: hintsUri, languageId: "velith", version: 1, text: hintsText } });
+  const hintsDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(hintsDiag.params.uri === hintsUri && hintsDiag.params.diagnostics.length === 0, "inlay hint file opens clean");
+  const hintStart = { line: 0, character: 0 };
+  const hintEnd = { line: hintsText.split("\n").length - 1, character: 0 };
+  const hints = await request("textDocument/inlayHint", { textDocument: { uri: hintsUri }, range: { start: hintStart, end: hintEnd } });
+  check(Array.isArray(hints) && hints.length > 0, "inlayHint returns hints for the open file");
+  const hintAt = (label, pos) => Array.isArray(hints) && hints.find((h) => h.label === label && h.position.line === pos.line && h.position.character === pos.character);
+  check(Boolean(hintAt(": Int", { line: 7, character: 9 })) && hintAt(": Int", { line: 7, character: 9 }).kind === 1, "inlayHint shows inferred let type for util::double result");
+  check(Boolean(hintAt(": Int", { line: 8, character: 9 })), "inlayHint shows inferred let type for add result");
+  check(Boolean(hintAt(": Point", { line: 9, character: 9 })) && Boolean(hintAt(": Point", { line: 10, character: 9 })), "inlayHint shows inferred struct types");
+  check(!(Array.isArray(hints) && hints.some((h) => h.kind === 1 && h.position.line === 11 && h.position.character === 9)), "inlayHint negative: annotated let has no inferred type hint");
+  check(Boolean(hintAt("n:", posAtNeedle(hintsText, "double(2)", 7))) && hintAt("n:", posAtNeedle(hintsText, "double(2)", 7)).kind === 2, "inlayHint shows parameter name n at imported call argument");
+  check(Boolean(hintAt("a:", posAtNeedle(hintsText, "add(1", 4))) && Boolean(hintAt("b:", posAtNeedle(hintsText, "add(1, 2", 7))), "inlayHint shows parameter names a and b at local call arguments");
+  check(Boolean(hintAt("dx:", posAtNeedle(hintsText, "shift(4", 6))) && Boolean(hintAt("dy:", posAtNeedle(hintsText, "shift(4, 5", 9))), "inlayHint shows parameter names dx and dy at method call arguments");
+  const hintsRangeOnly = await request("textDocument/inlayHint", { textDocument: { uri: hintsUri }, range: { start: { line: 0, character: 0 }, end: { line: 5, character: 0 } } });
+  check(Array.isArray(hintsRangeOnly) && hintsRangeOnly.length === 0, "inlayHint negative: range without lets or calls returns no hints");
+  const hintsBroken = await request("textDocument/inlayHint", { textDocument: { uri: brokenEditorUri }, range: { start: { line: 0, character: 0 }, end: { line: 3, character: 0 } } });
+  check(Array.isArray(hintsBroken) && hintsBroken.length === 0, "inlayHint negative: broken file returns an empty list");
 
   try {
     rmSync(projectDir, { recursive: true, force: true });

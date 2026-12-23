@@ -1,9 +1,12 @@
 // Velith language server: JSON-RPC 2.0 over stdin/stdout (v0.31).
 // Implements initialize, shutdown, exit, didOpen, didChange, didClose,
-// textDocument/formatting, textDocument/completion, textDocument/hover and
-// textDocument/definition, rename, references, signature help and document symbols.
-// Other methods get a clean Method not found error.
+// textDocument/formatting, completion, hover, definition, prepareRename, rename,
+// references, signatureHelp, documentSymbol, codeAction, inlayHint and
+// workspace/symbol. Other methods get a clean Method not found error.
 
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   analyzeProject,
@@ -17,6 +20,7 @@ import { CompileError } from "./diagnostics.ts";
 import { compileSource, VERSION } from "./driver.ts";
 import { documentSymbolsFor, prepareRenameAt, referencesAt, renameAt, signatureHelpAt } from "./editor_intel.ts";
 import { formatSource } from "./formatter.ts";
+import { codeActionsFor, inlayHintsFor, workspaceSymbolsFor } from "./editor_more.ts";
 
 export interface LspPosition {
   line: number;
@@ -103,6 +107,7 @@ function clipRange(diag: CompileError["diag"], lineCount: number): LspRange {
 /** A small JSON-RPC language server bound to an output stream. */
 export class VelithLspServer {
   private docs = new Map<string, DocumentState>();
+  private workspaceRoots = new Set<string>();
   private shutdownRequested = false;
   private output: (message: RpcResponse | PublishNotification) => void;
 
@@ -128,6 +133,66 @@ export class VelithLspServer {
     const map = new Map<string, string>();
     for (const [uri, doc] of this.docs) map.set(uriToPath(uri), doc.text);
     return map;
+  }
+
+  private addRoot(root: string): void {
+    if (!root) return;
+    try {
+      if (existsSync(root)) this.workspaceRoots.add(resolve(root));
+    } catch {
+      // Ignore bad root paths.
+    }
+  }
+
+  private rootForFile(file: string): string {
+    let dir = dirname(resolve(file));
+    let probe = dir;
+    for (let i = 0; i < 12; i++) {
+      if (existsSync(resolve(probe, "velith.toml"))) return probe;
+      const parent = dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+    if (dir === resolve(tmpdir())) return "";
+    return dir;
+  }
+
+  private workspaceFiles(): Map<string, string> {
+    const files = new Map<string, string>();
+    const addFile = (file: string): void => {
+      const abs = resolve(file);
+      if (files.has(abs)) return;
+      try {
+        files.set(abs, readFileSync(abs, "utf8"));
+      } catch {
+        // Ignore unreadable files.
+      }
+    };
+    const walk = (dir: string, depth: number): void => {
+      if (depth > 8 || files.size >= 3000) return;
+      let entries: { name: string; isDirectory(): boolean; isFile(): boolean }[];
+      try {
+        entries = readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const ent of entries) {
+        if (files.size >= 3000) return;
+        const name = String(ent.name);
+        if (name.startsWith(".") || name === "node_modules" || name === "target" || name === "dist" || name === "build") continue;
+        const full = resolve(dir, name);
+        if (ent.isDirectory()) walk(full, depth + 1);
+        else if (ent.isFile() && name.endsWith(".vel")) addFile(full);
+      }
+    };
+    const roots = new Set<string>(this.workspaceRoots);
+    for (const uri of this.docs.keys()) {
+      const root = this.rootForFile(uriToPath(uri));
+      if (root) roots.add(root);
+    }
+    for (const root of roots) walk(root, 0);
+    for (const [uri, doc] of this.docs) files.set(resolve(uriToPath(uri)), doc.text);
+    return files;
   }
 
   private analysisFor(uri: string): { path: string; text: string; overrides: Map<string, string>; analysis: ProjectAnalysis | null } | null {
@@ -257,6 +322,59 @@ export class VelithLspServer {
     }
   }
 
+  private workspaceSymbols(query: unknown): unknown[] {
+    const q = typeof query === "string" ? query : "";
+    try {
+      return workspaceSymbolsFor(q, this.workspaceFiles(), 100).map((sym) => ({
+        name: sym.name,
+        kind: sym.kind,
+        location: {
+          uri: pathToFileURL(sym.file).toString(),
+          range: sym.range,
+        },
+        containerName: sym.containerName,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  private codeActions(uri: string, params: any): unknown[] {
+    const doc = this.docs.get(uri);
+    if (!doc) return [];
+    const path = uriToPath(uri);
+    const range = params?.range ?? { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+    const context = params?.context && Array.isArray(params.context.diagnostics) ? params.context.diagnostics : undefined;
+    try {
+      const actions = codeActionsFor(path, doc.text, range, this.overrides(), { diagnostics: context });
+      return actions.map((a) => ({
+        title: a.title,
+        kind: a.kind,
+        edit: {
+          changes: Object.fromEntries(
+            Object.entries(a.changes).map(([file, edits]) => [pathToFileURL(file).toString(), edits]),
+          ),
+        },
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  private inlayHints(uri: string, range: unknown): unknown[] {
+    const ctx = this.analysisFor(uri);
+    if (!ctx || !ctx.analysis) return [];
+    try {
+      const r = range && typeof range === "object" ? (range as { start?: { line?: number; character?: number }; end?: { line?: number; character?: number } }) : undefined;
+      const lspRange = r && r.start && r.end && typeof r.start.line === "number" && typeof r.start.character === "number" && typeof r.end.line === "number" && typeof r.end.character === "number"
+        ? { start: { line: r.start.line, character: r.start.character }, end: { line: r.end.line, character: r.end.character } }
+        : undefined;
+      return inlayHintsFor(ctx.analysis, ctx.path, ctx.text, lspRange);
+    } catch {
+      return [];
+    }
+  }
+
   private check(uri: string): void {
     const doc = this.docs.get(uri);
     if (!doc) return;
@@ -318,6 +436,7 @@ export class VelithLspServer {
       if (typeof t?.uri !== "string" || typeof t.text !== "string") return false;
       const version = typeof t.version === "number" ? t.version : null;
       this.docs.set(t.uri, { text: t.text, version });
+      this.addRoot(this.rootForFile(uriToPath(t.uri)));
       this.check(t.uri);
       return false;
     }
@@ -359,6 +478,18 @@ export class VelithLspServer {
     if (!hasId) return this.handleNotification(method, message.params);
 
     if (method === "initialize") {
+      try {
+        const p = message.params ?? {};
+        if (typeof p.rootUri === "string" && p.rootUri.startsWith("file://")) this.addRoot(uriToPath(p.rootUri));
+        if (typeof p.rootPath === "string") this.addRoot(p.rootPath);
+        if (Array.isArray(p.workspaceFolders)) {
+          for (const f of p.workspaceFolders) {
+            if (f && typeof f.uri === "string" && f.uri.startsWith("file://")) this.addRoot(uriToPath(f.uri));
+          }
+        }
+      } catch {
+        // Bad workspace roots are ignored.
+      }
       this.respond(id, {
         capabilities: {
           textDocumentSync: { openClose: true, change: 1 },
@@ -370,6 +501,9 @@ export class VelithLspServer {
           referencesProvider: true,
           signatureHelpProvider: { triggerCharacters: ["(", ","] },
           documentSymbolProvider: true,
+          codeActionProvider: true,
+          inlayHintProvider: true,
+          workspaceSymbolProvider: true,
         },
         serverInfo: { name: "velith-lsp", version: VERSION },
       });
@@ -465,6 +599,28 @@ export class VelithLspServer {
         return false;
       }
       this.respond(id, this.documentSymbols(uri));
+      return false;
+    }
+    if (method === "textDocument/codeAction") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, []);
+        return false;
+      }
+      this.respond(id, this.codeActions(uri, message.params));
+      return false;
+    }
+    if (method === "textDocument/inlayHint") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, []);
+        return false;
+      }
+      this.respond(id, this.inlayHints(uri, message.params?.range));
+      return false;
+    }
+    if (method === "workspace/symbol") {
+      this.respond(id, this.workspaceSymbols(message.params?.query));
       return false;
     }
     this.fail(id, -32601, `Method not found: ${method}`);

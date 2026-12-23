@@ -1,7 +1,8 @@
-// Velith VS Code extension runtime (v0.62).
+// Velith VS Code extension runtime (v0.63).
 // Starts `velith lsp` over stdio with no npm dependencies, shares its
 // diagnostics, and forwards completion, hover, definition, formatting,
-// rename, references, signature help and document symbols.
+// rename, references, signature help, document symbols, workspace symbols,
+// code action quick fixes and inlay hints.
 
 "use strict";
 
@@ -278,6 +279,7 @@ async function startClient() {
       processId: process.pid,
       rootUri: workspaceRootUri(),
       capabilities: {
+        workspace: { symbol: {} },
         textDocument: {
           completion: { completionItem: { snippetSupport: false } },
           hover: { contentFormat: ["markdown"] },
@@ -287,6 +289,8 @@ async function startClient() {
           references: {},
           signatureHelp: { signatureInformation: { documentationFormat: ["markdown"] } },
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+          codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ["quickfix"] } } },
+          inlayHint: {},
         },
       },
     });
@@ -507,7 +511,95 @@ function registerProviders(context) {
     },
   });
 
-  context.subscriptions.push(completion, hover, definition, formatting, rename, references, signatureHelp, documentSymbols);
+  const workspaceSymbols = vscode.languages.registerWorkspaceSymbolProvider({
+    async provideWorkspaceSymbols(query) {
+      const c = client;
+      if (!c || !c.ready) return [];
+      try {
+        const result = await c.request("workspace/symbol", { query: String(query || "") });
+        if (!Array.isArray(result)) return [];
+        return result.map((sym) => {
+          const loc = sym && sym.location ? sym.location : { uri: "", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } };
+          return new vscode.SymbolInformation(
+            String(sym.name || ""),
+            typeof sym.kind === "number" ? sym.kind : vscode.SymbolKind.Text,
+            typeof sym.containerName === "string" ? sym.containerName : "",
+            new vscode.Location(vscode.Uri.parse(String(loc.uri || "")), toRange(loc.range)),
+          );
+        });
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const codeActions = vscode.languages.registerCodeActionsProvider(
+    "velith",
+    {
+      async provideCodeActions(document, range, context) {
+        const c = client;
+        if (!c || !c.ready) return [];
+        try {
+          const diags = Array.isArray(context && context.diagnostics) ? context.diagnostics : [];
+          const result = await c.request("textDocument/codeAction", {
+            textDocument: { uri: document.uri.toString() },
+            range: { start: lspPosition(range.start), end: lspPosition(range.end) },
+            context: {
+              diagnostics: diags.map((d) => ({
+                range: { start: lspPosition(d.range.start), end: lspPosition(d.range.end) },
+                severity: typeof d.severity === "number" ? d.severity : 1,
+                code: d.code === undefined ? undefined : String(d.code),
+                message: String(d.message || ""),
+                source: typeof d.source === "string" ? d.source : "velith",
+              })),
+              triggerKind: typeof context.triggerKind === "number" ? context.triggerKind : 1,
+            },
+          });
+          if (!Array.isArray(result)) return [];
+          return result.map((a) => {
+            const action = new vscode.CodeAction(String(a.title || "Quick fix"), vscode.CodeActionKind.QuickFix);
+            if (a.edit && a.edit.changes && typeof a.edit.changes === "object") {
+              const edit = new vscode.WorkspaceEdit();
+              for (const [uri, edits] of Object.entries(a.edit.changes)) {
+                if (!Array.isArray(edits)) continue;
+                const target = vscode.Uri.parse(uri);
+                for (const ed of edits) edit.replace(target, toRange(ed.range), String(ed.newText));
+              }
+              action.edit = edit;
+            }
+            return action;
+          });
+        } catch {
+          return [];
+        }
+      },
+    },
+    { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] },
+  );
+
+  const inlayHints = vscode.languages.registerInlayHintsProvider("velith", {
+    async provideInlayHints(document, range) {
+      const c = client;
+      if (!c || !c.ready) return [];
+      try {
+        const result = await c.request("textDocument/inlayHint", {
+          textDocument: { uri: document.uri.toString() },
+          range: { start: lspPosition(range.start), end: lspPosition(range.end) },
+        });
+        if (!Array.isArray(result)) return [];
+        return result.map((h) => {
+          const kind = h.kind === 1 ? vscode.InlayHintKind.Type : h.kind === 2 ? vscode.InlayHintKind.Parameter : undefined;
+          const hint = new vscode.InlayHint(new vscode.Position(h.position.line, h.position.character), String(h.label || ""), kind);
+          if (typeof h.paddingRight === "boolean") hint.paddingRight = h.paddingRight;
+          return hint;
+        });
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  context.subscriptions.push(completion, hover, definition, formatting, rename, references, signatureHelp, documentSymbols, workspaceSymbols, codeActions, inlayHints);
 }
 
 function activate(context) {

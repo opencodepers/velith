@@ -29,7 +29,7 @@ export const EXPECTED_SUITE_CHECKS = Object.freeze({
   auth: 205,
   security: 271,
   http: 99,
-  lsp: 148,
+  lsp: 203,
 });
 
-export const EXPECTED_NODE_TESTS = 350;
+export const EXPECTED_NODE_TESTS = 351;

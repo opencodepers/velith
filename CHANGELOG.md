@@ -7,6 +7,50 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-23
+
+Workspace symbols, quick fixes and inlay hints in the language server and VS
+Code extension. Existing v0.62 behavior is unchanged.
+
+### Added
+
+- **Workspace symbols.** `workspace/symbol` indexes every `.vel` file in the
+  workspace roots the server knows plus open buffers (unsaved text overrides
+  disk) and returns functions, structs, enums, enum variants, struct methods and
+  `#[test]` functions with name, LSP kind, file URI, full-line range and
+  containing symbol. Matching is case-insensitive substring; an empty query
+  returns at most 100 items; broken files are skipped without failing the index.
+  Velith has no type-alias syntax, so no type aliases are emitted.
+- **Quick fixes.** `textDocument/codeAction` returns `CodeAction` items with
+  `kind: "quickfix"` and a `WorkspaceEdit` for missing `import`, missing struct
+  field, misspelled identifier, unused local (`W0502`), `let` to `var` and
+  missing `;`. Each candidate edit is validated by re-running the real analysis
+  and offered only when the fixed code compiles.
+- **Inlay hints.** `textDocument/inlayHint` returns plain string-labelled hints
+  for inferred `let`/`var` types and parameter names at call sites.
+- **VS Code extension.** Registers `WorkspaceSymbolProvider`,
+  `CodeActionProvider` and `InlayHintsProvider`; interactive VS Code UI actions
+  remain unverified here.
+- **Editor engine.** New `compiler/src/editor_more.ts` holds the workspace
+  symbol, quick fix and inlay hint logic on real compiler AST, module, checker
+  and linter facts.
+
+### Tests and docs
+
+- `scripts/test_lsp.mjs` now runs **203 assertions** (all 148 existing
+  assertions retained; the unknown-method check sends
+  `textDocument/semanticTokens/full`). Adds workspace symbols across two files
+  with one broken file and unsaved buffers, each quick fix applied then checked
+  clean and absent when nothing applies, inlay hints at exact ranges, and a
+  negative per capability.
+- `scripts/doc_counts.mjs` registers `lsp: 203` and Node tests **351**;
+  `compiler/tests/v063.test.ts` added.
+- `docs/editors.html` updated with examples for every new action and the honest
+  open list (still no semantic tokens, no call hierarchy, no snippets, no
+  incremental sync, interactive VS Code UI actions unverified). Spec chapter 07
+  and its mirror, spec 10, spec README, README, PROGRESS, TASKS and DECISIONS
+  D-0117/D-0118 updated; `docs/built-data.js` rebuilt. Version 0.63.0.
+
 ## [0.62.0] - 2026-12-23
 
 Editor intelligence in the language server and VS Code extension, CLI audit
