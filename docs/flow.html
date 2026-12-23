@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flow field · Velith</title>
+  <meta name="description" content="A live particle flow field drawn every frame by Velith compiled to WebAssembly. Canvas drawing, requestAnimationFrame ticks and the measured frame-time readout all come from Velith code.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>flow field</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="canvas.html">Canvas docs</a>
+      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Flow controls">
+      <nav aria-label="Field modes">
+        <button type="button" class="rail-btn" id="mode-flow" aria-current="true"><span class="n" aria-hidden="true">01</span>Flow</button>
+        <button type="button" class="rail-btn" id="mode-vortex" aria-current="false"><span class="n" aria-hidden="true">02</span>Vortex</button>
+        <button type="button" class="rail-btn" id="mode-weave" aria-current="false"><span class="n" aria-hidden="true">03</span>Weave</button>
+        <button type="button" class="rail-btn" id="flow-pause" aria-pressed="false"><span class="n" aria-hidden="true">04</span>Pause</button>
+        <button type="button" class="rail-btn" id="flow-reset"><span class="n" aria-hidden="true">05</span>Reset</button>
+      </nav>
+      <div class="rail-foot">
+
+        Move the pointer over the canvas to pull particles toward it. Press to pull harder.<br>
+        <a href="index.html">Demos</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a><br>
+        <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Live canvas / Built in Velith</p>
+      <h1 class="display">Flow field, <em>drawn every frame.</em></h1>
+      <p class="lead">This page runs <code>flow.wasm</code>. Velith computes 156 particles, the vector field, the trail geometry and the frame-time readout on every <code>requestAnimationFrame</code> tick. The browser only hands over a 2D context and the tick time.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/flow.vel">flow.vel source</a> · <a href="canvas.html">canvas and animation docs</a> · <a href="built.html">gallery entry</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card" aria-labelledby="flow-title">
+          <div class="tool-head">
+            <span class="label" id="flow-title">Particle flow field</span>
+            <span class="meta">156 particles · Wasm</span>
+          </div>
+          <div class="flow-stage">
+            <canvas id="flow-canvas" aria-label="Animated particle flow field drawn by Velith"></canvas>
+            <div class="flow-hud" aria-live="off">
+              <span>frame <b id="flow-ms">-- ms</b></span>
+              <span><b id="flow-fps">-- fps</b></span>
+              <span>ticks <b id="flow-frames">0</b></span>
+            </div>
+          </div>
+          <p id="flow-status" class="label app-meta" aria-live="polite">Loading flow.wasm...</p>
+          <p class="app-hint">The readout comes from the real loop: Velith smooths the delta time between <code>requestAnimationFrame</code> ticks (<code>web::frame_elapsed()</code> drives motion, delta drives the timer) and writes the DOM nodes every sixth frame. Your monitor and device set the ceiling.</p>
+        </section>
+
+        <aside class="tool-card app-side" aria-labelledby="flow-how">
+          <div class="tool-head">
+            <span class="label" id="flow-how">What runs where</span>
+            <span class="meta">Velith vs browser</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Velith computes:</b> particle positions and ages, the flow field, attractor pull from the pointer, trail start and end points, colour grouping, canvas resizing at the device pixel ratio, smoothed milliseconds and frame count.</li>
+            <li><b>Browser provides:</b> the <code>CanvasRenderingContext2D</code> calls (paths, gradients, strokes, text), the <code>requestAnimationFrame</code> clock and the DOM text.</li>
+            <li><code>web::canvas_resize</code> keeps the backing store at CSS size times <code>devicePixelRatio</code>, so lines stay sharp on a phone.</li>
+            <li>Pointer input uses <code>web::on(canvas, "pointermove", ...)</code> with <code>web::canvas_pointer_x/y</code>; the closure writes the shared list cells that the frame closure reads.</li>
+            <li>Pause stops state updates and still redraws; Reset scatters the particles again with a deterministic hash.</li>
+          </ul>
+          <p class="app-hint">Honest limits today: 2D canvas only. No WebGL, no shaders, no offscreen workers, no audio. <code>web::blit_pixels</code> and <code>web::read_pixels</code> exist for buffered image data but this piece draws vectors every frame.</p>
+        </aside>
+      </div>
+
+      <section class="tool-card flow-code" aria-labelledby="flow-code-title">
+        <div class="tool-head">
+          <span class="label" id="flow-code-title">From flow.vel</span>
+          <span class="meta">real source, abridged</span>
+        </div>
+        <pre class="code-block"><code>fn on_frame(delta: Int) {
+    resize_if_needed()
+    let w = cells[0]
+    let h = cells[1]
+    if paused[0] == 0 {
+        var dt = float(delta) / 16.6667
+        if dt > 3.0 { dt = 3.0 }
+        set_f(cells, 4, cells[4] * 0.94)
+        update_particles(px, py, age, w, h, modes[0], float(web::frame_elapsed()), dt, cells[2], cells[3], cells[4])
+    }
+    draw_frame(c, px, py, w, h, modes[0], cells)
+    update_stats(c, delta, cells)
+}
+
+web::on(c, "pointermove", on_move)
+web::on(c, "pointerdown", on_down)
+web::on(web::by_id("flow-pause"), "click", on_pause)
+web::animation_start(c, on_frame)</code></pre>
+        <p class="app-hint">The frame callback is a normal Velith closure <code>fn(Int)</code>: it takes the delta in milliseconds, reuses the closure glue used by event handlers, and is started with <code>web::animation_start(canvas, callback)</code>. <code>update_particles</code> and <code>draw_frame</code> are plain functions in the same file.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith canvas · prose that runs</span>
+        <span><a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("flow-status");
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The flow demo did not load. Reload the page to try again." : "The flow demo stopped. Reload the page to try again.";
+        document.getElementById("flow-status").setAttribute("data-state", "error");
+      }
+      fetch("demos/flow.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+          status.textContent = "flow.wasm running · frame loop started by Velith";
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>

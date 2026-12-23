@@ -1,0 +1,363 @@
+// flow: a live particle flow field drawn every frame by Velith Wasm (v0.64).
+// All particle state, the vector field, colour grouping and the frame-time
+// readout are computed in Velith. The browser only provides the 2D canvas
+// context and requestAnimationFrame ticks.
+import web
+import std::math as math
+
+fn frac(v: Float) -> Float {
+    return v - math::floor(v)
+}
+
+fn set_f(xs: List<Float>, i: Int, v: Float) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn set_i(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+fn init_particles(px: List<Float>, py: List<Float>, age: List<Float>, w: Float, h: Float) {
+    var i = 0
+    while i < len(px) {
+        let a = frac(math::sin(float(i + 1) * 12.9898 + 1.3) * 43758.5453)
+        let b = frac(math::sin(float(i + 1) * 78.233 + 4.7) * 12345.6789)
+        set_f(px, i, a * w)
+        set_f(py, i, b * h)
+        set_f(age, i, frac(float(i) * 0.37) * 90.0)
+        i = i + 1
+    }
+}
+
+fn field_x(x: Float, y: Float, t: Float, w: Float, h: Float, mode: Int) -> Float {
+    if mode == 0 {
+        return math::sin(y * 0.018 + t * 0.0005) + math::cos(x * 0.011 - t * 0.0003) * 0.6
+    }
+    if mode == 1 {
+        let dx = x - w * 0.5
+        let dy = y - h * 0.5
+        let r = math::hypot(dx, dy) + 18.0
+        return -dy / r * 1.7 + math::sin(y * 0.021 + t * 0.0009) * 0.9
+    }
+    return math::sin(y * 0.026 - t * 0.0006) * 1.4 + math::cos((x + y) * 0.009 + t * 0.0004) * 0.8
+}
+
+fn field_y(x: Float, y: Float, t: Float, w: Float, h: Float, mode: Int) -> Float {
+    if mode == 0 {
+        return math::cos(x * 0.015 + t * 0.0004) - math::sin(y * 0.013 - t * 0.0005) * 0.7
+    }
+    if mode == 1 {
+        let dx = x - w * 0.5
+        let dy = y - h * 0.5
+        let r = math::hypot(dx, dy) + 18.0
+        return dx / r * 1.7 + math::cos(x * 0.019 - t * 0.0008) * 0.9
+    }
+    return math::cos(x * 0.023 + t * 0.0005) * 1.6 - math::sin((x - y) * 0.010 - t * 0.0003) * 0.9
+}
+
+fn update_particles(
+    px: List<Float>,
+    py: List<Float>,
+    age: List<Float>,
+    w: Float,
+    h: Float,
+    mode: Int,
+    t: Float,
+    dt: Float,
+    ax: Float,
+    ay: Float,
+    pull: Float,
+) {
+    var i = 0
+    while i < len(px) {
+        let x = px[i]
+        let y = py[i]
+        var vx = field_x(x, y, t, w, h, mode)
+        var vy = field_y(x, y, t, w, h, mode)
+        if pull > 0.01 {
+            let ddx = ax - x
+            let ddy = ay - y
+            let dist = math::hypot(ddx, ddy) + 16.0
+            vx = vx + ddx / dist * pull * 2.4
+            vy = vy + ddy / dist * pull * 2.4
+        }
+        let speed = math::hypot(vx, vy)
+        if speed > 2.1 {
+            vx = vx / speed * 2.1
+            vy = vy / speed * 2.1
+        }
+        var nx = x + vx * dt * 1.5
+        var ny = y + vy * dt * 1.5
+        if nx < 0.0 {
+            nx = nx + w
+            set_f(age, i, 0.0)
+        }
+        if nx > w {
+            nx = nx - w
+            set_f(age, i, 0.0)
+        }
+        if ny < 0.0 {
+            ny = ny + h
+            set_f(age, i, 0.0)
+        }
+        if ny > h {
+            ny = ny - h
+            set_f(age, i, 0.0)
+        }
+        set_f(px, i, nx)
+        set_f(py, i, ny)
+        set_f(age, i, age[i] + dt)
+        i = i + 1
+    }
+}
+
+fn draw_trails(c: Node, px: List<Float>, py: List<Float>, w: Float, h: Float, mode: Int, t: Float) {
+    let colors: List<String> = ["#FF4B1F", "#F2EFE7", "#9C9A93"]
+    let alphas: List<Float> = [0.9, 0.44, 0.36]
+    let widths: List<Float> = [1.7, 1.05, 0.95]
+    var g = 0
+    while g < 3 {
+        web::set_alpha(c, alphas[g])
+        web::set_line_width(c, widths[g])
+        web::path_begin(c)
+        var i = g
+        while i < len(px) {
+            let x = px[i]
+            let y = py[i]
+            let vx = field_x(x, y, t, w, h, mode)
+            let vy = field_y(x, y, t, w, h, mode)
+            let trail = 4.2 + 7.0 * frac(float(i) * 0.113)
+            web::path_move_to(c, x, y)
+            web::path_line_to(c, x - vx * trail, y - vy * trail)
+            i = i + 3
+        }
+        web::path_stroke(c, colors[g])
+        g = g + 1
+    }
+    web::set_alpha(c, 1.0)
+    web::set_line_width(c, 1.0)
+}
+
+fn draw_heads(c: Node, px: List<Float>, py: List<Float>) {
+    web::set_alpha(c, 0.92)
+    var i = 0
+    while i < len(px) {
+        if i - int(float(i) / 9.0) * 9 == 0 {
+            web::fill_circle(c, px[i], py[i], 1.35, "#FF4B1F")
+        }
+        i = i + 1
+    }
+    web::set_alpha(c, 1.0)
+}
+
+fn draw_frame(
+    c: Node,
+    px: List<Float>,
+    py: List<Float>,
+    w: Float,
+    h: Float,
+    mode: Int,
+    cells: List<Float>,
+) {
+    let t = cells[6]
+    web::clear_canvas(c, "#08080A")
+    web::set_radial_gradient(
+        c,
+        w * 0.5,
+        h * 0.5,
+        0.0,
+        w * 0.5,
+        h * 0.5,
+        math::hypot(w, h) * 0.58,
+        "#14110F",
+        "#08080A",
+    )
+    web::fill_rect_current(c, 0.0, 0.0, w, h)
+    draw_trails(c, px, py, w, h, mode, t)
+    draw_heads(c, px, py)
+    if cells[4] > 0.03 {
+        web::set_alpha(c, 0.55)
+        web::set_line_width(c, 1.1)
+        web::stroke_circle(
+            c,
+            cells[2],
+            cells[3],
+            16.0 + cells[4] * 12.0,
+            web::rgba(255, 75, 31, 190),
+        )
+        web::stroke_arc(
+            c,
+            cells[2],
+            cells[3],
+            27.0 + cells[4] * 17.0,
+            t * 0.0012,
+            t * 0.0012 + 2.4,
+            web::rgba(242, 239, 231, 130),
+        )
+        web::set_alpha(c, 1.0)
+    }
+    web::text_align(c, "left")
+    web::text(
+        c,
+        "FLOW FIELD / VELITH WASM",
+        18.0,
+        28.0,
+        10.0,
+        "IBM Plex Mono, monospace",
+        web::rgba(242, 239, 231, 120),
+    )
+}
+
+fn update_stats(c: Node, delta: Int, cells: List<Float>) {
+    if delta > 0 {
+        if cells[5] <= 0.0 {
+            set_f(cells, 5, float(delta))
+        } else {
+            set_f(cells, 5, cells[5] * 0.88 + float(delta) * 0.12)
+        }
+    }
+    let count = web::frame_count
+    if count - int(float(count) / 6.0) * 6 == 0 {
+        let ms = cells[5]
+        let fps = 1000.0 / ms
+        web::set_text(web::by_id("flow-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
+        web::set_text(web::by_id("flow-fps"), from_float(math::round(fps)))
+        web::set_text(web::by_id("flow-frames"), from_int(count))
+    }
+}
+
+fn set_mode_buttons(active: Int) {
+    let ids: List<String> = ["mode-flow", "mode-vortex", "mode-weave"]
+    var i = 0
+    while i < len(ids) {
+        let node = web::by_id(ids[i])
+        if i == active {
+            web::set_attr(node, "aria-current", "true")
+        } else {
+            web::set_attr(node, "aria-current", "false")
+        }
+        i = i + 1
+    }
+}
+
+fn main() {
+    let c = web::canvas("flow-canvas")
+    let w0 = float(web::canvas_css_width(c))
+    let h0 = float(web::canvas_css_height(c))
+    let count = 156
+    let px: List<Float> = []
+    let py: List<Float> = []
+    let age: List<Float> = []
+    var k = 0
+    while k < count {
+        push(px, 0.0)
+        push(py, 0.0)
+        push(age, 0.0)
+        k = k + 1
+    }
+    init_particles(px, py, age, w0, h0)
+    // cells: 0 width, 1 height, 2 attractor x, 3 attractor y, 4 pull, 5 smoothed frame ms, 6 frozen clock ms
+    let cells: List<Float> = [w0, h0, -1000.0, -1000.0, 0.0, 0.0, 0.0]
+    let modes: List<Int> = [0]
+    let paused: List<Int> = [0]
+    fn resize_if_needed() {
+        let cw = float(web::canvas_css_width(c))
+        let ch = float(web::canvas_css_height(c))
+        if cw > 1.0 && ch > 1.0 && (cw != cells[0] || ch != cells[1]) {
+            let sx = cw / cells[0]
+            let sy = ch / cells[1]
+            var j = 0
+            while j < len(px) {
+                set_f(px, j, px[j] * sx)
+                set_f(py, j, py[j] * sy)
+                j = j + 1
+            }
+            set_f(cells, 0, cw)
+            set_f(cells, 1, ch)
+            web::canvas_resize(c, int(cw), int(ch))
+        }
+    }
+    fn on_frame(delta: Int) {
+        resize_if_needed()
+        let w = cells[0]
+        let h = cells[1]
+        if paused[0] == 0 {
+            var dt = float(delta) / 16.6667
+            if dt > 3.0 {
+                dt = 3.0
+            }
+            if dt < 0.0 {
+                dt = 0.0
+            }
+            set_f(cells, 6, float(web::frame_elapsed))
+            set_f(cells, 4, cells[4] * 0.94)
+            update_particles(
+                px,
+                py,
+                age,
+                w,
+                h,
+                modes[0],
+                cells[6],
+                dt,
+                cells[2],
+                cells[3],
+                cells[4],
+            )
+        }
+        draw_frame(c, px, py, w, h, modes[0], cells)
+        update_stats(c, delta, cells)
+    }
+    fn on_move(target: Node) {
+        set_f(cells, 2, float(web::canvas_pointer_x(c)))
+        set_f(cells, 3, float(web::canvas_pointer_y(c)))
+        set_f(cells, 4, 1.0)
+    }
+    fn on_down(target: Node) {
+        set_f(cells, 2, float(web::canvas_pointer_x(c)))
+        set_f(cells, 3, float(web::canvas_pointer_y(c)))
+        set_f(cells, 4, 2.6)
+    }
+    fn on_leave(target: Node) {
+        set_f(cells, 4, 0.0)
+    }
+    fn on_flow(target: Node) {
+        set_i(modes, 0, 0)
+        set_mode_buttons(0)
+    }
+    fn on_vortex(target: Node) {
+        set_i(modes, 0, 1)
+        set_mode_buttons(1)
+    }
+    fn on_weave(target: Node) {
+        set_i(modes, 0, 2)
+        set_mode_buttons(2)
+    }
+    fn on_pause(target: Node) {
+        if paused[0] == 0 {
+            set_i(paused, 0, 1)
+            web::set_text(web::by_id("flow-pause"), "Resume")
+            web::set_attr(web::by_id("flow-pause"), "aria-pressed", "true")
+        } else {
+            set_i(paused, 0, 0)
+            web::set_text(web::by_id("flow-pause"), "Pause")
+            web::set_attr(web::by_id("flow-pause"), "aria-pressed", "false")
+        }
+    }
+    fn on_reset(target: Node) {
+        init_particles(px, py, age, cells[0], cells[1])
+        set_f(cells, 4, 0.0)
+    }
+    web::on(c, "pointermove", on_move)
+    web::on(c, "pointerdown", on_down)
+    web::on(c, "pointerleave", on_leave)
+    web::on(web::by_id("mode-flow"), "click", on_flow)
+    web::on(web::by_id("mode-vortex"), "click", on_vortex)
+    web::on(web::by_id("mode-weave"), "click", on_weave)
+    web::on(web::by_id("flow-pause"), "click", on_pause)
+    web::on(web::by_id("flow-reset"), "click", on_reset)
+    set_mode_buttons(0)
+    web::animation_start(c, on_frame)
+}

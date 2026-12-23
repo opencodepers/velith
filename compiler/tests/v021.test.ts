@@ -123,7 +123,7 @@ test("v0.21 Learn tutorial: 13 snippets, generated data and page", () => {
   assert.ok(pg.includes("qSource") && pg.includes("sharedSource") && pg.includes("TextDecoder"), "playground accepts ?source=");
 });
 
-test("v0.21 Benchmarks: six tasks, data with all three languages and Wasm kept separate", () => {
+test("v0.21 Benchmarks: eight tasks, data with all three languages and Wasm kept separate", () => {
   const root = new URL("../../", import.meta.url);
   const html = readFileSync(new URL("docs/benchmarks.html", root), "utf8");
   for (const needle of ["id=\"bm-native\"", "id=\"bm-wasm\"", "id=\"bm-disclaimer\"", "id=\"bm-method\"", "gcc -O2", "one machine", "benchmarks-data.js"]) {
@@ -133,9 +133,9 @@ test("v0.21 Benchmarks: six tasks, data with all three languages and Wasm kept s
   const sandbox: { window: { VELITH_BENCH?: any } } = { window: {} };
   new Function("window", dataText)(sandbox.window);
   const data = sandbox.window.VELITH_BENCH;
-  assert.equal(data.tasks.length, 6);
+  assert.equal(data.tasks.length, 8);
   const ids = data.tasks.map((t: any) => t.id).sort();
-  assert.deepEqual(ids, ["fib", "jsonparse", "listsort", "matmul", "stringjoin", "wordfreq"]);
+  assert.deepEqual(ids, ["fib", "jsonparse", "listsort", "matmul", "particles", "pixelfill", "stringjoin", "wordfreq"]);
   for (const task of data.tasks) {
     for (const lang of ["velith", "c", "node"]) {
       assert.ok(task.native[lang].runMs > 0, `${task.id} ${lang} runMs`);
@@ -150,7 +150,7 @@ test("v0.21 Benchmarks: six tasks, data with all three languages and Wasm kept s
     assert.ok(task.wasm && (task.wasm.status === "built" || task.wasm.status === "build failed"));
   }
   assert.match(data.disclaimer, /one machine/i);
-  for (const file of ["matmul", "wordfreq", "stringjoin", "listsort", "fib", "jsonparse"]) {
+  for (const file of ["matmul", "wordfreq", "stringjoin", "listsort", "fib", "jsonparse", "pixelfill", "particles"]) {
     for (const ext of ["vel", "c", "js"]) {
       const src = readFileSync(new URL(`benchmarks/${file}.${ext}`, root), "utf8");
       assert.ok(src.length > 100, `${file}.${ext} exists`);

@@ -274,6 +274,19 @@ export function buildBuiltData(root = defaultRoot) {
         "Network fetch, JSON parsing and stale-request handling with closures, plus honest loading and error states on Wasm.",
     },
     {
+      id: "flow",
+      name: "Flow field",
+      kind: "Graphics demo",
+      description:
+        "A live particle flow field drawn every frame on a 2D canvas by Velith Wasm: 156 particles, three field modes, pointer attraction, pause and reset.",
+      sources: ["demos/flow.vel"],
+      compilations: [wasmArtifact("flow")],
+      features: ["web::canvas 2D", "requestAnimationFrame loop", "web::on pointer & click closures", "std::math", "DPR-aware resize", "measured frame time"],
+      live: { href: "flow.html", label: "Open the flow field" },
+      proves:
+        "Velith can draw and animate in the browser without writing JavaScript: canvas context calls, a requestAnimationFrame frame loop with delta time, pointer interaction and a measured frame-time readout all run from compiled Wasm.",
+    },
+    {
       id: "wordfreq",
       name: "Word frequency",
       kind: "Browser tool",

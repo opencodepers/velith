@@ -2057,6 +2057,17 @@ class Checker {
       this.webCalls.set(e, webOp);
       return INT;
     }
+    if (webOp === "animation_start") {
+      const display = "web::animation_start";
+      if (e.args.length !== 2) {
+        throw err("E0303", `\`${display}\` takes 2 arguments, but ${e.args.length} ${e.args.length === 1 ? "was" : "were"} given`, e.pos, display.length, "the signature is `web::animation_start(canvas, on_frame) -> Unit`");
+      }
+      const canvasArg = e.args[0]!;
+      this.unify(NODE, this.checkExpr(canvasArg, NODE), canvasArg.pos, "argument 1 of `web::animation_start` has type `Node`");
+      this.checkWebCallback(e.args[1]!, ["Int"], display, "frame");
+      this.webCalls.set(e, "animation_start");
+      return UNIT;
+    }
     if (webOp === "paste_text") {
       const display = "web::paste_text";
       if (e.args.length !== 1) {
@@ -2116,12 +2127,12 @@ class Checker {
       for (let k = 0; k < e.args.length; k++) {
         const arg = e.args[k]!;
         const ptText = spec.params[k]!;
-        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : ptText === "Int" ? INT : ptText === "Bool" ? BOOL : UNIT;
+        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : ptText === "Int" ? INT : ptText === "Float" ? FLOAT : ptText === "Bool" ? BOOL : ptText === "List<Int>" ? listType(INT) : ptText === "List<Float>" ? listType(FLOAT) : UNIT;
         const at = this.checkExpr(arg, pt);
         this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
       }
       this.webCalls.set(e, webOp);
-      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : spec.ret === "Int" ? INT : spec.ret === "Bool" ? BOOL : UNIT;
+      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : spec.ret === "Int" ? INT : spec.ret === "Float" ? FLOAT : spec.ret === "Bool" ? BOOL : spec.ret === "List<Int>" ? listType(INT) : spec.ret === "List<Float>" ? listType(FLOAT) : UNIT;
     }
     const ioOp = ioOpFromCanonical(e.callee);
     if (ioOp !== null) {

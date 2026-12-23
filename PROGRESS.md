@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.63.0).
+Last update: 2026-12-23 (v0.64.0).
 
 ## Current phase
 
@@ -131,6 +131,52 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.64.0: Canvas drawing, requestAnimationFrame loop and graphics benchmarks
+
+- **Canvas API in `web` (Wasm):** `compiler/src/web.ts` adds `canvas`,
+  `canvas_width/height/css_width/css_height/dpr`, `canvas_resize`,
+  `canvas_pointer_x/y`, shapes (`clear_canvas`, `fill_rect`, `stroke_rect`,
+  `fill_circle`, `stroke_circle`, `stroke_arc`, `line`, `polyline`,
+  `fill_polygon`), paths (`path_begin/move_to/line_to/close/fill/stroke`),
+  `rgba`, `set_line_width`, `set_alpha`, transforms (`translate`, `rotate`,
+  `scale`, `save`, `restore`), `text`, `text_align`, linear and radial
+  gradients with current-fill helpers, `clip_rect`/`clip_reset`,
+  `draw_image`, packed RGBA `blit_pixels`/`read_pixels`, and the frame loop
+  (`animation_start`, `animation_stop`, `frame_elapsed`, `frame_count`).
+  `animation_start` takes a `fn(Int) -> Unit` closure, reuses the `web::on`
+  closure glue and codegen path; checker/codegen handle `Float`,
+  `List<Int>` and `List<Float>` web types. Native builds fail with E0401
+  (`web` module is Wasm-only). Loader `demos/velith.js` implements every host
+  call, DPR-aware resizing, pointer coordinates, image loading, packed pixel
+  put/get and the rAF loop.
+- **Animated demo:** `demos/flow.vel` is a 156-particle flow field with three
+  modes, pointer attraction, pause and reset, drawn every frame by Velith;
+  `docs/flow.html` is the one-screen rail page with the measured frame time,
+  fps and tick readout written by Velith. `scripts/check_demos.mjs` drives
+  `flow.wasm` against a stub canvas and fake clock (DPR resize, gradient,
+  trails, text, changing frames, stats, pointer ring, mode change, pause
+  freeze, resize) and compiles a Velith probe for `blit_pixels`/`read_pixels`
+  read-back; **1235 assertions**. Added the flow entry to
+  `scripts/built_data.mjs` and rebuilt `docs/built-data.js`.
+- **Graphics benchmarks:** `benchmarks/pixelfill.{vel,c,js}` (320x180 RGBA
+  fill + 2x nearest blit into 640x360, 12 passes) and
+  `benchmarks/particles.{vel,c,js}` (12,000 particles x 60 steps x 3 passes)
+  added to `scripts/bench.mjs`; all eight benchmarks re-run at v0.64.0 on the
+  same VM, identical checksums checked across Velith, gcc -O2 and Node, and
+  all eight compiled and ran in Wasm too. Measured native: pixelfill Velith
+  24.70 ms vs C 13.28 vs Node 48.73; particles Velith 60.30 ms vs C 7.51 vs
+  Node 42.03 (8.02x C because Velith rebuilds flat lists per step with no list
+  element assignment); Wasm 74.89 ms and 343.59 ms. `docs/benchmarks.html`
+  rewritten with v0.64.0 numbers, date/machine, the two graphics tasks and
+  the v0.24.0 before/after table (wordfreq +1.3% reported as noise).
+- **Docs and version:** `docs/canvas.html` docs page in the rail design
+  (surface, frame loop, pixels, real code, measured numbers, honest limits),
+  linked from the rail footer of every rail page; spec chapter
+  `37-canvas-and-animation.md` + byte-identical mirror; spec README,
+  README, TASKS, CHANGELOG, DECISIONS D-0119/D-0120. Version 0.64.0
+  everywhere; Node tests 352 with `compiler/tests/v064.test.ts`;
+  `scripts/doc_counts.mjs` Node count 352; `docs/built-data.js` rebuilt.
 
 ### v0.63.0: Workspace symbols, quick fixes and inlay hints
 
