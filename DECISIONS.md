@@ -3363,3 +3363,110 @@ Reason: users need to kick out a lost device, and a lost authenticator or
 totp.key must not lock an account out permanently; all such changes need an
 audit record.
 
+
+## D-0083: Gate unverified accounts out of chat with an expiry
+
+Date: 2026-12-23. Status: accepted.
+
+- An account whose email is unverified can still sign in, open `/account`
+  settings and resend verification, but `GET /` renders a plain "Check your
+  inbox" page with the masked address and a CSRF-protected Resend button, and
+  the WebSocket upgrade gets `403 {"error":"email not verified"}`.
+- `POST /verify-email/resend` requires a signed-in session and CSRF plus the
+  Origin/Referer rule, uses the shared resend limits (5/15 min IP, 3/15 min
+  user), always returns the same generic message and audits
+  `email_verification_resent`.
+- Accounts still unverified after `--unverified-expire-days` (default 7,
+  checked against `created_at`) are refused login with `403 Email not
+  verified` and audit `login_failure reason=unverified_expired`. Legacy
+  accounts with an empty email are treated as chat-allowed.
+- `--allow-unverified-chat` / `VELITH_ALLOW_UNVERIFIED_CHAT` disables the gate
+  for development and older suites only; it is off by default.
+
+Reason: an account with an unproven address must not post or read chat, while
+the owner still needs a way to fix a mistyped address or resend the link.
+
+## D-0084: Breach-password check with HIBP k-anonymity and offline fallback
+
+Date: 2026-12-23. Status: accepted.
+
+- Signup, `/account/password` and `/reset` call `breach_check_password` before
+  Argon2id. Default `--breach-check auto` computes SHA-1, sends only the first
+  5 uppercase hex characters in `GET <base>/range/<first5>` over HTTPS
+  (shipped CA bundle, optional `--breach-api-trust`, timeout
+  `--breach-timeout-ms` default 1500 ms, `add-padding: true`), and compares the
+  remaining 35 hex characters locally. The password, suffix and full hash
+  never leave the server and the password is never logged.
+- `--breach-check offline` uses only a built-in list of about 56 common
+  passwords (exact lowercase). On timeout, connection/TLS error, non-200 or a
+  malformed response the check fails open to that list and logs
+  `source=offline_fallback`. A hit returns 400 with "This password is too
+  common or appears in known data breaches." and changes nothing.
+
+Reason: block the worst passwords at signup and change/reset without sending
+the password and without breaking signup when the API is unreachable.
+
+## D-0085: Mail worker claims under a lease and sends without the lock
+
+Date: 2026-12-23. Status: accepted.
+
+- `MailJob` adds `lease_until` and `smtp_code`. `mailq_flush` claims at most one
+  due job under `mailq.json.lock` (`status = "inflight"`, `lease_until = now +
+  --mail-lease-ms`, default 30000 ms), saves and releases the lock for SMTP
+  I/O, then reacquires it by job id to record the result. Success removes the
+  job; a dropped or no-longer-inflight job discards the result. Expired leases
+  from a crashed process are reclaimed and retried.
+- Test proof: two chat binaries on one data directory with a 1.5 s slow SMTP
+  recipient deliver another message in about 150 ms while the slow send is in
+  flight, and a killed worker's job is delivered after the lease expires.
+
+Reason: a slow provider must not stall enqueue or other jobs, and a crash
+must not lose or permanently wedge a queued message.
+
+## D-0086: DSN bounce parsing, permanent failure fields and admin retry/drop
+
+Date: 2026-12-23. Status: accepted.
+
+- Permanent 5xx failures store `smtp_code` and a short `last_error`. A DSN
+  block appended to `--bounce-file` (default `<data>/bounce.log`) with
+  `Final-Recipient:`/`Original-Recipient:`, `Action: failed`, `Status:` or
+  `Diagnostic-Code:` marks the first non-failed job with the matching
+  lowercased address `failed`, `last_error = "dsn: <status or diagnostic>"` and
+  the 5xx `smtp_code`; the inbox file is emptied after processing. No outgoing
+  DSN is generated and there is no suppression list.
+- `/admin/mailq` shows failed jobs with `POST /admin/mailq/retry` (resets
+  attempts to 0 and status pending) and `POST /admin/mailq/drop` (removes the
+  job); both require admin + CSRF, audit `mail_retry`/`mail_drop`, redirect
+  303 and return 404 for an unknown id.
+- `docs/email.html` documents SPF, DKIM and DMARC as DNS/provider setup.
+
+Reason: operators need to see why delivery failed and recover or discard a
+poison job without editing the JSON file by hand.
+
+## D-0087: Origin/Referer check on state-changing POSTs
+
+Date: 2026-12-23. Status: accepted.
+
+- Inside `require_csrf`, after the CSRF token check, `post_origin_matches`
+  takes `Origin` when present, else a present `Referer`, parses the http/https
+  authority and compares it lowercased with the request `Host`. A present
+  mismatch returns `403 Cross-origin request blocked.` with no state change.
+  Both headers absent are allowed only with a valid CSRF token.
+
+Reason: add a browser-enforced layer on top of CSRF so a cross-origin POST is
+refused even if a token were somehow replayed, while non-browser clients keep
+working.
+
+## D-0088: Fixed configured admin roles and self-role labels on /admin
+
+Date: 2026-12-23. Status: accepted.
+
+- `admin_accounts_html(state, csrf, viewer)` shows `· role fixed (--admin)`
+  for accounts named by `--admin`/`--admin-file`, `· your role (cannot change
+  here)` for the viewer's own row, and Make admin/user forms only for regular
+  accounts. `POST /admin/role` refuses self-changes and configured `--admin`
+  demotions (including by another admin) with 400 and audits accepted changes
+  as `role_change`.
+
+Reason: the CLI admin list is the operator's root of trust and must not be
+demotable from the web page, and users need to see why a row has no form.

@@ -58,7 +58,7 @@ async function waitFor(fn, label, timeout = 6000) {
 
 function startChat(exe, args, need) {
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, args, { cwd: root, env: { ...process.env } });
+    const child = spawn(exe, [...args, "--allow-unverified-chat"], { cwd: root, env: { ...process.env } });
     let stdout = "";
     let stderr = "";
     let settled = false;
