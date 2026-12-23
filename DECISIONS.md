@@ -3818,3 +3818,65 @@ members; there is no removal of log growth over time beyond external rotation
 (no built-in automatic rotation); the bus is a single-machine design, not
 shared storage across hosts (no NFS); compaction can lose old bus records for
 a very slow reader; a skipped bus publish still leaves the durable log record.
+
+## D-0105: Size rotation of the chat log and newest-first replay across rotations (v0.57.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/33-log-rotation-gc.md`.
+
+Context: v0.56 made `chat-log.jsonl` the authority and the log grew forever.
+Rotation must keep `seq` monotonic and must not fail an append or let two
+processes rotate at once.
+
+Decision: add `--log-max-bytes` (env `VELITH_LOG_MAX_BYTES`, default 8388608).
+`append_chat_record` keeps `chat-log.jsonl.lock` for the whole read-max-seq,
+rotation and append path. If the active file is non-empty and adding the next
+line would pass the limit, it renames the active file to the next free
+`chat-log.<n>.jsonl` (max existing n + 1) and appends to a fresh active file;
+if rename fails it logs and still appends to active. The highest `seq` comes
+from the active file, or from the newest rotation when active is empty.
+Start reads active plus rotations newest number first; within each file
+records are read newest first. `delete` ids and `delete_user` events seen
+newer than a target are applied before older message records, and older
+messages for a room that already has 200 live messages are ignored. Rotations
+alone are replayed if active is missing; legacy migration runs only when no
+log or rotation exists. Measured 270 bytes per message (170-character text);
+8 MiB holds about 31,000 such messages.
+
+Reason: one lock makes rotation atomic with appends for two processes and
+keeps `seq` gap-free without new dependencies. Newest-first replay bounds the
+work per room to its last 200 live messages while keeping deletes in force
+across file boundaries.
+
+## D-0106: Safe `velith chat-gc` retention and refusal (v0.57.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/33-log-rotation-gc.md`.
+
+Context: size rotation alone leaves old `chat-log.<n>.jsonl` files on disk.
+Deleting a rotation that replay still needs would lose live messages or bring
+back deleted ones.
+
+Decision: add `velith chat-gc --data <dir> [--retain-days N] [--max-bytes N]
+[--dry-run]` in `compiler/src/chat_gc.ts` and the CLI. For each rotation, gc
+replays all files with and without it and marks it needed when any room's
+last 200 live messages or the room/name lists differ. Policy selection is
+`--retain-days` (older than N days, `0` all), `--max-bytes` (oldest until
+total rotation bytes fit N), all rotations when neither is given, or the
+union when both are given. gc never deletes or edits the active
+`chat-log.jsonl`. It prints `would remove`/`removed` with real `stat` byte
+sizes and a summary with removed and refused bytes. A selected rotation that
+is needed is refused with a clear line and exit status 1; removable selections
+in a real run are still removed. Dry run changes nothing. The test run removed
+9,084 bytes of an unneeded rotation and refused 23,338 bytes of needed
+rotations.
+
+Reason: comparing replay before and after removal directly answers "still
+needed for the last 200 live messages", including cross-boundary deletes,
+without a separate reachability format. Refusing needed rotations and
+exiting non-zero prevents silent data loss, while real bytes and a dry run
+make the disk effect auditable.
+
+Limits: no time-based expiry; disk still grows until gc runs; gc removes whole
+rotations only and cannot reclaim tombstones or the active file; single-host
+`flock` design only.

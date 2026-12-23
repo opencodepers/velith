@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.56.0).
+Last update: 2026-12-23 (v0.57.0).
 
 ## Current phase
 
@@ -132,6 +132,54 @@ version labels on every page.
 
 ## Done
 
+### v0.57.0: Log rotation, replay across rotations, safe chat-gc and page-claim guard
+
+- **False page claims fixed and guarded.** The 2FA setup page, enrolled 2FA
+  page, passkeys page and admin page no longer claim there is no email
+  verification, no password reset, no account recovery or that pages lack
+  current recovery paths. They now state what exists (email verification,
+  password reset by email, passkeys, admin 2FA reset) and the real remaining
+  limits (no SMS fallback, no appeal flow, no remote audit anchor, audit hash
+  chain catches edits but not tail truncation). `scripts/test_claims.mjs`
+  (24 checks) renders 14 real server pages (public, account, 2FA setup and
+  enrolled, recovery codes, passkeys, sessions, admin, audit, mailq,
+  suppression), checks chat-server source, CLI `--help` and all docs/spec
+  files for the six banned phrases, and names the page and phrase on failure.
+- **Size rotation.** `--log-max-bytes` (default 8 MiB, env
+  `VELITH_LOG_MAX_BYTES`) rotates the active log under
+  `chat-log.jsonl.lock` before an append would pass the limit: rename to the
+  next `chat-log.<n>.jsonl`, append the record to a fresh active file, `seq`
+  read from active or newest rotation; no append fails during rotation and two
+  processes never rotate together. Start replays active plus newest rotations,
+  newest first, until each room has 200 live messages, honoring deletes and
+  account deletes across rotation boundaries. Measured: **270 bytes per
+  message** with 170-character text; 8 MiB holds about **31,000 such
+  messages** before one rotation.
+- **`velith chat-gc`.** `--data <dir> [--retain-days N] [--max-bytes N]
+  [--dry-run]`; checks each rotation by replaying without it and comparing
+  each room's last 200 live messages and room/name lists; removes only
+  selected unneeded rotations; prints `would remove`/`removed` and real byte
+  counts and a summary; never deletes the active file; prints `refused:` and
+  exits non-zero when a selected rotation is needed. Test run: removed
+  **9,084 bytes** and refused **23,338 bytes** of needed rotations; gc dry-run
+  and real run verified exact byte counts.
+- **Tests.** New `scripts/test_rotation.mjs` (`test:rotation`, in `npm test`)
+  **35 checks**: two processes, three senders, 24 concurrent messages, five
+  rotation files, 24 unique seqs and texts, no corrupt lines, restart replays
+  all 24 in seq order across rotations, admin delete of the oldest message
+  forces a delete across a rotation boundary and replay removes it after
+  restart, gc dry-run/real/refusal byte counts and file checks.
+- **Docs and tracking.** `docs/chat.html`, `docs/deploy.html` state measured
+  bytes per message, what 8 MiB buys, what rotation does to disk over time,
+  and what gc can and cannot reclaim; `docs/auth.html`, `docs/ws.html` limits
+  updated; spec chapters 22/23/25 current claims and new chapter 33 + mirror;
+  README/CHANGELOG/TASKS/DECISIONS D-0105, D-0106; `check_site` guards the
+  banned phrases; rebuilt `docs/built-data.js`; version 0.57.0. Honest limits:
+  no time-based expiry, no automatic byte cap on the data directory, gc
+  removes whole rotations only and cannot reclaim tombstones or the active
+  file, single-machine bus, ordering only by seq, no presence beyond bus
+  files, no SMS fallback, no remote audit anchor, no HTTP/2.
+
 ### v0.56.0: Multi-process chat, shared log and file bus
 
 - **Append-only chat history.** `<data>/chat-log.jsonl` is the authority; each
@@ -169,7 +217,7 @@ version labels on every page.
   mirror; README/CHANGELOG/TASKS/DECISIONS D-0103, D-0104; version 0.56.0.
   Honest limits: order only by log `seq` (live frames carry no `seq`), no
   distributed presence beyond bus files, no removal of log growth beyond
-  rotation (no built-in automatic rotation), bus is single-machine only (no
+  rotation (superseded in v0.57 by size rotation and chat-gc; still no time expiry), bus is single-machine only (no
   NFS or shared storage across hosts); remote audit anchor, SMS recovery and
   HTTP/2 remain absent.
 

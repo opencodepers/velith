@@ -111,8 +111,8 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
   const pkg = read("compiler/package.json");
   assert.ok(pkg.includes('"test:dkim"'), "package.json has test:dkim");
   assert.ok(pkg.includes("node ../scripts/test_dkim.mjs"), "npm test includes test_dkim");
-  assert.ok(pkg.includes('"version": "0.56.0"'), "compiler package is 0.56.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.56.0"'), "driver version is 0.56.0");
+  assert.ok(pkg.includes('"version": "0.57.0"'), "compiler package is 0.57.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.57.0"'), "driver version is 0.57.0");
 
   const dkimTest = read("scripts/test_dkim.mjs");
   for (const needle of [
@@ -137,7 +137,7 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
 
   const emailPage = read("docs/email.html");
   for (const needle of [
-    "v0.56.0",
+    "v0.57.0",
     "Deliverability: DKIM, SPF and DMARC",
     "UNVERIFIED:",
     "no send against a real mail provider or a real domain has been done here",
@@ -166,7 +166,7 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
     "no remote anchor",
     "140 checks",
     "92 checks",
-    "Protected now (v0.56.0)",
+    "Protected now (v0.57.0)",
   ]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
@@ -221,14 +221,14 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
   assert.ok(changelog.includes("## [0.54.0] - 2026-12-23"), "CHANGELOG has 0.54.0");
   assert.ok(changelog.includes("## [0.53.0] - 2026-12-23"), "CHANGELOG keeps 0.53.0");
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.56.0"), "README is current v0.56.0");
+  assert.ok(readme.includes("v0.57.0"), "README is current v0.57.0");
   assert.ok(readme.includes("DKIM signing and suppression (v0.54.0)"), "README lists v0.54.0 work");
   assert.ok(readme.includes("Passkeys, audit hash chain and email-change warning (v0.53.0)"), "README keeps the v0.53.0 history entry");
   assert.ok(read("TASKS.md").includes("Release v0.54.0"), "TASKS records Release v0.54.0");
   assert.ok(read("TASKS.md").includes("Release v0.53.0"), "TASKS keeps Release v0.53.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.56.0)"), "PROGRESS is v0.56.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.57.0)"), "PROGRESS is v0.57.0");
   assert.ok(read("PROGRESS.md").includes("### v0.54.0: DKIM signing, verifier, suppression and deliverability"), "PROGRESS lists v0.54.0");
-  assert.ok(read("docs/built-data.js").includes("0.56.0"), "built-data version is 0.56.0");
-  assert.ok(read("docs/start.html").includes("v0.56.0"), "start page is v0.56.0");
+  assert.ok(read("docs/built-data.js").includes("0.57.0"), "built-data version is 0.57.0");
+  assert.ok(read("docs/start.html").includes("v0.57.0"), "start page is v0.57.0");
   assert.ok(read("docs/spec/29-passkeys-audit-chain.md").startsWith("# 29. Passkeys, audit hash chain and email-change warning (v0.53.0)"), "spec chapter 29 keeps its historical version title");
 });

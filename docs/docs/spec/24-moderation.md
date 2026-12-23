@@ -204,7 +204,7 @@ HTTP responses carry the security headers.
   append-only `delete` record in `chat-log.jsonl` and is published on
   `chat-bus/`, so other processes on the same host remove it from their live
   history too (chapter 32). Limits remain: ordering only by log `seq`, no
-  presence beyond the bus process files, no automatic log rotation, and no
+  presence beyond the bus process files, size rotation and `velith chat-gc` since v0.57 but no time expiry, and no
   multi-host sharing.
 - A stolen session cookie still works until logout, expiry, password change
   or an admin ban. File locks are advisory with a 2 s timeout; lock or rate

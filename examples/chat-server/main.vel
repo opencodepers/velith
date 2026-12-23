@@ -1,57 +1,38 @@
-// chat-server: an account-backed multi-user chat in Velith (v0.47).
+// chat-server: an account-backed multi-user chat in Velith (v0.57).
 //
-// One binary serves:
-//   GET  /            chat UI (signed-in bar or guest links)
-//   GET  /signup      signup form;  POST /signup creates an account (no auto-login)
-//   GET  /login       login form;   POST /login logs in (rate limited)
-//   POST /logout      destroys the session and clears the cookie
-//   GET  /account     account page: change password, log out everywhere, delete
-//   POST /account/password      prove current password, rehash, revoke other sessions
-//   POST /account/logout-all    destroy every session for this account
-//   POST /account/delete        confirm password; removes account, sessions,
-//                               memberships and this account's room messages
-//   GET  /healthz     JSON status, connection count, accounts, sessions
-//   GET  /health      plain "ok"
-//   WS   /ws          WebSocket endpoint (session cookie read at the handshake)
+// One binary serves the chat UI, signup/login, email verification, password
+// reset, account and 2FA/passkey/session pages, admin and moderation pages,
+// /healthz and /ws (plain and HTTPS). Every state-changing POST carries the
+// session CSRF token. Messages, deletes, rooms and names are appended to
+// <data>/chat-log.jsonl under chat-log.jsonl.lock; when the active file would
+// pass --log-max-bytes (default 8 MiB), it rotates under the same lock to
+// chat-log.<n>.jsonl and a new active file starts, so seq keeps increasing.
+// Start replays the active log plus the newest rotations, newest first, giving
+// each room its last 200 live messages; deletes and account deletes stay in
+// force across rotation boundaries.
 //
-// Every state-changing POST needs the session's CSRF token (hidden field
-// csrf_token, compared in constant time, 403 + log on mismatch). Logout,
-// signup, login and account forms all carry it. SameSite=Lax is a second layer.
-// Usernames are 3-20 chars: a-z, 0-9, _ or -. Rendered usernames, messages
-// and room names are HTML-escaped with std/http::escape_html. Signup answers
-// the same way for a free or taken name.
+// State in <data> (default .velith-chat, flag --data, env VELITH_CHAT_DATA):
+//   chat-log.jsonl          append-only records (seq, room, user, text, time, type)
+//   chat-log.<n>.jsonl      rotated logs, newest filename number is newest
+//   chat-state.json         legacy snapshot, imported once if no log or rotation exists
+//   users.json              accounts (Argon2id records), memberships (mode 600),
+//                           guarded by users.json.lock (flock)
+//   sessions.json           sessions (SHA-256 token ids, per-session CSRF token),
+//                           guarded by sessions.json.lock (flock)
+//   ratelimit.json          shared rate limits and lockout buckets
+//   tokens.json, mailq.json, audit.jsonl, passkeys.json, suppression.json
+//   chat-bus/               per-process files and bounded per-room bus files
+// Two or more processes on one host may share one data directory. File locks
+// (2 s timeout) make log appends, accounts, sessions, rate limits, tokens and
+// mail queue fail closed on lock timeout. There is no Redis and no multi-host
+// sharing.
 //
-// State lives in <data> (default .velith-chat, flag --data, env VELITH_CHAT_DATA):
-//   chat-state.json  rooms, the last 200 messages per room, legacy names
-//   users.json       accounts (PBKDF2-HMAC-SHA256 records), room memberships
-//   sessions.json    sessions (SHA-256 token ids, per-session CSRF token)
-// All three are written atomically (.tmp + rename). users.json is guarded by
-// users.json.lock; sessions.json is guarded by sessions.json.lock (flock), and
-// every session read/change reloads it under the lock, so two server processes
-// on one data directory share logins and logouts. If the lock is held longer
-// than 2 s, session operations fail closed (guest view / 403 / 503) and log.
-// Accounts, memberships and history survive a restart; sessions use std/auth
-// defaults: 24 h sliding idle lifetime, 7 day absolute lifetime. Login rate
-// limits are in memory, per process: 5 failures in 15 minutes lock that IP and
-// username for 15 minutes.
-//
-// WebSocket JSON protocol (names come from the account; guests read only):
-//   client -> server: {"type":"join","room":"lobby"}
-//                     {"type":"message","text":"hi"}      (logged-in members)
-//                     {"type":"ping"}
-//                     binary frames are echoed back unchanged
-//   server -> client: {"type":"welcome","rooms":[...]}
-//                     {"type":"account","username":"alice","authenticated":true}
-//                     {"type":"history","room":"lobby","messages":[{"from","text"}]}
-//                     {"type":"message","room","from","text"}
-//                     {"type":"system","room","text"}
-//                     {"type":"names","room","names":[...]}
-//                     {"type":"pong"}
-//                     {"type":"error","message"}
-//
-// Limits: accounts/sessions work across two processes, but chat history is
-// still one poll loop per process; no password reset, email verification,
-// roles or 2FA; see docs/auth.html and docs/spec/23-auth.md.
+// Accounts include email verification, password reset, TOTP 2FA with recovery
+// codes, passkey sign-in, per-device sessions, Argon2id passwords with
+// breach-list checks, admin moderation, and a local hash-chained audit log
+// (edits are detected; truncation of the tail is not). Remaining limits: no
+// SMS fallback, no remote audit anchor, no appeal flow, no HTTP/2, and the
+// multi-process bus and log sharing are single-machine only.
 import std::http as http
 import std::io as io
 import std::json as json
@@ -228,6 +209,7 @@ struct ChatState {
     dkim_domain: List<String>,
     dkim_selector: List<String>,
     log_path: List<String>,
+    log_max_bytes: List<Int>,
     bus_dir: List<String>,
     pid: Int,
     started_at: Int,
@@ -516,6 +498,106 @@ fn chat_log_max_seq_from_text(text: String) -> Int {
     return max_seq
 }
 
+fn chat_log_rotation_index(name: String) -> Int {
+    if !starts_with(name, "chat-log.") || !ends_with(name, ".jsonl") {
+        return -1
+    }
+    if len(name) <= 15 {
+        return -1
+    }
+    let middle = slice(name, 9, len(name) - 6)
+    if len(middle) == 0 {
+        return -1
+    }
+    var i = 0
+    while i < len(middle) {
+        let b = byte_at(middle, i)
+        if b < 48 || b > 57 {
+            return -1
+        }
+        i = i + 1
+    }
+    let parsed = parse_int(middle)
+    if parsed.is_err() {
+        return -1
+    }
+    let value = parsed.unwrap_or(-1)
+    if value < 1 {
+        return -1
+    }
+    return value
+}
+
+fn log_rotation_paths(state: ChatState) -> List<String> {
+    var nums: List<Int> = []
+    var paths: List<String> = []
+    if !state.persist {
+        return paths
+    }
+    let names = io::list_dir(state.data_dir)
+    var i = 0
+    while i < len(names) {
+        let n = chat_log_rotation_index(names[i])
+        if n > 0 {
+            var pos = len(nums)
+            var j = 0
+            while j < len(nums) {
+                if n > nums[j] {
+                    pos = j
+                    break
+                }
+                j = j + 1
+            }
+            insert(nums, pos, n)
+            insert(paths, pos, state.data_dir + "/" + names[i])
+        }
+        i = i + 1
+    }
+    return paths
+}
+
+fn next_log_rotation_index(state: ChatState) -> Int {
+    var max_n = 0
+    let names = io::list_dir(state.data_dir)
+    var i = 0
+    while i < len(names) {
+        let n = chat_log_rotation_index(names[i])
+        if n > max_n {
+            max_n = n
+        }
+        i = i + 1
+    }
+    return max_n + 1
+}
+
+fn room_history_count(state: ChatState, room: String) -> Int {
+    var count = 0
+    var i = 0
+    while i < len(state.history) {
+        if state.history[i].room == room {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return count
+}
+
+fn delete_user_before(
+    deleted_users: List<String>,
+    deleted_seqs: List<Int>,
+    user: String,
+    seq: Int,
+) -> Bool {
+    var j = 0
+    while j < len(deleted_users) {
+        if deleted_users[j] == user && deleted_seqs[j] > seq {
+            return true
+        }
+        j = j + 1
+    }
+    return false
+}
+
 fn append_chat_record(
     state: ChatState,
     kind: String,
@@ -537,28 +619,61 @@ fn append_chat_record(
         return Result::Err("chat log lock: " + message)
     }
     let fd = locked.unwrap_or(-1)
-    var max_seq = 0
-    if io::file_exists(path) {
-        let read = io::read_file(path)
-        if read.is_ok() {
-            max_seq = chat_log_max_seq_from_text(read.unwrap_or(""))
+    var active_text = ""
+    let active_read = io::read_file(path)
+    if active_read.is_ok() {
+        active_text = active_read.unwrap_or("")
+    }
+    var max_seq = chat_log_max_seq_from_text(active_text)
+    if max_seq == 0 {
+        let rots = log_rotation_paths(state)
+        if len(rots) > 0 {
+            let newest = io::read_file(rots[0])
+            if newest.is_ok() {
+                max_seq = chat_log_max_seq_from_text(newest.unwrap_or(""))
+            }
         }
     }
     let seq = max_seq + 1
     let line = log_record_text(kind, seq, room, user, text, time::now_ms) + "\n"
+    if len(active_text) > 0 && len(active_text) + len(line) > state.log_max_bytes[0] {
+        let next_n = next_log_rotation_index(state)
+        let rotated_path = state.data_dir + "/chat-log." + from_int(next_n) + ".jsonl"
+        let moved = io::rename_file(path, rotated_path)
+        if moved.is_err() {
+            let message = match moved {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            print(
+                "chat server: chat log rotation failed: " + message +
+                    " (continuing with active log)",
+            )
+        } else {
+            print(
+                "chat server: rotated chat log to " + rotated_path + " (" +
+                    from_int(len(active_text)) +
+                    " bytes)",
+            )
+        }
+    }
     io::append_file(path, line)
     io::unlock_file(fd)
     seq_read_set(state, seq)
     return Result::Ok(seq)
 }
 
-fn replay_chat_log(state: ChatState) {
-    if !state.persist {
-        return
-    }
-    let path = state.log_path[0]
+fn replay_chat_log_file(
+    state: ChatState,
+    path: String,
+    deleted_ids: List<Int>,
+    deleted_users: List<String>,
+    deleted_seqs: List<Int>,
+) -> List<Int> {
+    var records = 0
+    var corrupt = 0
     if !io::file_exists(path) {
-        return
+        return [records, corrupt]
     }
     let read = io::read_file(path)
     if read.is_err() {
@@ -566,15 +681,12 @@ fn replay_chat_log(state: ChatState) {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
-        print("chat server: chat log read failed: " + message)
-        return
+        print("chat server: chat log read failed (" + path + "): " + message)
+        return [records, corrupt]
     }
-    let text = read.unwrap_or("")
-    let lines = split(text, "\n")
-    var i = 0
-    var records = 0
-    var corrupt = 0
-    while i < len(lines) {
+    let lines = split(read.unwrap_or(""), "\n")
+    var i = len(lines) - 1
+    while i >= 0 {
         let line = trim(lines[i])
         if len(line) > 0 {
             let parsed = json::parse_text(line)
@@ -585,7 +697,10 @@ fn replay_chat_log(state: ChatState) {
                     Result::Err(error) => error,
                 }
                 print(
-                    "chat server: skipped corrupt chat-log line " + from_int(i + 1) + ": " + message,
+                    "chat server: skipped corrupt chat-log line " + path + " line " +
+                        from_int(i + 1) +
+                        ": " +
+                        message,
                 )
             } else {
                 let rec = parsed.unwrap_or(json::null_value)
@@ -608,30 +723,71 @@ fn replay_chat_log(state: ChatState) {
                     }
                 } else if kind == "message" {
                     if len(room) > 0 && seq > 0 {
-                        history_insert(
-                            state,
-                            ChatMessage { id: seq, room: room, from: user, text: body },
-                        )
+                        let removed = list_has_int(deleted_ids, seq) ||
+                            delete_user_before(deleted_users, deleted_seqs, user, seq)
+                        if !removed && room_history_count(state, room) < 200 {
+                            history_insert(
+                                state,
+                                ChatMessage { id: seq, room: room, from: user, text: body },
+                            )
+                        }
                         if len(user) > 0 && !list_has_string(state.names, user) {
                             push(state.names, user)
+                        }
+                        if !list_has_string(state.rooms, room) {
+                            push(state.rooms, room)
                         }
                     }
                 } else if kind == "delete" {
                     let target = parse_int(trim(body))
                     if target.is_ok() {
-                        let ignored = remove_message_by_id(state, target.unwrap_or(0))
+                        let id = target.unwrap_or(0)
+                        if id > 0 && !list_has_int(deleted_ids, id) {
+                            push(deleted_ids, id)
+                        }
                     }
                 } else if kind == "delete_user" {
-                    var hi = 0
-                    while hi < len(state.history) {
-                        if state.history[hi].from == body {
-                            remove_at(state.history, hi)
-                        } else {
-                            hi = hi + 1
-                        }
+                    if len(body) > 0 {
+                        push(deleted_users, body)
+                        push(deleted_seqs, seq)
                     }
                 }
             }
+        }
+        i = i - 1
+    }
+    return [records, corrupt]
+}
+
+fn replay_chat_log(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    let path = state.log_path[0]
+    let rots = log_rotation_paths(state)
+    var files: List<String> = []
+    if io::file_exists(path) {
+        push(files, path)
+    }
+    var r = 0
+    while r < len(rots) {
+        push(files, rots[r])
+        r = r + 1
+    }
+    if len(files) == 0 {
+        return
+    }
+    var deleted_ids: List<Int> = []
+    var deleted_users: List<String> = []
+    var deleted_seqs: List<Int> = []
+    var records = 0
+    var corrupt = 0
+    var i = 0
+    while i < len(files) {
+        let stats = replay_chat_log_file(state, files[i], deleted_ids, deleted_users, deleted_seqs)
+        if len(stats) >= 2 {
+            records = records + stats[0]
+            corrupt = corrupt + stats[1]
         }
         i = i + 1
     }
@@ -642,7 +798,9 @@ fn replay_chat_log(state: ChatState) {
             from_int(len(state.names)) +
             " names from " +
             path +
-            " (" +
+            " and " +
+            from_int(len(rots)) +
+            " rotation(s) (" +
             from_int(records) +
             " records, " +
             from_int(corrupt) +
@@ -774,7 +932,7 @@ fn load_state(state: ChatState) {
         return
     }
     let path = state.log_path[0]
-    if io::file_exists(path) {
+    if io::file_exists(path) || len(log_rotation_paths(state)) > 0 {
         replay_chat_log(state)
         return
     }
@@ -789,7 +947,7 @@ fn load_state(state: ChatState) {
         return
     }
     let fd = locked.unwrap_or(-1)
-    if io::file_exists(path) {
+    if io::file_exists(path) || len(log_rotation_paths(state)) > 0 {
         io::unlock_file(fd)
         replay_chat_log(state)
         return
@@ -4580,7 +4738,7 @@ fn account_passkeys_html(state: ChatState, username: String, csrf: String) -> St
         i = i + 1
     }
     if len(out) == 0 {
-        return "<li class=\"admin-item\">No passkeys registered yet.</li>"
+        return "<li class=\"admin-item\">You have not added a passkey yet.</li>"
     }
     return out
 }
@@ -10708,6 +10866,7 @@ fn main() {
         next_msg_id: [1],
         rate_max_entries: [512],
         log_path: [data_dir + "/chat-log.jsonl"],
+        log_max_bytes: [configured_int_flag("--log-max-bytes", "VELITH_LOG_MAX_BYTES", 8388608)],
         bus_dir: [data_dir + "/chat-bus"],
         pid: io::process_id,
         started_at: time::now_ms,
@@ -11149,7 +11308,7 @@ fn ui_template() -> String {
 }
 
 fn account_passkeys_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Passkeys · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Passkeys: @@USERNAME@@</h1>\n <p>Passkeys (WebAuthn) let you sign in without a password, or use a passkey instead of a code at the two-factor step. The server stores only the public key, credential id and sign counter in passkeys.json; the private key stays in your device or password manager.</p>\n <p class=\"msg\" id=\"passkey-msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Add a passkey</h2>\n  <form id=\"passkey-register-form\" method=\"post\" action=\"/account/passkeys/register-finish\">\n   @@CSRF@@\n   <label for=\"passkey-label\">Label (optional)</label>\n   <input id=\"passkey-label\" name=\"label\" maxlength=\"64\" placeholder=\"Laptop or phone\">\n   <input type=\"hidden\" name=\"payload\" value=\"\">\n   <button type=\"button\" data-passkey-register=\"/account/passkeys/register-options\" data-passkey-finish=\"/account/passkeys/register-finish\">Add passkey</button>\n  </form>\n  <p class=\"note\">Adding or deleting a passkey needs a recent sign-in (within 15 minutes) and a verified email address. Your browser will ask for your fingerprint, face, screen lock or security key.</p>\n </section>\n <section>\n  <h2>Your passkeys</h2>\n  <ul class=\"admin-list\">@@PASSKEYS@@</ul>\n  <p class=\"note\"><b>Careful:</b> deleting your last passkey can lock you out if you have no verified email address or another sign-in method. Password sign-in still works if you know your password; passkeys are a passwordless option and a second factor.</p>\n </section>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/account/2fa\">Two-factor authentication</a><a href=\"/\">Back to chat</a></div>\n</div>\n<script src=\"/passkey.js\" defer></script>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Passkeys · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Passkeys: @@USERNAME@@</h1>\n <p>Passkeys (WebAuthn) let you sign in without a password, or use a passkey instead of a code at the two-factor step. The server stores only the public key, credential id and sign counter in passkeys.json; the private key stays in your device or password manager.</p>\n <p class=\"msg\" id=\"passkey-msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Add a passkey</h2>\n  <form id=\"passkey-register-form\" method=\"post\" action=\"/account/passkeys/register-finish\">\n   @@CSRF@@\n   <label for=\"passkey-label\">Label (optional)</label>\n   <input id=\"passkey-label\" name=\"label\" maxlength=\"64\" placeholder=\"Laptop or phone\">\n   <input type=\"hidden\" name=\"payload\" value=\"\">\n   <button type=\"button\" data-passkey-register=\"/account/passkeys/register-options\" data-passkey-finish=\"/account/passkeys/register-finish\">Add passkey</button>\n  </form>\n  <p class=\"note\">Adding or deleting a passkey needs a recent sign-in (within 15 minutes) and a verified email address. Your browser will ask for your fingerprint, face, screen lock or security key.</p>\n </section>\n <section>\n  <h2>Your passkeys</h2>\n  <ul class=\"admin-list\">@@PASSKEYS@@</ul>\n  <p class=\"note\"><b>Careful:</b> deleting your last passkey can lock you out if you have no verified email address or another sign-in method. Password sign-in still works if you know your password; passkeys are a passwordless option and a second factor. Account recovery uses email password reset, a passkey instead of a code, or an admin two-factor reset; there is no SMS fallback.</p>\n </section>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/account/2fa\">Two-factor authentication</a><a href=\"/\">Back to chat</a></div>\n</div>\n<script src=\"/passkey.js\" defer></script>\n</body>\n</html>\n"
 }
 
 fn login_passkey_template() -> String {
@@ -11177,11 +11336,11 @@ fn twofa_login_template() -> String {
 }
 
 fn twofa_enroll_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor authentication · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor authentication</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Set up an authenticator app</h2>\n  <p>Add this account to your authenticator app by scanning the QR code, or enter the secret by hand. Then enter the 6-digit code the app shows to confirm.</p>\n  <p>Secret: <code>@@SECRET@@</code></p>\n  <img src=\"/account/2fa/qr.svg\" alt=\"QR code for the Velith two-factor authenticator secret\" width=\"196\" height=\"196\">\n  <form method=\"post\" action=\"/account/2fa\">\n   @@CSRF@@\n   <label for=\"code\">6-digit code</label>\n   <input id=\"code\" name=\"code\" maxlength=\"12\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required>\n   <button type=\"submit\">Turn on two-factor authentication</button>\n  </form>\n </section>\n <p class=\"note\">The secret is stored in users.json on the server. Recovery codes are shown once after you confirm, and only their hashes are stored. If you lose your authenticator and recovery codes you cannot log in; there is no password reset or account recovery yet.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor authentication · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor authentication</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Set up an authenticator app</h2>\n  <p>Add this account to your authenticator app by scanning the QR code, or enter the secret by hand. Then enter the 6-digit code the app shows to confirm.</p>\n  <p>Secret: <code>@@SECRET@@</code></p>\n  <img src=\"/account/2fa/qr.svg\" alt=\"QR code for the Velith two-factor authenticator secret\" width=\"196\" height=\"196\">\n  <form method=\"post\" action=\"/account/2fa\">\n   @@CSRF@@\n   <label for=\"code\">6-digit code</label>\n   <input id=\"code\" name=\"code\" maxlength=\"12\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required>\n   <button type=\"submit\">Turn on two-factor authentication</button>\n  </form>\n </section>\n <p class=\"note\">The secret is stored in users.json on the server. Recovery codes are shown once after you confirm, and only their hashes are stored. If you lose your authenticator and recovery codes, sign in with a passkey instead of a code or ask an admin to reset two-factor authentication. Password reset by email and passkey sign-in exist; there is no SMS fallback.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn twofa_enabled_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor authentication · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor authentication</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Two-factor authentication is on</h2>\n  <p>Logging in needs your password and then a 6-digit code from your authenticator app, or one of your single-use recovery codes.</p>\n  <p>Unused recovery codes: <b>@@RECOVERY_LEFT@@</b></p>\n </section>\n <section>\n  <h2>Turn off two-factor authentication</h2>\n  <p>This needs both proofs: your password and a current authenticator code or an unused recovery code.</p>\n  <form method=\"post\" action=\"/account/2fa/disable\">\n   @@CSRF@@\n   <label for=\"disable_password\">Password</label>\n   <input id=\"disable_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"disable_code\">Current code or recovery code</label>\n   <input id=\"disable_code\" name=\"code\" maxlength=\"32\" autocomplete=\"one-time-code\" required>\n   <button type=\"submit\" class=\"danger\">Turn off two-factor authentication</button>\n  </form>\n </section>\n <p class=\"note\">Recovery codes are the only way back in if you lose your phone, and each works once. There is no email verification and no password reset yet.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor authentication · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor authentication</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. <a href=\"/account\">Back to account</a></p>\n <p class=\"msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Two-factor authentication is on</h2>\n  <p>Logging in needs your password and then a 6-digit code from your authenticator app, or one of your single-use recovery codes.</p>\n  <p>Unused recovery codes: <b>@@RECOVERY_LEFT@@</b></p>\n </section>\n <section>\n  <h2>Turn off two-factor authentication</h2>\n  <p>This needs both proofs: your password and a current authenticator code or an unused recovery code.</p>\n  <form method=\"post\" action=\"/account/2fa/disable\">\n   @@CSRF@@\n   <label for=\"disable_password\">Password</label>\n   <input id=\"disable_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"disable_code\">Current code or recovery code</label>\n   <input id=\"disable_code\" name=\"code\" maxlength=\"32\" autocomplete=\"one-time-code\" required>\n   <button type=\"submit\" class=\"danger\">Turn off two-factor authentication</button>\n  </form>\n </section>\n <p class=\"note\">Recovery codes work once each. If you lose your phone, use a passkey instead of a code or ask an admin to reset two-factor authentication. Email verification and password reset by email exist; there is no SMS fallback.</p>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn twofa_recovery_template() -> String {
@@ -11189,7 +11348,7 @@ fn twofa_recovery_template() -> String {
 }
 
 fn admin_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no password reset and no email verification. The audit log and mail queue are local files that whoever owns the server files can edit, so they are not tamper-evident. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history by appending a delete record to chat-log.jsonl (the append-only log keeps the original record). It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no report queue and no remote audit anchor. Email verification, password reset by email, passkey sign-in and account-page two-factor authentication exist; there is no SMS fallback. The audit log is a local hash-chained file: edits break the chain, but a holder of the file can truncate the tail. The mail queue is a local file and is not tamper-evident.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history by appending a delete record to chat-log.jsonl (the append-only log keeps the original record). It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {

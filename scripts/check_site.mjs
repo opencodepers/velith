@@ -697,6 +697,11 @@ for (const name of files) {
 const STALE_LIMITATION_RULES = [
   { phrase: "held during SMTP", pattern: /held during SMTP/i },
   { phrase: "no DKIM signing", pattern: /no DKIM signing/i },
+  { phrase: "no email verification", pattern: /no email verification/i },
+  { phrase: "no password reset", pattern: /no password reset/i },
+  { phrase: "no account recovery", pattern: /no account recovery/i },
+  { phrase: "no automatic log rotation", pattern: /no automatic log rotation/i },
+  { phrase: "no built-in automatic rotation", pattern: /no built-in automatic rotation/i },
   { phrase: "no suppression list", pattern: /no suppression list/i },
   {
     phrase: "no passkeys",
