@@ -14,7 +14,7 @@ is planned, with the phase number from [TASKS.md](../../TASKS.md).
 | [04-memory.md](04-memory.md) | Memory model, safety, planned memory management, C ABI rules |
 | [05-concurrency.md](05-concurrency.md) | Planned async, tasks, threads, channels and the data-race rule |
 | [06-modules.md](06-modules.md) | Modules, imports, visibility and file layout |
-| [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, `velith run --wasm` and fallback, installers, diagnostics and planned tools |
+| [07-toolchain.md](07-toolchain.md) | Compiler pipeline, back ends, CLI, `fmt`/`lint`/`test` rules, `velith run --wasm` and fallback, installers, diagnostics, editors/language server and v0.62 editor intelligence (rename, references, signature help, document symbols) and planned tools |
 | [08-package-manager.md](08-package-manager.md) | Manifest, path/git/registry deps, `velith.lock`, `add`/`install`/`update`/`publish`/`search`/`info`, cache, git-backed index format and honest limits (v0.18) |
 | [09-roadmap-release.md](09-roadmap-release.md) | Phases 0 to 7 with exit tests, and the release plan |
 | [10-web-and-playground.md](10-web-and-playground.md) | Built-in `web` DOM module for Wasm, the tasks/budget/money apps and the browser playground with twelve generated presets (v0.32) |

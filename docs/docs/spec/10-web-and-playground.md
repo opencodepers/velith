@@ -238,7 +238,7 @@ link to their recorded walkthrough instead. `scripts/check_site.mjs`
 recomputes the data and fails when `docs/built-data.js` is stale, when a
 live target is missing, or when an entry without a live link has no reason.
 
-## Phone rails and the editors page (v0.30, editors page updated v0.31)
+## Phone rails and the editors page (v0.30, editors page updated v0.31, v0.62)
 
 Version labels: `docs/built-data.js` (generated) carries the package version
 from `compiler/package.json`; `docs/built.html` fills its kicker from
@@ -246,9 +246,11 @@ from `compiler/package.json`; `docs/built.html` fills its kicker from
 package version. `scripts/check_site.mjs` fails when any page version label
 disagrees with the package version or when the built page has a hand-typed
 kicker version. `docs/editors.html` lists the working editor features
-(completion, hover, definition, diagnostics, formatting, VS Code server client)
-and the honest open limits (no rename, code actions, references, signature
-help, workspace symbols, semantic tokens or incremental sync).
+(completion, hover, definition, diagnostics, formatting, rename, references,
+signature help, document symbols and the VS Code server client) and the honest
+open limits (no code actions or quick fixes, no workspace symbol search, no
+semantic tokens, no call hierarchy, no inlay hints, no snippets in completion
+and no incremental sync).
 
 At `max-width: 900px`, the top rail in `docs/style.css` is a horizontal
 scroll strip for the section chips. Rail chips stay in one row

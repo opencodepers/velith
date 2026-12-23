@@ -4166,3 +4166,74 @@ Limits: the heuristic pairs a suite token with the first count before the next
 suite token on the same line, so unusual prose layouts may need rewording;
 suite counts must be updated in `doc_counts.mjs` when a suite changes, which is
 the intended single edit.
+
+## D-0115: Editor intelligence engine in `compiler/src/editor_intel.ts` (v0.62.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in
+`compiler/src/editor_intel.ts`, wired by `compiler/src/lsp.ts` and the VS Code
+extension.
+
+Context: the language server offered diagnostics, completion, hover,
+definition and formatting only, which kept Velith usable mostly for toy files.
+Rename, references, signature help and document symbols need the compiler's
+real AST, module graph and type facts, not regex scans.
+
+Decision: one new module builds a symbol model keyed by normalized
+`file:declOffset` from the primary module graph plus sibling `.vel` files and
+open-buffer overrides that import the root module (skipping `stdlib/` and
+builtins). `prepareRenameAt` classifies renameable declarations (locals,
+parameters, functions, nested functions, structs, enums, variants, struct
+methods, imports) and returns `null` for built-ins, std members, keywords and
+unknown text. `renameAt` emits a `WorkspaceEdit` keyed by file URI and rewrites
+declarations, calls, method sites, enum variant paths, struct literals, target
+field accesses, type annotations and imports; invalid identifiers and
+same-scope collisions return clean errors and unrelated files stay untouched.
+`referencesAt` respects `includeDeclaration`. `signatureHelpAt` computes
+label, parameter labels and the active parameter with a delimiter scanner that
+ignores nested calls, strings and interpolation, supports functions, struct
+methods, imports, built-ins with arguments and std members, and returns `null`
+outside a call. `documentSymbolsFor` returns a hierarchical outline (struct
+fields, enum variants, functions, methods, `#[test]` functions and top-level
+declarations); Velith has no top-level `const` syntax, so no top-level
+constants are emitted. All requests use open buffers/overrides and fail safe
+on broken files.
+
+Reason: compiler facts keep rename and signature help consistent with what
+actually compiles, and one engine serves prepareRename, rename, references,
+signature help and document symbols without a second parser.
+
+Limits: interactive VS Code UI actions (F2, Shift+F12, Signature Help, Outline)
+were not run in this environment; the server is tested end to end with
+`scripts/test_lsp.mjs` and the extension wiring is checked statically. No code
+actions or quick fixes, workspace symbol search, semantic tokens, call
+hierarchy, inlay hints, snippets in completion or incremental sync. Renaming
+scans sibling files that import the root module, not an arbitrary open folder.
+
+## D-0116: CLI audit anchor defaults to v2; shared LSP suite count (v0.62.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in
+`compiler/src/audit_anchor.ts`, `compiler/src/cli.ts`,
+`scripts/doc_counts.mjs`, `scripts/test_anchor.mjs`, `scripts/test_lsp.mjs`,
+`scripts/check_site.mjs`.
+
+Context: the server defaulted to v2 anchors while the CLI still forced
+`format = 1`, so plain `velith audit-anchor` wrote a linear `hashes` anchor;
+and `scripts/test_lsp.mjs` was not registered in the shared count source, so
+`check_site.mjs` did not cover the editors page or spec 07 for its assertions.
+
+Decision: `audit_anchor.ts` defaults to format 2 and `cli.ts` initializes
+format 2; `--format v1` remains the explicit opt-in; v1 parsing, verification,
+exit codes and mixed v1/v2 ledgers are untouched. CLI help,
+`docs/anchors.html`, `docs/deploy.html`, `docs/ops.html`, spec 35 + mirror and
+tests describe the v2 default. `scripts/doc_counts.mjs` registers
+`lsp: 148` and `anchor: 358`; `test_lsp.mjs` asserts its final assertion count
+against the shared table and `test_anchor.mjs` adds default-v2 shape and
+`--format v1` hashes checks.
+
+Reason: one default across CLI and server avoids surprising ledger format
+changes; registering the LSP suite makes the editors page and spec 07 counts
+machine-checked like every other suite.
+
+Limits: `test_anchor.mjs` legacy v1 scenarios pass `--format v1` explicitly;
+docs must keep `test:lsp` and its assertion count on the same line for the
+check_site heuristic.

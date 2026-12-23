@@ -41,7 +41,7 @@ Usage:
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
   velith audit-anchor --data <dir> [--key <pem>] [--out <file>] [--print]
                 [--format v1|v2] [--chunk-size 16|32|64|128|256]
-                                                  Append a signed audit checkpoint (Ed25519); format defaults to v1
+                                                  Append a signed audit checkpoint (Ed25519); format defaults to v2 (v1 is opt-in)
   velith audit-verify --data <dir> [--anchor <file>] [--anchor-key <pem.pub>]
                 [--anchor-hash <hex> --anchor-seq <count>]
                 [--proof <file>]
@@ -778,7 +778,7 @@ function runAuditAnchorCommand(opts: Options): number {
   if (opts.paths.length > 0) {
     return fail(err("E0405", "`velith audit-anchor` takes no positional arguments", pos(), 13, "use `--data <dir>`, `--key <pem>`, optional `--format`, `--chunk-size`, `--out <file>` and `--print`"), null);
   }
-  let format: 1 | 2 = 1;
+  let format: 1 | 2 = 2;
   if (opts.anchorFormat !== undefined) {
     const f = opts.anchorFormat.trim().toLowerCase();
     if (f === "v1" || f === "1") format = 1;

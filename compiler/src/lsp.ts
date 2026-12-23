@@ -1,7 +1,8 @@
 // Velith language server: JSON-RPC 2.0 over stdin/stdout (v0.31).
 // Implements initialize, shutdown, exit, didOpen, didChange, didClose,
 // textDocument/formatting, textDocument/completion, textDocument/hover and
-// textDocument/definition. Other methods get a clean Method not found error.
+// textDocument/definition, rename, references, signature help and document symbols.
+// Other methods get a clean Method not found error.
 
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
@@ -14,6 +15,7 @@ import {
 } from "./analysis.ts";
 import { CompileError } from "./diagnostics.ts";
 import { compileSource, VERSION } from "./driver.ts";
+import { documentSymbolsFor, prepareRenameAt, referencesAt, renameAt, signatureHelpAt } from "./editor_intel.ts";
 import { formatSource } from "./formatter.ts";
 
 export interface LspPosition {
@@ -181,6 +183,80 @@ export class VelithLspServer {
     }
   }
 
+  private prepareRename(uri: string, position: { line?: unknown; character?: unknown } | undefined): { range: LspRange; placeholder: string } | null {
+    const ctx = this.analysisFor(uri);
+    if (!ctx || !ctx.analysis) return null;
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    try {
+      const result = prepareRenameAt(ctx.analysis, { line, character }, ctx.overrides);
+      if (!result) return null;
+      return { range: result.range, placeholder: result.placeholder };
+    } catch {
+      return null;
+    }
+  }
+
+  private rename(
+    uri: string,
+    position: { line?: unknown; character?: unknown } | undefined,
+    newName: unknown,
+  ): { edit?: { changes: Record<string, { range: LspRange; newText: string }[]> } | null; error?: string } {
+    const ctx = this.analysisFor(uri);
+    if (!ctx || !ctx.analysis) return { edit: null };
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    if (typeof newName !== "string") return { error: "rename failed: newName must be a string" };
+    try {
+      const outcome = renameAt(ctx.analysis, { line, character }, newName, ctx.overrides);
+      if (!outcome.ok) return { error: outcome.message ?? "rename failed" };
+      return { edit: outcome.edit ?? null };
+    } catch (e) {
+      return { error: `rename failed: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
+  private references(
+    uri: string,
+    position: { line?: unknown; character?: unknown } | undefined,
+    includeDeclaration: boolean,
+  ): { uri: string; range: LspRange }[] {
+    const ctx = this.analysisFor(uri);
+    if (!ctx || !ctx.analysis) return [];
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    try {
+      return referencesAt(ctx.analysis, { line, character }, includeDeclaration, ctx.overrides).map((loc) => ({
+        uri: loc.file.startsWith("file://") ? loc.file : pathToFileURL(loc.file).toString(),
+        range: loc.range,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  private signatureHelp(uri: string, position: { line?: unknown; character?: unknown } | undefined): unknown {
+    const ctx = this.analysisFor(uri);
+    if (!ctx || !ctx.analysis) return null;
+    const line = typeof position?.line === "number" ? position.line : 0;
+    const character = typeof position?.character === "number" ? position.character : 0;
+    try {
+      return signatureHelpAt(ctx.analysis, ctx.path, ctx.text, { line, character });
+    } catch {
+      return null;
+    }
+  }
+
+  private documentSymbols(uri: string): unknown[] {
+    const doc = this.docs.get(uri);
+    if (!doc) return [];
+    try {
+      return documentSymbolsFor(uriToPath(uri), doc.text);
+    } catch {
+      return [];
+    }
+  }
+
   private check(uri: string): void {
     const doc = this.docs.get(uri);
     if (!doc) return;
@@ -290,6 +366,10 @@ export class VelithLspServer {
           completionProvider: { triggerCharacters: [".", ":"] },
           hoverProvider: true,
           definitionProvider: true,
+          renameProvider: { prepareProvider: true },
+          referencesProvider: true,
+          signatureHelpProvider: { triggerCharacters: ["(", ","] },
+          documentSymbolProvider: true,
         },
         serverInfo: { name: "velith-lsp", version: VERSION },
       });
@@ -334,6 +414,57 @@ export class VelithLspServer {
         return false;
       }
       this.respond(id, this.definition(uri, message.params?.position));
+      return false;
+    }
+    if (method === "textDocument/prepareRename") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, null);
+        return false;
+      }
+      this.respond(id, this.prepareRename(uri, message.params?.position));
+      return false;
+    }
+    if (method === "textDocument/rename") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, null);
+        return false;
+      }
+      const outcome = this.rename(uri, message.params?.position, message.params?.newName);
+      if (outcome.error !== undefined) {
+        this.fail(id, -32602, outcome.error);
+        return false;
+      }
+      this.respond(id, outcome.edit ?? null);
+      return false;
+    }
+    if (method === "textDocument/references") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, []);
+        return false;
+      }
+      const includeDeclaration = message.params?.context?.includeDeclaration === true;
+      this.respond(id, this.references(uri, message.params?.position, includeDeclaration));
+      return false;
+    }
+    if (method === "textDocument/signatureHelp") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, null);
+        return false;
+      }
+      this.respond(id, this.signatureHelp(uri, message.params?.position));
+      return false;
+    }
+    if (method === "textDocument/documentSymbol") {
+      const uri = message.params?.textDocument?.uri;
+      if (typeof uri !== "string") {
+        this.respond(id, []);
+        return false;
+      }
+      this.respond(id, this.documentSymbols(uri));
       return false;
     }
     this.fail(id, -32601, `Method not found: ${method}`);

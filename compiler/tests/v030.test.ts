@@ -93,7 +93,7 @@ test("v0.30 language server publishes real diagnostics, formats and declines oth
   assert.equal(fmt[0].newText, "fn main() {\n    let x: Int = 1\n    print(x)\n}\n");
   assert.deepEqual(fmt[0].range, { start: { line: 0, character: 0 }, end: { line: 3, character: 0 } });
 
-  server.handle({ jsonrpc: "2.0", id: 3, method: "textDocument/rename", params: {} });
+  server.handle({ jsonrpc: "2.0", id: 3, method: "textDocument/codeAction", params: {} });
   assert.equal(out[out.length - 1].error.code, -32601);
   server.handle({ jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri, version: 2 }, contentChanges: [{ text: "fn main() {\n" }] } });
   assert.equal(out[out.length - 1].params.diagnostics.length, 1);
@@ -110,7 +110,7 @@ test("v0.30 editors page and phone rail rules are present", () => {
   const editors = read("docs/editors.html");
   assert.match(editors, /velith lsp/);
   assert.match(editors, /What it does|What it does not do yet|Not yet/);
-  assert.match(editors, /no rename/i);
+  assert.match(editors, /no code actions/i);
   assert.match(editors, /style\.css/);
   assert.match(editors, /Built with Velith/);
   const css = read("docs/style.css");

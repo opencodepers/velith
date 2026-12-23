@@ -406,7 +406,7 @@ has no build step. Wasm build time and module size are stored separately and
 no Wasm runtime claim is made. Every task's output must match before data is
 written.
 
-## Editors and language server (v0.31)
+## Editors and language server (v0.31, editor intelligence v0.62)
 
 `editors/vscode` is a plain VS Code extension folder with no build step and no
 npm dependencies. `package.json` contributes the `velith` language id, `.vel`
@@ -428,21 +428,28 @@ methods are written `fn (receiver: Type) name(...)`, and the grammar colors an
 stdio (no `vscode-languageclient`), performs the `initialize`/`initialized`
 handshake, sends `didOpen`/`didChange`/`didClose` for `.vel` documents, shares
 `textDocument/publishDiagnostics` through a `DiagnosticCollection`, and
-forwards completion, hover, definition and formatting providers. It stops and
-restarts when `velith.server.enabled` or `velith.server.command` changes. If
+forwards completion, hover, definition, formatting, rename, references,
+signature help and document symbol providers. Rename registers a prepare
+provider, references use the built-in Shift+F12 binding, signature help uses
+trigger characters `(` and `,`, and document symbols use the built-in outline.
+It stops and restarts when `velith.server.enabled` or `velith.server.command`
+changes. If
 the command cannot be spawned (`ENOENT`), it shows one clear error message and
 does not retry in a loop; an unexpected exit logs to the output channel and
 waits for `Velith: Restart Language Server`.
 
-`velith lsp` (`compiler/src/lsp.ts`, with `compiler/src/analysis.ts`) is a
-Language Server Protocol server. It reads JSON-RPC 2.0 messages with
+`velith lsp` (`compiler/src/lsp.ts`, with `compiler/src/analysis.ts` and
+`compiler/src/editor_intel.ts`) is a Language Server Protocol server. It reads JSON-RPC 2.0 messages with
 `Content-Length` headers from stdin and writes replies to stdout. Implemented
 methods:
 
 - `initialize` returns server info `velith-lsp` and capabilities:
   `textDocumentSync` open/close with full-text change (`change: 1`),
   `documentFormattingProvider: true`, `completionProvider` with trigger
-  characters `.` and `:`, `hoverProvider: true` and `definitionProvider: true`.
+  characters `.` and `:`, `hoverProvider: true`, `definitionProvider: true`,
+  `renameProvider: { prepareProvider: true }`, `referencesProvider: true`,
+  `signatureHelpProvider` with trigger characters `(` and `,`, and
+  `documentSymbolProvider: true`.
 - `textDocument/didOpen`, `textDocument/didChange` and
   `textDocument/didClose` store or drop the document text and send
   `textDocument/publishDiagnostics`. Diagnostics come from `compileSource` on
@@ -472,16 +479,44 @@ methods:
 - `textDocument/definition` returns the declaration location of a struct,
   enum, variant, function, struct method, local, parameter or imported symbol,
   across files in the same module graph.
+- `textDocument/prepareRename` returns a range plus placeholder for renameable
+  locals, parameters, functions, nested functions, structs, enums, enum
+  variants, struct methods and imported symbols, or `null` for built-ins,
+  `std/` members, keywords and unknown text; it never throws.
+- `textDocument/rename` returns a `WorkspaceEdit` with `changes` keyed by file
+  URI, updating the declaration, calls, method call sites, enum variant paths,
+  struct literals, field access `.field` when the field is the target, type
+  annotations and imports across the module graph. Renaming scans the primary
+  module graph plus sibling `.vel` files and open-buffer overrides that import
+  the root module, skipping `stdlib/` and builtin files. An invalid identifier
+  or a new name that collides with an existing declaration in the same scope
+  returns a clean JSON-RPC error; unrelated files are untouched.
+- `textDocument/references` returns every use across the module graph; the
+  declaration is included only when `context.includeDeclaration` is true.
+- `textDocument/signatureHelp` returns the signature label, parameter labels
+  and active parameter from the caret position, with correct order and types
+  for functions, struct methods, imported functions, built-in functions that
+  take arguments and `std/` members. Commas inside nested calls, strings and
+  `{...}` interpolation do not advance the active parameter; outside a call
+  the result is `null`.
+- `textDocument/documentSymbol` returns a hierarchical outline: structs with
+  their fields, enums with their variants, functions, struct methods,
+  `#[test]` functions and top-level declarations, each with its LSP kind and a
+  full-line range. Velith has no top-level `const` declaration syntax, so no
+  top-level constants are listed.
 - `shutdown` returns `null`; the `exit` notification stops the server, with
   exit code 1 if `shutdown` was not received first.
 
 Unknown requests return JSON-RPC error `-32601` Method not found. Invalid
 JSON or a missing/bad `Content-Length` returns `-32700` and the server keeps
 running. Files cut off mid-function, mid-string or mid-comment produce a
-compiler diagnostic; completion, hover and definition return clean empty or
-null results and the server keeps running. The server uses full-text sync
-only. It has no rename, code actions, references, signature help, workspace
-symbols, semantic tokens or incremental sync, and it does not load project
+compiler diagnostic; completion, hover, definition, references, prepare-rename,
+rename, signature help and document symbols return clean empty or null results
+and the server keeps running. Rename, references, signature help and document
+symbols also run on open unsaved buffers and open-buffer module overrides. The
+server uses full-text sync only. It has no code actions or quick fixes, no
+workspace symbol search, no semantic tokens, no call hierarchy, no inlay hints,
+no snippets in completion and no incremental sync, and it does not load project
 `velith.toml` packages yet. There is one diagnostic per publish because the
 compiler stops at the first error.
 
@@ -515,10 +550,19 @@ compiler stops at the first error.
   cross-file and local definitions, and clean shutdown; v0.32 adds `math::exp`,
   `math::PI` as a constant, `time::now_ms`, `time::sleep_ms` and `fmt::format_fixed`;
   v0.33 adds `net::connect`, `net::parse_addr`, `http::get_json` and
-  `http::server` and v0.34 `net::poll` (75 assertions).
+  `http::server` and v0.34 `net::poll`; v0.62 adds editor intelligence on a
+  real temporary two-file project: exact rename edits by file and range,
+  prepareRename on renameable and non-renameable targets, invalid and colliding
+  new names refused, references with and without declaration, cross-file
+  references and renames, signature help at parameter 0/1/2 and outside a
+  call, document symbols with nested fields/variants/methods/`#[test]`,
+  unsaved-buffer behaviour and broken-file safety (test:lsp — 148 assertions;
+  `node scripts/test_lsp.mjs` prints `lsp test passed: 148 assertions.`).
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts` add tests for
   the extension files, server protocol, analysis facts, version labels,
-  extension client contract, editors page/phone rail and CLI help.
+  extension client contract, editors page/phone rail and CLI help;
+  `compiler/tests/v062.test.ts` covers the v0.62 CLI default, LSP wiring,
+  extension providers and docs.
 - CI runs the tests on Linux, macOS and Windows for every pull request.
 
 

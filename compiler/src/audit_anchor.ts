@@ -616,7 +616,7 @@ function previousAnchorMatchesLocal(chain: AuditChainInfo, last: AnchorLine): st
 }
 
 export function createAuditAnchor(opts: CreateAnchorOptions): CreateAnchorResult {
-  const format = opts.format ?? 1;
+  const format = opts.format ?? 2;
   const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
   if (format !== 1 && format !== 2) return { ok: false, message: "anchor format must be 1 or 2" };
   if (format === 2 && !isValidChunkSize(chunkSize)) {

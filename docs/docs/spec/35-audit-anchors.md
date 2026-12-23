@@ -93,8 +93,8 @@ mix in one `audit-anchors.jsonl`, in any order: an operator upgrading a running
 server does not break an existing ledger. Consumers accept both versions. The
 format of a new anchor is chosen by the writer (`audit-anchor --format v1|v2`
 and `chat-server --audit-anchor-format v1|v2`); `chat-server` defaults to v2,
-while the CLI `audit-anchor` keeps v1 as its default for compatibility and
-requires `--format v2` to write v2.
+while the CLI `audit-anchor` defaults to v2 as well since v0.62.0, with `--format v1`
+kept as the opt-in for the old linear format; requires `--format v2` to write v2.
 
 ## CLI
 
@@ -215,7 +215,7 @@ Behaviour:
 `npm test`) uses real files, real keys and real server/CLI processes, no mocks.
 It keeps all 88 v0.59 checks and adds v0.60 coverage. Summary line:
 
-`anchor tests passed: 354 checks (exit codes ok=0, local_invalid=1, no_anchor=2, truncated=3, diverged=4, signature=5, malformed=6)`
+`anchor tests passed: 358 checks (exit codes ok=0, local_invalid=1, no_anchor=2, truncated=3, diverged=4, signature=5, malformed=6)`
 
 Covered in v0.60 additions:
 
