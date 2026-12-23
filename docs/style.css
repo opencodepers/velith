@@ -716,3 +716,10 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   #gl-canvas{height:300px}
   .gl-hud{left:8px; bottom:8px; padding:5px 8px; font-size:9px; gap:4px 8px}
 }
+
+/* WebGL instanced field demo page (v0.68): same stage and HUD treatment. */
+#glfield-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:#08080A; touch-action:none; cursor:grab}
+#glfield-canvas:active{cursor:grabbing}
+@media (max-width:520px){
+  #glfield-canvas{height:300px}
+}

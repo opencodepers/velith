@@ -4532,3 +4532,77 @@ Reason: users should not have to write matrix maths or JavaScript geometry
 code to get a 3D object on screen, and a stub plus C/Wasm matrix tests give
 honest automated coverage without claiming GPU or frame-rate measurements
 that need a real browser.
+
+## D-0127: Textures, instancing, framebuffer and context-loss API shape (v0.68.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `compiler/src/web.ts`,
+`demos/velith.js`, `docs/velith.js`, `scripts/check_demos.mjs`,
+`docs/spec/39-webgl.md` and its mirror.
+
+Decision: extend `web::gl_*` with function-based handles rather than new
+types. Textures are RGBA8 only: `gl_texture_rgba` takes packed `0xRRGGBBAA`
+`List<Int>` values (the same packing as `web::blit_pixels`), `gl_texture_solid`
+takes 0..1 components for a 1x1 colour, `gl_texture_image` allocates an empty
+target, and `gl_texture_filter`/`gl_texture_wrap` take small integer mode
+codes (filter 0..5, wrap 0..2) mapped to WebGL enums by the host.
+`gl_texture_unit` sets a sampler uniform, and `gl_uniform_float`/`gl_uniform_int`
+fill the missing scalar uniforms. Render targets use `gl_framebuffer(ctx, tex)`:
+the host attaches the colour texture and a matching `DEPTH_COMPONENT16`
+renderbuffer from the texture's recorded width/height, checks completeness
+and returns 0 on failure after deleting the objects; `gl_bind_framebuffer`,
+`gl_viewport` and `gl_delete_framebuffer` complete the cycle. Instancing is
+through `ANGLE_instanced_arrays`: `gl_instancing_path(ctx)` returns 1 or 0,
+`gl_vertex_attrib_divisor` sets a divisor only when the extension exists, and
+`gl_draw_indexed_instanced` uses `drawElementsInstancedANGLE` or loops
+`drawElements` once per instance. Context loss is handled by host listeners
+on `webglcontextlost`/`webglcontextrestored` (preventDefault, clear object and
+uniform tables, re-read the extension) plus `gl_is_context_lost`; the host
+does not recreate resources, the Velith page must rebuild on restore.
+Disposal is `gl_delete_buffer`, `gl_delete_texture` and
+`gl_delete_framebuffer`.
+
+Reason: these are the smallest calls a real scene needs (textured ground,
+many objects, a post effect, freeing memory, surviving context loss) and
+each maps directly to WebGL 1. A page can tell which instancing path it got,
+so the readout can be honest and the fallback can use a uniform path.
+
+Honest limits: RGBA8 textures only, one render target, Uint16 indices,
+WebGL 1 only, no delete for shaders/programs, fallback cannot vary divisor
+attributes by itself, and real GPU output, fps and context-loss events are
+browser-only.
+
+## D-0128: Matrix helper additions, glfield demo and browser-only limits (v0.68.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `stdlib/mat4.vel`,
+`demos/glfield.vel`, `docs/glfield.html`, `docs/style.css`,
+`docs/built-data.js`, `scripts/built_data.mjs`, `scripts/check_demos.mjs`,
+`scripts/doc_counts.mjs` and `compiler/tests/v068.test.ts`.
+
+Decision: add `mat4_translate`, `mat4_scale`, `mat4_transpose`,
+`mat4_inverse` (Gauss-Jordan with row pivoting; singular matrices return the
+identity) and `mat4_normal` (inverse transpose with the translation cleared
+and bottom row 0,0,0,1) to the pure-Velith `stdlib/mat4.vel`. Test each on C
+and Wasm against hard-coded values: translation, scale, transpose, inverses of
+translation and scale, a translate*rotate*scale product with its inverse,
+normal matrices for scale and rotated non-uniform scale, and singular
+fallback.
+
+Build `demos/glfield.vel` as a 390×300 CSS stage (780×600 backing at DPR 2):
+5,000 deterministic instance offsets, cube geometry (24 vertices, 36
+indices), 18×18 ground quad with a 64×64 RGBA checker/grid texture (mipmaps,
+repeat wrap, linear-mipmap-linear), ground shader, cube shader with drift and
+spin from `u_time`, a 320×240 framebuffer target with depth renderbuffer, and
+a full-screen post pass (vignette and colour grade). The cube shader takes
+`a_inst` plus a `u_offset` uniform: the extension path sets divisor 1 and one
+instanced draw with 5,000 instances; the fallback path loops 5,000 times with
+`u_offset` and `gl_draw_indexed`, so the same scene draws the same count.
+Pointer drag orbits, idle frames auto-rotate yaw, Pause/Reset work like the
+other demos, and the HUD shows smoothed ms, fps, `5000 inst` and the actual
+path (`ANGLE_instanced_arrays` or `fallback draw loop`). On context loss the
+page shows status and skips draws; on restore it runs the same setup function
+to rebuild programs, buffers, textures, framebuffer and attribute locations.
+`check_demos` drives `glfield.wasm` against a stub WebGL context with and
+without the extension and checks frames, readout, context loss/restore, the
+fallback draw loop, 1x1 solid texture bytes and disposal; the docs and spec
+state plainly that GPU output, real fps and context-loss behaviour can only
+be checked in a real browser.

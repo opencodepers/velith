@@ -124,6 +124,28 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   gl_clear: { params: ["Int"], ret: "Unit" },
   gl_resize: { params: ["Int"], ret: "Unit" },
   gl_polygon_offset: { params: ["Int", "Float", "Float"], ret: "Unit" },
+  // WebGL 1 textures, framebuffers, instancing and context loss (v0.68).
+  gl_texture: { params: ["Int"], ret: "Int" },
+  gl_bind_texture: { params: ["Int", "Int", "Int"], ret: "Unit" },
+  gl_texture_rgba: { params: ["Int", "Int", "Int", "Int", "List<Int>"], ret: "Unit" },
+  gl_texture_solid: { params: ["Int", "Int", "Float", "Float", "Float", "Float"], ret: "Unit" },
+  gl_texture_image: { params: ["Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_texture_mipmaps: { params: ["Int", "Int"], ret: "Unit" },
+  gl_texture_filter: { params: ["Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_texture_wrap: { params: ["Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_texture_unit: { params: ["Int", "Int", "String", "Int"], ret: "Unit" },
+  gl_uniform_int: { params: ["Int", "Int", "String", "Int"], ret: "Unit" },
+  gl_uniform_float: { params: ["Int", "Int", "String", "Float"], ret: "Unit" },
+  gl_framebuffer: { params: ["Int", "Int"], ret: "Int" },
+  gl_bind_framebuffer: { params: ["Int", "Int"], ret: "Unit" },
+  gl_delete_framebuffer: { params: ["Int", "Int"], ret: "Unit" },
+  gl_viewport: { params: ["Int", "Int", "Int"], ret: "Unit" },
+  gl_instancing_path: { params: ["Int"], ret: "Int" },
+  gl_vertex_attrib_divisor: { params: ["Int", "Int", "Int", "Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_draw_indexed_instanced: { params: ["Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_delete_buffer: { params: ["Int", "Int"], ret: "Unit" },
+  gl_delete_texture: { params: ["Int", "Int"], ret: "Unit" },
+  gl_is_context_lost: { params: ["Int"], ret: "Bool" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */

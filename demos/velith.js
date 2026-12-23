@@ -272,8 +272,13 @@
     // here and named by integer handles. Handles are scoped to one context.
     var glStates = new Map();
     var nextGlContext = 1;
-    function glState(bits) {
+    function glStateRaw(bits) {
       return glStates.get(Number(bits)) || null;
+    }
+    function glState(bits) {
+      var st = glStates.get(Number(bits)) || null;
+      if (!st || st.lost) return null;
+      return st;
     }
     function glObject(st, bits) {
       return st ? (st.objects.get(Number(bits)) || null) : null;
@@ -1275,7 +1280,25 @@
         } catch (e) { gl = null; }
         if (!gl) return 0n;
         var id = nextGlContext++;
-        glStates.set(id, { el: el, gl: gl, objects: new Map(), nextObject: 1, uniforms: new Map() });
+        var st = { el: el, gl: gl, objects: new Map(), nextObject: 1, uniforms: new Map(), ext: null, lost: false };
+        try { st.ext = gl.getExtension("ANGLE_instanced_arrays") || null; } catch (e) { st.ext = null; }
+        st.onLost = function (ev) {
+          if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+          st.lost = true;
+          st.objects.clear();
+          st.uniforms.clear();
+        };
+        st.onRestored = function () {
+          st.lost = false;
+          st.objects.clear();
+          st.uniforms.clear();
+          try { st.ext = st.gl.getExtension("ANGLE_instanced_arrays") || null; } catch (e) { st.ext = null; }
+        };
+        if (typeof el.addEventListener === "function") {
+          el.addEventListener("webglcontextlost", st.onLost, false);
+          el.addEventListener("webglcontextrestored", st.onRestored, false);
+        }
+        glStates.set(id, st);
         return BigInt(id);
       },
       web_gl_compile_shader: function (ctxBits, kindBits, sourcePtr) {
@@ -1437,6 +1460,220 @@
         if (!st) return;
         st.gl.enable(32823);
         st.gl.polygonOffset(Number(factor), Number(units));
+      },
+      // WebGL 1 textures, framebuffers, instancing and context loss (v0.68).
+      web_gl_texture: function (ctxBits) {
+        var st = glState(ctxBits);
+        if (!st) return 0n;
+        var texture = null;
+        try { texture = st.gl.createTexture(); } catch (e) { texture = null; }
+        if (!texture) return 0n;
+        var id = st.nextObject++;
+        st.objects.set(id, { kind: "texture", value: texture, width: 0, height: 0 });
+        return BigInt(id);
+      },
+      web_gl_bind_texture: function (ctxBits, unitBits, texBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        var tex = glObject(st, texBits);
+        if (Number(texBits) !== 0 && (!tex || tex.kind !== "texture")) return;
+        var unit = Math.max(0, Number(unitBits) || 0);
+        st.gl.activeTexture(33984 + unit);
+        st.gl.bindTexture(3553, Number(texBits) === 0 ? null : tex.value);
+      },
+      web_gl_texture_rgba: function (ctxBits, texBits, widthBits, heightBits, dataPtr) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        var w = Math.max(1, Number(widthBits) || 1);
+        var h = Math.max(1, Number(heightBits) || 1);
+        var src = readIntList(dataPtr);
+        var bytes = new Uint8Array(w * h * 4);
+        for (var i = 0; i < w * h; i++) {
+          var v = i < src.length ? (Number(src[i]) >>> 0) : 0;
+          bytes[i * 4] = (v >>> 24) & 255;
+          bytes[i * 4 + 1] = (v >>> 16) & 255;
+          bytes[i * 4 + 2] = (v >>> 8) & 255;
+          bytes[i * 4 + 3] = v & 255;
+        }
+        st.gl.bindTexture(3553, tex.value);
+        st.gl.pixelStorei(3317, 1);
+        st.gl.texImage2D(3553, 0, 6408, w, h, 0, 6408, 5121, bytes);
+        tex.width = w;
+        tex.height = h;
+      },
+      web_gl_texture_solid: function (ctxBits, texBits, r, g, b, a) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        var ch = function (x) { return Math.max(0, Math.min(255, Math.round(Number(x) * 255))); };
+        var bytes = new Uint8Array([ch(r), ch(g), ch(b), ch(a)]);
+        st.gl.bindTexture(3553, tex.value);
+        st.gl.pixelStorei(3317, 1);
+        st.gl.texImage2D(3553, 0, 6408, 1, 1, 0, 6408, 5121, bytes);
+        tex.width = 1;
+        tex.height = 1;
+      },
+      web_gl_texture_image: function (ctxBits, texBits, widthBits, heightBits) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        var w = Math.max(1, Number(widthBits) || 1);
+        var h = Math.max(1, Number(heightBits) || 1);
+        st.gl.bindTexture(3553, tex.value);
+        st.gl.texImage2D(3553, 0, 6408, w, h, 0, 6408, 5121, null);
+        tex.width = w;
+        tex.height = h;
+      },
+      web_gl_texture_mipmaps: function (ctxBits, texBits) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        st.gl.bindTexture(3553, tex.value);
+        st.gl.generateMipmap(3553);
+      },
+      web_gl_texture_filter: function (ctxBits, texBits, minBits, magBits) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        var modes = [9728, 9729, 9984, 9985, 9986, 9987];
+        var min = modes[Number(minBits)] ?? 9729;
+        var mag = Number(magBits) === 0 ? 9728 : 9729;
+        st.gl.bindTexture(3553, tex.value);
+        st.gl.texParameteri(3553, 10241, min);
+        st.gl.texParameteri(3553, 10240, mag);
+      },
+      web_gl_texture_wrap: function (ctxBits, texBits, sBits, tBits) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        var wraps = [10497, 33071, 33648];
+        st.gl.bindTexture(3553, tex.value);
+        st.gl.texParameteri(3553, 10242, wraps[Number(sBits)] ?? 10497);
+        st.gl.texParameteri(3553, 10243, wraps[Number(tBits)] ?? 10497);
+      },
+      web_gl_texture_unit: function (ctxBits, programBits, namePtr, unitBits) {
+        var st = glState(ctxBits);
+        var loc = glUniformLoc(st, programBits, namePtr);
+        if (!st || loc === null) return;
+        st.gl.uniform1i(loc, Number(unitBits) || 0);
+      },
+      web_gl_uniform_int: function (ctxBits, programBits, namePtr, valueBits) {
+        var st = glState(ctxBits);
+        var loc = glUniformLoc(st, programBits, namePtr);
+        if (!st || loc === null) return;
+        st.gl.uniform1i(loc, Number(valueBits) || 0);
+      },
+      web_gl_uniform_float: function (ctxBits, programBits, namePtr, value) {
+        var st = glState(ctxBits);
+        var loc = glUniformLoc(st, programBits, namePtr);
+        if (!st || loc === null) return;
+        st.gl.uniform1f(loc, Number(value));
+      },
+      web_gl_framebuffer: function (ctxBits, texBits) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return 0n;
+        var fb = null;
+        var rb = null;
+        try {
+          fb = st.gl.createFramebuffer();
+          if (!fb) return 0n;
+          st.gl.bindFramebuffer(36160, fb);
+          st.gl.framebufferTexture2D(36160, 36064, 3553, tex.value, 0);
+          if (tex.width > 0 && tex.height > 0) {
+            rb = st.gl.createRenderbuffer();
+            if (rb) {
+              st.gl.bindRenderbuffer(36161, rb);
+              st.gl.renderbufferStorage(36161, 33189, tex.width, tex.height);
+              st.gl.framebufferRenderbuffer(36160, 36096, 36161, rb);
+            }
+          }
+          var status = st.gl.checkFramebufferStatus(36160);
+          if (status !== 36053) {
+            st.gl.bindFramebuffer(36160, null);
+            try { st.gl.deleteFramebuffer(fb); } catch (e) {}
+            if (rb) { try { st.gl.deleteRenderbuffer(rb); } catch (e2) {} }
+            return 0n;
+          }
+          st.gl.bindFramebuffer(36160, null);
+          if (rb) st.gl.bindRenderbuffer(36161, null);
+          var id = st.nextObject++;
+          st.objects.set(id, { kind: "framebuffer", value: fb, renderbuffer: rb });
+          return BigInt(id);
+        } catch (e) {
+          try { if (fb) st.gl.deleteFramebuffer(fb); } catch (e2) {}
+          try { if (rb) st.gl.deleteRenderbuffer(rb); } catch (e3) {}
+          return 0n;
+        }
+      },
+      web_gl_bind_framebuffer: function (ctxBits, fbBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        var fb = glObject(st, fbBits);
+        if (Number(fbBits) !== 0 && (!fb || fb.kind !== "framebuffer")) return;
+        st.gl.bindFramebuffer(36160, Number(fbBits) === 0 ? null : fb.value);
+      },
+      web_gl_delete_framebuffer: function (ctxBits, fbBits) {
+        var st = glState(ctxBits);
+        var fb = glObject(st, fbBits);
+        if (!st || !fb || fb.kind !== "framebuffer") return;
+        try { st.gl.deleteFramebuffer(fb.value); } catch (e) {}
+        if (fb.renderbuffer) { try { st.gl.deleteRenderbuffer(fb.renderbuffer); } catch (e2) {} }
+        st.objects.delete(Number(fbBits));
+      },
+      web_gl_viewport: function (ctxBits, widthBits, heightBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.viewport(0, 0, Math.max(1, Number(widthBits) || 1), Math.max(1, Number(heightBits) || 1));
+      },
+      web_gl_instancing_path: function (ctxBits) {
+        var st = glState(ctxBits);
+        if (!st) return 0n;
+        return st.ext ? 1n : 0n;
+      },
+      web_gl_vertex_attrib_divisor: function (ctxBits, bufferBits, locationBits, sizeBits, strideBits, offsetBits, divisorBits) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        var loc = Number(locationBits);
+        st.gl.bindBuffer(34962, buffer.value);
+        st.gl.enableVertexAttribArray(loc);
+        st.gl.vertexAttribPointer(loc, Number(sizeBits), 5126, false, Number(strideBits), Number(offsetBits));
+        if (st.ext && typeof st.ext.vertexAttribDivisorANGLE === "function") {
+          st.ext.vertexAttribDivisorANGLE(loc, Number(divisorBits) || 0);
+        }
+      },
+      web_gl_draw_indexed_instanced: function (ctxBits, bufferBits, countBits, instancesBits) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        st.gl.bindBuffer(34963, buffer.value);
+        var count = Number(countBits) || 0;
+        var instances = Math.max(0, Math.floor(Number(instancesBits) || 0));
+        if (st.ext && typeof st.ext.drawElementsInstancedANGLE === "function") {
+          st.ext.drawElementsInstancedANGLE(4, count, 5123, 0, instances);
+        } else {
+          for (var i = 0; i < instances; i++) st.gl.drawElements(4, count, 5123, 0);
+        }
+      },
+      web_gl_delete_buffer: function (ctxBits, bufferBits) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        try { st.gl.deleteBuffer(buffer.value); } catch (e) {}
+        st.objects.delete(Number(bufferBits));
+      },
+      web_gl_delete_texture: function (ctxBits, texBits) {
+        var st = glState(ctxBits);
+        var tex = glObject(st, texBits);
+        if (!st || !tex || tex.kind !== "texture") return;
+        try { st.gl.deleteTexture(tex.value); } catch (e) {}
+        st.objects.delete(Number(texBits));
+      },
+      web_gl_is_context_lost: function (ctxBits) {
+        var st = glStateRaw(ctxBits);
+        return !st || st.lost ? 1 : 0;
       },
       web_log: function (ptr) {
         var text = readString(ptr);

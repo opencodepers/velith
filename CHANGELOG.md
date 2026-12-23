@@ -7,6 +7,68 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-23
+
+A small WebGL scene engine: textures, instanced drawing with an honest
+fallback, render-to-texture post effect, disposal, context-loss rebuild and
+new matrix helpers, shown by a 5,000-instance field demo. Existing v0.67
+behavior is unchanged.
+
+### Added
+
+- **WebGL scene API (v0.68.0):**
+  - Textures: `gl_texture`, `gl_bind_texture`, `gl_texture_rgba` (packed
+    `0xRRGGBBAA` ints), `gl_texture_solid` (1x1 RGBA), `gl_texture_image`,
+    `gl_texture_filter` (modes 0–5), `gl_texture_wrap` (0–2),
+    `gl_texture_mipmaps`, `gl_texture_unit`.
+  - Uniforms: `gl_uniform_float`, `gl_uniform_int`.
+  - Render to texture: `gl_framebuffer` (colour texture plus matching
+    `DEPTH_COMPONENT16` renderbuffer, completeness checked), `gl_bind_framebuffer`,
+    `gl_viewport`, `gl_delete_framebuffer`.
+  - Disposal: `gl_delete_buffer`, `gl_delete_texture`.
+  - Instancing: `gl_instancing_path` (1 = `ANGLE_instanced_arrays`, 0 =
+    fallback), `gl_vertex_attrib_divisor`, `gl_draw_indexed_instanced`; the
+    host loops `drawElements` once per instance when the extension is missing.
+  - Context loss: host `webglcontextlost`/`webglcontextrestored` handling
+    (preventDefault, handle reset, extension re-read) and `gl_is_context_lost`;
+    the page rebuilds its own resources on restore.
+- **Matrix helpers:** `mat4_translate`, `mat4_scale`, `mat4_transpose`,
+  `mat4_inverse` (Gauss-Jordan with pivoting; singular input returns identity)
+  and `mat4_normal` (inverse transpose with translation cleared) in
+  `stdlib/mat4.vel`.
+- **Field demo:** `demos/glfield.vel` -> `docs/glfield.html` and
+  `docs/demos/glfield.wasm`: 5,000 lit instanced cubes drifting over a 64×64
+  textured ground, rendered to a 320×240 framebuffer texture and finished
+  with a vignette/colour-grade post pass; pointer drag orbit, idle
+  auto-rotate, Pause/Reset, HUD ms/fps/`5000 inst`/instancing path; context
+  loss skips draws and restore rebuilds the scene; the fallback path draws
+  all 5,000 cubes with indexed calls and `u_offset`; fits 390 px, existing
+  tokens and rail, no external library.
+- **Tests:** `compiler/tests/v068.test.ts` checks the five new matrix helpers
+  against known values on C and Wasm, all new Wasm GL imports, native E0401,
+  host implementations and docs/spec/version. `check_demos` gains a stub
+  WebGL scene block (textures, 64×64 RGBA bytes, filter/wrap/mipmaps,
+  framebuffer/depth renderbuffer, 5,000-instance extension call, post pass,
+  pointer orbit, pause, reset, stats, context loss/restore) and a no-extension
+  probe (fallback draw loop, 1x1 solid texture, buffer/texture/framebuffer
+  disposal); suite now **1449** checks. Node tests 370.
+
+### Changed
+
+- Spec chapter 39 and README mirrors updated with textures, instancing,
+  render to texture, disposal, context loss, new matrix helpers, the field
+  demo, honest limits and browser-only checks; `docs/glfield.html` is the demo
+  and the API page for the new calls; links from index/built/gl; `docs/style.css`
+  field canvas styles; rebuilt `docs/built-data.js`; DECISIONS D-0127/D-0128;
+  README/PROGRESS/TASKS. Version 0.68.0.
+
+### Not checked here
+
+- GPU shader output, rendered pixels, texture/post visual result, real fps,
+  real pointer orbit on a device, 390 px visual layout and real GPU context
+  loss/restore events need a real browser. The stub/clock assertions are not
+  performance measurements and no browser fps is claimed.
+
 ## [0.67.0] - 2026-12-23
 
 Real 3D graphics in Velith: a small WebGL 1 module, pure-Velith matrix
