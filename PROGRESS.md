@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.64.0).
+Last update: 2026-12-23 (v0.65.0).
 
 ## Current phase
 
@@ -131,6 +131,15 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.65.0: Proof checker, maths library and checked explanations
+
+- `stdlib/proof.vel` (~2220 formatted lines) is a proof kernel written in Velith, compiled to Wasm by the same compiler and run by `velith prove`; named rules refl/reduce/unfold/sym/trans/subst/hyp/and/imp/forall/exists/nat_induction/list_induction/intro; error codes P001-P012; no holes or sorry.
+- Proof syntax in normal `.vel` source (`proof name about fn { theorem ... step ... }`) with contextual words; parser, formatter, linter and LSP diagnostics + step hover.
+- `stdlib/mathproof.vel` real spec functions and 16 kernel-checked theorems (167 steps): append_nil/cons/assoc, len_append, reverse_append, reverse_reverse, len_reverse, add_zero_right/add_succ_right/add_comm/add_assoc, map_len, map_fusion, exists_add_one, sum_pos_ge_len, mul_distrib. `demos/mathx.vel` proves leq_n_add and sum_to_ge_n (2 theorems, 13 steps). Combined `velith prove`: 18 theorems, 180 steps; checker about 90-130 ms, kernel compile about 75-100 ms; `--json` and `--quiet`; six negative cases fail with P004/P005/P006/P002/P008 and messages.
+- Runtime bridge in `compiler/tests/v065.test.ts`: 200 random non-negative lists on C and Wasm against reference loops, both print `bridge ok` with 0 failures; testing, not proof. LSP publishes proof diagnostics and hover on proof steps.
+- `velith explain` generates and `--check` re-checks committed `stdlib/mathproof.explain.txt` (227 claims) and `demos/mathx.explain.txt` (21 claims); drifted claim or changed function fails P012 naming the claim. `npm run prove`, `npm run explain`, `npm run test:proof`.
+- Docs: `docs/proofs.html` rail page with worked example, real output, kernel/trusted base size, explain rule, runtime bridge and explicit "what this does not prove"; spec 38 + mirror; DECISIONS D-0121/D-0122; spec README, README, TASKS, CHANGELOG; doc_counts Node tests 358; rebuilt built-data.js; version 0.65.0. Honest limits: no compiler correctness, no overflow or memory safety proof, no concurrency, Nat/List<Nat> only, no sort theorem, kernel is larger than the few-hundred-line target (2220 formatted lines).
 
 ### v0.64.0: Canvas drawing, requestAnimationFrame loop and graphics benchmarks
 

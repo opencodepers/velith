@@ -338,7 +338,7 @@ function buildIndex(analysis: ProjectAnalysis, overrides?: Map<string, string>):
         vmap.set(v.name.name, vkey);
       }
       index.enumVariantKeys.set(canonical, vmap);
-    } else {
+    } else if (item.kind === "fn") {
       const key = declKey(file, nameOff);
       const kind: SymbolInfo["kind"] = item.receiver ? "method" : "fn";
       const container = index.methodContainerByKey.get(key) ?? `top:${file}`;
@@ -695,7 +695,7 @@ function buildIndex(analysis: ProjectAnalysis, overrides?: Map<string, string>):
       for (const f of item.fields) walkType(f.type);
     } else if (item.kind === "enum") {
       for (const v of item.variants) for (const t of v.fields) walkType(t);
-    } else {
+    } else if (item.kind === "fn") {
       walkFnBody(file, item, true);
     }
   }

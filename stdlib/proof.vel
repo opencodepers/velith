@@ -1,0 +1,2220 @@
+// Velith proof kernel (v0.65). Small, readable, and checked by the Velith compiler.
+// Terms and formulas are s-expressions: variables are atoms, numbers are digit atoms,
+// and every constructor or function call is a list with a name in head position.
+// The trusted library definitions are listed in docs/spec/38-proofs.md.
+import std::json as json
+
+// ---- data ----
+enum Sexp {
+    Atom(String),
+    List(List<Sexp>),
+}
+
+struct VarBinding {
+    name: String,
+    ty: String,
+}
+
+struct Fact {
+    name: String,
+    formula: Sexp,
+}
+
+struct BlockInfo {
+    givens: List<VarBinding>,
+    assumes: List<Sexp>,
+    last: List<Sexp>,
+    lastStep: List<String>,
+}
+
+enum Event {
+    Given(String, String),
+    Assume(String, Sexp),
+    Step(String, Sexp, String, List<String>, Sexp, Bool, Bool, List<Event>),
+}
+
+struct ProofResult {
+    name: String,
+    about: String,
+    steps: Int,
+}
+
+// slots: [0] theorem, [1] step, [2] error, [3] message, [4] expected, [5] current theorem
+struct Ctx {
+    facts: List<Fact>,
+    vars: List<VarBinding>,
+    declared: List<String>,
+    results: List<ProofResult>,
+    slots: List<String>,
+    counts: List<Int>,
+}
+
+// ---- small mutable-cell helpers ----
+fn set0_string(xs: List<String>, v: String) {
+    if len(xs) == 0 {
+        push(xs, v)
+        return
+    }
+    remove_at(xs, 0)
+    insert(xs, 0, v)
+}
+
+fn set0_sexp(xs: List<Sexp>, v: Sexp) {
+    if len(xs) == 0 {
+        push(xs, v)
+        return
+    }
+    remove_at(xs, 0)
+    insert(xs, 0, v)
+}
+
+fn set_slot(cell: List<String>, index: Int, v: String) {
+    remove_at(cell, index)
+    insert(cell, index, v)
+}
+
+fn set0_int(xs: List<Int>, v: Int) {
+    if len(xs) == 0 {
+        push(xs, v)
+        return
+    }
+    remove_at(xs, 0)
+    insert(xs, 0, v)
+}
+
+fn err_code(ctx: Ctx) -> String {
+    return ctx.slots[2]
+}
+
+fn current_step(ctx: Ctx) -> String {
+    return ctx.slots[1]
+}
+
+fn set_step(ctx: Ctx, name: String) {
+    set_slot(ctx.slots, 1, name)
+}
+
+fn current_theorem(ctx: Ctx) -> String {
+    return ctx.slots[0]
+}
+
+// ---- s-expression access ----
+fn atom(s: String) -> Sexp {
+    return Sexp::Atom(s)
+}
+
+fn lst(xs: List<Sexp>) -> Sexp {
+    return Sexp::List(xs)
+}
+
+fn as_atom(s: Sexp) -> String {
+    return match s {
+        Sexp::Atom(a) => a,
+        Sexp::List(xs) => "",
+    }
+}
+
+fn as_list(s: Sexp) -> List<Sexp> {
+    let empty: List<Sexp> = []
+    return match s {
+        Sexp::Atom(a) => empty,
+        Sexp::List(xs) => xs,
+    }
+}
+
+fn is_atom(s: Sexp) -> Bool {
+    return match s {
+        Sexp::Atom(a) => true,
+        Sexp::List(xs) => false,
+    }
+}
+
+fn head(s: Sexp) -> String {
+    let xs = as_list(s)
+    if len(xs) == 0 {
+        return ""
+    }
+    return as_atom(xs[0])
+}
+
+fn arg(s: Sexp, i: Int) -> Sexp {
+    let xs = as_list(s)
+    if i < 0 || i >= len(xs) {
+        return atom("")
+    }
+    return xs[i]
+}
+
+fn is_nat_atom(a: String) -> Bool {
+    if len(a) == 0 {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        let b = byte_at(a, i)
+        if b < 48 || b > 57 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn is_nat(s: Sexp) -> Bool {
+    if !is_atom(s) {
+        return false
+    }
+    return is_nat_atom(as_atom(s))
+}
+
+fn nat_val(s: Sexp) -> Int {
+    return parse_int_or(as_atom(s), 0)
+}
+
+fn nat(n: Int) -> Sexp {
+    return atom(from_int(n))
+}
+
+fn mk_bool(b: Bool) -> Sexp {
+    if b {
+        return lst([atom("bool"), atom("true")])
+    }
+    return lst([atom("bool"), atom("false")])
+}
+
+fn mk_nil() -> Sexp {
+    return lst([atom("nil")])
+}
+
+fn mk_cons(a: Sexp, b: Sexp) -> Sexp {
+    return lst([atom("cons"), a, b])
+}
+
+fn mk_app(name: String, a: Sexp) -> Sexp {
+    return lst([atom(name), a])
+}
+
+fn mk_bin(name: String, a: Sexp, b: Sexp) -> Sexp {
+    return lst([atom(name), a, b])
+}
+
+fn mk_eq(a: Sexp, b: Sexp) -> Sexp {
+    return lst([atom("eq"), a, b])
+}
+
+fn mk_and(a: Sexp, b: Sexp) -> Sexp {
+    return lst([atom("and"), a, b])
+}
+
+fn mk_imp(a: Sexp, b: Sexp) -> Sexp {
+    return lst([atom("imp"), a, b])
+}
+
+fn mk_forall(name: String, ty: String, body: Sexp) -> Sexp {
+    return lst([atom("forall"), atom(name), atom(ty), body])
+}
+
+fn mk_exists(name: String, ty: String, body: Sexp) -> Sexp {
+    return lst([atom("exists"), atom(name), atom(ty), body])
+}
+
+fn is_nil(s: Sexp) -> Bool {
+    return head(s) == "nil"
+}
+
+// ---- structural equality ----
+fn sexp_list_eq(xs: List<Sexp>, ys: List<Sexp>) -> Bool {
+    if len(xs) != len(ys) {
+        return false
+    }
+    var i = 0
+    while i < len(xs) {
+        if !sexp_eq(xs[i], ys[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn sexp_eq(a: Sexp, b: Sexp) -> Bool {
+    let aa = is_atom(a)
+    if aa != is_atom(b) {
+        return false
+    }
+    if aa {
+        return as_atom(a) == as_atom(b)
+    }
+    return sexp_list_eq(as_list(a), as_list(b))
+}
+
+// ---- display (for error messages) ----
+fn join_sexps(xs: List<Sexp>, start: Int) -> String {
+    var out = ""
+    var i = start
+    while i < len(xs) {
+        if i > start {
+            out = out + ", "
+        }
+        out = out + show_sexp(xs[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn show_sexp(s: Sexp) -> String {
+    if is_atom(s) {
+        return as_atom(s)
+    }
+    let h = head(s)
+    let xs = as_list(s)
+    if h == "nil" {
+        return "nil"
+    }
+    if h == "bool" {
+        if len(xs) >= 2 {
+            return as_atom(xs[1])
+        }
+        return "false"
+    }
+    if h == "eq" {
+        return "(" + show_sexp(arg(s, 1)) + " == " + show_sexp(arg(s, 2)) + ")"
+    }
+    if h == "and" {
+        return "(" + show_sexp(arg(s, 1)) + " && " + show_sexp(arg(s, 2)) + ")"
+    }
+    if h == "imp" {
+        return "(" + show_sexp(arg(s, 1)) + " -> " + show_sexp(arg(s, 2)) + ")"
+    }
+    if h == "forall" || h == "exists" {
+        return h + " " + as_atom(arg(s, 1)) + ": " + as_atom(arg(s, 2)) + ". " +
+            show_sexp(arg(s, 3))
+    }
+    return h + "(" + join_sexps(xs, 1) + ")"
+}
+
+fn show_formula_norm(f: Sexp) -> String {
+    return show_sexp(norm_formula(f))
+}
+
+// ---- types ----
+fn is_err(s: String) -> Bool {
+    return starts_with(s, "ERR:")
+}
+
+fn find_var(name: String, vars: List<VarBinding>) -> String {
+    var i = len(vars) - 1
+    while i >= 0 {
+        if vars[i].name == name {
+            return vars[i].ty
+        }
+        i = i - 1
+    }
+    return "ERR:unknown variable `" + name + "`"
+}
+
+fn expect_ty(t: Sexp, want: String, vars: List<VarBinding>) -> String {
+    let got = ty_of(t, vars)
+    if is_err(got) {
+        return got
+    }
+    if got != want {
+        return "ERR:expected " + want + ", found " + got + " in `" + show_sexp(t) + "`"
+    }
+    return ""
+}
+
+fn unary_ty(t: Sexp, want: String, result: String, vars: List<VarBinding>) -> String {
+    let r = expect_ty(arg(t, 1), want, vars)
+    if is_err(r) {
+        return r
+    }
+    return result
+}
+
+fn binary_ty(t: Sexp, wa: String, wb: String, result: String, vars: List<VarBinding>) -> String {
+    var r = expect_ty(arg(t, 1), wa, vars)
+    if is_err(r) {
+        return r
+    }
+    r = expect_ty(arg(t, 2), wb, vars)
+    if is_err(r) {
+        return r
+    }
+    return result
+}
+
+fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
+    if is_atom(t) {
+        if is_nat_atom(as_atom(t)) {
+            return "Nat"
+        }
+        return find_var(as_atom(t), vars)
+    }
+    let h = head(t)
+    if h == "nil" {
+        if len(as_list(t)) != 1 {
+            return "ERR:nil takes no arguments"
+        }
+        return "List<Nat>"
+    }
+    if h == "bool" {
+        if len(as_list(t)) != 2 {
+            return "ERR:bool literal is malformed"
+        }
+        return "Bool"
+    }
+    let n = len(as_list(t)) - 1
+    if h == "succ" {
+        if n != 1 {
+            return "ERR:succ expects 1 argument"
+        }
+        return unary_ty(t, "Nat", "Nat", vars)
+    }
+    if h == "add" || h == "mul" {
+        if n != 2 {
+            return "ERR:" + h + " expects 2 arguments"
+        }
+        return binary_ty(t, "Nat", "Nat", "Nat", vars)
+    }
+    if h == "leq" {
+        if n != 2 {
+            return "ERR:leq expects 2 arguments"
+        }
+        return binary_ty(t, "Nat", "Nat", "Bool", vars)
+    }
+    if h == "sum_to" {
+        if n != 1 {
+            return "ERR:sum_to expects 1 argument"
+        }
+        return unary_ty(t, "Nat", "Nat", vars)
+    }
+    if h == "len" {
+        if n != 1 {
+            return "ERR:len expects 1 argument"
+        }
+        return unary_ty(t, "List<Nat>", "Nat", vars)
+    }
+    if h == "sum" || h == "sum_pos" {
+        if n != 1 {
+            return "ERR:" + h + " expects 1 argument"
+        }
+        return unary_ty(t, "List<Nat>", "Nat", vars)
+    }
+    if h == "reverse" || h == "map_inc" || h == "map_inc2" {
+        if n != 1 {
+            return "ERR:" + h + " expects 1 argument"
+        }
+        return unary_ty(t, "List<Nat>", "List<Nat>", vars)
+    }
+    if h == "append" {
+        if n != 2 {
+            return "ERR:append expects 2 arguments"
+        }
+        return binary_ty(t, "List<Nat>", "List<Nat>", "List<Nat>", vars)
+    }
+    if h == "cons" {
+        if n != 2 {
+            return "ERR:cons expects 2 arguments"
+        }
+        return binary_ty(t, "Nat", "List<Nat>", "List<Nat>", vars)
+    }
+    return "ERR:unknown proof function `" + h + "`"
+}
+
+fn check_eq_formula(f: Sexp, vars: List<VarBinding>) -> String {
+    if len(as_list(f)) != 3 {
+        return "ERR:equality needs two sides"
+    }
+    let ta = ty_of(arg(f, 1), vars)
+    if is_err(ta) {
+        return ta
+    }
+    let tb = ty_of(arg(f, 2), vars)
+    if is_err(tb) {
+        return tb
+    }
+    if ta != tb {
+        return "ERR:equality type mismatch: left has type " + ta + ", right has type " + tb +
+            " in `" +
+            show_sexp(f) +
+            "`"
+    }
+    return ""
+}
+
+fn check_binary_formula(f: Sexp, vars: List<VarBinding>) -> String {
+    if len(as_list(f)) != 3 {
+        return "ERR:" + head(f) + " needs two formula sides"
+    }
+    let r = check_formula(arg(f, 1), vars)
+    if is_err(r) {
+        return r
+    }
+    return check_formula(arg(f, 2), vars)
+}
+
+fn check_quantifier_formula(f: Sexp, vars: List<VarBinding>) -> String {
+    if len(as_list(f)) != 4 {
+        return "ERR:" + head(f) + " needs a variable, a type, and a body"
+    }
+    let name = as_atom(arg(f, 1))
+    let ty = as_atom(arg(f, 2))
+    if name == "" {
+        return "ERR:quantifier variable name is empty"
+    }
+    if ty != "Nat" && ty != "List<Nat>" {
+        return "ERR:unknown quantifier type `" + ty + "`"
+    }
+    push(vars, VarBinding { name: name, ty: ty })
+    let r = check_formula(arg(f, 3), vars)
+    remove_at(vars, len(vars) - 1)
+    return r
+}
+
+fn check_formula(f: Sexp, vars: List<VarBinding>) -> String {
+    if is_atom(f) {
+        return "ERR:expected a formula, found term `" + show_sexp(f) + "`"
+    }
+    let h = head(f)
+    if h == "eq" {
+        return check_eq_formula(f, vars)
+    }
+    if h == "and" || h == "imp" {
+        return check_binary_formula(f, vars)
+    }
+    if h == "forall" || h == "exists" {
+        return check_quantifier_formula(f, vars)
+    }
+    return "ERR:expected a formula headed by ==, &&, ->, forall, or exists; found `" + show_sexp(f) +
+        "`"
+}
+
+// ---- substitution and free variables ----
+fn occurs_term(name: String, t: Sexp) -> Bool {
+    if is_atom(t) {
+        return as_atom(t) == name
+    }
+    let xs = as_list(t)
+    var i = 0
+    while i < len(xs) {
+        if occurs_term(name, xs[i]) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn occurs_formula(name: String, f: Sexp) -> Bool {
+    if is_atom(f) {
+        return false
+    }
+    let h = head(f)
+    if h == "eq" {
+        return occurs_term(name, arg(f, 1)) || occurs_term(name, arg(f, 2))
+    }
+    if h == "and" || h == "imp" {
+        return occurs_formula(name, arg(f, 1)) || occurs_formula(name, arg(f, 2))
+    }
+    if h == "forall" || h == "exists" {
+        if as_atom(arg(f, 1)) == name {
+            return false
+        }
+        return occurs_formula(name, arg(f, 3))
+    }
+    return false
+}
+
+fn subst_term(t: Sexp, name: String, repl: Sexp) -> Sexp {
+    if is_atom(t) {
+        if as_atom(t) == name {
+            return repl
+        }
+        return t
+    }
+    let xs = as_list(t)
+    let out: List<Sexp> = []
+    var i = 0
+    while i < len(xs) {
+        push(out, subst_term(xs[i], name, repl))
+        i = i + 1
+    }
+    return lst(out)
+}
+
+fn subst_safe(f: Sexp, name: String, repl: Sexp) -> Bool {
+    if is_atom(f) {
+        return true
+    }
+    let h = head(f)
+    if h == "eq" {
+        return true
+    }
+    if h == "and" || h == "imp" {
+        return subst_safe(arg(f, 1), name, repl) && subst_safe(arg(f, 2), name, repl)
+    }
+    if h == "forall" || h == "exists" {
+        let b = as_atom(arg(f, 1))
+        if b == name {
+            return true
+        }
+        if occurs_term(b, repl) {
+            return false
+        }
+        return subst_safe(arg(f, 3), name, repl)
+    }
+    return true
+}
+
+fn subst_formula(f: Sexp, name: String, repl: Sexp) -> Sexp {
+    if is_atom(f) {
+        return f
+    }
+    let h = head(f)
+    if h == "eq" {
+        return mk_eq(subst_term(arg(f, 1), name, repl), subst_term(arg(f, 2), name, repl))
+    }
+    if h == "and" {
+        return mk_and(subst_formula(arg(f, 1), name, repl), subst_formula(arg(f, 2), name, repl))
+    }
+    if h == "imp" {
+        return mk_imp(subst_formula(arg(f, 1), name, repl), subst_formula(arg(f, 2), name, repl))
+    }
+    if h == "forall" || h == "exists" {
+        let xs = as_list(f)
+        if len(xs) != 4 {
+            return f
+        }
+        let b = as_atom(xs[1])
+        if b == name {
+            return f
+        }
+        let body = subst_formula(xs[3], name, repl)
+        if h == "forall" {
+            return mk_forall(b, as_atom(xs[2]), body)
+        }
+        return mk_exists(b, as_atom(xs[2]), body)
+    }
+    return f
+}
+
+// ---- reduction by the fixed definitions ----
+fn norm_succ(x: Sexp) -> Sexp {
+    if is_nat(x) {
+        return nat(nat_val(x) + 1)
+    }
+    return mk_app("succ", x)
+}
+
+fn norm_add(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_nat(x) {
+        let n = nat_val(x)
+        if n == 0 {
+            return y
+        }
+        return norm_succ(norm_add(nat(n - 1), y))
+    }
+    if head(x) == "succ" {
+        return norm_succ(norm_add(arg(x, 1), y))
+    }
+    return mk_bin("add", x, y)
+}
+
+fn norm_mul(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_nat(x) {
+        let n = nat_val(x)
+        if n == 0 {
+            return nat(0)
+        }
+        return norm_add(y, norm_mul(nat(n - 1), y))
+    }
+    if head(x) == "succ" {
+        return norm_add(y, norm_mul(arg(x, 1), y))
+    }
+    return mk_bin("mul", x, y)
+}
+
+fn norm_len(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return nat(0)
+    }
+    if head(x) == "cons" {
+        return norm_succ(norm_len(arg(x, 2)))
+    }
+    return mk_app("len", x)
+}
+
+fn norm_append(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return norm_term(b)
+    }
+    if head(x) == "cons" {
+        return mk_cons(arg(x, 1), norm_append(arg(x, 2), b))
+    }
+    return mk_bin("append", x, norm_term(b))
+}
+
+fn norm_reverse(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return x
+    }
+    if head(x) == "cons" {
+        let rest = norm_reverse(arg(x, 2))
+        return norm_append(rest, mk_cons(arg(x, 1), mk_nil()))
+    }
+    return mk_app("reverse", x)
+}
+
+fn norm_sum(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return nat(0)
+    }
+    if head(x) == "cons" {
+        return norm_add(arg(x, 1), norm_sum(arg(x, 2)))
+    }
+    return mk_app("sum", x)
+}
+
+fn norm_sum_pos(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return nat(0)
+    }
+    if head(x) == "cons" {
+        return norm_add(norm_succ(arg(x, 1)), norm_sum_pos(arg(x, 2)))
+    }
+    return mk_app("sum_pos", x)
+}
+
+fn norm_map_inc(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return x
+    }
+    if head(x) == "cons" {
+        return mk_cons(norm_succ(arg(x, 1)), norm_map_inc(arg(x, 2)))
+    }
+    return mk_app("map_inc", x)
+}
+
+fn norm_map_inc2(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nil(x) {
+        return x
+    }
+    if head(x) == "cons" {
+        return mk_cons(norm_succ(norm_succ(arg(x, 1))), norm_map_inc2(arg(x, 2)))
+    }
+    return mk_app("map_inc2", x)
+}
+
+fn norm_sum_to(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_nat(x) {
+        let n = nat_val(x)
+        if n == 0 {
+            return nat(0)
+        }
+        return norm_add(nat(n), norm_sum_to(nat(n - 1)))
+    }
+    if head(x) == "succ" {
+        return norm_add(x, norm_sum_to(arg(x, 1)))
+    }
+    return mk_app("sum_to", x)
+}
+
+fn norm_leq(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_nat(x) {
+        let n = nat_val(x)
+        if n == 0 {
+            return mk_bool(true)
+        }
+        let xp = nat(n - 1)
+        if is_nat(y) {
+            let m = nat_val(y)
+            if m == 0 {
+                return mk_bool(false)
+            }
+            return norm_leq(xp, nat(m - 1))
+        }
+        if head(y) == "succ" {
+            return norm_leq(xp, arg(y, 1))
+        }
+        return mk_bin("leq", x, y)
+    }
+    if head(x) == "succ" {
+        let xp = arg(x, 1)
+        if is_nat(y) {
+            let m = nat_val(y)
+            if m == 0 {
+                return mk_bool(false)
+            }
+            return norm_leq(xp, nat(m - 1))
+        }
+        if head(y) == "succ" {
+            return norm_leq(xp, arg(y, 1))
+        }
+        return mk_bin("leq", x, y)
+    }
+    return mk_bin("leq", x, y)
+}
+
+fn norm_term(t: Sexp) -> Sexp {
+    if is_atom(t) {
+        return t
+    }
+    let h = head(t)
+    if h == "nil" || h == "bool" {
+        return t
+    }
+    if h == "succ" {
+        return norm_succ(norm_term(arg(t, 1)))
+    }
+    if h == "cons" {
+        return mk_cons(norm_term(arg(t, 1)), norm_term(arg(t, 2)))
+    }
+    if h == "add" {
+        return norm_add(arg(t, 1), arg(t, 2))
+    }
+    if h == "mul" {
+        return norm_mul(arg(t, 1), arg(t, 2))
+    }
+    if h == "len" {
+        return norm_len(arg(t, 1))
+    }
+    if h == "append" {
+        return norm_append(arg(t, 1), arg(t, 2))
+    }
+    if h == "reverse" {
+        return norm_reverse(arg(t, 1))
+    }
+    if h == "sum" {
+        return norm_sum(arg(t, 1))
+    }
+    if h == "sum_pos" {
+        return norm_sum_pos(arg(t, 1))
+    }
+    if h == "map_inc" {
+        return norm_map_inc(arg(t, 1))
+    }
+    if h == "map_inc2" {
+        return norm_map_inc2(arg(t, 1))
+    }
+    if h == "sum_to" {
+        return norm_sum_to(arg(t, 1))
+    }
+    if h == "leq" {
+        return norm_leq(arg(t, 1), arg(t, 2))
+    }
+    return t
+}
+
+fn norm_formula(f: Sexp) -> Sexp {
+    if is_atom(f) {
+        return f
+    }
+    let h = head(f)
+    if h == "eq" {
+        return mk_eq(norm_term(arg(f, 1)), norm_term(arg(f, 2)))
+    }
+    if h == "and" {
+        return mk_and(norm_formula(arg(f, 1)), norm_formula(arg(f, 2)))
+    }
+    if h == "imp" {
+        return mk_imp(norm_formula(arg(f, 1)), norm_formula(arg(f, 2)))
+    }
+    if h == "forall" || h == "exists" {
+        let xs = as_list(f)
+        if len(xs) != 4 {
+            return f
+        }
+        let body = norm_formula(xs[3])
+        if h == "forall" {
+            return mk_forall(as_atom(xs[1]), as_atom(xs[2]), body)
+        }
+        return mk_exists(as_atom(xs[1]), as_atom(xs[2]), body)
+    }
+    return f
+}
+
+fn formula_eq_norm(a: Sexp, b: Sexp) -> Bool {
+    return sexp_eq(norm_formula(a), norm_formula(b))
+}
+
+// ---- one-occurrence replacement for the substitution rule ----
+fn replace_once(s: Sexp, old: Sexp, repl: Sexp, target: Sexp) -> Bool {
+    if sexp_eq(s, old) && sexp_eq(target, repl) {
+        return true
+    }
+    if is_atom(s) || is_atom(target) {
+        return false
+    }
+    let xs = as_list(s)
+    let ts = as_list(target)
+    if len(xs) != len(ts) {
+        return false
+    }
+    var i = 0
+    while i < len(xs) {
+        if replace_once(xs[i], old, repl, ts[i]) {
+            var j = 0
+            var others = true
+            while j < len(xs) {
+                if j != i && !sexp_eq(xs[j], ts[j]) {
+                    others = false
+                }
+                j = j + 1
+            }
+            if others {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+// ---- JSON parsing of the certificate ----
+fn jstr(obj: json::Json, key: String) -> String {
+    return json::as_string(json::get(obj, key))
+}
+
+fn jbool(obj: json::Json, key: String) -> Bool {
+    return json::as_bool(json::get(obj, key))
+}
+
+fn jnull(obj: json::Json, key: String) -> Bool {
+    return match json::get(obj, key) {
+        json::Json::Null => true,
+        json::Json::Bool(b) => false,
+        json::Json::Number(n) => false,
+        json::Json::String(s) => false,
+        json::Json::Array(xs) => false,
+        json::Json::Object(fields) => false,
+    }
+}
+
+fn jitems(value: json::Json) -> List<json::Json> {
+    let empty: List<json::Json> = []
+    return match value {
+        json::Json::Array(xs) => xs,
+        json::Json::Null => empty,
+        json::Json::Bool(b) => empty,
+        json::Json::Number(n) => empty,
+        json::Json::String(s) => empty,
+        json::Json::Object(fields) => empty,
+    }
+}
+
+fn json_array_items(j: json::Json) -> List<json::Json> {
+    let empty: List<json::Json> = []
+    return match j {
+        json::Json::Array(items) => items,
+        json::Json::Null => empty,
+        json::Json::Bool(b) => empty,
+        json::Json::Number(n) => empty,
+        json::Json::String(s) => empty,
+        json::Json::Object(fields) => empty,
+    }
+}
+
+fn sexp_from_json(j: json::Json) -> Sexp {
+    let xs = json_array_items(j)
+    if len(xs) == 0 {
+        return atom("")
+    }
+    let h = json::as_string(xs[0])
+    if h == "var" {
+        if len(xs) < 2 {
+            return atom("")
+        }
+        return atom(json::as_string(xs[1]))
+    }
+    if h == "nat" {
+        if len(xs) < 2 {
+            return atom("0")
+        }
+        return nat(int(json::as_number(xs[1])))
+    }
+    if h == "bool" {
+        if len(xs) < 2 {
+            return mk_bool(false)
+        }
+        return mk_bool(json::as_bool(xs[1]))
+    }
+    if h == "nil" {
+        return mk_nil()
+    }
+    if h == "app" {
+        if len(xs) < 2 {
+            return atom("")
+        }
+        let out: List<Sexp> = [atom(json::as_string(xs[1]))]
+        var i = 2
+        while i < len(xs) {
+            push(out, sexp_from_json(xs[i]))
+            i = i + 1
+        }
+        return lst(out)
+    }
+    if h == "eq" || h == "and" || h == "imp" {
+        return lst([atom(h), sexp_from_json(xs[1]), sexp_from_json(xs[2])])
+    }
+    if h == "forall" || h == "exists" {
+        return lst(
+            [
+                atom(h),
+                atom(json::as_string(xs[1])),
+                atom(json::as_string(xs[2])),
+                sexp_from_json(xs[3]),
+            ],
+        )
+    }
+    let out2: List<Sexp> = [atom(h)]
+    var k = 1
+    while k < len(xs) {
+        push(out2, sexp_from_json(xs[k]))
+        k = k + 1
+    }
+    return lst(out2)
+}
+
+fn jstr_list(value: json::Json) -> List<String> {
+    let items = json_array_items(value)
+    let out: List<String> = []
+    var i = 0
+    while i < len(items) {
+        push(out, json::as_string(items[i]))
+        i = i + 1
+    }
+    return out
+}
+
+fn events_from_json(value: json::Json) -> List<Event> {
+    let items = json_array_items(value)
+    let out: List<Event> = []
+    var i = 0
+    while i < len(items) {
+        let ev = items[i]
+        let kind = jstr(ev, "kind")
+        if kind == "given" {
+            push(out, Event::Given(jstr(ev, "name"), jstr(ev, "type")))
+        } else if kind == "assume" {
+            push(out, Event::Assume(jstr(ev, "name"), sexp_from_json(json::get(ev, "formula"))))
+        } else if kind == "step" {
+            let w = json::get(ev, "witness")
+            let hasW = !jnull(ev, "witness")
+            let witness = sexp_from_json(w)
+            let hasBlock = jbool(ev, "hasBlock")
+            let block = events_from_json(json::get(ev, "block"))
+            push(
+                out,
+                Event::Step(
+                    jstr(ev, "name"),
+                    sexp_from_json(json::get(ev, "formula")),
+                    jstr(ev, "rule"),
+                    jstr_list(json::get(ev, "uses")),
+                    witness,
+                    hasW,
+                    hasBlock,
+                    block,
+                ),
+            )
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- checking state helpers ----
+fn fail(ctx: Ctx, code: String, msg: String, expected: String) {
+    if len(err_code(ctx)) == 0 {
+        set_slot(ctx.slots, 2, code)
+        set_slot(ctx.slots, 3, msg)
+        set_slot(ctx.slots, 4, expected)
+    }
+}
+
+fn set_theorem(ctx: Ctx, name: String) {
+    set_slot(ctx.slots, 0, name)
+    set_slot(ctx.slots, 5, name)
+}
+
+fn has_string(xs: List<String>, s: String) -> Bool {
+    var i = 0
+    while i < len(xs) {
+        if xs[i] == s {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn fact_name_exists(ctx: Ctx, name: String) -> Bool {
+    var i = 0
+    while i < len(ctx.facts) {
+        if ctx.facts[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn trim_facts(ctx: Ctx, n: Int) {
+    while len(ctx.facts) > n {
+        remove_at(ctx.facts, len(ctx.facts) - 1)
+    }
+}
+
+fn trim_vars(ctx: Ctx, n: Int) {
+    while len(ctx.vars) > n {
+        remove_at(ctx.vars, len(ctx.vars) - 1)
+    }
+}
+
+fn find_fact(ctx: Ctx, name: String) -> List<Fact> {
+    let out: List<Fact> = []
+    var i = 0
+    while i < len(ctx.facts) {
+        if ctx.facts[i].name == name {
+            push(out, ctx.facts[i])
+            break
+        }
+        i = i + 1
+    }
+    if len(out) == 0 {
+        if has_string(ctx.declared, name) || name == ctx.slots[5] {
+            fail(
+                ctx,
+                "P008",
+                "lemma `" + name + "` is not proved yet; unproved lemmas cannot be used",
+                "use a fact whose proof has already been checked",
+            )
+        } else {
+            fail(
+                ctx,
+                "P002",
+                "unknown fact `" + name + "`",
+                "a fact in scope (proved earlier, assumed, or a previous step)",
+            )
+        }
+    }
+    return out
+}
+
+fn use_formula(ctx: Ctx, uses: List<String>, index: Int) -> List<Sexp> {
+    let out: List<Sexp> = []
+    if index >= len(uses) {
+        return out
+    }
+    let fs = find_fact(ctx, uses[index])
+    if len(fs) > 0 {
+        push(out, fs[0].formula)
+    }
+    return out
+}
+
+fn require_uses(ctx: Ctx, uses: List<String>, count: Int, rule: String) -> Bool {
+    if len(uses) != count {
+        let hint = if count == 1 { "using fact_name" } else { "using fact_1, fact_2" }
+        fail(
+            ctx,
+            "P004",
+            rule + " needs " + from_int(count) + " fact(s) in `using`, got " + from_int(len(uses)),
+            hint,
+        )
+        return false
+    }
+    return true
+}
+
+fn require_no_witness(ctx: Ctx, hasWitness: Bool, rule: String) -> Bool {
+    if hasWitness {
+        fail(ctx, "P004", rule + " does not take a `with` term", "remove the `with` clause")
+        return false
+    }
+    return true
+}
+
+// ---- rules ----
+fn rule_reduce(ctx: Ctx, formula: Sexp, label: String) {
+    let nf = norm_formula(formula)
+    if head(nf) != "eq" || len(as_list(nf)) != 3 {
+        fail(
+            ctx,
+            "P004",
+            label + " can only prove an equality, not `" + show_sexp(formula) + "`",
+            "a formula of the form term == term",
+        )
+        return
+    }
+    if !sexp_eq(arg(nf, 1), arg(nf, 2)) {
+        fail(
+            ctx,
+            "P004",
+            label + " cannot prove this equality: left side reduces to `" + show_sexp(arg(nf, 1)) +
+                "` and right side reduces to `" +
+                show_sexp(arg(nf, 2)) +
+                "`",
+            "an equality whose two sides reduce to the same term",
+        )
+    }
+}
+
+fn rule_hyp(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 1, "hyp") {
+        return
+    }
+    let fs = use_formula(ctx, uses, 0)
+    if len(fs) == 0 {
+        return
+    }
+    if !formula_eq_norm(formula, fs[0]) {
+        fail(
+            ctx,
+            "P004",
+            "hyp states `" + show_formula_norm(formula) + "` but the fact is `" +
+                show_formula_norm(fs[0]) +
+                "`",
+            "the same formula as the cited fact",
+        )
+    }
+}
+
+fn rule_sym(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 1, "sym") {
+        return
+    }
+    let fs = use_formula(ctx, uses, 0)
+    if len(fs) == 0 {
+        return
+    }
+    let f = norm_formula(fs[0])
+    let c = norm_formula(formula)
+    if head(f) != "eq" || head(c) != "eq" || len(as_list(f)) != 3 || len(as_list(c)) != 3 {
+        fail(
+            ctx,
+            "P004",
+            "sym needs an equality fact and an equality conclusion",
+            "a == b from b == a",
+        )
+        return
+    }
+    if !sexp_eq(arg(f, 2), arg(c, 1)) || !sexp_eq(arg(f, 1), arg(c, 2)) {
+        fail(
+            ctx,
+            "P004",
+            "sym conclusion `" + show_sexp(c) + "` is not the reverse of `" + show_sexp(f) + "`",
+            "the two sides swapped",
+        )
+    }
+}
+
+fn rule_trans(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 2, "trans") {
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let f1 = norm_formula(a[0])
+    let f2 = norm_formula(b[0])
+    let c = norm_formula(formula)
+    if head(f1) != "eq" || head(f2) != "eq" || head(c) != "eq" || len(as_list(f1)) != 3 ||
+        len(as_list(f2)) != 3 ||
+        len(as_list(c)) != 3 {
+        fail(
+            ctx,
+            "P004",
+            "trans needs two equality facts and an equality conclusion",
+            "a == b, b == c, so a == c",
+        )
+        return
+    }
+    if !sexp_eq(arg(f1, 2), arg(f2, 1)) {
+        fail(
+            ctx,
+            "P004",
+            "trans middle terms do not match: `" + show_sexp(arg(f1, 2)) + "` vs `" +
+                show_sexp(arg(f2, 1)) +
+                "`",
+            "the right side of the first equality must equal the left side of the second",
+        )
+        return
+    }
+    if !sexp_eq(arg(f1, 1), arg(c, 1)) || !sexp_eq(arg(f2, 2), arg(c, 2)) {
+        fail(
+            ctx,
+            "P004",
+            "trans conclusion `" + show_sexp(c) + "` does not connect `" + show_sexp(arg(f1, 1)) +
+                "` with `" +
+                show_sexp(arg(f2, 2)) +
+                "`",
+            "the outer sides of the two equalities",
+        )
+    }
+}
+
+fn rule_subst(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 2, "subst") {
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let eqf = norm_formula(a[0])
+    if head(eqf) != "eq" || len(as_list(eqf)) != 3 {
+        fail(
+            ctx,
+            "P004",
+            "subst needs an equality as its first fact, got `" + show_sexp(eqf) + "`",
+            "an equality fact followed by the formula to rewrite",
+        )
+        return
+    }
+    let target = norm_formula(b[0])
+    let concl = norm_formula(formula)
+    let l = arg(eqf, 1)
+    let r = arg(eqf, 2)
+    if replace_once(target, l, r, concl) || replace_once(target, r, l, concl) {
+        return
+    }
+    fail(
+        ctx,
+        "P004",
+        "subst cannot derive `" + show_sexp(concl) + "` from `" + show_sexp(target) + "` using `" +
+            show_sexp(l) +
+            " == " +
+            show_sexp(r) +
+            "`",
+        "a conclusion obtained by replacing one occurrence of one side of the equality in the target formula",
+    )
+}
+
+fn rule_and_intro(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 2, "and_intro") {
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let c = norm_formula(formula)
+    if head(c) != "and" || len(as_list(c)) != 3 {
+        fail(ctx, "P004", "and_intro must conclude a conjunction", "A && B")
+        return
+    }
+    if !formula_eq_norm(arg(c, 1), a[0]) || !formula_eq_norm(arg(c, 2), b[0]) {
+        fail(
+            ctx,
+            "P004",
+            "and_intro conclusion parts do not match the two facts",
+            "left part from the first fact and right part from the second",
+        )
+    }
+}
+
+fn rule_and_side(ctx: Ctx, formula: Sexp, uses: List<String>, side: Int, rule: String) {
+    if !require_uses(ctx, uses, 1, rule) {
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let f = norm_formula(a[0])
+    if head(f) != "and" || len(as_list(f)) != 3 {
+        fail(ctx, "P004", rule + " needs a conjunction fact, got `" + show_sexp(f) + "`", "A && B")
+        return
+    }
+    if !formula_eq_norm(formula, arg(f, side)) {
+        let which = if side == 1 { "left" } else { "right" }
+        fail(
+            ctx,
+            "P004",
+            rule + " conclusion `" + show_formula_norm(formula) + "` is not the " + which +
+                " side of `" +
+                show_sexp(f) +
+                "`",
+            "the selected side of the conjunction",
+        )
+    }
+}
+
+fn rule_imp_elim(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 2, "imp_elim") {
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let f1 = norm_formula(a[0])
+    let f2 = norm_formula(b[0])
+    let c = norm_formula(formula)
+    if head(f1) == "imp" && len(as_list(f1)) == 3 {
+        if formula_eq_norm(arg(f1, 1), f2) && formula_eq_norm(arg(f1, 2), c) {
+            return
+        }
+    }
+    if head(f2) == "imp" && len(as_list(f2)) == 3 {
+        if formula_eq_norm(arg(f2, 1), f1) && formula_eq_norm(arg(f2, 2), c) {
+            return
+        }
+    }
+    fail(
+        ctx,
+        "P004",
+        "imp_elim needs `A` and `A -> B` as facts and must conclude `B`",
+        "the implication's consequent when its antecedent is a fact",
+    )
+}
+
+fn rule_forall_elim(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp, hasWitness: Bool) {
+    if !require_uses(ctx, uses, 1, "forall_elim") {
+        return
+    }
+    if !hasWitness {
+        fail(
+            ctx,
+            "P004",
+            "forall_elim needs a witness term after `with`",
+            "`with term` saying what to substitute for the bound variable",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let f = norm_formula(a[0])
+    if head(f) != "forall" || len(as_list(f)) != 4 {
+        fail(
+            ctx,
+            "P004",
+            "forall_elim needs a forall fact, got `" + show_sexp(f) + "`",
+            "forall x: T. P(x)",
+        )
+        return
+    }
+    let v = as_atom(arg(f, 1))
+    let ty = as_atom(arg(f, 2))
+    let wt = ty_of(witness, ctx.vars)
+    if is_err(wt) {
+        fail(ctx, "P003", "forall_elim witness is not well-typed: " + wt, "a term of type " + ty)
+        return
+    }
+    if wt != ty {
+        fail(
+            ctx,
+            "P004",
+            "forall_elim witness has type " + wt + ", expected " + ty,
+            "a term of type " + ty,
+        )
+        return
+    }
+    if !subst_safe(arg(f, 3), v, witness) {
+        fail(
+            ctx,
+            "P004",
+            "forall_elim substitution would capture a bound variable",
+            "choose a witness whose variables do not clash with bound names",
+        )
+        return
+    }
+    let expectf = subst_formula(arg(f, 3), v, witness)
+    if !formula_eq_norm(formula, expectf) {
+        fail(
+            ctx,
+            "P004",
+            "forall_elim conclusion `" + show_formula_norm(formula) +
+                "` does not match the instantiated fact `" +
+                show_formula_norm(expectf) +
+                "`",
+            "the forall body with the witness substituted",
+        )
+    }
+}
+
+fn rule_exists_intro(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp, hasWitness: Bool) {
+    if !require_uses(ctx, uses, 1, "exists_intro") {
+        return
+    }
+    if !hasWitness {
+        fail(
+            ctx,
+            "P004",
+            "exists_intro needs a witness term after `with`",
+            "`with term` giving the value that satisfies the body",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let c = norm_formula(formula)
+    if head(c) != "exists" || len(as_list(c)) != 4 {
+        fail(ctx, "P004", "exists_intro must conclude an existential formula", "exists x: T. P(x)")
+        return
+    }
+    let v = as_atom(arg(c, 1))
+    let ty = as_atom(arg(c, 2))
+    let wt = ty_of(witness, ctx.vars)
+    if is_err(wt) {
+        fail(ctx, "P003", "exists_intro witness is not well-typed: " + wt, "a term of type " + ty)
+        return
+    }
+    if wt != ty {
+        fail(
+            ctx,
+            "P004",
+            "exists_intro witness has type " + wt + ", expected " + ty,
+            "a term of type " + ty,
+        )
+        return
+    }
+    if !subst_safe(arg(c, 3), v, witness) {
+        fail(
+            ctx,
+            "P004",
+            "exists_intro substitution would capture a bound variable",
+            "choose a witness whose variables do not clash with bound names",
+        )
+        return
+    }
+    let expectf = subst_formula(arg(c, 3), v, witness)
+    if !formula_eq_norm(a[0], expectf) {
+        fail(
+            ctx,
+            "P004",
+            "exists_intro needs the fact `" + show_formula_norm(expectf) +
+                "` (the body with the witness), got `" +
+                show_formula_norm(a[0]) +
+                "`",
+            "the existential body instantiated with the witness",
+        )
+    }
+}
+
+fn rule_exists_elim(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if !require_uses(ctx, uses, 2, "exists_elim") {
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let ex = norm_formula(a[0])
+    let st = norm_formula(b[0])
+    if head(ex) != "exists" || len(as_list(ex)) != 4 {
+        fail(ctx, "P004", "exists_elim needs an existential as its first fact", "exists x: T. P(x)")
+        return
+    }
+    let v = as_atom(arg(ex, 1))
+    let ty = as_atom(arg(ex, 2))
+    let body = arg(ex, 3)
+    if head(st) != "forall" || len(as_list(st)) != 4 {
+        fail(
+            ctx,
+            "P004",
+            "exists_elim needs a `forall ... (P -> C)` fact as its second fact",
+            "forall x: T. P(x) -> C",
+        )
+        return
+    }
+    if as_atom(arg(st, 1)) != v || as_atom(arg(st, 2)) != ty {
+        fail(
+            ctx,
+            "P004",
+            "exists_elim second fact must bind `" + v + ": " + ty + "` exactly like the existential",
+            "forall " + v + ": " + ty + ". P(" + v + ") -> C",
+        )
+        return
+    }
+    let imp = arg(st, 3)
+    if head(imp) != "imp" || len(as_list(imp)) != 3 || !formula_eq_norm(arg(imp, 1), body) {
+        fail(
+            ctx,
+            "P004",
+            "exists_elim second fact must have the form `" + v + "`'s body -> C",
+            "forall " + v + ": " + ty + ". P(" + v + ") -> C",
+        )
+        return
+    }
+    let concl = arg(imp, 2)
+    if !formula_eq_norm(formula, concl) {
+        fail(
+            ctx,
+            "P004",
+            "exists_elim conclusion does not match the consequent `" + show_formula_norm(concl) +
+                "`",
+            "the C part of the forall fact",
+        )
+        return
+    }
+    if occurs_formula(v, norm_formula(formula)) {
+        fail(
+            ctx,
+            "P004",
+            "exists_elim conclusion still mentions the eliminated variable `" + v + "`",
+            "a conclusion that does not contain " + v,
+        )
+    }
+}
+
+fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
+    if len(uses) != 2 {
+        fail(
+            ctx,
+            "P005",
+            rule + " needs two facts in `using`: the base case and the step case (got " +
+                from_int(len(uses)) +
+                ")",
+            "using base, step",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let goal = norm_formula(formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(ctx, "P004", rule + " must prove a forall formula", "forall x: T. P(x)")
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    let ty = as_atom(arg(goal, 2))
+    let body = arg(goal, 3)
+    if rule == "nat_induction" && ty != "Nat" {
+        fail(
+            ctx,
+            "P004",
+            "nat_induction needs a forall over Nat, found " + ty,
+            "forall n: Nat. P(n)",
+        )
+        return
+    }
+    if rule == "list_induction" && ty != "List<Nat>" {
+        fail(
+            ctx,
+            "P004",
+            "list_induction needs a forall over List<Nat>, found " + ty,
+            "forall xs: List<Nat>. P(xs)",
+        )
+        return
+    }
+    // Base case.
+    let baseWant = subst_formula(body, v, if rule == "nat_induction" { nat(0) } else { mk_nil() })
+    if !formula_eq_norm(a[0], baseWant) {
+        fail(
+            ctx,
+            "P005",
+            "base case does not match the induction goal: expected `" + show_formula_norm(baseWant) +
+                "`, got `" +
+                show_formula_norm(a[0]) +
+                "`",
+            "base fact proving " + show_formula_norm(baseWant),
+        )
+        return
+    }
+    // Step case.
+    let st = norm_formula(b[0])
+    if rule == "nat_induction" {
+        if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 1)) != v ||
+            as_atom(arg(st, 2)) != "Nat" {
+            fail(
+                ctx,
+                "P006",
+                "nat_induction step fact must be `forall " + v + ": Nat. P(" + v + ") -> P(succ(" +
+                    v +
+                    "))`",
+                "the induction step quantified over the same variable " + v,
+            )
+            return
+        }
+        let imp = arg(st, 3)
+        if head(imp) != "imp" || len(as_list(imp)) != 3 {
+            fail(
+                ctx,
+                "P006",
+                "nat_induction step fact must be an implication from the induction hypothesis",
+                "P(" + v + ") -> P(succ(" + v + "))",
+            )
+            return
+        }
+        if !formula_eq_norm(arg(imp, 1), body) {
+            fail(
+                ctx,
+                "P006",
+                "nat_induction step hypothesis does not match the induction hypothesis: expected `" +
+                    show_formula_norm(body) +
+                    "`, got `" +
+                    show_formula_norm(arg(imp, 1)) +
+                    "`",
+                "the induction hypothesis " + show_formula_norm(body),
+            )
+            return
+        }
+        let conclWant = subst_formula(body, v, mk_app("succ", atom(v)))
+        if !formula_eq_norm(arg(imp, 2), conclWant) {
+            fail(
+                ctx,
+                "P006",
+                "nat_induction step conclusion does not match the successor case: expected `" +
+                    show_formula_norm(conclWant) +
+                    "`, got `" +
+                    show_formula_norm(arg(imp, 2)) +
+                    "`",
+                "the goal with " + v + " replaced by succ(" + v + ")",
+            )
+        }
+        return
+    }
+    // List induction step: forall x: Nat. forall xs: List<Nat>. P(xs) -> P(cons(x, xs)).
+    if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 2)) != "Nat" {
+        fail(
+            ctx,
+            "P006",
+            "list_induction step fact must start with `forall x: Nat.`",
+            "forall x: Nat. forall " + v + ": List<Nat>. P(" + v + ") -> P(cons(x, " + v + "))",
+        )
+        return
+    }
+    let x = as_atom(arg(st, 1))
+    if x == v {
+        fail(
+            ctx,
+            "P006",
+            "list_induction element variable must differ from the list variable `" + v + "`",
+            "use a fresh name for the head element",
+        )
+        return
+    }
+    let inner = arg(st, 3)
+    if head(inner) != "forall" || len(as_list(inner)) != 4 || as_atom(arg(inner, 1)) != v ||
+        as_atom(arg(inner, 2)) != "List<Nat>" {
+        fail(
+            ctx,
+            "P006",
+            "list_induction step fact must continue with `forall " + v + ": List<Nat>.`",
+            "forall x: Nat. forall " + v + ": List<Nat>. P(" + v + ") -> P(cons(x, " + v + "))",
+        )
+        return
+    }
+    let imp = arg(inner, 3)
+    if head(imp) != "imp" || len(as_list(imp)) != 3 {
+        fail(
+            ctx,
+            "P006",
+            "list_induction step fact must be an implication from the induction hypothesis",
+            "P(" + v + ") -> P(cons(" + x + ", " + v + "))",
+        )
+        return
+    }
+    if !formula_eq_norm(arg(imp, 1), body) {
+        fail(
+            ctx,
+            "P006",
+            "list_induction step hypothesis does not match the induction hypothesis: expected `" +
+                show_formula_norm(body) +
+                "`, got `" +
+                show_formula_norm(arg(imp, 1)) +
+                "`",
+            "the induction hypothesis " + show_formula_norm(body),
+        )
+        return
+    }
+    let conclWant = subst_formula(body, v, mk_cons(atom(x), atom(v)))
+    if !formula_eq_norm(arg(imp, 2), conclWant) {
+        fail(
+            ctx,
+            "P006",
+            "list_induction step conclusion does not match the cons case: expected `" +
+                show_formula_norm(conclWant) +
+                "`, got `" +
+                show_formula_norm(arg(imp, 2)) +
+                "`",
+            "the goal with " + v + " replaced by cons(" + x + ", " + v + ")",
+        )
+    }
+}
+
+// ---- block and step handling ----
+fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
+    if ty != "Nat" && ty != "List<Nat>" {
+        fail(
+            ctx,
+            "P003",
+            "given variable `" + name + "` has unknown type `" + ty + "`",
+            "Nat or List<Nat>",
+        )
+        return
+    }
+    let existing = find_var(name, ctx.vars)
+    if !is_err(existing) {
+        fail(ctx, "P007", "variable `" + name + "` is already in scope", "a fresh variable name")
+        return
+    }
+    push(ctx.vars, VarBinding { name: name, ty: ty })
+    push(info.givens, VarBinding { name: name, ty: ty })
+}
+
+fn handle_assume(ctx: Ctx, info: BlockInfo, name: String, formula: Sexp) {
+    let terr = check_formula(formula, ctx.vars)
+    if is_err(terr) {
+        fail(
+            ctx,
+            "P003",
+            "assumption `" + name + "` is not a well-typed formula: " + terr,
+            "a well-typed formula",
+        )
+        return
+    }
+    if fact_name_exists(ctx, name) {
+        fail(ctx, "P007", "fact name `" + name + "` is already in scope", "a fresh fact name")
+        return
+    }
+    push(ctx.facts, Fact { name: name, formula: formula })
+    push(info.assumes, formula)
+}
+
+fn check_intro(ctx: Ctx, stepName: String, formula: Sexp, block: List<Event>) {
+    let outerName = stepName
+    let baseFacts = len(ctx.facts)
+    let baseVars = len(ctx.vars)
+    let info = BlockInfo { givens: [], assumes: [], last: [], lastStep: [] }
+    var i = 0
+    while i < len(block) && len(err_code(ctx)) == 0 {
+        run_event(ctx, info, block[i])
+        i = i + 1
+    }
+    if len(err_code(ctx)) == 0 {
+        if len(info.last) == 0 {
+            set_step(ctx, outerName)
+            fail(
+                ctx,
+                "P007",
+                "proof block has no final step",
+                "at least one step inside `by intro \{ ... \}`",
+            )
+        } else {
+            var derived = info.last[0]
+            var j = len(info.assumes) - 1
+            while j >= 0 {
+                derived = mk_imp(info.assumes[j], derived)
+                j = j - 1
+            }
+            j = len(info.givens) - 1
+            while j >= 0 {
+                derived = mk_forall(info.givens[j].name, info.givens[j].ty, derived)
+                j = j - 1
+            }
+            trim_vars(ctx, baseVars)
+            trim_facts(ctx, baseFacts)
+            set_step(ctx, outerName)
+            let derr = check_formula(derived, ctx.vars)
+            if is_err(derr) {
+                fail(
+                    ctx,
+                    "P003",
+                    "derived block formula is not well-typed: " + derr,
+                    "a well-typed block formula",
+                )
+            } else if !formula_eq_norm(derived, formula) {
+                fail(
+                    ctx,
+                    "P004",
+                    "intro block proves `" + show_formula_norm(derived) +
+                        "`, which does not match the stated formula `" +
+                        show_formula_norm(formula) +
+                        "`",
+                    "the block formula built from its given variables and assumptions",
+                )
+            }
+        }
+    }
+    trim_vars(ctx, baseVars)
+    trim_facts(ctx, baseFacts)
+}
+
+fn run_event(ctx: Ctx, info: BlockInfo, ev: Event) {
+    match ev {
+        Event::Given(n, t) => handle_given(ctx, info, n, t),
+        Event::Assume(n, f) => handle_assume(ctx, info, n, f),
+        Event::Step(sn, sf, sr, su, sw, sh, hb, sb) => handle_step(
+            ctx,
+            info,
+            sn,
+            sf,
+            sr,
+            su,
+            sw,
+            sh,
+            sb,
+            hb,
+        ),
+    }
+}
+
+fn check_rule(
+    ctx: Ctx,
+    stepName: String,
+    formula: Sexp,
+    rule: String,
+    uses: List<String>,
+    witness: Sexp,
+    hasWitness: Bool,
+    block: List<Event>,
+    hasBlock: Bool,
+) {
+    if hasBlock && rule != "intro" {
+        fail(
+            ctx,
+            "P004",
+            "rule `" + rule + "` does not take a proof block",
+            "use `by intro \{ ... \}` for a block",
+        )
+        return
+    }
+    if rule == "intro" {
+        if !hasBlock {
+            fail(
+                ctx,
+                "P004",
+                "intro needs a proof block",
+                "`by intro \{ given x: T, assume h: A, step ... \}`",
+            )
+            return
+        }
+        if !require_uses(ctx, uses, 0, "intro") {
+            return
+        }
+        if !require_no_witness(ctx, hasWitness, "intro") {
+            return
+        }
+        check_intro(ctx, stepName, formula, block)
+        return
+    }
+    if rule != "forall_elim" && rule != "exists_intro" {
+        if !require_no_witness(ctx, hasWitness, rule) {
+            return
+        }
+    }
+    if rule == "reduce" || rule == "unfold" {
+        if !require_uses(ctx, uses, 0, rule) {
+            return
+        }
+        rule_reduce(ctx, formula, rule)
+        return
+    }
+    if rule == "refl" {
+        if !require_uses(ctx, uses, 0, rule) {
+            return
+        }
+        rule_reduce(ctx, formula, "refl")
+        return
+    }
+    if rule == "hyp" {
+        rule_hyp(ctx, formula, uses)
+        return
+    }
+    if rule == "sym" {
+        rule_sym(ctx, formula, uses)
+        return
+    }
+    if rule == "trans" {
+        rule_trans(ctx, formula, uses)
+        return
+    }
+    if rule == "subst" {
+        rule_subst(ctx, formula, uses)
+        return
+    }
+    if rule == "and_intro" {
+        rule_and_intro(ctx, formula, uses)
+        return
+    }
+    if rule == "and_left" {
+        rule_and_side(ctx, formula, uses, 1, "and_left")
+        return
+    }
+    if rule == "and_right" {
+        rule_and_side(ctx, formula, uses, 2, "and_right")
+        return
+    }
+    if rule == "imp_elim" {
+        rule_imp_elim(ctx, formula, uses)
+        return
+    }
+    if rule == "forall_elim" {
+        rule_forall_elim(ctx, formula, uses, witness, hasWitness)
+        return
+    }
+    if rule == "exists_intro" {
+        rule_exists_intro(ctx, formula, uses, witness, hasWitness)
+        return
+    }
+    if rule == "exists_elim" {
+        rule_exists_elim(ctx, formula, uses)
+        return
+    }
+    if rule == "nat_induction" || rule == "list_induction" {
+        rule_induction(ctx, formula, uses, rule)
+        return
+    }
+    fail(
+        ctx,
+        "P004",
+        "unknown rule `" + rule + "`",
+        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, intro",
+    )
+}
+
+fn handle_step(
+    ctx: Ctx,
+    info: BlockInfo,
+    name: String,
+    formula: Sexp,
+    rule: String,
+    uses: List<String>,
+    witness: Sexp,
+    hasWitness: Bool,
+    block: List<Event>,
+    hasBlock: Bool,
+) {
+    set_step(ctx, name)
+    let terr = check_formula(formula, ctx.vars)
+    if is_err(terr) {
+        fail(ctx, "P003", "step formula is not well-typed: " + terr, "a well-typed formula")
+        return
+    }
+    if fact_name_exists(ctx, name) {
+        fail(ctx, "P007", "fact name `" + name + "` is already in scope", "a fresh fact name")
+        return
+    }
+    check_rule(ctx, name, formula, rule, uses, witness, hasWitness, block, hasBlock)
+    if len(err_code(ctx)) > 0 {
+        return
+    }
+    push(ctx.facts, Fact { name: name, formula: formula })
+    set0_int(ctx.counts, ctx.counts[0] + 1)
+    set0_sexp(info.last, formula)
+    set0_string(info.lastStep, name)
+}
+
+fn run_top_event(ctx: Ctx, info: BlockInfo, ev: Event) {
+    match ev {
+        Event::Given(n, t) => fail(
+            ctx,
+            "P007",
+            "given is only allowed inside a step block",
+            "put given inside a `by intro \{ ... \}` block",
+        ),
+        Event::Assume(n, f) => fail(
+            ctx,
+            "P007",
+            "assume is only allowed inside a step block",
+            "put assume inside a `by intro \{ ... \}` block",
+        ),
+        Event::Step(sn, sf, sr, su, sw, sh, hb, sb) => handle_step(
+            ctx,
+            info,
+            sn,
+            sf,
+            sr,
+            su,
+            sw,
+            sh,
+            sb,
+            hb,
+        ),
+    }
+}
+
+// ---- theorem and certificate entry points ----
+fn check_proof(ctx: Ctx, name: String, about: String, goal: Sexp, events: List<Event>) {
+    set_theorem(ctx, name)
+    set_step(ctx, "")
+    set_slot(ctx.slots, 2, "")
+    set_slot(ctx.slots, 3, "")
+    set_slot(ctx.slots, 4, "")
+    set0_int(ctx.counts, 0)
+    let baseFacts = len(ctx.facts)
+    let baseVars = len(ctx.vars)
+    let terr = check_formula(goal, ctx.vars)
+    if is_err(terr) {
+        fail(
+            ctx,
+            "P003",
+            "theorem goal is not a well-typed formula: " + terr,
+            "a closed formula over Nat, Bool and List<Nat>",
+        )
+        return
+    }
+    let info = BlockInfo { givens: [], assumes: [], last: [], lastStep: [] }
+    var i = 0
+    while i < len(events) && len(err_code(ctx)) == 0 {
+        run_top_event(ctx, info, events[i])
+        i = i + 1
+    }
+    if len(err_code(ctx)) == 0 {
+        if len(info.last) == 0 {
+            fail(
+                ctx,
+                "P007",
+                "proof `" + name + "` has no steps",
+                "add a final step that proves the theorem goal",
+            )
+        } else if !formula_eq_norm(info.last[0], goal) {
+            if len(info.lastStep) > 0 {
+                set_step(ctx, info.lastStep[0])
+            }
+            fail(
+                ctx,
+                "P004",
+                "the final step proves `" + show_formula_norm(info.last[0]) +
+                    "`, which does not match the theorem goal `" +
+                    show_formula_norm(goal) +
+                    "`",
+                "a final step whose formula is " + show_formula_norm(goal),
+            )
+        }
+    }
+    trim_vars(ctx, baseVars)
+    trim_facts(ctx, baseFacts)
+    if len(err_code(ctx)) == 0 {
+        push(ctx.facts, Fact { name: name, formula: goal })
+        push(ctx.results, ProofResult { name: name, about: about, steps: ctx.counts[0] })
+    }
+}
+
+fn error_json(e: String) -> String {
+    let root = json::object
+    let r0 = json::set(root, "ok", json::boolean(false))
+    let r1 = json::set(r0, "code", json::string("P001"))
+    let r2 = json::set(r1, "theorem", json::string(""))
+    let r3 = json::set(r2, "step", json::string(""))
+    let r4 = json::set(r3, "message", json::string("invalid proof certificate: " + e))
+    let r5 = json::set(r4, "expected", json::string("a valid JSON proof certificate"))
+    return json::serialize(r5)
+}
+
+fn result_from_ctx(ctx: Ctx) -> String {
+    let root = json::object
+    if len(err_code(ctx)) == 0 {
+        var arr = json::array
+        var i = 0
+        while i < len(ctx.results) {
+            let r = ctx.results[i]
+            let o = json::object
+            let o1 = json::set(o, "name", json::string(r.name))
+            let o2 = json::set(o1, "about", json::string(r.about))
+            let o3 = json::set(o2, "steps", json::number(float(r.steps)))
+            arr = json::array_push(arr, o3)
+            i = i + 1
+        }
+        let r1 = json::set(root, "ok", json::boolean(true))
+        let r2 = json::set(r1, "theorems", arr)
+        return json::serialize(r2)
+    }
+    let r0 = json::set(root, "ok", json::boolean(false))
+    let r1 = json::set(r0, "code", json::string(err_code(ctx)))
+    let r2 = json::set(r1, "theorem", json::string(current_theorem(ctx)))
+    let r3 = json::set(r2, "step", json::string(current_step(ctx)))
+    let r4 = json::set(r3, "message", json::string(ctx.slots[3]))
+    let r5 = json::set(r4, "expected", json::string(ctx.slots[4]))
+    return json::serialize(r5)
+}
+
+fn check_parsed(root: json::Json) -> String {
+    let declaredItems = json_array_items(json::get(root, "declared"))
+    let declared: List<String> = []
+    var di = 0
+    while di < len(declaredItems) {
+        push(declared, json::as_string(declaredItems[di]))
+        di = di + 1
+    }
+    let ctx = Ctx {
+        facts: [],
+        vars: [],
+        declared: declared,
+        results: [],
+        slots: ["", "", "", "", "", ""],
+        counts: [0],
+    }
+    let premises = json_array_items(json::get(root, "premises"))
+    var mi = 0
+    while mi < len(premises) {
+        let m = premises[mi]
+        push(
+            ctx.facts,
+            Fact { name: jstr(m, "name"), formula: sexp_from_json(json::get(m, "goal")) },
+        )
+        mi = mi + 1
+    }
+    let proofs = json_array_items(json::get(root, "proofs"))
+    var pi = 0
+    while pi < len(proofs) && len(err_code(ctx)) == 0 {
+        let p = proofs[pi]
+        let name = jstr(p, "name")
+        let about = jstr(p, "about")
+        let goal = sexp_from_json(json::get(p, "goal"))
+        let events = events_from_json(json::get(p, "steps"))
+        check_proof(ctx, name, about, goal, events)
+        pi = pi + 1
+    }
+    return result_from_ctx(ctx)
+}
+
+fn check_certificate(cert: String) -> String {
+    let parsed = json::parse_text(cert)
+    return match parsed {
+        Result::Ok(root) => check_parsed(root),
+        Result::Err(e) => error_json(e),
+    }
+}
+
+fn main() {
+    print("Velith proof kernel. Use `velith prove` or `velith explain`.")
+}

@@ -1,0 +1,892 @@
+// Proof checking and explanation (v0.65). The kernel itself lives in stdlib/proof.vel
+// and runs in WebAssembly, so `velith prove` and `velith explain` use the same checker
+// that Velith programs can read and compile.
+
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildWasm, instantiateWasm, type WasmProgram } from "./driver.ts";
+import { parseProgram } from "./parser.ts";
+import type {
+  Block,
+  FnDecl,
+  Item,
+  Program,
+  ProofBlockItem,
+  ProofDecl,
+  ProofFormula,
+  ProofStep,
+  ProofTerm,
+} from "./ast.ts";
+
+export const KERNEL_FILE = "stdlib/proof.vel";
+
+export class ProofError extends Error {
+  code: string;
+  theorem: string;
+  step: string;
+  expected: string;
+  file: string;
+  line: number;
+  col: number;
+  constructor(opts: { code: string; message: string; theorem?: string; step?: string; expected?: string; file?: string; line?: number; col?: number }) {
+    super(opts.message);
+    this.name = "ProofError";
+    this.code = opts.code;
+    this.theorem = opts.theorem ?? "";
+    this.step = opts.step ?? "";
+    this.expected = opts.expected ?? "";
+    this.file = opts.file ?? "";
+    this.line = opts.line ?? 1;
+    this.col = opts.col ?? 1;
+  }
+}
+
+// ---- formula and term text + JSON serialization ----
+
+export function proofTermText(t: ProofTerm): string {
+  if (t.kind === "var") return t.name;
+  if (t.kind === "nat") return String(t.value);
+  if (t.kind === "bool") return t.value ? "true" : "false";
+  if (t.kind === "nil") return "nil";
+  return `${t.fn}(${t.args.map(proofTermText).join(", ")})`;
+}
+
+export function proofFormulaText(f: ProofFormula, outerPrec = 0): string {
+  if (f.kind === "eq") return `${proofTermText(f.left)} == ${proofTermText(f.right)}`;
+  if (f.kind === "and") {
+    const text = `${proofFormulaText(f.left, 2)} && ${proofFormulaText(f.right, 2)}`;
+    return outerPrec > 2 ? `(${text})` : text;
+  }
+  if (f.kind === "imp") {
+    const text = `${proofFormulaText(f.left, 3)} -> ${proofFormulaText(f.right, 1)}`;
+    return outerPrec > 1 ? `(${text})` : text;
+  }
+  const text = `${f.kind} ${f.name.name}: ${f.typeName}. ${proofFormulaText(f.body, 0)}`;
+  return outerPrec > 0 ? `(${text})` : text;
+}
+
+function termJson(t: ProofTerm): unknown {
+  if (t.kind === "var") return ["var", t.name];
+  if (t.kind === "nat") return ["nat", t.value];
+  if (t.kind === "bool") return ["bool", t.value];
+  if (t.kind === "nil") return ["nil"];
+  return ["app", t.fn, ...t.args.map(termJson)];
+}
+
+function formulaJson(f: ProofFormula): unknown {
+  if (f.kind === "eq") return ["eq", termJson(f.left), termJson(f.right)];
+  if (f.kind === "and") return ["and", formulaJson(f.left), formulaJson(f.right)];
+  if (f.kind === "imp") return ["imp", formulaJson(f.left), formulaJson(f.right)];
+  return [f.kind, f.name.name, f.typeName, formulaJson(f.body)];
+}
+
+function eventsJson(items: ProofBlockItem[]): unknown[] {
+  return items.map((item) => {
+    if (item.kind === "proof_given") return { kind: "given", name: item.name.name, type: item.typeName };
+    if (item.kind === "proof_assume") return { kind: "assume", name: item.name.name, formula: formulaJson(item.formula) };
+    return {
+      kind: "step",
+      name: item.name.name,
+      formula: formulaJson(item.formula),
+      rule: item.rule.name,
+      uses: item.uses.map((u) => u.name),
+      witness: item.witness ? termJson(item.witness) : null,
+      hasBlock: item.block !== null,
+      block: item.block ? eventsJson(item.block) : [],
+    };
+  });
+}
+
+function proofJson(p: ProofInfo): unknown {
+  return {
+    name: p.decl.name.name,
+    about: p.decl.about.name,
+    file: p.file,
+    line: p.decl.pos.line,
+    goal: formulaJson(p.decl.goal),
+    steps: eventsJson(p.decl.steps),
+  };
+}
+
+// ---- loading and static validation ----
+
+export interface StepEntry {
+  path: string;
+  name: string;
+  rule: string;
+  uses: string[];
+  formula: string;
+  witness: string;
+  node: ProofStep;
+}
+
+export interface ProofInfo {
+  decl: ProofDecl;
+  file: string;
+  line: number;
+  col: number;
+  steps: StepEntry[];
+  byName: Map<string, StepEntry>;
+}
+
+export interface SourceFile {
+  path: string;
+  source: string;
+  program: Program;
+  proofs: ProofInfo[];
+}
+
+export interface LoadedProject {
+  files: SourceFile[];
+  proofs: ProofInfo[];
+  declared: string[];
+}
+
+function collectVelFiles(paths: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const walk = (path: string) => {
+    let st;
+    try {
+      st = statSync(path);
+    } catch {
+      throw new ProofError({ code: "P001", message: `cannot read path \`${path}\``, expected: "an existing .vel file or directory", file: path, line: 1, col: 1 });
+    }
+    if (st.isDirectory()) {
+      const entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+      for (const ent of entries) {
+        if (ent.name.startsWith(".") || ent.name === "node_modules" || ent.name === "dist" || ent.name === "target") continue;
+        walk(join(path, ent.name));
+      }
+      return;
+    }
+    if (!path.endsWith(".vel")) return;
+    const key = resolve(path);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(path);
+  };
+  for (const path of paths) walk(path);
+  return out;
+}
+
+function flattenSteps(items: ProofBlockItem[], prefix: string[], out: StepEntry[], byName: Map<string, StepEntry>): void {
+  for (const item of items) {
+    if (item.kind !== "proof_step") continue;
+    const path = [...prefix, item.name.name].join(">");
+    const entry: StepEntry = {
+      path,
+      name: item.name.name,
+      rule: item.rule.name,
+      uses: item.uses.map((u) => u.name),
+      formula: proofFormulaText(item.formula),
+      witness: item.witness ? proofTermText(item.witness) : "",
+      node: item,
+    };
+    out.push(entry);
+    if (!byName.has(item.name.name)) byName.set(item.name.name, entry);
+    if (item.block) flattenSteps(item.block, [...prefix, item.name.name], out, byName);
+  }
+}
+
+export function loadProject(paths: string[]): LoadedProject {
+  const files: SourceFile[] = [];
+  const proofs: ProofInfo[] = [];
+  for (const file of collectVelFiles(paths)) {
+    const source = readFileSync(file, "utf8");
+    let program: Program;
+    try {
+      program = parseProgram(file, source);
+    } catch (e) {
+      const diag = (e as { diag?: { code?: string; message?: string; pos?: { file?: string; line?: number; col?: number }; help?: string } }).diag;
+      if (diag) {
+        throw new ProofError({
+          code: diag.code ?? "P001",
+          message: diag.message ?? String(e),
+          expected: diag.help ?? "valid proof syntax",
+          file: diag.pos?.file ?? file,
+          line: diag.pos?.line ?? 1,
+          col: diag.pos?.col ?? 1,
+        });
+      }
+      throw e;
+    }
+    const fnNames = new Set<string>();
+    for (const item of program.items) if (item.kind === "fn") fnNames.add(item.name.name);
+    const fileProofs: ProofInfo[] = [];
+    for (const item of program.items) {
+      if (item.kind !== "proof") continue;
+      if (!fnNames.has(item.about.name)) {
+        throw new ProofError({
+          code: "P010",
+          theorem: item.name.name,
+          message: `proof \`${item.name.name}\` is about \`${item.about.name}\`, but this file has no function named \`${item.about.name}\``,
+          expected: "a function next to the proof in the same .vel file",
+          file: item.about.pos.file,
+          line: item.about.pos.line,
+          col: item.about.pos.col,
+        });
+      }
+      const steps: StepEntry[] = [];
+      const byName = new Map<string, StepEntry>();
+      flattenSteps(item.steps, [], steps, byName);
+      const info: ProofInfo = {
+        decl: item,
+        file,
+        line: item.pos.line,
+        col: item.pos.col,
+        steps,
+        byName,
+      };
+      fileProofs.push(info);
+      proofs.push(info);
+    }
+    files.push({ path: file, source, program, proofs: fileProofs });
+  }
+  const declared: string[] = [];
+  const byTheorem = new Map<string, ProofInfo>();
+  for (const p of proofs) {
+    const name = p.decl.name.name;
+    if (byTheorem.has(name)) {
+      const first = byTheorem.get(name)!;
+      throw new ProofError({
+        code: "P007",
+        theorem: name,
+        message: `theorem \`${name}\` is declared more than once (first at ${first.file}:${first.line})`,
+        expected: "unique theorem names across the project",
+        file: p.file,
+        line: p.line,
+        col: p.col,
+      });
+    }
+    byTheorem.set(name, p);
+    declared.push(name);
+  }
+  // Dependency cycles are rejected before the kernel runs, with the steps named.
+  const edges = new Map<string, { to: string; step: StepEntry; proof: ProofInfo }[]>();
+  for (const p of proofs) {
+    const list: { to: string; step: StepEntry; proof: ProofInfo }[] = [];
+    for (const st of p.steps) {
+      for (const use of st.uses) {
+        if (byTheorem.has(use)) list.push({ to: use, step: st, proof: p });
+      }
+    }
+    edges.set(p.decl.name.name, list);
+  }
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+  const stack: string[] = [];
+  const visit = (name: string) => {
+    if (done.has(name)) return;
+    if (visiting.has(name)) {
+      const at = stack.indexOf(name);
+      const cycle = [...stack.slice(at), name];
+      const info = byTheorem.get(name)!;
+      const edge = (edges.get(name) ?? []).find((e) => e.to === name || stack.includes(e.to));
+      const step = edge?.step ?? info.steps[0];
+      throw new ProofError({
+        code: "P008",
+        theorem: name,
+        step: step?.name ?? "",
+        message: `proof dependency cycle: ${cycle.join(" -> ")}`,
+        expected: "an acyclic order where every lemma is proved before it is used",
+        file: info.file,
+        line: step?.node.pos.line ?? info.line,
+        col: step?.node.pos.col ?? info.col,
+      });
+    }
+    visiting.add(name);
+    stack.push(name);
+    for (const e of edges.get(name) ?? []) visit(e.to);
+    stack.pop();
+    visiting.delete(name);
+    done.add(name);
+  };
+  for (const p of proofs) visit(p.decl.name.name);
+  return { files, proofs, declared };
+}
+
+// ---- kernel runner ----
+
+const KERNEL_DRIVER = `import std::proof
+fn check(cert: String) -> String {
+    return proof::check_certificate(cert)
+}
+fn main() {
+    print("velith proof kernel driver")
+}
+`;
+
+interface KernelOk {
+  ok: true;
+  theorems: { name: string; about: string; steps: number }[];
+}
+
+interface KernelErr {
+  ok: false;
+  code: string;
+  theorem: string;
+  step: string;
+  message: string;
+  expected: string;
+}
+
+type KernelResult = KernelOk | KernelErr;
+
+let kernelProgram: WasmProgram | null = null;
+let kernelCompileMs = 0;
+
+function ensureKernel(): WasmProgram {
+  if (kernelProgram) return kernelProgram;
+  const t0 = performance.now();
+  const bytes = buildWasm("proof_driver.vel", KERNEL_DRIVER);
+  const program = instantiateWasm(bytes, () => {});
+  kernelCompileMs = performance.now() - t0;
+  kernelProgram = program;
+  return program;
+}
+
+function runKernel(cert: unknown): { result: KernelResult; ms: number } {
+  const program = ensureKernel();
+  const t0 = performance.now();
+  const ptr = program.writeString(JSON.stringify(cert));
+  const check = program.instance.exports.check as (ptr: number) => number;
+  const ret = check(ptr);
+  const text = program.readString(ret);
+  const ms = performance.now() - t0;
+  return { result: JSON.parse(text) as KernelResult, ms };
+}
+
+export interface TheoremChecked {
+  name: string;
+  about: string;
+  file: string;
+  line: number;
+  col: number;
+  steps: number;
+  ms: number;
+}
+
+export interface CheckedProject {
+  loaded: LoadedProject;
+  theorems: TheoremChecked[];
+  totalSteps: number;
+  totalMs: number;
+  compileMs: number;
+  premiseMap: Map<string, unknown>;
+}
+
+function kernelFailure(err: KernelErr, proof: ProofInfo, loaded: LoadedProject): ProofError {
+  let file = proof.file;
+  let line = proof.line;
+  let col = proof.col;
+  const target = proof.decl.name.name === err.theorem ? proof : loaded.proofs.find((p) => p.decl.name.name === err.theorem);
+  if (target) {
+    file = target.file;
+    if (err.step) {
+      const found = target.steps.find((s) => s.name === err.step) ?? target.byName.get(err.step);
+      if (found) {
+        line = found.node.pos.line;
+        col = found.node.pos.col;
+      }
+    } else {
+      line = target.line;
+      col = target.col;
+    }
+  }
+  return new ProofError({
+    code: err.code,
+    theorem: err.theorem,
+    step: err.step,
+    message: err.message,
+    expected: err.expected,
+    file,
+    line,
+    col,
+  });
+}
+
+export function checkProject(loaded: LoadedProject): CheckedProject {
+  const theorems: TheoremChecked[] = [];
+  const premises: { name: string; goal: unknown }[] = [];
+  const premiseMap = new Map<string, unknown>();
+  let totalMs = 0;
+  let totalSteps = 0;
+  for (const proof of loaded.proofs) {
+    const cert = {
+      declared: loaded.declared,
+      premises,
+      proofs: [proofJson(proof)],
+    };
+    const { result, ms } = runKernel(cert);
+    totalMs += ms;
+    if (!result.ok) throw kernelFailure(result, proof, loaded);
+    const r = result.theorems[0]!;
+    if (!r || r.name !== proof.decl.name.name) {
+      throw new ProofError({
+        code: "P001",
+        theorem: proof.decl.name.name,
+        message: "kernel returned an unexpected theorem result",
+        expected: "one checked result for the theorem just sent",
+        file: proof.file,
+        line: proof.line,
+        col: proof.col,
+      });
+    }
+    const goal = formulaJson(proof.decl.goal);
+    premises.push({ name: r.name, goal });
+    premiseMap.set(r.name, goal);
+    totalSteps += r.steps;
+    theorems.push({
+      name: r.name,
+      about: r.about,
+      file: proof.file,
+      line: proof.line,
+      col: proof.col,
+      steps: r.steps,
+      ms,
+    });
+  }
+  return { loaded, theorems, totalSteps, totalMs, compileMs: kernelCompileMs, premiseMap };
+}
+
+export function provePaths(paths: string[]): CheckedProject {
+  return checkProject(loadProject(paths));
+}
+
+export function formatProofError(err: ProofError): string {
+  const where = err.file ? `${err.file}:${err.line}:${err.col}` : `line ${err.line}`;
+  const lines = [`error[${err.code}]: ${err.message}`, ` --> ${where}`];
+  if (err.theorem) lines.push(`  theorem: ${err.theorem}${err.step ? `, step: ${err.step}` : ""}`);
+  if (err.expected) lines.push(`  expected: ${err.expected}`);
+  return lines.join("\n");
+}
+
+// ---- explanation generation and claim re-checking ----
+
+function docDescription(source: string, fn: FnDecl): string {
+  const before = source.slice(0, fn.pos.offset ?? 0).split("\n");
+  // Drop the partial line containing the declaration itself's indentation.
+  const lines = before.slice(0, Math.max(0, before.length - 1));
+  const out: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!.trim();
+    if (!line.startsWith("//")) break;
+    out.unshift(line.replace(/^\/\/\s?/, ""));
+  }
+  return out.join(" ").trim() || "No description comment in source.";
+}
+
+function functionSourceHash(source: string, fn: FnDecl): string {
+  const start = fn.pos.offset ?? 0;
+  const bodyEnd = fn.body.endOffset;
+  const end = bodyEnd !== undefined ? bodyEnd + 1 : source.indexOf("}", start) + 1;
+  const slice = source.slice(start, end > start ? end : undefined);
+  return createHash("sha256").update(slice).digest("hex");
+}
+
+function functionSignature(fn: FnDecl): string {
+  const params = fn.params.map((p) => `${p.name.name}: ${typeText(p.type)}`).join(", ");
+  const ret = fn.returnType ? ` -> ${typeText(fn.returnType)}` : "";
+  return `fn ${fn.name.name}(${params})${ret}`;
+}
+
+function typeText(t: { name: string; args: { name: string; args: unknown[] }[] }): string {
+  if (t.args.length === 0) return t.name;
+  return `${t.name}<${t.args.map((a) => typeText(a as never)).join(", ")}>`;
+}
+
+const RULE_HELP: Record<string, string> = {
+  refl: "a reflexive equality, checked by reducing both sides",
+  reduce: "both sides reduce to the same term using the kernel definitions",
+  unfold: "both sides reduce to the same term using the kernel definitions",
+  sym: "the cited equality reversed",
+  trans: "chaining two cited equalities",
+  subst: "replacing one occurrence of one side of the cited equality",
+  hyp: "restating a cited fact",
+  and_intro: "combining two cited facts with conjunction",
+  and_left: "taking the left side of a cited conjunction",
+  and_right: "taking the right side of a cited conjunction",
+  imp_elim: "applying a cited implication to its cited antecedent",
+  forall_elim: "instantiating a cited forall with the given witness",
+  exists_intro: "witnessing a cited body for the existential",
+  exists_elim: "eliminating a cited existential through a forall implication",
+  nat_induction: "natural-number induction from the cited base and step facts",
+  list_induction: "list induction from the cited base and step facts",
+  intro: "introducing the block's given variables and assumptions",
+};
+
+interface Claims {
+  map: Map<string, string>;
+  order: string[];
+  entryKeys: Map<string, string[]>;
+}
+
+function addClaim(claims: Claims, key: string, value: string, entryKey: string): void {
+  if (claims.map.has(key)) return;
+  claims.map.set(key, value);
+  claims.order.push(key);
+  const list = claims.entryKeys.get(entryKey) ?? [];
+  list.push(key);
+  claims.entryKeys.set(entryKey, list);
+}
+
+function escapeClaimValue(v: string): string {
+  return v.replace(/\s*\n\s*/g, " ").trim();
+}
+
+interface ExplanationModel {
+  file: string;
+  checked: CheckedProject;
+  proofs: ProofInfo[];
+  functions: FnDecl[];
+  descriptions: Map<string, string>;
+  hashes: Map<string, string>;
+  signatures: Map<string, string>;
+}
+
+function buildModel(file: string): ExplanationModel {
+  const loaded = loadProject([file]);
+  const checked = checkProject(loaded);
+  const proofs = loaded.proofs;
+  const sourceFile = loaded.files[0]!;
+  const fnByName = new Map<string, FnDecl>();
+  for (const item of sourceFile.program.items) {
+    if (item.kind === "fn" && !item.test) fnByName.set(item.name.name, item);
+  }
+  const functions: FnDecl[] = [];
+  const seenFn = new Set<string>();
+  for (const p of proofs) {
+    const name = p.decl.about.name;
+    const fn = fnByName.get(name);
+    if (fn && !seenFn.has(name)) {
+      seenFn.add(name);
+      functions.push(fn);
+    }
+  }
+  const descriptions = new Map<string, string>();
+  const hashes = new Map<string, string>();
+  const signatures = new Map<string, string>();
+  for (const fn of functions) {
+    descriptions.set(fn.name.name, escapeClaimValue(docDescription(sourceFile.source, fn)));
+    hashes.set(fn.name.name, functionSourceHash(sourceFile.source, fn));
+    signatures.set(fn.name.name, functionSignature(fn));
+  }
+  return { file, checked, proofs, functions, descriptions, hashes, signatures };
+}
+
+function buildClaims(model: ExplanationModel): Claims {
+  const claims: Claims = { map: new Map(), order: [], entryKeys: new Map() };
+  for (const fn of model.functions) {
+    const name = fn.name.name;
+    const entryKey = `function ${name}`;
+    addClaim(claims, `code ${name}`, model.hashes.get(name)!, entryKey);
+    addClaim(claims, `description ${name}`, model.descriptions.get(name)!, entryKey);
+  }
+  const byName = new Map(model.checked.theorems.map((t) => [t.name, t]));
+  for (const proof of model.proofs) {
+    const name = proof.decl.name.name;
+    const entryKey = `theorem ${name}`;
+    addClaim(claims, `about ${name}`, proof.decl.about.name, entryKey);
+    const checked = byName.get(name)!;
+    addClaim(claims, `proof ${name}`, `checked ${checked.steps} steps`, entryKey);
+    addClaim(claims, `promise ${name}`, proofFormulaText(proof.decl.goal), entryKey);
+    for (const st of proof.steps) {
+      const uses = st.uses.length > 0 ? st.uses.join(", ") : "-";
+      addClaim(claims, `step ${name}/${st.path}`, `rule ${st.rule} uses ${uses} formula ${st.formula}`, entryKey);
+    }
+  }
+  return claims;
+}
+
+function renderExplanation(model: ExplanationModel, claims: Claims): string {
+  const lines: string[] = [];
+  lines.push(`Velith explanation: ${model.file}`);
+  lines.push("Generated by `velith explain` from the source. Every Claim line below is re-checked");
+  lines.push("against the kernel and the source code by `velith explain --check`.");
+  lines.push("");
+  lines.push(`Kernel: ${KERNEL_FILE} (checked by the Velith compiler and run as WebAssembly)`);
+  lines.push(`Theorems checked: ${model.checked.theorems.length}, steps: ${model.checked.totalSteps}`);
+  lines.push("");
+  const fnEntry = new Map<string, string>();
+  for (const fn of model.functions) {
+    const name = fn.name.name;
+    fnEntry.set(name, `function ${name}`);
+    lines.push(`Function ${name} (line ${fn.pos.line})`);
+    lines.push(`  Signature: ${model.signatures.get(name)}`);
+    lines.push(`  What it does: ${model.descriptions.get(name)}`);
+    lines.push(`  Code SHA-256: ${model.hashes.get(name)}`);
+  }
+  lines.push("");
+  const byName = new Map(model.checked.theorems.map((t) => [t.name, t]));
+  for (const proof of model.proofs) {
+    const name = proof.decl.name.name;
+    const checked = byName.get(name)!;
+    lines.push(`Theorem ${name} (line ${proof.line}), about ${proof.decl.about.name}`);
+    lines.push(`  Checked: ${checked.steps} steps in ${checked.ms.toFixed(3)} ms`);
+    lines.push(`  Promise: ${proofFormulaText(proof.decl.goal)}`);
+    for (const st of proof.steps) {
+      const uses = st.uses.length > 0 ? st.uses.join(", ") : "no cited facts";
+      lines.push(`  Step ${st.path} (line ${st.node.pos.line}): ${st.formula}`);
+      lines.push(`    What it relies on: rule \`${st.rule}\` (${RULE_HELP[st.rule] ?? "named kernel rule"}); ${uses}`);
+    }
+    lines.push("");
+  }
+  lines.push("Claims (machine-checked; do not edit by hand)");
+  for (const key of claims.order) {
+    lines.push(`Claim ${key}: ${claims.map.get(key)}`);
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+function parseClaimLines(text: string): { key: string; value: string; line: number }[] {
+  const out: { key: string; value: string; line: number }[] = [];
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.startsWith("Claim ")) continue;
+    const rest = line.slice("Claim ".length);
+    const cut = rest.indexOf(": ");
+    if (cut < 0) {
+      out.push({ key: rest.trim(), value: "", line: i + 1 });
+    } else {
+      out.push({ key: rest.slice(0, cut).trim(), value: rest.slice(cut + 2), line: i + 1 });
+    }
+  }
+  return out;
+}
+
+export function explanationPath(file: string): string {
+  return file.endsWith(".vel") ? `${file.slice(0, -4)}.explain.txt` : `${file}.explain.txt`;
+}
+
+export function checkExplanationText(file: string, text: string): { claims: number; model: ExplanationModel } {
+  const model = buildModel(file);
+  const expected = buildClaims(model);
+  const actual = parseClaimLines(text);
+  const seen = new Set<string>();
+  for (const claim of actual) {
+    if (seen.has(claim.key)) {
+      throw new ProofError({
+        code: "P012",
+        message: `explanation claim \`${claim.key}\` appears more than once (line ${claim.line})`,
+        expected: "one Claim line per claim",
+        file: explanationPath(file),
+        line: claim.line,
+        col: 1,
+      });
+    }
+    seen.add(claim.key);
+    if (!expected.map.has(claim.key)) {
+      throw new ProofError({
+        code: "P012",
+        message: `explanation claim \`${claim.key}\` no longer holds: the source has no such claim`,
+        expected: "remove or regenerate the stale claim",
+        file: explanationPath(file),
+        line: claim.line,
+        col: 1,
+      });
+    }
+    const want = expected.map.get(claim.key)!;
+    if (claim.value !== want) {
+      throw new ProofError({
+        code: "P012",
+        message: `explanation claim \`${claim.key}\` no longer holds: expected \`${want}\`, found \`${claim.value}\``,
+        expected: "regenerate the explanation with `velith explain`",
+        file: explanationPath(file),
+        line: claim.line,
+        col: 1,
+      });
+    }
+  }
+  for (const key of expected.order) {
+    if (!seen.has(key)) {
+      throw new ProofError({
+        code: "P012",
+        message: `explanation is missing the claim \`${key}\``,
+        expected: "regenerate the explanation with `velith explain`",
+        file: explanationPath(file),
+        line: 1,
+        col: 1,
+      });
+    }
+  }
+  return { claims: actual.length, model };
+}
+
+export function explainFile(file: string, opts: { checkOnly: boolean }): { path: string; claims: number; model: ExplanationModel; text?: string } {
+  const outPath = explanationPath(file);
+  if (opts.checkOnly) {
+    if (!existsSync(outPath)) {
+      throw new ProofError({
+        code: "P011",
+        message: `explanation file \`${outPath}\` does not exist`,
+        expected: "generate it with `velith explain`",
+        file: outPath,
+        line: 1,
+        col: 1,
+      });
+    }
+    const text = readFileSync(outPath, "utf8");
+    const { claims, model } = checkExplanationText(file, text);
+    return { path: outPath, claims, model };
+  }
+  const model = buildModel(file);
+  const claims = buildClaims(model);
+  const text = renderExplanation(model, claims);
+  writeFileSync(outPath, text);
+  const checked = checkExplanationText(file, text);
+  return { path: outPath, claims: checked.claims, model, text };
+}
+
+// Exposed for tests and docs: count theorem steps in a parsed program.
+export function countProofSteps(items: Item[]): number {
+  let n = 0;
+  const walk = (xs: ProofBlockItem[]) => {
+    for (const x of xs) {
+      if (x.kind === "proof_step") {
+        n += 1;
+        if (x.block) walk(x.block);
+      }
+    }
+  };
+  for (const item of items) if (item.kind === "proof") walk(item.steps);
+  return n;
+}
+
+export function kernelFilePath(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib/proof.vel");
+}
+
+export function proofKernelLines(): number {
+  const src = readFileSync(kernelFilePath(), "utf8");
+  return src.split("\n").length - (src.endsWith("\n") ? 1 : 0);
+}
+
+export function sourceLines(file: string): number {
+  const src = readFileSync(file, "utf8");
+  return src.split("\n").length - (src.endsWith("\n") ? 1 : 0);
+}
+
+export function functionHashFor(source: string, fn: FnDecl): string {
+  return functionSourceHash(source, fn);
+}
+
+export function functionDescriptionFor(source: string, fn: FnDecl): string {
+  return docDescription(source, fn);
+}
+
+export function blockEnd(block: Block): number | undefined {
+  return block.endOffset;
+}
+
+export function fileBase(file: string): string {
+  return basename(file);
+}
+
+/** Check the proofs in one in-memory source file (used by the LSP diagnostics). */
+export function proveSourceText(file: string, source: string): CheckedProject {
+  let program: Program;
+  try {
+    program = parseProgram(file, source);
+  } catch (e) {
+    const diag = (e as { diag?: { code?: string; message?: string; pos?: { file?: string; line?: number; col?: number }; help?: string } }).diag;
+    if (diag) {
+      throw new ProofError({
+        code: diag.code ?? "P001",
+        message: diag.message ?? String(e),
+        expected: diag.help ?? "valid proof syntax",
+        file: diag.pos?.file ?? file,
+        line: diag.pos?.line ?? 1,
+        col: diag.pos?.col ?? 1,
+      });
+    }
+    throw e;
+  }
+  const fnNames = new Set<string>();
+  for (const item of program.items) if (item.kind === "fn") fnNames.add(item.name.name);
+  const proofs: ProofInfo[] = [];
+  for (const item of program.items) {
+    if (item.kind !== "proof") continue;
+    if (!fnNames.has(item.about.name)) {
+      throw new ProofError({
+        code: "P010",
+        theorem: item.name.name,
+        message: `proof \`${item.name.name}\` is about \`${item.about.name}\`, but this file has no function named \`${item.about.name}\``,
+        expected: "a function next to the proof in the same .vel file",
+        file: item.about.pos.file,
+        line: item.about.pos.line,
+        col: item.about.pos.col,
+      });
+    }
+    const steps: StepEntry[] = [];
+    const byName = new Map<string, StepEntry>();
+    flattenSteps(item.steps, [], steps, byName);
+    proofs.push({ decl: item, file, line: item.pos.line, col: item.pos.col, steps, byName });
+  }
+  const declared = proofs.map((p) => p.decl.name.name);
+  const loaded: LoadedProject = {
+    files: [{ path: file, source, program, proofs }],
+    proofs,
+    declared,
+  };
+  return checkProject(loaded);
+}
+
+function lineAtOffset(source: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset && i < source.length; i++) if (source.charCodeAt(i) === 10) line++;
+  return line;
+}
+
+function lastLineOfStep(source: string, step: ProofStep): number {
+  const end = step.endOffset ?? step.pos.offset ?? 0;
+  return lineAtOffset(source, end);
+}
+
+/** Hover text for a proof declaration or step at a source offset. */
+export function proofHoverAt(source: string, offset: number): string | null {
+  let program: Program;
+  try {
+    program = parseProgram("<hover>", source);
+  } catch {
+    return null;
+  }
+  const line = lineAtOffset(source, offset);
+  for (const item of program.items) {
+    if (item.kind !== "proof") continue;
+    const endLine = item.closeOffset !== undefined ? lineAtOffset(source, item.closeOffset) : item.pos.line;
+    if (line < item.pos.line || line > endLine) continue;
+    const lines: string[] = [];
+    lines.push(`**proof \`${item.name.name}\`** about \`${item.about.name}\``);
+    lines.push(`goal: \`${proofFormulaText(item.goal)}\``);
+    let best: ProofStep | null = null;
+    let bestLine = -1;
+    const visit = (items: ProofBlockItem[]) => {
+      for (const it of items) {
+        if (it.kind !== "proof_step") continue;
+        const start = it.pos.line;
+        const end = lastLineOfStep(source, it);
+        if (line >= start && line <= end && start >= bestLine) {
+          best = it;
+          bestLine = start;
+        }
+        if (it.block && line >= start && line <= end) visit(it.block);
+      }
+    };
+    visit(item.steps);
+    if (best) {
+      const st = best as ProofStep;
+      lines.push(`**step \`${st.name.name}\`** by \`${st.rule.name}\`: \`${proofFormulaText(st.formula)}\``);
+      const help = RULE_HELP[st.rule.name];
+      if (help) lines.push(`rule: ${help}`);
+      if (st.uses.length > 0) lines.push(`uses: ${st.uses.map((u) => `\`${u.name}\``).join(", ")}`);
+      if (st.witness) lines.push(`witness: \`${proofTermText(st.witness)}\``);
+    }
+    return lines.join("\n\n");
+  }
+  return null;
+}

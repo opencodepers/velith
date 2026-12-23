@@ -1,3 +1,4 @@
+// Sum the integers from 1 to n (0 when n <= 0).
 fn sum_to(n: Int) -> Int {
     var total = 0
     var i = 1
@@ -6,6 +7,39 @@ fn sum_to(n: Int) -> Int {
         i = i + 1
     }
     return total
+}
+
+// Every natural number n is at most n + b.
+proof leq_n_add about sum_to {
+    theorem forall hn1: Nat. forall hb: Nat. leq(hn1, add(hn1, hb)) == true
+    step base: forall hb: Nat. leq(0, add(0, hb)) == true by intro {
+        given hb: Nat
+        step body: leq(0, add(0, hb)) == true by reduce
+    }
+    step step: forall hn1: Nat. (forall hb: Nat. leq(hn1, add(hn1, hb)) == true) -> (forall hb: Nat. leq(succ(hn1), add(succ(hn1), hb)) == true) by intro {
+        given hn1: Nat
+        assume ih: forall hb: Nat. leq(hn1, add(hn1, hb)) == true
+        step inner: forall hb: Nat. leq(succ(hn1), add(succ(hn1), hb)) == true by intro {
+            given hb: Nat
+            step ihb: leq(hn1, add(hn1, hb)) == true by forall_elim using ih with hb
+            step body: leq(succ(hn1), add(succ(hn1), hb)) == true by hyp using ihb
+        }
+    }
+    step main: forall hn1: Nat. forall hb: Nat. leq(hn1, add(hn1, hb)) == true by nat_induction using base, step
+}
+
+// sum_to(n) is at least n for every natural number n.
+proof sum_to_ge_n about sum_to {
+    theorem forall n: Nat. leq(n, sum_to(n)) == true
+    step base: leq(0, sum_to(0)) == true by reduce
+    step step: forall n: Nat. leq(n, sum_to(n)) == true -> leq(succ(n), sum_to(succ(n))) == true by intro {
+        given n: Nat
+        assume ih: leq(n, sum_to(n)) == true
+        step l1: forall hb: Nat. leq(n, add(n, hb)) == true by forall_elim using leq_n_add with n
+        step l2: leq(n, add(n, sum_to(n))) == true by forall_elim using l1 with sum_to(n)
+        step body: leq(succ(n), sum_to(succ(n))) == true by hyp using l2
+    }
+    step main: forall n: Nat. leq(n, sum_to(n)) == true by nat_induction using base, step
 }
 
 fn main() {

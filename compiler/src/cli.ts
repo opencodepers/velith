@@ -25,6 +25,7 @@ import { verifyAuditLog } from "./audit_verify.ts";
 import { CHUNK_SIZES, DEFAULT_CHUNK_SIZE, createAuditAnchor, createAuditProof, isValidChunkSize, verifyAuditAgainstAnchor, verifyAuditProofFile } from "./audit_anchor.ts";
 import { createAuditWitness, createWitnessProof, verifyAuditAgainstWitness, verifyWitnessProofFile } from "./audit_witness.ts";
 import { runChatGc } from "./chat_gc.ts";
+import { KERNEL_FILE, ProofError, explainFile, formatProofError, proofKernelLines, provePaths } from "./proof.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
@@ -62,6 +63,9 @@ Usage:
   velith fmt [--check] [file|dir ...]             Format Velith files in place
   velith lint [--deny] [file|dir ...]             Report lint warnings
   velith test [--filter <text>] [file|dir ...]    Run #[test] functions on both back ends
+  velith prove [--json] [--quiet] [file|dir ...]  Check every theorem in a file or project
+  velith explain [--check] [--quiet] [file|dir ...]
+                                                  Generate explanations, or re-check them against kernel and code
   velith lsp                                      Run the language server on stdin/stdout
   velith add [--dev] [--pre] <name>[@range]       Add a dependency and update velith.lock
   velith remove [--dev] <name>                    Remove a dependency and update velith.lock
@@ -172,6 +176,7 @@ interface Options {
   gzip: boolean;
   logRequests: boolean;
   quiet: boolean;
+  json: boolean;
   cors: boolean;
   programArgs: string[];
   help: boolean;
@@ -179,7 +184,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, anchorPath: undefined, anchorKeyPath: undefined, anchorHash: undefined, anchorSeq: undefined, anchorOut: undefined, anchorFormat: undefined, chunkSize: undefined, proofPath: undefined, proofRecord: undefined, witnessPath: undefined, printOutput: false, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, json: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, anchorPath: undefined, anchorKeyPath: undefined, anchorHash: undefined, anchorSeq: undefined, anchorOut: undefined, anchorFormat: undefined, chunkSize: undefined, proofPath: undefined, proofRecord: undefined, witnessPath: undefined, printOutput: false, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -190,6 +195,7 @@ function parseArgs(argv: string[]): Options {
     if (a === "--help" || a === "-h") opts.help = true;
     else if (a === "--version" || a === "-V") opts.version = true;
     else if (a === "--check") opts.check = true;
+    else if (a === "--json") opts.json = true;
     else if (a === "--deny") opts.deny = true;
     else if (a === "--dev") opts.dev = true;
     else if (a === "--pre") opts.pre = true;
@@ -436,6 +442,93 @@ function singleFile(opts: Options): string | null {
   return opts.paths[0]!;
 }
 
+
+function runProveCommand(opts: Options): number {
+  const paths = opts.paths.length > 0 ? opts.paths : ["."];
+  try {
+    const checked = provePaths(paths);
+    if (opts.json) {
+      process.stdout.write(
+        JSON.stringify({
+          ok: true,
+          kernel: KERNEL_FILE,
+          kernelLines: proofKernelLines(),
+          theorems: checked.theorems,
+          totalSteps: checked.totalSteps,
+          totalMs: Number(checked.totalMs.toFixed(3)),
+          compileMs: Number(checked.compileMs.toFixed(3)),
+        }) + "\n",
+      );
+      return 0;
+    }
+    if (!opts.quiet) {
+      for (const t of checked.theorems) {
+        process.stdout.write(`${t.file}:${t.line}: ${t.name} about ${t.about} - ${t.steps} steps, ${t.ms.toFixed(3)} ms\n`);
+      }
+      process.stdout.write(
+        `checked ${checked.theorems.length} theorem(s), ${checked.totalSteps} step(s); checker ${checked.totalMs.toFixed(1)} ms, kernel compile ${checked.compileMs.toFixed(1)} ms\n`,
+      );
+    }
+    return 0;
+  } catch (e) {
+    if (e instanceof ProofError) {
+      if (opts.json) {
+        process.stdout.write(
+          JSON.stringify({
+            ok: false,
+            code: e.code,
+            theorem: e.theorem,
+            step: e.step,
+            message: e.message,
+            expected: e.expected,
+            file: e.file,
+            line: e.line,
+            col: e.col,
+          }) + "\n",
+        );
+      } else {
+        process.stderr.write(formatProofError(e) + "\n");
+      }
+      return 1;
+    }
+    throw e;
+  }
+}
+
+function runExplainCommand(opts: Options): number {
+  const paths = opts.paths.length > 0 ? opts.paths : ["."];
+  try {
+    // Discover files with proofs through the normal project loader.
+    const checked = provePaths(paths);
+    const files: string[] = [];
+    const seen = new Set<string>();
+    for (const t of checked.theorems) {
+      const key = t.file;
+      if (!seen.has(key)) {
+        seen.add(key);
+        files.push(key);
+      }
+    }
+    for (const file of files) {
+      const res = explainFile(file, { checkOnly: opts.check });
+      if (!opts.quiet) {
+        const verb = opts.check ? "checked" : "wrote";
+        process.stdout.write(`${verb} ${res.path}: ${res.claims} claims, ${res.model.checked.theorems.length} theorem(s)\n`);
+      }
+    }
+    if (files.length === 0 && !opts.quiet && !opts.json) {
+      process.stdout.write("no proof theorems found in those paths\n");
+    }
+    return 0;
+  } catch (e) {
+    if (e instanceof ProofError) {
+      process.stderr.write(formatProofError(e) + "\n");
+      return 1;
+    }
+    throw e;
+  }
+}
+
 async function main(argv: string[]): Promise<number> {
   let opts: Options;
   try {
@@ -451,7 +544,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "audit-proof", "audit-witness", "dkim-key", "chat-gc"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "audit-proof", "audit-witness", "dkim-key", "chat-gc", "prove", "explain"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -479,6 +572,8 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "audit-witness") return runAuditWitnessCommand(opts);
   if (opts.command === "dkim-key") return runDkimKeyCommand(opts);
   if (opts.command === "chat-gc") return runChatGcCommand(opts);
+  if (opts.command === "prove") return runProveCommand(opts);
+  if (opts.command === "explain") return runExplainCommand(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;

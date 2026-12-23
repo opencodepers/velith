@@ -1,0 +1,415 @@
+// Velith maths proof library (v0.65): spec functions and kernel-checked lemmas about Nat and List<Nat>.
+// Each proof reasons about the named function; `velith prove` checks every theorem with stdlib/proof.vel.
+// The runtime bridge in compiler/tests/v065.test.ts tests these functions on random inputs on C and Wasm.
+// The proof universe is Nat and List<Nat>; these spec functions use Int and assume non-negative inputs.
+// Concatenate two lists.
+fn append(xs: List<Int>, ys: List<Int>) -> List<Int> {
+    let out: List<Int> = []
+    var i = 0
+    while i < len(xs) {
+        push(out, xs[i])
+        i = i + 1
+    }
+    i = 0
+    while i < len(ys) {
+        push(out, ys[i])
+        i = i + 1
+    }
+    return out
+}
+
+// Reverse a list.
+fn reverse(xs: List<Int>) -> List<Int> {
+    let out: List<Int> = []
+    var i = len(xs) - 1
+    while i >= 0 {
+        push(out, xs[i])
+        i = i - 1
+    }
+    return out
+}
+
+// Sum the elements of a list.
+fn sum(xs: List<Int>) -> Int {
+    var total = 0
+    var i = 0
+    while i < len(xs) {
+        total = total + xs[i]
+        i = i + 1
+    }
+    return total
+}
+
+// Sum of each element plus one: the positive-natural version of sum.
+fn sum_pos(xs: List<Int>) -> Int {
+    var total = 0
+    var i = 0
+    while i < len(xs) {
+        total = total + (xs[i] + 1)
+        i = i + 1
+    }
+    return total
+}
+
+// Map every element to its successor (x + 1).
+fn map_inc(xs: List<Int>) -> List<Int> {
+    let out: List<Int> = []
+    var i = 0
+    while i < len(xs) {
+        push(out, xs[i] + 1)
+        i = i + 1
+    }
+    return out
+}
+
+// Map every element to x + 2.
+fn map_inc2(xs: List<Int>) -> List<Int> {
+    let out: List<Int> = []
+    var i = 0
+    while i < len(xs) {
+        push(out, xs[i] + 2)
+        i = i + 1
+    }
+    return out
+}
+
+// Natural-number addition on non-negative Int values.
+fn add(a: Int, b: Int) -> Int {
+    return a + b
+}
+
+// Natural-number multiplication on non-negative Int values.
+fn mul(a: Int, b: Int) -> Int {
+    return a * b
+}
+
+// Less-than-or-equal on natural numbers.
+fn leq(a: Int, b: Int) -> Bool {
+    return a <= b
+}
+
+// append(xs, nil) == xs.
+proof append_nil about append {
+    theorem forall xs: List<Nat>. append(xs, nil) == xs
+    step base: append(nil, nil) == nil by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. append(xs, nil) == xs -> append(cons(x, xs), nil) == cons(x, xs) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: append(xs, nil) == xs
+        step marker: cons(x, xs) == cons(x, xs) by refl
+        step body: append(cons(x, xs), nil) == cons(x, xs) by subst using ih, marker
+    }
+    step main: forall xs: List<Nat>. append(xs, nil) == xs by list_induction using base, cons
+}
+
+proof append_cons about append {
+    theorem forall x: Nat. forall xs: List<Nat>. forall ys: List<Nat>. append(cons(x, xs), ys) == cons(x, append(xs, ys))
+    step main: forall x: Nat. forall xs: List<Nat>. forall ys: List<Nat>. append(cons(x, xs), ys) == cons(x, append(xs, ys)) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        given ys: List<Nat>
+        step body: append(cons(x, xs), ys) == cons(x, append(xs, ys)) by reduce
+    }
+}
+
+proof append_assoc about append {
+    theorem forall l1: List<Nat>. forall l2: List<Nat>. forall l3: List<Nat>. append(append(l1, l2), l3) == append(l1, append(l2, l3))
+    step base: forall l2: List<Nat>. forall l3: List<Nat>. append(append(nil, l2), l3) == append(nil, append(l2, l3)) by intro {
+        given l2: List<Nat>
+        given l3: List<Nat>
+        step body: append(append(nil, l2), l3) == append(nil, append(l2, l3)) by reduce
+    }
+    step cons: forall x: Nat. forall l1: List<Nat>. (forall l2: List<Nat>. forall l3: List<Nat>. append(append(l1, l2), l3) == append(l1, append(l2, l3))) -> (forall l2: List<Nat>. forall l3: List<Nat>. append(append(cons(x, l1), l2), l3) == append(cons(x, l1), append(l2, l3))) by intro {
+        given x: Nat
+        given l1: List<Nat>
+        assume ih: forall l2: List<Nat>. forall l3: List<Nat>. append(append(l1, l2), l3) == append(l1, append(l2, l3))
+        step inner: forall l2: List<Nat>. forall l3: List<Nat>. append(append(cons(x, l1), l2), l3) == append(cons(x, l1), append(l2, l3)) by intro {
+            given l2: List<Nat>
+            given l3: List<Nat>
+            step ih1: forall l3: List<Nat>. append(append(l1, l2), l3) == append(l1, append(l2, l3)) by forall_elim using ih with l2
+            step ih2: append(append(l1, l2), l3) == append(l1, append(l2, l3)) by forall_elim using ih1 with l3
+            step marker: cons(x, append(append(l1, l2), l3)) == cons(x, append(append(l1, l2), l3)) by refl
+            step body: append(append(cons(x, l1), l2), l3) == append(cons(x, l1), append(l2, l3)) by subst using ih2, marker
+        }
+    }
+    step main: forall l1: List<Nat>. forall l2: List<Nat>. forall l3: List<Nat>. append(append(l1, l2), l3) == append(l1, append(l2, l3)) by list_induction using base, cons
+}
+
+proof len_append about append {
+    theorem forall ls1: List<Nat>. forall ls2: List<Nat>. len(append(ls1, ls2)) == add(len(ls1), len(ls2))
+    step base: forall ls2: List<Nat>. len(append(nil, ls2)) == add(len(nil), len(ls2)) by intro {
+        given ls2: List<Nat>
+        step body: len(append(nil, ls2)) == add(len(nil), len(ls2)) by reduce
+    }
+    step cons: forall x: Nat. forall ls1: List<Nat>. (forall ls2: List<Nat>. len(append(ls1, ls2)) == add(len(ls1), len(ls2))) -> (forall ls2: List<Nat>. len(append(cons(x, ls1), ls2)) == add(len(cons(x, ls1)), len(ls2))) by intro {
+        given x: Nat
+        given ls1: List<Nat>
+        assume ih: forall ls2: List<Nat>. len(append(ls1, ls2)) == add(len(ls1), len(ls2))
+        step inner: forall ls2: List<Nat>. len(append(cons(x, ls1), ls2)) == add(len(cons(x, ls1)), len(ls2)) by intro {
+            given ls2: List<Nat>
+            step ih1: len(append(ls1, ls2)) == add(len(ls1), len(ls2)) by forall_elim using ih with ls2
+            step marker: succ(len(append(ls1, ls2))) == succ(len(append(ls1, ls2))) by refl
+            step body: len(append(cons(x, ls1), ls2)) == add(len(cons(x, ls1)), len(ls2)) by subst using ih1, marker
+        }
+    }
+    step main: forall ls1: List<Nat>. forall ls2: List<Nat>. len(append(ls1, ls2)) == add(len(ls1), len(ls2)) by list_induction using base, cons
+}
+
+proof reverse_append about reverse {
+    theorem forall ls1: List<Nat>. forall ls2: List<Nat>. reverse(append(ls1, ls2)) == append(reverse(ls2), reverse(ls1))
+    step base: forall ls2: List<Nat>. reverse(append(nil, ls2)) == append(reverse(ls2), reverse(nil)) by intro {
+        given ls2: List<Nat>
+        step an: append(reverse(ls2), nil) == reverse(ls2) by forall_elim using append_nil with reverse(ls2)
+        step body: reverse(append(nil, ls2)) == append(reverse(ls2), reverse(nil)) by sym using an
+    }
+    step cons: forall x: Nat. forall ls1: List<Nat>. (forall ls2: List<Nat>. reverse(append(ls1, ls2)) == append(reverse(ls2), reverse(ls1))) -> (forall ls2: List<Nat>. reverse(append(cons(x, ls1), ls2)) == append(reverse(ls2), reverse(cons(x, ls1)))) by intro {
+        given x: Nat
+        given ls1: List<Nat>
+        assume ih: forall ls2: List<Nat>. reverse(append(ls1, ls2)) == append(reverse(ls2), reverse(ls1))
+        step inner: forall ls2: List<Nat>. reverse(append(cons(x, ls1), ls2)) == append(reverse(ls2), reverse(cons(x, ls1))) by intro {
+            given ls2: List<Nat>
+            step ih1: reverse(append(ls1, ls2)) == append(reverse(ls2), reverse(ls1)) by forall_elim using ih with ls2
+            step assoc1: forall l2: List<Nat>. forall l3: List<Nat>. append(append(reverse(ls2), l2), l3) == append(reverse(ls2), append(l2, l3)) by forall_elim using append_assoc with reverse(ls2)
+            step assoc2: forall l3: List<Nat>. append(append(reverse(ls2), reverse(ls1)), l3) == append(reverse(ls2), append(reverse(ls1), l3)) by forall_elim using assoc1 with reverse(ls1)
+            step assoc3: append(append(reverse(ls2), reverse(ls1)), cons(x, nil)) == append(reverse(ls2), append(reverse(ls1), cons(x, nil))) by forall_elim using assoc2 with cons(x, nil)
+            step marker: append(reverse(append(ls1, ls2)), cons(x, nil)) == append(reverse(append(ls1, ls2)), cons(x, nil)) by refl
+            step lhs_eq: append(reverse(append(ls1, ls2)), cons(x, nil)) == append(append(reverse(ls2), reverse(ls1)), cons(x, nil)) by subst using ih1, marker
+            step body: reverse(append(cons(x, ls1), ls2)) == append(reverse(ls2), reverse(cons(x, ls1))) by trans using lhs_eq, assoc3
+        }
+    }
+    step main: forall ls1: List<Nat>. forall ls2: List<Nat>. reverse(append(ls1, ls2)) == append(reverse(ls2), reverse(ls1)) by list_induction using base, cons
+}
+
+proof reverse_reverse about reverse {
+    theorem forall xs: List<Nat>. reverse(reverse(xs)) == xs
+    step base: reverse(reverse(nil)) == nil by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. reverse(reverse(xs)) == xs -> reverse(reverse(cons(x, xs))) == cons(x, xs) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: reverse(reverse(xs)) == xs
+        step ra1: forall ls2: List<Nat>. reverse(append(reverse(xs), ls2)) == append(reverse(ls2), reverse(reverse(xs))) by forall_elim using reverse_append with reverse(xs)
+        step ra2: reverse(append(reverse(xs), cons(x, nil))) == append(reverse(cons(x, nil)), reverse(reverse(xs))) by forall_elim using ra1 with cons(x, nil)
+        step body1: reverse(append(reverse(xs), cons(x, nil))) == append(cons(x, nil), xs) by subst using ih, ra2
+        step body: reverse(reverse(cons(x, xs))) == cons(x, xs) by hyp using body1
+    }
+    step main: forall xs: List<Nat>. reverse(reverse(xs)) == xs by list_induction using base, cons
+}
+
+proof add_zero_right about add {
+    theorem forall z1: Nat. add(z1, 0) == z1
+    step base: add(0, 0) == 0 by reduce
+    step step: forall z1: Nat. add(z1, 0) == z1 -> add(succ(z1), 0) == succ(z1) by intro {
+        given z1: Nat
+        assume ih: add(z1, 0) == z1
+        step marker: succ(add(z1, 0)) == succ(add(z1, 0)) by refl
+        step body: add(succ(z1), 0) == succ(z1) by subst using ih, marker
+    }
+    step main: forall z1: Nat. add(z1, 0) == z1 by nat_induction using base, step
+}
+
+proof add_succ_right about add {
+    theorem forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+    step base: forall s2: Nat. add(0, succ(s2)) == succ(add(0, s2)) by intro {
+        given s2: Nat
+        step body: add(0, succ(s2)) == succ(add(0, s2)) by reduce
+    }
+    step step: forall s1: Nat. (forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))) -> (forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))) by intro {
+        given s1: Nat
+        assume ih: forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+        step inner: forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)) by intro {
+            given s2: Nat
+            step ihs: add(s1, succ(s2)) == succ(add(s1, s2)) by forall_elim using ih with s2
+            step marker: succ(add(s1, succ(s2))) == succ(add(s1, succ(s2))) by refl
+            step body: add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)) by subst using ihs, marker
+        }
+    }
+    step main: forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2)) by nat_induction using base, step
+}
+
+proof add_comm about add {
+    theorem forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
+    step base: forall c2: Nat. add(0, c2) == add(c2, 0) by intro {
+        given c2: Nat
+        step az: add(c2, 0) == c2 by forall_elim using add_zero_right with c2
+        step body: add(0, c2) == add(c2, 0) by sym using az
+    }
+    step step: forall c1: Nat. (forall c2: Nat. add(c1, c2) == add(c2, c1)) -> (forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1))) by intro {
+        given c1: Nat
+        assume ih: forall c2: Nat. add(c1, c2) == add(c2, c1)
+        step inner: forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1)) by intro {
+            given c2: Nat
+            step ihc: add(c1, c2) == add(c2, c1) by forall_elim using ih with c2
+            step asr1: forall s2: Nat. add(c2, succ(s2)) == succ(add(c2, s2)) by forall_elim using add_succ_right with c2
+            step asr2: add(c2, succ(c1)) == succ(add(c2, c1)) by forall_elim using asr1 with c1
+            step marker: succ(add(c1, c2)) == succ(add(c1, c2)) by refl
+            step t2: succ(add(c1, c2)) == succ(add(c2, c1)) by subst using ihc, marker
+            step t3: succ(add(c2, c1)) == add(c2, succ(c1)) by sym using asr2
+            step body: add(succ(c1), c2) == add(c2, succ(c1)) by trans using t2, t3
+        }
+    }
+    step main: forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1) by nat_induction using base, step
+}
+
+proof add_assoc about add {
+    theorem forall a1: Nat. forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3))
+    step base: forall a2: Nat. forall a3: Nat. add(add(0, a2), a3) == add(0, add(a2, a3)) by intro {
+        given a2: Nat
+        given a3: Nat
+        step body: add(add(0, a2), a3) == add(0, add(a2, a3)) by reduce
+    }
+    step step: forall a1: Nat. (forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3))) -> (forall a2: Nat. forall a3: Nat. add(add(succ(a1), a2), a3) == add(succ(a1), add(a2, a3))) by intro {
+        given a1: Nat
+        assume ih: forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3))
+        step inner: forall a2: Nat. forall a3: Nat. add(add(succ(a1), a2), a3) == add(succ(a1), add(a2, a3)) by intro {
+            given a2: Nat
+            given a3: Nat
+            step ih1: forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3)) by forall_elim using ih with a2
+            step ih2: add(add(a1, a2), a3) == add(a1, add(a2, a3)) by forall_elim using ih1 with a3
+            step marker: succ(add(add(a1, a2), a3)) == succ(add(add(a1, a2), a3)) by refl
+            step body: add(add(succ(a1), a2), a3) == add(succ(a1), add(a2, a3)) by subst using ih2, marker
+        }
+    }
+    step main: forall a1: Nat. forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3)) by nat_induction using base, step
+}
+
+proof len_reverse about reverse {
+    theorem forall xs: List<Nat>. len(reverse(xs)) == len(xs)
+    step base: len(reverse(nil)) == len(nil) by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. len(reverse(xs)) == len(xs) -> len(reverse(cons(x, xs))) == len(cons(x, xs)) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: len(reverse(xs)) == len(xs)
+        step la1: forall ls2: List<Nat>. len(append(reverse(xs), ls2)) == add(len(reverse(xs)), len(ls2)) by forall_elim using len_append with reverse(xs)
+        step la2: len(append(reverse(xs), cons(x, nil))) == add(len(reverse(xs)), len(cons(x, nil))) by forall_elim using la1 with cons(x, nil)
+        step la3: len(append(reverse(xs), cons(x, nil))) == add(len(xs), len(cons(x, nil))) by subst using ih, la2
+        step asr1: forall s2: Nat. add(len(xs), succ(s2)) == succ(add(len(xs), s2)) by forall_elim using add_succ_right with len(xs)
+        step asr2: add(len(xs), succ(0)) == succ(add(len(xs), 0)) by forall_elim using asr1 with 0
+        step az: add(len(xs), 0) == len(xs) by forall_elim using add_zero_right with len(xs)
+        step add1: add(len(xs), 1) == succ(len(xs)) by subst using az, asr2
+        step body: len(reverse(cons(x, xs))) == len(cons(x, xs)) by subst using add1, la3
+    }
+    step main: forall xs: List<Nat>. len(reverse(xs)) == len(xs) by list_induction using base, cons
+}
+
+proof map_len about map_inc {
+    theorem forall xs: List<Nat>. len(map_inc(xs)) == len(xs)
+    step base: len(map_inc(nil)) == len(nil) by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. len(map_inc(xs)) == len(xs) -> len(map_inc(cons(x, xs))) == len(cons(x, xs)) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: len(map_inc(xs)) == len(xs)
+        step marker: succ(len(map_inc(xs))) == succ(len(map_inc(xs))) by refl
+        step body: len(map_inc(cons(x, xs))) == len(cons(x, xs)) by subst using ih, marker
+    }
+    step main: forall xs: List<Nat>. len(map_inc(xs)) == len(xs) by list_induction using base, cons
+}
+
+proof map_fusion about map_inc {
+    theorem forall xs: List<Nat>. map_inc(map_inc(xs)) == map_inc2(xs)
+    step base: map_inc(map_inc(nil)) == map_inc2(nil) by reduce
+    step cons: forall x: Nat. forall xs: List<Nat>. map_inc(map_inc(xs)) == map_inc2(xs) -> map_inc(map_inc(cons(x, xs))) == map_inc2(cons(x, xs)) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: map_inc(map_inc(xs)) == map_inc2(xs)
+        step marker: cons(succ(succ(x)), map_inc(map_inc(xs))) == cons(succ(succ(x)), map_inc(map_inc(xs))) by refl
+        step body: map_inc(map_inc(cons(x, xs))) == map_inc2(cons(x, xs)) by subst using ih, marker
+    }
+    step main: forall xs: List<Nat>. map_inc(map_inc(xs)) == map_inc2(xs) by list_induction using base, cons
+}
+
+proof exists_add_one about add {
+    theorem forall n: Nat. exists k: Nat. add(k, n) == succ(n)
+    step main: forall n: Nat. exists k: Nat. add(k, n) == succ(n) by intro {
+        given n: Nat
+        step body: add(1, n) == succ(n) by reduce
+        step ex: exists k: Nat. add(k, n) == succ(n) by exists_intro using body with 1
+    }
+}
+
+proof sum_pos_ge_len about sum_pos {
+    theorem forall xs: List<Nat>. exists k1: Nat. sum_pos(xs) == add(len(xs), k1)
+    step base_body: sum_pos(nil) == add(len(nil), 0) by reduce
+    step base: exists k1: Nat. sum_pos(nil) == add(len(nil), k1) by exists_intro using base_body with 0
+    step cons: forall x: Nat. forall xs: List<Nat>. (exists k1: Nat. sum_pos(xs) == add(len(xs), k1)) -> (exists k1: Nat. sum_pos(cons(x, xs)) == add(len(cons(x, xs)), k1)) by intro {
+        given x: Nat
+        given xs: List<Nat>
+        assume ih: exists k1: Nat. sum_pos(xs) == add(len(xs), k1)
+        step elim_step: forall k1: Nat. sum_pos(xs) == add(len(xs), k1) -> (exists k1: Nat. sum_pos(cons(x, xs)) == add(len(cons(x, xs)), k1)) by intro {
+            given k1: Nat
+            assume hk: sum_pos(xs) == add(len(xs), k1)
+            step mark_hk: add(x, sum_pos(xs)) == add(x, sum_pos(xs)) by refl
+            step a_to_b: add(x, sum_pos(xs)) == add(x, add(len(xs), k1)) by subst using hk, mark_hk
+            step as1: forall a2: Nat. forall a3: Nat. add(add(x, a2), a3) == add(x, add(a2, a3)) by forall_elim using add_assoc with x
+            step as2: forall a3: Nat. add(add(x, len(xs)), a3) == add(x, add(len(xs), a3)) by forall_elim using as1 with len(xs)
+            step as3: add(add(x, len(xs)), k1) == add(x, add(len(xs), k1)) by forall_elim using as2 with k1
+            step b_to_c: add(x, add(len(xs), k1)) == add(add(x, len(xs)), k1) by sym using as3
+            step cm1: forall c2: Nat. add(x, c2) == add(c2, x) by forall_elim using add_comm with x
+            step cm2: add(x, len(xs)) == add(len(xs), x) by forall_elim using cm1 with len(xs)
+            step comm_marker: add(add(x, len(xs)), k1) == add(add(x, len(xs)), k1) by refl
+            step c_to_d: add(add(x, len(xs)), k1) == add(add(len(xs), x), k1) by subst using cm2, comm_marker
+            step as4_1: forall a2: Nat. forall a3: Nat. add(add(len(xs), a2), a3) == add(len(xs), add(a2, a3)) by forall_elim using add_assoc with len(xs)
+            step as4_2: forall a3: Nat. add(add(len(xs), x), a3) == add(len(xs), add(x, a3)) by forall_elim using as4_1 with x
+            step d_to_e: add(add(len(xs), x), k1) == add(len(xs), add(x, k1)) by forall_elim using as4_2 with k1
+            step b_to_d: add(x, add(len(xs), k1)) == add(add(len(xs), x), k1) by trans using b_to_c, c_to_d
+            step b_to_e: add(x, add(len(xs), k1)) == add(len(xs), add(x, k1)) by trans using b_to_d, d_to_e
+            step a_to_e: add(x, sum_pos(xs)) == add(len(xs), add(x, k1)) by trans using a_to_b, b_to_e
+            step mark_succ: succ(add(x, sum_pos(xs))) == succ(add(x, sum_pos(xs))) by refl
+            step s1: succ(add(x, sum_pos(xs))) == succ(add(x, add(len(xs), k1))) by subst using a_to_b, mark_succ
+            step mark_b: succ(add(x, add(len(xs), k1))) == succ(add(x, add(len(xs), k1))) by refl
+            step s2: succ(add(x, add(len(xs), k1))) == succ(add(len(xs), add(x, k1))) by subst using b_to_e, mark_b
+            step s3: succ(add(x, sum_pos(xs))) == succ(add(len(xs), add(x, k1))) by trans using s1, s2
+            step p2eq: sum_pos(cons(x, xs)) == add(len(cons(x, xs)), add(x, k1)) by hyp using s3
+            step ex: exists k1: Nat. sum_pos(cons(x, xs)) == add(len(cons(x, xs)), k1) by exists_intro using p2eq with add(x, k1)
+        }
+        step goalP: exists k1: Nat. sum_pos(cons(x, xs)) == add(len(cons(x, xs)), k1) by exists_elim using ih, elim_step
+    }
+    step main: forall xs: List<Nat>. exists k1: Nat. sum_pos(xs) == add(len(xs), k1) by list_induction using base, cons
+}
+
+proof mul_distrib about mul {
+    theorem forall d1: Nat. forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3))
+    step base: forall d2: Nat. forall d3: Nat. mul(0, add(d2, d3)) == add(mul(0, d2), mul(0, d3)) by intro {
+        given d2: Nat
+        given d3: Nat
+        step body: mul(0, add(d2, d3)) == add(mul(0, d2), mul(0, d3)) by reduce
+    }
+    step step: forall d1: Nat. (forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3))) -> (forall d2: Nat. forall d3: Nat. mul(succ(d1), add(d2, d3)) == add(mul(succ(d1), d2), mul(succ(d1), d3))) by intro {
+        given d1: Nat
+        assume ih: forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3))
+        step inner: forall d2: Nat. forall d3: Nat. mul(succ(d1), add(d2, d3)) == add(mul(succ(d1), d2), mul(succ(d1), d3)) by intro {
+            given d2: Nat
+            given d3: Nat
+            step ih1: forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by forall_elim using ih with d2
+            step ih2: mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by forall_elim using ih1 with d3
+            step mark_lhs: add(add(d2, d3), mul(d1, add(d2, d3))) == add(add(d2, d3), mul(d1, add(d2, d3))) by refl
+            step lhs1: add(add(d2, d3), mul(d1, add(d2, d3))) == add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) by subst using ih2, mark_lhs
+            step aa1: forall a2: Nat. forall a3: Nat. add(add(d2, a2), a3) == add(d2, add(a2, a3)) by forall_elim using add_assoc with d2
+            step aa2: forall a3: Nat. add(add(d2, d3), a3) == add(d2, add(d3, a3)) by forall_elim using aa1 with d3
+            step aa3: add(add(d2, d3), mul(d1, d2)) == add(d2, add(d3, mul(d1, d2))) by forall_elim using aa2 with mul(d1, d2)
+            step cp1: forall c2: Nat. add(d3, c2) == add(c2, d3) by forall_elim using add_comm with d3
+            step cp2: add(d3, mul(d1, d2)) == add(mul(d1, d2), d3) by forall_elim using cp1 with mul(d1, d2)
+            step mark_e2b: add(d2, add(d3, mul(d1, d2))) == add(d2, add(d3, mul(d1, d2))) by refl
+            step e2b: add(d2, add(d3, mul(d1, d2))) == add(d2, add(mul(d1, d2), d3)) by subst using cp2, mark_e2b
+            step ab1: forall a2: Nat. forall a3: Nat. add(add(d2, a2), a3) == add(d2, add(a2, a3)) by forall_elim using add_assoc with d2
+            step ab2: forall a3: Nat. add(add(d2, mul(d1, d2)), a3) == add(d2, add(mul(d1, d2), a3)) by forall_elim using ab1 with mul(d1, d2)
+            step ab3: add(add(d2, mul(d1, d2)), d3) == add(d2, add(mul(d1, d2), d3)) by forall_elim using ab2 with d3
+            step e2c: add(d2, add(mul(d1, d2), d3)) == add(add(d2, mul(d1, d2)), d3) by sym using ab3
+            step e2ab: add(add(d2, d3), mul(d1, d2)) == add(d2, add(mul(d1, d2), d3)) by trans using aa3, e2b
+            step e2: add(add(d2, d3), mul(d1, d2)) == add(add(d2, mul(d1, d2)), d3) by trans using e2ab, e2c
+            step e1_1: forall a2: Nat. forall a3: Nat. add(add(add(d2, d3), a2), a3) == add(add(d2, d3), add(a2, a3)) by forall_elim using add_assoc with add(d2, d3)
+            step e1_2: forall a3: Nat. add(add(add(d2, d3), mul(d1, d2)), a3) == add(add(d2, d3), add(mul(d1, d2), a3)) by forall_elim using e1_1 with mul(d1, d2)
+            step e1_3: add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) == add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) by forall_elim using e1_2 with mul(d1, d3)
+            step u1: add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) == add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) by sym using e1_3
+            step mark_t0: add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) == add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) by refl
+            step t1: add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) == add(add(add(d2, mul(d1, d2)), d3), mul(d1, d3)) by subst using e2, mark_t0
+            step t2_1: forall a2: Nat. forall a3: Nat. add(add(add(d2, mul(d1, d2)), a2), a3) == add(add(d2, mul(d1, d2)), add(a2, a3)) by forall_elim using add_assoc with add(d2, mul(d1, d2))
+            step t2_2: forall a3: Nat. add(add(add(d2, mul(d1, d2)), d3), a3) == add(add(d2, mul(d1, d2)), add(d3, a3)) by forall_elim using t2_1 with d3
+            step t2_3: add(add(add(d2, mul(d1, d2)), d3), mul(d1, d3)) == add(add(d2, mul(d1, d2)), add(d3, mul(d1, d3))) by forall_elim using t2_2 with mul(d1, d3)
+            step u12: add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) == add(add(add(d2, mul(d1, d2)), d3), mul(d1, d3)) by trans using u1, t1
+            step u123: add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) == add(add(d2, mul(d1, d2)), add(d3, mul(d1, d3))) by trans using u12, t2_3
+            step body1: add(add(d2, d3), mul(d1, add(d2, d3))) == add(add(d2, mul(d1, d2)), add(d3, mul(d1, d3))) by trans using lhs1, u123
+            step body: mul(succ(d1), add(d2, d3)) == add(mul(succ(d1), d2), mul(succ(d1), d3)) by hyp using body1
+        }
+    }
+    step main: forall d1: Nat. forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by nat_induction using base, step
+}
