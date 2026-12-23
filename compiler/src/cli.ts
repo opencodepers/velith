@@ -38,7 +38,7 @@ Usage:
                                                   Build a WebAssembly module
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
   velith audit-verify [--data <dir>]              Verify the audit log chain (default .velith-chat)
-  velith chat-gc --data <dir> [--retain-days N] [--max-bytes N] [--dry-run]
+  velith chat-gc --data <dir> [--retain-days N] [--max-bytes N] [--max-total-bytes N] [--dry-run]
                                                   Reclaim rotated chat logs that are not needed for replay
   velith dkim-key --domain <domain> [--selector velith] [--out <dir>] [--key <path>]
                 [--force]                         Write an Ed25519 DKIM key and print the DNS TXT record
@@ -140,6 +140,7 @@ interface Options {
   auditDataDir?: string;
   chatGcRetainDays?: number;
   chatGcMaxBytes?: number;
+  chatGcMaxTotalBytes?: number;
   chatGcDryRun: boolean;
   noIndex: boolean;
   gzip: boolean;
@@ -152,7 +153,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcDryRun: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -186,6 +187,12 @@ function parseArgs(argv: string[]): Options {
       opts.chatGcMaxBytes = Number(v);
     } else if (a.startsWith("--max-bytes=")) {
       opts.chatGcMaxBytes = Number(a.slice("--max-bytes=".length));
+    } else if (a === "--max-total-bytes") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--max-total-bytes` needs a value", pos(), 17, "for example `--max-total-bytes 536870912`");
+      opts.chatGcMaxTotalBytes = Number(v);
+    } else if (a.startsWith("--max-total-bytes=")) {
+      opts.chatGcMaxTotalBytes = Number(a.slice("--max-total-bytes=".length));
     } else if (a === "--dry-run") {
       opts.chatGcDryRun = true;
     }
@@ -686,6 +693,9 @@ function runAuditVerifyCommand(opts: Options): number {
   if (opts.paths.length > 0) {
     return fail(err("E0405", "`velith audit-verify` takes no positional arguments", pos(), 13, "use `--data <dir>` or the default data folder .velith-chat"), null);
   }
+  if (opts.chatGcMaxTotalBytes !== undefined && (!Number.isFinite(opts.chatGcMaxTotalBytes) || opts.chatGcMaxTotalBytes < 0)) {
+    return fail(err("E0405", `invalid max total bytes \`${String(opts.chatGcMaxTotalBytes)}\``, pos(), 17, "use a whole number of bytes, 0 or more"), null);
+  }
   const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
   const result = verifyAuditLog(dataDir);
   if (result.ok) {
@@ -699,7 +709,7 @@ function runAuditVerifyCommand(opts: Options): number {
 
 function runChatGcCommand(opts: Options): number {
   if (opts.paths.length > 0) {
-    return fail(err("E0405", "`velith chat-gc` takes no positional arguments", pos(), 13, "use `--data <dir>` and optional `--retain-days N`, `--max-bytes N`, `--dry-run`"), null);
+    return fail(err("E0405", "`velith chat-gc` takes no positional arguments", pos(), 13, "use `--data <dir>` and optional `--retain-days N`, `--max-bytes N`, `--max-total-bytes N`, `--dry-run`"), null);
   }
   if (opts.chatGcRetainDays !== undefined && (!Number.isFinite(opts.chatGcRetainDays) || opts.chatGcRetainDays < 0)) {
     return fail(err("E0405", `invalid retain days \`${String(opts.chatGcRetainDays)}\``, pos(), 13, "use a whole number of days, 0 or more"), null);
@@ -712,6 +722,7 @@ function runChatGcCommand(opts: Options): number {
     dataDir,
     retainDays: opts.chatGcRetainDays,
     maxBytes: opts.chatGcMaxBytes,
+    maxTotalBytes: opts.chatGcMaxTotalBytes,
     dryRun: opts.chatGcDryRun,
   });
   for (const line of result.lines) process.stdout.write(line + "\n");

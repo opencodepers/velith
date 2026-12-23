@@ -172,16 +172,20 @@ checks legacy `chat-state.json` migration and admin delete (122 checks).
   currently has local members in; it is a liveness/room hint, not a presence
   protocol. Two clients in the same room on different processes do not see
   each other's join/leave system lines.
-- **Log growth is bounded only by rotation and gc (v0.57, chapter 33).**
+- **Log growth is bounded by rotation, server budget/retention and gc (v0.57
+  chapter 33, v0.58 chapter 34).**
   The active `chat-log.jsonl` rotates by size at `--log-max-bytes` (default
   8 MiB) to `chat-log.<n>.jsonl` under the log lock, and replay reads the
   active file plus the newest rotations, newest first, until each room has
   200 live messages. `velith chat-gc` can remove whole rotations that are not
   needed for replay; it never removes the active file, never edits records,
   and refuses rotations still needed to rebuild any room's last 200 live
-  messages. There is no time-based expiry, so disk use still grows until gc
-  runs. The per-room 200 cap is in memory and on replay, not a deletion from
-  the log.
+  messages. Since v0.58 the server also enforces a best-effort total budget
+  and optional retention by removing old unneeded rotations under
+  `chat-log.gc.lock`, exposes `chat_log_*` fields in `/healthz`, and keeps
+  needed rotations and the active file; disk use can still exceed the budget
+  when all history must be kept or writes outpace pruning. The per-room 200
+  cap is in memory and on replay, not a deletion from the log.
 - **The bus is a single-machine design, not shared storage across hosts.**
   It relies on local `flock` locks, local file reads and a local directory.
   Do not put `--data` on NFS or share it between machines. Two or more

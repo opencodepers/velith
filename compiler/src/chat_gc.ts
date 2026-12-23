@@ -3,6 +3,10 @@
 // removed. A rotated file is "needed" when rebuilding from the remaining files
 // would change any room's last 200 live messages (or the room/name lists), so
 // deletes that span a rotation boundary stay in force.
+//
+// The single source of truth for this rule is examples/chat-server/chatlog.vel.
+// This TypeScript implementation mirrors it; scripts/test_budget.mjs checks
+// both implementations agree on crafted fixture cases.
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,6 +14,7 @@ export interface ChatGcOptions {
   dataDir: string;
   retainDays?: number;
   maxBytes?: number;
+  maxTotalBytes?: number;
   dryRun: boolean;
 }
 
@@ -27,6 +32,7 @@ interface LogRecord {
   user?: unknown;
   text?: unknown;
   type?: unknown;
+  time?: unknown;
 }
 
 interface ChatMessage {
@@ -40,6 +46,7 @@ interface ReplayState {
   names: Set<string>;
   messages: Map<string, ChatMessage[]>;
   deleted: Set<number>;
+  deletedUsers: Array<{ user: string; seq: number }>;
 }
 
 const ROTATION_RE = /^chat-log\.(\d+)\.jsonl$/;
@@ -65,18 +72,21 @@ function parseRecords(text: string): LogRecord[] {
   return out;
 }
 
-function replayFiles(files: string[]): ReplayState {
-  const state: ReplayState = { rooms: new Set(), names: new Set(), messages: new Map(), deleted: new Set() };
-  // files are oldest rotation to newest rotation, then active (chronological).
-  for (const file of files) {
-    if (!existsSync(file)) continue;
-    let text = "";
-    try {
-      text = readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
-    for (const rec of parseRecords(text)) {
+function replayTexts(textsNewestFirst: string[]): ReplayState {
+  const state: ReplayState = { rooms: new Set(), names: new Set(), messages: new Map(), deleted: new Set(), deletedUsers: [] };
+  for (const text of textsNewestFirst) {
+    const lines = text.split("\n");
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]!.trim();
+      if (!line) continue;
+      let rec: LogRecord;
+      try {
+        const value = JSON.parse(line) as unknown;
+        if (value === null || typeof value !== "object" || Array.isArray(value)) continue;
+        rec = value as LogRecord;
+      } catch {
+        continue;
+      }
       const kind = typeof rec.type === "string" ? rec.type : "";
       const seq = typeof rec.seq === "number" ? rec.seq : 0;
       const room = typeof rec.room === "string" ? rec.room : "";
@@ -87,30 +97,33 @@ function replayFiles(files: string[]): ReplayState {
       } else if (kind === "name") {
         if (body) state.names.add(body);
       } else if (kind === "message") {
-        if (!room || seq <= 0 || state.deleted.has(seq)) continue;
-        state.rooms.add(room);
-        if (user) state.names.add(user);
-        const list = state.messages.get(room) ?? [];
-        if (!list.some((m) => m.id === seq)) {
-          list.push({ id: seq, from: user, text: body });
-          list.sort((a, b) => a.id - b.id);
-          if (list.length > 200) list.splice(0, list.length - 200);
+        if (room && seq > 0) {
+          const removed = state.deleted.has(seq) || state.deletedUsers.some((d) => d.user === user && d.seq > seq);
+          if (!removed) {
+            const list = state.messages.get(room) ?? [];
+            if (list.length < 200 && !list.some((m) => m.id === seq)) {
+              let has = false;
+              for (const [, other] of state.messages) {
+                if (other.some((m) => m.id === seq)) {
+                  has = true;
+                  break;
+                }
+              }
+              if (!has) {
+                list.push({ id: seq, from: user, text: body });
+                list.sort((a, b) => a.id - b.id);
+                state.messages.set(room, list);
+              }
+            }
+          }
+          if (user) state.names.add(user);
+          state.rooms.add(room);
         }
-        state.messages.set(room, list);
       } else if (kind === "delete") {
         const target = Number.parseInt(body.trim(), 10);
-        if (Number.isFinite(target) && target > 0) {
-          state.deleted.add(target);
-          for (const [r, list] of state.messages) {
-            const idx = list.findIndex((m) => m.id === target);
-            if (idx >= 0) list.splice(idx, 1);
-            state.messages.set(r, list);
-          }
-        }
+        if (Number.isFinite(target) && target > 0) state.deleted.add(target);
       } else if (kind === "delete_user") {
-        for (const [r, list] of state.messages) {
-          state.messages.set(r, list.filter((m) => m.from !== body));
-        }
+        if (body) state.deletedUsers.push({ user: body, seq });
       }
     }
   }
@@ -122,9 +135,41 @@ function canonical(state: ReplayState): string {
   const names = [...state.names].sort();
   const messages = [...state.messages.entries()]
     .filter(([, list]) => list.length > 0)
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([room, list]) => [room, list.map((m) => [m.id, m.from, m.text])]);
   return JSON.stringify({ rooms, names, messages });
+}
+
+/** Return one flag per rotation in newest-first order. Mirrors chatlog::needed_flags. */
+export function neededFlagsFromTexts(activeText: string, rotationTextsNewestFirst: string[]): boolean[] {
+  const baseline = canonical(replayTexts([activeText, ...rotationTextsNewestFirst]));
+  const flags: boolean[] = [];
+  for (let i = 0; i < rotationTextsNewestFirst.length; i++) {
+    const without = rotationTextsNewestFirst.filter((_, j) => j !== i);
+    flags.push(canonical(replayTexts([activeText, ...without])) !== baseline);
+  }
+  return flags;
+}
+
+/** Newest record `time` in milliseconds in a log text, or 0. Mirrors chatlog::newest_record_time. */
+export function newestRecordTime(text: string): number {
+  let newest = 0;
+  for (const rec of parseRecords(text)) {
+    let ts = 0;
+    if (typeof rec.time === "number" && Number.isFinite(rec.time)) ts = rec.time;
+    else if (typeof rec.time === "string") ts = Number.parseFloat(rec.time);
+    if (Number.isFinite(ts) && ts > newest) newest = ts;
+  }
+  return newest;
+}
+
+function readText(path: string): string {
+  if (!existsSync(path)) return "";
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
 }
 
 function readRotations(dataDir: string): RotationFile[] {
@@ -170,30 +215,39 @@ export function runChatGc(opts: ChatGcOptions): ChatGcResult {
   }
 
   const activeExists = existsSync(activePath);
-  const baselineFiles = [...rotations.map((r) => r.path), ...(activeExists ? [activePath] : [])];
-  const baseline = canonical(replayFiles(baselineFiles));
+  const activeBytes = activeExists ? statSync(activePath).size : 0;
+  const activeText = readText(activePath);
+  const newestFirst = [...rotations].reverse();
+  const rotationTexts = newestFirst.map((r) => readText(r.path));
+  const flags = neededFlagsFromTexts(activeText, rotationTexts);
   const needed = new Map<number, boolean>();
-  for (const rot of rotations) {
-    const without = baselineFiles.filter((p) => p !== rot.path);
-    needed.set(rot.n, canonical(replayFiles(without)) !== baseline);
-  }
+  newestFirst.forEach((rot, i) => needed.set(rot.n, flags[i] ?? true));
 
   const totalRotationBytes = rotations.reduce((sum, r) => sum + r.bytes, 0);
   const requested = new Set<number>();
-  if (opts.retainDays === undefined && opts.maxBytes === undefined) {
+  if (opts.retainDays === undefined && opts.maxBytes === undefined && opts.maxTotalBytes === undefined) {
     for (const r of rotations) requested.add(r.n);
   } else {
     if (opts.retainDays !== undefined) {
       const now = Date.now();
-      for (const r of rotations) {
-        const ageMs = now - r.mtimeMs;
-        if (opts.retainDays === 0 || ageMs > opts.retainDays * 86400000) requested.add(r.n);
-      }
+      rotations.forEach((r, idx) => {
+        const newest = newestRecordTime(rotationTexts[newestFirst.length - 1 - idx] ?? "");
+        const ageMs = newest > 0 ? now - newest : Number.POSITIVE_INFINITY;
+        if (opts.retainDays === 0 || ageMs > opts.retainDays! * 86400000) requested.add(r.n);
+      });
     }
     if (opts.maxBytes !== undefined) {
       let remaining = totalRotationBytes;
       for (const r of rotations) {
         if (remaining <= opts.maxBytes) break;
+        requested.add(r.n);
+        remaining -= r.bytes;
+      }
+    }
+    if (opts.maxTotalBytes !== undefined) {
+      let remaining = totalRotationBytes + activeBytes;
+      for (const r of rotations) {
+        if (remaining <= opts.maxTotalBytes) break;
         requested.add(r.n);
         remaining -= r.bytes;
       }

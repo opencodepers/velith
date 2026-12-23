@@ -3880,3 +3880,68 @@ make the disk effect auditable.
 Limits: no time-based expiry; disk still grows until gc runs; gc removes whole
 rotations only and cannot reclaim tombstones or the active file; single-host
 `flock` design only.
+
+## D-0107: Server-enforced chat-log total budget, retention and bounded pruning (v0.58.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/34-server-log-budget.md`.
+
+Context: v0.57 added rotation and `velith chat-gc`, but disk use was bounded
+only if an operator remembered to run gc.
+
+Decision: add `--log-max-total-bytes` (env `VELITH_LOG_MAX_TOTAL_BYTES`,
+default 536870912 = 512 MiB, `0` disables) and `--log-retain-days` (env
+`VELITH_LOG_RETAIN_DAYS`, default 0 off). After each rotation and on a serve
+tick at most every 30 s in both plain and TLS loops, the server checks total
+bytes of active plus rotations. While over budget (or retention is on) it
+removes the oldest rotation that is not needed and passes retention, at most
+8 files per pass, stopping under budget or when nothing more can be removed.
+It never deletes the active file, never edits a record, and never deletes a
+needed rotation. Removals print path and real bytes and write one audit entry
+(`chat_log_gc`, target path, detail with bytes/reason/trigger). Needed refusal
+prints once per process per rotation. Pruning takes `chat-log.gc.lock`
+non-blocking and skips silently if another process holds it, so only one
+process prunes at a time. If the budget still cannot be met, the server warns
+and keeps serving. `/healthz` adds `chat_log_bytes`, `chat_log_rotations`,
+`chat_log_budget_bytes`, `chat_log_budget_ok` and `chat_log_last_gc` (`time`,
+`files`, `bytes`, `stopped`). Tests: `scripts/test_budget.mjs` 88 checks,
+including real-server pruning that removed 13,884 bytes in 2 rotations and
+two-process single-pruner verification.
+
+Reason: the server itself must keep disk bounded without an operator, but
+data loss is worse than being over budget. Bounded per-pass work keeps the
+single-threaded loop responsive, the non-blocking gc lock prevents two
+processes pruning together, and health fields make an unmet budget visible.
+
+Limits: best effort, not a hard quota; writes are not blocked; needed history
+and the active file are never deleted; disk can stay over budget.
+
+## D-0108: One Velith needed-rotation rule shared with velith chat-gc and checked by fixtures (v0.58.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/34-server-log-budget.md`.
+
+Context: the server (Velith) and `velith chat-gc` (TypeScript) both need to
+decide whether a rotated `chat-log.<n>.jsonl` is still needed to rebuild every
+room's last 200 live messages. Two drifting implementations could delete live
+history or keep garbage.
+
+Decision: `examples/chat-server/chatlog.vel` is the single source of truth for
+the needed rule. It replays active plus rotations newest-first, lines last to
+first within a file, applying `delete` ids and `delete_user` records seen in
+newer files to older messages, capping each room at 200 live messages, and
+comparing a deterministic canonical result with and without each rotation.
+The chat server calls `chatlog::needed_flags`; TypeScript
+`compiler/src/chat_gc.ts` mirrors the same rule and adds `--max-total-bytes N`.
+`scripts/test_budget.mjs` compiles the Velith module into a native probe and
+checks TypeScript, Velith and expected answers on 8 crafted fixtures (no
+deletes, delete before/after/spanning boundary, many rooms, room rename, name
+change only, zero live records).
+
+Reason: keeping the rule in Velith lets the server call it directly with no
+extra runtime, while the fixture parity test makes the TypeScript mirror safe
+to keep for the CLI and can catch any future drift.
+
+Limits: the mirror must be updated with the Velith rule and the fixture test
+must keep covering both; gc removes whole rotations only and never edits
+records or the active file.

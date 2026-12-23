@@ -184,9 +184,9 @@ states plainly what is not protected.
   v0.56 `chat-log.jsonl` and `chat-bus/` share history and live fan-out
   between processes on one host (chapter 32), together with shared
   `sessions.json` and `users.json`. Limits remain: ordering only by log `seq`,
-  no presence beyond the bus process files, log growth bounded only by size
-  rotation and `velith chat-gc` (chapter 33), and no sharing across hosts or
-  over NFS.
+  no presence beyond the bus process files, log growth bounded by size
+  rotation, the best-effort server total budget and retention (chapter 34)
+  and `velith chat-gc` (chapter 33), and no sharing across hosts or over NFS.
 
 ## Account lifecycle in the chat server
 

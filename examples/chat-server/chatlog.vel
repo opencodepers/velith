@@ -1,0 +1,424 @@
+// Shared chat-log replay rule (v0.58.0).
+//
+// This module is the single source of truth for which rotated
+// `chat-log.<n>.jsonl` files are needed to rebuild every room's last 200 live
+// messages. The chat server calls it before removing a rotation, and
+// `velith chat-gc` (compiler/src/chat_gc.ts) mirrors the same rule; the
+// fixture test in scripts/test_budget.mjs checks both implementations return
+// the same answer on at least eight crafted cases.
+//
+// Ordering mirrors the server replay: files are newest first (active file,
+// then rotations from newest number to oldest), and lines inside each file
+// are read from last to first. A rotation is needed when replaying without it
+// changes the canonical result (rooms, names and each room's last 200 live
+// messages). `delete` ids and `delete_user` records seen in newer files apply
+// to older message records, so deletes stay in force across rotation
+// boundaries.
+import std::io as io
+import std::json as json
+
+struct ChatLogMessage {
+    id: Int,
+    from: String,
+    text: String,
+}
+
+struct ChatLogReplayState {
+    rooms: List<String>,
+    names: List<String>,
+    room_names: List<String>,
+    messages: List<List<ChatLogMessage>>,
+    deleted_ids: List<Int>,
+    deleted_users: List<String>,
+    deleted_seqs: List<Int>,
+}
+
+fn field_string(value: json::Json, key: String) -> String {
+    return match json::get(value, key) {
+        json::Json::String(text) => text,
+        json::Json::Bool(_) => "",
+        json::Json::Number(_) => "",
+        json::Json::Array(_) => "",
+        json::Json::Object(_) => "",
+        json::Json::Null => "",
+    }
+}
+
+fn field_int(value: json::Json, key: String) -> Int {
+    return match json::get(value, key) {
+        json::Json::Number(n) => int(n),
+        json::Json::Bool(_) => 0,
+        json::Json::String(_) => 0,
+        json::Json::Array(_) => 0,
+        json::Json::Object(_) => 0,
+        json::Json::Null => 0,
+    }
+}
+
+fn has_string(items: List<String>, value: String) -> Bool {
+    var i = 0
+    while i < len(items) {
+        if items[i] == value {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn has_int(items: List<Int>, value: Int) -> Bool {
+    var i = 0
+    while i < len(items) {
+        if items[i] == value {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn add_unique(items: List<String>, value: String) {
+    if len(value) > 0 && !has_string(items, value) {
+        push(items, value)
+    }
+}
+
+fn str_less(a: String, b: String) -> Bool {
+    var n = len(a)
+    if len(b) < n {
+        n = len(b)
+    }
+    var i = 0
+    while i < n {
+        let ba = byte_at(a, i)
+        let bb = byte_at(b, i)
+        if ba != bb {
+            return ba < bb
+        }
+        i = i + 1
+    }
+    return len(a) < len(b)
+}
+
+fn sorted_strings(items: List<String>) -> List<String> {
+    var out: List<String> = []
+    var i = 0
+    while i < len(items) {
+        let value = items[i]
+        var pos = len(out)
+        var j = 0
+        while j < len(out) {
+            if str_less(value, out[j]) {
+                pos = j
+                break
+            }
+            j = j + 1
+        }
+        insert(out, pos, value)
+        i = i + 1
+    }
+    return out
+}
+
+fn room_index(state: ChatLogReplayState, room: String) -> Int {
+    var i = 0
+    while i < len(state.room_names) {
+        if state.room_names[i] == room {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn has_message_id(state: ChatLogReplayState, id: Int) -> Bool {
+    var i = 0
+    while i < len(state.messages) {
+        var j = 0
+        while j < len(state.messages[i]) {
+            if state.messages[i][j].id == id {
+                return true
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn room_message_count(state: ChatLogReplayState, room: String) -> Int {
+    let idx = room_index(state, room)
+    if idx < 0 {
+        return 0
+    }
+    return len(state.messages[idx])
+}
+
+fn insert_message(state: ChatLogReplayState, room: String, id: Int, from: String, text: String) {
+    if has_message_id(state, id) {
+        return
+    }
+    var idx = room_index(state, room)
+    if idx < 0 {
+        push(state.room_names, room)
+        push(state.messages, [])
+        idx = len(state.room_names) - 1
+    }
+    let msgs = state.messages[idx]
+    var pos = len(msgs)
+    var i = 0
+    while i < len(msgs) {
+        if msgs[i].id > id {
+            pos = i
+            break
+        }
+        i = i + 1
+    }
+    insert(msgs, pos, ChatLogMessage { id: id, from: from, text: text })
+}
+
+fn delete_user_before(state: ChatLogReplayState, user: String, seq: Int) -> Bool {
+    var i = 0
+    while i < len(state.deleted_users) {
+        if state.deleted_users[i] == user && state.deleted_seqs[i] > seq {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn replay_text(texts: List<String>) -> ChatLogReplayState {
+    let state = ChatLogReplayState {
+        rooms: [],
+        names: [],
+        room_names: [],
+        messages: [],
+        deleted_ids: [],
+        deleted_users: [],
+        deleted_seqs: [],
+    }
+    var f = 0
+    while f < len(texts) {
+        let lines = split(texts[f], "\n")
+        var i = len(lines) - 1
+        while i >= 0 {
+            let line = trim(lines[i])
+            if len(line) > 0 {
+                let parsed = json::parse_text(line)
+                if parsed.is_ok() {
+                    let rec = parsed.unwrap_or(json::null_value)
+                    let kind = field_string(rec, "type")
+                    let seq = field_int(rec, "seq")
+                    let room = field_string(rec, "room")
+                    let user = field_string(rec, "user")
+                    let body = field_string(rec, "text")
+                    if kind == "room" {
+                        add_unique(state.rooms, room)
+                    } else if kind == "name" {
+                        add_unique(state.names, body)
+                    } else if kind == "message" {
+                        if len(room) > 0 && seq > 0 {
+                            let removed = has_int(state.deleted_ids, seq) ||
+                                delete_user_before(state, user, seq)
+                            if !removed && room_message_count(state, room) < 200 {
+                                insert_message(state, room, seq, user, body)
+                            }
+                            add_unique(state.names, user)
+                            add_unique(state.rooms, room)
+                        }
+                    } else if kind == "delete" {
+                        let target = parse_int(trim(body))
+                        if target.is_ok() {
+                            let id = target.unwrap_or(0)
+                            if id > 0 && !has_int(state.deleted_ids, id) {
+                                push(state.deleted_ids, id)
+                            }
+                        }
+                    } else if kind == "delete_user" {
+                        if len(body) > 0 {
+                            push(state.deleted_users, body)
+                            push(state.deleted_seqs, seq)
+                        }
+                    }
+                }
+            }
+            i = i - 1
+        }
+        f = f + 1
+    }
+    return state
+}
+
+fn enc(value: String) -> String {
+    return from_int(len(value)) + ":" + value + "|"
+}
+
+fn canonical(state: ChatLogReplayState) -> String {
+    var out = "R"
+    let rooms = sorted_strings(state.rooms)
+    var i = 0
+    while i < len(rooms) {
+        out = out + enc(rooms[i])
+        i = i + 1
+    }
+    out = out + "N"
+    let names = sorted_strings(state.names)
+    i = 0
+    while i < len(names) {
+        out = out + enc(names[i])
+        i = i + 1
+    }
+    out = out + "M"
+    let rnames = sorted_strings(state.room_names)
+    i = 0
+    while i < len(rnames) {
+        let idx = room_index(state, rnames[i])
+        if idx >= 0 && len(state.messages[idx]) > 0 {
+            out = out + "r" + enc(rnames[i])
+            let msgs = state.messages[idx]
+            var j = 0
+            while j < len(msgs) {
+                out = out + enc(from_int(msgs[j].id)) + enc(msgs[j].from) + enc(msgs[j].text)
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Replay canonical state from the active text and rotation texts ordered
+/// newest first (active text is not included in `rotation_texts`).
+fn replay_canonical(active_text: String, rotation_texts_newest_first: List<String>) -> String {
+    var texts: List<String> = [active_text]
+    var i = 0
+    while i < len(rotation_texts_newest_first) {
+        push(texts, rotation_texts_newest_first[i])
+        i = i + 1
+    }
+    return canonical(replay_text(texts))
+}
+
+/// Return one flag per rotation in newest-first order. True means the rotation
+/// is still needed to rebuild every room's last 200 live messages.
+fn needed_flags(active_text: String, rotation_texts_newest_first: List<String>) -> List<Bool> {
+    let baseline = replay_canonical(active_text, rotation_texts_newest_first)
+    var flags: List<Bool> = []
+    var i = 0
+    while i < len(rotation_texts_newest_first) {
+        var without: List<String> = []
+        var j = 0
+        while j < len(rotation_texts_newest_first) {
+            if j != i {
+                push(without, rotation_texts_newest_first[j])
+            }
+            j = j + 1
+        }
+        let changed = replay_canonical(active_text, without) != baseline
+        push(flags, changed)
+        i = i + 1
+    }
+    return flags
+}
+
+/// Newest record `time` in milliseconds in a log file text, or 0 if none.
+fn newest_record_time(text: String) -> Int {
+    var newest = 0
+    let lines = split(text, "\n")
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_ok() {
+                let rec = parsed.unwrap_or(json::null_value)
+                let ts = field_int(rec, "time")
+                if ts > newest {
+                    newest = ts
+                }
+            }
+        }
+        i = i + 1
+    }
+    return newest
+}
+
+/// Parse `chat-log.<n>.jsonl` and return n, or -1 for any other name.
+fn rotation_index(name: String) -> Int {
+    if !starts_with(name, "chat-log.") || !ends_with(name, ".jsonl") {
+        return -1
+    }
+    if len(name) <= 15 {
+        return -1
+    }
+    let middle = slice(name, 9, len(name) - 6)
+    if len(middle) == 0 {
+        return -1
+    }
+    var i = 0
+    while i < len(middle) {
+        let b = byte_at(middle, i)
+        if b < 48 || b > 57 {
+            return -1
+        }
+        i = i + 1
+    }
+    let parsed = parse_int(middle)
+    if parsed.is_err() {
+        return -1
+    }
+    let value = parsed.unwrap_or(-1)
+    if value < 1 {
+        return -1
+    }
+    return value
+}
+
+/// Rotation file names in `data_dir`, newest (largest number) first.
+fn rotation_names_newest(data_dir: String) -> List<String> {
+    var nums: List<Int> = []
+    var names: List<String> = []
+    let listed = io::list_dir(data_dir)
+    var i = 0
+    while i < len(listed) {
+        let n = rotation_index(listed[i])
+        if n > 0 {
+            var pos = len(nums)
+            var j = 0
+            while j < len(nums) {
+                if n > nums[j] {
+                    pos = j
+                    break
+                }
+                j = j + 1
+            }
+            insert(nums, pos, n)
+            insert(names, pos, listed[i])
+        }
+        i = i + 1
+    }
+    return names
+}
+
+/// Needed flags for all rotations in `data_dir`, newest-first order.
+fn needed_flags_dir(data_dir: String) -> List<Bool> {
+    var active = ""
+    let active_read = io::read_file(data_dir + "/chat-log.jsonl")
+    if active_read.is_ok() {
+        active = active_read.unwrap_or("")
+    }
+    let names = rotation_names_newest(data_dir)
+    var texts: List<String> = []
+    var i = 0
+    while i < len(names) {
+        var text = ""
+        let read = io::read_file(data_dir + "/" + names[i])
+        if read.is_ok() {
+            text = read.unwrap_or("")
+        }
+        push(texts, text)
+        i = i + 1
+    }
+    return needed_flags(active, texts)
+}

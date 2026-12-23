@@ -702,6 +702,8 @@ const STALE_LIMITATION_RULES = [
   { phrase: "no account recovery", pattern: /no account recovery/i },
   { phrase: "no automatic log rotation", pattern: /no automatic log rotation/i },
   { phrase: "no built-in automatic rotation", pattern: /no built-in automatic rotation/i },
+  { phrase: "no byte cap enforced by the server", pattern: /no byte cap enforced by the server/i },
+  { phrase: "server itself does not enforce", pattern: /server itself does not enforce/i },
   { phrase: "no suppression list", pattern: /no suppression list/i },
   {
     phrase: "no passkeys",

@@ -448,11 +448,12 @@ let gcSummary = "";
 try {
   const gcDir = path.join(dir, "gc-data");
   mkdirSync(gcDir, { recursive: true });
-  function rec(kind, seq, room, user, text) {
-    return JSON.stringify({ seq, room, user, text, time: 1700000000000 + seq, type: kind }) + "\n";
+  const oldTs = Date.now() - 3 * 86400000;
+  function rec(kind, seq, room, user, text, time = Date.now()) {
+    return JSON.stringify({ seq, room, user, text, time, type: kind }) + "\n";
   }
   let r1 = "";
-  for (let i = 1; i <= 100; i++) r1 += rec("message", i, "gc", "u", "gc-old-" + i);
+  for (let i = 1; i <= 100; i++) r1 += rec("message", i, "gc", "u", "gc-old-" + i, oldTs);
   let r2 = "";
   for (let i = 101; i <= 300; i++) r2 += rec("message", i, "gc", "u", "gc-mid-" + i);
   let r3 = "";

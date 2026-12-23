@@ -45,6 +45,7 @@ import std::smtp as smtp
 import std::crypto as c
 import std::time as time
 import std::webauthn as webauthn
+import chatlog
 
 struct ChatMessage {
     id: Int,
@@ -210,6 +211,14 @@ struct ChatState {
     dkim_selector: List<String>,
     log_path: List<String>,
     log_max_bytes: List<Int>,
+    log_max_total_bytes: List<Int>,
+    log_retain_days: List<Int>,
+    log_gc_last_check_ms: List<Int>,
+    log_gc_last_time: List<Int>,
+    log_gc_last_files: List<Int>,
+    log_gc_last_bytes: List<Int>,
+    log_gc_last_stop: List<String>,
+    log_gc_refused: List<String>,
     bus_dir: List<String>,
     pid: Int,
     started_at: Int,
@@ -570,6 +579,196 @@ fn next_log_rotation_index(state: ChatState) -> Int {
     return max_n + 1
 }
 
+fn gc_set_int(cell: List<Int>, value: Int) {
+    remove_at(cell, 0)
+    push(cell, value)
+}
+
+fn gc_set_string(cell: List<String>, value: String) {
+    remove_at(cell, 0)
+    push(cell, value)
+}
+
+fn chat_log_active_text(state: ChatState) -> String {
+    let read = io::read_file(state.log_path[0])
+    if read.is_ok() {
+        return read.unwrap_or("")
+    }
+    return ""
+}
+
+fn chat_log_measure(state: ChatState) -> List<Int> {
+    var total = len(chat_log_active_text(state))
+    let rots = log_rotation_paths(state)
+    var i = 0
+    while i < len(rots) {
+        let read = io::read_file(rots[i])
+        if read.is_ok() {
+            total = total + len(read.unwrap_or(""))
+        }
+        i = i + 1
+    }
+    return [total, len(rots)]
+}
+
+fn chat_log_gc_run(state: ChatState, trigger: String) {
+    if !state.persist {
+        return
+    }
+    io::make_dir(state.data_dir)
+    let locked = io::lock_file(state.data_dir + "/chat-log.gc.lock", 0)
+    if locked.is_err() {
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    let now = time::now_ms
+    let budget = state.log_max_total_bytes[0]
+    let retain_days = state.log_retain_days[0]
+    var removed_files = 0
+    var removed_bytes = 0
+    var stop_reason = ""
+    var running = true
+    while running {
+        let measure = chat_log_measure(state)
+        let total = measure[0]
+        let rots = log_rotation_paths(state)
+        let budget_over = budget > 0 && total > budget
+        let retention_on = retain_days > 0
+        if !budget_over && !retention_on {
+            if budget <= 0 && retain_days <= 0 {
+                stop_reason = "disabled"
+            } else {
+                stop_reason = "within budget"
+            }
+            running = false
+        } else if removed_files >= 8 {
+            stop_reason = "per-run limit 8 rotations"
+            running = false
+        } else if len(rots) == 0 {
+            if budget_over {
+                stop_reason = "no rotations left; still over budget"
+            } else {
+                stop_reason = "no rotations left"
+            }
+            running = false
+        } else {
+            let active_text = chat_log_active_text(state)
+            var texts: List<String> = []
+            var ti = 0
+            while ti < len(rots) {
+                var text = ""
+                let read = io::read_file(rots[ti])
+                if read.is_ok() {
+                    text = read.unwrap_or("")
+                }
+                push(texts, text)
+                ti = ti + 1
+            }
+            let flags = chatlog::needed_flags(active_text, texts)
+            var chosen = -1
+            var j = len(rots) - 1
+            while j >= 0 && chosen < 0 {
+                let needed = if j < len(flags) { flags[j] } else { true }
+                if needed {
+                    if !list_has_string(state.log_gc_refused, rots[j]) {
+                        print(
+                            "chat server: chat log gc refused needed rotation " + rots[j] + " (" +
+                                from_int(len(texts[j])) +
+                                " bytes)",
+                        )
+                        push(state.log_gc_refused, rots[j])
+                    }
+                } else {
+                    var age_ok = true
+                    if retention_on {
+                        let newest = chatlog::newest_record_time(texts[j])
+                        if newest > 0 && now - newest <= retain_days * 86400000 {
+                            age_ok = false
+                        }
+                    }
+                    if age_ok {
+                        chosen = j
+                    }
+                }
+                j = j - 1
+            }
+            if chosen < 0 {
+                if budget_over {
+                    stop_reason = "no unneeded rotation passes retention; still over budget"
+                } else {
+                    stop_reason = "no old unneeded rotation"
+                }
+                running = false
+            } else {
+                let path = rots[chosen]
+                let rbytes = len(texts[chosen])
+                let reason = if budget_over { "budget" } else { "retention" }
+                io::remove_file(path)
+                if io::file_exists(path) {
+                    stop_reason = "remove failed: " + path
+                    running = false
+                } else {
+                    removed_files = removed_files + 1
+                    removed_bytes = removed_bytes + rbytes
+                    print(
+                        "chat server: chat log gc removed " + path + " (" + from_int(rbytes) +
+                            " bytes, reason=" +
+                            reason +
+                            ")",
+                    )
+                    audit_write(
+                        state,
+                        "chat_log_gc",
+                        "system",
+                        path,
+                        "removed=true bytes=" + from_int(rbytes) + " reason=" + reason + " trigger=" +
+                            trigger,
+                    )
+                }
+            }
+        }
+    }
+    let final_measure = chat_log_measure(state)
+    let final_total = final_measure[0]
+    if budget > 0 && final_total > budget {
+        print(
+            "chat server: chat log budget exceeded: " + from_int(final_total) + " bytes > " +
+                from_int(budget) +
+                " bytes (removed " +
+                from_int(removed_files) +
+                " rotation(s), stopped: " +
+                stop_reason +
+                ")",
+        )
+        if len(stop_reason) == 0 {
+            stop_reason = "still over budget"
+        } else {
+            stop_reason = stop_reason + "; still over budget"
+        }
+    }
+    gc_set_int(state.log_gc_last_time, time::now_ms)
+    gc_set_int(state.log_gc_last_files, removed_files)
+    gc_set_int(state.log_gc_last_bytes, removed_bytes)
+    gc_set_string(state.log_gc_last_stop, stop_reason)
+    io::unlock_file(fd)
+}
+
+fn chat_log_gc_tick(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    if state.log_max_total_bytes[0] <= 0 && state.log_retain_days[0] <= 0 {
+        return
+    }
+    let now = time::now_ms
+    let last = state.log_gc_last_check_ms[0]
+    if last > 0 && now - last < 30000 {
+        return
+    }
+    gc_set_int(state.log_gc_last_check_ms, now)
+    chat_log_gc_run(state, "tick")
+}
+
 fn room_history_count(state: ChatState, room: String) -> Int {
     var count = 0
     var i = 0
@@ -636,6 +835,7 @@ fn append_chat_record(
     }
     let seq = max_seq + 1
     let line = log_record_text(kind, seq, room, user, text, time::now_ms) + "\n"
+    var rotated = false
     if len(active_text) > 0 && len(active_text) + len(line) > state.log_max_bytes[0] {
         let next_n = next_log_rotation_index(state)
         let rotated_path = state.data_dir + "/chat-log." + from_int(next_n) + ".jsonl"
@@ -650,6 +850,7 @@ fn append_chat_record(
                     " (continuing with active log)",
             )
         } else {
+            rotated = true
             print(
                 "chat server: rotated chat log to " + rotated_path + " (" +
                     from_int(len(active_text)) +
@@ -660,6 +861,9 @@ fn append_chat_record(
     io::append_file(path, line)
     io::unlock_file(fd)
     seq_read_set(state, seq)
+    if rotated {
+        chat_log_gc_run(state, "rotation")
+    }
     return Result::Ok(seq)
 }
 
@@ -3038,8 +3242,22 @@ fn healthz_json(state: ChatState) -> json::Json {
     let with_bus = json::set(with_seq, "bus_enabled", json::boolean(state.bus_enabled[0]))
     let with_bus_ok = json::set(with_bus, "bus_lock_healthy", json::boolean(bus_ok))
     let with_bus_msg = json::set(with_bus_ok, "bus_lock", json::string(bus_msg))
+    let log_measure = chat_log_measure(state)
+    let log_bytes = log_measure[0]
+    let log_rots = log_measure[1]
+    let budget = state.log_max_total_bytes[0]
+    let budget_ok = budget <= 0 || log_bytes <= budget
+    let with_log_bytes = json::set(with_bus_msg, "chat_log_bytes", json::integer(log_bytes))
+    let with_log_rots = json::set(with_log_bytes, "chat_log_rotations", json::integer(log_rots))
+    let with_budget = json::set(with_log_rots, "chat_log_budget_bytes", json::integer(budget))
+    let with_budget_ok = json::set(with_budget, "chat_log_budget_ok", json::boolean(budget_ok))
+    var last_gc = json::set(json::object, "time", json::integer(state.log_gc_last_time[0]))
+    last_gc = json::set(last_gc, "files", json::integer(state.log_gc_last_files[0]))
+    last_gc = json::set(last_gc, "bytes", json::integer(state.log_gc_last_bytes[0]))
+    last_gc = json::set(last_gc, "stopped", json::string(state.log_gc_last_stop[0]))
+    let with_log_gc = json::set(with_budget_ok, "chat_log_last_gc", last_gc)
     let count = store_session_count(state)
-    return json::set(with_bus_msg, "sessions", json::integer(count))
+    return json::set(with_log_gc, "sessions", json::integer(count))
 }
 
 // ---- request helpers ----
@@ -10830,6 +11048,25 @@ fn configured_int_flag(flag: String, env_name: String, fallback: Int) -> Int {
     return value
 }
 
+fn configured_nonneg_int_flag(flag: String, env_name: String, fallback: Int) -> Int {
+    var raw = trim(arg_value(flag))
+    if len(raw) == 0 {
+        raw = trim(io::env(env_name))
+    }
+    if len(raw) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(raw)
+    if parsed.is_err() {
+        return fallback
+    }
+    let value = parsed.unwrap_or(fallback)
+    if value < 0 {
+        return fallback
+    }
+    return value
+}
+
 fn main() {
     let data_dir = configured_data_dir()
     let port = configured_port()
@@ -10867,6 +11104,22 @@ fn main() {
         rate_max_entries: [512],
         log_path: [data_dir + "/chat-log.jsonl"],
         log_max_bytes: [configured_int_flag("--log-max-bytes", "VELITH_LOG_MAX_BYTES", 8388608)],
+        log_max_total_bytes: [
+            configured_nonneg_int_flag(
+                "--log-max-total-bytes",
+                "VELITH_LOG_MAX_TOTAL_BYTES",
+                536870912,
+            ),
+        ],
+        log_retain_days: [
+            configured_nonneg_int_flag("--log-retain-days", "VELITH_LOG_RETAIN_DAYS", 0),
+        ],
+        log_gc_last_check_ms: [0],
+        log_gc_last_time: [0],
+        log_gc_last_files: [0],
+        log_gc_last_bytes: [0],
+        log_gc_last_stop: [""],
+        log_gc_refused: [],
         bus_dir: [data_dir + "/chat-bus"],
         pid: io::process_id,
         started_at: time::now_ms,
@@ -10970,6 +11223,9 @@ fn main() {
     }
     fn bus_tick() {
         poll_bus(state)
+    }
+    fn chat_log_gc_handler() {
+        chat_log_gc_tick(state)
     }
     fn index(request: http::Request) -> http::Response {
         return finish_http(state, request, index_response(request, state))
@@ -11209,6 +11465,7 @@ fn main() {
         s.ws_guard(ws_gate)
         s.on_tick(state.mail_tick_ms[0], mail_tick)
         s.on_tick(20, bus_tick)
+        s.on_tick(1000, chat_log_gc_handler)
         print(
             "chat server listening on https://127.0.0.1:" + from_int(port) +
                 " (wss endpoint /ws, cert=" +
@@ -11285,6 +11542,7 @@ fn main() {
     s.ws_guard(ws_gate)
     s.on_tick(state.mail_tick_ms[0], mail_tick)
     s.on_tick(20, bus_tick)
+    s.on_tick(1000, chat_log_gc_handler)
     print(
         "chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws, data=" +
             data_dir +
