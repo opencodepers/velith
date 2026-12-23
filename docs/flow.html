@@ -55,7 +55,7 @@
       <div class="rail-foot">
 
         Move the pointer over the canvas to pull particles toward it. Press to pull harder.<br>
-        <a href="index.html">Demos</a> · <a href="orbit.html">Orbit wireframe</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a><br>
+        <a href="index.html">Demos</a> · <a href="orbit.html">Orbit wireframe</a> · <a href="gl.html">WebGL lit cube</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a><br>
         <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
@@ -96,7 +96,7 @@
             <li>Pointer input uses <code>web::on(canvas, "pointermove", ...)</code> with <code>web::canvas_pointer_x/y</code>; the closure writes the shared list cells that the frame closure reads.</li>
             <li>Pause stops state updates and still redraws; Reset scatters the particles again with a deterministic hash.</li>
           </ul>
-          <p class="app-hint">Honest limits today: 2D canvas only. No WebGL, no shaders, no offscreen workers, no audio. <code>web::blit_pixels</code> and <code>web::read_pixels</code> exist for buffered image data but this piece draws vectors every frame.</p>
+          <p class="app-hint">Honest limits for this page: 2D canvas only, no shaders here, no offscreen workers, no audio. No WebGL in this flow demo; WebGL has its own module (<code>web::gl_*</code>) and demo on <a href="gl.html">the WebGL lit cube page</a>. <code>web::blit_pixels</code> and <code>web::read_pixels</code> exist for buffered image data but this piece draws vectors every frame.</p>
         </aside>
       </div>
 

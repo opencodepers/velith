@@ -703,3 +703,16 @@ main{padding:46px clamp(20px,4.2vw,60px) 80px; min-width:0}
   #orbit-canvas{height:300px}
   .orbit-hud{left:8px; bottom:8px; padding:5px 8px; font-size:9px; gap:4px 8px}
 }
+
+/* WebGL lit cube demo page (v0.67): same stage treatment, canvas sized by CSS. */
+.gl-stage{position:relative; background:#08080A; border:1px solid var(--line); border-radius:var(--r-3); overflow:hidden; min-width:0}
+#gl-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:#08080A; touch-action:none; cursor:grab}
+#gl-canvas:active{cursor:grabbing}
+.gl-hud{position:absolute; left:12px; bottom:10px; display:flex; flex-wrap:wrap; gap:6px 12px; padding:6px 10px; border:1px solid #26262E; border-radius:var(--r-full); background:rgba(8,8,10,.72); color:#9C9A93; font:500 10px/1.2 var(--mono); letter-spacing:.08em; text-transform:uppercase; pointer-events:none; max-width:calc(100% - 24px)}
+.gl-hud b{color:#F2EFE7; font-weight:500}
+.gl-code{margin-top:16px; min-width:0}
+.gl-code .code-block{max-width:100%; overflow-x:auto}
+@media (max-width:520px){
+  #gl-canvas{height:300px}
+  .gl-hud{left:8px; bottom:8px; padding:5px 8px; font-size:9px; gap:4px 8px}
+}

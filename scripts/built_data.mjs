@@ -300,6 +300,19 @@ export function buildBuiltData(root = defaultRoot) {
         "Velith can hold 3D geometry and projected coordinates in flat lists, update them in place with bounds-checked element assignment and draw an interactive pointer-driven scene without WebGL or JavaScript geometry code.",
     },
     {
+      id: "gl",
+      name: "WebGL lit cube",
+      kind: "Graphics demo",
+      description:
+        "A lit, shaded rotating cube with a wireframe overlay drawn by Velith through WebGL 1: Velith builds the geometry, compiles and links shaders with Result errors, computes matrices with std::mat4 and issues the indexed triangle and line draw calls, with pointer drag rotation and an fps/vertex readout.",
+      sources: ["demos/gl.vel", "stdlib/mat4.vel"],
+      compilations: [wasmArtifact("gl")],
+      features: ["web::gl_* WebGL 1", "GLSL shaders", "std::mat4", "indexed triangles", "wireframe overlay", "depth test", "pointer drag", "measured frame time"],
+      live: { href: "gl.html", label: "Open the WebGL lit cube" },
+      proves:
+        "Velith can draw real 3D through WebGL without JavaScript geometry or matrix code: shaders are compiled with error text returned as Result, buffers are uploaded as float and index data, and depth-tested shaded triangles plus a wireframe overlay are drawn every frame.",
+    },
+    {
       id: "wordfreq",
       name: "Word frequency",
       kind: "Browser tool",

@@ -2,7 +2,7 @@
 // Shared by the module loader, checker, IR builder and Wasm code generator.
 // This file is pure: no Node.js imports, so the browser playground can use it.
 
-export type WebType = "String" | "Node" | "Int" | "Float" | "Bool" | "Unit" | "List<Int>" | "List<Float>";
+export type WebType = "String" | "Node" | "Int" | "Float" | "Bool" | "Unit" | "List<Int>" | "List<Float>" | "Result<Int, String>";
 
 export interface WebSpec {
   params: WebType[];
@@ -103,6 +103,27 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   animation_stop: { params: ["Node"], ret: "Unit" },
   frame_elapsed: { params: [], ret: "Int" },
   frame_count: { params: [], ret: "Int" },
+  // v0.67: WebGL (WebGL 1) 3D drawing for Wasm builds. Integer handles name
+  // the context, shaders, programs and buffers held by the host loader.
+  gl_context: { params: ["Node"], ret: "Int" },
+  gl_compile_shader: { params: ["Int", "Int", "String"], ret: "Result<Int, String>" },
+  gl_link_program: { params: ["Int", "Int", "Int"], ret: "Result<Int, String>" },
+  gl_use_program: { params: ["Int", "Int"], ret: "Unit" },
+  gl_attrib_location: { params: ["Int", "Int", "String"], ret: "Int" },
+  gl_vertex_attrib: { params: ["Int", "Int", "Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_buffer: { params: ["Int"], ret: "Int" },
+  gl_upload_floats: { params: ["Int", "Int", "List<Float>"], ret: "Unit" },
+  gl_upload_indices: { params: ["Int", "Int", "List<Int>"], ret: "Unit" },
+  gl_uniform_vec3: { params: ["Int", "Int", "String", "Float", "Float", "Float"], ret: "Unit" },
+  gl_uniform_mat4: { params: ["Int", "Int", "String", "List<Float>"], ret: "Unit" },
+  gl_draw_triangles: { params: ["Int", "Int", "Int"], ret: "Unit" },
+  gl_draw_indexed: { params: ["Int", "Int", "Int"], ret: "Unit" },
+  gl_draw_lines: { params: ["Int", "Int", "Int"], ret: "Unit" },
+  gl_depth_test: { params: ["Int", "Bool"], ret: "Unit" },
+  gl_clear_color: { params: ["Int", "Float", "Float", "Float", "Float"], ret: "Unit" },
+  gl_clear: { params: ["Int"], ret: "Unit" },
+  gl_resize: { params: ["Int"], ret: "Unit" },
+  gl_polygon_offset: { params: ["Int", "Float", "Float"], ret: "Unit" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */

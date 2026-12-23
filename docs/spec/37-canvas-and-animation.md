@@ -122,11 +122,11 @@ idle spin; pause and reset work like the flow demo. It draws at 390×300 CSS
 (780×600 backing at DPR 2) with `web::line`, `web::stroke_arc` and `web::text`,
 and `scripts/check_demos.mjs` drives `orbit.wasm` against a stub canvas to
 assert changing frames, pointer turn, pause freeze, reset and the
-ms/fps/yaw readout. The page is `docs/orbit.html`; no WebGL is used.
+ms/fps/yaw readout. The page is `docs/orbit.html`; no WebGL is used in this 2D demo (WebGL lives in chapter 39 and `docs/gl.html`).
 
 ## Honest limits
 
-- No WebGL, WebGPU or shaders; 2D context only.
+- No WebGL, WebGPU or shaders in this 2D canvas module; WebGL is a separate `web::gl_*` module documented in chapter 39 and the `docs/gl.html` demo (v0.67.0).
 - No offscreen workers, OffscreenCanvas or worker threads; animation runs on
   the main thread.
 - No audio API.

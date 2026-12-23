@@ -2130,15 +2130,16 @@ class Checker {
           `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
         );
       }
+      const webType = (name: string): Type => name === "Node" ? NODE : name === "String" ? STRING : name === "Int" ? INT : name === "Float" ? FLOAT : name === "Bool" ? BOOL : name === "List<Int>" ? listType(INT) : name === "List<Float>" ? listType(FLOAT) : name === "Result<Int, String>" ? enumType("Result", [INT, STRING]) : UNIT;
       for (let k = 0; k < e.args.length; k++) {
         const arg = e.args[k]!;
         const ptText = spec.params[k]!;
-        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : ptText === "Int" ? INT : ptText === "Float" ? FLOAT : ptText === "Bool" ? BOOL : ptText === "List<Int>" ? listType(INT) : ptText === "List<Float>" ? listType(FLOAT) : UNIT;
+        const pt = webType(ptText);
         const at = this.checkExpr(arg, pt);
         this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
       }
       this.webCalls.set(e, webOp);
-      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : spec.ret === "Int" ? INT : spec.ret === "Float" ? FLOAT : spec.ret === "Bool" ? BOOL : spec.ret === "List<Int>" ? listType(INT) : spec.ret === "List<Float>" ? listType(FLOAT) : UNIT;
+      return webType(spec.ret);
     }
     const ioOp = ioOpFromCanonical(e.callee);
     if (ioOp !== null) {

@@ -1,0 +1,211 @@
+// Small 3D vector and 4x4 matrix helpers for WebGL (v0.67).
+// Matrices are 16 Float lists in column-major order, the layout WebGL
+// uniformMatrix4fv expects. No external library; pure Velith for C and Wasm.
+import std::math as math
+
+struct Vec3 {
+    x: Float,
+    y: Float,
+    z: Float,
+}
+
+fn vec3(x: Float, y: Float, z: Float) -> Vec3 {
+    return Vec3 { x: x, y: y, z: z }
+}
+
+fn vec3_add(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+fn vec3_sub(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+fn vec3_scale(a: Vec3, s: Float) -> Vec3 {
+    return Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
+}
+
+fn vec3_dot(a: Vec3, b: Vec3) -> Float {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn vec3_cross(a: Vec3, b: Vec3) -> Vec3 {
+    return Vec3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }
+}
+
+fn vec3_length(a: Vec3) -> Float {
+    return math::sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+}
+
+fn vec3_normalize(a: Vec3) -> Vec3 {
+    let length = vec3_length(a)
+    if length <= 0.000001 {
+        return Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    }
+    return vec3_scale(a, 1.0 / length)
+}
+
+fn mat4_identity() -> List<Float> {
+    return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+}
+
+// OpenGL perspective projection. fovy is in radians.
+fn mat4_perspective(fovy: Float, aspect: Float, near: Float, far: Float) -> List<Float> {
+    let f = 1.0 / math::tan(fovy / 2.0)
+    let nf = 1.0 / (near - far)
+    var m: List<Float> = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+    m[0] = f / aspect
+    m[5] = f
+    m[10] = (far + near) * nf
+    m[11] = -1.0
+    m[14] = 2.0 * far * near * nf
+    return m
+}
+
+// OpenGL look-at view matrix (right-handed, camera looks down -Z).
+fn mat4_look_at(eye: Vec3, target: Vec3, up: Vec3) -> List<Float> {
+    let forward = vec3_normalize(vec3_sub(target, eye))
+    let side = vec3_normalize(vec3_cross(forward, up))
+    let real_up = vec3_cross(side, forward)
+    var m: List<Float> = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+    m[0] = side.x
+    m[1] = real_up.x
+    m[2] = -forward.x
+    m[4] = side.y
+    m[5] = real_up.y
+    m[6] = -forward.y
+    m[8] = side.z
+    m[9] = real_up.z
+    m[10] = -forward.z
+    m[12] = -vec3_dot(side, eye)
+    m[13] = -vec3_dot(real_up, eye)
+    m[14] = vec3_dot(forward, eye)
+    m[15] = 1.0
+    return m
+}
+
+// Right-handed rotation around an arbitrary axis (axis need not be unit length).
+fn mat4_rotate(angle: Float, ax: Float, ay: Float, az: Float) -> List<Float> {
+    let length = math::sqrt(ax * ax + ay * ay + az * az)
+    if length <= 0.000001 {
+        return mat4_identity()
+    }
+    let x = ax / length
+    let y = ay / length
+    let z = az / length
+    let c = math::cos(angle)
+    let s = math::sin(angle)
+    let t = 1.0 - c
+    var m: List<Float> = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]
+    m[0] = t * x * x + c
+    m[1] = t * x * y + s * z
+    m[2] = t * x * z - s * y
+    m[4] = t * x * y - s * z
+    m[5] = t * y * y + c
+    m[6] = t * y * z + s * x
+    m[8] = t * x * z + s * y
+    m[9] = t * y * z - s * x
+    m[10] = t * z * z + c
+    return m
+}
+
+fn mat4_rotate_x(angle: Float) -> List<Float> {
+    return mat4_rotate(angle, 1.0, 0.0, 0.0)
+}
+
+fn mat4_rotate_y(angle: Float) -> List<Float> {
+    return mat4_rotate(angle, 0.0, 1.0, 0.0)
+}
+
+fn mat4_rotate_z(angle: Float) -> List<Float> {
+    return mat4_rotate(angle, 0.0, 0.0, 1.0)
+}
+
+// Column-major matrix product a * b: apply b first, then a.
+fn mat4_mul(a: List<Float>, b: List<Float>) -> List<Float> {
+    var m: List<Float> = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+    var col = 0
+    while col < 4 {
+        var row = 0
+        while row < 4 {
+            var sum = 0.0
+            var k = 0
+            while k < 4 {
+                sum = sum + a[k * 4 + row] * b[col * 4 + k]
+                k = k + 1
+            }
+            m[col * 4 + row] = sum
+            row = row + 1
+        }
+        col = col + 1
+    }
+    return m
+}

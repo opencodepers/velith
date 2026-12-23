@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Canvas and animation · Velith</title>
-  <meta name="description" content="Velith canvas and animation API in v0.66.0: 2D drawing calls, frame loop with delta time, gradients, paths, transforms, text, clipping, images, packed pixel blit and read-back, compiled to WebAssembly. Honest limits.">
+  <meta name="description" content="Velith canvas and animation API in v0.67.0: 2D drawing calls, frame loop with delta time, gradients, paths, transforms, text, clipping, images, packed pixel blit and read-back, compiled to WebAssembly. Honest limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -53,13 +53,13 @@
       </nav>
       <div class="rail-foot">
         Everything here is the built-in <code>web</code> module for Wasm.<br>
-        <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="flow.html"><strong>Flow field live demo</strong></a> · <a href="orbit.html"><strong>Orbit wireframe demo</strong></a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
+        <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="flow.html"><strong>Flow field live demo</strong></a> · <a href="orbit.html"><strong>Orbit wireframe demo</strong></a> · <a href="gl.html"><strong>WebGL lit cube demo</strong></a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
         <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Canvas and animation · v0.66.0</p>
+      <p class="kicker">Docs / Canvas and animation · v0.67.0</p>
       <h1 class="display">Pixels, <em>from Velith.</em></h1>
       <p class="lead">Velith v0.64 adds a small 2D canvas surface and a frame loop to the <code>web</code> module for Wasm builds. The <a href="flow.html">flow field</a> page draws 156 particles every frame from <code>flow.wasm</code>, and the <a href="orbit.html">orbit wireframe</a> page turns a 3D cube and point cloud with the pointer; no JavaScript computes their state or calls the canvas for them.</p>
       <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/web.ts">compiler/src/web.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/velith.js">demos/velith.js</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/flow.vel">demos/flow.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/37-canvas-and-animation.md">spec chapter 37</a></p>
@@ -136,7 +136,7 @@ web::animation_start(c, on_frame)</code></pre>
           <span class="meta">honest limits</span>
         </div>
         <ul class="app-notes">
-          <li><b>No WebGL, no WebGPU, no shaders.</b> The module wraps the 2D canvas context only; there is no 3D pipeline, no vertex or fragment shaders, no render targets.</li>
+          <li><b>No WebGL, no WebGPU, no shaders in this 2D module.</b> The 2D canvas wrapper has no 3D pipeline and no render targets. WebGL is a separate module, <code>web::gl_*</code>, documented in spec chapter 39 and the <a href="gl.html">WebGL lit cube demo</a>.</li>
           <li><b>No offscreen workers, no OffscreenCanvas, no worker threads.</b> Animation runs on the main thread through <code>requestAnimationFrame</code>.</li>
           <li><b>No audio API.</b> No Web Audio, oscillators, buffers or media playback.</li>
           <li><b>No curves in paths.</b> Paths have move, line and close only; <code>stroke_arc</code> draws arcs and circles. No bezier, quadratic curve, ellipse or dash pattern.</li>

@@ -7,6 +7,55 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-23
+
+Real 3D graphics in Velith: a small WebGL 1 module, pure-Velith matrix
+helpers and a lit cube with a wireframe overlay. Existing v0.66 behavior is
+unchanged.
+
+### Added
+
+- **WebGL module:** Wasm-only `web::gl_*` functions in `compiler/src/web.ts`,
+  checker and Wasm import wiring, and `demos/velith.js` host code (copied to
+  `docs/velith.js`). `gl_context`, `gl_compile_shader` and `gl_link_program`
+  (both returning `Result<Int, String>` with driver logs),
+  `gl_use_program`, `gl_attrib_location`, `gl_vertex_attrib`, `gl_buffer`,
+  `gl_upload_floats`, `gl_upload_indices`, `gl_uniform_vec3`,
+  `gl_uniform_mat4`, `gl_draw_triangles`, `gl_draw_indexed`, `gl_draw_lines`,
+  `gl_depth_test`, `gl_clear_color`, `gl_clear`, `gl_resize` (CSS size times
+  device pixel ratio) and `gl_polygon_offset`. Native builds that use `web`
+  fail with E0401 as before.
+- **Matrix helpers:** pure-Velith `stdlib/mat4.vel` with `Vec3`, `vec3`,
+  `vec3_add/sub/scale/dot/cross/length/normalize`, `mat4_identity`,
+  `mat4_perspective`, `mat4_look_at`, `mat4_rotate`, `mat4_rotate_x/y/z` and
+  `mat4_mul` in column-major layout, registered as stdlib module `mat4`.
+- **WebGL demo:** `demos/gl.vel` -> `docs/gl.html` and
+  `docs/demos/gl.wasm`: a lit, shaded rotating cube (24 vertices, 36 indices)
+  with a wireframe overlay (24 line vertices) from two GLSL programs, pointer
+  drag rotation, idle auto-spin, Pause/Reset and a measured ms/fps/`24 verts`
+  readout, sized for 390 px with the existing rail and design tokens and no
+  external library.
+- **Tests:** `compiler/tests/v067.test.ts` checks the matrix helpers against
+  known values (identity, perspective, 90-degree rotations, composition,
+  look_at, vec3 cross/dot) on C and Wasm, the Wasm GL imports, native E0401,
+  the host functions, docs/spec mirrors and version. `check_demos` gains a
+  stub WebGL block and a compiled probe for shader/link `Result::Err` text
+  (suite now **1348** checks). Node tests 367.
+
+### Changed
+
+- Spec chapter 39 (`docs/spec/39-webgl.md`) + mirror, chapter 37 limits and
+  spec README updated while retaining "No WebGL" for the 2D module wording;
+  docs `gl.html`, links from index/built/canvas/flow, `docs/style.css` GL
+  stage/HUD styles; rebuilt `docs/built-data.js`; DECISIONS D-0125/D-0126;
+  README/PROGRESS/TASKS. Version 0.67.0.
+
+### Not checked here
+
+- GPU shader compilation, rendered pixels, depth-buffer output, real pointer
+  input and real frame rate need a real browser. The stub/clock assertions are
+  not performance measurements and no browser fps is claimed.
+
 ## [0.66.0] - 2026-12-23
 
 List element assignment, a faster particle loop and a new interactive 3D
