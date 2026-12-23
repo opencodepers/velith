@@ -153,7 +153,7 @@ test("v0.69 docs, built data, decisions and changelog mention the harness and th
   assert.ok(changelog.includes("hardware GPU speed is unmeasured"), "CHANGELOG states the GPU limit");
   assert.ok(changelog.includes("tools/webgl-check.mjs"), "CHANGELOG names the harness");
   const decisions = read("DECISIONS.md");
-  assert.ok(decisions.includes("D-0129") && decisions.includes("D-0130"), "DECISIONS has D-0131/D-0132");
+  assert.ok(decisions.includes("D-0131") && decisions.includes("D-0132"), "DECISIONS has D-0131/D-0132");
   assert.ok(read("PROGRESS.md").includes("tools/webgl-check.mjs"), "PROGRESS mentions the harness");
   assert.ok(read("TASKS.md").includes("Release v0.69.0"), "TASKS marks the release");
   assert.ok(existsSync(new URL("../../tools/webgl-check.mjs", import.meta.url)));
