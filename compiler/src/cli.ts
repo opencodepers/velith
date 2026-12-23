@@ -22,6 +22,7 @@ import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
 import { generateDkimKey } from "./dkim_key.ts";
 import { runServe } from "./serve.ts";
 import { verifyAuditLog } from "./audit_verify.ts";
+import { createAuditAnchor, verifyAuditAgainstAnchor } from "./audit_anchor.ts";
 import { runChatGc } from "./chat_gc.ts";
 
 const USAGE = `Velith compiler v${VERSION}
@@ -37,7 +38,11 @@ Usage:
   velith build --target wasm [file.vel] [-o <out.wasm>]
                                                   Build a WebAssembly module
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
-  velith audit-verify [--data <dir>]              Verify the audit log chain (default .velith-chat)
+  velith audit-anchor --data <dir> [--key <pem>] [--out <file>] [--print]
+                                                  Append a signed audit checkpoint (Ed25519)
+  velith audit-verify --data <dir> [--anchor <file>] [--anchor-key <pem.pub>]
+                [--anchor-hash <hex> --anchor-seq <count>]
+                                                  Verify the audit log chain against an anchor
   velith chat-gc --data <dir> [--retain-days N] [--max-bytes N] [--max-total-bytes N] [--dry-run]
                                                   Reclaim rotated chat logs that are not needed for replay
   velith dkim-key --domain <domain> [--selector velith] [--out <dir>] [--key <path>]
@@ -138,6 +143,12 @@ interface Options {
   tls: boolean;
   indexName?: string;
   auditDataDir?: string;
+  anchorPath?: string;
+  anchorKeyPath?: string;
+  anchorHash?: string;
+  anchorSeq?: number;
+  anchorOut?: string;
+  printOutput: boolean;
   chatGcRetainDays?: number;
   chatGcMaxBytes?: number;
   chatGcMaxTotalBytes?: number;
@@ -153,7 +164,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, anchorPath: undefined, anchorKeyPath: undefined, anchorHash: undefined, anchorSeq: undefined, anchorOut: undefined, printOutput: false, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -195,6 +206,32 @@ function parseArgs(argv: string[]): Options {
       opts.chatGcMaxTotalBytes = Number(a.slice("--max-total-bytes=".length));
     } else if (a === "--dry-run") {
       opts.chatGcDryRun = true;
+    } else if (a === "--anchor") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--anchor` needs a value", pos(), 8, "for example `--anchor anchor.jsonl`");
+      opts.anchorPath = v;
+    } else if (a.startsWith("--anchor=")) {
+      opts.anchorPath = a.slice("--anchor=".length);
+    } else if (a === "--anchor-key") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--anchor-key` needs a value", pos(), 12, "for example `--anchor-key anchor.pub.pem`");
+      opts.anchorKeyPath = v;
+    } else if (a.startsWith("--anchor-key=")) {
+      opts.anchorKeyPath = a.slice("--anchor-key=".length);
+    } else if (a === "--anchor-hash") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--anchor-hash` needs a value", pos(), 13, "for example `--anchor-hash <64 hex>`");
+      opts.anchorHash = v;
+    } else if (a.startsWith("--anchor-hash=")) {
+      opts.anchorHash = a.slice("--anchor-hash=".length);
+    } else if (a === "--anchor-seq") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--anchor-seq` needs a value", pos(), 12, "for example `--anchor-seq 3`");
+      opts.anchorSeq = Number(v);
+    } else if (a.startsWith("--anchor-seq=")) {
+      opts.anchorSeq = Number(a.slice("--anchor-seq=".length));
+    } else if (a === "--print") {
+      opts.printOutput = true;
     }
     else if (a === "--wasm") opts.wasm = true;
     else if (a === "--no-wasm-fallback") opts.noWasmFallback = true;
@@ -369,7 +406,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "dkim-key", "chat-gc"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "dkim-key", "chat-gc"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -391,6 +428,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "info") return await runInfo(opts);
   if (opts.command === "cert") return runCert(opts);
   if (opts.command === "serve") return await runServeCommand(opts);
+  if (opts.command === "audit-anchor") return runAuditAnchorCommand(opts);
   if (opts.command === "audit-verify") return runAuditVerifyCommand(opts);
   if (opts.command === "dkim-key") return runDkimKeyCommand(opts);
   if (opts.command === "chat-gc") return runChatGcCommand(opts);
@@ -689,22 +727,74 @@ async function runServeCommand(opts: Options): Promise<number> {
   }
 }
 
-function runAuditVerifyCommand(opts: Options): number {
+function runAuditAnchorCommand(opts: Options): number {
   if (opts.paths.length > 0) {
-    return fail(err("E0405", "`velith audit-verify` takes no positional arguments", pos(), 13, "use `--data <dir>` or the default data folder .velith-chat"), null);
-  }
-  if (opts.chatGcMaxTotalBytes !== undefined && (!Number.isFinite(opts.chatGcMaxTotalBytes) || opts.chatGcMaxTotalBytes < 0)) {
-    return fail(err("E0405", `invalid max total bytes \`${String(opts.chatGcMaxTotalBytes)}\``, pos(), 17, "use a whole number of bytes, 0 or more"), null);
+    return fail(err("E0405", "`velith audit-anchor` takes no positional arguments", pos(), 13, "use `--data <dir>`, `--key <pem>`, optional `--out <file>` and `--print`"), null);
   }
   const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
-  const result = verifyAuditLog(dataDir);
+  const keyPathRaw = opts.anchorKeyPath ?? opts.keyPath ?? (process.env.VELITH_AUDIT_ANCHOR_KEY ?? "");
+  if (keyPathRaw.trim() === "") {
+    return fail(err("E0405", "`velith audit-anchor` needs an Ed25519 private key: `--key <pem>` or `--anchor-key <pem>` or VELITH_AUDIT_ANCHOR_KEY", pos(), 13, "for example `velith audit-anchor --data .velith-chat --key anchor.key --print`"), null);
+  }
+  const keyPath = resolve(keyPathRaw);
+  const outPath = opts.outDir !== undefined ? resolve(opts.outDir) : opts.anchorOut !== undefined ? resolve(opts.anchorOut) : undefined;
+  const result = createAuditAnchor({ dataDir, keyPath, outPath, print: opts.printOutput });
+  if (!result.ok) {
+    process.stderr.write(`audit-anchor: ${result.message}\n`);
+    return 1;
+  }
+  if (opts.printOutput) {
+    process.stdout.write((result.line ?? "") + "\n");
+  } else {
+    process.stdout.write(result.message + "\n");
+    if (outPath !== undefined) process.stdout.write(`audit-anchor: wrote anchor copy ${displayPath(outPath)}\n`);
+  }
+  return 0;
+}
+
+function runAuditVerifyCommand(opts: Options): number {
+  if (opts.paths.length > 0) {
+    return fail(err("E0405", "`velith audit-verify` takes no positional arguments", pos(), 13, "use `--data <dir>` and an anchor option"), null);
+  }
+  const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
+  const anchorKeyPathRaw = opts.anchorKeyPath ?? (process.env.VELITH_AUDIT_ANCHOR_KEY ?? "");
+  let anchorKeyPem: string | undefined;
+  if (anchorKeyPathRaw.trim() !== "") {
+    try {
+      anchorKeyPem = readFileSync(resolve(anchorKeyPathRaw), "utf8");
+    } catch (e) {
+      process.stderr.write(`audit-verify: cannot read anchor public key ${displayPath(resolve(anchorKeyPathRaw))}: ${e instanceof Error ? e.message : String(e)}\n`);
+      return 6;
+    }
+  }
+  const anchorPath = opts.anchorPath !== undefined ? resolve(opts.anchorPath) : undefined;
+  const result = verifyAuditAgainstAnchor({
+    dataDir,
+    anchorPath,
+    anchorKeyPem,
+    anchorHash: opts.anchorHash,
+    anchorSeq: opts.anchorSeq,
+  });
   if (result.ok) {
     process.stdout.write(`audit-verify: ${result.message} (${displayPath(dataDir)})\n`);
     return 0;
   }
-  const where = result.file !== undefined ? `${displayPath(result.file)}${result.line ? `:${result.line}` : ""}: ` : "";
-  process.stderr.write(`audit-verify: ${where}${result.message}\n`);
-  return 1;
+  if (result.code === "no_anchor") {
+    // Local chain was internally consistent. Print that plainly on stdout,
+    // then fail loudly on stderr: without an anchor there is no truncation proof.
+    const detail = result.chain ?? { ok: false, entries: 0, hashes: [], head: "", chainId: "", message: result.message };
+    if (detail.ok) process.stdout.write(`audit-verify: ${detail.message} (${displayPath(dataDir)})\n`);
+    process.stderr.write(`audit-verify: ${result.message}\n`);
+    return result.exitCode;
+  }
+  if (result.code === "local_invalid") {
+    const where = result.chain?.file !== undefined ? `${displayPath(result.chain.file)}${result.chain.line ? `:${result.chain.line}` : ""}: ` : "";
+    const msg = result.message.startsWith("audit log not found") ? `${where}${result.message}` : result.message;
+    process.stderr.write(`audit-verify: ${msg}\n`);
+    return result.exitCode;
+  }
+  process.stderr.write(`audit-verify: ${result.message}\n`);
+  return result.exitCode;
 }
 
 function runChatGcCommand(opts: Options): number {

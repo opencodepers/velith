@@ -681,7 +681,7 @@ try {
   {
     const outDir = path.join(work, "verify-ok");
     const r = spawnSync(process.execPath, [cli, "audit-verify", "--data", dir], { cwd: root, encoding: "utf8" });
-    check(r.status === 0 && /hash chain intact/.test(r.stdout) && /verified \d+ audit entr/.test(r.stdout), "audit-verify accepts the intact hash chain: " + r.stdout + r.stderr);
+    check(r.status === 2 && /hash chain intact/.test(r.stdout) && /verified \d+ audit entr/.test(r.stdout) && /NO ANCHOR GIVEN/.test(r.stderr), "audit-verify accepts the intact hash chain and exits 2 without an anchor: " + r.stdout + r.stderr);
     const lines = readFileSync(path.join(dir, "audit.jsonl"), "utf8").trim().split("\n");
     check(JSON.parse(lines[0]).prev === "0".repeat(64), "first audit entry links to the zero hash");
     check(JSON.parse(lines[1]).prev === JSON.parse(lines[0]).hash, "second audit entry links to the first hash");
@@ -726,7 +726,7 @@ try {
     }
     check(existsSync(path.join(rdir, "audit.jsonl.1")) && existsSync(path.join(rdir, "audit.jsonl")), "audit log rotated to .1 with a current file");
     const rr = spawnSync(process.execPath, [cli, "audit-verify", "--data", rdir], { cwd: root, encoding: "utf8" });
-    check(rr.status === 0 && /hash chain intact/.test(rr.stdout), "audit-verify walks .1 then current across rotation: " + rr.stdout + rr.stderr);
+    check(rr.status === 2 && /hash chain intact/.test(rr.stdout) && /NO ANCHOR GIVEN/.test(rr.stderr), "audit-verify walks .1 then current across rotation and exits 2 without an anchor: " + rr.stdout + rr.stderr);
     const curFirst = JSON.parse(readFileSync(path.join(rdir, "audit.jsonl"), "utf8").trim().split("\n")[0]);
     const oldLast = JSON.parse(readFileSync(path.join(rdir, "audit.jsonl.1"), "utf8").trim().split("\n").slice(-1)[0]);
     check(curFirst.prev === oldLast.hash, "first entry of rotated current file links to the last .1 hash");

@@ -279,7 +279,7 @@ limits are in chapter 23.
   TOTP 2FA with recovery codes, passkeys, shared rate limits, admin
   moderation, a local hash-chained audit log and shared multi-process chat
   history (chapters 23, 24, 27, 32, 33). Still missing: no SMS fallback, no
-  remote audit anchor, no appeal flow, no HTTP/2, and HTTPS enforcement
+  built-in remote audit upload (local signed anchors exist; copy them off-machine), no appeal flow, no HTTP/2, and HTTPS enforcement
   beyond the TLS flag/trusted proxy headers is opt-in.
 - The generic `std/http` WebSocket server does not persist application
   messages; persistence is in the chat example.

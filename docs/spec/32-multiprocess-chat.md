@@ -205,4 +205,4 @@ checks legacy `chat-state.json` migration and admin delete (122 checks).
 - **Not HTTP/2, no multi-host presence, no cross-process system messages.**
   The poll loop remains single-threaded per process, the 64-connection cap
   applies per process, and the existing honest security limits remain: no
-  remote audit anchor, no SMS recovery, no HTTP/2.
+  built-in remote audit upload (local signed anchors exist; copy them off-machine), no SMS recovery, no HTTP/2.

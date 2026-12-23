@@ -190,5 +190,5 @@ scheduled gc reduces old history later. Writes are not blocked by the budget.
 - **Single-machine locks.** `chat-log.jsonl.lock`, `chat-log.gc.lock` and the
   bus use local `flock`; do not share `--data` over NFS or across hosts.
 - **Earlier limits still hold:** ordering only by log `seq`, no distributed
-  presence beyond bus process files, no remote audit anchor, no SMS fallback,
+  presence beyond bus process files, no built-in remote audit upload (signed anchors exist since v0.59; copy them off-machine), no SMS fallback,
   no HTTP/2.
