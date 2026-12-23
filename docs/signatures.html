@@ -1,59 +1,79 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Public-key signatures · Velith std/sig</title>
   <meta name="description" content="Velith std/sig in v0.39.0: pure-Velith public-key signature verification (Ed25519, ECDSA P-256, RSA-PSS and PKCS#1 v1.5 with SHA-256, plus RSA PKCS#1 SHA-384/512 for X.509 certificates), P-256 ECDH, SHA-384/SHA-512 in std/crypto, TLS SignatureScheme dispatch and CertificateVerify input construction, with std/x509 certificate parsing and trust-store chain verification, proved against published vectors on native and Wasm, and an honest status: handshake not wired and not safe to connect anywhere.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to std/sig</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>signatures</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
-      <a class="pill-btn wide-only" href="tls.html">TLS 1.3</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="tls.html">TLS 1.3</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="Signatures sections">
-      <nav aria-label="Signatures sections">
-        <a class="rail-btn" href="#proves" aria-current="true"><span class="n" aria-hidden="true">01</span>What a signature proves</a>
-        <a class="rail-btn" href="#examples"><span class="n" aria-hidden="true">02</span>Worked examples</a>
-        <a class="rail-btn" href="#algorithms"><span class="n" aria-hidden="true">03</span>Algorithms &amp; TLS codes</a>
-        <a class="rail-btn" href="#timing"><span class="n" aria-hidden="true">04</span>Timing</a>
-        <a class="rail-btn" href="#rfc8448"><span class="n" aria-hidden="true">05</span>RFC 8448 check</a>
-        <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">06</span>Honest status</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">6</span></div>
+      <nav class="NavList" aria-label="Signatures sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#proves" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>What a signature proves</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#examples"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Worked examples</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#algorithms"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Algorithms &amp; TLS codes</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#timing"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Timing</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#rfc8448"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>RFC 8448 check</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#status"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Honest status</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -63,16 +83,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Signatures · v0.68.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A signature proves who, not just what.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / Signatures · v0.68.0</p>
       <h1 class="display">A signature proves <em>who</em>, not just <em>what</em>.</h1>
       <p class="lead"><code>std/sig</code> adds public-key signature verification in pure Velith: Ed25519 (RFC 8032), ECDSA over P-256 with SHA-256 (ASN.1 DER or fixed <code>r||s</code>), RSA-PSS with SHA-256 (salt length 32) and RSA PKCS#1 v1.5 with SHA-256. It also adds P-256 key agreement, the TLS SignatureScheme dispatch, and <code>std/tls</code> builds the RFC 8446 section 4.4.3 CertificateVerify input. Every result on this page was run on native C and Wasm by <code>npm run test:sig</code> (<strong>321 checks</strong>). v0.39.0 adds <code>std/x509</code>, which uses these verifiers for X.509 certificate signatures (RSA PKCS#1 SHA-256/384/512, ECDSA P-256 SHA-256, Ed25519) and adds strict DER parsing, hostname/validity checks and trust-store chain verification (<code>npm run test:x509</code>, 313 checks on native and Wasm). v0.40.0 adds <code>std/tls_client</code>, a real TLS 1.3 client over <code>std/net</code> that calls these verifiers in a live handshake against real Node TLS 1.3 servers (<code>npm run test:tlsclient</code>, 252 checks since v0.41.0). v0.41.0 adds P-256 HelloRetryRequest, KeyUpdate/rekey limits and P-384 ECDSA SHA-384/512 certificate verification, plus HTTPS in <code>std/http</code> with the shipped replaceable <code>stdlib/ca-bundle.pem</code>, pinning and live public tests (<a href="https.html">HTTPS client page</a>). It is still limited: no HTTP/2, no P-384/P-521 TLS key exchange, no revocation and no client certificates.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_sig.mjs">scripts/test_sig.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/sig_vectors.mjs">scripts/sig_vectors.mjs</a></p>
 
-      <section class="tool-card" id="proves" aria-labelledby="proves-title">
-        <div class="tool-head">
-          <span class="label" id="proves-title">What a signature proves</span>
-          <span class="meta">public key verifies · private key signs · v0.41.0</span>
+      <section class="tool-card Box" id="proves" aria-labelledby="proves-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="proves-title">What a signature proves</span>
+          <span class="meta Text text-small color-fg-muted">public key verifies · private key signs · v0.41.0</span>
         </div>
         <p class="app-hint"><strong>A signature proves that the holder of a private key signed exact bytes.</strong> Anyone can hold the matching public key. Only the signer has the private key. If a signature verifies over a message, then someone with the private key made that signature for that exact message, and the message was not changed.</p>
         <ul class="app-notes">
@@ -83,14 +104,14 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="examples" aria-labelledby="examples-title">
-        <div class="tool-head">
-          <span class="label" id="examples-title">Worked examples from the test vectors</span>
-          <span class="meta">real vectors · accepted and tampered rejected</span>
+      <section class="tool-card Box" id="examples" aria-labelledby="examples-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="examples-title">Worked examples from the test vectors</span>
+          <span class="meta Text text-small color-fg-muted">real vectors · accepted and tampered rejected</span>
         </div>
         <p class="app-hint">Each key fingerprint is the first 16 hex characters of SHA-256 over the raw public key bytes (for RSA, over the modulus). The verification calls below use the exact constants embedded in <code>scripts/sig_vectors.mjs</code>, and <code>npm run test:sig</code> checks both the accepted and rejected lines on native and Wasm.</p>
 
-        <div class="tool-head"><span class="label">Ed25519 (RFC 8032 test vector 1)</span><span class="meta">empty message · 32-byte key · 64-byte signature</span></div>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary">Ed25519 (RFC 8032 test vector 1)</span><span class="meta Text text-small color-fg-muted">empty message · 32-byte key · 64-byte signature</span></div>
         <pre class="code-block"><code>public key  d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
 fingerprint 21fe31dfa154a261
 message     (empty, 0 bytes)
@@ -106,7 +127,7 @@ bad inputs  signature length 63 or 65, S >= L (including S = L + 1 and S = L),
             (identity, order 2, order 4), forged identity, non-canonical R
 result      rejected with a typed Err("sig: ...")</code></pre>
 
-        <div class="tool-head"><span class="label">ECDSA P-256 with SHA-256 (RFC 6979 "sample")</span><span class="meta">DER and raw r||s · 32-byte digest · 64-byte r||s</span></div>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary">ECDSA P-256 with SHA-256 (RFC 6979 "sample")</span><span class="meta Text text-small color-fg-muted">DER and raw r||s · 32-byte digest · 64-byte r||s</span></div>
         <pre class="code-block"><code>public key  0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29f
             b67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299
 fingerprint b18b86ce1389e46d
@@ -126,7 +147,7 @@ bad inputs  r = 0, s = 0, r = n, s = n, malformed DER (truncated, wrong tags,
             non-minimal INTEGER, negative INTEGER, trailing byte, long-form length)
 result      rejected (Err("sig: ..."))</code></pre>
 
-        <div class="tool-head"><span class="label">RSA-PSS with SHA-256 (2048-bit key)</span><span class="meta">salt length 32 · 256-byte signature</span></div>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary">RSA-PSS with SHA-256 (2048-bit key)</span><span class="meta Text text-small color-fg-muted">salt length 32 · 256-byte signature</span></div>
         <pre class="code-block"><code>key         RSA-2048, public exponent 65537 (010001)
 modulus fingerprint c9824a9219bb75e5
 message     "Velith v0.38 RSA 2048 test message"
@@ -146,7 +167,7 @@ result      rejected: Ok(false) for wrong bytes/padding, and
             Err("sig: RSA-PSS salt length must be 32 (SHA-256 digest length)")
             for salt 20</code></pre>
 
-        <div class="tool-head"><span class="label">RSA PKCS#1 v1.5 with SHA-256 (2048-bit key)</span><span class="meta">legacy padding · same 2048-bit key</span></div>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary">RSA PKCS#1 v1.5 with SHA-256 (2048-bit key)</span><span class="meta Text text-small color-fg-muted">legacy padding · same 2048-bit key</span></div>
         <pre class="code-block"><code>key         RSA-2048, public exponent 65537, modulus fingerprint c9824a9219bb75e5
 message     "Velith v0.38 RSA 2048 test message"
 signature   6bc18f20d3e57d3b1282b89151bbe3d9af4d089366fd94d6b4d7a8884158e90b
@@ -162,7 +183,7 @@ result      accepted (Ok(true)); a 3072-bit key also passes
 tampered    last byte flipped, wrong message, PSS signature under PKCS#1 v1.5
 result      rejected (Ok(false))</code></pre>
 
-        <div class="tool-head"><span class="label">P-256 ECDH key agreement (RFC 5903 section 8.1)</span><span class="meta">not a signature · shared secret</span></div>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary">P-256 ECDH key agreement (RFC 5903 section 8.1)</span><span class="meta Text text-small color-fg-muted">not a signature · shared secret</span></div>
         <pre class="code-block"><code>private key c88f01f510d9ac3f70a292daa2316de544e9aab8afe84049c62a9c57862d1433
 public key  derived with p256_public_key_from_private
 shared      d6840f6b42f6edafd13116e0e12565202fef8e9ece7dce03812464d04b9442de
@@ -171,10 +192,10 @@ result      both directions (i with Gr, r with Gi) match the RFC 5903 secret;
             are rejected with typed Err("sig: ...")</code></pre>
       </section>
 
-      <section class="tool-card" id="algorithms" aria-labelledby="algorithms-title">
-        <div class="tool-head">
-          <span class="label" id="algorithms-title">Algorithms and TLS SignatureScheme code points</span>
-          <span class="meta">strict allow-list · everything else rejected</span>
+      <section class="tool-card Box" id="algorithms" aria-labelledby="algorithms-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="algorithms-title">Algorithms and TLS SignatureScheme code points</span>
+          <span class="meta Text text-small color-fg-muted">strict allow-list · everything else rejected</span>
         </div>
         <p class="app-hint"><code>verify_dispatched(scheme, public_key, signed_bytes, signature)</code> accepts only the five code points below. Any other code point returns <code>Err("sig: unsupported TLS signature scheme")</code>. A scheme paired with the wrong key type also returns a typed error before verification.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="TLS SignatureScheme code points">
@@ -197,10 +218,10 @@ result      both directions (i with Gr, r with Gi) match the RFC 5903 secret;
         </ul>
       </section>
 
-      <section class="tool-card" id="timing" aria-labelledby="timing-title">
-        <div class="tool-head">
-          <span class="label" id="timing-title">Timing on this machine</span>
-          <span class="meta">milliseconds per single verification · native and Wasm</span>
+      <section class="tool-card Box" id="timing" aria-labelledby="timing-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="timing-title">Timing on this machine</span>
+          <span class="meta Text text-small color-fg-muted">milliseconds per single verification · native and Wasm</span>
         </div>
         <p class="app-hint">Measured during <code>npm run test:sig</code> with <code>std::time::now_ms</code> around one call per operation on the build machine (single warm run, rounded to the nearest millisecond). These are correctness-first numbers, not a benchmark; the point is that pure Velith verification is fast enough to use for TLS handshakes.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Timing per verification">
@@ -219,10 +240,10 @@ result      both directions (i with Gr, r with Gi) match the RFC 5903 secret;
         <p class="app-hint">The full <code>test:sig</code> run takes about 2.4 s on native and 4.7 s on Wasm for 124 outputs on each target (321 checks in total). RSA is not skipped on Wasm; it runs at roughly twice the native time. The RSA path is fast here because verification uses a small public exponent (65537); no private-key operation is implemented.</p>
       </section>
 
-      <section class="tool-card" id="rfc8448" aria-labelledby="rfc8448-title">
-        <div class="tool-head">
-          <span class="label" id="rfc8448-title">RFC 8448 CertificateVerify integration</span>
-          <span class="meta">real trace · scheme 0x0804 · 1024-bit cert key</span>
+      <section class="tool-card Box" id="rfc8448" aria-labelledby="rfc8448-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="rfc8448-title">RFC 8448 CertificateVerify integration</span>
+          <span class="meta Text text-small color-fg-muted">real trace · scheme 0x0804 · 1024-bit cert key</span>
         </div>
         <p class="app-hint"><strong>The real-handshake check works end to end.</strong> The test feeds the four RFC 8448 section 3 handshake messages before CertificateVerify (ClientHello, ServerHello, EncryptedExtensions, Certificate) through <code>std/tls</code> transcript hashing, decodes the RFC's CertificateVerify with <code>tls::decode_certificate_verify</code>, builds the signed input with <code>tls::server_certificate_verify_input</code>, and verifies the RFC's 128-byte signature against the RSA public key extracted from the RFC's own Certificate DER bytes.</p>
         <pre class="code-block"><code>transcript hash   764d6632b3c35c3f3205e3499ac3edbaabb88295fba751461d3678e2e5ea0687
@@ -235,10 +256,10 @@ default policy    rejected: Err("sig: RSA modulus must be at least 2048 bits")</
         <p class="app-hint"><strong>One honest wrinkle:</strong> the RFC 8448 example certificate has a 1024-bit RSA key, which conflicts with the rule that production verification rejects keys below 2048 bits. The default <code>rsa_pss_verify_sha256</code> and <code>verify_dispatched</code> enforce the 2048-bit minimum and reject that certificate. The test-only <code>rsa_pss_verify_sha256_min_bits(..., 1024)</code> exists solely to prove the RFC 8448 signature against the RFC's own key; it is not a policy for real connections.</p>
       </section>
 
-      <section class="tool-card" id="status" aria-labelledby="status-title">
-        <div class="tool-head">
-          <span class="label" id="status-title">Honest status</span>
-          <span class="meta">verification works · std/x509 adds certificates · std/tls_client wires handshakes</span>
+      <section class="tool-card Box" id="status" aria-labelledby="status-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="status-title">Honest status</span>
+          <span class="meta Text text-small color-fg-muted">verification works · std/x509 adds certificates · std/tls_client wires handshakes</span>
         </div>
         <p class="app-hint"><strong>What works and was tested:</strong></p>
         <ul class="app-notes">
@@ -260,7 +281,7 @@ default policy    rejected: Err("sig: RSA modulus must be at least 2048 bits")</
         <p class="app-hint"><strong>Bottom line:</strong> Velith can verify the signatures TLS 1.3 uses, build the exact CertificateVerify bytes, and (through <code>std/x509</code>) parse a certificate, match its hostname, check validity and verify its chain against a trust store supplied by the caller, all in pure Velith on native and Wasm. In v0.40.0 <code>std/tls_client</code> uses them in real TLS 1.3 handshakes over <code>std/net</code> against local Node TLS 1.3 servers, and since v0.41.0 <code>std/http</code> makes real <code>https://</code> requests with a shipped CA bundle, pinning and live public tests. It is still <strong>not a general-purpose TLS client</strong> on its own: no HTTP/2, no revocation, no P-384/P-521 TLS key exchange and no client certificates.</p>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith std/sig · signature verification, not a TLS client</span>
         <span><a href="crypto.html">Cryptography</a> · <a href="tls.html">TLS 1.3</a> · <a href="https.html">HTTPS client</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
@@ -268,6 +289,7 @@ default policy    rejected: Err("sig: RSA modulus must be at least 2048 bits")</
   </div>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();

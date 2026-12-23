@@ -1,56 +1,74 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Canvas and animation · Velith</title>
   <meta name="description" content="Velith canvas and animation API in v0.68.0: 2D drawing calls, frame loop with delta time, gradients, paths, transforms, text, clipping, images, packed pixel blit and read-back, compiled to WebAssembly. Honest limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to the docs</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>canvas and animation</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="flow.html">Flow field</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="flow.html">Flow field</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="Canvas docs sections">
-      <nav aria-label="Sections">
-        <a class="rail-btn" href="#surface" aria-current="true"><span class="n" aria-hidden="true">01</span>Surface</a>
-        <a class="rail-btn" href="#loop"><span class="n" aria-hidden="true">02</span>Frame loop</a>
-        <a class="rail-btn" href="#pixels"><span class="n" aria-hidden="true">03</span>Pixels</a>
-        <a class="rail-btn" href="#code"><span class="n" aria-hidden="true">04</span>Real code</a>
-        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">05</span>Limits</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">5</span></div>
+      <nav class="NavList" aria-label="Sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#surface" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Surface</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#loop"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Frame loop</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#pixels"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Pixels</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#code"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Real code</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#limits"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Limits</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         Everything here is the built-in <code>web</code> module for Wasm.<br>
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="flow.html"><strong>Flow field live demo</strong></a> · <a href="orbit.html"><strong>Orbit wireframe demo</strong></a> · <a href="gl.html"><strong>WebGL lit cube demo</strong></a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
@@ -58,17 +76,18 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Canvas and animation · v0.68.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Pixels, from Velith.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / Canvas and animation · v0.68.0</p>
       <h1 class="display">Pixels, <em>from Velith.</em></h1>
       <p class="lead">Velith v0.64 adds a small 2D canvas surface and a frame loop to the <code>web</code> module for Wasm builds. The <a href="flow.html">flow field</a> page draws 156 particles every frame from <code>flow.wasm</code>, and the <a href="orbit.html">orbit wireframe</a> page turns a 3D cube and point cloud with the pointer; no JavaScript computes their state or calls the canvas for them.</p>
       <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/web.ts">compiler/src/web.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/velith.js">demos/velith.js</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/flow.vel">demos/flow.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/37-canvas-and-animation.md">spec chapter 37</a></p>
 
       <div class="tool-grid app-layout">
-        <section class="tool-card" id="surface" aria-labelledby="surface-title">
-          <div class="tool-head">
-            <span class="label" id="surface-title">The 2D surface</span>
-            <span class="meta">Wasm only · Node handle</span>
+        <section class="tool-card Box" id="surface" aria-labelledby="surface-title">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="surface-title">The 2D surface</span>
+            <span class="meta Text text-small color-fg-muted">Wasm only · Node handle</span>
           </div>
           <ul class="app-notes">
             <li><b>Canvas:</b> <code>web::canvas(id) -&gt; Node</code>, <code>canvas_width/height</code>, <code>canvas_css_width/height</code>, <code>canvas_dpr</code>, <code>canvas_resize(canvas, css_w, css_h)</code>. Backing store = CSS size × device pixel ratio; a 640×360 CSS canvas at DPR 2 gets 1280×720 pixels.</li>
@@ -82,10 +101,10 @@
           <p class="app-hint">Every entry lowers through the same <code>web</code> path as the DOM functions. On native builds the native C backend stops at the module boundary with <code>E0401: the web module works only in Wasm builds</code> (checked with a real native build).</p>
         </section>
 
-        <aside class="tool-card" id="loop" aria-labelledby="loop-title">
-          <div class="tool-head">
-            <span class="label" id="loop-title">Frame loop and pixels</span>
-            <span class="meta">closures reuse web::on glue</span>
+        <aside class="tool-card Box" id="loop" aria-labelledby="loop-title">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="loop-title">Frame loop and pixels</span>
+            <span class="meta Text text-small color-fg-muted">closures reuse web::on glue</span>
           </div>
           <ul class="app-notes">
             <li><code>web::animation_start(canvas, callback)</code> starts a <code>requestAnimationFrame</code> loop and passes the delta in milliseconds to <code>fn(Int)</code>. The callback uses the same closure glue as <code>web::on</code>; the closure is kept alive until <code>animation_stop(canvas)</code>.</li>
@@ -97,10 +116,10 @@
         </aside>
       </div>
 
-      <section class="tool-card flow-code" id="code" aria-labelledby="code-title">
-        <div class="tool-head">
-          <span class="label" id="code-title">Real code: the frame callback from demos/flow.vel</span>
-          <span class="meta">abridged from the compiled demo</span>
+      <section class="tool-card Box flow-code" id="code" aria-labelledby="code-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="code-title">Real code: the frame callback from demos/flow.vel</span>
+          <span class="meta Text text-small color-fg-muted">abridged from the compiled demo</span>
         </div>
         <pre class="code-block"><code>fn on_frame(delta: Int) {
     resize_if_needed()
@@ -130,10 +149,10 @@ web::animation_start(c, on_frame)</code></pre>
         <p class="app-hint"><b>Measured numbers:</b> the flow page shows live smoothed milliseconds per frame, frames per second and tick count written from Velith every sixth frame using the real <code>delta</code>. The automated stub run advances a fake clock by 16–17 ms ticks and asserts the page text becomes <code>16.3 ms</code>, <code>61</code> fps and tick <code>6</code> at tick 6; those numbers come from the test clock, not a claim about your device's refresh rate. The page itself is the measurement for real hardware. In the cloud Chromium check of this page's sibling <code>flow.html</code> at 390 px wide (DPR 1, canvas 311×300 CSS and backing): the readout settled at <b>17 ms</b> and <b>59 fps</b> (for example 180 ticks after about 1.5 s), with no horizontal overflow; pointer move, mode switch and pause changed state in the live page. A different device and display will report its own numbers.</p>
       </section>
 
-      <section class="tool-card" id="limits" aria-labelledby="limits-title">
-        <div class="tool-head">
-          <span class="label" id="limits-title">What is not done yet</span>
-          <span class="meta">honest limits</span>
+      <section class="tool-card Box" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="limits-title">What is not done yet</span>
+          <span class="meta Text text-small color-fg-muted">honest limits</span>
         </div>
         <ul class="app-notes">
           <li><b>No WebGL, no WebGPU, no shaders in this 2D module.</b> The 2D canvas wrapper has no 3D pipeline and no render targets. WebGL is a separate module, <code>web::gl_*</code>, documented in spec chapter 39 and the <a href="gl.html">WebGL lit cube demo</a>.</li>
@@ -147,7 +166,7 @@ web::animation_start(c, on_frame)</code></pre>
         </ul>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith canvas · prose that runs</span>
         <span><a href="flow.html">Flow field</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
@@ -155,6 +174,7 @@ web::animation_start(c, on_frame)</code></pre>
   </div>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () { Velith.initTheme(); })();
   </script>

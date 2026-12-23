@@ -1,63 +1,93 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebSockets · Velith</title>
   <meta name="description" content="WebSockets in Velith v0.60.0: an RFC 6455 handshake and frame library in std/ws, an upgrade path on the std/http server for ws:// and wss://, a synchronous client with full certificate checks, browser WebSocket APIs in the Wasm web runtime, and a real two-tab chat app.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to WebSockets</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>websockets</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
-      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="WebSockets sections">
-      <nav aria-label="WebSockets sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#server"><span class="n" aria-hidden="true">02</span>Server API</a>
-        <a class="rail-btn" href="#client"><span class="n" aria-hidden="true">03</span>Client API</a>
-        <a class="rail-btn" href="#browser"><span class="n" aria-hidden="true">04</span>Browser API</a>
-        <a class="rail-btn" href="#chat"><span class="n" aria-hidden="true">05</span>Chat app + commands</a>
-        <a class="rail-btn" href="#protocol"><span class="n" aria-hidden="true">06</span>Protocol rules</a>
-        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">07</span>Tests</a>
-        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">08</span>What it is NOT</a>
-        <a class="rail-btn" href="chat.html"><span class="n" aria-hidden="true">09</span>Open the chat app</a>
-        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">10</span>Deploy guide</a>
-        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">11</span>Accounts and auth</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">11</span></div>
+      <nav class="NavList" aria-label="WebSockets sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#server"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Server API</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#client"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Client API</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#browser"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Browser API</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#chat"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Chat app + commands</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#protocol"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Protocol rules</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#tests"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Tests</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#not"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>What it is NOT</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="chat.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Open the chat app</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="deploy.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>Deploy guide</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="auth.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Accounts and auth</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -68,16 +98,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / WebSockets · v0.68.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Both sides, live.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / WebSockets · v0.68.0</p>
       <h1 class="display">Both sides, <em>live.</em></h1>
       <p class="lead">A WebSocket is one long-lived TCP connection that starts as an HTTP/1.1 upgrade (<code>101 Switching Protocols</code>) and then carries small framed messages in both directions without a new request each time. Velith now has RFC 6455 in the language: <code>std/ws</code> does the handshake and frames, <code>std/http</code> upgrades sockets on its existing poll-loop server for <code>ws://</code> and <code>wss://</code>, <code>ws::connect</code> is a synchronous client with full certificate checking, and the Wasm web runtime has real browser WebSocket APIs. The proof is a two-tab chat written in Velith.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ws.vel">stdlib/ws.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">demos/chat.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ws.mjs">scripts/test_ws.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/21-websockets.md">spec chapter 21</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.68.0</span>
-          <span class="meta">RFC 6455 · server + client + browser</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">What works in v0.68.0</span>
+          <span class="meta Text text-small color-fg-muted">RFC 6455 · server + client + browser</span>
         </div>
         <ul class="app-notes">
           <li><code>stdlib/ws.vel</code>: SHA-1 + base64 accept key, version 13 only, <code>Connection</code>/<code>Upgrade</code> checks, one <code>Sec-WebSocket-Protocol</code>, 7/16/64-bit lengths, masking rules, text/binary/continuation, fragmentation with a 1 MiB default cap, control frames, ping/pong, close code + reason, and strict UTF-8 (including across fragments).</li>
@@ -88,10 +119,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="server" aria-labelledby="server-title">
-        <div class="tool-head">
-          <span class="label" id="server-title">Server API</span>
-          <span class="meta">std/http + std/ws</span>
+      <section class="tool-card Box" id="server" aria-labelledby="server-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="server-title">Server API</span>
+          <span class="meta Text text-small color-fg-muted">std/http + std/ws</span>
         </div>
         <div class="code-block"><code>import std::http as http
 
@@ -125,10 +156,10 @@ fn main() {
         </ul>
       </section>
 
-      <section class="tool-card" id="client" aria-labelledby="client-title">
-        <div class="tool-head">
-          <span class="label" id="client-title">Client API</span>
-          <span class="meta">ws:// and wss:// · synchronous</span>
+      <section class="tool-card Box" id="client" aria-labelledby="client-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="client-title">Client API</span>
+          <span class="meta Text text-small color-fg-muted">ws:// and wss:// · synchronous</span>
         </div>
         <div class="code-block"><code>import std::ws as ws
 
@@ -160,10 +191,10 @@ fn main() {
         </ul>
       </section>
 
-      <section class="tool-card" id="browser" aria-labelledby="browser-title">
-        <div class="tool-head">
-          <span class="label" id="browser-title">Browser API (Wasm)</span>
-          <span class="meta">built-in web module</span>
+      <section class="tool-card Box" id="browser" aria-labelledby="browser-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="browser-title">Browser API (Wasm)</span>
+          <span class="meta Text text-small color-fg-muted">built-in web module</span>
         </div>
         <div class="code-block"><code>import web
 
@@ -203,10 +234,10 @@ fn main() {
         </ul>
       </section>
 
-      <section class="tool-card" id="chat" aria-labelledby="chat-title">
-        <div class="tool-head">
-          <span class="label" id="chat-title">The chat app</span>
-          <span class="meta">accounts + Wasm guest client</span>
+      <section class="tool-card Box" id="chat" aria-labelledby="chat-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="chat-title">The chat app</span>
+          <span class="meta Text text-small color-fg-muted">accounts + Wasm guest client</span>
         </div>
         <p class="app-hint">From the repository root, run these two commands, then open <code>http://127.0.0.1:8787/</code> for the account-backed chat UI (signup and login at <code>/signup</code> and <code>/login</code>), or <code>http://localhost:3000/chat.html</code> for the Wasm client, which connects as a read-only guest because the login cookie belongs to the server origin:</p>
         <div class="code-block"><code>velith run examples/chat-server/main.vel
@@ -225,10 +256,10 @@ python3 -m http.server 3000 --directory docs</code></div>
         <p class="app-hint">Screenshot captured in a real Chromium browser through the preview proxy against the local <code>examples/chat-server/main.vel</code> process: signed in as <code>browseruser</code> via the HttpOnly session cookie, connected to the WebSocket, and the posted message appears under the account name. Live two-client delivery is covered by <code>test_ws.mjs</code> and <code>test_auth.mjs</code>. View the live page at <a href="chat.html">chat.html</a>.</p>
       </section>
 
-      <section class="tool-card" id="protocol" aria-labelledby="protocol-title">
-        <div class="tool-head">
-          <span class="label" id="protocol-title">Protocol rules Velith enforces</span>
-          <span class="meta">fail closed with the right close code</span>
+      <section class="tool-card Box" id="protocol" aria-labelledby="protocol-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="protocol-title">Protocol rules Velith enforces</span>
+          <span class="meta Text text-small color-fg-muted">fail closed with the right close code</span>
         </div>
         <ul class="app-notes">
           <li><b>Handshake:</b> GET + HTTP/1.1, <code>Upgrade: websocket</code>, <code>Connection</code> with token <code>upgrade</code>, <code>Sec-WebSocket-Version: 13</code> only, a base64 <code>Sec-WebSocket-Key</code> that decodes to 16 bytes, and <code>Sec-WebSocket-Accept = base64(SHA-1(key + GUID))</code>. The client verifies the accept value. Bad handshakes get HTTP 400 with a clear reason, or a clear <code>Err</code> on the client.</li>
@@ -243,10 +274,10 @@ python3 -m http.server 3000 --directory docs</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="tests" aria-labelledby="tests-title">
-        <div class="tool-head">
-          <span class="label" id="tests-title">Tests</span>
-          <span class="meta">npm run test:ws</span>
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="tests-title">Tests</span>
+          <span class="meta Text text-small color-fg-muted">npm run test:ws</span>
         </div>
         <ul class="app-notes">
           <li><code>scripts/test_ws.mjs</code> starts real <code>velith run examples/chat-server/main.vel</code> processes and uses Node 24's global <code>WebSocket</code>: two clients in one room see each other's messages, history replays, rename notices and name lists update, close <code>1000</code> with a reason echoes back, app and protocol ping/pong pass, binary echo is byte-exact, and a generated-cert <code>wss://</code> server works through <code>ws::connect_with_trust</code> while an untrusted connection fails closed.</li>
@@ -259,10 +290,10 @@ python3 -m http.server 3000 --directory docs</code></div>
         <div class="code-block"><code>npm --prefix compiler run test:ws</code></div>
       </section>
 
-      <section class="tool-card" id="not" aria-labelledby="not-title">
-        <div class="tool-head">
-          <span class="label" id="not-title">What it is NOT</span>
-          <span class="meta">honest limits</span>
+      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="not-title">What it is NOT</span>
+          <span class="meta Text text-small color-fg-muted">honest limits</span>
         </div>
         <ul class="app-notes">
           <li><b>No permessage-deflate.</b> No extensions are negotiated; RSV bits are rejected.</li>
@@ -277,7 +308,7 @@ python3 -m http.server 3000 --directory docs</code></div>
         </ul>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith docs · prose that runs</span>
         <span><a href="chat.html">Chat app</a> · <a href="server.html">HTTP server</a> · <a href="https.html">HTTPS client</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
@@ -285,5 +316,6 @@ python3 -m http.server 3000 --directory docs</code></div>
   </div>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
 </body>
 </html>

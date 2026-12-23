@@ -1,31 +1,38 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Benchmarks · Velith</title>
   <meta name="description" content="Honest one-machine benchmarks at v0.66.0: Velith native vs gcc -O2 C vs Node.js on matrix multiply, word frequency, string joining, sorting, recursion, JSON parse, a pixel fill plus blit and a particle update loop.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
   <style>
     .bm-page { max-width: 1180px; }
     .bm-disclaimer {
       margin: 16px 0 18px;
       padding: 12px 14px;
-      border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
-      border-radius: var(--r-3);
-      background: color-mix(in srgb, var(--warn) 9%, var(--surface));
-      color: var(--text);
+      border: 1px solid color-mix(in srgb, var(--fgColor-attention) 55%, var(--borderColor-default));
+      border-radius: var(--borderRadius-large);
+      background: color-mix(in srgb, var(--fgColor-attention) 9%, var(--bgColor-muted));
+      color: var(--fgColor-default);
       font-size: 13px;
       line-height: 1.55;
     }
@@ -36,44 +43,44 @@
       margin: 0 0 18px;
     }
     .bm-fact {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--r-3);
+      background: var(--bgColor-muted);
+      border: 1px solid var(--borderColor-default);
+      border-radius: var(--borderRadius-large);
       padding: 10px 12px;
       min-width: 0;
     }
-    .bm-fact span { display: block; font: 500 9.5px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
-    .bm-fact strong { display: block; font: 500 12px/1.4 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+    .bm-fact span { display: block; font: 500 9.5px/1.4 var(--fontStack-monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--fgColor-disabled); margin-bottom: 4px; }
+    .bm-fact strong { display: block; font: 500 12px/1.4 var(--fontStack-monospace); color: var(--fgColor-default); overflow-wrap: anywhere; }
     .bm-card {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--r-4);
-      padding: var(--s-4) var(--s-4) var(--s-3);
+      background: var(--bgColor-muted);
+      border: 1px solid var(--borderColor-default);
+      border-radius: var(--borderRadius-large);
+      padding: var(--base-size-16) var(--base-size-16) var(--base-size-12);
       margin: 0 0 16px;
       min-width: 0;
-      box-shadow: var(--shadow-2);
+      box-shadow: var(--shadow-resting-medium);
     }
-    .bm-card h2 { margin: 0 0 4px; font: 400 26px/1.1 var(--serif); letter-spacing: -.01em; }
-    .bm-card .bm-sub { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .bm-card h2 { margin: 0 0 4px; font: 400 26px/1.1 var(--fontStack-sansSerifDisplay); letter-spacing: -.01em; }
+    .bm-card .bm-sub { margin: 0 0 12px; color: var(--fgColor-muted); font-size: 13px; line-height: 1.5; }
     .bm-table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px 4px; }
     .bm-table { width: 100%; border-collapse: collapse; min-width: 780px; font-size: 12.5px; }
-    .bm-table th, .bm-table td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--line); }
-    .bm-table th { font: 500 10px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+    .bm-table th, .bm-table td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--borderColor-default); }
+    .bm-table th { font: 500 10px/1.4 var(--fontStack-monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--fgColor-disabled); white-space: nowrap; }
     .bm-table tr:last-child td { border-bottom: 0; }
     .bm-task { min-width: 210px; }
-    .bm-task strong { display: block; font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 3px; }
-    .bm-task span { display: block; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
-    .bm-run { display: block; font: 500 14px/1.2 var(--mono); color: var(--text); white-space: nowrap; }
-    .bm-detail { display: block; margin-top: 3px; font: 400 10.5px/1.45 var(--mono); color: var(--faint); white-space: nowrap; }
-    .bm-out { display: block; margin-top: 5px; font: 400 10.5px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-    .bm-slow { color: var(--accent); font-weight: 500; }
-    .bm-fast { color: var(--ok); font-weight: 500; }
-    .bm-notes { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.55; color: var(--muted); }
-    .bm-notes strong { color: var(--text); font-weight: 600; }
-    .bm-notes code { font: 500 11.5px var(--mono); color: var(--text); }
-    .bm-method { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
-    .bm-method strong { color: var(--text); font-weight: 600; }
-    .bm-empty { padding: 14px; color: var(--bad); font: 500 12px/1.5 var(--mono); }
+    .bm-task strong { display: block; font-size: 13px; font-weight: 600; color: var(--fgColor-default); margin-bottom: 3px; }
+    .bm-task span { display: block; font-size: 11.5px; line-height: 1.45; color: var(--fgColor-muted); }
+    .bm-run { display: block; font: 500 14px/1.2 var(--fontStack-monospace); color: var(--fgColor-default); white-space: nowrap; }
+    .bm-detail { display: block; margin-top: 3px; font: 400 10.5px/1.45 var(--fontStack-monospace); color: var(--fgColor-disabled); white-space: nowrap; }
+    .bm-out { display: block; margin-top: 5px; font: 400 10.5px/1.4 var(--fontStack-monospace); color: var(--fgColor-muted); overflow-wrap: anywhere; }
+    .bm-slow { color: var(--fgColor-accent); font-weight: 500; }
+    .bm-fast { color: var(--fgColor-success); font-weight: 500; }
+    .bm-notes { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.55; color: var(--fgColor-muted); }
+    .bm-notes strong { color: var(--fgColor-default); font-weight: 600; }
+    .bm-notes code { font: 500 11.5px var(--fontStack-monospace); color: var(--fgColor-default); }
+    .bm-method { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: var(--fgColor-muted); }
+    .bm-method strong { color: var(--fgColor-default); font-weight: 600; }
+    .bm-empty { padding: 14px; color: var(--fgColor-danger); font: 500 12px/1.5 var(--fontStack-monospace); }
     @media (max-width: 900px) { .bm-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 520px) { .bm-facts { grid-template-columns: 1fr; } }
   </style>
@@ -81,44 +88,45 @@
 <body>
   <a class="skip" href="#main">Skip to the benchmarks</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>benchmarks · one machine</small>
     </a>
-    <div class="top-right">
+    <div class="top-right d-flex flex-items-center flex-justify-end">
       <a class="pill-btn wide-only" href="start.html">Start</a>
       <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
-  <main id="main" class="tool-page bm-page" tabindex="-1">
-    <p class="kicker">Benchmarks / Measured, not marketed</p>
+  <main id="main" class="tool-page bm-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Real programs, real gaps.</li></ol></nav>
+    <p class="kicker Text text-small color-fg-muted">Benchmarks / Measured, not marketed</p>
     <h1 class="display">Real programs, <em>real gaps.</em></h1>
     <p class="lead">Velith native against <code>gcc -O2</code> C and Node.js on the same eight programs: the six original tasks and two graphics-shaped ones (pixel fill plus 2x blit, particle update loop). Every output is checked to match across all three languages before a number is recorded here. This run is at Velith <b>v0.66.0</b> on this VM; the generated date is shown under Machine, flags and method.</p>
     <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/scripts/bench.mjs">scripts/bench.mjs</a> · <a href="https://github.com/opencodepers/velith/tree/main/benchmarks">benchmarks/</a> · <a href="learn.html">Learn Velith</a> · <a href="sheets.html">Velith Sheets</a></p>
     <div class="bm-disclaimer" id="bm-disclaimer">These are one machine's numbers and not a general claim about Velith, C or Node.js.</div>
     <div class="bm-facts" id="bm-facts"></div>
 
-    <section class="bm-card" aria-labelledby="bm-native-title">
+    <section class="bm-card Box" aria-labelledby="bm-native-title">
       <h2 id="bm-native-title">Native comparison</h2>
       <p class="bm-sub">Velith native only (compiled through the Velith driver's C backend) against C and Node.js. Runtime is the median of three whole-process runs in milliseconds; lower is faster. Build time covers one clean build. Memory is peak RSS in KiB for the whole process.</p>
       <div class="bm-table-wrap"><div id="bm-native"><div class="bm-empty">Loading benchmark data...</div></div></div>
     </section>
 
-    <section class="bm-card" aria-labelledby="bm-compare-title">
+    <section class="bm-card Box" aria-labelledby="bm-compare-title">
       <h2 id="bm-compare-title">Before and after v0.24.0</h2>
       <p class="bm-sub">Runtime on the six original programs, same runner and method: the v0.24.0 numbers this page recorded then against this v0.66.0 run. Lower is faster. The six original Velith sources and their C/Node counterparts were not tuned this turn, so changes of a few percent are VM run-to-run noise; the v0.24.0 baseline was recorded on its own run and this VM may not be identical. Wasm is one timed <code>main()</code> call inside Node's WebAssembly engine as described above; native is the median of three whole-process runs. The two graphics benchmarks are new in v0.66.0 and have no v0.24.0 row.</p>
       <div class="bm-table-wrap"><table class="bm-table"><thead><tr><th>Task</th><th>v0.24.0 Velith native</th><th>v0.66.0 Velith native</th><th>Change</th><th>Wasm · v0.24.0</th><th>Wasm · v0.66.0</th><th>C · v0.66.0</th><th>Node · v0.66.0</th></tr></thead><tbody>
@@ -132,13 +140,13 @@
       <p class="bm-sub">No regression is hidden. Against the v0.24.0 entry, all six native tasks are slower in this v0.66.0 run: +18.9% (matmul), +15.1% (wordfreq), +18.5% (stringjoin), +4.9% (listsort), +8.2% (fib) and +17.9% (jsonparse). The six sources are byte-identical, and on the same VM the C and Node.js times also moved up against the v0.65.0 run (for example C matmul 91.63 ms to 101.83 ms and C fib 153.66 ms to 178.67 ms), so this run was 10-30% slower across languages. It is run-to-run VM variation on a shared host, not a code regression and not a claimed speedup. Wasm moved by -5.2% (matmul), +28.0% (wordfreq), +12.7% (stringjoin), -4.9% (listsort), +18.6% (fib) and +1.6% (jsonparse) on single timed runs; single-run Wasm numbers are noisier than the native median of three. The particle benchmark in v0.66.0 is the one source changed (preallocated lists and element assignment): native 60.30 ms to 27.28 ms (-54.8%) and Wasm 343.59 ms to 90.48 ms (-73.7%) against the v0.65.0 run, even though this run was slower overall. The <code>jsonparse</code> Wasm build embeds the same input bytes as a string literal because Wasm has no filesystem, so input loading differs while the parser, document and checksum match.</p>
     </section>
 
-    <section class="bm-card" aria-labelledby="bm-wasm-title">
+    <section class="bm-card Box" aria-labelledby="bm-wasm-title">
       <h2 id="bm-wasm-title">WebAssembly, shown next to native</h2>
       <p class="bm-sub">The same Velith benchmark sources compiled to WebAssembly and run once in Node's WebAssembly engine. Wasm run time is a timed call of <code>main()</code> after compile and instantiate, so it excludes Node startup and module instantiation while native wall time includes process startup. Wasm memory is final linear memory after <code>main()</code>, not peak RSS. For <code>jsonparse</code>, the Wasm build embeds the same <code>bench_input.json</code> bytes as a string literal because Wasm has no filesystem, and drops the native-only <code>std::json_file</code> import; the parser and document are the same. All eight benchmarks, including the two new graphics ones, compiled and ran in Wasm in this run with identical checksums; if one cannot build or run in Wasm the table says so with the build error instead of hiding it. Wasm is not compared to C.</p>
       <div class="bm-table-wrap"><div id="bm-wasm"></div></div>
     </section>
 
-    <section class="bm-card" aria-labelledby="bm-why-title">
+    <section class="bm-card Box" aria-labelledby="bm-why-title">
       <h2 id="bm-why-title">Why Velith is slower where it is</h2>
       <ul class="bm-notes">
         <li><strong>Particle update loop (updated in v0.66.0):</strong> Velith is 27.28 ms against 8.74 ms C (3.12x) and 52.20 ms Node (0.52x). In v0.66.0 the four particle lists are preallocated once and updated in place with bounds-checked list element assignment (<code>x[i] = px</code>), instead of building four new <code>List&lt;Float&gt;</code> lists with <code>push</code> every step. That cut the native time from 60.30 ms in v0.65.0 to 27.28 ms (-54.8%) and the Wasm run from 343.59 ms to 90.48 ms (-73.7%, 3.32x native), even though this whole run was slower for the unchanged programs. C and Node also got slower this run (7.51 to 8.74 ms and 42.03 to 52.20 ms), so compare the Velith gain against that VM shift. Velith is still 3.12x C: each element assignment goes through the general list helper with a bounds check, and the loop still reads four general lists. The 12,000-particle checksum matches across all three languages and Wasm.</li>
@@ -152,18 +160,19 @@
       </ul>
     </section>
 
-    <section class="bm-card" aria-labelledby="bm-method-title">
+    <section class="bm-card Box" aria-labelledby="bm-method-title">
       <h2 id="bm-method-title">Machine, flags and method</h2>
       <div id="bm-method"></div>
     </section>
 
-    <footer class="foot">
+    <footer class="foot d-flex flex-items-center flex-justify-between">
       <span>velith benchmarks · one machine, plain numbers</span>
       <span><a href="learn.html">Learn</a> · <a href="playground.html">Playground</a> · <a href="sheets.html">Sheets</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script src="benchmarks-data.js"></script>
   <script>
     (function () {

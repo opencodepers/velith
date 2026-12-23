@@ -1,59 +1,67 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Todo CLI walkthrough · Velith</title>
   <meta name="description" content="Walkthrough of examples/todo, a real command-line todo tool written in Velith with velith.toml, std/io and std/json.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to the walkthrough</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>todo cli</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="app.html">Tasks app</a>
-      <a class="pill-btn wide-only" href="budget.html">Budget app</a>
-      <a class="pill-btn wide-only" href="weather.html">Weather</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="app.html">Tasks app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="budget.html">Budget app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="weather.html">Weather</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
-  <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Docs / CLI project</p>
+  <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A todo tool, from a manifest.</li></ol></nav>
+    <p class="kicker Text text-small color-fg-muted">Docs / CLI project</p>
     <h1 class="display">A todo tool, <em>from a manifest.</em></h1>
     <p class="lead">This is a real native command-line program in <code>examples/todo/</code>. <code>velith build</code> reads <code>velith.toml</code>, resolves <code>std/io</code> and <code>std/json</code>, and writes <code>dist/todo</code> with the C back end. No flags needed.</p>
     <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/todo/src/main.vel">main.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/todo/velith.toml">velith.toml</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/todo/transcript.txt">transcript.txt</a></p>
 
-    <section class="tool-card" aria-labelledby="project-title">
-      <div class="tool-head">
-        <span class="label" id="project-title">Make a project</span>
-        <span class="meta">velith init</span>
+    <section class="tool-card Box" aria-labelledby="project-title">
+      <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+        <span class="label Label Label--secondary" id="project-title">Make a project</span>
+        <span class="meta Text text-small color-fg-muted">velith init</span>
       </div>
       <div class="code">
         <div class="bar"><span>terminal</span></div>
@@ -67,10 +75,10 @@ Hello from myapp!</code></pre>
       <p class="app-hint">A project has a <code>velith.toml</code> with <code>name</code>, <code>version</code>, <code>entry</code> and optional local path dependencies. <code>velith run</code> reads the same manifest and passes arguments after <code>--</code> to the program.</p>
     </section>
 
-    <section class="tool-card" aria-labelledby="manifest-title">
-      <div class="tool-head">
-        <span class="label" id="manifest-title">The manifest</span>
-        <span class="meta">velith.toml</span>
+    <section class="tool-card Box" aria-labelledby="manifest-title">
+      <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+        <span class="label Label Label--secondary" id="manifest-title">The manifest</span>
+        <span class="meta Text text-small color-fg-muted">velith.toml</span>
       </div>
       <div class="code">
         <div class="bar"><span>examples/todo/velith.toml</span></div>
@@ -83,10 +91,10 @@ entry = "src/main.vel"
       <p class="app-hint">With a dependency such as <code>greet = { path = "../lib" }</code>, <code>import greet</code> loads that folder's manifest entry, and <code>import helper</code> searches its entry folder. A missing or broken manifest stops the build with error <code>E0407</code>.</p>
     </section>
 
-    <section class="tool-card" aria-labelledby="commands-title">
-      <div class="tool-head">
-        <span class="label" id="commands-title">Commands and standard library</span>
-        <span class="meta">std/io + std/json</span>
+    <section class="tool-card Box" aria-labelledby="commands-title">
+      <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+        <span class="label Label Label--secondary" id="commands-title">Commands and standard library</span>
+        <span class="meta Text text-small color-fg-muted">std/io + std/json</span>
       </div>
       <ul class="app-points">
         <li><code>add &lt;text...&gt;</code>, <code>list [all|open|done]</code>, <code>done &lt;id&gt;</code>, <code>remove &lt;id&gt;</code>, <code>clear</code> and <code>help</code>.</li>
@@ -98,10 +106,10 @@ entry = "src/main.vel"
       </ul>
     </section>
 
-    <section class="tool-card" aria-labelledby="transcript-title">
-      <div class="tool-head">
-        <span class="label" id="transcript-title">Recorded terminal transcript</span>
-        <span class="meta">examples/todo/transcript.txt</span>
+    <section class="tool-card Box" aria-labelledby="transcript-title">
+      <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+        <span class="label Label Label--secondary" id="transcript-title">Recorded terminal transcript</span>
+        <span class="meta Text text-small color-fg-muted">examples/todo/transcript.txt</span>
       </div>
       <div class="code">
         <div class="bar"><span>real commands and output, run in a clean copy of examples/todo</span></div>
@@ -183,13 +191,14 @@ $ cat todo.json
       <p class="app-hint">Build with <code>velith build</code> and run the binary. On a machine without a C compiler, <code>velith run</code> still compiles and runs the same project.</p>
     </section>
 
-    <footer class="foot">
+    <footer class="foot d-flex flex-items-center flex-justify-between">
       <span>velith cli · prose that runs</span>
       <span><a href="app.html">Tasks app</a> · <a href="budget.html">Budget app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();

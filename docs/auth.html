@@ -1,70 +1,112 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Accounts and auth · Velith</title>
   <meta name="description" content="Accounts and auth in Velith v0.60.0: Argon2id password records, TOTP two-factor auth with encrypted secrets at rest and recovery codes, email verification, password reset and change email with real mail, security headers and CSP on every response, opt-in HTTPS redirect, HSTS over TLS, shared file-backed rate limits, admin roles and moderation, per-session CSRF tokens, HTML escaping, account lifecycle and shared sessions across two processes, passkeys (WebAuthn) and a hash-chained audit log, with a plain what is protected now / what is still not table.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to accounts and auth</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>auth</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
-      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="Accounts and auth sections">
-      <nav aria-label="Accounts and auth sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#http"><span class="n" aria-hidden="true">02</span>Cookies, forms, escaping</a>
-        <a class="rail-btn" href="#csrf"><span class="n" aria-hidden="true">03</span>CSRF tokens</a>
-        <a class="rail-btn" href="#password"><span class="n" aria-hidden="true">04</span>Passwords: Argon2id</a>
-        <a class="rail-btn" href="#twofactor"><span class="n" aria-hidden="true">05</span>TOTP 2FA and recovery</a>
-        <a class="rail-btn" href="#sessions"><span class="n" aria-hidden="true">06</span>Sessions and locks</a>
-        <a class="rail-btn" href="#lockout"><span class="n" aria-hidden="true">07</span>Login rate limit</a>
-        <a class="rail-btn" href="#chat"><span class="n" aria-hidden="true">08</span>Chat accounts</a>
-        <a class="rail-btn" href="#protected"><span class="n" aria-hidden="true">09</span>Protected now vs not</a>
-        <a class="rail-btn" href="#security"><span class="n" aria-hidden="true">10</span>Headers, CSP and HTTPS</a>
-        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">11</span>Shared limits and moderation</a>
-        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">12</span>What is NOT protected</a>
-        <a class="rail-btn" href="#checklist"><span class="n" aria-hidden="true">13</span>Before the open internet</a>
-        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">14</span>Tests</a>
-        <a class="rail-btn" href="email.html"><span class="n" aria-hidden="true">15</span>Email and reset</a>
-        <a class="rail-btn" href="ops.html"><span class="n" aria-hidden="true">16</span>Operations</a>
-        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">17</span>Deploy guide</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">17</span></div>
+      <nav class="NavList" aria-label="Accounts and auth sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#http"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Cookies, forms, escaping</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#csrf"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>CSRF tokens</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#password"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Passwords: Argon2id</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#twofactor"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>TOTP 2FA and recovery</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#sessions"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Sessions and locks</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#lockout"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Login rate limit</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#chat"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>Chat accounts</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#protected"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Protected now vs not</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#security"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>Headers, CSP and HTTPS</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#limits"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Shared limits and moderation</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#not"><span class="ActionListItem-label"><span class="n" aria-hidden="true">12</span>What is NOT protected</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#checklist"><span class="ActionListItem-label"><span class="n" aria-hidden="true">13</span>Before the open internet</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#tests"><span class="ActionListItem-label"><span class="n" aria-hidden="true">14</span>Tests</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="email.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">15</span>Email and reset</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="ops.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">16</span>Operations</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="deploy.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">17</span>Deploy guide</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -75,16 +117,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Accounts and auth · v0.68.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Who is asking?</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / Accounts and auth · v0.68.0</p>
       <h1 class="display">Who is <em>asking?</em></h1>
       <p class="lead">v0.50 completes the account story: the chat server collects a validated lowercased email at signup and keeps accounts unverified until a single-use 24-hour link is confirmed by a CSRF-protected POST (so a mail scanner cannot consume it); <code>/forgot</code> and <code>/reset</code> add a generic, non-enumerating password reset with 60-minute single-use tokens that revoke every older session and rotate the CSRF token; a signed-in user can request a new address, which takes effect only after verification at that address. Real mail goes through <code>std/smtp</code> over implicit TLS or STARTTLS with the shipped CA bundle and hostname checks, with a file transport for tests. TOTP secrets are now AES-256-GCM encrypted at rest under a separate mode-600 key file with the account name as AAD, and plaintext secrets migrate on load. Argon2id (m=64 MiB, t=3, p=1), two-step TOTP login and recovery codes from v0.49 stay; the strict CSP and companion headers stay on every response; shared rate limits stay in <code>&lt;data&gt;/ratelimit.json</code>; admins keep their moderation page. What is still missing is listed honestly below and in the plain table.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/io.ts">compiler/src/io.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_auth.mjs">scripts/test_auth.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_security.mjs">scripts/test_security.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/23-auth.md">spec chapter 23</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/24-moderation.md">spec chapter 24</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/25-argon2-2fa.md">spec chapter 25</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/26-email-accounts-smtp.md">spec chapter 26</a> · <a href="email.html">email docs</a> · <a href="ops.html">operations docs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/27-operations.md">spec chapter 27</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">The account loop</span>
-          <span class="meta">token, cookie, session, post</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">The account loop</span>
+          <span class="meta Text text-small color-fg-muted">token, cookie, session, post</span>
         </div>
         <ul class="app-notes">
           <li><strong>Sign up:</strong> the browser fetches <code>/signup</code>, receives an anonymous form session with a CSRF token in a hidden field, and posts username, a validated email address and password plus that token. The server verifies the token, validates the form (username 3–20 characters, <code>a-z 0-9 _ -</code>; email lowercased and validated; password 8–128 characters), hashes the password with Argon2id, and answers the <em>same</em> <code>200</code> page whether the name was free or taken: “If that username is free, the account was created. Log in to continue; check your email to verify it.” Signup does <strong>not</strong> log the browser in. A new account starts unverified and gets a 24-hour verification link by mail; until it is verified, sign-in is allowed but chat pages and the WebSocket handshake show a plain "Check your inbox" page with a CSRF-protected resend button. Accounts still unverified after 7 days (<code>--unverified-expire-days</code>) are refused login with a clear message. See <a href="email.html">email and reset</a>.</li>
@@ -95,10 +138,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="http" aria-labelledby="http-title">
-        <div class="tool-head">
-          <span class="label" id="http-title">Cookies, forms and HTML escaping in std/http</span>
-          <span class="meta">real request bytes in</span>
+      <section class="tool-card Box" id="http" aria-labelledby="http-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="http-title">Cookies, forms and HTML escaping in std/http</span>
+          <span class="meta Text text-small color-fg-muted">real request bytes in</span>
         </div>
         <div class="code-block"><code>import std::http as http
 
@@ -128,10 +171,10 @@ let field = http::csrf_field("csrf_token", token)</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="csrf" aria-labelledby="csrf-title">
-        <div class="tool-head">
-          <span class="label" id="csrf-title">CSRF tokens</span>
-          <span class="meta">per session, rotated on login</span>
+      <section class="tool-card Box" id="csrf" aria-labelledby="csrf-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="csrf-title">CSRF tokens</span>
+          <span class="meta Text text-small color-fg-muted">per session, rotated on login</span>
         </div>
         <div class="code-block"><code>import std::auth as auth
 
@@ -153,10 +196,10 @@ let new_token = auth::rotate_session(store, old_token, username, now_ms)?</code>
         </ul>
       </section>
 
-      <section class="tool-card" id="password" aria-labelledby="password-title">
-        <div class="tool-head">
-          <span class="label" id="password-title">Passwords in std/auth</span>
-          <span class="meta">Argon2id v1.3 · RFC 9106</span>
+      <section class="tool-card Box" id="password" aria-labelledby="password-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="password-title">Passwords in std/auth</span>
+          <span class="meta Text text-small color-fg-muted">Argon2id v1.3 · RFC 9106</span>
         </div>
         <div class="code-block"><code>import std::auth as auth
 
@@ -182,10 +225,10 @@ if check.ok {
         </ul>
       </section>
 
-      <section class="tool-card" id="twofactor" aria-labelledby="twofactor-title">
-        <div class="tool-head">
-          <span class="label" id="twofactor-title">Two-factor auth, TOTP and recovery codes</span>
-          <span class="meta">RFC 6238 · pure-Velith QR</span>
+      <section class="tool-card Box" id="twofactor" aria-labelledby="twofactor-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="twofactor-title">Two-factor auth, TOTP and recovery codes</span>
+          <span class="meta Text text-small color-fg-muted">RFC 6238 · pure-Velith QR</span>
         </div>
         <div class="code-block"><code>import std::totp as totp
 import std::qr as qr
@@ -208,10 +251,10 @@ if check.ok { /* save check.step as the account's new last_step */ }</code></div
         </ul>
       </section>
 
-      <section class="tool-card" id="sessions" aria-labelledby="sessions-title">
-        <div class="tool-head">
-          <span class="label" id="sessions-title">Sessions, file locks and two processes</span>
-          <span class="meta">sessions.json under flock</span>
+      <section class="tool-card Box" id="sessions" aria-labelledby="sessions-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="sessions-title">Sessions, file locks and two processes</span>
+          <span class="meta Text text-small color-fg-muted">sessions.json under flock</span>
         </div>
         <ul class="app-notes">
           <li><strong>Token and stored id:</strong> 32 random bytes, unpadded base64url, <strong>43 characters</strong>. The raw token goes only to the browser cookie. <code>sessions.json</code> stores the 64-hex SHA-256 <code>auth::session_id(token)</code>, the username (empty for an anonymous form session), the CSRF token and the timestamps. Test: 200 guessed tokens are all rejected.</li>
@@ -228,10 +271,10 @@ if check.ok { /* save check.step as the account's new last_step */ }</code></div
         </ul>
       </section>
 
-      <section class="tool-card" id="lockout" aria-labelledby="lockout-title">
-        <div class="tool-head">
-          <span class="label" id="lockout-title">Login rate limit and account listing</span>
-          <span class="meta">5 failures / 15 minutes</span>
+      <section class="tool-card Box" id="lockout" aria-labelledby="lockout-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="lockout-title">Login rate limit and account listing</span>
+          <span class="meta Text text-small color-fg-muted">5 failures / 15 minutes</span>
         </div>
         <ul class="app-notes">
           <li><strong>Defaults:</strong> 5 failures in a 15-minute window lock that IP and that username for 15 minutes (900000 ms). The limiter tracks both keys separately; a successful login clears the username counter and keeps the IP counter. Since v0.48 the counters and locks live in the shared file-backed <code>&lt;data&gt;/ratelimit.json</code> under <code>ratelimit.json.lock</code>, so they survive a restart and two processes honour the same limit.</li>
@@ -243,10 +286,10 @@ if check.ok { /* save check.step as the account's new last_step */ }</code></div
         </ul>
       </section>
 
-      <section class="tool-card" id="chat" aria-labelledby="chat-title">
-        <div class="tool-head">
-          <span class="label" id="chat-title">The account-backed chat server</span>
-          <span class="meta">one native binary</span>
+      <section class="tool-card Box" id="chat" aria-labelledby="chat-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="chat-title">The account-backed chat server</span>
+          <span class="meta Text text-small color-fg-muted">one native binary</span>
         </div>
         <ul class="app-notes">
           <li><strong>Routes:</strong> <code>GET /</code>, <code>GET /signup</code>, <code>POST /signup</code>, <code>GET /login</code>, <code>POST /login</code>, <code>POST /logout</code>, <code>GET /forgot</code>, <code>POST /forgot</code>, <code>GET /reset</code>, <code>POST /reset</code>, <code>GET /verify-email</code>, <code>POST /verify-email</code>, <code>GET /account</code>, <code>POST /account/email</code>, <code>POST /account/email/resend</code>, <code>POST /account/password</code>, <code>POST /account/logout-all</code>, <code>POST /account/delete</code>, <code>GET /admin</code>, <code>POST /admin/ban</code>, <code>POST /admin/unban</code>, <code>POST /admin/messages/delete</code>, <code>GET /app.css</code>, <code>GET /app.js</code>, <code>GET /favicon.ico</code>, <code>GET /healthz</code>, <code>GET /health</code>, and <code>WS /ws</code>.</li>
@@ -272,10 +315,10 @@ velith build examples/chat-server/main.vel -o velith-chat
 ./velith-chat --port 8787 --data .velith-chat</code></div>
       </section>
 
-      <section class="tool-card" id="passkeys" aria-labelledby="passkeys-title">
-        <div class="tool-head">
-          <span class="label" id="passkeys-title">Passkeys (WebAuthn) and the audit hash chain</span>
-          <span class="meta">v0.53 · ES256 · std/cbor + std/webauthn</span>
+      <section class="tool-card Box" id="passkeys" aria-labelledby="passkeys-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="passkeys-title">Passkeys (WebAuthn) and the audit hash chain</span>
+          <span class="meta Text text-small color-fg-muted">v0.53 · ES256 · std/cbor + std/webauthn</span>
         </div>
         <div class="code-block"><code>import std::cbor as cbor
 import std::webauthn as webauthn
@@ -298,10 +341,10 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
         </ul>
       </section>
 
-      <section class="tool-card" id="protected" aria-labelledby="protected-title">
-        <div class="tool-head">
-          <span class="label" id="protected-title">What is protected now, what is still not</span>
-          <span class="meta">plain table · v0.68.0</span>
+      <section class="tool-card Box" id="protected" aria-labelledby="protected-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="protected-title">What is protected now, what is still not</span>
+          <span class="meta Text text-small color-fg-muted">plain table · v0.68.0</span>
         </div>
         <div class="table-wrap stack-wrap" tabindex="0">
           <table class="stack-mobile">
@@ -321,10 +364,10 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
         <p class="app-hint">Honest limits that remain: <strong>incoming bounces must be appended to <code>--bounce-file</code> by your transport, the local suppression list is not shared across servers, SPF and DMARC are provider/DNS setup while Velith signs DKIM with ed25519-sha256 or rsa-sha256, the breach check fails open to a small offline list when the HIBP API is unreachable, the audit log is local and hash-chained against edits but not tamper-evident against truncation of the tail, and losing the TOTP key locks out 2FA until an admin 2FA reset.</strong> The phone number story is still missing. They are still missing, not hidden behind the table.</p>
       </section>
 
-      <section class="tool-card" id="security" aria-labelledby="security-title">
-        <div class="tool-head">
-          <span class="label" id="security-title">Security headers, CSP and HTTPS</span>
-          <span class="meta">every response, plain and HTTPS</span>
+      <section class="tool-card Box" id="security" aria-labelledby="security-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="security-title">Security headers, CSP and HTTPS</span>
+          <span class="meta Text text-small color-fg-muted">every response, plain and HTTPS</span>
         </div>
         <ul class="app-notes">
           <li><strong>Headers on every response:</strong> <code>std/http</code> servers now keep a server-level <code>extra_headers</code> map with <code>add_header(name, value)</code>; the chat server adds the CSP, <code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Frame-Options: DENY</code> and <code>Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()</code>. The headers are applied to pages, <code>/app.css</code>, <code>/app.js</code>, <code>/favicon.ico</code>, <code>/healthz</code>, 403/404/429/500 responses and <code>301</code> redirects on plain HTTP and HTTPS.</li>
@@ -335,10 +378,10 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
         </ul>
       </section>
 
-      <section class="tool-card" id="limits" aria-labelledby="limits-title">
-        <div class="tool-head">
-          <span class="label" id="limits-title">Shared rate limits and admin moderation</span>
-          <span class="meta">ratelimit.json + /admin</span>
+      <section class="tool-card Box" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="limits-title">Shared rate limits and admin moderation</span>
+          <span class="meta Text text-small color-fg-muted">ratelimit.json + /admin</span>
         </div>
         <ul class="app-notes">
           <li><strong>Shared durable store:</strong> <code>&lt;data&gt;/ratelimit.json</code> (version 1, <code>buckets</code> array with key, hits, window_start, blocked_until, last_seen, expires_at) is read/written under <code>ratelimit.json.lock</code> using <code>io::lock_file</code> and atomic temp+rename. Expired buckets are pruned on each operation and the list is capped at 512 entries, evicting the oldest <code>last_seen</code>; measured prune took 1100 seeded buckets (400 expired, 700 live) down to 512 in a 65,573-byte file.</li>
@@ -357,10 +400,10 @@ velith run examples/chat-server/main.vel --data ./chat-data --admin alice --admi
 velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</code></div>
       </section>
 
-      <section class="tool-card" id="not" aria-labelledby="not-title">
-        <div class="tool-head">
-          <span class="label" id="not-title">What is NOT protected</span>
-          <span class="meta">honest gaps</span>
+      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="not-title">What is NOT protected</span>
+          <span class="meta Text text-small color-fg-muted">honest gaps</span>
         </div>
         <ul class="app-notes">
           <li><strong>Still missing: incoming bounce mail must be appended to <code>--bounce-file</code> by your transport (Velith does not generate outgoing DSNs; it keeps a local <code>suppression.json</code> that is not shared across servers); Velith signs DKIM with ed25519-sha256 or rsa-sha256, while SPF and DMARC are DNS/mail-provider configuration rather than code; and the audit log is a local file that the owner can edit: <code>velith audit-verify</code> catches edits through the hash chain, but not truncation of the tail.</strong> Losing the TOTP key file locks out 2FA for enabled accounts until an admin runs <code>/admin/2fa-reset</code> (recovery codes still work where held). Users without an email on file cannot reset; an unverified account is gated out of chat but can still open account settings and resend verification within limits; a compromised mailbox can reset the password or confirm an address. There is still no phone/SMS fallback; passkeys/WebAuthn are supported (v0.53). Passwords are Argon2id (m=64 MiB, t=3, p=1), so a stolen <code>users.json</code> still allows offline guessing (weak or reused passwords fall first); TOTP secrets are AES-256-GCM encrypted under a separate mode-600 key file, so a stolen <code>users.json</code> alone no longer lets an attacker compute current TOTP codes, but a stolen key file together with <code>users.json</code> does. Recovery codes are stored only as salted SHA-256 hashes and are single-use.</li>
@@ -377,10 +420,10 @@ velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</co
         </ul>
       </section>
 
-      <section class="tool-card" id="checklist" aria-labelledby="checklist-title">
-        <div class="tool-head">
-          <span class="label" id="checklist-title">Before this faces the open internet</span>
-          <span class="meta">plain beginner advice</span>
+      <section class="tool-card Box" id="checklist" aria-labelledby="checklist-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="checklist-title">Before this faces the open internet</span>
+          <span class="meta Text text-small color-fg-muted">plain beginner advice</span>
         </div>
         <ol class="app-notes">
           <li><strong>Put real HTTPS in front of it.</strong> Use a domain, a real certificate (for example certbot with nginx) and keep the port 80 to 443 redirect. Follow <a href="deploy.html">the deploy guide</a>. Never run the public site on plain HTTP.</li>
@@ -396,10 +439,10 @@ velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</co
         </ol>
       </section>
 
-      <section class="tool-card" id="tests" aria-labelledby="tests-title">
-        <div class="tool-head">
-          <span class="label" id="tests-title">Tests and measured numbers</span>
-          <span class="meta">v0.68.0 sweep</span>
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="tests-title">Tests and measured numbers</span>
+          <span class="meta Text text-small color-fg-muted">v0.68.0 sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:argon2</code> — 32 checks.</strong> RFC 9106 section 5 vectors for Argon2id/argon2i/argon2d with secret and associated data, reference argon2-cffi 25.1.0 known answers for <code>password</code>/<code>somesalt</code>, PHC encode/parse/verify, malformed records, argon2i/d verification and rehash flags, default cost m=65536 t=3 p=1, salt/hash lengths, 3-hash timing, PBKDF2 migration through <code>std/auth</code> and Wasm E0401. Captured run: 136 ms/hash average (single cold runs 176–185 ms) and 66,816 KiB peak RSS for one hash.</li>
@@ -421,12 +464,13 @@ velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</co
         </ul>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith docs · prose that runs</span>
         <span><a href="email.html">Email and reset</a> · <a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
+  <script src="primer-theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

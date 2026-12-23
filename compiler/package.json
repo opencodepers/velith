@@ -49,6 +49,10 @@
     "test:rsasign": "node ../scripts/test_rsasign.mjs"
   },
   "devDependencies": {
+    "@primer/css": "22.3.5",
+    "@primer/octicons": "19.44.0",
+    "@primer/primitives": "11.10.1",
+    "@primer/view-components": "0.54.0",
     "@types/node": "^24.0.0",
     "esbuild": "^0.25.12",
     "typescript": "^5.7.0"

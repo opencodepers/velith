@@ -302,3 +302,5 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Release v0.53.0
 - [x] Release v0.51.0
 - [x] Release v0.50.0
+- [x] v0.68.1 Primer site rebuild (docs-only patch, D-0129/D-0130): vendored Primer packages under docs/vendor/, Primer tokens and components on all 51 pages including orbit/gl/glfield, NavList rail, light/dark themes, 390 px overflow sweep, check_site demands Primer with 4,000+ checks, check_demos 1449 green, design-system Primer page, spec 40 + mirror, docs lines, release assets v0.68.1. (The v0.66.0, v0.67.0 and v0.68.0 tags were taken by the language and WebGL releases.)
+- [x] Release v0.68.1 (documentation-site patch on v0.68.0; compiler remains v0.68.0)

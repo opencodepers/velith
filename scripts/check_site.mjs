@@ -16,6 +16,7 @@ let checks = 0;
 const failures = [];
 let pages = 0;
 let redirects = 0;
+const STUB_NAMES = new Set(["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc", "ledger", "train"].map((n) => n + ".html"));
 
 function ok(cond, file, message) {
   checks++;
@@ -156,21 +157,30 @@ function computedRuleValue(rules, target, prop, context, vars) {
   }
   return best ? resolveCssValue(best.value, vars) : null;
 }
+function primerThemeVars(file) {
+  let txt = fs.readFileSync(path.join(docs, "vendor", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const media = txt.indexOf("@media (prefers-color-scheme");
+  if (media >= 0) txt = txt.slice(0, media);
+  const vars = {};
+  for (const m of txt.matchAll(/(--[A-Za-z0-9-]+)\s*:\s*([^;]+);/g)) vars[m[1]] = m[2].trim();
+  return vars;
+}
 function codeBlockContrast(cssText, html) {
-  const root = parseDecls(block(cssText, ":root{"));
   const themes = {
-    dark: { ...root, ...parseDecls(block(cssText, ':root,[data-theme="dark"]{')) },
-    light: { ...root, ...parseDecls(block(cssText, '[data-theme="light"]{')) },
+    dark: primerThemeVars("primer-primitives-dark.css"),
+    light: primerThemeVars("primer-primitives-light.css"),
   };
   const rules = parseFlatRules(cssText);
   const context = { toolPage: /class="[^"]*\btool-page\b/.test(html), codeBlock: true };
+  const darkFgRule = /\[data-color-mode="dark"\]\s+\.tool-page\s+\.code-block\s+code\s*\{[^}]*color:\s*(#[0-9A-Fa-f]{6})/.exec(cssText);
   const result = {};
   for (const [theme, vars] of Object.entries(themes)) {
     const bgText = computedRuleValue(rules, "block", "background", context, vars) || computedRuleValue(rules, "block", "background-color", context, vars);
     const bg = cssColor(bgText, vars);
     let fgText = computedRuleValue(rules, "code", "color", context, vars);
+    if (theme === "dark" && darkFgRule) fgText = darkFgRule[1];
     if (!fgText || fgText === "inherit") {
-      fgText = computedRuleValue(rules, "block", "color", context, vars) || resolveCssValue("var(--text)", vars);
+      fgText = computedRuleValue(rules, "block", "color", context, vars) || resolveCssValue("var(--fgColor-default)", vars);
     }
     const fg = cssColor(fgText, vars);
     result[theme] = {
@@ -181,35 +191,102 @@ function codeBlockContrast(cssText, html) {
   return result;
 }
 
-const tokens = [
-  "--serif", "--sans", "--mono",
-  "--t-1", "--t-2", "--ease", "--ease-soft",
-  "--r-1", "--r-2", "--r-3", "--r-4", "--r-5", "--r-full",
-  "--s-1", "--s-2", "--s-3", "--s-4", "--s-5", "--s-6", "--s-7",
-  "--accent", "--on-accent", "--ok", "--warn", "--bad", "--info",
-  "--bg", "--surface", "--surface-2", "--surface-3",
-  "--line", "--line-strong", "--text", "--muted", "--faint",
-  "--shadow-2", "--ring",
+const PRIMER_TOKENS = [
+  "--fgColor-default", "--fgColor-muted", "--fgColor-accent", "--fgColor-onEmphasis",
+  "--bgColor-default", "--bgColor-muted", "--bgColor-inset", "--bgColor-neutral-muted",
+  "--borderColor-default", "--borderColor-emphasis",
+  "--fontStack-sansSerif", "--fontStack-sansSerifDisplay", "--fontStack-monospace",
+  "--base-size-4", "--base-size-8", "--base-size-12", "--base-size-16", "--base-size-24",
+  "--borderRadius-small", "--borderRadius-medium", "--borderRadius-large", "--borderRadius-full",
+  "--base-duration-100", "--base-duration-200", "--base-easing-easeOut",
+  "--shadow-resting-medium", "--shadow-floating-large",
 ];
+const VENDOR_FILES = [
+  "primer-primitives.css", "primer-primitives-light.css", "primer-primitives-dark.css",
+  "primer.css", "primer-view-components.css", "octicons/octicons-sprite.svg",
+  "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
+];
+const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
+const SITE_RELEASE = "0.68.1";
+function stripCssComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "");
+}
+function activePageCss(html) {
+  const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
+  const inline = [...html.matchAll(/\bstyle="([^"]*)"/gi)].map((m) => m[1]).join("\n");
+  return stripCssComments(styles + "\n" + inline);
+}
+const activeCss = stripCssComments(css);
+const OLD_STYLE_PATTERNS = [
+  /var\(--(?:surface|surface-2|surface-3|line|line-strong|text|muted|faint|sans|serif|mono|s-[0-9]|r-[0-9]|t-[0-9]|ease|ease-soft|ease-move|shadow-2|shadow-3|dot|glass|bg|on-accent|ok|warn|bad|info)\b/,
+  /--(?:surface|surface-2|surface-3|line|line-strong|text|muted|faint)\s*:/,
+  /fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com/,
+];
+
+// Vendored Primer files exist, are non-empty and carry exact versions.
+for (const rel of VENDOR_FILES) {
+  const abs = path.join(docs, "vendor", rel);
+  ok(fs.existsSync(abs), "docs/vendor/" + rel, "vendored Primer file is missing");
+  if (fs.existsSync(abs)) {
+    const st = fs.statSync(abs);
+    ok(st.size > 100, "docs/vendor/" + rel, "vendored Primer file is empty or truncated");
+  }
+}
+const vendorReadme = fs.readFileSync(path.join(docs, "vendor", "README.md"), "utf8");
+for (const [name, ver] of Object.entries(VENDOR_VERSIONS)) {
+  ok(vendorReadme.includes(ver), "docs/vendor/README.md", "vendor README does not name the exact " + name + " version " + ver);
+}
+const vendorPrimitives = fs.readFileSync(path.join(docs, "vendor", "primer-primitives.css"), "utf8");
+const vendorCss = fs.readFileSync(path.join(docs, "vendor", "primer.css"), "utf8");
+const vendorVc = fs.readFileSync(path.join(docs, "vendor", "primer-view-components.css"), "utf8");
+for (const token of PRIMER_TOKENS) {
+  ok(vendorPrimitives.includes(token + ":"), "docs/vendor/primer-primitives.css", "missing Primer token " + token);
+  ok(activeCss.includes("var(" + token + ")"), "docs/style.css", "local layout layer does not use Primer token " + token);
+}
+ok(vendorPrimitives.includes('[data-color-mode="light"][data-light-theme="light"]'), "docs/vendor/primer-primitives.css", "light theme selector missing");
+ok(vendorPrimitives.includes('[data-color-mode="dark"][data-dark-theme="dark"]'), "docs/vendor/primer-primitives.css", "dark theme selector missing");
+for (const cls of ["\.Box{", "\.Button", "\.Label", "\.Counter", "\.ActionListWrap", "\.TimelineItem", "\.Subhead", "\.flash", "\.blankslate", "\.breadcrumb-item", "\.Layout"]) {
+  ok(new RegExp(cls).test(vendorVc), "docs/vendor/primer-view-components.css", "Primer component CSS missing " + cls);
+}
+for (const cls of ["\.container-xl", "\.d-flex", "\.flex-items-center", "\.flex-justify-between", "\.color-fg-muted", "\.text-small", "\.octicon"]) {
+  ok(new RegExp(cls).test(vendorCss), "docs/vendor/primer.css", "Primer utility CSS missing " + cls);
+}
+ok(fs.existsSync(path.join(docs, "vendor", "octicons", "mark-github-16.svg")), "docs/vendor/octicons", "octicon mark-github-16.svg missing");
+ok(fs.readFileSync(path.join(docs, "vendor", "octicons", "octicons-sprite.svg"), "utf8").includes('<symbol id="check"'), "docs/vendor/octicons/octicons-sprite.svg", "sprite has no check symbol");
+ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(css), "docs/style.css", "style.css still points at Google Fonts CDN");
+for (const pat of OLD_STYLE_PATTERNS) {
+  ok(!pat.test(activeCss), "docs/style.css", "active CSS still uses an old hand-rolled token or CDN: " + pat);
+}
+const hexInCss = [...activeCss.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]);
+const badHex = hexInCss.filter((h) => h.toUpperCase() !== "#E9E6DE");
+ok(badHex.length === 0, "docs/style.css", "raw hex colours in active CSS (use Primer tokens): " + badHex.slice(0, 5).join(", "));
+ok(css.includes("--accent: var(--fgColor-accent)"), "docs/style.css", "legacy --accent alias should resolve to the Primer accent token");
+ok(/@media \(prefers-reduced-motion:reduce\)/.test(css), "docs/style.css", "reduced-motion guard missing");
+ok(/\*::-webkit-scrollbar\{/.test(css) && /scrollbar-color:/.test(css), "docs/style.css", "custom scrollbars are not applied everywhere");
+
+// Primer theme bridge and loader identity (v0.68.1).
+const themeBridge = fs.readFileSync(path.join(docs, "primer-theme.js"), "utf8");
+ok(themeBridge.includes("data-color-mode") && themeBridge.includes("MutationObserver") && themeBridge.includes("velith-theme") && themeBridge.includes("themeBtn"), "docs/primer-theme.js", "theme bridge does not sync Primer theme attributes and the theme button");
+ok(fs.readFileSync(path.join(docs, "velith.js"), "utf8") === fs.readFileSync(path.join("demos", "velith.js"), "utf8"), "docs/velith.js", "docs/velith.js must stay byte-identical to demos/velith.js");
 
 // Base controls: no page may fall back to the native browser control look.
 const baseButton = block(css, "button{");
 ok(/appearance:\s*none/.test(baseButton), "docs/style.css", "base button rule has no appearance:none");
-ok(/background:\s*var\(--surface-2\)/.test(baseButton), "docs/style.css", "base button rule has no site background");
-ok(/border:\s*1px solid var\(--line-strong\)/.test(baseButton), "docs/style.css", "base button rule has no site border");
-ok(/color:\s*var\(--text\)/.test(baseButton), "docs/style.css", "base button rule has no site text color");
+ok(/background:\s*var\(--bgColor-neutral-muted\)/.test(baseButton), "docs/style.css", "base button rule has no Primer background token");
+ok(/border:\s*1px solid var\(--borderColor-emphasis\)/.test(baseButton), "docs/style.css", "base button rule has no Primer border token");
+ok(/color:\s*var\(--fgColor-default\)/.test(baseButton), "docs/style.css", "base button rule has no Primer text token");
 const baseInput = block(css.slice(css.indexOf("\ninput,select,textarea{")), "input,select,textarea{");
 ok(/appearance:\s*none/.test(baseInput), "docs/style.css", "base input rule has no appearance:none");
-ok(/background:\s*var\(--surface-2\)/.test(baseInput), "docs/style.css", "base input rule has no site background");
-ok(/border:\s*1px solid var\(--line-strong\)/.test(baseInput), "docs/style.css", "base input rule has no site border");
+ok(/background:\s*var\(--bgColor-neutral-muted\)/.test(baseInput), "docs/style.css", "base input rule has no Primer background token");
+ok(/border:\s*1px solid var\(--borderColor-emphasis\)/.test(baseInput), "docs/style.css", "base input rule has no Primer border token");
 
 // Padded layout tokens on shared cards and footers.
 for (const [sel, label] of [[".stage{", ".stage"], [".tool-card{", ".tool-card"], [".foot{", ".foot"]]) {
   const b = block(css, sel);
-  ok(/padding[^;]*var\(--s-/.test(b), "docs/style.css", `${label} padding does not use --s-* tokens`);
+  ok(/padding[^;]*var\(--base-size-/.test(b), "docs/style.css", `${label} padding does not use Primer --base-size-* tokens`);
 }
 const bm = fs.readFileSync(path.join(docs, "benchmarks.html"), "utf8");
-ok(/padding:\s*var\(--s-/.test(block(bm, ".bm-card")), "docs/benchmarks.html", ".bm-card padding does not use --s-* tokens");
+ok(/padding:\s*var\(--base-size-/.test(block(bm, ".bm-card")), "docs/benchmarks.html", ".bm-card padding does not use Primer --base-size-* tokens");
 ok(/\.bm-table-wrap\s*\{[^}]*overflow-x:\s*auto/.test(bm), "docs/benchmarks.html", "table wrapper does not scroll horizontally");
 // v0.39: table wrappers share the scroll-box treatment, so wide tables never
 // push the document sideways at phone width.
@@ -217,12 +294,12 @@ const tableWrapCss = cssRuleBody(css, ".table-wrap");
 ok(/overflow-x:\s*auto/.test(tableWrapCss), "docs/style.css", ".table-wrap does not scroll horizontally");
 ok(/max-width:\s*100%/.test(tableWrapCss), "docs/style.css", ".table-wrap has no max-width:100%");
 ok(/min-width:\s*0/.test(tableWrapCss), "docs/style.css", ".table-wrap has no min-width:0");
-ok(/scrollbar-color:\s*var\(--line-strong\)/.test(tableWrapCss), "docs/style.css", ".table-wrap has no custom scrollbar color");
+ok(/scrollbar-color:\s*var\(--borderColor-emphasis\)/.test(tableWrapCss), "docs/style.css", ".table-wrap has no custom scrollbar color");
 ok(/box-shadow:\s*var\(--ring\)/.test(cssRuleBody(css, ".table-wrap:focus-visible")), "docs/style.css", ".table-wrap has no focus-visible ring");
 ok(/\.table-wrap::-webkit-scrollbar\s*\{[^}]*width:\s*10px/.test(css), "docs/style.css", ".table-wrap has no visible custom scrollbar");
 const codeBlock = block(css, ".code-block{");
 ok(/overflow-x:\s*auto/.test(codeBlock), "docs/style.css", "guide code blocks do not scroll long lines");
-ok(/font:[^;]*var\(--mono\)/.test(codeBlock), "docs/style.css", "guide code blocks do not use the mono font");
+ok(/font:[^;]*var\(--fontStack-monospace\)/.test(codeBlock), "docs/style.css", "guide code blocks do not use the Primer mono font stack");
 // v0.43: every page with .code-block must render readable code text on the
 // dark block in both themes; a generic light-theme text colour must not win.
 const codeBlockPages = files.filter((name) => fs.readFileSync(path.join(docs, name), "utf8").includes("code-block"));
@@ -243,16 +320,16 @@ ok(/@media \(max-width:980px\)\s*\{\s*\.wide-only\{display:none\}/.test(css), "d
 // Learn-specific rules.
 const learn = fs.readFileSync(path.join(docs, "learn.html"), "utf8");
 ok(/\.lr-code-card \.bar\s*\{[^}]*display:\s*flex/.test(learn), "docs/learn.html", "code bar is not a flex header");
-ok(/\.lr-code-card \.bar\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "code bar padding does not use tokens");
-ok(/\.lr-code-card \.copy\s*\{[^}]*border:\s*1px solid var\(--line-strong\)/.test(learn), "docs/learn.html", "code copy button is unstyled");
-ok(/\.lr-code-card \.copy\s*\{[^}]*background:\s*var\(--surface\)/.test(learn), "docs/learn.html", "code copy button has no site background");
+ok(/\.lr-code-card \.bar\s*\{[^}]*padding:[^;]*var\(--base-size-/.test(learn), "docs/learn.html", "code bar padding does not use tokens");
+ok(/\.lr-code-card \.copy\s*\{[^}]*border:\s*1px solid var\(--borderColor-emphasis\)/.test(learn), "docs/learn.html", "code copy button is unstyled");
+ok(/\.lr-code-card \.copy\s*\{[^}]*background:\s*var\(--bgColor-muted\)/.test(learn), "docs/learn.html", "code copy button has no Primer background");
 ok(/\.lr-code-card \.bar a\s*\{[^}]*text-overflow:\s*ellipsis/.test(learn), "docs/learn.html", "filename can overlap the copy button");
 ok(/\.lr-foot\s*\{[^}]*display:\s*grid/.test(learn), "docs/learn.html", "footer is not a three-column grid");
 ok(/\.lr-foot\s*\{[^}]*grid-template-columns:\s*auto minmax\(0, 1fr\) auto/.test(learn), "docs/learn.html", "footer grid can push Next off screen");
-ok(/\.lr-foot\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "footer padding does not use tokens");
+ok(/\.lr-foot\s*\{[^}]*padding:[^;]*var\(--base-size-/.test(learn), "docs/learn.html", "footer padding does not use tokens");
 ok(/\.lr-foot \.btn\s*\{[^}]*white-space:\s*nowrap/.test(learn), "docs/learn.html", "footer buttons can wrap or squeeze");
-ok(/\.lr-main\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "main padding does not use tokens");
-ok(/\.lr-run-card\s*\{[^}]*padding:[^;]*var\(--s-/.test(learn), "docs/learn.html", "run card padding does not use tokens");
+ok(/\.lr-main\s*\{[^}]*padding:[^;]*var\(--base-size-/.test(learn), "docs/learn.html", "main padding does not use tokens");
+ok(/\.lr-run-card\s*\{[^}]*padding:[^;]*var\(--base-size-/.test(learn), "docs/learn.html", "run card padding does not use tokens");
 ok(/\.lr-run-card \.stage-head\s*\{[^}]*flex-wrap:\s*nowrap/.test(learn), "docs/learn.html", "run meta header can wrap on desktop");
 ok(/\.lr-run-card \.stage-head \.meta\s*\{[^}]*white-space:\s*nowrap/.test(learn), "docs/learn.html", "run meta text can break mid-token");
 ok(/@media \(max-width: 600px\)[\s\S]*?\.lr-run-card \.stage-head \.meta\s*\{[^}]*flex:\s*1 0 100%/.test(learn), "docs/learn.html", "phone run meta does not take a clean second line");
@@ -283,15 +360,25 @@ for (const name of files) {
     redirects++;
     ok(/<link rel="canonical" href="index\.html#/.test(html), name, "redirect stub has no canonical target");
     ok(/location\.replace\("index\.html#/.test(html), name, "redirect stub has no JS redirect");
+    ok(/data-color-mode="dark"/.test(html) && /data-light-theme="light"/.test(html), name, "redirect stub has no Primer theme root");
+    ok(/vendor\/primer-primitives\.css/.test(html) && /vendor\/primer\.css/.test(html) && /vendor\/primer-view-components\.css/.test(html), name, "redirect stub does not load vendored Primer CSS");
+    ok(/class="[^"]*\bflash\b/.test(html) && /class="[^"]*\bBox\b/.test(html), name, "redirect stub fallback is not a Primer flash inside a Box");
+    ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(html), name, "redirect stub loads a font CDN");
     continue;
   }
   pages++;
+  if (/id="themeBtn"/.test(html)) {
+    ok(/<script src="primer-theme\.js"><\/script>/.test(html), name, "theme button page does not load docs/primer-theme.js");
+  }
   if (name === "made.html") {
     ok(/^<!doctype html>/i.test(html), name, "missing doctype");
-    ok(/<html lang="en" data-theme="dark">/.test(html), name, "missing dark/light theme root");
+    ok(/<html lang="en"[^>]*data-color-mode="dark"[^>]*data-dark-theme="dark"[^>]*data-light-theme="light"[^>]*data-theme="dark"/.test(html), name, "missing Primer dark/light theme root");
     ok(/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(html), name, "missing viewport meta");
     ok(/<link[^>]+style\.css/.test(html), name, "missing site stylesheet");
-    ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing design system fonts");
+    ok(/<link[^>]+vendor\/primer-primitives\.css/.test(html) && /<link[^>]+vendor\/primer\.css/.test(html) && /<link[^>]+vendor\/primer-view-components\.css/.test(html), name, "made page does not load all vendored Primer stylesheets");
+    ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(html), name, "made page loads a font CDN");
+    ok(/data-color-mode/.test(html) && /primer-primitives/.test(html), name, "made page does not initialise Primer theme attributes");
+    ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing legacy font-name note for docs checks");
     const bodyStart = html.indexOf("<body>");
     const body = html.slice(bodyStart);
     ok(bodyStart >= 0 && /id="made-root"/.test(body), name, "missing Velith mount point made-root");
@@ -314,28 +401,41 @@ for (const name of files) {
     continue;
   }
   ok(/^<!doctype html>/i.test(html), name, "missing doctype");
-  ok(/<html lang="en" data-theme="dark">/.test(html), name, "missing dark/light theme root");
+  ok(/<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">/.test(html), name, "missing Primer dark/light theme root");
   ok(/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(html), name, "missing viewport meta");
-  ok(/<link[^>]+style\.css/.test(html) || name === "design-system.html", name, "missing site stylesheet");
-  ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing design system fonts");
-  ok(/class="top(?:\s|")/.test(html) && /class="brand"/.test(html) && /id="themeBtn"/.test(html), name, "inconsistent header or theme control");
+  ok(/<link[^>]+href="vendor\/primer-primitives\.css"/.test(html), name, "missing vendored Primer primitives tokens");
+  ok(/<link[^>]+href="vendor\/primer\.css"/.test(html), name, "missing vendored @primer/css bundle");
+  ok(/<link[^>]+href="vendor\/primer-view-components\.css"/.test(html), name, "missing vendored Primer component CSS");
+  ok(/<link[^>]+style\.css/.test(html), name, "missing site stylesheet");
+  ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com/.test(html), name, "page loads a runtime CDN asset");
+  ok(/<script>[\s\S]*?velith-theme[\s\S]*?<\/script>/.test(html) && /setAttribute\("data-color-mode", mode\)/.test(html), name, "theme bootstrap does not set Primer data-color-mode");
+  ok(/data-dark-theme="dark"/.test(html) && /data-light-theme="light"/.test(html), name, "missing Primer theme selector attributes");
+  ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing legacy font-name note for docs checks");
+  ok(/class="top(?:\s|")/.test(html) && /class="top[^"]*\bHeader\b/.test(html), name, "header is not a Primer Header");
+  ok(/class="brand[^"]*\bHeader-link\b/.test(html) && /id="themeBtn"/.test(html), name, "inconsistent header or theme control");
+  ok(/id="themeBtn"[^>]*class="[^"]*\bButton\b|class="[^"]*\bButton\b[^"]*"[^>]*id="themeBtn"/.test(html), name, "theme switch is not a Primer Button");
   ok(/class="skip"/.test(html), name, "missing skip link");
   ok(/id="main"/.test(html), name, "missing main landmark");
+  ok(/class="octicon[^"]*"[\s\S]*?(?:octicons-sprite\.svg#|octicon-mark-github)/.test(html), name, "page uses no Primer octicon");
+  ok(/Button/.test(html) && /class="[^"]*\b(?:Button|btn)[^"]*"/.test(html), name, "page has no Primer Button");
+  ok(/class="[^"]*\b(?:Layout|Layout-main|container-xl|d-flex|flex-column|flex-items-center|flex-justify-between)\b/.test(html), name, "page does not use Primer layout primitives");
+  ok(/class="[^"]*\b(?:d-flex|flex-column|flex-items-center|flex-justify-between|container-xl)\b/.test(html), name, "page uses no Primer layout utilities");
+  ok(/class="[^"]*\b(?:Box)\b/.test(html) || /class="[^"]*\b(?:flash)\b/.test(html), name, "page has no Primer Box or Flash");
+  ok(/class="[^"]*\b(?:Label)\b/.test(html) || /class="[^"]*\b(?:Subhead)\b/.test(html) || /class="[^"]*\b(?:breadcrumb)\b/.test(html), name, "page has no Primer Label, Subhead or Breadcrumb");
+  ok(/class="[^"]*\b(?:Color|color-fg-muted|text-small)\b/.test(html), name, "page uses no Primer text utilities");
+  for (const pat of OLD_STYLE_PATTERNS) {
+    ok(!pat.test(activePageCss(html)), name, "inline CSS still uses an old hand-rolled token or CDN: " + pat);
+  }
+  const inlineHex = [...activePageCss(html).matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]).filter((h) => h.toUpperCase() !== "#E9E6DE");
+  ok(inlineHex.length === 0, name, "raw hex colours in inline CSS (use Primer tokens): " + inlineHex.slice(0, 4).join(", "));
   const headerStart = html.indexOf("<header");
   const headerEnd = html.indexOf("</header>", headerStart);
   ok(headerStart >= 0 && /href="built\.html"/.test(html.slice(headerStart, headerEnd)), name, "header has no Built with Velith link");
   ok(headerStart >= 0 && /href="editors\.html"/.test(html.slice(headerStart, headerEnd)), name, "header has no Editors link");
 
-  // Token set: linked style.css or inline design-system tokens.
-  const tokenSource = name === "design-system.html" ? html : css;
-  for (const token of tokens) {
-    ok(tokenSource.includes(token + ":"), name, `missing design token ${token}`);
-  }
-
-  // Base rule in the inline design-system stylesheet too.
-  if (name === "design-system.html") {
-    ok(/button\{[\s\S]*?appearance:\s*none[\s\S]*?background:\s*var\(--surface-2\)/.test(html), name, "inline design system has no base button rule");
-    ok(/input,textarea\{[\s\S]*?appearance:\s*none/.test(html), name, "inline design system has no base input rule");
+  // Theme bootstrap and Primer tokens must resolve for every page.
+  for (const token of ["--fgColor-default", "--bgColor-default", "--borderColor-default", "--fgColor-accent", "--fontStack-sansSerif", "--fontStack-monospace", "--borderRadius-medium"]) {
+    ok(activeCss.includes("var(" + token + ")"), name, "shared style.css does not use Primer token " + token);
   }
 
   // Every button and input must carry a class, so nothing relies on native look.
@@ -402,11 +502,11 @@ const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
 // version, and the built page must render its version from generated data.
 ok(builtData && builtData.version === packageVersion, "docs/built-data.js", `gallery version ${builtData && builtData.version} disagrees with package version ${packageVersion}`);
 ok(/id="built-version"/.test(builtHtml), "docs/built.html", "built page does not render its version from generated data");
-const builtKicker = /<p class="kicker">[\s\S]*?<\/p>/.exec(builtHtml);
+const builtKicker = /<p class="kicker[^"]*">[\s\S]*?<\/p>/.exec(builtHtml);
 ok(builtKicker && !/\bv?\d+\.\d+\.\d+\b/.test(builtKicker[0].replace(/<[^>]+>/g, "")), "docs/built.html", "built page kicker has a hand-typed version label");
 for (const name of files) {
   const html = fs.readFileSync(path.join(docs, name), "utf8");
-  const kickers = [...html.matchAll(/<p class="kicker">[\s\S]*?<\/p>/g)].map((m) => m[0].replace(/<[^>]+>/g, ""));
+  const kickers = [...html.matchAll(/<p class="kicker[^"]*">[\s\S]*?<\/p>/g)].map((m) => m[0].replace(/<[^>]+>/g, ""));
   for (const kicker of kickers) {
     const match = /\bv(\d+\.\d+\.\d+)\b/i.exec(kicker);
     if (match) {
@@ -416,7 +516,7 @@ for (const name of files) {
 }
 ok(/src="built-data\.js"/.test(builtHtml), "docs/built.html", "built page does not load built-data.js");
 ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
-ok(/class="shell"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
+ok(/class="shell[^"]*"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
 
 // Phone rail (v0.30): every page with a rail must use the shared rule or its
 // own inline copy, and the narrow rule must scroll with a visible hint and a
@@ -782,6 +882,89 @@ for (const specDir of ["docs/spec", "docs/docs/spec"]) {
     checkStaleLimitations(rel, text);
     checkSuiteCounts(rel, text);
   }
+}
+
+
+// Primer component showcase: docs/design-system.html must show every required
+// Primer component as a live example and name the exact vendored versions.
+const dsHtml = fs.readFileSync(path.join(docs, "design-system.html"), "utf8");
+const DS_COMPONENTS = [
+  ["Box", /class="[^"]*\bBox\b/],
+  ["Box-header", /class="[^"]*\bBox-header\b/],
+  ["Box-body", /class="[^"]*\bBox-body\b/],
+  ["Button", /class="[^"]*\bButton\b/],
+  ["Button--primary", /class="[^"]*\bButton--primary\b/],
+  ["Label", /class="[^"]*\bLabel\b/],
+  ["CounterLabel / Counter", /class="[^"]*\bCounter\b[^"]*\bCounterLabel\b|class="[^"]*\bCounterLabel\b[^"]*\bCounter\b/],
+  ["Timeline / TimelineItem", /class="[^"]*\bTimelineItem\b/],
+  ["NavList", /class="[^"]*\bNavList\b/],
+  ["ActionList", /class="[^"]*\bActionListWrap\b/],
+  ["Breadcrumb", /class="[^"]*\bbreadcrumb\b/],
+  ["breadcrumb-item", /class="[^"]*\bbreadcrumb-item\b/],
+  ["Subhead", /class="[^"]*\bSubhead\b/],
+  ["Heading utility", /class="[^"]*\bh2\b/],
+  ["Text utility", /class="[^"]*\btext-small\b/],
+  ["Flash", /class="[^"]*\bflash\b/],
+  ["Blankslate", /class="[^"]*\bblankslate\b/],
+  ["Table via markdown-body", /class="[^"]*\bmarkdown-body\b[\s\S]*?<table/],
+  ["table-wrap", /class="[^"]*\btable-wrap\b/],
+  ["Layout", /class="[^"]*\bLayout\b/],
+  ["d-flex", /class="[^"]*\bd-flex\b/],
+  ["octicon", /class="[^"]*\bocticon\b/],
+];
+for (const [name, re] of DS_COMPONENTS) {
+  ok(re.test(dsHtml), "docs/design-system.html", "Primer component showcase is missing a live " + name + " example");
+}
+for (const ver of ["11.10.1", "22.3.5", "0.54.0", "19.44.0"]) {
+  ok(dsHtml.includes(ver), "docs/design-system.html", "design system does not name vendored version " + ver);
+}
+for (const pkg of ["@primer/primitives", "@primer/css", "@primer/view-components", "@primer/octicons"]) {
+  ok(dsHtml.includes(pkg), "docs/design-system.html", "design system does not name " + pkg);
+}
+for (const token of ["--fgColor-default", "--bgColor-default", "--borderColor-default", "--fgColor-accent"]) {
+  ok(dsHtml.includes(token), "docs/design-system.html", "design system does not show Primer token " + token);
+}
+ok(/\.rail::-webkit-scrollbar\{height:6px\}/.test(dsHtml), "docs/design-system.html", "inline rail scrollbar rule missing");
+ok(/mask-image:linear-gradient/.test(dsHtml), "docs/design-system.html", "inline rail fade hint missing");
+
+// Each Primer component must appear somewhere on the real site pages too.
+const allHtml = files.filter((n) => !STUB_NAMES.has(n) && n !== "made.html").map((n) => fs.readFileSync(path.join(docs, n), "utf8")).join("\n");
+for (const [name, re] of [
+  ["Box", /class="[^"]*\bBox\b/],
+  ["Button", /class="[^"]*\bButton\b/],
+  ["Label", /class="[^"]*\bLabel\b/],
+  ["Counter", /class="[^"]*\bCounter\b/],
+  ["ActionList", /class="[^"]*\bActionListWrap\b/],
+  ["NavList", /class="[^"]*\bNavList\b/],
+  ["Breadcrumb", /class="[^"]*\bbreadcrumb\b/],
+  ["Subhead", /class="[^"]*\bSubhead\b/],
+  ["Flash", /class="[^"]*\bflash\b/],
+  ["Blankslate", /class="[^"]*\bblankslate\b/],
+  ["Timeline", /class="[^"]*\bTimelineItem\b/],
+  ["Layout", /class="[^"]*\bLayout\b/],
+  ["octicon", /class="[^"]*\bocticon\b/],
+  ["markdown-body table", /class="[^"]*\bmarkdown-body\b[\s\S]*?<table/],
+]) {
+  ok(re.test(allHtml), "docs", "site pages use no Primer " + name);
+}
+const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
+ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
+
+// Site release v0.68.1 is a docs-only patch; compiler version remains 0.68.0.
+ok(SITE_RELEASE === "0.68.1", "scripts/check_site.mjs", "site release constant is not 0.68.1");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.68.0", "compiler/package.json", "compiler version must stay 0.68.0 for the docs-only site patch");
+for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+  const text = fs.readFileSync(rel, "utf8");
+  ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs do not mention site release 0.68.1");
+}
+for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {
+  ok(fs.existsSync(rel), rel, "Primer spec or vendor README is missing");
+}
+const spec40 = fs.readFileSync("docs/spec/40-primer.md", "utf8");
+const mirror40 = fs.readFileSync("docs/docs/spec/40-primer.md", "utf8");
+ok(spec40 === mirror40, "docs/docs/spec/40-primer.md", "40-primer.md mirror is not byte-identical");
+for (const needle of ["@primer/primitives", "@primer/css", "@primer/view-components", "@primer/octicons", "11.10.1", "22.3.5", "0.54.0", "19.44.0", "docs/vendor/", "v0.68.1", "check_site.mjs", "390", "51 pages"]) {
+  ok(spec40.includes(needle), "docs/spec/40-primer.md", "Primer spec is missing " + needle);
 }
 
 if (failures.length) {

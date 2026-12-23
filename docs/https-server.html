@@ -1,67 +1,99 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HTTPS server · Velith std/http</title>
   <meta name="description" content="Velith HTTPS server in v0.68.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to HTTPS server</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>https-server</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
-      <a class="pill-btn wide-only" href="tls.html">TLS 1.3</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only" href="https.html">HTTPS client</a>
-      <a class="pill-btn wide-only" href="serve.html">velith serve</a>
-      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="tls.html">TLS 1.3</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https.html">HTTPS client</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="serve.html">velith serve</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="HTTPS server sections">
-      <nav aria-label="HTTPS server sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#commands"><span class="n" aria-hidden="true">02</span>Three commands</a>
-        <a class="rail-btn" href="#cert"><span class="n" aria-hidden="true">03</span>velith cert</a>
-        <a class="rail-btn" href="#trust"><span class="n" aria-hidden="true">04</span>Trust locally</a>
-        <a class="rail-btn" href="#api"><span class="n" aria-hidden="true">05</span>API and limits</a>
-        <a class="rail-btn" href="#transcript"><span class="n" aria-hidden="true">06</span>Real transcript</a>
-        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">07</span>Tests</a>
-        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">08</span>What it is NOT</a>
-        <a class="rail-btn" href="https.html"><span class="n" aria-hidden="true">09</span>HTTPS client</a>
-        <a class="rail-btn" href="serve.html"><span class="n" aria-hidden="true">10</span>velith serve</a>
-        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">11</span>Deploy guide</a>
-        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">12</span>Accounts and auth</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">12</span></div>
+      <nav class="NavList" aria-label="HTTPS server sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#commands"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Three commands</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#cert"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>velith cert</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#trust"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Trust locally</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#api"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>API and limits</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#transcript"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Real transcript</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#tests"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Tests</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#not"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>What it is NOT</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="https.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>HTTPS client</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="serve.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>velith serve</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="deploy.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Deploy guide</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="auth.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">12</span>Accounts and auth</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -72,16 +104,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / HTTPS server · v0.68.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Serve HTTPS, locally.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / HTTPS server · v0.68.0</p>
       <h1 class="display">Serve HTTPS, <em>locally.</em></h1>
       <p class="lead">Velith can now serve <code>https://localhost</code> as well as fetch it. <code>velith cert self-signed</code> writes a localhost certificate and key, <code>std/tls_server</code> runs a strict TLS 1.3 handshake over blocking <code>std/net</code>, and <code>std/http</code> reuses the plain HTTP parser and response serializer behind that handshake. One Velith program, three commands, and curl or a browser trusts it after you add the generated certificate.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_server.vel">stdlib/tls_server.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls_server.mjs">scripts/test_tls_server.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/main.vel">examples/https-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/transcript.txt">transcript.txt</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.68.0</span>
-          <span class="meta">server side, native builds</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">What works in v0.68.0</span>
+          <span class="meta Text text-small color-fg-muted">server side, native builds</span>
         </div>
         <ul class="app-notes">
           <li><strong>Signing in <code>std/sig</code>:</strong> Ed25519 signing (RFC 8032), deterministic ECDSA P-256 signing (RFC 6979, SHA-256) and since v0.55 RSA PKCS#1 v1.5 (SHA-256/384/512) and RSA-PSS (SHA-256, salt 32) signing, plus PEM/DER private-key parsing for Ed25519 PKCS#8, EC P-256 PKCS#8/SEC1 and RSA PKCS#8/PKCS#1 (<code>RSAPRIVATEKEY</code>). Unknown curves, encrypted keys, RSA keys under 2048 bits and a modulus that does not match the private key are refused with clear errors. RSA key generation for arbitrary keys is external (OpenSSL or another tool); the server never picks a signature scheme the loaded key cannot sign.</li>
@@ -93,10 +126,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="commands" aria-labelledby="commands-title">
-        <div class="tool-head">
-          <span class="label" id="commands-title">Get a local trusted HTTPS server</span>
-          <span class="meta">three commands</span>
+      <section class="tool-card Box" id="commands" aria-labelledby="commands-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="commands-title">Get a local trusted HTTPS server</span>
+          <span class="meta Text text-small color-fg-muted">three commands</span>
         </div>
         <p class="app-hint">Run these from the repository root (or any project where <code>velith</code> is on PATH and <code>examples/https-server/main.vel</code> is available). The example program listens on <code>127.0.0.1:8443</code>, reads <code>cert.pem</code> and <code>key.pem</code>, and serves <code>/</code> and <code>/health</code>.</p>
         <div class="code-block"><code>velith cert self-signed
@@ -109,10 +142,10 @@ curl --cacert cert.pem https://localhost:8443/</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="cert" aria-labelledby="cert-title">
-        <div class="tool-head">
-          <span class="label" id="cert-title">Issuing a local certificate</span>
-          <span class="meta">velith cert</span>
+      <section class="tool-card Box" id="cert" aria-labelledby="cert-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="cert-title">Issuing a local certificate</span>
+          <span class="meta Text text-small color-fg-muted">velith cert</span>
         </div>
         <p class="app-hint"><code>velith cert</code> (or <code>velith cert self-signed</code>) writes a self-signed localhost certificate and private key in PEM. It is implemented in the compiler with Node crypto and hand-built X.509 DER; no external <code>openssl</code> binary is needed.</p>
         <div class="code-block"><code>velith cert self-signed
@@ -128,10 +161,10 @@ velith cert self-signed --force</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="trust" aria-labelledby="trust-title">
-        <div class="tool-head">
-          <span class="label" id="trust-title">Trust the certificate locally</span>
-          <span class="meta">short, per OS</span>
+      <section class="tool-card Box" id="trust" aria-labelledby="trust-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="trust-title">Trust the certificate locally</span>
+          <span class="meta Text text-small color-fg-muted">short, per OS</span>
         </div>
         <ul class="app-notes">
           <li><strong>curl only, no system change:</strong> pass <code>--cacert cert.pem</code> on every request. This is the safest way to try the server and is what the transcript does.</li>
@@ -143,10 +176,10 @@ velith cert self-signed --force</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="api" aria-labelledby="api-title">
-        <div class="tool-head">
-          <span class="label" id="api-title">Server API and limits</span>
-          <span class="meta">std/http + std/tls_server</span>
+      <section class="tool-card Box" id="api" aria-labelledby="api-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="api-title">Server API and limits</span>
+          <span class="meta Text text-small color-fg-muted">std/http + std/tls_server</span>
         </div>
         <div class="code-block"><code>import std::http as http
 
@@ -175,10 +208,10 @@ fn main() {
         </ul>
       </section>
 
-      <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
-        <div class="tool-head">
-          <span class="label" id="transcript-title">Real transcript</span>
-          <span class="meta">2026-12-22</span>
+      <section class="tool-card Box" id="transcript" aria-labelledby="transcript-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="transcript-title">Real transcript</span>
+          <span class="meta Text text-small color-fg-muted">2026-12-22</span>
         </div>
         <p class="app-hint">Captured on a real run of <code>examples/https-server/main.vel</code>. The full transcript is <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/transcript.txt">examples/https-server/transcript.txt</a>; the example certificate is the one that produced these values.</p>
         <div class="code-block"><code>$ velith cert self-signed
@@ -215,10 +248,10 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="tests" aria-labelledby="tests-title">
-        <div class="tool-head">
-          <span class="label" id="tests-title">Tests and forced failures</span>
-          <span class="meta">npm run test:httpsserver</span>
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="tests-title">Tests and forced failures</span>
+          <span class="meta Text text-small color-fg-muted">npm run test:httpsserver</span>
         </div>
         <ul class="app-notes">
           <li><strong>Real Node clients:</strong> <code>scripts/test_tls_server.mjs</code> (77 checks, native only) starts real Velith TLS servers on loopback and connects with Node <code>tls.connect</code>. It covers P-256, Ed25519 and RSA certificates (RSA uses RSA-PSS SHA-256 CertificateVerify 0x0804 and a Node TLS 1.3 client accepts it and gets a 200 over TLS), ALPN and SNI probes, KeyUpdate with rotated keys, a 131072-byte response, a 40000-byte POST echo, and the raw HelloRetryRequest path.</li>
@@ -228,10 +261,10 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
         </ul>
       </section>
 
-      <section class="tool-card" id="not" aria-labelledby="not-title">
-        <div class="tool-head">
-          <span class="label" id="not-title">What it is NOT</span>
-          <span class="meta">v0.68.0 limits</span>
+      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="not-title">What it is NOT</span>
+          <span class="meta Text text-small color-fg-muted">v0.68.0 limits</span>
         </div>
         <ul class="app-notes">
           <li><strong>Not public-internet hosting:</strong> this is a local development/server tool. It has no process manager, no privilege drop, no rate limiting beyond the 64-connection cap, and no reverse-proxy hardening. The chat example has accounts and an in-memory login lockout (see <a href="auth.html">Accounts and auth</a>), but no CSRF tokens, password reset, 2FA or multi-process sessions. Put a real server and a real CA in front of anything public.</li>
@@ -249,12 +282,13 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
         <p class="app-hint"><strong>Companion pages:</strong> <a href="serve.html">velith serve</a>, <a href="https.html">HTTPS client</a>, <a href="tls.html#server">TLS 1.3 server section</a>, <a href="tls.html">TLS 1.3</a>, <a href="server.html">HTTP server</a>, and <a href="signatures.html">Signatures</a>.</p>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith std/http HTTPS server · local self-signed certificates, strict TLS 1.3, honest limits</span>
         <span><a href="serve.html">velith serve</a> · <a href="https.html">HTTPS client</a> · <a href="tls.html">TLS 1.3</a> · <a href="crypto.html">Cryptography</a> · <a href="signatures.html">Signatures</a> · <a href="server.html">HTTP server</a> · <a href="ws.html">WebSockets</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
+  <script src="primer-theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

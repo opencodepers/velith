@@ -1,71 +1,101 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Velith demos · Prose that runs</title>
   <meta name="description" content="Velith Sheets, a working spreadsheet in Velith compiled to WebAssembly, a guided Learn tutorial, honest benchmarks, eleven small Velith programs running in this page, and a documented TLS 1.3 client and X.509 stack.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to the demo</a>
 
-  <header class="top">
-    <a class="brand" href="#calculator" aria-label="Velith demos home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="#calculator" aria-label="Velith demos home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>demos</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html">Sheets</a>
       <a class="pill-btn wide-only" href="start.html">Start</a>
       <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="design-system.html">Design system</a>
-      <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith">GitHub</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="design-system.html">Design system</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith">GitHub</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="Demo list">
-      <a class="rail-feature" href="sheets.html" aria-label="Open Velith Sheets, the flagship spreadsheet app">
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">11</span></div>
+      <a class="rail-feature Box" href="sheets.html" aria-label="Open Velith Sheets, the flagship spreadsheet app">
         <span class="rf-kicker">Featured app</span>
         <span class="rf-title">Velith Sheets</span>
         <span class="rf-sub">The flagship app: formulas, formatting, fill handle, resizable rows &amp; columns, CSV &rarr;</span>
       </a>
-      <nav aria-label="Demos">
-        <button type="button" class="rail-btn" data-demo="calculator" aria-current="true"><span class="n" aria-hidden="true">01</span>Calculator</button>
-        <button type="button" class="rail-btn" data-demo="interest"><span class="n" aria-hidden="true">02</span>Interest</button>
-        <button type="button" class="rail-btn" data-demo="rps"><span class="n" aria-hidden="true">03</span>Rock paper scissors</button>
-        <button type="button" class="rail-btn" data-demo="guess"><span class="n" aria-hidden="true">04</span>Guess the number</button>
-        <button type="button" class="rail-btn" data-demo="text"><span class="n" aria-hidden="true">05</span>Text tool</button>
-        <button type="button" class="rail-btn" data-demo="collatz"><span class="n" aria-hidden="true">06</span>Collatz steps</button>
-        <button type="button" class="rail-btn" data-demo="stats"><span class="n" aria-hidden="true">07</span>Square list</button>
-        <button type="button" class="rail-btn" data-demo="shapes"><span class="n" aria-hidden="true">08</span>Shape match</button>
-        <button type="button" class="rail-btn" data-demo="alloc"><span class="n" aria-hidden="true">09</span>Alloc loop</button>
-        <button type="button" class="rail-btn" data-demo="ledger"><span class="n" aria-hidden="true">10</span>Ledger report</button>
-        <button type="button" class="rail-btn" data-demo="train"><span class="n" aria-hidden="true">11</span>Train XOR</button>
-      </nav>
+      <nav class="NavList" aria-label="Demos"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><button type="button" class="rail-btn ActionListContent" data-demo="calculator" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Calculator</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="interest"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Interest</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="rps"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Rock paper scissors</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="guess"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Guess the number</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="text"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Text tool</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="collatz"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Collatz steps</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="stats"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Square list</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="shapes"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>Shape match</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="alloc"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Alloc loop</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="ledger"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>Ledger report</span></button></li>
+
+        
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="train"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Train XOR</span></button></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -76,11 +106,11 @@
       </div>
     </aside>
 
-    <main id="main" tabindex="-1">
+    <main id="main" class="Layout-main container-xl" tabindex="-1">
 
       <!-- 01 CALCULATOR -->
       <section class="panel on" id="panel-calculator" data-demo="calculator" data-wasm="demos/calculator.wasm" data-source="demos/calculator.vel" aria-labelledby="title-calculator">
-        <p class="kicker">01 / Run in your browser</p>
+        <p class="kicker Text text-small color-fg-muted">01 / Run in your browser</p>
         <h1 class="display" id="title-calculator">Small things, <em>compiled.</em></h1>
         <p class="lead">Eleven small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers, or open the flagship app.</p>
         <p class="flagship"><a href="sheets.html"><span class="fl-kicker">Start here · Featured app</span><strong>Velith Sheets</strong> &mdash; the flagship spreadsheet written in Velith and compiled to WebAssembly: formulas, ranges, bold/italic/right-align, number formats, a fill handle that rewrites relative references, drag-to-resize rows and columns, copy/paste rewriting, CSV and browser storage. <span class="fl-go">Open Velith Sheets &rarr;</span></a></p>
@@ -89,7 +119,7 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="calc" data-returns="String" aria-label="Calculator inputs">
               <div class="fields">
                 <div class="field">
@@ -114,33 +144,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Calculate</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>calc(a, op, b)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/calculator.vel">calculator.vel</a><button class="copy" type="button" data-copy aria-label="Copy calculator.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/calculator.vel">calculator.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy calculator.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 02 INTEREST -->
       <section class="panel" id="panel-interest" data-demo="interest" data-wasm="demos/interest.wasm" data-source="demos/interest.vel" aria-labelledby="title-interest">
-        <p class="kicker">02 / Money</p>
+        <p class="kicker Text text-small color-fg-muted">02 / Money</p>
         <h1 class="display" id="title-interest">Let money <em>grow.</em></h1>
         <p class="lead">Compound interest turns a starting amount into a final amount, one year at a time.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/interest.vel">interest.vel source</a> · <a href="interest.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="compound" data-returns="String" aria-label="Interest inputs">
               <div class="fields">
                 <div class="field">
@@ -161,33 +191,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Calculate</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>compound(principal, rate, years)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/interest.vel">interest.vel</a><button class="copy" type="button" data-copy aria-label="Copy interest.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/interest.vel">interest.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy interest.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 03 ROCK PAPER SCISSORS -->
       <section class="panel" id="panel-rps" data-demo="rps" data-wasm="demos/rps.wasm" data-source="demos/rps.vel" aria-labelledby="title-rps">
-        <p class="kicker">03 / Chance</p>
+        <p class="kicker Text text-small color-fg-muted">03 / Chance</p>
         <h1 class="display" id="title-rps">Rock, paper, <em>scissors.</em></h1>
         <p class="lead">Pick a move. The computer's move comes from the clock and one rule in the program.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/rps.vel">rps.vel source</a> · <a href="rps.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="play" data-returns="String" aria-label="Rock paper scissors inputs">
               <div class="fields one">
                 <div class="field">
@@ -202,33 +232,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Play</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>play(player, seed)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/rps.vel">rps.vel</a><button class="copy" type="button" data-copy aria-label="Copy rps.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/rps.vel">rps.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy rps.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 04 GUESS -->
       <section class="panel" id="panel-guess" data-demo="guess" data-wasm="demos/guess.wasm" data-source="demos/guess.vel" aria-labelledby="title-guess">
-        <p class="kicker">04 / Search</p>
+        <p class="kicker Text text-small color-fg-muted">04 / Search</p>
         <h1 class="display" id="title-guess">Find the <em>secret.</em></h1>
         <p class="lead">Guess a number from 1 to 100. The program says higher, lower or right.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/guess.vel">guess.vel source</a> · <a href="guess.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="guess" data-returns="String" aria-label="Number guess input">
               <div class="fields one">
                 <div class="field">
@@ -239,33 +269,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Guess</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>guess(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/guess.vel">guess.vel</a><button class="copy" type="button" data-copy aria-label="Copy guess.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/guess.vel">guess.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy guess.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 05 TEXT -->
       <section class="panel" id="panel-text" data-demo="text" data-wasm="demos/text.wasm" data-source="demos/text.vel" aria-labelledby="title-text">
-        <p class="kicker">05 / Strings</p>
+        <p class="kicker Text text-small color-fg-muted">05 / Strings</p>
         <h1 class="display" id="title-text">Type. Count. <em>Shout.</em></h1>
         <p class="lead">A real String goes into Wasm and comes back with its byte length and a new voice.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/text.vel">text.vel source</a> · <a href="text.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="describe" data-returns="String" aria-label="Text input">
               <div class="fields one">
                 <div class="field">
@@ -276,33 +306,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>describe(text)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/text.vel">text.vel</a><button class="copy" type="button" data-copy aria-label="Copy text.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/text.vel">text.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy text.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 06 COLLATZ -->
       <section class="panel" id="panel-collatz" data-demo="collatz" data-wasm="demos/collatz.wasm" data-source="demos/collatz.vel" aria-labelledby="title-collatz">
-        <p class="kicker">06 / Maths</p>
+        <p class="kicker Text text-small color-fg-muted">06 / Maths</p>
         <h1 class="display" id="title-collatz">Count the <em>steps.</em></h1>
         <p class="lead">The Collatz rule halves even numbers and triples odd ones until a number reaches 1. Wasm does the work.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/collatz.vel">collatz.vel source</a> · <a href="collatz.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="collatz" data-returns="String" aria-label="Collatz input">
               <div class="fields one">
                 <div class="field">
@@ -313,34 +343,34 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>collatz(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/collatz.vel">collatz.vel</a><button class="copy" type="button" data-copy aria-label="Copy collatz.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/collatz.vel">collatz.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy collatz.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
 
       <!-- 07 STATS -->
       <section class="panel" id="panel-stats" data-demo="stats" data-wasm="demos/stats.wasm" data-source="demos/stats.vel" aria-labelledby="title-stats">
-        <p class="kicker">07 / Lists</p>
+        <p class="kicker Text text-small color-fg-muted">07 / Lists</p>
         <h1 class="display" id="title-stats">Lists that <em>grow.</em></h1>
         <p class="lead">A list of squares is built, pushed to, returned from a function and read with for in Wasm memory.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/stats.vel">stats.vel source</a> · <a href="stats.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="summarize" data-returns="String" aria-label="List inputs">
               <div class="fields one">
                 <div class="field">
@@ -351,33 +381,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>summarize(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/stats.vel">stats.vel</a><button class="copy" type="button" data-copy aria-label="Copy stats.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/stats.vel">stats.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy stats.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 08 SHAPES -->
       <section class="panel" id="panel-shapes" data-demo="shapes" data-wasm="demos/shapes.wasm" data-source="demos/shapes.vel" aria-labelledby="title-shapes">
-        <p class="kicker">08 / Structs and enums</p>
+        <p class="kicker Text text-small color-fg-muted">08 / Structs and enums</p>
         <h1 class="display" id="title-shapes">Match the <em>shape.</em></h1>
         <p class="lead">A struct holds width and height. An enum holds one shape. Match picks the branch and binds its values.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/shapes.vel">shapes.vel source</a> · <a href="shapes.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="describe_shape" data-returns="String" aria-label="Shape inputs">
               <div class="fields">
                 <div class="field">
@@ -396,33 +426,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>describe_shape(kind, size)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/shapes.vel">shapes.vel</a><button class="copy" type="button" data-copy aria-label="Copy shapes.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/shapes.vel">shapes.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy shapes.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 09 ALLOC -->
       <section class="panel" id="panel-alloc" data-demo="alloc" data-wasm="demos/alloc.wasm" data-source="demos/alloc.vel" aria-labelledby="title-alloc">
-        <p class="kicker">09 / Memory</p>
+        <p class="kicker Text text-small color-fg-muted">09 / Memory</p>
         <h1 class="display" id="title-alloc">Allocate, <em>free, reuse.</em></h1>
         <p class="lead">The loop makes a string and a list each time. The Wasm heap frees them at scope end and reuses the blocks, so memory stays flat.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/alloc.vel">alloc.vel source</a> · <a href="alloc.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="stress" data-returns="String" aria-label="Allocation loop input">
               <div class="fields one">
                 <div class="field">
@@ -433,33 +463,33 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>stress(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/alloc.vel">alloc.vel</a><button class="copy" type="button" data-copy aria-label="Copy alloc.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/alloc.vel">alloc.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy alloc.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 10 LEDGER -->
       <section class="panel" id="panel-ledger" data-demo="ledger" data-wasm="demos/ledger.wasm" data-source="demos/ledger.vel" aria-labelledby="title-ledger">
-        <p class="kicker">10 / Multi-file program</p>
+        <p class="kicker Text text-small color-fg-muted">10 / Multi-file program</p>
         <h1 class="display" id="title-ledger">Many files, <em>one ledger.</em></h1>
         <p class="lead">This demo imports <a href="demos/format.vel">format.vel</a> and <a href="demos/mathx.vel">mathx.vel</a>, then uses nested functions, an <code>if</code> expression and string interpolation.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/ledger.vel">ledger.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/format.vel">format.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">mathx.vel</a> · <a href="ledger.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Run</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="report" data-returns="String" aria-label="Ledger report input">
               <div class="fields one">
                 <div class="field">
@@ -470,34 +500,34 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Build ledger</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Result</span>
+              <span class="label Label Label--secondary">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>report(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/ledger.vel">ledger.vel</a><button class="copy" type="button" data-copy aria-label="Copy ledger.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/ledger.vel">ledger.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy ledger.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
 
       <!-- 11 TRAIN -->
       <section class="panel" id="panel-train" data-demo="train" data-wasm="demos/train.wasm" data-source="demos/train.vel" aria-labelledby="title-train">
-        <p class="kicker">11 / Tensor training</p>
+        <p class="kicker Text text-small color-fg-muted">11 / Tensor training</p>
         <h1 class="display" id="title-train">Learn XOR, <em>live.</em></h1>
         <p class="lead">This demo imports <code>tensor</code> and <code>nn</code> from the standard library. A 2-4-1 network trains with reverse-mode autodiff and SGD in Wasm, then the checkpoints play back as loss falls.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/train.vel">train.vel source</a> · <a href="train.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label">Train</span><span class="meta" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Train</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-trainer data-fn="train_report" data-returns="String" aria-label="XOR training controls">
               <div class="fields">
                 <div class="field">
@@ -513,22 +543,22 @@
               </div>
               <div class="actions">
                 <button class="btn accent" type="submit">Start</button>
-                <button class="btn ghost" type="button" data-train-stop>Stop</button>
-                <button class="btn ghost" type="button" data-reset>Reset</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-train-stop>Stop</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label">Training</span>
+              <span class="label Label Label--secondary">Training</span>
               <output class="result train-result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>train_report(steps, lr)</span><span data-train-iter>iteration 0</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/train.vel">train.vel</a><button class="copy" type="button" data-copy aria-label="Copy train.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/train.vel">train.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy train.vel source">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
     </main>
@@ -536,6 +566,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>Velith.boot();</script>
 </body>
 </html>

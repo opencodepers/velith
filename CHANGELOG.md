@@ -7,6 +7,40 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.68.1] - 2026-12-23
+
+Documentation-site patch on top of v0.68.0: the public site under `docs/` is
+rebuilt on GitHub Primer. The compiler package version stays `0.68.0`; v0.68.1
+is a docs-only patch tag. The v0.66.0, v0.67.0 and v0.68.0 tags were taken by
+the language and WebGL releases that landed while this site work was in
+progress, so the site rebuild ships as the next patch instead of reusing
+v0.66.0.
+
+### Changed
+
+- **Primer everywhere:** vendored `@primer/primitives` 11.10.1,
+  `@primer/css` 22.3.5, `@primer/view-components` 0.54.0 and
+  `@primer/octicons` 19.44.0 under `docs/vendor/` with MIT licences, an
+  exact-version README and `build_vendor.mjs`; no runtime CDN and no build
+  step at page load.
+- **Tokens and themes:** all 51 pages use Primer functional tokens with
+  `data-color-mode` / `data-dark-theme` / `data-light-theme` plus the
+  persistent light/dark switch. `docs/velith.js` stays byte-identical to
+  `demos/velith.js`; `docs/primer-theme.js` bridges `data-theme` to Primer.
+- **Components and rail:** Box, Button, Label, Counter, Timeline, NavList,
+  ActionList, Breadcrumb, Subhead, Heading/Text utilities, Flash, Blankslate,
+  Table, layout primitives and octicons; the fixed side rail is a NavList.
+  The new `orbit.html`, `gl.html` and `glfield.html` pages from v0.66.0,
+  v0.67.0 and v0.68.0 get the same Primer treatment.
+- **Design system page:** `docs/design-system.html` is a live Primer
+  showcase with exact vendored versions and a retired-1.0 history note.
+- **Checks:** `scripts/check_site.mjs` demands Primer classes/tokens, rejects
+  active old hand-rolled styles and keeps 4,000+ checks; `scripts/check_demos.mjs`
+  stays green (1449 assertions).
+- **Spec and docs:** new `docs/spec/40-primer.md` plus byte-identical mirror,
+  DECISIONS D-0129/D-0130, README/PROGRESS/TASKS/docs lines, 390 px sweep
+  across all 51 pages and release assets `tar.gz`, `zip` and `SHA256SUMS`.
+
 ## [0.68.0] - 2026-12-23
 
 A small WebGL scene engine: textures, instanced drawing with an honest
