@@ -1,0 +1,593 @@
+// Velith standard library: DKIM signing and verification (v0.54).
+//
+// Pure Velith on C and Wasm. Supports only ed25519-sha256 (RFC 8463) with
+// relaxed/relaxed canonicalization (RFC 6376 section 3.4) and the simple
+// header set from, to, subject, date, message-id and (when present)
+// content-type. It does not do DNS lookups, RSA, ARC, or attestation.
+//
+// Signing input follows RFC 6376 section 3.7: each signed header canonicalized
+// and ending in CRLF, then the DKIM-Signature header with the b= value removed,
+// canonicalized, without a trailing CRLF. The SHA-256 digest of that input is
+// signed with the Ed25519 private seed (RFC 8463 section 3). The body hash is
+// base64(SHA-256(canonical body)); a relaxed empty body hashes the empty string.
+import std::crypto as c
+import std::sig as sig
+
+struct DkimMessage {
+    headers: List<String>,
+    body: String,
+}
+
+struct DkimKey {
+    domain: String,
+    selector: String,
+    seed: List<Int>,
+    public_key: List<Int>,
+}
+
+struct DkimTags {
+    ok: Bool,
+    a: String,
+    c: String,
+    d: String,
+    s: String,
+    h: String,
+    bh: String,
+    b: String,
+}
+
+struct DkimVerifyResult {
+    ok: Bool,
+    reason: String,
+    domain: String,
+    selector: String,
+}
+
+fn dkim_normalize_crlf(text: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        if ch == "\r" {
+            if i + 1 < len(text) && char_at(text, i + 1) == "\n" {
+                i = i + 1
+            }
+            out = out + "\r\n"
+        } else if ch == "\n" {
+            out = out + "\r\n"
+        } else {
+            out = out + ch
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn dkim_split_message(message: String) -> DkimMessage {
+    let msg = dkim_normalize_crlf(message)
+    var sep_at = -1
+    var i = 0
+    while i + 4 <= len(msg) {
+        if slice(msg, i, i + 4) == "\r\n\r\n" {
+            sep_at = i
+            i = len(msg)
+        } else {
+            i = i + 1
+        }
+    }
+    var raw_headers = msg
+    var body = ""
+    if sep_at >= 0 {
+        raw_headers = slice(msg, 0, sep_at)
+        body = slice(msg, sep_at + 4, len(msg))
+    }
+    var fields: List<String> = []
+    let lines = split(raw_headers, "\r\n")
+    var li = 0
+    while li < len(lines) {
+        let line = lines[li]
+        if len(line) > 0 {
+            let first = char_at(line, 0)
+            if (first == " " || first == "\t") && len(fields) > 0 {
+                let last = len(fields) - 1
+                let joined = fields[last] + "\r\n" + line
+                remove_at(fields, last)
+                insert(fields, last, joined)
+            } else {
+                push(fields, line)
+            }
+        }
+        li = li + 1
+    }
+    return DkimMessage { headers: fields, body: body }
+}
+
+fn dkim_header_colon(field: String) -> Int {
+    var i = 0
+    while i < len(field) {
+        if byte_at(field, i) == 58 {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn dkim_header_name(field: String) -> String {
+    let colon = dkim_header_colon(field)
+    if colon < 0 {
+        return ""
+    }
+    return lower(trim(slice(field, 0, colon)))
+}
+
+/// Relaxed header canonicalization: lowercase name, unfold, collapse WSP runs
+/// to one SP, drop WSP around the colon and at the end of the value.
+fn dkim_canon_header(field: String) -> String {
+    let colon = dkim_header_colon(field)
+    if colon < 0 {
+        return ""
+    }
+    let name = lower(trim(slice(field, 0, colon)))
+    var out = ""
+    var pending = false
+    var i = colon + 1
+    while i < len(field) {
+        let ch = char_at(field, i)
+        if ch == "\r" && i + 1 < len(field) && char_at(field, i + 1) == "\n" {
+            if i + 2 < len(field) && (char_at(field, i + 2) == " " || char_at(field, i + 2) == "\t") {
+                pending = true
+                i = i + 2
+            } else {
+                i = i + 2
+            }
+        } else if ch == " " || ch == "\t" {
+            pending = true
+            i = i + 1
+        } else {
+            if pending && len(out) > 0 {
+                out = out + " "
+            }
+            pending = false
+            out = out + ch
+            i = i + 1
+        }
+    }
+    return name + ":" + out
+}
+
+fn dkim_used_contains(used: List<Int>, index: Int) -> Bool {
+    var i = 0
+    while i < len(used) {
+        if used[i] == index {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Find the next unused header with this name, bottom-up as RFC 6376 5.4.2
+/// requires for repeated fields. Unique headers behave the same either way.
+fn dkim_find_header(fields: List<String>, name: String, used: List<Int>) -> Int {
+    let wanted = lower(trim(name))
+    var i = len(fields) - 1
+    while i >= 0 {
+        if !dkim_used_contains(used, i) && dkim_header_name(fields[i]) == wanted {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/// Relaxed body canonicalization: reduce WSP runs to one SP, remove trailing
+/// WSP, drop empty lines at the end. An empty/all-empty body becomes the empty
+/// string; any remaining body ends in one CRLF.
+fn dkim_canon_body_relaxed(body: String) -> String {
+    let normalized = dkim_normalize_crlf(body)
+    let lines = split(normalized, "\r\n")
+    var canon: List<String> = []
+    var i = 0
+    while i < len(lines) {
+        let raw = lines[i]
+        var out = ""
+        var pending = false
+        var j = 0
+        while j < len(raw) {
+            let ch = char_at(raw, j)
+            if ch == " " || ch == "\t" {
+                pending = true
+                j = j + 1
+            } else {
+                if pending {
+                    out = out + " "
+                    pending = false
+                }
+                out = out + ch
+                j = j + 1
+            }
+        }
+        push(canon, out)
+        i = i + 1
+    }
+    var end = len(canon)
+    while end > 0 && canon[end - 1] == "" {
+        end = end - 1
+    }
+    if end == 0 {
+        return ""
+    }
+    var result = ""
+    var k = 0
+    while k < end {
+        result = result + canon[k] + "\r\n"
+        k = k + 1
+    }
+    return result
+}
+
+fn dkim_body_hash_relaxed(body: String) -> String {
+    let canonical = dkim_canon_body_relaxed(body)
+    return c::base64_encode(c::sha256(c::bytes_from_string(canonical)))
+}
+
+fn dkim_join_headers(names: List<String>) -> String {
+    var out = ""
+    var i = 0
+    while i < len(names) {
+        if i > 0 {
+            out = out + ":"
+        }
+        out = out + names[i]
+        i = i + 1
+    }
+    return out
+}
+
+/// Parse a PKCS#8 Ed25519 key. Other key types (P-256, RSA) and bad PEM are
+/// rejected with clear errors; the private key is never logged.
+fn dkim_key_from_pem(pem: String) -> Result<DkimKey, String> {
+    let parsed = sig::parse_private_key_pem(pem)
+    if parsed.is_err() {
+        let message = match parsed {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("dkim: key file is not an Ed25519 private key: " + message)
+    }
+    let key = parsed.unwrap_or(sig::PrivateKey { kind: "", bytes: [], public_key: [] })
+    if key.kind != "ed25519" {
+        return Result::Err(
+            "dkim: key file must hold an Ed25519 PKCS#8 private key, got " + key.kind,
+        )
+    }
+    if len(key.bytes) != 32 {
+        return Result::Err("dkim: Ed25519 private seed must be 32 bytes")
+    }
+    return Result::Ok(
+        DkimKey { domain: "", selector: "", seed: key.bytes, public_key: key.public_key },
+    )
+}
+
+fn dkim_valid_tag_text(text: String) -> Bool {
+    var i = 0
+    while i < len(text) {
+        let code = byte_at(text, i)
+        if code == 13 || code == 10 || code == 59 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn dkim_valid_name(text: String) -> Bool {
+    if len(text) == 0 || len(text) > 253 {
+        return false
+    }
+    var i = 0
+    while i < len(text) {
+        let code = byte_at(text, i)
+        let ok = code >= 48 && code <= 57 || code >= 97 && code <= 122 || code >= 65 && code <= 90 ||
+            code == 45 ||
+            code == 46 ||
+            code == 95
+        if !ok {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+/// Sign a raw RFC 5322 message built by std/smtp. Returns the message with a
+/// DKIM-Signature header prepended. Refuses an empty domain/selector, invalid
+/// key material or a key that is not Ed25519.
+fn dkim_sign_message(
+    message: String,
+    domain: String,
+    selector: String,
+    key_pem: String,
+) -> Result<String, String> {
+    let clean_domain = lower(trim(domain))
+    let clean_selector = trim(selector)
+    if !dkim_valid_name(clean_domain) {
+        return Result::Err(
+            "dkim: signing domain is missing or invalid; set --dkim-domain or an --smtp-from address",
+        )
+    }
+    if !dkim_valid_name(clean_selector) {
+        return Result::Err("dkim: selector is missing or invalid")
+    }
+    let key_res = dkim_key_from_pem(key_pem)
+    if key_res.is_err() {
+        let message_err = match key_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message_err)
+    }
+    let key = key_res.unwrap_or(DkimKey { domain: "", selector: "", seed: [], public_key: [] })
+    let normalized = dkim_normalize_crlf(message)
+    let parsed = dkim_split_message(normalized)
+    let fields = parsed.headers
+    let body = parsed.body
+    let bh = dkim_body_hash_relaxed(body)
+    var names = ["from", "to", "subject", "date", "message-id"]
+    let has_content_type = dkim_find_header(fields, "content-type", []) >= 0
+    if has_content_type {
+        push(names, "content-type")
+    }
+    var used: List<Int> = []
+    var data = ""
+    var i = 0
+    while i < len(names) {
+        let idx = dkim_find_header(fields, names[i], used)
+        if idx >= 0 {
+            push(used, idx)
+            data = data + dkim_canon_header(fields[idx]) + "\r\n"
+        }
+        i = i + 1
+    }
+    let base_value = "DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=" + clean_domain +
+        "; s=" +
+        clean_selector +
+        "; h=" +
+        dkim_join_headers(names) +
+        "; bh=" +
+        bh +
+        "; b="
+    data = data + dkim_canon_header(base_value)
+    let digest = c::sha256(c::bytes_from_string(data))
+    let signed = sig::ed25519_sign(key.seed, digest)
+    if signed.is_err() {
+        let message_err = match signed {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("dkim: signing failed: " + message_err)
+    }
+    let signature = signed.unwrap_or([])
+    let sig_b64 = c::base64_encode(signature)
+    let header = base_value + sig_b64
+    return Result::Ok(header + "\r\n" + normalized)
+}
+
+fn dkim_split_tag_parts(value: String) -> List<String> {
+    var unfolded = ""
+    var i = 0
+    while i < len(value) {
+        let ch = char_at(value, i)
+        if ch == "\r" && i + 1 < len(value) && char_at(value, i + 1) == "\n" {
+            i = i + 2
+        } else if ch == "\n" {
+            i = i + 1
+        } else {
+            unfolded = unfolded + ch
+            i = i + 1
+        }
+    }
+    return split(unfolded, ";")
+}
+
+fn dkim_parse_tags(field: String) -> DkimTags {
+    let colon = dkim_header_colon(field)
+    var tags = DkimTags { ok: colon >= 0, a: "", c: "", d: "", s: "", h: "", bh: "", b: "" }
+    if colon < 0 {
+        return tags
+    }
+    let value = slice(field, colon + 1, len(field))
+    let parts = dkim_split_tag_parts(value)
+    var i = 0
+    while i < len(parts) {
+        let part = trim(parts[i])
+        if len(part) > 0 {
+            var eq = -1
+            var j = 0
+            while j < len(part) {
+                if byte_at(part, j) == 61 {
+                    eq = j
+                    j = len(part)
+                } else {
+                    j = j + 1
+                }
+            }
+            if eq < 0 {
+                tags.ok = false
+            } else {
+                let key = lower(trim(slice(part, 0, eq)))
+                let val = trim(slice(part, eq + 1, len(part)))
+                if key == "a" {
+                    tags.a = lower(val)
+                } else if key == "c" {
+                    tags.c = lower(val)
+                } else if key == "d" {
+                    tags.d = lower(val)
+                } else if key == "s" {
+                    tags.s = val
+                } else if key == "h" {
+                    tags.h = val
+                } else if key == "bh" {
+                    tags.bh = val
+                } else if key == "b" {
+                    tags.b = val
+                }
+            }
+        }
+        i = i + 1
+    }
+    return tags
+}
+
+fn dkim_strip_wsp(text: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        if ch != " " && ch != "\t" && ch != "\r" && ch != "\n" {
+            out = out + ch
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Return the raw DKIM-Signature field with the value of its b= tag removed.
+/// Our signer puts b= last; folded values with b= earlier are also handled by
+/// cutting to the next semicolon and keeping it.
+fn dkim_blank_b(field: String) -> String {
+    let colon = dkim_header_colon(field)
+    if colon < 0 {
+        return field
+    }
+    var pos = -1
+    var i = colon + 1
+    while i + 1 < len(field) {
+        if char_at(field, i) == "b" && char_at(field, i + 1) == "=" {
+            let prev_ok = i == colon + 1 || char_at(field, i - 1) == " " ||
+                char_at(field, i - 1) == "\t" ||
+                char_at(field, i - 1) == ";" ||
+                char_at(field, i - 1) == "\n"
+            let next_ok = i + 2 == len(field) || char_at(field, i + 2) != "h"
+            if prev_ok && next_ok {
+                pos = i
+            }
+        }
+        i = i + 1
+    }
+    if pos < 0 {
+        return field
+    }
+    var end = len(field)
+    var j = pos + 2
+    while j < len(field) {
+        if char_at(field, j) == ";" {
+            end = j
+            j = len(field)
+        } else {
+            j = j + 1
+        }
+    }
+    var prefix = slice(field, 0, pos + 2)
+    if end < len(field) {
+        prefix = prefix + slice(field, end, len(field))
+    }
+    // Drop trailing WSP after the empty b= value when b= was the last tag.
+    while len(prefix) > 0 &&
+        (char_at(prefix, len(prefix) - 1) == " " || char_at(prefix, len(prefix) - 1) == "\t") {
+        prefix = slice(prefix, 0, len(prefix) - 1)
+    }
+    return prefix
+}
+
+fn dkim_fail(reason: String, domain: String, selector: String) -> DkimVerifyResult {
+    return DkimVerifyResult { ok: false, reason: reason, domain: domain, selector: selector }
+}
+
+/// Verify a raw message with a base64 Ed25519 public key (the 32-byte p= value
+/// from the DNS TXT record). Returns pass/fail and a readable reason. This is
+/// a pure function used by tests; the chat server does not expose a route.
+fn dkim_verify_message(message: String, public_key_b64: String) -> DkimVerifyResult {
+    let parsed = dkim_split_message(message)
+    let fields = parsed.headers
+    var dkim_index = -1
+    let sig_fields = dkim_find_header(fields, "dkim-signature", [])
+    if sig_fields < 0 {
+        return dkim_fail("no_signature: message has no DKIM-Signature header", "", "")
+    }
+    dkim_index = sig_fields
+    let tags = dkim_parse_tags(fields[dkim_index])
+    if !tags.ok {
+        return dkim_fail("bad_signature_header: DKIM-Signature is not a tag list", tags.d, tags.s)
+    }
+    if tags.a != "ed25519-sha256" {
+        return dkim_fail(
+            "unsupported_algorithm: only ed25519-sha256 is supported, got " + tags.a,
+            tags.d,
+            tags.s,
+        )
+    }
+    if tags.c != "relaxed/relaxed" {
+        return dkim_fail(
+            "unsupported_canonicalization: only relaxed/relaxed is supported, got " + tags.c,
+            tags.d,
+            tags.s,
+        )
+    }
+    if !dkim_valid_name(tags.d) || !dkim_valid_name(tags.s) {
+        return dkim_fail("bad_signature_header: missing or invalid d= or s=", tags.d, tags.s)
+    }
+    if len(tags.h) == 0 || len(tags.bh) == 0 || len(tags.b) == 0 {
+        return dkim_fail("bad_signature_header: missing h=, bh= or b=", tags.d, tags.s)
+    }
+    let computed_bh = dkim_body_hash_relaxed(parsed.body)
+    if dkim_strip_wsp(tags.bh) != computed_bh {
+        return dkim_fail("bad_body_hash: body hash does not match", tags.d, tags.s)
+    }
+    let pub_res = c::base64_decode(dkim_strip_wsp(public_key_b64))
+    if pub_res.is_err() {
+        return dkim_fail("bad_key: public key is not valid base64", tags.d, tags.s)
+    }
+    let pubkey = pub_res.unwrap_or([])
+    if len(pubkey) != 32 {
+        return dkim_fail("bad_key: Ed25519 public key must be 32 bytes", tags.d, tags.s)
+    }
+    let sig_res = c::base64_decode(dkim_strip_wsp(tags.b))
+    if sig_res.is_err() {
+        return dkim_fail("bad_signature: signature is not valid base64", tags.d, tags.s)
+    }
+    let signature = sig_res.unwrap_or([])
+    if len(signature) != 64 {
+        return dkim_fail("bad_signature: Ed25519 signature must be 64 bytes", tags.d, tags.s)
+    }
+    let h_parts = split(tags.h, ":")
+    var used: List<Int> = []
+    var data = ""
+    var i = 0
+    while i < len(h_parts) {
+        let name = lower(trim(h_parts[i]))
+        if len(name) > 0 && name != "dkim-signature" {
+            let idx = dkim_find_header(fields, name, used)
+            if idx >= 0 {
+                push(used, idx)
+                data = data + dkim_canon_header(fields[idx]) + "\r\n"
+            }
+        }
+        i = i + 1
+    }
+    data = data + dkim_canon_header(dkim_blank_b(fields[dkim_index]))
+    let digest = c::sha256(c::bytes_from_string(data))
+    let verified = sig::ed25519_verify(pubkey, digest, signature)
+    if verified.is_err() {
+        let message_err = match verified {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return dkim_fail("bad_signature: " + message_err, tags.d, tags.s)
+    }
+    if !verified.unwrap_or(false) {
+        return dkim_fail("bad_signature: signature did not verify", tags.d, tags.s)
+    }
+    return DkimVerifyResult { ok: true, reason: "pass", domain: tags.d, selector: tags.s }
+}

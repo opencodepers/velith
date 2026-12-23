@@ -1,7 +1,7 @@
 # Install the Velith compiler from a release archive into $HOME\.velith\bin.
 # Windows (PowerShell 5.1 or newer). UNVERIFIED-WINDOWS: this script has not
 # been run on Windows yet; see docs/start.html.
-# Usage: powershell -ExecutionPolicy Bypass -File scripts\install.ps1 [-Version 0.53.0] [-Archive path.zip]
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\install.ps1 [-Version 0.54.0] [-Archive path.zip]
 # Set VELITH_VERSION or VELITH_ARCHIVE to override the defaults.
 
 param(
@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 if (-not $Version) {
-  if ($env:VELITH_VERSION) { $Version = $env:VELITH_VERSION } else { $Version = "0.53.0" }
+  if ($env:VELITH_VERSION) { $Version = $env:VELITH_VERSION } else { $Version = "0.54.0" }
 }
 if (-not $Archive) { $Archive = $env:VELITH_ARCHIVE }
 

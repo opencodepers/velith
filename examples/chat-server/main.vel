@@ -149,6 +149,13 @@ struct MailJob {
     smtp_code: Int,
 }
 
+struct SuppressionEntry {
+    email: String,
+    reason: String,
+    source: String,
+    created_at: Int,
+}
+
 struct SessionInfo {
     id: String,
     created_at: Int,
@@ -210,6 +217,10 @@ struct ChatState {
     breach_timeout_ms: List<Int>,
     allow_unverified_chat: List<Bool>,
     passkeys_path: List<String>,
+    suppression_path: List<String>,
+    dkim_key_path: List<String>,
+    dkim_domain: List<String>,
+    dkim_selector: List<String>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -3365,7 +3376,7 @@ fn admin_mailq_get(request: http::Request, state: ChatState) -> http::Response {
         from_int(failed) +
         " · total=" +
         from_int(len(jobs)) +
-        "</p>\n<ul class=\"admin-list\">"
+        "</p>\n<p><a href=\"/admin/suppression\">Suppression list</a></p>\n<ul class=\"admin-list\">"
     i = 0
     while i < len(jobs) {
         let j = jobs[i]
@@ -3473,6 +3484,97 @@ fn admin_mailq_retry_post(request: http::Request, state: ChatState) -> http::Res
 
 fn admin_mailq_drop_post(request: http::Request, state: ChatState) -> http::Response {
     return admin_mailq_action_post(request, state, "drop")
+}
+
+fn admin_suppression_get(request: http::Request, state: ChatState) -> http::Response {
+    let checked = require_admin(request, state, "suppression list")
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let entries = suppression_entries(state)
+    var body = "<p class=\"note\">Suppressed addresses in the local <code>suppression.json</code> file for this data directory. A permanent SMTP 5xx or a permanent delivery status notification adds an address; future sends skip it and queued jobs for it are dropped. Addresses are shown masked. Clearing an entry lets future sends try the address again. This list is local to one data directory and is not tamper-evident.</p>\n<p><a href=\"/admin/mailq\">Mail queue</a> · entries=" +
+        from_int(len(entries)) +
+        "</p>\n<ul class=\"admin-list\">"
+    if len(entries) == 0 {
+        body = body + "<li class=\"admin-item\">No suppressed addresses.</li>"
+    }
+    var i = 0
+    while i < len(entries) {
+        let e = entries[i]
+        let entry_id = suppression_id(e.email)
+        body = body + "<li class=\"admin-item\"><b>" + html_escape(mask_email(e.email)) +
+            "</b> · reason=" +
+            html_escape(e.reason) +
+            " · source=" +
+            html_escape(e.source) +
+            " · created_at=" +
+            from_int(e.created_at) +
+            "<form class=\"inline\" method=\"post\" action=\"/admin/suppression/clear\">" +
+            http::csrf_field("csrf_token", view.csrf) +
+            "<input type=\"hidden\" name=\"id\" value=\"" +
+            html_escape(entry_id) +
+            "\"><button type=\"submit\" class=\"danger\">Clear entry</button></form></li>"
+        i = i + 1
+    }
+    body = body + "</ul>"
+    return admin_sub_response("Suppression list", view.username, body, 200)
+}
+
+fn admin_suppression_clear_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "admin suppression clear")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let checked = require_admin(request, state, "suppression clear")
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let csrf = require_csrf(request, state, form, "admin suppression clear")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("id") != 1 {
+        return admin_sub_response(
+            "Suppression list",
+            view.username,
+            "<p>An entry id is required.</p>",
+            400,
+        )
+    }
+    let entry_id = trim(form.first("id"))
+    if !suppression_clear(state, entry_id, view.username) {
+        return admin_sub_response(
+            "Suppression list",
+            view.username,
+            "<p>No matching suppressed address.</p>",
+            404,
+        )
+    }
+    return redirect_response("/admin/suppression", "")
 }
 
 fn admin_2fa_reset_post(request: http::Request, state: ChatState) -> http::Response {
@@ -5090,6 +5192,252 @@ fn mailq_last_semicolon(text: String) -> Int {
     return -1
 }
 
+// ---- suppression list (<data>/suppression.json, locked, atomic) ----
+// Addresses that hard-bounced (permanent SMTP 5xx or a permanent DSN) are
+// recorded lowercased and skipped on future sends. The file is local to this
+// data directory; logs and audit entries show only masked addresses.
+fn suppression_lock(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.suppression_path[0] + ".lock", 2000)
+}
+
+fn suppression_id(email: String) -> String {
+    let digest = c::sha256_hex(lower(trim(email)))
+    return slice(digest, 0, 16)
+}
+
+fn suppression_json(entries: List<SuppressionEntry>) -> String {
+    var arr = json::array
+    var i = 0
+    while i < len(entries) {
+        let e = entries[i]
+        let item = json::set(json::object, "email", json::string(e.email))
+        let with_reason = json::set(item, "reason", json::string(e.reason))
+        let with_source = json::set(with_reason, "source", json::string(e.source))
+        let full = json::set(with_source, "created_at", json::integer(e.created_at))
+        arr = json::array_push(arr, full)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(1))
+    let full_doc = json::set(doc, "entries", arr)
+    return json::serialize(full_doc) + "\n"
+}
+
+fn suppression_save_unlocked(
+    state: ChatState,
+    entries: List<SuppressionEntry>,
+) -> Result<Bool, String> {
+    io::make_dir(state.data_dir)
+    let path = state.suppression_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, suppression_json(entries))
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    return Result::Ok(true)
+}
+
+fn suppression_load_unlocked(state: ChatState) -> Result<List<SuppressionEntry>, String> {
+    let path = state.suppression_path[0]
+    if !io::file_exists(path) {
+        return Result::Ok([])
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    let parsed = json::parse_text(read.unwrap_or(""))
+    if parsed.is_err() {
+        return Result::Err("suppression.json is not valid JSON")
+    }
+    let value = parsed.unwrap_or(json::null_value)
+    let rows = json_items(value, "entries")
+    var out: List<SuppressionEntry> = []
+    var i = 0
+    while i < len(rows) {
+        let email = lower(trim(json_string_field(rows[i], "email")))
+        if len(email) > 0 {
+            push(
+                out,
+                SuppressionEntry {
+                    email: email,
+                    reason: json_string_field(rows[i], "reason"),
+                    source: json_string_field(rows[i], "source"),
+                    created_at: json_int_field(rows[i], "created_at"),
+                },
+            )
+        }
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn suppression_entries(state: ChatState) -> List<SuppressionEntry> {
+    let locked = suppression_lock(state)
+    if locked.is_err() {
+        return []
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = suppression_load_unlocked(state)
+    io::unlock_file(fd)
+    if read.is_err() {
+        return []
+    }
+    return read.unwrap_or([])
+}
+
+fn suppression_has_email(entries: List<SuppressionEntry>, email: String) -> Bool {
+    let wanted = lower(trim(email))
+    var i = 0
+    while i < len(entries) {
+        if entries[i].email == wanted {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn suppression_is_suppressed(state: ChatState, email: String) -> Bool {
+    let entries = suppression_entries(state)
+    return suppression_has_email(entries, email)
+}
+
+fn suppression_add(state: ChatState, email: String, reason: String, source: String) -> Bool {
+    let addr = lower(trim(email))
+    if len(addr) == 0 {
+        return false
+    }
+    let locked = suppression_lock(state)
+    if locked.is_err() {
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = suppression_load_unlocked(state)
+    if read.is_err() {
+        io::unlock_file(fd)
+        return false
+    }
+    var entries = read.unwrap_or([])
+    let existing = suppression_has_email(entries, addr)
+    var saved = true
+    var short_reason = reason
+    if len(short_reason) > 120 {
+        short_reason = slice(short_reason, 0, 120)
+    }
+    if !existing {
+        push(
+            entries,
+            SuppressionEntry {
+                email: addr,
+                reason: short_reason,
+                source: source,
+                created_at: time::now_ms,
+            },
+        )
+        let write = suppression_save_unlocked(state, entries)
+        saved = write.is_ok()
+    }
+    io::unlock_file(fd)
+    if !existing && saved {
+        print(
+            "chat: address suppressed to=" + mask_email(addr) + " source=" + source + " reason=" +
+                short_reason,
+        )
+        audit_write(
+            state,
+            "address_suppressed",
+            "mailq",
+            mask_email(addr),
+            "source=" + source + " reason=" + short_reason,
+        )
+    }
+    return saved
+}
+
+fn suppression_clear(state: ChatState, id: String, actor: String) -> Bool {
+    let locked = suppression_lock(state)
+    if locked.is_err() {
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = suppression_load_unlocked(state)
+    if read.is_err() {
+        io::unlock_file(fd)
+        return false
+    }
+    var entries = read.unwrap_or([])
+    var found = -1
+    var i = 0
+    while i < len(entries) {
+        if suppression_id(entries[i].email) == id {
+            found = i
+            i = len(entries)
+        } else {
+            i = i + 1
+        }
+    }
+    var cleared_email = ""
+    var saved = true
+    if found >= 0 {
+        cleared_email = entries[found].email
+        remove_at(entries, found)
+        let write = suppression_save_unlocked(state, entries)
+        saved = write.is_ok()
+    }
+    io::unlock_file(fd)
+    if found < 0 || !saved {
+        return false
+    }
+    print("chat: suppression cleared id=" + id + " by=" + actor)
+    audit_write(state, "suppression_cleared", actor, mask_email(cleared_email), "id=" + id)
+    return true
+}
+
+fn mailq_deliver(
+    state: ChatState,
+    cfg: smtp::SmtpConfig,
+    msg: smtp::SmtpMessage,
+) -> Result<smtp::SmtpResult, smtp::SmtpError> {
+    let key_path = state.dkim_key_path[0]
+    if len(key_path) == 0 {
+        return smtp::smtp_send(cfg, msg)
+    }
+    if !io::file_exists(key_path) {
+        return Result::Err(
+            smtp::smtp_err("dkim", 0, false, "DKIM key file is missing: " + key_path),
+        )
+    }
+    let read = io::read_file(key_path)
+    if read.is_err() {
+        let message = match read {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(
+            smtp::smtp_err("dkim", 0, false, "DKIM key file is unreadable: " + message),
+        )
+    }
+    let key_pem = read.unwrap_or("")
+    return smtp::smtp_send_dkim(cfg, msg, key_pem, state.dkim_domain[0], state.dkim_selector[0])
+}
+
 /// Read the local bounce/DSN inbox (default <data>/bounce.log), mark matching
 /// queued jobs failed, then empty the inbox. A block needs Final-Recipient or
 /// Original-Recipient, Action: failed and a 5xx Status or Diagnostic-Code.
@@ -5117,6 +5465,7 @@ fn mailq_process_bounces_unlocked(state: ChatState, jobs: List<MailJob>) -> Bool
             let lines = split(block, "\n")
             var recipient = ""
             var status_code = 0
+            var permanent_dsn = false
             var reason = ""
             var li = 0
             while li < len(lines) {
@@ -5138,14 +5487,18 @@ fn mailq_process_bounces_unlocked(state: ChatState, jobs: List<MailJob>) -> Bool
                         reason = value
                     }
                     let parsed_code = mailq_parse_smtp_code(value)
-                    if status_code == 0 && parsed_code >= 500 {
+                    if status_code == 0 && parsed_code >= 500 && parsed_code < 600 {
                         status_code = parsed_code
+                        permanent_dsn = true
                     }
                 } else if starts_with(low_line, "status:") {
                     let value = mailq_after_colon(line)
                     let parsed_code = mailq_parse_smtp_code(value)
-                    if status_code == 0 && parsed_code >= 500 {
+                    if status_code == 0 && parsed_code >= 500 && parsed_code < 600 {
                         status_code = parsed_code
+                    }
+                    if starts_with(value, "5.") || starts_with(value, "5 ") {
+                        permanent_dsn = true
                     }
                     if len(reason) == 0 {
                         reason = value
@@ -5194,6 +5547,18 @@ fn mailq_process_bounces_unlocked(state: ChatState, jobs: List<MailJob>) -> Bool
                     }
                     ji = ji + 1
                 }
+                if permanent_dsn || status_code >= 500 && status_code < 600 {
+                    let ignored_suppression = suppression_add(
+                        state,
+                        recipient,
+                        if status_code >= 500 && status_code < 600 {
+                            "dsn " + from_int(status_code)
+                        } else {
+                            "dsn permanent"
+                        },
+                        "dsn",
+                    )
+                }
             }
         }
         b = b + 1
@@ -5230,6 +5595,12 @@ fn mailq_enqueue(state: ChatState, to: String, subject: String, body: String) ->
     }
     var jobs = read.unwrap_or([])
     let ignored_bounces = mailq_process_bounces_unlocked(state, jobs)
+    if suppression_is_suppressed(state, to) {
+        io::unlock_file(fd)
+        print("chat: mail skipped suppressed address to=" + mask_email(to) + " subject=" + subject)
+        audit_write(state, "mail_suppressed_skip", "mailq", mask_email(to), "stage=enqueue")
+        return false
+    }
     let now = time::now_ms
     if len(jobs) >= state.mail_max_jobs[0] ||
         mailq_total_bytes(jobs) + len(to) + len(subject) + len(body) > state.mail_max_bytes[0] {
@@ -5297,6 +5668,22 @@ fn mailq_flush(state: ChatState) -> Bool {
         }
         if job.status == "inflight" && job.lease_until > now {
             i = i + 1
+            continue
+        }
+        if suppression_is_suppressed(state, job.to) {
+            remove_at(jobs, i)
+            print(
+                "chat: mail queue dropped suppressed job id=" + job.id + " to=" + mask_email(job.to) +
+                    " reason=address is on the suppression list",
+            )
+            audit_write(
+                state,
+                "mail_suppressed_drop",
+                "mailq",
+                mask_email(job.to),
+                "id=" + job.id + " reason=suppressed",
+            )
+            changed = true
             continue
         }
         if job.status != "inflight" && job.next_attempt_at > now {
@@ -5375,7 +5762,7 @@ fn mailq_flush(state: ChatState) -> Bool {
         message_id: "",
         date: "",
     }
-    let sent = smtp::smtp_send(cfg, msg)
+    let sent = mailq_deliver(state, cfg, msg)
     let locked2 = mailq_lock(state)
     if locked2.is_err() {
         print("chat: mail queue result lock failed id=" + claimed.id)
@@ -5422,12 +5809,16 @@ fn mailq_flush(state: ChatState) -> Bool {
     }
     let retry_now = time::now_ms
     let attempts = current.attempts + 1
-    let error_text = smtp::smtp_error_text(e)
+    let dkim_failed = e.kind == "dkim"
+    var error_text = smtp::smtp_error_text(e)
+    if dkim_failed {
+        error_text = "dkim: " + e.message
+    }
     var short_error = error_text
     if len(short_error) > 200 {
         short_error = slice(short_error, 0, 200)
     }
-    let permanently_failed = !e.transient || attempts >= max_attempts
+    let permanently_failed = !e.transient || dkim_failed || attempts >= max_attempts
     var status = "pending"
     var next_at = retry_now + mail_backoff_delay(state.mail_retry_base_ms[0], attempts)
     var log_line = "chat: mail queue failed to " + mask_email(current.to) + " attempts=" +
@@ -5466,6 +5857,29 @@ fn mailq_flush(state: ChatState) -> Bool {
     )
     let saved_fail = mailq_save_unlocked(state, jobs2)
     io::unlock_file(fd2)
+    if dkim_failed {
+        print(
+            "chat: mail queue dkim signing failed id=" + current.id + " to=" +
+                mask_email(current.to) +
+                " error=" +
+                short_error,
+        )
+        audit_write(
+            state,
+            "dkim_sign_failed",
+            "mailq",
+            mask_email(current.to),
+            "id=" + current.id + " error=" + short_error,
+        )
+    }
+    if saved_fail.is_ok() && !dkim_failed && !e.transient && e.code >= 500 && e.code < 600 {
+        let ignored_suppression = suppression_add(
+            state,
+            current.to,
+            "smtp " + from_int(e.code),
+            "smtp",
+        )
+    }
     if saved_fail.is_err() {
         print("chat: mail queue save failed")
         return false
@@ -9344,6 +9758,36 @@ fn configured_mail(data_dir: String) -> smtp::SmtpConfig {
     }
 }
 
+fn configured_dkim_key_path() -> String {
+    var value = trim(arg_value("--dkim-key"))
+    if len(value) == 0 {
+        value = trim(io::env("VELITH_DKIM_KEY"))
+    }
+    return value
+}
+
+fn configured_dkim_domain(from_addr: String) -> String {
+    var value = trim(arg_value("--dkim-domain"))
+    if len(value) == 0 {
+        value = trim(io::env("VELITH_DKIM_DOMAIN"))
+    }
+    if len(value) > 0 {
+        return lower(value)
+    }
+    var at = -1
+    var i = 0
+    while i < len(from_addr) {
+        if byte_at(from_addr, i) == 64 {
+            at = i
+        }
+        i = i + 1
+    }
+    if at >= 0 && at + 1 < len(from_addr) {
+        return lower(trim(slice(from_addr, at + 1, len(from_addr))))
+    }
+    return ""
+}
+
 fn configured_base_url() -> String {
     var value = trim(arg_value("--base-url"))
     if len(value) == 0 {
@@ -9447,6 +9891,12 @@ fn main() {
         email_tokens: [],
         tokens_path: [data_dir + "/tokens.json"],
         passkeys_path: [data_dir + "/passkeys.json"],
+        suppression_path: [data_dir + "/suppression.json"],
+        dkim_key_path: [configured_dkim_key_path()],
+        dkim_domain: [configured_dkim_domain(mail_config.from)],
+        dkim_selector: [
+            lower(configured_string_flag("--dkim-selector", "VELITH_DKIM_SELECTOR", "velith")),
+        ],
         mailq_path: [data_dir + "/mailq.json"],
         audit_path: [data_dir + "/audit.jsonl"],
         mail_retry_base_ms: [
@@ -9625,6 +10075,12 @@ fn main() {
     fn admin_mailq_drop_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_mailq_drop_post(request, state))
     }
+    fn admin_suppression_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_suppression_get(request, state))
+    }
+    fn admin_suppression_clear_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_suppression_clear_post(request, state))
+    }
     fn admin_2fa_reset_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_2fa_reset_post(request, state))
     }
@@ -9737,6 +10193,8 @@ fn main() {
         s.route("GET", "/admin/mailq", admin_mailq_page)
         s.route("POST", "/admin/mailq/retry", admin_mailq_retry_submit)
         s.route("POST", "/admin/mailq/drop", admin_mailq_drop_submit)
+        s.route("GET", "/admin/suppression", admin_suppression_page)
+        s.route("POST", "/admin/suppression/clear", admin_suppression_clear_submit)
         s.route("POST", "/admin/2fa-reset", admin_2fa_reset_submit)
         s.route("POST", "/admin/role", admin_role_submit)
         s.route("GET", "/app.css", app_css_page)
@@ -9809,6 +10267,8 @@ fn main() {
     s.route("GET", "/admin/mailq", admin_mailq_page)
     s.route("POST", "/admin/mailq/retry", admin_mailq_retry_submit)
     s.route("POST", "/admin/mailq/drop", admin_mailq_drop_submit)
+    s.route("GET", "/admin/suppression", admin_suppression_page)
+    s.route("POST", "/admin/suppression/clear", admin_suppression_clear_submit)
     s.route("POST", "/admin/2fa-reset", admin_2fa_reset_submit)
     s.route("POST", "/admin/role", admin_role_submit)
     s.route("GET", "/app.css", app_css_page)
@@ -9883,7 +10343,7 @@ fn twofa_recovery_template() -> String {
 }
 
 fn admin_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no password reset and no email verification. The audit log and mail queue are local files that whoever owns the server files can edit, so they are not tamper-evident. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no password reset and no email verification. The audit log and mail queue are local files that whoever owns the server files can edit, so they are not tamper-evident. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {

@@ -3573,3 +3573,98 @@ Date: 2026-12-23. Status: accepted.
 
 Reason: the mailbox owner should learn about a takeover attempt even when
 the attacker has the password.
+
+## D-0094: DKIM uses ed25519-sha256 with relaxed/relaxed only
+
+Date: 2026-12-23. Status: accepted.
+
+- Outbound DKIM uses `v=1; a=ed25519-sha256; c=relaxed/relaxed` (RFC 6376,
+  RFC 8463) because Ed25519 signing already exists in `std/sig` and no RSA
+  signing primitive exists. The fixed signed header list is `from`, `to`,
+  `subject`, `date`, `message-id`, with `content-type` appended when present.
+- Relaxed body canonicalization handles trailing whitespace, interior
+  whitespace runs, trailing empty lines, empty-body SHA-256 and one final CRLF
+  for non-empty bodies. The signature covers the SHA-256 digest of the
+  canonical signed headers plus the canonical DKIM-Signature with `b=` emptied
+  and no trailing CRLF.
+- Honest limit: no RSA DKIM; receivers that only accept RSA keys will fail
+  verification.
+
+Reason: one well-tested algorithm that fits the existing crypto stack is better
+than a weak or half-implemented second one.
+
+## D-0095: DKIM key file, selector and DNS record
+
+Date: 2026-12-23. Status: accepted.
+
+- `velith dkim-key --domain <domain> [--selector velith] [--out dir]
+  [--key path] [--force]` computes an Ed25519 key with Node crypto, writes a
+  PKCS#8 PEM private key mode 600 (default `<out>/dkim.key`), and prints
+  `<selector>._domainkey.<domain>. IN TXT "v=DKIM1; k=ed25519; p=<base64>"`.
+- `p=` is the base64 of the bare 32-byte public key (RFC 8463), not SPKI DER.
+  Existing keys are never overwritten without `--force`. The private key is
+  never printed.
+- Chat flags and environment variables: `--dkim-key`/`VELITH_DKIM_KEY`,
+  `--dkim-domain`/`VELITH_DKIM_DOMAIN` (default: domain of `--smtp-from`),
+  `--dkim-selector`/`VELITH_DKIM_SELECTOR` (default `velith`).
+
+Reason: one command gives a user the exact key file and DNS record without
+extra tooling or dependencies.
+
+## D-0096: DKIM configuration fails closed
+
+Date: 2026-12-23. Status: accepted.
+
+- Signing turns on only when the DKIM key path is non-empty. At send time the
+  key is read and validated. A missing, unreadable, malformed or non-Ed25519
+  PKCS#8 key (for example P-256) refuses the send with a clear error.
+- The queued job is marked failed after one attempt (no endless retry), the
+  log line names the error and masks the recipient, and the audit log records
+  `dkim_sign_failed` with a masked address. No key material is logged.
+- Limitation: a broken key stops all outgoing mail until fixed or the key flag
+  is removed; that is the intended fail-closed behaviour.
+
+Reason: silently sending unsigned mail after signing was promised would hide a
+configuration or key compromise.
+
+## D-0097: Local suppression list for permanent failures
+
+Date: 2026-12-23. Status: accepted.
+
+- `<data>/suppression.json` is locked and atomically replaced like the mail
+  queue. Entries store lowercased address, reason, source and created time;
+  the id is the first 16 hex characters of SHA-256 of the lowercased address.
+- Only permanent SMTP 5xx failures and permanent DSNs (`Status: 5.x.x` or a
+  parsed 500-599 diagnostic) suppress. Transient SMTP 4xx and `4.x.x` DSNs
+  never suppress. A permanent DSN suppresses the recipient even when no queued
+  job matches.
+- Future sends are skipped at enqueue and logged/audited with a masked address;
+  queued jobs for suppressed addresses are dropped during flush with reason
+  `suppressed`. `suppression.json` holds raw addresses; logs, audit and admin
+  pages are masked.
+- Honest limit: the list is local to one data directory and is not shared
+  between servers.
+
+Reason: stop sending to addresses that already hard-bounced without
+suppressing temporary failures that should be retried.
+
+## D-0098: Admin suppression view/clear and deliverability documentation
+
+Date: 2026-12-23. Status: accepted.
+
+- `GET /admin/suppression` lists masked entries; `POST
+  /admin/suppression/clear` removes one entry by id with admin session, CSRF,
+  audit (`suppression_cleared`, masked target) and `303` back; unknown id
+  returns 404. Both routes are on plain and HTTPS tables and linked from
+  `/admin` and `/admin/mailq`.
+- `docs/email.html` gains a Deliverability section with exact DKIM, SPF and
+  DMARC DNS record shapes, key-generation and server commands, receiver
+  behaviour when records are missing, and an explicit UNVERIFIED note that no
+  real-provider or real-domain send was done here.
+- Honest limits stated in docs and tests: no RSA DKIM, no BIMI, no ARC, no
+  DMARC report parsing, suppression local to one data directory, audit chain
+  local with no remote anchor.
+
+Reason: admins need to recover an address after a mistaken bounce, and users
+need the exact records to publish without mistaking a local test for provider
+acceptance.
