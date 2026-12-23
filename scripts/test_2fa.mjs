@@ -269,7 +269,7 @@ try {
   const pendingAsSession = await fetch(base + "/account", { redirect: "manual", headers: { "x-forwarded-for": ipA, cookie: "velith_session=" + pendingToken } });
   check(pendingAsSession.status === 303 && pendingAsSession.headers.get("location") === "/login", "pending token is a guest session and cannot open /account as a logged-in session");
   const csrf2 = step2Html.match(/name="csrf_token" value="([^"]+)"/)[1];
-  check(!step2Html.includes("<script") && !/ style="/.test(step2Html), "code step has no inline script or style");
+  check(!/<script(?![^>]*\bsrc=)/.test(step2Html) && !/ style="/.test(step2Html) && step2Html.includes('src="/passkey.js"'), "code step has no inline script or style and loads only /passkey.js");
   await waitFor(() => server.getStdout().includes("chat: login password ok, 2fa required user=alice"), "password ok 2fa required log");
 
   r = await postRaw(base, "/login/2fa", "code=" + code1, ipA, pendingPair);

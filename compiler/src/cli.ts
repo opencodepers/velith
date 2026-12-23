@@ -20,6 +20,7 @@ import { createProject, isNewTemplate, templateListText } from "./new.ts";
 import { runTestFile } from "./test_runner.ts";
 import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
 import { runServe } from "./serve.ts";
+import { verifyAuditLog } from "./audit_verify.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
@@ -34,6 +35,7 @@ Usage:
   velith build --target wasm [file.vel] [-o <out.wasm>]
                                                   Build a WebAssembly module
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
+  velith audit-verify [--data <dir>]              Verify the audit log chain (default .velith-chat)
                                                   Serve static files over HTTP or HTTPS (native only)
   velith emit-c [file.vel]                        Print the generated C
   velith fmt [--check] [file|dir ...]             Format Velith files in place
@@ -127,6 +129,7 @@ interface Options {
   serveHost?: string;
   tls: boolean;
   indexName?: string;
+  auditDataDir?: string;
   noIndex: boolean;
   gzip: boolean;
   logRequests: boolean;
@@ -138,7 +141,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -154,6 +157,13 @@ function parseArgs(argv: string[]): Options {
     else if (a === "--pre") opts.pre = true;
     else if (a === "--skip-tests") opts.skipTests = true;
     else if (a === "--list") opts.list = true;
+    else if (a === "--data") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--data` needs a value", pos(), 6, "for example `--data .velith-chat`");
+      opts.auditDataDir = v;
+    } else if (a.startsWith("--data=")) {
+      opts.auditDataDir = a.slice("--data=".length);
+    }
     else if (a === "--wasm") opts.wasm = true;
     else if (a === "--no-wasm-fallback") opts.noWasmFallback = true;
     else if (a === "--force") opts.force = true;
@@ -315,7 +325,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -337,6 +347,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "info") return await runInfo(opts);
   if (opts.command === "cert") return runCert(opts);
   if (opts.command === "serve") return await runServeCommand(opts);
+  if (opts.command === "audit-verify") return runAuditVerifyCommand(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;
@@ -630,6 +641,21 @@ async function runServeCommand(opts: Options): Promise<number> {
   } catch (e) {
     return fail(e, null);
   }
+}
+
+function runAuditVerifyCommand(opts: Options): number {
+  if (opts.paths.length > 0) {
+    return fail(err("E0405", "`velith audit-verify` takes no positional arguments", pos(), 13, "use `--data <dir>` or the default data folder .velith-chat"), null);
+  }
+  const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
+  const result = verifyAuditLog(dataDir);
+  if (result.ok) {
+    process.stdout.write(`audit-verify: ${result.message} (${displayPath(dataDir)})\n`);
+    return 0;
+  }
+  const where = result.file !== undefined ? `${displayPath(result.file)}${result.line ? `:${result.line}` : ""}: ` : "";
+  process.stderr.write(`audit-verify: ${where}${result.message}\n`);
+  return 1;
 }
 
 function runCert(opts: Options): number {

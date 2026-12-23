@@ -216,7 +216,7 @@ test("v0.32 LSP completion lists the new stdlib modules and constants", () => {
 
 test("v0.32 money app, page and stdlib sources are present and documented", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.52.0");
+  assert.equal(pkg.version, "0.53.0");
   const builtText = read("docs/built-data.js");
   const built = JSON.parse(builtText.slice(builtText.indexOf("{"), builtText.lastIndexOf(";")));
   assert.equal(built.version, pkg.version);
