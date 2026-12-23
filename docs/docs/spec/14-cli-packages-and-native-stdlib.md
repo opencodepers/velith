@@ -285,7 +285,7 @@ mismatched moduli are refused.
   mismatched key type returns a typed error.
 
 Proof: `scripts/test_sig.mjs` (`npm run test:sig`, also in `npm test`) checks
-249 assertions on native and Wasm (124 outputs each) against RFC 8032, RFC
+321 assertions on native and Wasm (124 outputs each) against RFC 8032, RFC
 5903, RFC 6979, NIST CAVP, Node-generated RSA 2048/3072 keys, negative cases
 and the RFC 8448 section 3 CertificateVerify; timings are printed. RSA PKCS#1 SHA-384/512 are checked by `test_x509`. Not covered:
 certificate parsing and trust store (in `std/x509`), handshake wiring, signing,
@@ -508,7 +508,7 @@ asserts all 20 return 200 with correct JSON quickly (about 10 ms on the test
 machine), finishes the slow client and asserts its 200 answer, then opens 64
 idle clients and asserts the 65th request gets a JSON `503`. It stops the
 server with `SIGTERM` and asserts clean shutdown. The recorded run is
-`32 requests, 97 assertions, 0 failed` in `examples/server/transcript.txt`.
+`32 requests, 99 assertions, 0 failed` in `examples/server/transcript.txt`.
 `docs/server.html` shows the source, the transcript and these limits; it says
 plainly that GitHub Pages cannot host a server, so the page is a walkthrough,
 not a live demo.
@@ -710,7 +710,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   planned.
 - `std/io` is native CLI only except `io::args()`: the Wasm back end supports `args` through the `io_args` host import (v0.27); files, stdin and environment calls get E0401 with a clear message.
 - `std/net` and `std/http` are native only: `import std::net` compiles on Wasm, but any socket call (including `poll`, `read_bytes`, `write_all_bytes` and `interrupted`) and `std/http` use fail with E0401. v0.40 adds byte-safe `read_bytes(fd, max)` / `write_all_bytes(fd, bytes)` for TLS records; v0.43 adds `interrupted() -> Bool` for clean SIGINT/SIGTERM shutdown. Their limits are deliberate: single-threaded poll loop, bounded connections (64), a slowloris client can hold a slot until the idle timeout, no TLS in the plain server, no async syntax, keep-alive sequential requests by default since v0.43 (no pipelining; `server_once` restores one request per connection), no chunked request bodies, no WebSockets.
-- `std/tls_client` is native only (v0.40): a real TLS 1.3 client state machine over blocking `std/net` (ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished, application data, `close_notify`) offering only TLS 1.3, `TLS_AES_128_GCM_SHA256`, X25519 key_share, SNI for DNS names, ALPN `http/1.1` and schemes 0x0403/0x0807/0x0804/0x0401. Mandatory `std/x509` chain/hostname/validity checks against a caller PEM/DER trust store, `std/sig` CertificateVerify verification, fail-closed protocol checks, X25519 HRR handled and unsupported HRR groups/KeyUpdate refused. `npm run test:tlsclient` checks 152 assertions against real Node TLS 1.3 servers (native only, skips cleanly in Wasm-only runs); on Wasm TLS networking gives E0401. Limits: no public internet server tests yet, no `https://` in `std/http`, no CRL/OCSP, no P-384/P-521 or SHA-384/512 TLS schemes, no KeyUpdate rotation, no PSK/0-RTT, no client certificates, no IPv6 server_name, one blocking connection at a time, no AES-GCM usage limits. See `docs/tls.html#client`.
+- `std/tls_client` is native only (v0.40): a real TLS 1.3 client state machine over blocking `std/net` (ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished, application data, `close_notify`) offering only TLS 1.3, `TLS_AES_128_GCM_SHA256`, X25519 key_share, SNI for DNS names, ALPN `http/1.1` and schemes 0x0403/0x0807/0x0804/0x0401. Mandatory `std/x509` chain/hostname/validity checks against a caller PEM/DER trust store, `std/sig` CertificateVerify verification, fail-closed protocol checks, X25519 HRR handled and unsupported HRR groups/KeyUpdate refused. `npm run test:tlsclient` checks 252 assertions against real Node TLS 1.3 servers (native only, skips cleanly in Wasm-only runs); on Wasm TLS networking gives E0401. Limits: no public internet server tests yet, no `https://` in `std/http`, no CRL/OCSP, no P-384/P-521 or SHA-384/512 TLS schemes, no KeyUpdate rotation, no PSK/0-RTT, no client certificates, no IPv6 server_name, one blocking connection at a time, no AES-GCM usage limits. See `docs/tls.html#client`.
 - `std/crypto` is pure Velith on C and Wasm for SHA-256, HMAC-SHA256, constant-time compare, base64, hex, X25519, AES-128/256-GCM, HKDF-SHA256 and PBKDF2-HMAC-SHA256; `random_bytes` is native only (`/dev/urandom`, limit 1 MiB) and gives E0401 on Wasm while `import std::crypto` still compiles. Limits: primitives only (the TLS handshake layer is `std::tls`, signatures `std::sig`, certificates/trust store `std::x509`, live handshake wiring `std::tls_client`), no ChaCha20-Poly1305, no SHA-1, no Argon2/scrypt, no secure memory zeroing. Tested by `npm run test:crypto` (207 assertions) against published FIPS 180-4, RFC 4231, RFC 4648, RFC 7748, NIST SP 800-38D, RFC 5869 and RFC 7914 vectors; see `docs/crypto.html`.
 - `std/tls` is pure Velith on C and Wasm (no network) for the TLS 1.3 handshake layer: record layer with fail-closed sequence numbers and typed AEAD errors, SHA-256 key schedule, handshake message/extension codecs and transcript hash with HelloRetryRequest. Tested by `npm run test:tls` (181 assertions against RFC 8448 sections 3 and 5). Limits: no certificate parsing inside `std/tls`, no public-key signature verification inside `std/tls`, no trust store inside `std/tls`, no P-256 ECDH, PSK decode stub only, no KeyUpdate key rotation or AES-GCM usage limits, no sockets, no `https://` in `std/http`. The live client over `std/net` is `std/tls_client` v0.40. See `docs/tls.html`.
 - Path dependencies use local folders only.
@@ -902,7 +902,7 @@ pings every 2 s and closes idle clients with `1001` after 5 s. A Wasm build
 that attempts `wss://` fails with `E0401` naming `net::read_bytes` in
 `std/tls_client`. Docs page: `docs/ws.html`; chat app:
 `examples/chat-server/main.vel` and `docs/chat.html`. Tests:
-`scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 31 checks) with real
+`scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 51 checks) with real
 processes, raw frames and a generated certificate; self-signed certs are
 local only. Limits: no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, no
 origin check, single-threaded poll loop, no clustering, no auth/persistence,

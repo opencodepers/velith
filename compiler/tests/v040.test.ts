@@ -48,7 +48,7 @@ test("v0.40 tls_client module, byte-safe net builtins and Wasm E0401 are wired",
 
 test("v0.40 client interop script, transcript and docs are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.60.0");
+  assert.equal(pkg.version, "0.61.0");
   assert.equal(pkg.scripts["test:tlsclient"], "node ../scripts/test_tls_client.mjs");
   assert.match(pkg.scripts.test, /test_tls_client\.mjs/);
   assert.equal(pkg.scripts["test:x509"], "node ../scripts/test_x509.mjs");
@@ -86,11 +86,11 @@ test("v0.40 client interop script, transcript and docs are wired", () => {
   for (const page of ["docs/crypto.html", "docs/signatures.html"]) {
     const html = read(page);
     assert.ok(html.includes("std/tls_client"), `${page} mentions std/tls_client`);
-    assert.ok(html.includes("152"), `${page} mentions 152 checks`);
+    assert.ok(html.includes("252"), `${page} mentions 152 checks`);
     assert.ok(html.includes("std/http") && html.includes("https://"), `${page} keeps the honest HTTPS limit`);
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.60.0"), "built-data version is 0.48.0");
+  assert.ok(builtData.includes("0.61.0"), "built-data version is 0.48.0");
   assert.ok(builtData.includes("stdlib/tls_client.vel"), "built-data lists tls_client.vel");
   assert.ok(builtData.includes("live Node TLS 1.3 interop"), "built-data lists live interop feature");
 });
@@ -115,14 +115,14 @@ test("v0.40 release metadata, README, CHANGELOG, tracking and spec are wired", (
   assert.match(tasks, /v0\.40\.0 TLS 1\.3 client/);
   assert.ok(tasks.includes("Release v0.40.0"));
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-23 (v0.60.0)"));
+  assert.ok(progress.includes("Last update: 2026-12-23 (v0.61.0)"));
   assert.match(progress, /v0\.40\.0: real TLS 1\.3 client/);
   const decisions = read("DECISIONS.md");
   assert.match(decisions, /## D-0064: Real TLS 1\.3 client/);
   assert.ok(decisions.indexOf("## D-0064:") < decisions.indexOf("## D-0063:"));
   const spec06 = read("docs/spec/06-modules.md");
   assert.ok(spec06.includes("`std::tls_client`"), "spec 06 lists std::tls_client");
-  assert.ok(spec06.includes("152 checks"), "spec 06 lists interop checks");
+  assert.ok(spec06.includes("252 checks"), "spec 06 lists interop checks");
   const spec07 = read("docs/spec/07-toolchain.md");
   assert.ok(spec07.includes("stdlib/tls_client.vel") && spec07.includes("read_bytes"), "spec 07 lists client module and byte-safe net");
   const spec13 = read("docs/spec/13-apps-and-stdlib.md");

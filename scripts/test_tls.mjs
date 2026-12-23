@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // TLS 1.3 handshake layer test suite (v0.37).
 // Checks std::tls against RFC 8448 ("Example Handshake Traces for TLS 1.3"):
 // the simple 1-RTT handshake (section 3), the HelloRetryRequest handshake
@@ -787,6 +788,7 @@ for (const line of run.stdout.split("\n")) {
 }
 checks++;
 if (failures.length === 0) {
+  if (checks !== EXPECTED_SUITE_CHECKS["tls"]) { console.error(`tls: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["tls"]}`); process.exit(1); }
   console.log(`tls tests passed: ${checks} checks (RFC 8448 simple 1-RTT + HelloRetryRequest, records, key schedule, codecs, negative tests)`);
 } else {
   console.error(`tls tests failed: ${failures.length} of ${checks} checks`);

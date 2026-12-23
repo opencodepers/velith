@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // v0.51 operations tests: shared durable token store, durable mail queue with
 // retry, audit log, per-device sessions, admin 2FA reset, and role change.
 // Run from the repository root: node scripts/test_ops.mjs
@@ -645,6 +646,7 @@ try {
     console.log("audit rotation: single .1 file; checks=" + checks);
   }
 
+  if (checks !== EXPECTED_SUITE_CHECKS["ops"]) { console.error(`ops: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["ops"]}`); process.exit(1); }
   console.log(`ops: ${checks} checks; shared tokens, durable mail queue retry/restart/5xx/cap, audit log + admin page, per-device sessions + pending drop, admin 2FA reset + role change`);
 } finally {
   for (const s of servers) await stopChat(s).catch(() => {});

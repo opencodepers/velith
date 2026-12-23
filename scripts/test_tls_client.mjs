@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // Real TLS 1.3 client interop test (v0.40). Native only.
 // Starts real Node tls.createServer instances (TLS 1.3 only, ALPN http/1.1)
 // with fresh OpenSSL-generated RSA, ECDSA P-256 and Ed25519 certificate chains,
@@ -660,4 +661,5 @@ if (failures.length > 0) {
   for (const f of failures) console.error("  - " + f);
   process.exit(1);
 }
+if (checks !== EXPECTED_SUITE_CHECKS["tlsclient"]) { console.error(`tlsclient: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["tlsclient"]}`); process.exit(1); }
 console.log(`tls_client interop tests passed: ${checks} checks (real Node TLS 1.3 servers: RSA-PSS, ECDSA P-256, Ed25519, IPv4 SAN, DER trust store; failures: empty trust, wrong host, expired, TLS 1.2 refused, close mid-handshake, alert, tampered Certificate record, HRR P-256 success, HRR unsupported and already-offered groups, KeyUpdate and auto rekey; Wasm E0401)`);

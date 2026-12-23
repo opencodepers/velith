@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // v0.53 passkeys (WebAuthn), audit hash chain and email-change warning tests.
 // Run from the repository root: node scripts/test_passkeys.mjs
 //
@@ -752,6 +753,7 @@ try {
     check(o.status === 403 && /Verify your email/i.test(o.json.error), "unverified email cannot add a passkey: " + JSON.stringify(o.json));
   }
 
+  if (checks !== EXPECTED_SUITE_CHECKS["passkeys"]) { console.error(`passkeys: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["passkeys"]}`); process.exit(1); }
   console.log(`test_passkeys: ${checks} checks passed`);
 } catch (err) {
   console.error("test_passkeys: FAILED after " + checks + " checks");

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // Real TLS 1.3 server interop test (v0.42). Native only.
 // Runs a compiled Velith HTTPS server (std/http + std/tls_server) on loopback
 // and connects with real Node tls.connect clients. Covers P-256 and Ed25519
@@ -873,4 +874,5 @@ if (failures.length > 0) {
   for (const f of failures.slice(0, 30)) console.error("  - " + f);
   process.exit(1);
 }
+if (checks !== EXPECTED_SUITE_CHECKS["httpsserver"]) { console.error(`httpsserver: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["httpsserver"]}`); process.exit(1); }
 console.log(`tls_server interop tests passed: ${checks} checks, ${skipped} skipped (P-256, Ed25519, RSA, ALPN, SNI, 200, KeyUpdate, big body, HRR, plain HTTP, forced failures)`);

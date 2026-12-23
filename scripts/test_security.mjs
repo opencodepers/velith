@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // v0.48 security, shared rate limit and moderation tests.
 //   1. Security headers on every plain and HTTPS response (pages, static
 //      files, health and 404), CSP-compatible HTML (no inline script/style),
@@ -866,6 +867,7 @@ try {
     console.log("ws message limit: 10/10s per user shared across sockets; 11th gets error status=429 code=rate_limited with retry_after, connection stays open and refusal is logged");
   }
 
+  if (checks !== EXPECTED_SUITE_CHECKS["security"]) { console.error(`security: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["security"]}`); process.exit(1); }
   console.log(`security tests passed: ${checks} checks`);
 } finally {
   for (const server of servers) await killHard(server);

@@ -7,6 +7,81 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-23
+
+Fixed-size signed off-machine audit witness, witness inclusion proofs, server
+witness flags and `/healthz` fields, plus stale deploy/ops doc fixes and a
+shared documented check-count source. Existing v0.59/v0.60 anchor behavior and
+exit codes are unchanged.
+
+### Added
+
+- **Signed audit witness.** `velith audit-witness --data <dir> [--key <pem>]
+  [--out <file>] [--print] [--anchor <file>]` appends a fixed-order signed line
+  `version, kind, chain_id, seq, count, head, time, prev, root, pubkey, sig,
+  hash` to `<data>/audit-witness.jsonl` (or `--out`, the witness ledger target)
+  under `<file>.lock` with `flock`. `root` is the binary Merkle root over the
+  whole witnessed range (leaf = record hash, parent = SHA-256 of raw
+  `left || right`, odd last promoted), the v2 rule; `prev` chains the previous
+  witness `hash`; key resolution matches `audit-anchor` (`--key`,
+  `--anchor-key`, `VELITH_AUDIT_ANCHOR_KEY`). `--anchor <file>` limits the range
+  to the last anchor. Lines are padded with trailing JSON whitespace to a fixed
+  **768 bytes at 1,000, 100,000 and 1,000,000 records** (under 1 KB, identical
+  size).
+- **Witness verification.** `velith audit-verify --witness <file>
+  [--anchor-key <pem.pub>]` checks the local chain with the existing exit codes:
+  local count below witness `3` truncated, root/head/chain mismatch `4` diverged
+  with a message saying plainly that a witness alone cannot name the changed
+  record and pointing to a v2 anchor plus `audit-proof`, wrong key/bad signature
+  `5`, malformed/broken witness chain `6`; newer local records after the witness
+  are allowed and noted.
+- **Witness inclusion proofs.** `velith audit-proof --data <dir> --witness
+  <file> --record N [--anchor-key <pem.pub>]` prints `{version:1, kind:"witness",
+  record, leaf, count, siblings, root, witness_seq}` against the witness root
+  without any v2 anchor. `velith audit-verify --witness <file> --proof <file>
+  --record N` verifies one proof with no local log at all; tampered proof, wrong
+  record or wrong key are refused with exit 4/4/5 and malformed proof exits 6.
+  Siblings reveal only hashes on the needed path.
+- **Server witness integration.** `--audit-witness-dir <dir>` (env
+  `VELITH_AUDIT_WITNESS_DIR`) and `--audit-witness-key <pem>` (env
+  `VELITH_AUDIT_WITNESS_KEY`, falls back to the anchor key); when a witness dir
+  is set the server appends one witness line after each anchor it writes (no
+  startup witness without an anchor write). `/healthz` adds
+  `audit_last_witness_time` and `audit_last_witness_bytes`. Witness chains stay
+  valid with v1, v2 or mixed anchors.
+- **Shared documented counts and stale-doc rules.** `scripts/doc_counts.mjs`
+  is the shared source of `EXPECTED_SUITE_CHECKS`/`EXPECTED_NODE_TESTS`, read by
+  test scripts and `scripts/check_site.mjs`. `check_site` fails when a rendered
+  page names a stale `test:suite` count, or says "all record hashes" outside
+  clear v1-history wording. `docs/deploy.html`, `docs/ops.html` and spec mirrors
+  now describe server v2 anchors, `--audit-anchor-format v1|v2`,
+  `--audit-anchor-chunk-size N`, `/healthz` `audit_last_anchor_format` /
+  `audit_last_anchor_bytes`, witness flags/fields and a concrete cron/timer +
+  script copying the newest witness line off-machine (git or mail).
+- **Tests and docs.** `scripts/test_anchor.mjs` now runs **354 checks**
+  (all 178 existing checks retained) adding witness shape/order, 768-byte size,
+  `prev` chain/broken chain, first/middle/last edits, prefix truncation,
+  shorter prefix, deleted log, malformed lines, wrong key/bad signature,
+  first/middle/last and one-leaf proofs, tampered proof/wrong record/wrong key,
+  proof verify with no local log, mixed v1/v2 anchors with witnesses,
+  1,000/100,000/1,000,000 fixed-size measurement (768/768/768 bytes), and
+  server witness writing with `/healthz` fields moving for v1 and v2 servers.
+  New spec chapter 36 + mirror, `docs/anchors.html` witness section with field
+  table, size table, commands and limits, README/PROGRESS/TASKS/DECISIONS
+  D-0113/D-0114, rebuilt `docs/built-data.js`. Version 0.61.0.
+
+### Honest limits
+
+- A witness proves the log as of the time it was made; only an off-machine copy
+  defeats someone who can rewrite the data directory; a witness holder can
+  withhold it.
+- A witness solves the off-machine copy problem but **not localization**: one
+  Merkle root cannot name the changed record. A local v2 anchor plus
+  `audit-proof` localizes a record while staying local and grows by chunk
+  (105,392 bytes at 100,000 records); v1 anchors store every record hash and
+  grow linearly. No built-in remote upload, witness service, key rotation or
+  server timer anchor.
+
 ## [0.60.0] - 2026-12-23
 
 Compact Merkle-chunk audit anchors (format v2), portable inclusion proofs,

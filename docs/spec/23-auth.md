@@ -272,7 +272,7 @@ change revokes posting on an open socket.
 
 ## Tests
 
-- `npm --prefix compiler run test:auth` (203 checks): password vectors,
+- `npm --prefix compiler run test:auth` (205 checks): password vectors,
   tampered records, rehash, session tokens, CSRF tokens, lock-file API (held
   timeout and release), CSRF missing/wrong/cross-session/post-login rotation,
   signup charset and equal free/taken answers, XSS username rejection and
@@ -281,7 +281,7 @@ change revokes posting on an open socket.
   with accounts/sessions, two-process shared sessions (accepted, logout
   visible, 6 concurrent logins), lock-held fail-closed behavior and recovery,
   HTTP lockout, legacy record migration and escaped legacy username.
-- `test:persist` (42 checks) checks restart persistence including
+- `test:persist` (43 checks) checks restart persistence including
   `sessions.json`; `test:http` (99 assertions) checks `escape_html` and
   `csrf_field` in its probe; `test:ws` (51 checks) checks WebSocket Origin,
   cookies and slow-client handling.

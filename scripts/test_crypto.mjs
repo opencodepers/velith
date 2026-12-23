@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // Cryptography test suite (v0.35): checks std::crypto against published
 // FIPS 180-4 SHA-256 vectors, RFC 4231 HMAC-SHA256 test cases and RFC 4648
 // base64/hex vectors on native and Wasm, checks random_bytes from the OS,
@@ -460,4 +461,5 @@ if (failures.length > 0) {
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
+if (checks !== EXPECTED_SUITE_CHECKS["crypto"]) { console.error(`crypto: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["crypto"]}`); process.exit(1); }
 console.log(`crypto tests passed (${checks} assertions; SHA-256 FIPS 180-4, HMAC-SHA256 RFC 4231, base64/hex RFC 4648, X25519 RFC 7748, HKDF RFC 5869, PBKDF2 RFC 7914, AES-GCM NIST SP 800-38D, error cases, random_bytes, demo values).`);

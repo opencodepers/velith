@@ -235,4 +235,4 @@ and 29). Current limits that remain:
   headers. 60 checks.
 - `scripts/test_auth.mjs` updated for Argon2id default and PBKDF2 rehash
   (205 checks); `test_persist.mjs` updated for the Argon2id PHC record
-  (42 checks). `scripts/check_site.mjs` includes the table-squeeze rules.
+  (43 checks). `scripts/check_site.mjs` includes the table-squeeze rules.

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // Two-factor authentication HTTP flow tests (v0.49).
 //   1. Enrol: /account/2fa shows secret and a QR SVG; wrong confirm refused;
 //      right confirm enables 2FA, shows 10 recovery codes once and stores only
@@ -401,6 +402,7 @@ try {
   check(decryptSecret(keyHex2, bobMigrated.totp_secret, "bob") === bobSecret, "migrated secret decrypts with the new key file and account AAD");
   check(!server.getStdout().includes(keyHex2) && !server.getStdout().includes(bobSecret), "migration logs contain neither key nor secret");
 
+  if (checks !== EXPECTED_SUITE_CHECKS["2fa"]) { console.error(`2fa: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["2fa"]}`); process.exit(1); }
   console.log(`2fa: ${checks} checks; enrol, two-step login, replay refusal, single-use recovery, two-proof disable, shared lockout, clear logs, AES-256-GCM at rest and plaintext migration verified`);
 } finally {
   if (server) await killHard(server);

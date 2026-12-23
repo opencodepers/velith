@@ -4092,3 +4092,77 @@ not prove the record content is truthful or that the local log was not
 rewritten. It works only with v2 anchors. The anchor signature key and
 off-machine copy remain the root of trust, and a data-directory writer can
 still rewrite the local anchor unless a copy lives off-machine.
+
+## D-0113: Fixed-size signed audit witness for off-machine copy (v0.61.0)
+
+Date: 2026-12-23. Status: accepted. Spec in `docs/spec/36-audit-witness.md`.
+
+Context: v2 anchors are localizable but still grow (105,392 bytes at 100,000
+records), so operators do not keep an off-machine copy; a data-directory writer
+can rewrite the local anchor file. A second artifact is needed for cheap
+off-machine copy without changing anchors or the audit log.
+
+Decision: add `velith audit-witness --data <dir> [--key <pem>] [--out <file>]
+[--print] [--anchor <file>]`. It appends one signed line with fixed field order
+`version, kind, chain_id, seq, count, head, time, prev, root, pubkey, sig,
+hash`. `root` is the binary Merkle root over the record hashes of the whole
+witnessed range using the v2 rule (leaf = record hash, parent = SHA-256 over
+raw `left || right`, odd last promoted unchanged). `prev` chains each witness
+`hash`; lines append under `<file>.lock` with `flock` to
+`<data>/audit-witness.jsonl` or the `--out` target. Key resolution matches
+`audit-anchor` (`--key`, `--anchor-key`, `VELITH_AUDIT_ANCHOR_KEY`). `--anchor`
+limits the witnessed range to the last anchor. The JSON line is padded with
+trailing spaces (valid JSON whitespace, excluded from canonical signing) to a
+fixed **768 bytes**; measured at 1,000, 100,000 and 1,000,000 records it is
+768/768/768 bytes. `audit-verify --witness` uses the existing exit codes
+(3 truncated, 4 diverged with a message plainly saying a witness alone cannot
+name the changed record and pointing to a v2 anchor plus `audit-proof`, 5 wrong
+key/bad signature, 6 malformed/broken witness chain). `audit-proof --witness`
+creates an inclusion proof against the witness root and
+`audit-verify --witness --proof --record N` verifies it with no local log.
+`audit-proof` and `audit-verify` witness proofs reveal only path siblings.
+Server: `--audit-witness-dir`/`VELITH_AUDIT_WITNESS_DIR` and
+`--audit-witness-key`/`VELITH_AUDIT_WITNESS_KEY` (anchor-key fallback) write one
+witness after each server anchor, with `/healthz` `audit_last_witness_time` and
+`audit_last_witness_bytes`; witness chains stay valid with v1, v2 or mixed
+anchors.
+
+Reason: one root plus count/head/chain id fits in one git or email line at any
+log size; promoting odd nodes matches v2 exactly so the same Merkle
+implementation is used in Node and Velith; padding keeps the size identical as
+digits grow.
+
+Limits: a witness proves the log as of its creation time; only an off-machine
+copy defeats a data-directory rewriter; a witness holder can withhold; a single
+root cannot localize the changed record (v2 anchor + `audit-proof` localizes
+while local and grows by chunk, v1 stores every hash and grows linearly); no
+built-in remote upload, witness service, key rotation or server timer anchor.
+
+## D-0114: Shared documented suite counts and stale-anchor wording guard (v0.61.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `scripts/doc_counts.mjs` and
+`scripts/check_site.mjs`.
+
+Context: rendered docs had stale suite counts (for example `test:anchor` 88
+checks, email 83, persist 42, httpsserver 66, sig 249, tlsclient 152, http 97)
+and deploy/ops still described anchors as v1 with "all record hashes" and only
+the old `/healthz` fields. Hand-edited numbers go stale again on the next
+release.
+
+Decision: `scripts/doc_counts.mjs` exports `EXPECTED_SUITE_CHECKS` and
+`EXPECTED_NODE_TESTS`. Test scripts read it and fail if their final check count
+differs; `scripts/check_site.mjs` parses rendered HTML pages and both spec
+mirrors, pairs each `test:suite` with a nearby count and fails when it differs
+from the shared table, checks the anchors sweep count, rejects "all record
+hashes" unless the line clearly refers to v1/version 1/v0.59 history, and
+corrects stale deploy/ops text to v2 anchors, server flags and `/healthz`
+fields.
+
+Reason: one source of truth catches drift at `check_site` and at test time
+without manual number hunting; the v1-history allowance keeps legitimate
+historical explanations of v1 anchors.
+
+Limits: the heuristic pairs a suite token with the first count before the next
+suite token on the same line, so unusual prose layouts may need rewording;
+suite counts must be updated in `doc_counts.mjs` when a suite changes, which is
+the intended single edit.

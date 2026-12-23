@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { buildBuiltData, builtDataJs } from "./built_data.mjs";
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 
 const docs = "docs";
 const files = fs.readdirSync(docs).filter((f) => f.endsWith(".html")).sort();
@@ -720,6 +721,11 @@ const STALE_LIMITATION_RULES = [
     pattern: /tamper-evident/i,
     allow: (line) => /not[- ]tamper-evident|off-machine|without an? (off-machine )?anchor|no anchor|cannot detect/i.test(line),
   },
+  {
+    phrase: "all record hashes",
+    pattern: /all record hashes/i,
+    allow: (line) => /\bv1\b|\bversion 1\b|\bv0\.59/i.test(line),
+  },
 ];
 function checkStaleLimitations(name, text) {
   for (const rule of STALE_LIMITATION_RULES) {
@@ -728,14 +734,53 @@ function checkStaleLimitations(name, text) {
     ok(!bad, name, `stale phrase "${rule.phrase}" — rewrite it to state the current limit`);
   }
 }
+function checkSuiteCounts(name, text) {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const clean = lines[i].replace(/<[^>]+>/g, "");
+    const re = /test:([a-z0-9_]+)/gi;
+    let m;
+    while ((m = re.exec(clean)) !== null) {
+      const suite = m[1].toLowerCase();
+      const expected = EXPECTED_SUITE_CHECKS[suite];
+      if (expected === undefined) continue;
+      const tail = clean.slice(m.index + m[0].length);
+      const nextSuite = tail.search(/test:[a-z0-9_]+/i);
+      const window = nextSuite >= 0 ? tail.slice(0, nextSuite) : tail;
+      const count = window.match(/(\d+)\s*(?:checks?|assertions?)/i);
+      if (count) {
+        const documented = Number(count[1]);
+        ok(
+          documented === expected,
+          name,
+          `line ${i + 1}: stale count for test:${suite} — page says ${documented}, expected ${expected} (scripts/doc_counts.mjs)`,
+        );
+      }
+    }
+    const sweep = clean.match(/sweep\s*·\s*(\d+)\s*checks/i);
+    if (sweep) {
+      const documented = Number(sweep[1]);
+      ok(
+        documented === EXPECTED_SUITE_CHECKS.anchor,
+        name,
+        `line ${i + 1}: stale sweep count — page says ${documented}, expected test:anchor ${EXPECTED_SUITE_CHECKS.anchor} (scripts/doc_counts.mjs)`,
+      );
+    }
+  }
+}
 for (const name of files) {
-  checkStaleLimitations(name, fs.readFileSync(path.join(docs, name), "utf8"));
+  const text = fs.readFileSync(path.join(docs, name), "utf8");
+  checkStaleLimitations(name, text);
+  checkSuiteCounts(name, text);
 }
 for (const specDir of ["docs/spec", "docs/docs/spec"]) {
   const abs = path.join(root, specDir);
   if (!fs.existsSync(abs)) continue;
   for (const name of fs.readdirSync(abs).filter((f) => f.endsWith(".md")).sort()) {
-    checkStaleLimitations(path.join(specDir, name), fs.readFileSync(path.join(abs, name), "utf8"));
+    const text = fs.readFileSync(path.join(abs, name), "utf8");
+    const rel = path.join(specDir, name);
+    checkStaleLimitations(rel, text);
+    checkSuiteCounts(rel, text);
   }
 }
 

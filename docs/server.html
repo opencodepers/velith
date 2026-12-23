@@ -61,7 +61,7 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Native server · v0.60.0</p>
+      <p class="kicker">Docs / Native server · v0.61.0</p>
       <h1 class="display">A real server, <em>from stdlib.</em></h1>
       <p class="lead"><code>examples/server/main.vel</code> is a small in-memory todo JSON API written in Velith. It uses <code>std/net</code> for TCP sockets and <code>std/http</code> for HTTP/1.1 parsing, routing, responses and JSON. A real test builds it, starts it on a free port, makes actual HTTP requests, checks the JSON, a 404 and a 400, stalls a slow client while 20 parallel requests finish, then stops the process cleanly.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/server/main.vel">main.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/server/transcript.txt">transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_http.mjs">scripts/test_http.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/net.vel">stdlib/net.vel</a></p>
@@ -103,7 +103,7 @@ curl -s -X POST http://127.0.0.1:8080/todos -H 'content-type: application/json' 
 cd compiler
 npm run test:http</code></pre>
         </div>
-        <p class="app-hint">The test runs <code>velith build</code> on <code>examples/server</code> into a temporary folder, asks the operating system for a free port, starts the built binary with <code>PORT</code> set, sends real HTTP requests with Node's <code>fetch</code>, asserts JSON shapes, status codes and headers, opens a slow client that sends its request in pieces while 20 parallel requests finish, fills all 64 slots to check the JSON 503, and sends <code>SIGTERM</code> to stop the server. It ends with <code>HTTP test: 32 requests, 97 assertions, 0 failed</code>.</p>
+        <p class="app-hint">The test runs <code>velith build</code> on <code>examples/server</code> into a temporary folder, asks the operating system for a free port, starts the built binary with <code>PORT</code> set, sends real HTTP requests with Node's <code>fetch</code>, asserts JSON shapes, status codes and headers, opens a slow client that sends its request in pieces while 20 parallel requests finish, fills all 64 slots to check the JSON 503, and sends <code>SIGTERM</code> to stop the server. It ends with <code>HTTP test: 32 requests, 99 assertions, 0 failed</code>.</p>
       </section>
 
       <section class="tool-card" id="api" aria-labelledby="api-title">
@@ -244,7 +244,7 @@ npm run test:http</code></pre>
 {"error":"server busy: too many open connections"}
 
 &lt; cap test: 64 idle clients open; 65th request got HTTP/1.1 503 with JSON error
-HTTP test: 32 requests, 97 assertions, 0 failed</code></pre>
+HTTP test: 32 requests, 99 assertions, 0 failed</code></pre>
         </div>
         <p class="app-hint">The last GET after the bad requests proves the list stayed unchanged at two items. The slow-client and parallel-burst block proves a stalled client does not block the others, and the cap block proves the 65th connection gets a JSON 503. The transcript is written by <code>scripts/test_http.mjs</code> from the real responses; it is not typed by hand.</p>
       </section>

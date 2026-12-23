@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deploy a Velith server · nginx, systemd, Docker</title>
-  <meta name="description" content="Deploy an account-backed Velith chat server in v0.60.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
+  <meta name="description" content="Deploy an account-backed Velith chat server in v0.61.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -68,7 +68,7 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Deploy · v0.60.0</p>
+      <p class="kicker">Docs / Deploy · v0.61.0</p>
       <h1 class="display">From your terminal <em>to a server.</em></h1>
       <p class="lead">This guide shows three real ways to run the Velith chat server (<code>examples/chat-server/main.vel</code>) outside your laptop: a VPS with nginx and systemd, just the systemd service, or a Docker container. Every config file is in the repository under <code>deploy/</code>. The chat binary serves accounts too: signup, login, logout, an account page (change password, log out everywhere, delete account) and per-room membership. Accounts and memberships are in <code>users.json</code>; sessions and CSRF tokens are in <code>sessions.json</code> behind a file lock; chat history is an append-only <code>chat-log.jsonl</code>, with a small <code>chat-bus/</code> directory for fan-out between processes on one machine. Every state-changing form carries a hidden CSRF token, and rendered usernames, messages and rooms are HTML-escaped. The transcript below was captured from a real run with a <code>velith cert</code> certificate, curl over TLS, and a <code>wss://</code> client. nginx and Docker are not installed in the capture environment, so those rows are marked UNVERIFIED. Before exposing accounts publicly, read <a href="auth.html">Accounts and auth</a>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a></p>
@@ -335,40 +335,66 @@ WantedBy=timers.target
 
       <section class="tool-card" id="audit-anchors" aria-labelledby="audit-anchors-title">
         <div class="tool-head">
-          <span class="label" id="audit-anchors-title">Signed audit anchors and off-machine copy (v0.59)</span>
-          <span class="meta">--audit-anchor-every · cron/git/scp witness</span>
+          <span class="label" id="audit-anchors-title">Signed audit anchors, v2 chunks and off-machine witness (v0.61)</span>
+          <span class="meta">--audit-anchor-every · --audit-witness-dir · cron/timer</span>
         </div>
-        <p class="app-hint">The audit log is hash-chained and the server can now sign checkpoints of it with Ed25519. Start it with <code>--audit-anchor-every &lt;n&gt;</code> (env <code>VELITH_AUDIT_ANCHOR_EVERY</code>, default <code>0</code> = off), <code>--audit-anchor-key /etc/velith/audit-anchor.pem</code> (or <code>--anchor-key</code> / <code>VELITH_AUDIT_ANCHOR_KEY</code>) and optionally <code>--audit-anchor-dir &lt;dir&gt;</code> (default the same <code>--data</code>). Every N audit writes it appends a signed v1 anchor line (sequence, record count, head hash, chain id, timestamp, all record hashes, <code>prev</code> chaining each anchor, line <code>hash</code> and Ed25519 <code>sig</code>) to <code>&lt;anchor-dir&gt;/audit-anchors.jsonl</code> under a flock lock. <code>/healthz</code> adds <code>audit_anchors</code>, <code>audit_last_anchor_seq</code> and <code>audit_last_anchor_time</code>; <code>/admin</code> adds an Audit anchor section with the last anchor and verification result. An unreadable key logs once and the server keeps serving without anchoring.</p>
-        <p class="app-hint"><strong>The local anchor file is not enough on its own.</strong> An attacker who can write the data directory can also rewrite or delete <code>audit-anchors.jsonl</code> there. Copy each new anchor line somewhere the server process cannot write, then verify against that copy: <code>velith audit-verify --data /var/lib/velith-chat --anchor /path/to/offmachine/anchors.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem</code>, or paste one line's hash and count into <code>--anchor-hash &lt;hex&gt; --anchor-seq &lt;N&gt;</code>. Exit codes: <code>0</code> ok, <code>1</code> local chain invalid, <code>2</code> no anchor (internal consistency only), <code>3</code> truncated, <code>4</code> diverged at record N, <code>5</code> signature or wrong public key, <code>6</code> malformed anchor or broken anchor chain.</p>
+        <p class="app-hint">The audit log is hash-chained and the server can sign checkpoints with Ed25519. Start it with <code>--audit-anchor-every &lt;n&gt;</code> (env <code>VELITH_AUDIT_ANCHOR_EVERY</code>, default <code>0</code> = off), <code>--audit-anchor-key /etc/velith/audit-anchor.pem</code> (or <code>--anchor-key</code> / <code>VELITH_AUDIT_ANCHOR_KEY</code>) and optionally <code>--audit-anchor-dir &lt;dir&gt;</code> (default the same <code>--data</code>). <code>--audit-anchor-format v1|v2</code> (env <code>VELITH_AUDIT_ANCHOR_FORMAT</code>, default <code>v2</code>) selects the anchor format and <code>--audit-anchor-chunk-size N</code> (env <code>VELITH_AUDIT_ANCHOR_CHUNK_SIZE</code>, default <code>64</code>, allowed <code>16/32/64/128/256</code>) selects the v2 chunk size. Every N audit writes the server appends a signed line to <code>&lt;anchor-dir&gt;/audit-anchors.jsonl</code> under a lock: v2 by default (<code>chain_id, seq, count, head, time, prev, chunk_size, chunks, root, pubkey, sig, hash</code>, no <code>hashes</code>) or v1 with <code>--audit-anchor-format v1</code> (which stores every record hash). <code>/healthz</code> adds <code>audit_anchors</code>, <code>audit_last_anchor_seq</code>, <code>audit_last_anchor_time</code>, <code>audit_last_anchor_format</code> and <code>audit_last_anchor_bytes</code>; <code>/admin</code> adds an Audit anchor section with the last anchor and verification result. An unreadable key logs once and the server keeps serving without anchoring.</p>
+        <p class="app-hint"><strong>Small off-machine witness.</strong> A v2 anchor is compacted by chunks but still grows (105,392 bytes for 100,000 records), so it is awkward to mail or commit every hour. Add <code>--audit-witness-dir &lt;dir&gt;</code> (env <code>VELITH_AUDIT_WITNESS_DIR</code>) and optionally <code>--audit-witness-key &lt;pem&gt;</code> (env <code>VELITH_AUDIT_WITNESS_KEY</code>; falls back to the anchor key). Each time the server writes an anchor it also appends one signed witness line to <code>&lt;witness-dir&gt;/audit-witness.jsonl</code>; the fixed field order is <code>version, kind, chain_id, seq, count, head, time, prev, root, pubkey, sig, hash</code>, where <code>root</code> is the same binary Merkle root over all record hashes of the anchored range that v2 uses. The line is padded with trailing JSON whitespace to a fixed <strong>768 bytes</strong> at 1,000, 100,000 and 1,000,000 records, so it fits in one git line or email line. <code>/healthz</code> adds <code>audit_last_witness_time</code> and <code>audit_last_witness_bytes</code> (0 when no witness exists). The witness chain stays valid when anchors are v1 or v2 or mixed.</p>
+        <p class="app-hint"><strong>The local anchor or witness file is not enough on its own.</strong> An attacker who can write the data directory can also rewrite or delete <code>audit-anchors.jsonl</code> or <code>audit-witness.jsonl</code> there. Copy each new witness line (or anchor line) somewhere the server process cannot write, then verify against that copy: <code>velith audit-verify --data /var/lib/velith-chat --witness /path/to/offmachine/witness.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem</code>, or <code>--anchor /path/to/offmachine/anchors.jsonl</code>, or paste one line's hash and count into <code>--anchor-hash &lt;hex&gt; --anchor-seq &lt;N&gt;</code>. Exit codes: <code>0</code> ok, <code>1</code> local chain invalid, <code>2</code> no anchor, <code>3</code> truncated, <code>4</code> diverged (a witness root mismatch plainly says the witness alone cannot name the changed record and points to a v2 anchor plus <code>audit-proof</code>), <code>5</code> signature or wrong public key, <code>6</code> malformed anchor/witness or broken chain.</p>
+        <p class="app-hint"><strong>Localize the changed record.</strong> When a witness says the log diverged, use a local v2 anchor and <code>velith audit-proof --data /var/lib/velith-chat --anchor /tmp/v2-anchor.jsonl --record N</code> (or <code>--witness &lt;file&gt;</code>) to build one record's inclusion proof. Anyone with the anchor or witness and its public key can verify that proof without the local log: <code>velith audit-verify --witness &lt;file&gt; --proof &lt;file&gt; --record N --anchor-key &lt;pem.pub&gt;</code> (or <code>--anchor &lt;v2&gt; --proof</code>). Proofs reveal only sibling hashes on the path, never other record hashes.</p>
         <div class="code-block"><code># Create an Ed25519 key pair once; keep the private key off the server if possible
 openssl genpkey -algorithm ED25519 -out /etc/velith/audit-anchor.pem
 openssl pkey -in /etc/velith/audit-anchor.pem -pubout -out /etc/velith/audit-anchor.pub.pem
 chmod 600 /etc/velith/audit-anchor.pem
 
-# Option A: cron as the service user appends a checkpoint to a root-owned off-machine copy
-*/10 * * * * velith audit-anchor --data /var/lib/velith-chat \
-  --key /etc/velith/audit-anchor.pem --print \
-  | sudo -u audit-witness tee -a /var/backups/velith-audit/anchors.jsonl &gt;/dev/null
+# Server flags: v2 anchors by default plus a fixed-size witness line per anchor
+#   --audit-anchor-every 1 --audit-anchor-format v2 --audit-anchor-chunk-size 64 \
+#   --audit-anchor-key /etc/velith/audit-anchor.pem \
+#   --audit-witness-dir /var/lib/velith-chat/witness
 
-# Option B: cron commits the newest anchor line to a separate git witness repo and pushes it
-line=$(velith audit-anchor --data /var/lib/velith-chat \
-  --key /etc/velith/audit-anchor.pem --print)
-cd /srv/velith-audit-witness &amp;&amp; printf '%s\n' "$line" &gt;&gt; anchors.jsonl \
-  &amp;&amp; git add anchors.jsonl \
-  &amp;&amp; git commit -m "velith audit anchor $(date -u +%FT%TZ)" \
-  &amp;&amp; git push
+# Option A: cron as the service user copies the newest witness line off-machine
+# /etc/velith/copy-witness.sh (root-owned, run by root cron; adjust paths):
+#!/bin/sh
+set -eu
+SRC=/var/lib/velith-chat/witness/audit-witness.jsonl
+DEST=/srv/velith-audit-witness/witness.jsonl
+line=$(tail -n 1 "$SRC")
+[ -n "$line" ] || exit 0
+cd /srv/velith-audit-witness
+printf '%s\n' "$line" &gt;&gt; witness.jsonl
+git add witness.jsonl
+git commit -m "velith audit witness $(date -u +%FT%TZ)" || exit 0
+git push
 
-# Option C: after each checkpoint copy the ledger to another host with scp, then verify there
+# crontab line (every 10 minutes, root or the witness account that can read SRC)
+*/10 * * * * /etc/velith/copy-witness.sh &gt;&gt; /var/log/velith-copy-witness.log 2&gt;&amp;1
+
+# systemd timer alternative:
+#   [Timer] OnCalendar=*:0/10  Persistent=true
+#   [Service] Type=oneshot  ExecStart=/etc/velith/copy-witness.sh
+
+# Mail variant: send the newest witness line to an off-machine mailbox instead of git
+# tail -n 1 /var/lib/velith-chat/witness/audit-witness.jsonl | \
+#   mail -s "velith audit witness $(date -u +%FT%TZ)" audit-witness@example.org
+
+# Create a witness by hand (appends to <data>/audit-witness.jsonl, or --out <file>)
+velith audit-witness --data /var/lib/velith-chat --key /etc/velith/audit-anchor.pem --print
+velith audit-witness --data /var/lib/velith-chat --key /etc/velith/audit-anchor.pem --anchor /var/lib/velith-chat/audit-anchors.jsonl --out /tmp/witness.jsonl
+
+# Proof for one record against a witness root, then verify the proof with no local log
+velith audit-proof --data /var/lib/velith-chat --witness /srv/velith-audit-witness/witness.jsonl --record 3 --out /tmp/record-3.proof.json
+velith audit-verify --witness /srv/velith-audit-witness/witness.jsonl --proof /tmp/record-3.proof.json --record 3 --anchor-key /etc/velith/audit-anchor.pub.pem
+
+# Later on the server: verify the working log against the off-machine witness copy
+velith audit-verify --data /var/lib/velith-chat \
+  --witness /srv/velith-audit-witness/witness.jsonl \
+  --anchor-key /etc/velith/audit-anchor.pub.pem
+
+# Or keep copying a v1/v2 anchor ledger instead of the witness
 velith audit-anchor --data /var/lib/velith-chat --key /etc/velith/audit-anchor.pem
 scp /var/lib/velith-chat/audit-anchors.jsonl witness@audit-host:/srv/velith/anchors.jsonl
-ssh witness@audit-host 'velith audit-verify --data /srv/velith/anchors-data \
-  --anchor /srv/velith/anchors.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem'
-
-# Later on the server: verify the working log against the off-machine copy
-velith audit-verify --data /var/lib/velith-chat \
-  --anchor /var/backups/velith-audit/anchors.jsonl \
-  --anchor-key /etc/velith/audit-anchor.pub.pem</code></div>
-        <p class="app-hint">For the copy to be a witness it must live outside the server's write scope (another account, host or repository). If the server process can write the key and the anchor directory, a compromised server can forge new anchors; copy lines off-machine and ideally sign on a separate machine. Honest limits: anchors store every record hash and grow linearly; no built-in remote upload, timer anchor, key rotation or witness service. <a href="anchors.html">Signed audit anchors</a> has the full format and limits.</p>
+velith audit-verify --data /var/lib/velith-chat --anchor /srv/velith/anchors.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem</code></div>
+        <p class="app-hint">For the copy to be a witness it must live outside the server's write scope (another account, host or repository). If the server process can write the key and the witness/anchor directory, a compromised server can forge new lines; copy lines off-machine and ideally sign on a separate machine. Honest limits: <strong>a witness proves the log as of the time it was made; only an off-machine copy defeats someone who can rewrite the data directory, and a witness holder can withhold it.</strong> A witness solves the off-machine copy problem but not localization: it is a single Merkle root, so a mismatch cannot name the changed record; a local v2 anchor plus <code>audit-proof</code> localizes a record while staying local and grows by chunk (105,392 bytes at 100,000 records), while v1 anchors store every record hash and grow linearly. No built-in remote upload, timer anchor, key rotation or witness service. <a href="anchors.html">Signed audit anchors</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/36-audit-witness.md">spec chapter 36</a> have the full format and limits.</p>
       </section>
 
       <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
@@ -442,11 +468,11 @@ chat server stopped</code></div>
       <section class="tool-card" id="tests" aria-labelledby="tests-title">
         <div class="tool-head">
           <span class="label" id="tests-title">Tests covering the server</span>
-          <span class="meta">v0.60.0 sweep</span>
+          <span class="meta">v0.61.0 sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong>Accounts, CSRF, lifecycle and lockout:</strong> <code>npm --prefix compiler run test:auth</code> (205 checks) covers PBKDF2 vectors, wrong password, tampered hash, unknown record formats, rehash-on-login, 256-bit session tokens and CSRF tokens, expiry, token guessing, per-IP and per-username lockout, malformed forms, CSRF rejection (missing/wrong/cross-session/after rotation), HTML escaping and XSS attempts, change password / logout everywhere / delete account, std/io lock held and released, two-process shared sessions, lock-held fail-closed behavior, restart with accounts/sessions/history, and HTTP lockout (401,401,401,401,429 with Retry-After 900).</li>
-          <li><strong>Persistence:</strong> <code>npm --prefix compiler run test:persist</code> (42 checks) compiles the real chat server once, signs up and logs in an account, joins a room, writes messages, sends 205 messages to prove the 200-message cap, kills the process with <code>SIGKILL</code>, restarts it on the same <code>--data</code> directory and checks accounts, <code>sessions.json</code>, memberships, rooms and history come back plus <code>/healthz</code> JSON and atomic files (no <code>.tmp</code> left).</li>
+          <li><strong>Persistence:</strong> <code>npm --prefix compiler run test:persist</code> (43 checks) compiles the real chat server once, signs up and logs in an account, joins a room, writes messages, sends 205 messages to prove the 200-message cap, kills the process with <code>SIGKILL</code>, restarts it on the same <code>--data</code> directory and checks accounts, <code>sessions.json</code>, memberships, rooms and history come back plus <code>/healthz</code> JSON and atomic files (no <code>.tmp</code> left).</li>
           <li><strong>WebSocket slow client, Origin and cookies:</strong> <code>npm --prefix compiler run test:ws</code> (51 checks) covers three clients with one paused reader, queue-cap drop with close 1008, healthy broadcast latency under 100 ms, Origin allowed/refused/absent, account and guest WebSocket handshakes with <code>Cookie</code>, and <code>/healthz</code> on plain and HTTPS servers.</li>
           <li><strong>Site checks:</strong> <code>node scripts/check_site.mjs</code> validates the HTML links, rail and version labels across all docs pages including this one; every new page is checked at 390 px in a browser (<code>scrollWidth == clientWidth</code>).</li>
         </ul>

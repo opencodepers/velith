@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // RSA signing test suite (v0.55): std/sig RSA PKCS#1 v1.5 (SHA-256/384/512)
 // and RSA-PSS (SHA-256, salt 32) signing with PKCS#8/PKCS#1 private keys.
 // Published RFC 8448 and known-answer verification vectors, round trips through
@@ -399,4 +400,5 @@ if (failures.length) {
   for (const x of failures) console.error(" - " + x);
   process.exit(1);
 }
+if (checks !== EXPECTED_SUITE_CHECKS["rsasign"]) { console.error(`rsasign: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["rsasign"]}`); process.exit(1); }
 console.log(`rsasign: ${checks} checks; RSA PKCS#1 v1.5 SHA-256/384/512 and PSS SHA-256 salt 32 signing, PKCS#8/PKCS#1 keys, std/sig + Node crypto cross-verify, flipped bytes, published vectors, key refusals, and RSA cert accepted by Node TLS verified`);

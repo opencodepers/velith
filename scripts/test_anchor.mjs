@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // v0.59 signed audit checkpoints: real files, real keys and real server
 // processes. Covers OK vs anchor, tail truncation, shorter valid prefix,
 // whole-file deletion, middle divergence index, anchor chain break, malformed
@@ -10,7 +11,7 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
@@ -140,7 +141,7 @@ function rewriteFrom(dir, index, newDetail) {
 }
 function copyDir(src, dst) {
   mkdirSync(dst, { recursive: true });
-  for (const name of ["audit.jsonl", "audit.jsonl.1", "audit-anchors.jsonl"]) {
+  for (const name of ["audit.jsonl", "audit.jsonl.1", "audit-anchors.jsonl", "audit-witness.jsonl"]) {
     if (existsSync(path.join(src, name))) copyFileSync(path.join(src, name), path.join(dst, name));
   }
 }
@@ -155,6 +156,54 @@ function run(args) {
 }
 function proofCmd(args) {
   return spawnSync(process.execPath, [cli, "audit-proof", ...args], { cwd: root, encoding: "utf8" });
+}
+function witnessCmd(args) {
+  return spawnSync(process.execPath, [cli, "audit-witness", ...args], { cwd: root, encoding: "utf8" });
+}
+function merkleRootHex(leaves) {
+  if (leaves.length === 0) return ZERO;
+  let level = leaves.map((h) => Buffer.from(h, "hex"));
+  while (level.length > 1) {
+    const next = [];
+    for (let i = 0; i < level.length; i += 2) {
+      if (i + 1 < level.length) next.push(createHash("sha256").update(Buffer.concat([level[i], level[i + 1]])).digest());
+      else next.push(level[i]);
+    }
+    level = next;
+  }
+  return level[0].toString("hex");
+}
+function witnessSignedHash(w) {
+  return sha(JSON.stringify({
+    version: w.version, kind: w.kind, chain_id: w.chain_id, seq: w.seq, count: w.count,
+    head: w.head, time: w.time, prev: w.prev, root: w.root, pubkey: w.pubkey, sig: w.sig,
+  }));
+}
+function makeAuditLarge(dir, count) {
+  mkdirSync(dir, { recursive: true });
+  const fd = openSync(path.join(dir, "audit.jsonl"), "w");
+  let prev = ZERO;
+  let chunk = "";
+  for (let i = 1; i <= count; i++) {
+    const canonical = JSON.stringify({
+      ts: 1700000000000 + i * 1000,
+      event: "event_" + i,
+      actor: "actor" + (i % 10),
+      target: "target" + (i % 10),
+      detail: "detail-" + (i % 1000),
+      prev,
+    });
+    const hash = sha(canonical);
+    chunk += canonical.slice(0, -1) + ',"hash":"' + hash + '"}\n';
+    prev = hash;
+    if (i % 5000 === 0) {
+      writeSync(fd, chunk);
+      chunk = "";
+    }
+  }
+  if (chunk.length > 0) writeSync(fd, chunk);
+  closeSync(fd);
+  return { head: prev };
 }
 async function signupAt(baseUrl, username, ip) {
   const res = await fetch(baseUrl + "/signup", { headers: { "x-forwarded-for": ip } });
@@ -592,6 +641,296 @@ try {
   check(v1Verify.status === 0 && v1Verify.stdout.includes("OK:"), "server-written v1 anchor verifies with CLI: " + v1Verify.stdout + v1Verify.stderr);
   await killHard(server);
   server = null;
+  // ---- witness: shape, field order, fixed padded size, equal verification ----
+  const wDir = path.join(work, "witness-base");
+  const wDirInfo = makeAudit(wDir, 37);
+  const wRun = witnessCmd(["--data", wDir, "--key", keyPath, "--print"]);
+  check(wRun.status === 0, "audit-witness writes via --key and --print: " + wRun.stderr);
+  const wRaw = wRun.stdout.replace(/\n$/, "");
+  const wObj = JSON.parse(wRaw.trim());
+  check(Object.keys(wObj).join(",") === "version,kind,chain_id,seq,count,head,time,prev,root,pubkey,sig,hash", "witness has the fixed field order");
+  check(wObj.version === 1 && wObj.kind === "witness" && wObj.seq === 1 && wObj.count === 37, "witness has version 1, kind witness, seq 1 and count 37");
+  check(wObj.head === wDirInfo.head, "witness head equals the last local record hash");
+  check(wObj.root === merkleRootHex(wDirInfo.hashes), "witness root equals the binary Merkle root of all 37 record hashes");
+  check(wObj.prev === ZERO, "first witness prev is the zero hash");
+  check(wObj.hash === witnessSignedHash(wObj), "witness line hash equals SHA-256 of the signed canonical JSON");
+  check(typeof wObj.sig === "string" && wObj.sig.length === 128 && typeof wObj.pubkey === "string" && wObj.pubkey.length === 64, "witness carries a 64-byte Ed25519 signature and 32-byte public key");
+  check(Buffer.byteLength(wRaw) === 768 && Buffer.byteLength(wRaw) < 1024, "witness line is padded to 768 bytes (under 1 KB)");
+  const wFile = path.join(wDir, "audit-witness.jsonl");
+  check(existsSync(wFile) && readFileSync(wFile, "utf8").split("\n")[0] === wRaw, "audit-witness appends the padded line to <data>/audit-witness.jsonl");
+  check(!wRun.stdout.includes("PRIVATE KEY") && !wRun.stderr.includes("PRIVATE KEY"), "audit-witness never prints private key bytes");
+  const sumDir = path.join(work, "witness-summary");
+  makeAudit(sumDir, 3);
+  const wSummary = witnessCmd(["--data", sumDir, "--key", keyPath]);
+  check(wSummary.status === 0 && wSummary.stdout.includes("wrote witness seq=1 count=3") && wSummary.stdout.includes("bytes=768"), "audit-witness default output summarizes seq, count and bytes");
+  expectVerify(["--data", wDir, "--witness", wFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=1 records=37"], "witness verify equal log");
+  // --out writes the witness ledger itself; env key fallback works like audit-anchor.
+  const wOutFile = path.join(work, "witness-copy.jsonl");
+  const wOutRun = spawnSync(process.execPath, [cli, "audit-witness", "--data", wDir, "--out", wOutFile, "--print"], {
+    cwd: root, encoding: "utf8", env: { ...process.env, VELITH_AUDIT_ANCHOR_KEY: keyPath },
+  });
+  check(wOutRun.status === 0 && existsSync(wOutFile), "audit-witness uses --out as the witness ledger and VELITH_AUDIT_ANCHOR_KEY fallback");
+  check(JSON.parse(wOutRun.stdout.trim()).seq === 1, "--out file starts its own witness sequence at 1");
+  expectVerify(["--data", wDir, "--witness", wOutFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=1 records=37"], "verify witness from --out file");
+
+  // ---- witness prev chaining, newer local records, anchor cross-check ----
+  appendAudit(wDir, 38);
+  const w2Run = witnessCmd(["--data", wDir, "--key", keyPath, "--print"]);
+  check(w2Run.status === 0, "second witness appended: " + w2Run.stderr);
+  const w2Raw = w2Run.stdout.replace(/\n$/, "");
+  const w2 = JSON.parse(w2Raw.trim());
+  check(w2.seq === 2 && w2.count === 38 && w2.prev === wObj.hash, "second witness seq 2 chains prev to the first witness hash");
+  check(Buffer.byteLength(w2Raw) === 768, "second witness line has the same 768-byte fixed size");
+  expectVerify(["--data", wDir, "--witness", wFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=2 records=38"], "witness verify chained file");
+  appendAudit(wDir, 39);
+  expectVerify(["--data", wDir, "--witness", wFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "matches witness seq=2", "1 newer records"], "witness verify accepts newer local records after witness");
+
+  const anchorOptDir = path.join(work, "witness-anchor-option");
+  const anchorOptInfo = makeAudit(anchorOptDir, 10);
+  const anchorOptFile = path.join(work, "witness-anchor-v2.jsonl");
+  const aOpt = anchorCmd(["--data", anchorOptDir, "--key", keyPath, "--format", "v2", "--out", anchorOptFile, "--print"]);
+  check(aOpt.status === 0, "v2 anchor for witness --anchor option: " + aOpt.stderr);
+  appendAudit(anchorOptDir, 11);
+  const witnessAnchorFile = path.join(work, "witness-from-anchor.jsonl");
+  const wAnchorRun = witnessCmd(["--data", anchorOptDir, "--key", keyPath, "--anchor", anchorOptFile, "--out", witnessAnchorFile, "--print"]);
+  check(wAnchorRun.status === 0, "audit-witness --anchor covers the anchored range: " + wAnchorRun.stderr);
+  const wAnchorObj = JSON.parse(wAnchorRun.stdout.trim());
+  check(wAnchorObj.count === 10 && wAnchorObj.root === merkleRootHex(anchorOptInfo.hashes) && wAnchorObj.head === anchorOptInfo.head, "audit-witness --anchor limits count/head/root to the last anchor range");
+  expectVerify(["--data", anchorOptDir, "--witness", witnessAnchorFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "matches witness seq=1", "1 newer records"], "witness over anchored range verifies while local has newer records");
+
+  // ---- witness wrong key, bad signature, malformed file and broken chain ----
+  expectVerify(["--data", wDir, "--witness", wFile, "--anchor-key", otherPub], EXIT.signature, ["wrong public key"], "witness wrong public key refused with exit 5");
+  const chainLines = readFileSync(wFile, "utf8").trim().split("\n").map((l) => l.trim());
+  const w1File = path.join(work, "witness-base-one-line.jsonl");
+  writeFileSync(w1File, chainLines[0] + "\n");
+  const w2Obj = JSON.parse(chainLines[1]);
+  const w2BadSig = { ...w2Obj, sig: "ab".repeat(64) };
+  w2BadSig.hash = witnessSignedHash(w2BadSig);
+  const badSigFile = path.join(work, "witness-bad-sig.jsonl");
+  writeFileSync(badSigFile, chainLines[0] + "\n" + JSON.stringify(w2BadSig) + "\n");
+  expectVerify(["--data", wDir, "--witness", badSigFile, "--anchor-key", pubPath], EXIT.signature, ["signature"], "witness bad signature refused with exit 5");
+  const badJsonFile = path.join(work, "witness-bad-json.jsonl");
+  writeFileSync(badJsonFile, "not json\n");
+  expectVerify(["--data", wDir, "--witness", badJsonFile, "--anchor-key", pubPath], EXIT.malformed, ["malformed witness line"], "malformed witness JSON refused with exit 6");
+  const missingRoot = { ...wObj };
+  delete missingRoot.root;
+  const missingRootFile = path.join(work, "witness-missing-root.jsonl");
+  writeFileSync(missingRootFile, JSON.stringify(missingRoot) + "\n");
+  expectVerify(["--data", wDir, "--witness", missingRootFile, "--anchor-key", pubPath], EXIT.malformed, ["malformed witness line"], "witness missing root refused with exit 6");
+  const reordered = {};
+  for (const k of ["kind", "version", "chain_id", "seq", "count", "head", "time", "prev", "root", "pubkey", "sig", "hash"]) reordered[k] = wObj[k];
+  const reorderedFile = path.join(work, "witness-reordered.jsonl");
+  writeFileSync(reorderedFile, JSON.stringify(reordered) + "\n");
+  expectVerify(["--data", wDir, "--witness", reorderedFile, "--anchor-key", pubPath], EXIT.malformed, ["malformed witness line", "field order"], "witness reordered fields refused with exit 6");
+  const brokenChainFile = path.join(work, "witness-broken-chain.jsonl");
+  writeFileSync(brokenChainFile, chainLines[1] + "\n");
+  expectVerify(["--data", wDir, "--witness", brokenChainFile, "--anchor-key", pubPath], EXIT.malformed, ["witness chain broken", "expected seq 1"], "witness file missing first line breaks chain with exit 6");
+  const missingWitnessFile = path.join(work, "no-such-witness.jsonl");
+  expectVerify(["--data", wDir, "--witness", missingWitnessFile, "--anchor-key", pubPath], EXIT.malformed, ["cannot read witness file"], "missing witness file refused with exit 6");
+
+  // ---- witness root comparison: edit first/middle/last record ----
+  for (const [label, idx] of [["first", 1], ["middle", 19], ["last", 37]]) {
+    const editDir = path.join(work, "witness-edit-" + label);
+    makeAudit(editDir, 37);
+    rewriteFrom(editDir, idx, "witness-edited-" + label);
+    expectVerify(
+      ["--data", editDir, "--witness", w1File, "--anchor-key", pubPath],
+      EXIT.diverged,
+      ["DIVERGED", "witness alone cannot name the changed record", "v2 anchor", "audit-proof"],
+      `witness diverges on ${label} record edit`,
+    );
+  }
+  // ---- witness prefix truncation and whole-file deletion ----
+  const wTruncDir = path.join(work, "witness-trunc");
+  makeAudit(wTruncDir, 20);
+  expectVerify(["--data", wTruncDir, "--witness", w1File, "--anchor-key", pubPath], EXIT.truncated, ["TRUNCATED", "20 records", "37 records"], "witness prefix truncation to 20 records is truncated");
+  const wShortDir = path.join(work, "witness-short");
+  makeAudit(wShortDir, 10);
+  expectVerify(["--data", wShortDir, "--witness", w1File, "--anchor-key", pubPath], EXIT.truncated, ["TRUNCATED", "10 records", "37 records"], "witness shorter valid prefix is truncated");
+  const wGoneDir = path.join(work, "witness-gone");
+  copyDir(wDir, wGoneDir);
+  rmSync(path.join(wGoneDir, "audit.jsonl"));
+  expectVerify(["--data", wGoneDir, "--witness", w1File, "--anchor-key", pubPath], EXIT.truncated, ["TRUNCATED", "local audit chain is missing"], "witness with deleted audit file is truncated");
+
+  // ---- witness inclusion proofs: first/middle/last, tamper, no local log ----
+  const proofBase = path.join(work, "witness-proof-base");
+  const proofBaseInfo = makeAudit(proofBase, 37);
+  const wFileForBase = wFile;
+  const proofWFile = path.join(work, "witness-proof-base.jsonl");
+  // Same 37 records as wDir's original witness (same keys/timestamps), so copy its first line.
+  writeFileSync(proofWFile, readFileSync(wFileForBase, "utf8").split("\n")[0] + "\n");
+  const wpWitness = wObj;
+  check(wpWitness.root === merkleRootHex(proofBaseInfo.hashes), "proof base witness root equals the 37-leaf Merkle root");
+  for (const [label, record] of [["first", 1], ["middle", 19], ["last", 37]]) {
+    const pRun = proofCmd(["--data", proofBase, "--witness", proofWFile, "--record", String(record), "--anchor-key", pubPath]);
+    check(pRun.status === 0, `witness proof record ${record} (${label}) created: ` + pRun.stderr);
+    const proof = JSON.parse(pRun.stdout.trim());
+    check(proof.version === 1 && proof.kind === "witness" && proof.record === record && proof.count === 37 && proof.witness_seq === 1, `witness proof ${label} carries version, kind, record, count, witness_seq`);
+    check(proof.leaf === proofBaseInfo.hashes[record - 1] && proof.root === wpWitness.root, `witness proof ${label} leaf and root match record ${record} and the witness root`);
+    check(Array.isArray(proof.siblings) && proof.siblings.every((s) => /^[0-9a-f]{64}$/.test(s)), `witness proof ${label} siblings are 64-hex hashes`);
+    check(!pRun.stdout.includes(proofBaseInfo.hashes[5]) && !pRun.stdout.includes(proofBaseInfo.hashes[6]) && !pRun.stdout.includes('"hashes"'), `witness proof ${label} reveals no unrelated record hashes or full hash list`);
+    const pFile = path.join(work, `wproof-${label}.json`);
+    writeFileSync(pFile, pRun.stdout);
+    const v = expectVerify(
+      ["--data", path.join(work, "does-not-exist"), "--witness", proofWFile, "--proof", pFile, "--record", String(record), "--anchor-key", pubPath],
+      EXIT.ok,
+      ["OK:", "local audit log was not read"],
+      `witness proof ${label} verifies without any local log`,
+    );
+    check(v.stdout.includes(`record ${record}`), `witness proof ${label} verify names the record`);
+    if (label === "middle") {
+      const noData = expectVerify(
+        ["--witness", proofWFile, "--proof", pFile, "--record", String(record), "--anchor-key", pubPath],
+        EXIT.ok,
+        ["OK:", "local audit log was not read"],
+        "witness proof verifies with no --data option at all",
+      );
+      check(noData.status === 0, "witness proof verify works without --data");
+      const leafBad = { ...proof, leaf: sha("tampered-leaf") };
+      const leafBadFile = path.join(work, "wproof-tampered-leaf.json");
+      writeFileSync(leafBadFile, JSON.stringify(leafBad));
+      expectVerify(["--witness", proofWFile, "--proof", leafBadFile, "--record", String(record), "--anchor-key", pubPath], EXIT.diverged, ["does not verify"], "tampered witness proof leaf refused with exit 4");
+      const sibBad = { ...proof, siblings: proof.siblings.map((s, i) => (i === 0 ? sha("tampered-sibling") : s)) };
+      const sibBadFile = path.join(work, "wproof-tampered-sibling.json");
+      writeFileSync(sibBadFile, JSON.stringify(sibBad));
+      expectVerify(["--witness", proofWFile, "--proof", sibBadFile, "--record", String(record), "--anchor-key", pubPath], EXIT.diverged, ["does not verify"], "tampered witness proof sibling refused with exit 4");
+      expectVerify(["--witness", proofWFile, "--proof", pFile, "--record", "20", "--anchor-key", pubPath], EXIT.diverged, ["proof is for record 19", "--record 20"], "witness proof wrong requested record refused with exit 4");
+      expectVerify(["--witness", proofWFile, "--proof", pFile, "--record", String(record), "--anchor-key", otherPub], EXIT.signature, ["wrong public key"], "witness proof wrong key refused with exit 5");
+      const malformedProof = { ...proof };
+      delete malformedProof.root;
+      const malformedProofFile = path.join(work, "wproof-malformed.json");
+      writeFileSync(malformedProofFile, JSON.stringify(malformedProof));
+      expectVerify(["--witness", proofWFile, "--proof", malformedProofFile, "--record", String(record), "--anchor-key", pubPath], EXIT.malformed, ["malformed proof"], "malformed witness proof refused with exit 6");
+      const wrongWitnessSeq = { ...proof, witness_seq: 2 };
+      const wrongSeqFile = path.join(work, "wproof-wrong-seq.json");
+      writeFileSync(wrongSeqFile, JSON.stringify(wrongWitnessSeq));
+      expectVerify(["--witness", proofWFile, "--proof", wrongSeqFile, "--record", String(record), "--anchor-key", pubPath], EXIT.diverged, ["witness seq 2", "seq 1"], "proof referencing a different witness seq refused with exit 4");
+    }
+  }
+  // odd leaf count of one: root = head = leaf, empty sibling path.
+  const oneDir = path.join(work, "witness-one");
+  const oneInfo = makeAudit(oneDir, 1);
+  const oneWFile = path.join(work, "witness-one.jsonl");
+  const oneWRun = witnessCmd(["--data", oneDir, "--key", keyPath, "--out", oneWFile, "--print"]);
+  const oneW = JSON.parse(oneWRun.stdout.trim());
+  check(oneWRun.status === 0 && oneW.count === 1 && oneW.root === oneInfo.head && oneW.root === oneW.head, "1-record witness has root equal to head and leaf");
+  const oneProofRun = proofCmd(["--data", oneDir, "--witness", oneWFile, "--record", "1", "--anchor-key", pubPath]);
+  const oneProof = JSON.parse(oneProofRun.stdout.trim());
+  check(oneProofRun.status === 0 && oneProof.siblings.length === 0 && oneProof.leaf === oneInfo.head, "1-record witness proof is the leaf with no siblings");
+  const oneProofFile = path.join(work, "wproof-one.json");
+  writeFileSync(oneProofFile, oneProofRun.stdout);
+  expectVerify(["--witness", oneWFile, "--proof", oneProofFile, "--record", "1", "--anchor-key", pubPath], EXIT.ok, ["OK:", "sibling hashes 0"], "1-record witness proof verifies without local log");
+
+  // ---- mixed anchor formats with witnesses ----
+  const mixWDir = path.join(work, "mixed-witness");
+  const mixInfo70 = makeAudit(mixWDir, 70);
+  const mxA1 = anchorCmd(["--data", mixWDir, "--key", keyPath, "--format", "v1", "--print"]);
+  const mxW1 = witnessCmd(["--data", mixWDir, "--key", keyPath, "--print"]);
+  check(mxA1.status === 0 && mxW1.status === 0, "mixed witness first v1 anchor + witness written");
+  const mxW1Obj = JSON.parse(mxW1.stdout.trim());
+  appendAudit(mixWDir, 71);
+  const mxA2 = anchorCmd(["--data", mixWDir, "--key", keyPath, "--format", "v2", "--print"]);
+  const mxW2 = witnessCmd(["--data", mixWDir, "--key", keyPath, "--print"]);
+  check(mxA2.status === 0 && mxW2.status === 0, "mixed witness v2 anchor + witness written");
+  const mxW2Obj = JSON.parse(mxW2.stdout.trim());
+  appendAudit(mixWDir, 72);
+  const mxA3 = anchorCmd(["--data", mixWDir, "--key", keyPath, "--format", "v1", "--print"]);
+  const mxW3 = witnessCmd(["--data", mixWDir, "--key", keyPath, "--print"]);
+  check(mxA3.status === 0 && mxW3.status === 0, "mixed witness second v1 anchor + witness written");
+  const mxW3Obj = JSON.parse(mxW3.stdout.trim());
+  const mxAnchors = readFileSync(path.join(mixWDir, "audit-anchors.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const mxWitnesses = readFileSync(path.join(mixWDir, "audit-witness.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  check(mxAnchors.map((a) => a.version).join(",") === "1,2,1" && mxWitnesses.length === 3, "mixed ledger keeps v1, v2, v1 anchors and three witnesses");
+  check(mxW1Obj.count === 70 && mxW2Obj.count === 71 && mxW3Obj.count === 72, "mixed witnesses record counts 70, 71, 72 across anchor formats");
+  check(mxW2Obj.prev === mxW1Obj.hash && mxW3Obj.prev === mxW2Obj.hash, "mixed witness prev chain is valid across v1 and v2 anchor formats");
+  check(mxW1Obj.root === merkleRootHex(mixInfo70.hashes), "mixed witness first root equals the 70-record Merkle root");
+  expectVerify(["--data", mixWDir, "--witness", path.join(mixWDir, "audit-witness.jsonl"), "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=3 records=72"], "mixed witness chain verifies with v1/v2 anchors");
+  expectVerify(["--data", mixWDir, "--anchor", path.join(mixWDir, "audit-anchors.jsonl"), "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals anchor seq=3 records=72"], "mixed anchor chain still verifies with witnesses present");
+
+  // ---- fixed size measurement at 1,000 / 100,000 / 1,000,000 records ----
+  const sizeLines = [];
+  for (const n of [1000, 100000, 1000000]) {
+    const dir = path.join(work, "witness-size-" + n);
+    let info;
+    if (n === 1000) {
+      info = makeAudit(dir, n);
+    } else {
+      info = makeAuditLarge(dir, n);
+    }
+    const r = witnessCmd(["--data", dir, "--key", keyPath, "--print"]);
+    check(r.status === 0, `witness at ${n} records exits 0: ` + r.stderr.slice(0, 300));
+    const raw = r.stdout.replace(/\n$/, "");
+    const obj = JSON.parse(raw.trim());
+    check(obj.count === n && obj.head === info.head, `witness at ${n} records has count ${n} and the right head`);
+    if (n === 1000) check(obj.root === merkleRootHex(info.hashes), "witness at 1,000 records root equals the 1,000-leaf Merkle root");
+    check(Buffer.byteLength(raw) === 768 && Buffer.byteLength(raw) < 1024, `witness at ${n} records is 768 bytes, under 1 KB`);
+    sizeLines.push(Buffer.byteLength(raw));
+    rmSync(dir, { recursive: true, force: true });
+  }
+  check(sizeLines.every((x) => x === 768) && sizeLines[0] === sizeLines[1] && sizeLines[1] === sizeLines[2], "witness line is identical in size (768 bytes) at 1,000, 100,000 and 1,000,000 records");
+  console.log("witness size measurement: 1,000/100,000/1,000,000 records -> " + sizeLines.join("/") + " bytes");
+
+  // ---- server writes witnesses with anchors; /healthz moves; v1 and v2 ----
+  const swDir = path.join(work, "server-witness");
+  const swWitnessDir = path.join(work, "server-witness-out");
+  const swPort = await freePort();
+  server = await startChat(
+    exe,
+    ["--port", String(swPort), "--data", swDir, "--audit-anchor-every", "1", "--audit-anchor-key", keyPath, "--audit-witness-dir", swWitnessDir],
+    swPort,
+  );
+  const swBase = `http://127.0.0.1:${swPort}`;
+  const swHealth0 = await (await fetch(swBase + "/healthz")).json();
+  check(swHealth0.audit_last_witness_time === 0 && swHealth0.audit_last_witness_bytes === 0, "healthz starts with witness time 0 and bytes 0");
+  check((await signupAt(swBase, "wituser", "198.51.100.81")) === 200, "witness server signup 1 accepted");
+  const swWFile = path.join(swWitnessDir, "audit-witness.jsonl");
+  await waitFor(() => existsSync(swWFile), "server witness file");
+  const swHealth1 = await (await fetch(swBase + "/healthz")).json();
+  const swRaw1 = readFileSync(swWFile, "utf8").split("\n")[0];
+  const swW1 = JSON.parse(swRaw1.trim());
+  const swAnchor1 = JSON.parse(readFileSync(path.join(swDir, "audit-anchors.jsonl"), "utf8").trim().split("\n")[0]);
+  check(Buffer.byteLength(swRaw1) === 768 && swW1.count === swAnchor1.count && swW1.head === swAnchor1.head && swW1.root === swAnchor1.root, "server witness matches the v2 anchor count, head and root");
+  check(swW1.prev === ZERO && swW1.pubkey === wObj.pubkey, "server witness first prev is zero and key falls back to the anchor key");
+  check(swHealth1.audit_last_witness_time > 0 && swHealth1.audit_last_witness_bytes === 768 && swHealth1.audit_last_anchor_format === "v2", "healthz reports witness time/bytes after the first server anchor");
+  expectVerify(["--data", swDir, "--witness", swWFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=1"], "server-written witness verifies with CLI");
+  await delay(10);
+  check((await signupAt(swBase, "wituser2", "198.51.100.82")) === 200, "witness server signup 2 accepted");
+  await waitFor(() => readFileSync(swWFile, "utf8").trim().split("\n").length >= 2, "second server witness line");
+  const swHealth2 = await (await fetch(swBase + "/healthz")).json();
+  const swLines = readFileSync(swWFile, "utf8").split("\n").filter((l) => l.trim().length > 0);
+  const swAnchorLines = readFileSync(path.join(swDir, "audit-anchors.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const swW2 = JSON.parse(swLines[swLines.length - 1].trim());
+  const swWPrev = JSON.parse(swLines[swLines.length - 2].trim());
+  check(swLines.length >= 2 && swLines.length === swAnchorLines.length && swLines.every((l) => Buffer.byteLength(l) === 768), "server appends one 768-byte witness line per anchor");
+  check(swW2.seq === swLines.length && swW2.prev === swWPrev.hash && swW2.count > swW1.count, "server later witness chains prev to the previous witness hash");
+  check(swLines.every((l, i) => { const w = JSON.parse(l.trim()); return w.seq === i + 1 && w.count === swAnchorLines[i].count && w.root === swAnchorLines[i].root; }), "each server witness matches its anchor count and root in order");
+  check(swHealth2.audit_last_witness_time >= swHealth1.audit_last_witness_time && swHealth2.audit_last_witness_bytes === 768, "healthz witness time and bytes move after the second witness");
+  expectVerify(["--data", swDir, "--witness", swWFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=" + swLines.length], "server witness chain verifies after multiple anchors");
+  await killHard(server);
+  server = null;
+
+  const sw1Dir = path.join(work, "server-witness-v1");
+  const sw1WitnessDir = path.join(work, "server-witness-v1-out");
+  const sw1Port = await freePort();
+  server = await startChat(
+    exe,
+    ["--port", String(sw1Port), "--data", sw1Dir, "--audit-anchor-every", "1", "--audit-anchor-format", "v1", "--audit-anchor-key", keyPath, "--audit-witness-key", keyPath, "--audit-witness-dir", sw1WitnessDir],
+    sw1Port,
+  );
+  const sw1Base = `http://127.0.0.1:${sw1Port}`;
+  check((await signupAt(sw1Base, "witv1", "198.51.100.83")) === 200, "v1 witness server signup accepted");
+  const sw1WFile = path.join(sw1WitnessDir, "audit-witness.jsonl");
+  await waitFor(() => existsSync(sw1WFile), "v1 server witness file");
+  const sw1Health = await (await fetch(sw1Base + "/healthz")).json();
+  const sw1Anchors = readFileSync(path.join(sw1Dir, "audit-anchors.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const sw1Lines = readFileSync(sw1WFile, "utf8").trim().split("\n");
+  const sw1W = JSON.parse(sw1Lines[sw1Lines.length - 1]);
+  const sw1Anchor = sw1Anchors[sw1Anchors.length - 1];
+  check(sw1Anchors.every((a) => a.version === 1) && sw1Health.audit_last_anchor_format === "v1" && sw1Health.audit_last_witness_bytes === 768 && sw1Health.audit_last_witness_time > 0, "v1 anchor server writes witness and reports healthz witness fields");
+  check(sw1Lines.length === sw1Anchors.length && sw1W.count === sw1Anchor.count && sw1W.head === sw1Anchor.head && sw1W.root === merkleRootHex(sw1Anchor.hashes), "server witness lines match v1 anchors one-for-one in root/head/count");
+  expectVerify(["--data", sw1Dir, "--witness", sw1WFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals witness seq=" + sw1Lines.length], "server witness with v1 anchors verifies with CLI");
+  await killHard(server);
+  server = null;
 } catch (e) {
   console.error(e instanceof Error ? e.stack : String(e));
   process.exitCode = 1;
@@ -601,5 +940,6 @@ if (server) await killHard(server);
 try {
   rmSync(work, { recursive: true, force: true });
 } catch {}
+assert.equal(checks, EXPECTED_SUITE_CHECKS.anchor, `anchor check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS.anchor}`);
 if (process.exitCode) process.exit(process.exitCode);
 console.log(`anchor tests passed: ${checks} checks (exit codes ok=${EXIT.ok}, local_invalid=${EXIT.local_invalid}, no_anchor=${EXIT.no_anchor}, truncated=${EXIT.truncated}, diverged=${EXIT.diverged}, signature=${EXIT.signature}, malformed=${EXIT.malformed})`);

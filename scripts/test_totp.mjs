@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // TOTP (RFC 6238), SHA-1, recovery codes and QR renderer tests (v0.49).
 //   1. SHA-1 and HMAC-SHA1 vectors.
 //   2. RFC 6238 SHA-1 and SHA-256 vectors at 6 and 8 digits.
@@ -359,6 +360,7 @@ try {
   const modules = (svg.match(/M\d+ \d+h1v1h-1z/g) || []).length;
   check(modules === Number(p.qr_ones), `QR SVG draws every black module of the auto-mask matrix (${modules} / ${p.qr_ones})`);
 
+  if (checks !== EXPECTED_SUITE_CHECKS["totp"]) { console.error(`totp: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["totp"]}`); process.exit(1); }
   console.log(`totp: ${checks} checks; 41x41 QR matrix matches fixture, SVG has ${modules} modules`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
