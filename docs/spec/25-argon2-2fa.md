@@ -166,7 +166,7 @@ stay in force.
   style attribute. The account page links to `/account/2fa`; the admin page
   states current recovery paths (email verification, password reset, passkeys,
   admin 2FA reset) and the true remaining limits (no appeal flow, no SMS
-  fallback, no remote audit anchor).
+  fallback, no built-in remote audit upload; local signed anchors exist and must be copied off-machine).
 
 ## Docs table squeeze fix and `check_site` rule
 

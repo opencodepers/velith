@@ -715,6 +715,11 @@ const STALE_LIMITATION_RULES = [
     pattern: /audit log is not tamper-evident/i,
     allow: (line) => /truncat/i.test(line),
   },
+  {
+    phrase: "tamper-evident without an off-machine anchor",
+    pattern: /tamper-evident/i,
+    allow: (line) => /not[- ]tamper-evident|off-machine|without an? (off-machine )?anchor|no anchor|cannot detect/i.test(line),
+  },
 ];
 function checkStaleLimitations(name, text) {
   for (const rule of STALE_LIMITATION_RULES) {

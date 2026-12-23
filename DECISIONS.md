@@ -3945,3 +3945,70 @@ to keep for the CLI and can catch any future drift.
 Limits: the mirror must be updated with the Velith rule and the fixture test
 must keep covering both; gc removes whole rotations only and never edits
 records or the active file.
+
+## D-0109: Audit anchor v1 format, chained append-only ledger and off-machine copy (v0.59.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/35-audit-anchors.md`.
+
+Context: the v0.53 audit hash chain detects edits inside `audit.jsonl` but not
+tail truncation or whole-file replacement with an older valid prefix. A
+checkpoint must be compact enough to copy off-machine, signed so it cannot be
+forged by a data-directory writer, and chained so old anchors cannot be dropped
+silently.
+
+Decision: one anchor is one fixed-order compact JSON line with fields
+`version, chain_id, seq, count, head, time, prev, hashes, pubkey, sig, hash`.
+`chain_id = sha256("velith-audit-chain-v1:" + firstAuditHash)` (zeroes for an
+empty log). `hashes` lists every audit record hash from 1 through `count` so a
+middle divergence names the exact record index. The Ed25519 signature covers
+the raw bytes of the fixed-order unsigned JSON (`version`..`pubkey`); `hash` is
+SHA-256 over the fixed-order line including `sig`, and the next anchor stores
+it in `prev`. Anchors append to `audit-anchors.jsonl` under a flock lock shared
+by the CLI and server, and the ledger is never rewritten. Both the TypeScript
+CLI and the Velith server use the same format and lock. The existing audit
+record format and rotation are untouched. The actual fix is documented as an
+off-machine copy (git, email, paste, another host via `scp`): a local anchor
+file can be rewritten by anyone who can write the data directory.
+
+Reason: fixed field order gives canonical signing/hash bytes in both Node and
+Velith without a separate canonical-JSON library; storing all hashes makes
+divergence reporting exact at the cost of linear size; chaining anchors makes
+old-line deletion detectable in the supplied ledger; an append-only ledger
+needs no rewrite path and shares `/healthz` and `/admin` state cheaply.
+
+Limits: anchor size grows linearly with the audit log (no Merkle tree or
+compaction); a data-directory writer can rewrite the local anchor too, so only
+an off-machine copy detects tampering; the audit log keeps one `.1` rotation;
+no key rotation/revocation, timer anchor, built-in remote upload or witness.
+
+## D-0110: Distinct audit-verify exit codes for anchor comparison (v0.59.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/35-audit-anchors.md`.
+
+Context: scripts and operators need to tell apart a local broken chain, a
+missing anchor, truncation, divergence, a bad signature and a malformed anchor
+without parsing prose. A single non-zero code hides the difference between "my
+log is broken" and "I forgot the anchor".
+
+Decision: `velith audit-verify` exits `0` ok, `1` local_invalid (tampered local
+chain; checked before anchor comparison), `2` no_anchor (valid local chain but
+no anchor supplied; stderr says only internal consistency is checked), `3`
+truncated (local chain shorter than anchor count or deleted whole audit file),
+`4` diverged (local chain differs at record N, index named), `5` signature
+(invalid signature or wrong public key), `6` malformed (bad JSON/fields/hash,
+missing anchor file, broken anchor `prev` chain, supplied anchor tail older
+than local ledger, bad anchor hash). `--anchor-hash`/`--anchor-seq` uses the
+same codes. A local chain longer than the anchor with a matching anchored
+prefix is OK (`0`) and reports the newer records.
+
+Reason: stable numeric codes are easy to assert in tests, use in shell
+conditionals and surface in `/admin` without scraping text, while keeping
+"without an anchor only consistency was checked" impossible to mistake for
+full verification because it is a separate non-zero code.
+
+Limits: these codes cover local and anchor comparison only; they do not make a
+local anchor tamper-evident. Exit code 6 lumps several structural failures
+together and the message gives the detail. Existing `audit-verify` without an
+anchor used to exit 0; v0.59 makes it exit 2, and scripts/tests were updated.

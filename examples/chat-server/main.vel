@@ -30,9 +30,12 @@
 // Accounts include email verification, password reset, TOTP 2FA with recovery
 // codes, passkey sign-in, per-device sessions, Argon2id passwords with
 // breach-list checks, admin moderation, and a local hash-chained audit log
-// (edits are detected; truncation of the tail is not). Remaining limits: no
-// SMS fallback, no remote audit anchor, no appeal flow, no HTTP/2, and the
-// multi-process bus and log sharing are single-machine only.
+// with signed Ed25519 audit checkpoints in audit-anchors.jsonl (v0.59; edits
+// and truncation are detected against an anchor, but a local anchor file can
+// be rewritten by a writer to the data directory, so copy anchor lines
+// off-machine). Remaining limits: no SMS fallback, no built-in remote audit
+// upload, no appeal flow, no HTTP/2, and the multi-process bus and log sharing
+// are single-machine only.
 import std::http as http
 import std::io as io
 import std::json as json
@@ -45,6 +48,7 @@ import std::smtp as smtp
 import std::crypto as c
 import std::time as time
 import std::webauthn as webauthn
+import std::sig as sig
 import chatlog
 
 struct ChatMessage {
@@ -154,6 +158,21 @@ struct AuditEvent {
     detail: String,
 }
 
+struct AuditAnchor {
+    version: Int,
+    chain_id: String,
+    seq: Int,
+    count: Int,
+    head: String,
+    time: Int,
+    prev: String,
+    hashes: List<String>,
+    pubkey: String,
+    sig: String,
+    hash: String,
+    valid: Bool,
+}
+
 struct BusCursor {
     file: String,
     offset: Int,
@@ -229,6 +248,11 @@ struct ChatState {
     bus_cursors: List<BusCursor>,
     bus_written_rooms: List<String>,
     ws_conn: List<http::WsConn>,
+    audit_anchor_every: List<Int>,
+    audit_anchor_dir: List<String>,
+    audit_anchor_key_path: List<String>,
+    audit_anchor_writes: List<Int>,
+    audit_anchor_key_warned: List<Bool>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -431,6 +455,16 @@ fn history_insert(state: ChatState, msg: ChatMessage) {
     }
     insert(state.history, pos, msg)
     prune_room_history(state, msg.room)
+}
+
+fn audit_anchor_writes_set(state: ChatState, value: Int) {
+    remove_at(state.audit_anchor_writes, 0)
+    push(state.audit_anchor_writes, value)
+}
+
+fn audit_anchor_key_warned_set(state: ChatState) {
+    remove_at(state.audit_anchor_key_warned, 0)
+    push(state.audit_anchor_key_warned, true)
 }
 
 fn seq_read_set(state: ChatState, seq: Int) {
@@ -3256,8 +3290,20 @@ fn healthz_json(state: ChatState) -> json::Json {
     last_gc = json::set(last_gc, "bytes", json::integer(state.log_gc_last_bytes[0]))
     last_gc = json::set(last_gc, "stopped", json::string(state.log_gc_last_stop[0]))
     let with_log_gc = json::set(with_budget_ok, "chat_log_last_gc", last_gc)
+    let anchor_stats = audit_anchor_stats(state)
+    let with_anchors = json::set(with_log_gc, "audit_anchors", json::integer(anchor_stats[0]))
+    let with_anchor_seq = json::set(
+        with_anchors,
+        "audit_last_anchor_seq",
+        json::integer(anchor_stats[1]),
+    )
+    let with_anchor_time = json::set(
+        with_anchor_seq,
+        "audit_last_anchor_time",
+        json::integer(anchor_stats[2]),
+    )
     let count = store_session_count(state)
-    return json::set(with_log_gc, "sessions", json::integer(count))
+    return json::set(with_anchor_time, "sessions", json::integer(count))
 }
 
 // ---- request helpers ----
@@ -3682,6 +3728,7 @@ fn admin_response(
     page = replace(page, "@@MESSAGE@@", html_escape(message))
     page = replace(page, "@@ACCOUNTS@@", admin_accounts_html(state, csrf, admin))
     page = replace(page, "@@MESSAGES@@", admin_messages_html(state, csrf))
+    page = replace(page, "@@ANCHORS@@", admin_anchors_html(state))
     return http::with_header(
         http::response(status, page),
         "content-type",
@@ -4031,7 +4078,7 @@ fn admin_audit_get(request: http::Request, state: ChatState) -> http::Response {
         Result::Err(_) => SessionView { username: "", csrf: "" },
     }
     let events = audit_tail(state, 100)
-    var body = "<p class=\"note\">Last 100 events from the local audit file audit.jsonl. The log is still a local file, but each entry carries a SHA-256 hash chain: editing or removing an entry breaks the next link, and <code>velith audit-verify --data &lt;dir&gt;</code> reports the first broken link. It is still local and not tamper-evident against truncation of the tail: a holder of the file can still truncate the tail or cut off the end of the log. Passwords, tokens and message bodies are not written here.</p>\n<ul class=\"admin-list\">"
+    var body = "<p class=\"note\">Last 100 events from the local audit file audit.jsonl. The log is still a local file, but each entry carries a SHA-256 hash chain: editing or removing an entry breaks the next link, and <code>velith audit-verify --data &lt;dir&gt; --anchor &lt;file&gt;</code> reports the first broken link or anchor mismatch. It is still local and not tamper-evident against truncation of the tail by a writer to the data directory: a holder of the file can still truncate the tail or cut off the end of the log, and can rewrite local <code>audit-anchors.jsonl</code>; copy an anchor line off-machine and verify against that copy with <code>--anchor file</code> or <code>--anchor-hash/--anchor-seq</code> to detect that. Passwords, tokens and message bodies are not written here.</p>\n<ul class=\"admin-list\">"
     var i = 0
     while i < len(events) {
         let e = events[i]
@@ -5671,6 +5718,575 @@ fn audit_write(state: ChatState, event: String, actor: String, target: String, d
     let line = json::serialize(full)
     io::append_file(path, line + "\n")
     io::unlock_file(fd)
+    audit_anchor_writes_set(state, state.audit_anchor_writes[0] + 1)
+    if state.audit_anchor_every[0] > 0 &&
+        state.audit_anchor_writes[0] >= state.audit_anchor_every[0] {
+        audit_anchor_writes_set(state, 0)
+        audit_anchor_write(state, "writes")
+    }
+}
+
+// ---- signed audit checkpoints (v0.59, audit-anchors.jsonl) ----
+fn audit_zero_hash_local() -> String {
+    return "0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+fn audit_anchor_hashes_json(hashes: List<String>) -> json::Json {
+    var arr = json::array
+    var i = 0
+    while i < len(hashes) {
+        arr = json::array_push(arr, json::string(hashes[i]))
+        i = i + 1
+    }
+    return arr
+}
+
+fn audit_anchor_canonical_unsigned(a: AuditAnchor) -> String {
+    var obj = json::set(json::object, "version", json::integer(a.version))
+    obj = json::set(obj, "chain_id", json::string(a.chain_id))
+    obj = json::set(obj, "seq", json::integer(a.seq))
+    obj = json::set(obj, "count", json::integer(a.count))
+    obj = json::set(obj, "head", json::string(a.head))
+    obj = json::set(obj, "time", json::integer(a.time))
+    obj = json::set(obj, "prev", json::string(a.prev))
+    obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    obj = json::set(obj, "pubkey", json::string(a.pubkey))
+    return json::serialize(obj)
+}
+
+fn audit_anchor_canonical_signed(a: AuditAnchor) -> String {
+    var obj = json::set(json::object, "version", json::integer(a.version))
+    obj = json::set(obj, "chain_id", json::string(a.chain_id))
+    obj = json::set(obj, "seq", json::integer(a.seq))
+    obj = json::set(obj, "count", json::integer(a.count))
+    obj = json::set(obj, "head", json::string(a.head))
+    obj = json::set(obj, "time", json::integer(a.time))
+    obj = json::set(obj, "prev", json::string(a.prev))
+    obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    obj = json::set(obj, "pubkey", json::string(a.pubkey))
+    obj = json::set(obj, "sig", json::string(a.sig))
+    return json::serialize(obj)
+}
+
+fn audit_chain_id_for(hashes: List<String>) -> String {
+    var first = audit_zero_hash_local()
+    if len(hashes) > 0 {
+        first = hashes[0]
+    }
+    return c::sha256_hex("velith-audit-chain-v1:" + first)
+}
+
+fn json_string_items(value: json::Json, key: String) -> List<String> {
+    var out: List<String> = []
+    let items = json_items(value, key)
+    var i = 0
+    while i < len(items) {
+        let s = match items[i] {
+            json::Json::String(text) => text,
+            json::Json::Bool(_) => "",
+            json::Json::Number(_) => "",
+            json::Json::Array(_) => "",
+            json::Json::Object(_) => "",
+            json::Json::Null => "",
+        }
+        push(out, s)
+        i = i + 1
+    }
+    return out
+}
+
+fn hex_string_len_ok(text: String, size: Int) -> Bool {
+    if len(text) != size * 2 {
+        return false
+    }
+    var i = 0
+    while i < len(text) {
+        let b = byte_at(text, i)
+        let ok = b >= 48 && b <= 57 || b >= 97 && b <= 102
+        if !ok {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn audit_anchor_from_json(value: json::Json) -> AuditAnchor {
+    let version = json_int_field(value, "version")
+    let chain_id = json_string_field(value, "chain_id")
+    let seq = json_int_field(value, "seq")
+    let count = json_int_field(value, "count")
+    let head = json_string_field(value, "head")
+    let anchor_time = json_int_field(value, "time")
+    let prev = json_string_field(value, "prev")
+    let hashes = json_string_items(value, "hashes")
+    let pubkey = json_string_field(value, "pubkey")
+    let signature = json_string_field(value, "sig")
+    let line_hash = json_string_field(value, "hash")
+    var valid = version == 1 && hex_string_len_ok(chain_id, 32) && seq >= 1 && count >= 0 &&
+        hex_string_len_ok(head, 32) &&
+        hex_string_len_ok(prev, 32) &&
+        len(hashes) == count &&
+        hex_string_len_ok(pubkey, 32) &&
+        hex_string_len_ok(signature, 64) &&
+        hex_string_len_ok(line_hash, 32)
+    if valid {
+        var hi = 0
+        while hi < len(hashes) {
+            if !hex_string_len_ok(hashes[hi], 32) {
+                valid = false
+            }
+            hi = hi + 1
+        }
+        if count == 0 {
+            if head != audit_zero_hash_local() {
+                valid = false
+            }
+        } else if head != hashes[count - 1] {
+            valid = false
+        }
+    }
+    return AuditAnchor {
+        version: version,
+        chain_id: chain_id,
+        seq: seq,
+        count: count,
+        head: head,
+        time: anchor_time,
+        prev: prev,
+        hashes: hashes,
+        pubkey: pubkey,
+        sig: signature,
+        hash: line_hash,
+        valid: valid,
+    }
+}
+
+fn audit_anchor_path(state: ChatState) -> String {
+    return state.audit_anchor_dir[0] + "/audit-anchors.jsonl"
+}
+
+fn audit_anchor_read(state: ChatState) -> List<AuditAnchor> {
+    var out: List<AuditAnchor> = []
+    let path = audit_anchor_path(state)
+    if !io::file_exists(path) {
+        return out
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        return out
+    }
+    let text = read.unwrap_or("")
+    let lines = split(text, "\n")
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_ok() {
+                push(out, audit_anchor_from_json(parsed.unwrap_or(json::null_value)))
+            } else {
+                push(
+                    out,
+                    AuditAnchor {
+                        version: 0,
+                        chain_id: "",
+                        seq: 0,
+                        count: 0,
+                        head: "",
+                        time: 0,
+                        prev: "",
+                        hashes: [],
+                        pubkey: "",
+                        sig: "",
+                        hash: "",
+                        valid: false,
+                    },
+                )
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn audit_anchor_stats(state: ChatState) -> List<Int> {
+    let anchors = audit_anchor_read(state)
+    var count = 0
+    var last_seq = 0
+    var last_time = 0
+    var i = 0
+    while i < len(anchors) {
+        let a = anchors[i]
+        if a.valid {
+            count = count + 1
+            last_seq = a.seq
+            last_time = a.time
+        }
+        i = i + 1
+    }
+    return [count, last_seq, last_time]
+}
+
+fn audit_local_hashes(state: ChatState) -> Result<List<String>, String> {
+    var files: List<String> = []
+    if io::file_exists(state.audit_path[0] + ".1") {
+        push(files, state.audit_path[0] + ".1")
+    }
+    if io::file_exists(state.audit_path[0]) {
+        push(files, state.audit_path[0])
+    }
+    if len(files) == 0 {
+        return Result::Err("audit log not found")
+    }
+    var hashes: List<String> = []
+    var prev = audit_zero_hash_local()
+    var fi = 0
+    while fi < len(files) {
+        let read = io::read_file(files[fi])
+        if read.is_err() {
+            return Result::Err("cannot read audit log")
+        }
+        let text = read.unwrap_or("")
+        let lines = split(text, "\n")
+        var li = 0
+        while li < len(lines) {
+            let line = trim(lines[li])
+            if len(line) > 0 {
+                let parsed = json::parse_text(line)
+                if parsed.is_err() {
+                    return Result::Err("invalid JSON at line " + from_int(li + 1))
+                }
+                let value = parsed.unwrap_or(json::null_value)
+                let entry_hash = json_string_field(value, "hash")
+                let entry_prev = json_string_field(value, "prev")
+                if !hex_string_len_ok(entry_hash, 32) || !hex_string_len_ok(entry_prev, 32) {
+                    return Result::Err("missing or malformed hash/prev at line " + from_int(li + 1))
+                }
+                if entry_prev != prev {
+                    return Result::Err("broken link at line " + from_int(li + 1))
+                }
+                var canonical = json::set(
+                    json::object,
+                    "ts",
+                    json::integer(json_int_field(value, "ts")),
+                )
+                canonical = json::set(
+                    canonical,
+                    "event",
+                    json::string(json_string_field(value, "event")),
+                )
+                canonical = json::set(
+                    canonical,
+                    "actor",
+                    json::string(json_string_field(value, "actor")),
+                )
+                canonical = json::set(
+                    canonical,
+                    "target",
+                    json::string(json_string_field(value, "target")),
+                )
+                canonical = json::set(
+                    canonical,
+                    "detail",
+                    json::string(json_string_field(value, "detail")),
+                )
+                canonical = json::set(canonical, "prev", json::string(entry_prev))
+                let actual = c::sha256_hex(json::serialize(canonical))
+                if actual != entry_hash {
+                    return Result::Err("tampered entry at line " + from_int(li + 1))
+                }
+                push(hashes, entry_hash)
+                prev = entry_hash
+            }
+            li = li + 1
+        }
+        fi = fi + 1
+    }
+    return Result::Ok(hashes)
+}
+
+fn audit_anchor_verify(state: ChatState) -> String {
+    let anchors = audit_anchor_read(state)
+    if len(anchors) == 0 {
+        return "No audit anchor yet. Configure --audit-anchor-key and --audit-anchor-every N, or run velith audit-anchor."
+    }
+    var prev_anchor_hash = audit_zero_hash_local()
+    var expected_seq = 1
+    var prev_chain = ""
+    var prev_count = 0
+    var i = 0
+    var last = anchors[0]
+    while i < len(anchors) {
+        let a = anchors[i]
+        if !a.valid {
+            return "ANCHOR MALFORMED at line " + from_int(i + 1) +
+                ": anchor checkpoint is malformed"
+        }
+        if a.seq != expected_seq {
+            return "ANCHOR CHAIN BROKEN at seq " + from_int(a.seq) + ": expected seq " +
+                from_int(expected_seq)
+        }
+        if a.prev != prev_anchor_hash {
+            return "ANCHOR CHAIN BROKEN at seq " + from_int(a.seq) +
+                ": prev link does not match the previous anchor"
+        }
+        if len(prev_chain) > 0 && a.chain_id != prev_chain {
+            return "ANCHOR CHAIN BROKEN at seq " + from_int(a.seq) + ": chain_id changed"
+        }
+        if a.count < prev_count {
+            return "ANCHOR CHAIN BROKEN at seq " + from_int(a.seq) + ": record count went backwards"
+        }
+        let unsigned_text = audit_anchor_canonical_unsigned(a)
+        let pub_res = c::hex_decode(a.pubkey)
+        let sig_res = c::hex_decode(a.sig)
+        if pub_res.is_err() || sig_res.is_err() {
+            return "ANCHOR SIGNATURE INVALID at seq " + from_int(a.seq)
+        }
+        let pub_bytes = pub_res.unwrap_or([])
+        let sig_bytes = sig_res.unwrap_or([])
+        let verified = sig::ed25519_verify(
+            pub_bytes,
+            c::bytes_from_string(unsigned_text),
+            sig_bytes,
+        )
+        if verified.is_err() || !verified.unwrap_or(false) {
+            return "ANCHOR SIGNATURE INVALID at seq " + from_int(a.seq)
+        }
+        let signed_text = audit_anchor_canonical_signed(a)
+        if c::sha256_hex(signed_text) != a.hash {
+            return "ANCHOR MALFORMED at seq " + from_int(a.seq) +
+                ": anchor hash does not match content"
+        }
+        prev_anchor_hash = a.hash
+        prev_chain = a.chain_id
+        prev_count = a.count
+        expected_seq = expected_seq + 1
+        last = a
+        i = i + 1
+    }
+    let chain_res = audit_local_hashes(state)
+    if chain_res.is_err() {
+        let msg = match chain_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return "LOCAL AUDIT INVALID: " + msg
+    }
+    let hashes = chain_res.unwrap_or([])
+    let local_chain_id = audit_chain_id_for(hashes)
+    if local_chain_id != last.chain_id {
+        return "DIVERGED at record 1 from anchor seq " + from_int(last.seq) + ": chain_id mismatch"
+    }
+    var common = len(hashes)
+    if last.count < common {
+        common = last.count
+    }
+    var ci = 0
+    while ci < common {
+        if hashes[ci] != last.hashes[ci] {
+            return "DIVERGED at record " + from_int(ci + 1) + " from anchor seq " +
+                from_int(last.seq)
+        }
+        ci = ci + 1
+    }
+    if len(hashes) < last.count {
+        return "TRUNCATED: local audit chain has " + from_int(len(hashes)) + " records, anchor seq " +
+            from_int(last.seq) +
+            " has " +
+            from_int(last.count) +
+            " records"
+    }
+    if len(hashes) > last.count {
+        return "OK: audit chain matches anchor seq=" + from_int(last.seq) + " through record " +
+            from_int(last.count) +
+            "; local has " +
+            from_int(len(hashes) - last.count) +
+            " newer records after the anchor"
+    }
+    var local_head = audit_zero_hash_local()
+    if len(hashes) > 0 {
+        local_head = hashes[len(hashes) - 1]
+    }
+    if local_head != last.head {
+        return "DIVERGED at record " + from_int(last.count) + ": head hash differs from anchor seq " +
+            from_int(last.seq)
+    }
+    return "OK: audit chain equals anchor seq=" + from_int(last.seq) + " records=" +
+        from_int(last.count) +
+        " head=" +
+        slice(last.head, 0, 12) +
+        "...; local chain internally consistent"
+}
+
+fn audit_anchor_write(state: ChatState, trigger: String) {
+    if state.audit_anchor_every[0] <= 0 || state.audit_anchor_key_warned[0] {
+        return
+    }
+    let key_path = trim(state.audit_anchor_key_path[0])
+    if len(key_path) == 0 {
+        audit_anchor_key_warned_set(state)
+        print(
+            "chat server: audit anchoring off: no --audit-anchor-key / VELITH_AUDIT_ANCHOR_KEY configured",
+        )
+        return
+    }
+    let key_read = io::read_file(key_path)
+    if key_read.is_err() {
+        audit_anchor_key_warned_set(state)
+        print("chat server: audit anchoring off: cannot read Ed25519 anchor key file " + key_path)
+        return
+    }
+    let key_pem = key_read.unwrap_or("")
+    let key_res = sig::parse_private_key_pem(key_pem)
+    if key_res.is_err() {
+        let msg = match key_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        audit_anchor_key_warned_set(state)
+        print("chat server: audit anchoring off: anchor key is not usable: " + msg)
+        return
+    }
+    let key = key_res.unwrap_or(
+        sig::PrivateKey { kind: "", bytes: [], public_key: [], rsa_n: [], rsa_e: [], rsa_d: [] },
+    )
+    if key.kind != "ed25519" || len(key.bytes) != 32 {
+        audit_anchor_key_warned_set(state)
+        print("chat server: audit anchoring off: anchor key must be an Ed25519 PKCS#8 private key")
+        return
+    }
+    io::make_dir(state.audit_anchor_dir[0])
+    let anchor_path = audit_anchor_path(state)
+    let locked = io::lock_file(anchor_path + ".lock", 2000)
+    if locked.is_err() {
+        print("chat server: audit anchor lock failed; skipped trigger=" + trigger)
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    let chain_res = audit_local_hashes(state)
+    if chain_res.is_err() {
+        let msg = match chain_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: audit anchor refused: local audit chain invalid: " + msg)
+        io::unlock_file(fd)
+        return
+    }
+    let hashes = chain_res.unwrap_or([])
+    let anchors = audit_anchor_read(state)
+    var prev_anchor = audit_zero_hash_local()
+    var seq = 1
+    if len(anchors) > 0 {
+        let last = anchors[len(anchors) - 1]
+        if !last.valid {
+            print("chat server: audit anchor refused: existing anchor file is malformed")
+            io::unlock_file(fd)
+            return
+        }
+        if last.chain_id != audit_chain_id_for(hashes) {
+            print("chat server: audit anchor refused: chain_id changed from previous anchor")
+            io::unlock_file(fd)
+            return
+        }
+        if len(hashes) < last.count {
+            print(
+                "chat server: audit anchor refused: local audit chain is shorter than previous anchor",
+            )
+            io::unlock_file(fd)
+            return
+        }
+        var di = 0
+        while di < last.count {
+            if hashes[di] != last.hashes[di] {
+                print(
+                    "chat server: audit anchor refused: local chain diverges from previous anchor at record " +
+                        from_int(di + 1),
+                )
+                io::unlock_file(fd)
+                return
+            }
+            di = di + 1
+        }
+        prev_anchor = last.hash
+        seq = last.seq + 1
+    }
+    var head = audit_zero_hash_local()
+    if len(hashes) > 0 {
+        head = hashes[len(hashes) - 1]
+    }
+    var anchor = AuditAnchor {
+        version: 1,
+        chain_id: audit_chain_id_for(hashes),
+        seq: seq,
+        count: len(hashes),
+        head: head,
+        time: time::now_ms,
+        prev: prev_anchor,
+        hashes: hashes,
+        pubkey: c::hex_encode(key.public_key),
+        sig: "",
+        hash: "",
+        valid: true,
+    }
+    let payload = audit_anchor_canonical_unsigned(anchor)
+    let sig_res = sig::ed25519_sign(key.bytes, c::bytes_from_string(payload))
+    if sig_res.is_err() {
+        let msg = match sig_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: audit anchor signing failed: " + msg)
+        io::unlock_file(fd)
+        return
+    }
+    anchor.sig = c::hex_encode(sig_res.unwrap_or([]))
+    anchor.hash = c::sha256_hex(audit_anchor_canonical_signed(anchor))
+    var full = json::set(json::object, "version", json::integer(anchor.version))
+    full = json::set(full, "chain_id", json::string(anchor.chain_id))
+    full = json::set(full, "seq", json::integer(anchor.seq))
+    full = json::set(full, "count", json::integer(anchor.count))
+    full = json::set(full, "head", json::string(anchor.head))
+    full = json::set(full, "time", json::integer(anchor.time))
+    full = json::set(full, "prev", json::string(anchor.prev))
+    full = json::set(full, "hashes", audit_anchor_hashes_json(anchor.hashes))
+    full = json::set(full, "pubkey", json::string(anchor.pubkey))
+    full = json::set(full, "sig", json::string(anchor.sig))
+    full = json::set(full, "hash", json::string(anchor.hash))
+    io::append_file(anchor_path, json::serialize(full) + "\n")
+    io::unlock_file(fd)
+    print(
+        "chat server: audit anchor wrote seq=" + from_int(anchor.seq) + " records=" +
+            from_int(anchor.count) +
+            " head=" +
+            slice(anchor.head, 0, 12) +
+            "... trigger=" +
+            trigger,
+    )
+}
+
+fn admin_anchors_html(state: ChatState) -> String {
+    let anchors = audit_anchor_read(state)
+    let stats = audit_anchor_stats(state)
+    var out = "<p class=\"note\">Signed audit checkpoints live in <code>audit-anchors.jsonl</code> (append-only, one JSON line per anchor, each anchor hash chained to the previous anchor). A local anchor file can be rewritten by anyone who can write the data directory; copy the line off-machine (git, paste, email, scp) to detect tampering. Without an off-machine copy, truncation of the local audit and anchor files together is not detectable.</p>"
+    if len(anchors) == 0 {
+        return out +
+            "<p><b>Last anchor:</b> none yet. Set <code>--audit-anchor-key</code> and <code>--audit-anchor-every N</code>, or run <code>velith audit-anchor --data &lt;dir&gt; --key &lt;pem&gt; --print</code>.</p>"
+    }
+    let last = anchors[len(anchors) - 1]
+    out = out + "<p><b>Anchors stored:</b> " + from_int(stats[0]) + " · <b>Last anchor:</b> seq=" +
+        from_int(last.seq) +
+        " records=" +
+        from_int(last.count) +
+        " time=" +
+        from_int(last.time) +
+        " head=<code>" +
+        html_escape(last.head) +
+        "</code></p>"
+    out = out + "<p><b>Verification result:</b> <code>" + html_escape(audit_anchor_verify(state)) +
+        "</code></p>"
+    return out
 }
 
 fn audit_tail(state: ChatState, limit: Int) -> List<AuditEvent> {
@@ -11067,6 +11683,17 @@ fn configured_nonneg_int_flag(flag: String, env_name: String, fallback: Int) -> 
     return value
 }
 
+fn configured_audit_anchor_key_path() -> String {
+    var value = trim(arg_value("--audit-anchor-key"))
+    if len(value) == 0 {
+        value = trim(arg_value("--anchor-key"))
+    }
+    if len(value) == 0 {
+        value = trim(io::env("VELITH_AUDIT_ANCHOR_KEY"))
+    }
+    return value
+}
+
 fn main() {
     let data_dir = configured_data_dir()
     let port = configured_port()
@@ -11182,6 +11809,15 @@ fn main() {
             flag_present("--allow-unverified-chat") ||
                 len(trim(io::env("VELITH_ALLOW_UNVERIFIED_CHAT"))) > 0,
         ],
+        audit_anchor_every: [
+            configured_nonneg_int_flag("--audit-anchor-every", "VELITH_AUDIT_ANCHOR_EVERY", 0),
+        ],
+        audit_anchor_dir: [
+            configured_string_flag("--audit-anchor-dir", "VELITH_AUDIT_ANCHOR_DIR", data_dir),
+        ],
+        audit_anchor_key_path: [configured_audit_anchor_key_path()],
+        audit_anchor_writes: [0],
+        audit_anchor_key_warned: [false],
     }
     load_state(state)
     load_accounts(state)
@@ -11606,7 +12242,7 @@ fn twofa_recovery_template() -> String {
 }
 
 fn admin_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no report queue and no remote audit anchor. Email verification, password reset by email, passkey sign-in and account-page two-factor authentication exist; there is no SMS fallback. The audit log is a local hash-chained file: edits break the chain, but a holder of the file can truncate the tail. The mail queue is a local file and is not tamper-evident.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history by appending a delete record to chat-log.jsonl (the append-only log keeps the original record). It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow and no report queue. Email verification, password reset by email, passkey sign-in and account-page two-factor authentication exist; there is no SMS fallback. The audit log is a local hash-chained file: edits break the chain, but a holder of the file can truncate the tail and local anchors are not tamper-evident against a writer to the data directory; only an off-machine copied anchor detects that. The mail queue is a local file and is not tamper-evident.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history by appending a delete record to chat-log.jsonl (the append-only log keeps the original record). It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Audit anchor</h2>\n  @@ANCHORS@@\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {

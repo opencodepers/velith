@@ -79,7 +79,7 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
   const authPage = read("docs/auth.html");
   for (const needle of [
     "What is protected now, what is still not",
-    "Protected now (v0.58.0)",
+    "Protected now (v0.59.0)",
     "Still not",
     "not tamper-evident",
     "no appeal flow",
@@ -88,16 +88,16 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
     "--https-redirect",
     "ratelimit.json",
     "271 checks",
-    "v0.58.0",
+    "v0.59.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const chatHtml = read("docs/chat.html");
-  for (const needle of ["v0.58.0", "/admin", "/app.css", "/app.js", "ratelimit.json", "10 messages per 10 seconds"]) {
+  for (const needle of ["v0.59.0", "/admin", "/app.css", "/app.js", "ratelimit.json", "10 messages per 10 seconds"]) {
     assert.ok(chatHtml.includes(needle), `docs/chat.html contains ${needle}`);
   }
   const deploy = read("docs/deploy.html");
-  for (const needle of ["v0.58.0", "--https-redirect", "--admin-file", "ratelimit.json", "max-age=300"]) {
+  for (const needle of ["v0.59.0", "--https-redirect", "--admin-file", "ratelimit.json", "max-age=300"]) {
     assert.ok(deploy.includes(needle), `docs/deploy.html contains ${needle}`);
   }
   const spec = read("docs/spec/24-moderation.md");
@@ -121,13 +121,13 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.58.0");
+  assert.equal(pkg.version, "0.59.0");
   assert.equal(pkg.scripts["test:security"], "node ../scripts/test_security.mjs");
   assert.ok(pkg.scripts.test.includes("test_security.mjs"), "npm test includes test_security.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.58.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.58.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.58.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.58.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.59.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.59.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.59.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.59.0"));
   const securityTest = read("scripts/test_security.mjs");
   for (const needle of [
     "--https-redirect",
@@ -145,12 +145,12 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
   // History.
   assert.ok(read("CHANGELOG.md").includes("## [0.48.0] - 2026-12-22"), "CHANGELOG has 0.48.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.47.0] - 2026-12-22"), "CHANGELOG keeps 0.47.0");
-  assert.ok(read("README.md").includes("v0.58.0"), "README is v0.48.0");
+  assert.ok(read("README.md").includes("v0.59.0"), "README is v0.48.0");
   assert.ok(read("TASKS.md").includes("v0.48.0 safe for the public internet"), "TASKS records v0.48 work");
   assert.ok(read("TASKS.md").includes("Release v0.48.0"), "TASKS records Release v0.48.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.58.0)"), "PROGRESS is v0.48.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.59.0)"), "PROGRESS is v0.48.0");
   assert.ok(read("PROGRESS.md").includes("v0.48.0: safe for the public internet"), "PROGRESS records v0.48 work");
   assert.ok(read("DECISIONS.md").includes("## D-0072:"), "DECISIONS records D-0072");
-  assert.ok(read("docs/built-data.js").includes("0.58.0"), "built-data version is 0.48.0");
-  assert.ok(read("docs/start.html").includes("v0.58.0"), "start page is v0.48.0");
+  assert.ok(read("docs/built-data.js").includes("0.59.0"), "built-data version is 0.48.0");
+  assert.ok(read("docs/start.html").includes("v0.59.0"), "start page is v0.48.0");
 });

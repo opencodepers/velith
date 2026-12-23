@@ -7,6 +7,67 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-23
+
+The audit hash chain gains signed checkpoints, anchor-based verification with
+distinct exit codes, server auto-anchoring and an off-machine copy step. The
+existing audit record format is unchanged; anchors are an added layer. No
+dependency changes; `.github/workflows/` is untouched.
+
+### Added
+
+- **Signed audit checkpoints.** `velith audit-anchor --data <dir> [--key <pem>]
+  [--out <file>] [--print]` signs an Ed25519 v1 checkpoint line with
+  `version, chain_id, seq, count, head, time, prev, hashes, pubkey, sig, hash`
+  (`chain_id = sha256("velith-audit-chain-v1:" + firstAuditHash)`, `hashes` is
+  every record hash through `count`, `prev` chains to the previous anchor's
+  `hash`, `hash` covers the fixed-order line including `sig`). Key from
+  `--key`/`--anchor-key` or `VELITH_AUDIT_ANCHOR_KEY`; private key bytes are
+  never printed or logged.
+- **Append-only anchor ledger.** `<data>/audit-anchors.jsonl` holds one JSON
+  anchor per line, append-only under `audit-anchors.jsonl.lock` (flock, shared
+  with the server), never rewritten, each anchor chained to the previous one.
+- **Anchor verification.** `velith audit-verify --data <dir> [--anchor <file>]
+  [--anchor-key <pem.pub>]` and `--anchor-hash <hex> --anchor-seq <N>` check
+  the local chain, then report OK vs anchor, truncated local chain, divergence
+  at record N, invalid signature/wrong key, or malformed anchor/ledger. Exit
+  codes: 0 ok, 1 local_invalid, 2 no_anchor, 3 truncated, 4 diverged,
+  5 signature, 6 malformed. No anchor fails loudly with exit 2 and says only
+  internal consistency is checked. Extra newer local records after a matching
+  anchored prefix report OK.
+- **Server auto-anchoring.** `chat-server --audit-anchor-every <n>` (env
+  `VELITH_AUDIT_ANCHOR_EVERY`, default 0 off), `--audit-anchor-dir <dir>`
+  (default `--data`), `--audit-anchor-key`/`--anchor-key` (env
+  `VELITH_AUDIT_ANCHOR_KEY`). Anchors are written on audit write count in the
+  same format/lock as the CLI. `/healthz` adds `audit_anchors`,
+  `audit_last_anchor_seq`, `audit_last_anchor_time`; `/admin` gains an Audit
+  anchor section showing the last anchor and verification result. An unreadable
+  key logs once and the server keeps serving without anchoring.
+- **Tests.** `scripts/test_anchor.mjs` (`npm run test:anchor`, wired into
+  `npm test`, **88 checks**) uses real files and processes with exact exit
+  codes: OK, tail removed, shorter valid prefix replacement, middle edit at the
+  right index, deleted whole file, two-anchor file with second removed from the
+  end (broken anchor chain), malformed anchor, wrong public key, invalid
+  signature, `--anchor-hash` mode, server anchors every N writes with
+  `/healthz` moving and `/admin` OK, server missing key logs once and serves.
+- **Docs.** New `docs/anchors.html` in the design system, updates to
+  `ops.html`, `chat.html` and `deploy.html` (off-machine cron/git/scp copy
+  examples), spec chapter 35 + mirror, README/PROGRESS/TASKS/CHANGELOG,
+  DECISIONS D-0109/D-0110, rebuilt `docs/built-data.js`, and a `check_site`
+  rule that anchors.html cannot claim the chain is tamper-evident against tail
+  truncation without an anchor or off-machine copy. Version 0.59.0.
+
+### Limits
+
+- An attacker who can write the data directory can also write the anchor file
+  there; only an off-machine copy (git, email, paste, another host) detects
+  tampering. A local anchor is not tamper-evident against tail truncation on
+  its own.
+- Every anchor stores every record hash, so anchors grow linearly with the
+  audit log; no Merkle tree, compaction or rotation. The audit log still keeps
+  only one `.1` rotation. No timer anchor, no built-in remote upload, no key
+  rotation/revocation, no witness service.
+
 ## [0.58.0] - 2026-12-23
 
 The chat server now enforces its own chat-log total budget and optional

@@ -235,7 +235,7 @@ change revokes posting on an open socket.
 
 - **Email, recovery, 2FA:** email verification, password reset by email, TOTP
   2FA with recovery codes, passkeys and admin 2FA reset exist. Remaining
-  limits: no SMS fallback, no remote audit anchor, passkey attestation is
+  limits: no SMS fallback, no built-in remote audit upload (local signed anchors exist; copy them off-machine), passkey attestation is
   `none` only, and clone detection follows the sign counter rule only.
 - **Authorization and moderation:** admin roles, ban/unban, single-message
   deletion, role change and a local hash-chained audit log exist (chapters 24

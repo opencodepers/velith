@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signed audit anchors: checkpoints, exit codes and off-machine copy · Velith</title>
+  <meta name="description" content="Signed audit anchors in Velith v0.59.0: Ed25519 audit checkpoints in append-only audit-anchors.jsonl, velith audit-anchor and audit-verify with distinct exit codes, chat-server --audit-anchor-every and /healthz fields, off-machine copy as the real fix, tests and honest limits.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to signed audit anchors</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>anchors</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="ops.html">Operations</a>
+      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only" href="auth.html">Accounts</a>
+      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Signed audit anchor sections">
+      <nav aria-label="Signed audit anchor sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#format"><span class="n" aria-hidden="true">02</span>Checkpoint format</a>
+        <a class="rail-btn" href="#commands"><span class="n" aria-hidden="true">03</span>Create and verify</a>
+        <a class="rail-btn" href="#exits"><span class="n" aria-hidden="true">04</span>Exit codes</a>
+        <a class="rail-btn" href="#offmachine"><span class="n" aria-hidden="true">05</span>Off-machine copy</a>
+        <a class="rail-btn" href="#server"><span class="n" aria-hidden="true">06</span>Server integration</a>
+        <a class="rail-btn" href="#files"><span class="n" aria-hidden="true">07</span>Files and settings</a>
+        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">08</span>Protected now vs not</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">09</span>Tests and numbers</a>
+        <a class="rail-btn" href="ops.html"><span class="n" aria-hidden="true">10</span>Operations</a>
+        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">11</span>Deploy guide</a>
+        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">12</span>Accounts and auth</a>
+      </nav>
+      <div class="rail-foot">
+        <code>std/sig</code> Ed25519, <code>std/crypto</code> SHA-256, <code>std/io</code> flock locks and append, and the chat server's <code>audit.jsonl</code> and <code>audit-anchors.jsonl</code> files.<br>
+        A local anchor file catches edits, deleted middle records and dropped older anchors when it is compared. It is <strong>not tamper-evident against tail truncation</strong> on its own: an attacker who can write the data directory can also write the anchor file there. Only a copy kept off-machine detects that.<br>
+        <a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a> · <a href="auth.html">Accounts and auth</a> · <a href="chat.html">Chat app</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/35-audit-anchors.md">spec chapter 35</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Signed audit anchors · v0.59.0</p>
+      <h1 class="display">Checkpoints for the <em>audit chain.</em></h1>
+      <p class="lede">The v0.53 audit log is hash-chained, but a holder of the file could cut off trailing records or replace the whole file with an older valid prefix. v0.59 adds a checkpoint layer: <code>velith audit-anchor</code> signs the record count, head hash and chain id with Ed25519, and <code>velith audit-verify --anchor</code> compares the local chain against it with distinct exit codes. The local record format is unchanged; anchors live beside it in <code>audit-anchors.jsonl</code>.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/audit_anchor.ts">compiler/src/audit_anchor.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/audit_verify.ts">compiler/src/audit_verify.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_anchor.mjs">scripts/test_anchor.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/35-audit-anchors.md">spec chapter 35</a> · <a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">Overview</span>
+          <span class="meta">what changed in v0.59.0</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Signed checkpoint:</strong> <code>velith audit-anchor --data &lt;dir&gt; [--key &lt;pem&gt;] [--out &lt;file&gt;] [--print]</code> writes one JSON line with sequence number, record count, head hash, chain id, timestamp, all record hashes and an Ed25519 signature. The key comes from <code>--key</code>/<code>--anchor-key</code> or <code>VELITH_AUDIT_ANCHOR_KEY</code>; private key bytes are never printed or logged.</li>
+          <li><strong>Anchor verification:</strong> <code>velith audit-verify --data &lt;dir&gt; [--anchor &lt;file&gt;] [--anchor-key &lt;pem.pub&gt;]</code> first checks the local chain, then compares it with the anchor. No anchor is accepted: it exits <code>2</code> and says plainly that only internal consistency was checked.</li>
+          <li><strong>Distinct exit codes:</strong> <code>0</code> OK, <code>1</code> local chain invalid, <code>2</code> no anchor, <code>3</code> truncated, <code>4</code> diverged at a record, <code>5</code> signature invalid or wrong public key, <code>6</code> malformed anchor, missing anchor file or broken anchor chain.</li>
+          <li><strong>Append-only anchor ledger:</strong> <code>&lt;data&gt;/audit-anchors.jsonl</code> is one JSON anchor per line; each anchor stores <code>prev</code> = the previous anchor's <code>hash</code> and its own <code>hash</code> = SHA-256 over the full line, so dropping an old line breaks the ledger. Appends happen under <code>audit-anchors.jsonl.lock</code> and the file is never rewritten.</li>
+          <li><strong>Server integration:</strong> <code>chat-server --audit-anchor-every &lt;n&gt;</code> (default 0 = off) anchors on every N audit writes into <code>--audit-anchor-dir</code> (default the same <code>--data</code>). <code>/healthz</code> adds <code>audit_anchors</code>, <code>audit_last_anchor_seq</code> and <code>audit_last_anchor_time</code>; <code>/admin</code> shows the last anchor and its verification result. An unreadable key logs once and the server keeps serving without anchoring.</li>
+          <li><strong>Off-machine copy is the fix:</strong> keeping the anchor in the same directory is still only a local check. Copy each new anchor line somewhere the server process cannot write (a git repo, an email, a paste, another host with <code>scp</code>) and verify against that copy. See <a href="#offmachine">off-machine copy</a>.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="format" aria-labelledby="format-title">
+        <div class="tool-head">
+          <span class="label" id="format-title">Checkpoint format</span>
+          <span class="meta">version 1 · fixed field order · Ed25519</span>
+        </div>
+        <p class="app-hint" style="margin-top:0">One anchor is one JSON object on one line. Fields are always written and parsed in this fixed order so the unsigned payload and the line hash are canonical:</p>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+            <tbody>
+              <tr><td data-label="Field"><code>version</code></td><td data-label="Meaning">Always <code>1</code> for this anchor format.</td></tr>
+              <tr><td data-label="Field"><code>chain_id</code></td><td data-label="Meaning">SHA-256 of <code>"velith-audit-chain-v1:" + firstAuditHash</code>; 64 zeroes when the log is empty.</td></tr>
+              <tr><td data-label="Field"><code>seq</code></td><td data-label="Meaning">Anchor sequence number, starting at 1 and increasing by 1.</td></tr>
+              <tr><td data-label="Field"><code>count</code></td><td data-label="Meaning">Number of audit records covered by this anchor.</td></tr>
+              <tr><td data-label="Field"><code>head</code></td><td data-label="Meaning">Hash of audit record <code>count</code> (64 zeroes when <code>count</code> is 0).</td></tr>
+              <tr><td data-label="Field"><code>time</code></td><td data-label="Meaning">Unix time in milliseconds when the checkpoint was created.</td></tr>
+              <tr><td data-label="Field"><code>prev</code></td><td data-label="Meaning">Hash of the previous anchor line; 64 zeroes for <code>seq</code> 1. This chains the anchor ledger.</td></tr>
+              <tr><td data-label="Field"><code>hashes</code></td><td data-label="Meaning">Full ordered list of audit entry hashes from record 1 through <code>count</code>, so a middle edit is reported at the exact record index. The list stays empty for an empty log.</td></tr>
+              <tr><td data-label="Field"><code>pubkey</code></td><td data-label="Meaning">Hex public key for the Ed25519 key that signed the checkpoint.</td></tr>
+              <tr><td data-label="Field"><code>sig</code></td><td data-label="Meaning">Hex Ed25519 signature over the raw bytes of the fixed-order unsigned JSON (<code>version</code> through <code>pubkey</code>).</td></tr>
+              <tr><td data-label="Field"><code>hash</code></td><td data-label="Meaning">SHA-256 over the fixed-order JSON including <code>sig</code>; this is the value the next anchor stores in <code>prev</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Existing records untouched:</strong> the v0.53 audit line format (<code>ts,event,actor,target,detail,prev,hash</code>) and rotation rules are unchanged. An anchor is an additional checkpoint file, not a change to <code>audit.jsonl</code>.</li>
+          <li><strong>Chain id ties the anchor to a log:</strong> two different audit chains with the same record count and hashes do not share a <code>chain_id</code>. Replacing the whole log with a different valid chain fails comparison against the anchor.</li>
+          <li><strong>Signing bytes:</strong> the signer signs the exact fixed-order unsigned JSON bytes, and the verifier checks the signature with the public key from the anchor or from <code>--anchor-key</code>. A wrong public key fails with exit <code>5</code>, not as malformed.</li>
+          <li><strong>Rotation:</strong> the anchor covers the audit chain across <code>audit.jsonl.1</code> and <code>audit.jsonl</code> in order. The existing audit rotation limit still applies: with one rotated file, older history can be dropped at the next rotation and the remaining chain is still valid — the anchor cannot restore records that no longer exist.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="commands" aria-labelledby="commands-title">
+        <div class="tool-head">
+          <span class="label" id="commands-title">Create and verify</span>
+          <span class="meta">velith audit-anchor · velith audit-verify</span>
+        </div>
+        <div class="code-block"><code># Create a key pair (any Ed25519 PEM tool, for example OpenSSL)
+openssl genpkey -algorithm ED25519 -out /secure/audit-anchor.pem
+openssl pkey -in /secure/audit-anchor.pem -pubout -out /secure/audit-anchor.pub.pem
+
+# Checkpoint the local audit chain (prints the one-line JSON anchor with --print)
+velith audit-anchor --data .velith-chat --key /secure/audit-anchor.pem --print
+velith audit-anchor --data .velith-chat --key /secure/audit-anchor.pem --out /tmp/anchor.jsonl
+VELITH_AUDIT_ANCHOR_KEY=/secure/audit-anchor.pem velith audit-anchor --data .velith-chat --print
+VELITH_AUDIT_ANCHOR_KEY=/secure/audit-anchor.pem velith audit-anchor --data .velith-chat
+
+# Verify the local chain against an anchor
+velith audit-verify --data .velith-chat --anchor /tmp/anchor.jsonl
+velith audit-verify --data .velith-chat --anchor /tmp/anchor.jsonl --anchor-key /secure/audit-anchor.pub.pem
+
+# Verify a value pasted from an off-machine copy (no anchor file needed)
+velith audit-verify --data .velith-chat --anchor-hash &lt;head-or-anchor-hash-hex&gt; --anchor-seq &lt;N&gt;</code></div>
+        <ul class="app-notes">
+          <li><strong>Where anchors are appended:</strong> <code>audit-anchor</code> appends its line to <code>&lt;data&gt;/audit-anchors.jsonl</code> under <code>audit-anchors.jsonl.lock</code> using <code>flock</code>, then prints a short summary unless <code>--print</code> is given. <code>--out &lt;file&gt;</code> also writes the exact anchor line to that file without rewriting the ledger. Running with <code>--print</code> prints only the JSON line, suitable for piping to an off-machine copy.</li>
+          <li><strong>Private key handling:</strong> only the decoded key bytes are used for signing. The key path and key bytes are never printed, echoed in errors or written to the audit log. An unreadable or invalid key fails the command; the server handles that case separately without crashing.</li>
+          <li><strong>Verification order:</strong> the verifier first recomputes the local chain from <code>audit.jsonl.1</code> and <code>audit.jsonl</code>. A tampered local entry is exit <code>1</code> even when an anchor is supplied; a deleted whole audit file with an anchor is exit <code>3</code> truncation. Only an internally consistent chain is compared with the anchor.</li>
+          <li><strong>Local chain longer than the anchor:</strong> if the anchored prefix matches and newer records were appended after the anchored <code>count</code>, verification reports OK (exit <code>0</code>) and notes that the extra records are newer than the anchor. Take a fresh anchor to cover them.</li>
+          <li><strong>Anchor ahead of the local chain:</strong> a local chain ending before the anchor's <code>count</code>, a removed tail, or a missing whole audit file fails as truncated (exit <code>3</code>).</li>
+          <li><strong>Divergence:</strong> if the local log has at least the anchored count but the chain id or any record hash differs, verification reports the first differing record index and exits <code>4</code>.</li>
+          <li><strong>Anchor ledger checks:</strong> when reading <code>--anchor &lt;file&gt;</code>, the verifier checks the file's own <code>prev</code>/<code>hash</code> chain and signature, and compares it with the local <code>audit-anchors.jsonl</code>. If the supplied file ends earlier than the local ledger while its prefix matches, the missing newer anchor tail is reported as malformed/broken anchor chain (exit <code>6</code>).</li>
+          <li><strong>No anchor:</strong> <code>velith audit-verify --data &lt;dir&gt;</code> without <code>--anchor</code> or <code>--anchor-hash</code> still checks the chain and prints <code>verified N audit entries; hash chain intact</code>, then prints on stderr that no anchor was given and that without one only internal consistency is checked. It exits <code>2</code>.</li>
+          <li><strong>Pasted hash mode:</strong> <code>--anchor-hash &lt;hex&gt; --anchor-seq &lt;N&gt;</code> first looks for a matching anchor in the local ledger; if none matches, it treats <code>N</code> as a pasted record count and compares the local hash at record <code>N</code> (chain id included) with the supplied hash. This lets an operator verify against a value copied from an email or another machine without copying the whole anchor file.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="exits" aria-labelledby="exits-title">
+        <div class="tool-head">
+          <span class="label" id="exits-title">Exit codes</span>
+          <span class="meta">distinct, tested in scripts/test_anchor.mjs</span>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>Code</th><th>Name</th><th>When</th></tr></thead>
+            <tbody>
+              <tr><td data-label="Code"><code>0</code></td><td data-label="Name"><code>ok</code></td><td data-label="When">Local chain is internally consistent and equals the anchor (or matches a pasted hash); extra newer local records after a matching anchored prefix are also OK.</td></tr>
+              <tr><td data-label="Code"><code>1</code></td><td data-label="Name"><code>local_invalid</code></td><td data-label="When">Local chain itself is broken: a tampered entry hash, a broken <code>prev</code> link or unreadable local records. Reported even when an anchor is supplied.</td></tr>
+              <tr><td data-label="Code"><code>2</code></td><td data-label="Name"><code>no_anchor</code></td><td data-label="When">Local chain valid, but no <code>--anchor</code> or <code>--anchor-hash</code> was given. Internal consistency only; stderr says so plainly.</td></tr>
+              <tr><td data-label="Code"><code>3</code></td><td data-label="Name"><code>truncated</code></td><td data-label="When">Local chain is shorter than the anchor's <code>count</code>, including a removed tail, replaced shorter older valid prefix, or deleted whole audit file.</td></tr>
+              <tr><td data-label="Code"><code>4</code></td><td data-label="Name"><code>diverged</code></td><td data-label="When">Local log is at least as long as the anchor but a record hash at index N or the chain id differs; output names record N.</td></tr>
+              <tr><td data-label="Code"><code>5</code></td><td data-label="Name"><code>signature</code></td><td data-label="When">Anchor line is well formed and its own hash matches, but the Ed25519 signature does not verify (edited signed field, wrong public key).</td></tr>
+              <tr><td data-label="Code"><code>6</code></td><td data-label="Name"><code>malformed</code></td><td data-label="When">Anchor file missing or unreadable, bad JSON, missing/wrong-typed field, bad hex, line hash mismatch, broken anchor <code>prev</code> chain, or supplied anchor file ends before the local anchor ledger tail.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="tool-card" id="offmachine" aria-labelledby="offmachine-title">
+        <div class="tool-head">
+          <span class="label" id="offmachine-title">Off-machine copy</span>
+          <span class="meta">the actual fix · server must not be able to write it</span>
+        </div>
+        <p class="app-hint" style="margin-top:0"><strong>A local anchor is only a speed bump.</strong> An attacker who can write the data directory can also rewrite or delete <code>audit-anchors.jsonl</code> there. What they cannot rewrite is a copy that lives where the server process has no write access: a git repository on another account, a mailbox, a ticket, a printed line, or another host. Copy each new anchor line off-machine, and verify against that copy when suspicion arises. The examples below are starting points; adapt paths and accounts to your deployment.</p>
+        <div class="code-block"><code># 1) Cron: append a fresh anchor line to a root/user-owned copy outside the data dir
+#    Run as the service user for reading data, write to a directory that user cannot modify
+#    after the copy (for example a root-owned /var/backups/velith-audit owned by root).
+*/10 * * * * /usr/local/bin/velith audit-anchor --data /var/lib/velith/chat \
+  --key /etc/velith/audit-anchor.pem --print \
+  &gt;&gt; /var/backups/velith-audit/anchors.jsonl
+
+# 2) Git: commit the anchor line to a separate repository (push from a cron job or hook)
+line=$(/usr/local/bin/velith audit-anchor --data /var/lib/velith/chat \
+  --key /etc/velith/audit-anchor.pem --print)
+cd /srv/audit-witness && printf '%s\n' "$line" &gt;&gt; anchors.jsonl \
+  && git add anchors.jsonl && git commit -m "audit anchor $(date -u +%FT%TZ)" &amp;&amp; git push
+
+# 3) scp: copy the anchor ledger to another host after each checkpoint
+/usr/local/bin/velith audit-anchor --data /var/lib/velith/chat \
+  --key /etc/velith/audit-anchor.pem
+scp /var/lib/velith/chat/audit-anchors.jsonl witness@audit-host:/srv/velith/anchors.jsonl
+
+# Later, verify the local log against the off-machine copy
+velith audit-verify --data /var/lib/velith/chat \
+  --anchor /srv/audit-witness/anchors.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem
+# Or paste one line's hash and count from the off-machine copy
+velith audit-verify --data /var/lib/velith/chat --anchor-hash &lt;64-hex&gt; --anchor-seq &lt;N&gt;</code></div>
+        <ul class="app-notes">
+          <li><strong>Keep the private key off the server if you can:</strong> if the signing key lives only on an operator machine, the server cannot forge a new anchor even locally. Then the server can write only the data directory, and you create checkpoints from a read-only copy or by streaming the log to the signing machine. When the server anchors itself with <code>--audit-anchor-every</code>, the key is readable by the server process, so the off-machine copy is what stops a compromised host from rewriting history.</li>
+          <li><strong>Copy the line, not just the file path:</strong> a file path on the same machine is not a witness. The copied line (or its hash and count) must leave the server's write scope.</li>
+          <li><strong>What an off-machine anchor detects:</strong> tail truncation, whole-file replacement with an older valid prefix, middle edits and deleting old anchors. It does not prevent the attacker from doing them; it lets a later verifier prove they happened.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="server" aria-labelledby="server-title">
+        <div class="tool-head">
+          <span class="label" id="server-title">Server integration</span>
+          <span class="meta">chat-server · /healthz · /admin</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Flags:</strong> <code>--audit-anchor-every &lt;n&gt;</code> (env <code>VELITH_AUDIT_ANCHOR_EVERY</code>, default <code>0</code> = off) writes a signed anchor every N audit log writes. <code>--audit-anchor-dir &lt;dir&gt;</code> (env <code>VELITH_AUDIT_ANCHOR_DIR</code>) chooses where <code>audit-anchors.jsonl</code> lives; if omitted it reuses <code>--data</code>. <code>--audit-anchor-key &lt;pem&gt;</code> (or <code>--anchor-key</code>, env <code>VELITH_AUDIT_ANCHOR_KEY</code>) names the Ed25519 private key PEM.</li>
+          <li><strong>When anchors are written:</strong> the audit write path increments a counter; after each successful audit append that reaches a multiple of N, the server reads the current chain, builds the next anchor (next sequence number, previous anchor hash, all record hashes), signs it with the key and appends it to <code>&lt;anchor-dir&gt;/audit-anchors.jsonl</code> under the same lock as the CLI. The anchor line format is identical to the CLI's, so either tool verifies the other's anchors.</li>
+          <li><strong>Health fields:</strong> <code>GET /healthz</code> adds <code>audit_anchors</code> (number of anchors in the ledger, 0 when off), <code>audit_last_anchor_seq</code> (last sequence number, 0 when none) and <code>audit_last_anchor_time</code> (Unix ms of the last anchor, 0 when none). The fields move as new anchors are written and are present even when anchoring is off.</li>
+          <li><strong>Admin section:</strong> admin-only <code>/admin</code> gains an <strong>Audit anchor</strong> section showing the last anchor (sequence, record count, head prefix, time) and its verification result, including whether the local chain equals the anchor or has newer records after it, or the failure with the same exit-code meaning as the CLI. The note keeps the plain statement that the local chain is not tamper-evident against truncation of the tail without an off-machine anchor copy.</li>
+          <li><strong>Unreadable key:</strong> an anchor is never written with a key the server cannot read or parse. The first time anchoring is attempted with a bad/missing key, the server logs one warning line and keeps serving normally without anchoring; later audit writes do not repeat the warning on every write.</li>
+          <li><strong>Rotation and concurrency:</strong> anchors are chained by <code>prev</code>; the server appends under a lock shared with the CLI (flock on <code>audit-anchors.jsonl.lock</code>), so two processes or a cron job do not interleave lines. The ledger is never rewritten or compacted.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="files" aria-labelledby="files-title">
+        <div class="tool-head">
+          <span class="label" id="files-title">Files and settings</span>
+          <span class="meta">data directory, anchor directory and flags</span>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>File / setting</th><th>Purpose</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/audit.jsonl</code> + <code>.1</code></td><td data-label="Purpose">Existing hash-chained audit log and one rotation</td><td data-label="Notes">Record format unchanged from v0.53.</td></tr>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/audit-anchors.jsonl</code></td><td data-label="Purpose">Append-only anchor ledger</td><td data-label="Notes">One anchor JSON per line, chained by <code>prev</code>; never rewritten. Lives in <code>--audit-anchor-dir</code> for the server, default <code>--data</code>.</td></tr>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/audit-anchors.jsonl.lock</code></td><td data-label="Purpose">Append lock</td><td data-label="Notes">Shared by CLI <code>flock</code> and server <code>io::lock_file</code>.</td></tr>
+              <tr><td data-label="File / setting"><code>--key &lt;pem&gt;</code> / <code>--anchor-key &lt;pem&gt;</code> / <code>VELITH_AUDIT_ANCHOR_KEY</code></td><td data-label="Purpose">Ed25519 private key for <code>audit-anchor</code> and the server</td><td data-label="Notes">Never printed or logged. Server logs once and keeps serving if unreadable.</td></tr>
+              <tr><td data-label="File / setting"><code>--anchor &lt;file&gt;</code></td><td data-label="Purpose">Anchor file to compare in <code>audit-verify</code></td><td data-label="Notes">May be an off-machine copy; checked for its own chain and signature.</td></tr>
+              <tr><td data-label="File / setting"><code>--anchor-key &lt;pem.pub&gt;</code></td><td data-label="Purpose">Public key override for <code>audit-verify</code></td><td data-label="Notes">A wrong public key gives exit code <code>5</code>.</td></tr>
+              <tr><td data-label="File / setting"><code>--anchor-hash &lt;hex&gt;</code> + <code>--anchor-seq &lt;N&gt;</code></td><td data-label="Purpose">Verify against a pasted hash/count</td><td data-label="Notes">Looks up a matching local anchor first; otherwise compares record hash at N.</td></tr>
+              <tr><td data-label="File / setting"><code>--audit-anchor-every &lt;n&gt;</code> / <code>VELITH_AUDIT_ANCHOR_EVERY</code></td><td data-label="Purpose">Server anchor cadence in audit writes</td><td data-label="Notes">Default <code>0</code> = off.</td></tr>
+              <tr><td data-label="File / setting"><code>--audit-anchor-dir &lt;dir&gt;</code> / <code>VELITH_AUDIT_ANCHOR_DIR</code></td><td data-label="Purpose">Server anchor ledger directory</td><td data-label="Notes">Default: the server's <code>--data</code> directory. Point it at a directory the server cannot write after the anchor is copied off-machine only with care: the server writes here.</td></tr>
+              <tr><td data-label="File / setting"><code>--out &lt;file&gt;</code>, <code>--print</code></td><td data-label="Purpose">CLI anchor output options</td><td data-label="Notes"><code>--print</code> prints only the anchor JSON line; <code>--out</code> writes the exact line to a file as well.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="tool-card" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head">
+          <span class="label" id="limits-title">Protected now vs not</span>
+          <span class="meta">honest table · stacks at 390 px</span>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>Area</th><th>Protected now (v0.59.0)</th><th>Still not</th></tr></thead>
+            <tbody>
+              <tr><td data-label="Area"><strong>Local audit chain edits</strong></td><td data-label="Protected now (v0.59.0)">Hash chain detects edited or reordered records; <code>audit-verify</code> exits <code>1</code> and names the first bad record even with an anchor.</td><td data-label="Still not">A holder of the file can recompute the whole hash chain for an edited history if they replace every line; only comparison with a signed anchor catches that.</td></tr>
+              <tr><td data-label="Area"><strong>Tail truncation and whole-file replacement</strong></td><td data-label="Protected now (v0.59.0)">A signed anchor with count, head hash and all record hashes detects a shorter local chain (exit <code>3</code>) or a different chain (exit <code>4</code>), including replacing the log with an older valid prefix. Closest anchor seq beats no checkpoint.</td><td data-label="Still not">On its own the local anchor file is <strong>not tamper-evident against tail truncation</strong>: an attacker who can write the data directory can also rewrite or delete <code>audit-anchors.jsonl</code> there. Only a copy kept off-machine (git, email, paste, another host) detects tampering.</td></tr>
+              <tr><td data-label="Area"><strong>Anchor ledger integrity</strong></td><td data-label="Protected now (v0.59.0)">Each anchor hash includes <code>prev</code> = previous anchor hash, so deleting an old anchor line or editing one breaks the ledger (exit <code>6</code>). Dropping the newest anchor tail from a supplied anchor file while the local ledger has it is also rejected (exit <code>6</code>).</td><td data-label="Still not">Dropping a suffix of anchors from both the local ledger and the supplied file leaves a valid shorter ledger; the off-machine copy is the record that a newer anchor existed.</td></tr>
+              <tr><td data-label="Area"><strong>Signature and key handling</strong></td><td data-label="Protected now (v0.59.0)">Ed25519 signature over fixed-order fields; edited signed fields and wrong public keys exit <code>5</code>. Malformed anchor JSON/fields exit <code>6</code>. Private key bytes never printed or logged; server logs once and keeps serving when the key is unreadable.</td><td data-label="Still not">The key is a file on the host (unless you sign only off-machine); anyone who can read it can forge anchors. No key rotation command, no hardware key support, no key revocation list.</td></tr>
+              <tr><td data-label="Area"><strong>Storage and growth</strong></td><td data-label="Protected now (v0.59.0)">Append-only line-per-anchor ledger under a flock lock, never rewritten; one JSON object per line; existing audit record format untouched.</td><td data-label="Still not">Every anchor stores the full list of audit record hashes up to <code>count</code>, so anchor size grows with the audit log size; there is no compaction or Merkle tree. The audit log itself still keeps only one <code>.1</code> rotation, so old history can be dropped at rotation.</td></tr>
+              <tr><td data-label="Area"><strong>Server integration</strong></td><td data-label="Protected now (v0.59.0)">Anchoring on audit write count, <code>/healthz</code> anchor fields and an <code>/admin</code> anchor section with verification result; anchors shared with the CLI format and lock.</td><td data-label="Still not">No remote shipping or push is built in; the operator must add cron/git/<code>scp</code>. Anchoring is off by default (<code>--audit-anchor-every 0</code>). No anchor is taken on a timer when no writes happen.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="app-hint">Plain limit: <strong>an attacker who can write the data directory can also write the anchor file there, so only an off-machine copy detects tampering.</strong> The local anchor file still catches a naive tail cut or edit when the attacker forgets or cannot rewrite the anchor, but it is not proof on its own. Also still missing: no external witness service, no built-in remote upload, no Merkle compaction, no automatic key rotation, no multi-host anchor sharing, and the audit log's single-rotation history limit remains.</p>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests and measured numbers</span>
+          <span class="meta">v0.59.0 sweep</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><code>npm --prefix compiler run test:anchor</code> — 88 checks.</strong> Real files and real processes, no mocks. Each case asserts the exact exit code: chain OK vs anchor equals exit <code>0</code>; anchor ahead of a truncated local file (tail removed) exit <code>3</code>; local file replaced with a shorter older valid prefix exit <code>3</code>; one middle record edited diverges at the right record index exit <code>4</code>; deleted whole audit file exit <code>3</code>; anchor file with two anchors where the second is removed from the end breaks the anchor chain exit <code>6</code>; malformed anchor exit <code>6</code>; wrong public key exit <code>5</code>; <code>--anchor-hash</code> pasted mode matches exit <code>0</code> and mismatches exit <code>3</code>/<code>4</code>; server with <code>--audit-anchor-every 2</code> writes anchors and <code>/healthz</code> moves <code>audit_anchors</code> from 0 to 1 to 2 with sequence/time changing, and <code>/admin</code> shows the last anchor and OK verification; server with a missing key logs once and still serves.</li>
+          <li><strong>Wired into <code>npm test</code>:</strong> <code>compiler/package.json</code> has <code>test:anchor</code> and runs <code>scripts/test_anchor.mjs</code> as part of the full test sweep.</li>
+          <li><strong>check_site guard:</strong> <code>scripts/check_site.mjs</code> checks that <code>anchors.html</code> never claims the chain is tamper-evident against tail truncation without an anchor or off-machine copy.</li>
+          <li><strong>390 px check:</strong> this page and the changed pages were opened in a real browser at 390 px; <code>scrollWidth</code> equals <code>clientWidth</code>, tables use <code>stack-mobile</code> inside scrollable wrappers, and version labels show <code>v0.59.0</code>.</li>
+          <li><strong>Release verification:</strong> release assets are downloaded back and checked with <code>sha256sum -c SHA256SUMS</code>; see <a href="https://github.com/opencodepers/velith/releases/tag/v0.59.0">GitHub release v0.59.0</a>.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith docs · prose that runs</span>
+        <span><a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a> · <a href="auth.html">Accounts and auth</a> · <a href="chat.html">Chat app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/35-audit-anchors.md">spec chapter 35</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

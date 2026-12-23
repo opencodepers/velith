@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.58.0).
+Last update: 2026-12-23 (v0.59.0).
 
 ## Current phase
 
@@ -131,6 +131,59 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.59.0: Signed audit anchors, anchor verification exit codes and server auto-anchoring
+
+- Added a checkpoint layer over the v0.53 audit hash chain without changing the
+  audit record format. `velith audit-anchor --data <dir> [--key <pem>]
+  [--out <file>] [--print]` signs a fixed-order v1 checkpoint JSON line with
+  Ed25519 (key from `--key`/`--anchor-key` or `VELITH_AUDIT_ANCHOR_KEY`):
+  `version, chain_id, seq, count, head, time, prev, hashes, pubkey, sig, hash`.
+  `chain_id = sha256("velith-audit-chain-v1:" + firstAuditHash)`; `hashes` is
+  the full list of record hashes through `count`; `prev` chains each anchor to
+  the previous anchor's `hash`; `hash` covers the fixed-order line including
+  `sig`. Private key bytes are never printed or logged.
+- Anchor ledger `<data>/audit-anchors.jsonl` is append-only, one JSON object per
+  line, never rewritten, with appends under `audit-anchors.jsonl.lock` using
+  `flock` (same lock file as the Velith server's `io::lock_file`).
+- `velith audit-verify --data <dir> [--anchor <file>] [--anchor-key <pem.pub>]`
+  and `--anchor-hash <hex> --anchor-seq <N>` recompute the local chain, reject
+  local tamper first, then compare with the anchor with distinct exit codes:
+  0 ok, 1 local_invalid, 2 no_anchor, 3 truncated, 4 diverged (names record N),
+  5 signature (includes wrong public key), 6 malformed (includes malformed
+  anchor, missing anchor file, broken anchor chain, malformed hash). No anchor
+  fails loudly with exit 2 and stderr says only internal consistency is checked.
+  Extra newer local records after a matching anchored prefix report OK.
+- `chat-server` gains `--audit-anchor-every <n>` (env
+  `VELITH_AUDIT_ANCHOR_EVERY`, default 0 off), `--audit-anchor-dir <dir>`
+  (default `--data`) and `--audit-anchor-key`/`--anchor-key` (env
+  `VELITH_AUDIT_ANCHOR_KEY`). It anchors on audit write count, appends in the
+  same line format and lock, `/healthz` adds `audit_anchors`,
+  `audit_last_anchor_seq`, `audit_last_anchor_time`, and `/admin` gains an
+  Audit anchor section with the last anchor and verification result. An
+  unreadable key logs once and the server keeps serving without anchoring.
+- `scripts/test_anchor.mjs` (`npm run test:anchor`, wired into `npm test`) uses
+  real files and real processes, **88 checks** with exact exit codes: OK vs
+  anchor, tail removed, shorter older prefix replacement, middle edit at right
+  index, deleted whole file, two-anchor file with second removed from end
+  (anchor chain breaks), malformed anchor, wrong public key, invalid signature,
+  `--anchor-hash` mode, server anchors every 2 writes with `/healthz` moving
+  0->1->2 and `/admin` showing OK, and server missing key logs once and serves.
+- Docs: new `docs/anchors.html` (rail layout, custom scrollbars, honest limits),
+  updates to `ops.html`, `chat.html`, `deploy.html` (off-machine cron/git/scp
+  copy examples), auth/email/ws/deploy stale-limit text, spec chapter 35 +
+  `docs/docs/spec/35-audit-anchors.md` mirror, README/PROGRESS/TASKS/CHANGELOG,
+  DECISIONS D-0109 (anchor format/chain) and D-0110 (exit codes), rebuilt
+  `docs/built-data.js`, and a `check_site` rule that anchors.html cannot claim
+  the chain is tamper-evident against tail truncation without an anchor or
+  off-machine copy. Version 0.59.0.
+- Honest limits: an attacker who can write the data directory can also write
+  `audit-anchors.jsonl` there, so only an off-machine copy (git, email, paste,
+  another host) detects tampering; local anchors catch only a naive cut or edit
+  when the anchor is not also rewritten. Anchors store every record hash, so
+  they grow linearly (no Merkle compaction); audit log keeps one `.1` rotation;
+  no timer anchor, no built-in remote upload, no key rotation/revocation, no
+  witness service, single-machine locks, no SMS fallback, no HTTP/2.
 
 ### v0.58.0: Server-enforced chat-log budget, retention, shared needed rule and deploy safety net
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deploy a Velith server · nginx, systemd, Docker</title>
-  <meta name="description" content="Deploy an account-backed Velith chat server in v0.58.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
+  <meta name="description" content="Deploy an account-backed Velith chat server in v0.59.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -68,7 +68,7 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Deploy · v0.58.0</p>
+      <p class="kicker">Docs / Deploy · v0.59.0</p>
       <h1 class="display">From your terminal <em>to a server.</em></h1>
       <p class="lead">This guide shows three real ways to run the Velith chat server (<code>examples/chat-server/main.vel</code>) outside your laptop: a VPS with nginx and systemd, just the systemd service, or a Docker container. Every config file is in the repository under <code>deploy/</code>. The chat binary serves accounts too: signup, login, logout, an account page (change password, log out everywhere, delete account) and per-room membership. Accounts and memberships are in <code>users.json</code>; sessions and CSRF tokens are in <code>sessions.json</code> behind a file lock; chat history is an append-only <code>chat-log.jsonl</code>, with a small <code>chat-bus/</code> directory for fan-out between processes on one machine. Every state-changing form carries a hidden CSRF token, and rendered usernames, messages and rooms are HTML-escaped. The transcript below was captured from a real run with a <code>velith cert</code> certificate, curl over TLS, and a <code>wss://</code> client. nginx and Docker are not installed in the capture environment, so those rows are marked UNVERIFIED. Before exposing accounts publicly, read <a href="auth.html">Accounts and auth</a>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a></p>
@@ -333,6 +333,44 @@ WantedBy=timers.target
         <p class="app-hint"><code>--max-total-bytes N</code> in <code>velith chat-gc</code> selects the oldest rotations until active plus remaining rotations fit N bytes, counting the active file. It applies the same needed-rotation rule and refusal as the server, prints real bytes, and exits non-zero if a selected rotation is still needed; it never deletes the active file. If the server tick prunes slower than messages arrive, this timer later removes rotations that have become old and unneeded; it cannot remove needed or recent rotations, so disk use can still exceed N while history must be kept.</p>
       </section>
 
+      <section class="tool-card" id="audit-anchors" aria-labelledby="audit-anchors-title">
+        <div class="tool-head">
+          <span class="label" id="audit-anchors-title">Signed audit anchors and off-machine copy (v0.59)</span>
+          <span class="meta">--audit-anchor-every · cron/git/scp witness</span>
+        </div>
+        <p class="app-hint">The audit log is hash-chained and the server can now sign checkpoints of it with Ed25519. Start it with <code>--audit-anchor-every &lt;n&gt;</code> (env <code>VELITH_AUDIT_ANCHOR_EVERY</code>, default <code>0</code> = off), <code>--audit-anchor-key /etc/velith/audit-anchor.pem</code> (or <code>--anchor-key</code> / <code>VELITH_AUDIT_ANCHOR_KEY</code>) and optionally <code>--audit-anchor-dir &lt;dir&gt;</code> (default the same <code>--data</code>). Every N audit writes it appends a signed v1 anchor line (sequence, record count, head hash, chain id, timestamp, all record hashes, <code>prev</code> chaining each anchor, line <code>hash</code> and Ed25519 <code>sig</code>) to <code>&lt;anchor-dir&gt;/audit-anchors.jsonl</code> under a flock lock. <code>/healthz</code> adds <code>audit_anchors</code>, <code>audit_last_anchor_seq</code> and <code>audit_last_anchor_time</code>; <code>/admin</code> adds an Audit anchor section with the last anchor and verification result. An unreadable key logs once and the server keeps serving without anchoring.</p>
+        <p class="app-hint"><strong>The local anchor file is not enough on its own.</strong> An attacker who can write the data directory can also rewrite or delete <code>audit-anchors.jsonl</code> there. Copy each new anchor line somewhere the server process cannot write, then verify against that copy: <code>velith audit-verify --data /var/lib/velith-chat --anchor /path/to/offmachine/anchors.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem</code>, or paste one line's hash and count into <code>--anchor-hash &lt;hex&gt; --anchor-seq &lt;N&gt;</code>. Exit codes: <code>0</code> ok, <code>1</code> local chain invalid, <code>2</code> no anchor (internal consistency only), <code>3</code> truncated, <code>4</code> diverged at record N, <code>5</code> signature or wrong public key, <code>6</code> malformed anchor or broken anchor chain.</p>
+        <div class="code-block"><code># Create an Ed25519 key pair once; keep the private key off the server if possible
+openssl genpkey -algorithm ED25519 -out /etc/velith/audit-anchor.pem
+openssl pkey -in /etc/velith/audit-anchor.pem -pubout -out /etc/velith/audit-anchor.pub.pem
+chmod 600 /etc/velith/audit-anchor.pem
+
+# Option A: cron as the service user appends a checkpoint to a root-owned off-machine copy
+*/10 * * * * velith audit-anchor --data /var/lib/velith-chat \
+  --key /etc/velith/audit-anchor.pem --print \
+  | sudo -u audit-witness tee -a /var/backups/velith-audit/anchors.jsonl &gt;/dev/null
+
+# Option B: cron commits the newest anchor line to a separate git witness repo and pushes it
+line=$(velith audit-anchor --data /var/lib/velith-chat \
+  --key /etc/velith/audit-anchor.pem --print)
+cd /srv/velith-audit-witness &amp;&amp; printf '%s\n' "$line" &gt;&gt; anchors.jsonl \
+  &amp;&amp; git add anchors.jsonl \
+  &amp;&amp; git commit -m "velith audit anchor $(date -u +%FT%TZ)" \
+  &amp;&amp; git push
+
+# Option C: after each checkpoint copy the ledger to another host with scp, then verify there
+velith audit-anchor --data /var/lib/velith-chat --key /etc/velith/audit-anchor.pem
+scp /var/lib/velith-chat/audit-anchors.jsonl witness@audit-host:/srv/velith/anchors.jsonl
+ssh witness@audit-host 'velith audit-verify --data /srv/velith/anchors-data \
+  --anchor /srv/velith/anchors.jsonl --anchor-key /etc/velith/audit-anchor.pub.pem'
+
+# Later on the server: verify the working log against the off-machine copy
+velith audit-verify --data /var/lib/velith-chat \
+  --anchor /var/backups/velith-audit/anchors.jsonl \
+  --anchor-key /etc/velith/audit-anchor.pub.pem</code></div>
+        <p class="app-hint">For the copy to be a witness it must live outside the server's write scope (another account, host or repository). If the server process can write the key and the anchor directory, a compromised server can forge new anchors; copy lines off-machine and ideally sign on a separate machine. Honest limits: anchors store every record hash and grow linearly; no built-in remote upload, timer anchor, key rotation or witness service. <a href="anchors.html">Signed audit anchors</a> has the full format and limits.</p>
+      </section>
+
       <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
         <div class="tool-head">
           <span class="label" id="transcript-title">Real end-to-end transcript</span>
@@ -404,7 +442,7 @@ chat server stopped</code></div>
       <section class="tool-card" id="tests" aria-labelledby="tests-title">
         <div class="tool-head">
           <span class="label" id="tests-title">Tests covering the server</span>
-          <span class="meta">v0.58.0 sweep</span>
+          <span class="meta">v0.59.0 sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong>Accounts, CSRF, lifecycle and lockout:</strong> <code>npm --prefix compiler run test:auth</code> (205 checks) covers PBKDF2 vectors, wrong password, tampered hash, unknown record formats, rehash-on-login, 256-bit session tokens and CSRF tokens, expiry, token guessing, per-IP and per-username lockout, malformed forms, CSRF rejection (missing/wrong/cross-session/after rotation), HTML escaping and XSS attempts, change password / logout everywhere / delete account, std/io lock held and released, two-process shared sessions, lock-held fail-closed behavior, restart with accounts/sessions/history, and HTTP lockout (401,401,401,401,429 with Retry-After 900).</li>
@@ -424,7 +462,7 @@ chat server stopped</code></div>
           <li><strong>No ACME here:</strong> <code>velith cert</code> makes self-signed localhost certificates only. For a public domain use certbot or your certificate provider, either with nginx or by passing <code>--cert</code>/<code>--key</code> to the chat server.</li>
           <li><strong>No automatic hostname binding in the provided systemd unit:</strong> the binary listens on all interfaces (<code>0.0.0.0</code>) on port 8787. Behind nginx, block port 8787 at the firewall so only nginx is reachable.</li>
           <li><strong>No multi-host clustering:</strong> the file bus is a single-machine design, not shared storage across hosts. Do not put <code>--data</code> on NFS or share it between machines. On one host, two or more processes behind nginx work (tested with two), and no Redis is needed. Still missing: stronger ordering than the log <code>seq</code> (live frames carry no <code>seq</code>), distributed presence beyond the bus process files (join/leave and names lists are local to each process), and time-based expiry of the log. Log rotation by size and <code>velith chat-gc</code> exist on one data directory (see the next section); the active file and rotations still needed to rebuild any room's 200 live messages are never deleted, so disk use grows until gc or an operator removes old rotations. The per-room bus files are capped and compacted.</li>
-          <li><strong>Accounts are safer, but still a baseline:</strong> per-session CSRF tokens, Argon2id passwords, verified-email gate, password reset and change email with a warning to the old address, TOTP 2FA with recovery codes, passkeys, shared sessions and rate limits, email DKIM (ed25519-sha256 or rsa-sha256), admin roles and moderation, and a local chained audit log are present. Still missing: a remote audit anchor, phone/SMS recovery, multi-host chat, HTTP/2, and TLS client certificates. HTTPS enforcement beyond the TLS flag and trusted proxy headers is opt-in. Read <a href="auth.html">Accounts and auth</a> before facing the open internet.</li>
+          <li><strong>Accounts are safer, but still a baseline:</strong> per-session CSRF tokens, Argon2id passwords, verified-email gate, password reset and change email with a warning to the old address, TOTP 2FA with recovery codes, passkeys, shared sessions and rate limits, email DKIM (ed25519-sha256 or rsa-sha256), admin roles and moderation, a local chained audit log with signed Ed25519 anchors (v0.59; copy anchor lines off-machine to detect tampering) are present. Still missing: built-in remote audit anchor upload, phone/SMS recovery, multi-host chat, HTTP/2, and TLS client certificates. HTTPS enforcement beyond the TLS flag and trusted proxy headers is opt-in. Read <a href="auth.html">Accounts and auth</a> before facing the open internet.</li>
         </ul>
       </section>
 
