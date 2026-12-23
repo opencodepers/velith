@@ -4707,3 +4707,53 @@ rendering only in checks, GLSL ES 1.00 shaders and one active draw buffer
 remain, pixel readback stalls the driver and omits alpha, image loading is
 asynchronous and leaves the old texture on failure, object count is host
 handle count not driver memory.
+
+## D-0133: Timeline module in the standard library (v0.70.0)
+
+Problem: Velith had no animation system, so animations for the language's
+graphics niche had to be hand-written in every demo with ad-hoc clocks and
+interpolation, or done in JavaScript.
+
+Decision: add `stdlib/timeline.vel` as a typed pure-Velith module that runs on
+both the C and Wasm backends. Easing curves are first-class `Easing` enum
+values (Linear, EaseIn, EaseOut, EaseInOut, Cubic, Spring ease-out back) passed
+to scalar, vec3 and list track constructors. Tracks hold sorted keyframes and a
+`LoopMode` (`Once` clamps, `Loop` wraps, `PingPong` reflects). `sample_track`,
+`sample_vec3_track` and `sample_list_track` clamp outside the key range and
+return keyframe values exactly at key times; lists interpolate component-wise
+up to the shorter length and return new lists. `Scene`/`sample_scene` sample
+all tracks at one time t. `Clock` is a pure struct advanced by
+`clock_advance(clock, delta_seconds)` with pause/resume/toggle/seek/speed/loop
+helpers and `clock_time_at` wrapping. `compiler/tests/v070.test.ts` runs one
+program on C and Wasm and asserts exact easing values at known points, clamping,
+key hits, easing, loop/ping-pong, vec3/list interpolation, clock behaviour and
+scene sampling. Limits: closed-form easing only, linear key interpolation
+(no splines/bezier handles), keys must be sorted, no fixed-step accumulator or
+wall-clock integration, list length mismatch truncates silently.
+
+## D-0134: Timeline demo, real-browser motion proof and screenshots (v0.70.0)
+
+Problem: a timeline module with only stub tests would not show that animations
+actually run in a browser, and a paused clock or scrub could be faked by a
+clock that keeps moving or a frame that does not depend on timeline time.
+
+Decision: add `demos/anim.vel` -> `docs/anim.html`, 2,400 lit instanced cubes
+drawn through the v0.69 WebGL path (WebGL 2 native instancing or ANGLE with
+VAOs, fallback draw loop, 320x240 FBO and post effect). The scene has six
+scalar tracks using all six easing curves, one vec3 light track and one
+six-value list palette track, sampled by `tl::sample_scene` at the clock time;
+the shader receives those values and does not advance on its own. The page
+keeps the Primer rail and tokens: Play/Pause, Loop on/off, Speed (0.25x, 0.5x,
+1x, 2x), Reset, a 0..6.4 s scrub range and sampled-value and real ms/fps
+readouts. Extend `tools/webgl-check.mjs` to load `anim.html` at 1440 and 390 px,
+check pixels/path/readouts/no overflow/no errors, compare two playing frames
+with different times (must differ), compare two frames at a paused clock (must
+have zero differing pixels and same time), scrub a paused clock between 1.0 s
+and 4.5 s (pixels and sampled values must change, clock stays paused), check
+Loop and Speed text, and keep a self-test that must FAIL on deliberately wrong
+animation values. The harness compares the scene area above the HUD because HUD
+frame-time text changes even when the scene is paused. Save real screenshots
+`tools/screenshots/anim-1440.png` and `anim-390.png` in the repo. Limits:
+SwiftShader software frame times on one VM (not hardware GPU speed); scene
+comparison excludes the HUD; context loss uses `WEBGL_lose_context`; fallback
+path is 2,400 indexed draws; Chromium system libraries are external to the repo.

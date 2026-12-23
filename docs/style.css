@@ -780,3 +780,14 @@ a:not([class]):hover{color:var(--fgColor-accent)}
 @media (max-width:520px){
   #glfield-canvas{height:300px}
 }
+
+/* Timeline animation demo page (v0.70): dynamic timeline controls and readout. */
+#anim-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:var(--bgColor-default)}
+.anim-controls{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 14px; border-top:1px solid var(--borderColor-default); min-width:0}
+.anim-controls label{font:500 10px/1.2 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; color:var(--fgColor-muted)}
+.anim-scrub{flex:1 1 160px; min-width:0; width:100%; max-width:100%; accent-color:var(--fgColor-accent)}
+.anim-controls .app-meta{flex:1 1 100%; min-width:0; overflow-wrap:anywhere}
+@media (max-width:520px){
+  #anim-canvas{height:300px}
+  .anim-controls{padding:10px}
+}

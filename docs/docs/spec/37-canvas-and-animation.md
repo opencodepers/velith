@@ -126,7 +126,7 @@ ms/fps/yaw readout. The page is `docs/orbit.html`; no WebGL is used in this 2D d
 
 ## Honest limits
 
-- No WebGL, WebGPU or shaders in this 2D canvas module; WebGL is a separate `web::gl_*` module documented in chapter 39 and the `docs/gl.html` and `docs/glfield.html` demos (v0.69.0).
+- No WebGL, WebGPU or shaders in this 2D canvas module; WebGL is a separate `web::gl_*` module documented in chapter 39 and the `docs/gl.html` and `docs/glfield.html` demos (v0.70.0).
 - No offscreen workers, OffscreenCanvas or worker threads; animation runs on
   the main thread.
 - No audio API.

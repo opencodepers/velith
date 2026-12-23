@@ -326,6 +326,31 @@ export function buildBuiltData(root = defaultRoot) {
         "Velith can drive a small WebGL 2/WebGL 1 scene engine: image-file and packed textures, WebGL 2 native instancing or ANGLE with a fallback loop and honest path readout, VAOs with a measured before/after bench, shader deletion and live object count, an extra render target attachment, framebuffer pixel readback, post effect and context-loss rebuild, without JavaScript scene code; tools/webgl-check.mjs proves real pixels and real context events in headless Chromium on SwiftShader.",
     },
     {
+      id: "anim",
+      name: "Timeline animation",
+      kind: "Graphics demo",
+      description:
+        "A timeline-driven field of 2,400 lit instanced cubes: std::timeline scalar, vec3 and list tracks use all six easing curves, looping and ping-pong, a clock advanced by delta time, play, pause, scrub, speed and loop controls, a 320x240 post effect, VAO/WebGL 2 instancing and a measured ms/fps readout.",
+      sources: ["demos/anim.vel", "stdlib/timeline.vel", "stdlib/mat4.vel"],
+      compilations: [wasmArtifact("anim")],
+      features: [
+        "std::timeline keyframes",
+        "six easing curves",
+        "scalar, vec3 and list tracks",
+        "loop and ping-pong",
+        "clock with delta time",
+        "sample_scene",
+        "play/pause/scrub/speed/loop controls",
+        "WebGL 2 instancing + VAO",
+        "render to texture + post effect",
+        "2,400 animated cubes",
+        "real-browser animation checks",
+      ],
+      live: { href: "anim.html", label: "Open the timeline animation demo" },
+      proves:
+        "Velith can animate a real WebGL scene from its own typed standard-library timeline: scalar, vec3 and list tracks with six easing curves, looping and ping-pong, a clock advanced by delta time and a whole-scene sample, drawn as 2,400 instanced cubes with play, pause, scrub, speed and loop controls; tools/webgl-check.mjs proves in headless Chromium on SwiftShader that playing pixels change, a paused clock repeats the same pixels and scrubbing changes the frame.",
+    },
+    {
       id: "wordfreq",
       name: "Word frequency",
       kind: "Browser tool",
