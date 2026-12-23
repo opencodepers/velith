@@ -744,5 +744,29 @@ a:not([class]):hover{color:var(--fgColor-accent)}
 /* Phone rail: ActionList rows scroll horizontally even though the desktop rule is declared later. */
 @media (max-width:900px){
   .rail .ActionListWrap{flex-direction:row; flex-wrap:nowrap; gap:4px}
-  .rail .ActionListItem{flex:0 0 auto}
+  .rail .ActionListItem{flex:0 0 auto}}
+
+/* Orbit wireframe demo page (v0.66): Primer-token stage and HUD. */
+.orbit-stage{position:relative; background:var(--bgColor-default); border:1px solid var(--borderColor-default); border-radius:var(--borderRadius-large); overflow:hidden; min-width:0}
+#orbit-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:var(--bgColor-default); touch-action:none; cursor:crosshair}
+.orbit-hud{position:absolute; left:12px; bottom:10px; display:flex; flex-wrap:wrap; gap:6px 12px; padding:6px 10px; border:1px solid var(--borderColor-emphasis); border-radius:var(--borderRadius-full); background:color-mix(in srgb, var(--bgColor-default) 82%, transparent); color:var(--fgColor-muted); font:500 10px/1.2 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; pointer-events:none; max-width:calc(100% - 24px)}
+.orbit-hud b{color:var(--fgColor-default); font-weight:500}
+.orbit-code{margin-top:16px; min-width:0}
+.orbit-code .code-block{max-width:100%; overflow-x:auto}
+@media (max-width:520px){
+  #orbit-canvas{height:300px}
+  .orbit-hud{left:8px; bottom:8px; padding:5px 8px; font-size:9px; gap:4px 8px}
+}
+
+/* WebGL lit cube demo page (v0.67): same Primer-token stage treatment. */
+.gl-stage{position:relative; background:var(--bgColor-default); border:1px solid var(--borderColor-default); border-radius:var(--borderRadius-large); overflow:hidden; min-width:0}
+#gl-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:var(--bgColor-default); touch-action:none; cursor:grab}
+#gl-canvas:active{cursor:grabbing}
+.gl-hud{position:absolute; left:12px; bottom:10px; display:flex; flex-wrap:wrap; gap:6px 12px; padding:6px 10px; border:1px solid var(--borderColor-emphasis); border-radius:var(--borderRadius-full); background:color-mix(in srgb, var(--bgColor-default) 82%, transparent); color:var(--fgColor-muted); font:500 10px/1.2 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; pointer-events:none; max-width:calc(100% - 24px)}
+.gl-hud b{color:var(--fgColor-default); font-weight:500}
+.gl-code{margin-top:16px; min-width:0}
+.gl-code .code-block{max-width:100%; overflow-x:auto}
+@media (max-width:520px){
+  #gl-canvas{height:300px}
+  .gl-hud{left:8px; bottom:8px; padding:5px 8px; font-size:9px; gap:4px 8px}
 }

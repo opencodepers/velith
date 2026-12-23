@@ -295,6 +295,15 @@ class IrBuilder {
           const t = this.expr(target, subst);
           return [{ kind: "field_assign", target: t, field: target.field.name, fieldType: exprType(t), value, pos: s.pos }];
         }
+        if (target.kind === "index") {
+          const list = this.expr(target.base, subst);
+          const index = this.expr(target.index, subst);
+          const listType = exprType(list);
+          const elemType = listElemType(listType);
+          if (elemType === null) throw new Error("internal error: list assignment on a non-list");
+          const set: IrExpr = { kind: "list_set", list, index, value, elemType, pos: s.pos };
+          return [{ kind: "expr", expr: set, pos: s.pos }];
+        }
         if (target.kind !== "ident") throw new Error("internal error: bad assignment target");
         if (this.boxedNow.has(target.name)) {
           const elemType = exprType(value);

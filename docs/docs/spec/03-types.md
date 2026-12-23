@@ -180,6 +180,10 @@ Rules:
 - An empty list literal `[]` needs a known element type from the expected
   type. All elements of a list must have the same type; the integer literal
   rule still applies (`[1, 2.5]` is `List<Float>`).
+- `xs[i] = value` (v0.66) requires `xs` to be a `List<T>`, `i` to be an `Int`
+  and `value` to be `T`; a mismatch is E0301 and indexing a non-list is
+  E0323. The base list may be a `let` binding because element assignment
+  changes the shared list, not the binding.
 - A `match` scrutinee must have a known enum type at that point. A type
   variable not resolved yet (from a function with an inferred return type)
   is error E0322; annotate the binding or declare the return type.

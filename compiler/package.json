@@ -1,6 +1,6 @@
 {
   "name": "@velith/compiler",
-  "version": "0.65.0",
+  "version": "0.67.0",
   "private": true,
   "description": "The Velith programming language compiler",
   "type": "module",

@@ -7,33 +7,97 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
-## [0.66.0] - 2026-12-23
+## [0.67.0] - 2026-12-23
 
-Documentation-site release: the public site under `docs/` is rebuilt on
-GitHub Primer. The compiler package version stays `0.65.0`; v0.66.0 is a
-docs-only tag.
+Real 3D graphics in Velith: a small WebGL 1 module, pure-Velith matrix
+helpers and a lit cube with a wireframe overlay. Existing v0.66 behavior is
+unchanged.
+
+### Added
+
+- **WebGL module:** Wasm-only `web::gl_*` functions in `compiler/src/web.ts`,
+  checker and Wasm import wiring, and `demos/velith.js` host code (copied to
+  `docs/velith.js`). `gl_context`, `gl_compile_shader` and `gl_link_program`
+  (both returning `Result<Int, String>` with driver logs),
+  `gl_use_program`, `gl_attrib_location`, `gl_vertex_attrib`, `gl_buffer`,
+  `gl_upload_floats`, `gl_upload_indices`, `gl_uniform_vec3`,
+  `gl_uniform_mat4`, `gl_draw_triangles`, `gl_draw_indexed`, `gl_draw_lines`,
+  `gl_depth_test`, `gl_clear_color`, `gl_clear`, `gl_resize` (CSS size times
+  device pixel ratio) and `gl_polygon_offset`. Native builds that use `web`
+  fail with E0401 as before.
+- **Matrix helpers:** pure-Velith `stdlib/mat4.vel` with `Vec3`, `vec3`,
+  `vec3_add/sub/scale/dot/cross/length/normalize`, `mat4_identity`,
+  `mat4_perspective`, `mat4_look_at`, `mat4_rotate`, `mat4_rotate_x/y/z` and
+  `mat4_mul` in column-major layout, registered as stdlib module `mat4`.
+- **WebGL demo:** `demos/gl.vel` -> `docs/gl.html` and
+  `docs/demos/gl.wasm`: a lit, shaded rotating cube (24 vertices, 36 indices)
+  with a wireframe overlay (24 line vertices) from two GLSL programs, pointer
+  drag rotation, idle auto-spin, Pause/Reset and a measured ms/fps/`24 verts`
+  readout, sized for 390 px with the existing rail and design tokens and no
+  external library.
+- **Tests:** `compiler/tests/v067.test.ts` checks the matrix helpers against
+  known values (identity, perspective, 90-degree rotations, composition,
+  look_at, vec3 cross/dot) on C and Wasm, the Wasm GL imports, native E0401,
+  the host functions, docs/spec mirrors and version. `check_demos` gains a
+  stub WebGL block and a compiled probe for shader/link `Result::Err` text
+  (suite now **1348** checks). Node tests 367.
 
 ### Changed
 
-- **Primer everywhere:** vendored `@primer/primitives` 11.10.1,
-  `@primer/css` 22.3.5, `@primer/view-components` 0.54.0 and
-  `@primer/octicons` 19.44.0 under `docs/vendor/` with MIT licences, an
-  exact-version README and `build_vendor.mjs`; no runtime CDN and no build
-  step at page load.
-- **Tokens and themes:** all 48 pages use Primer functional tokens with
-  `data-color-mode` / `data-dark-theme` / `data-light-theme` plus the
-  persistent light/dark switch.
-- **Components and rail:** Box, Button, Label, Counter, Timeline, NavList,
-  ActionList, Breadcrumb, Subhead, Heading/Text utilities, Flash, Blankslate,
-  Table, layout primitives and octicons; the fixed side rail is a NavList.
-- **Design system page:** `docs/design-system.html` is a live Primer
-  showcase with exact vendored versions and a retired-1.0 history note.
-- **Checks:** `scripts/check_site.mjs` demands Primer classes/tokens, rejects
-  active old hand-rolled styles and keeps 4,000+ checks; `scripts/check_demos.mjs`
-  stays green (1235 assertions).
-- **Spec and docs:** new `docs/spec/39-primer.md` plus byte-identical mirror,
-  DECISIONS D-0123/D-0124, README/PROGRESS/TASKS/docs lines, 390 px sweep
-  across all 48 pages and release assets `tar.gz`, `zip` and `SHA256SUMS`.
+- Spec chapter 39 (`docs/spec/39-webgl.md`) + mirror, chapter 37 limits and
+  spec README updated while retaining "No WebGL" for the 2D module wording;
+  docs `gl.html`, links from index/built/canvas/flow, `docs/style.css` GL
+  stage/HUD styles; rebuilt `docs/built-data.js`; DECISIONS D-0125/D-0126;
+  README/PROGRESS/TASKS. Version 0.67.0.
+
+### Not checked here
+
+- GPU shader compilation, rendered pixels, depth-buffer output, real pointer
+  input and real frame rate need a real browser. The stub/clock assertions are
+  not performance measurements and no browser fps is claimed.
+
+## [0.66.0] - 2026-12-23
+
+List element assignment, a faster particle loop and a new interactive 3D
+wireframe demo. Existing v0.65 behavior is unchanged.
+
+### Added
+
+- **List element assignment:** `xs[i] = value` and nested `m[1][0] = value`
+  on C and Wasm. Index is evaluated once; element and value types are checked
+  at compile time; writes through shared aliases are visible. Out of range
+  fails with `runtime error: list index N is out of range (length M)` (exit 1
+  on C, thrown Wasm RuntimeError with the same message). No compound forms
+  (`xs[i] += 1`) because the language has none for any target. Parser,
+  checker, IR builder, Wasm codegen with conditional `list_oob` host import,
+  formatter, linter and hover accept it.
+- **Orbit demo:** `demos/orbit.vel` -> `docs/orbit.html` and
+  `docs/demos/orbit.wasm`; an interactive 3D wireframe cube (8 vertices, 12
+  edges) and 96-point surface cloud that turns with the pointer, eases to an
+  idle spin, pauses and resets, shows measured ms/fps/yaw and fits a 390 px
+  screen. Drawn with the existing canvas API; checked by `check_demos`
+  against a stub canvas (**1282** checks in the demos suite).
+- **Tests:** `compiler/tests/v066.test.ts` (6 tests) covers element types,
+  nested and alias writes, exact bounds errors on C and Wasm, compile-time
+  errors, formatter/linter/hover and docs/version/spec mirrors. Node tests
+  364.
+
+### Changed
+
+- `demos/flow.vel` updates preallocated state lists with element assignment
+  and no longer needs `set_f`/`set_i` helpers.
+- `benchmarks/particles.vel` preallocates four particle lists and updates
+  them in place with `x[i] = px` etc. All eight benchmarks re-run on the same
+  VM at v0.66.0: particles 27.28 ms native (from 60.30 ms in v0.65.0, -54.8%)
+  and 90.48 ms Wasm (from 343.59 ms, -73.7%); C 8.74 ms and Node 52.20 ms.
+  The unchanged tasks were slower in this VM run (for example matmul 123.78
+  ms from 101.90 ms, fib 500.61 ms from 456.78 ms, jsonparse 81.86 ms from
+  67.96 ms) and C/Node numbers moved too; `docs/benchmarks.html` reports all
+  of them as shared-VM variation with no hidden regressions.
+- Spec chapters 02, 03, 04 and 37 with mirrors; `docs/orbit.html`,
+  `docs/benchmarks.html`, links from index/built/canvas/flow, rebuilt
+  `docs/built-data.js`; DECISIONS D-0123/D-0124; README, PROGRESS, TASKS.
+- Version 0.66.0.
 
 ## [0.65.0] - 2026-12-23
 

@@ -926,8 +926,14 @@ class Checker {
           this.checkFieldAssign(target, s.value);
           return;
         }
+        if (target.kind === "index") {
+          const elemType = this.checkIndex(target);
+          const vt = this.checkExpr(s.value, elemType);
+          this.unify(elemType, vt, s.value.pos, `a list element has type \`${typeToString(elemType)}\``);
+          return;
+        }
         if (target.kind !== "ident") {
-          throw err("E0306", "this assignment target is not supported", s.pos, 1, "assign to a variable or to a field of a variable");
+          throw err("E0306", "this assignment target is not supported", s.pos, 1, "assign to a variable, a field of a variable, or a list element");
         }
         let b = this.lookup(target.name);
         if (!b) {
@@ -2124,15 +2130,16 @@ class Checker {
           `the signature is \`${display}(${spec.params.join(", ")}) -> ${spec.ret}\``,
         );
       }
+      const webType = (name: string): Type => name === "Node" ? NODE : name === "String" ? STRING : name === "Int" ? INT : name === "Float" ? FLOAT : name === "Bool" ? BOOL : name === "List<Int>" ? listType(INT) : name === "List<Float>" ? listType(FLOAT) : name === "Result<Int, String>" ? enumType("Result", [INT, STRING]) : UNIT;
       for (let k = 0; k < e.args.length; k++) {
         const arg = e.args[k]!;
         const ptText = spec.params[k]!;
-        const pt = ptText === "Node" ? NODE : ptText === "String" ? STRING : ptText === "Int" ? INT : ptText === "Float" ? FLOAT : ptText === "Bool" ? BOOL : ptText === "List<Int>" ? listType(INT) : ptText === "List<Float>" ? listType(FLOAT) : UNIT;
+        const pt = webType(ptText);
         const at = this.checkExpr(arg, pt);
         this.unify(pt, at, arg.pos, `argument ${k + 1} of \`${display}\` has type \`${ptText}\``);
       }
       this.webCalls.set(e, webOp);
-      return spec.ret === "Node" ? NODE : spec.ret === "String" ? STRING : spec.ret === "Int" ? INT : spec.ret === "Float" ? FLOAT : spec.ret === "Bool" ? BOOL : spec.ret === "List<Int>" ? listType(INT) : spec.ret === "List<Float>" ? listType(FLOAT) : UNIT;
+      return webType(spec.ret);
     }
     const ioOp = ioOpFromCanonical(e.callee);
     if (ioOp !== null) {

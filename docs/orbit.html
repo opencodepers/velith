@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbit wireframe · Velith</title>
+  <meta name="description" content="A 3D wireframe cube and 96-point surface cloud that turns with the pointer, drawn every frame by Velith compiled to WebAssembly with list element assignment.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>orbit wireframe</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="canvas.html">Canvas docs</a>
+      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Orbit controls">
+      <nav aria-label="Orbit controls">
+        <button type="button" class="rail-btn" id="orbit-pause" aria-pressed="false"><span class="n" aria-hidden="true">01</span>Pause</button>
+        <button type="button" class="rail-btn" id="orbit-reset"><span class="n" aria-hidden="true">02</span>Reset</button>
+      </nav>
+      <div class="rail-foot">
+
+        Move the pointer over the canvas to turn the cube and point cloud.<br>
+        <a href="index.html">Demos</a> · <a href="flow.html">Flow field</a> · <a href="canvas.html">Canvas docs</a><br>
+        <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Live canvas / Built in Velith / v0.66</p>
+      <h1 class="display">Orbit wireframe, <em>turned by pointer.</em></h1>
+      <p class="lead">This page runs <code>orbit.wasm</code>. Velith keeps a wireframe cube, a 96-point surface cloud and their projected coordinates in preallocated lists. List element assignment writes the projection in place on every frame, and the pointer sets the target rotation.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/orbit.vel">orbit.vel source</a> · <a href="flow.html">Flow field demo</a> · <a href="canvas.html">canvas and animation docs</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card" aria-labelledby="orbit-title">
+          <div class="tool-head">
+            <span class="label" id="orbit-title">Wireframe cube and point cloud</span>
+            <span class="meta">8 vertices · 96 points · Wasm</span>
+          </div>
+          <div class="orbit-stage">
+            <canvas id="orbit-canvas" aria-label="Wireframe cube and point cloud that turns with the pointer, drawn by Velith"></canvas>
+            <div class="orbit-hud" aria-live="off">
+              <span>frame <b id="orbit-ms">-- ms</b></span>
+              <span><b id="orbit-fps">-- fps</b></span>
+              <span>yaw <b id="orbit-angle">--°</b></span>
+            </div>
+          </div>
+          <p id="orbit-status" class="label app-meta" aria-live="polite">Loading orbit.wasm...</p>
+          <p class="app-hint">The cube edges, the point cloud, the depth colouring, the projection and the readout are computed in Velith on every <code>requestAnimationFrame</code> tick. Your monitor and device set the frame ceiling.</p>
+        </section>
+
+        <aside class="tool-card app-side" aria-labelledby="orbit-how">
+          <div class="tool-head">
+            <span class="label" id="orbit-how">What runs where</span>
+            <span class="meta">Velith vs browser</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Velith computes:</b> 8 cube vertices, 12 cube edges, 96 surface points, yaw and pitch easing, perspective projection, depth colours, line widths and the frame-time readout.</li>
+            <li><b>Browser provides:</b> the <code>CanvasRenderingContext2D</code> drawing calls, the <code>requestAnimationFrame</code> clock, pointer coordinates and the DOM text.</li>
+            <li><b>List element assignment:</b> the projection arrays <code>sx</code>, <code>sy</code>, <code>sz</code>, <code>qx</code>, <code>qy</code> and <code>qz</code> are allocated once; each frame writes <code>sx[i] = x</code> instead of rebuilding a list with <code>push</code>.</li>
+            <li><b>Pointer control:</b> <code>web::on(canvas, "pointermove", ...)</code> with <code>web::canvas_pointer_x/y</code> sets the target yaw and pitch. When the pointer leaves, the cube drifts on its own.</li>
+            <li>Pause stops state updates and still redraws; Reset returns to the starting corner view.</li>
+          </ul>
+          <p class="app-hint">Honest limits for this page: 2D canvas only. No WebGL, no shaders, no depth buffer and no hidden-face removal here: back edges are drawn first and dimmed, then the point cloud, then the front edges. The flat lists and projection fit a 390 px screen. WebGL has a separate module and demo on <a href="gl.html">the WebGL lit cube page</a>.</p>
+        </aside>
+      </div>
+
+      <section class="tool-card orbit-code" aria-labelledby="orbit-code-title">
+        <div class="tool-head">
+          <span class="label" id="orbit-code-title">From orbit.vel</span>
+          <span class="meta">real source, abridged</span>
+        </div>
+        <pre class="code-block"><code>fn on_frame(delta: Int) {
+    resize_if_needed()
+    if cells[10] == 0.0 {
+        var dt = float(delta) / 16.6667
+        if dt &gt; 3.0 { dt = 3.0 }
+        cells[9] = cells[9] + float(delta)
+        if cells[4] == 1.0 {
+            cells[7] = cells[7] + (cells[5] - cells[7]) * 0.18
+            cells[8] = cells[8] + (cells[6] - cells[8]) * 0.18
+        }
+    }
+    draw_frame(c, cells, vx, vy, vz, sx, sy, sz, edges, px, py, pz, qx, qy, qz)
+    update_stats(cells, delta)
+}
+
+var i = 0
+while i &lt; 8 {
+    let (x, y, z) = project(vx[i], vy[i], vz[i], yaw, pitch, cx, cy0, scale)
+    sx[i] = x
+    sy[i] = y
+    sz[i] = z
+    i = i + 1
+}
+
+web::on(c, "pointermove", on_move)
+web::on(web::by_id("orbit-pause"), "click", on_pause)
+web::animation_start(c, on_frame)</code></pre>
+        <p class="app-hint"><code>project</code> returns a tuple of projected <code>x</code>, <code>y</code> and rotated depth. <code>draw_edges</code> runs twice: dim back edges first, bright front edges after the point cloud. <code>orbit.vel</code> uses the same <code>web::canvas</code> and <code>web::animation_start</code> surface as <a href="flow.html">Flow field</a>.</p>
+      </section>
+
+      <footer class="foot">
+        <span>velith canvas · prose that runs</span>
+        <span><a href="flow.html">Flow field</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("orbit-status");
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The orbit demo did not load. Reload the page to try again." : "The orbit demo stopped. Reload the page to try again.";
+        document.getElementById("orbit-status").setAttribute("data-state", "error");
+      }
+      fetch("demos/orbit.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+          status.textContent = "orbit.wasm running · frame loop started by Velith";
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>

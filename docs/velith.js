@@ -268,6 +268,42 @@
     // Canvas, buffered pixels and requestAnimationFrame (v0.64).
     // A canvas is a normal DOM Node handle; the 2D context is cached per handle.
     var canvasStates = new Map();
+    // WebGL state (v0.67): contexts, shaders, programs and buffers are held
+    // here and named by integer handles. Handles are scoped to one context.
+    var glStates = new Map();
+    var nextGlContext = 1;
+    function glState(bits) {
+      return glStates.get(Number(bits)) || null;
+    }
+    function glObject(st, bits) {
+      return st ? (st.objects.get(Number(bits)) || null) : null;
+    }
+    function glResult(tag, payload) {
+      var ptr = allocBytes(16);
+      var dv = new DataView(memory().buffer);
+      dv.setInt32(ptr, tag, true);
+      dv.setBigInt64(ptr + 8, 0n, true);
+      if (tag === 0) dv.setBigInt64(ptr + 8, BigInt(payload), true);
+      else dv.setInt32(ptr + 8, payload, true);
+      return ptr;
+    }
+    function glOk(value) {
+      return glResult(0, value);
+    }
+    function glErr(message) {
+      return glResult(1, writeString(String(message)));
+    }
+    function glUniformLoc(st, programBits, namePtr) {
+      var program = glObject(st, programBits);
+      if (!program || program.kind !== "program") return null;
+      var name = readString(namePtr);
+      var key = String(Number(programBits)) + ":" + name;
+      if (st.uniforms.has(key)) return st.uniforms.get(key);
+      var loc = null;
+      try { loc = st.gl.getUniformLocation(program.value, name); } catch (e) { loc = null; }
+      st.uniforms.set(key, loc);
+      return loc;
+    }
     var animations = new Map();
     var frameElapsedMs = 0;
     var frameCount = 0;
@@ -386,6 +422,11 @@
       panic: function (ptr) {
         var msg = ptr ? readString(ptr) : "";
         var text = "panic: " + msg;
+        if (typeof console !== "undefined" && console.error) console.error(text);
+        throw new Error(text);
+      },
+      list_oob: function (index, length) {
+        var text = "runtime error: list index " + String(index) + " is out of range (length " + String(length) + ")";
         if (typeof console !== "undefined" && console.error) console.error(text);
         throw new Error(text);
       },
@@ -1222,6 +1263,180 @@
       },
       web_frame_count: function () {
         return BigInt(frameCount);
+      },
+      // WebGL 1 3D drawing (v0.67). Enum numbers are the standard WebGL values.
+      web_gl_context: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        if (!el || typeof el.getContext !== "function") return 0n;
+        var gl = null;
+        try {
+          gl = el.getContext("webgl", { alpha: false, antialias: true, depth: true }) ||
+               el.getContext("experimental-webgl", { alpha: false, antialias: true, depth: true });
+        } catch (e) { gl = null; }
+        if (!gl) return 0n;
+        var id = nextGlContext++;
+        glStates.set(id, { el: el, gl: gl, objects: new Map(), nextObject: 1, uniforms: new Map() });
+        return BigInt(id);
+      },
+      web_gl_compile_shader: function (ctxBits, kindBits, sourcePtr) {
+        var st = glState(ctxBits);
+        if (!st) return glErr("no WebGL context");
+        try {
+          var kind = Number(kindBits) === 0 ? 35633 : 35632;
+          var shader = st.gl.createShader(kind);
+          if (!shader) return glErr("createShader failed");
+          st.gl.shaderSource(shader, readString(sourcePtr));
+          st.gl.compileShader(shader);
+          if (!st.gl.getShaderParameter(shader, 35713)) {
+            var log = String(st.gl.getShaderInfoLog(shader) || "shader compile failed");
+            try { st.gl.deleteShader(shader); } catch (e) {}
+            return glErr(log);
+          }
+          var id = st.nextObject++;
+          st.objects.set(id, { kind: "shader", value: shader });
+          return glOk(id);
+        } catch (e) {
+          return glErr("compile error: " + (e && e.message ? e.message : String(e)));
+        }
+      },
+      web_gl_link_program: function (ctxBits, vsBits, fsBits) {
+        var st = glState(ctxBits);
+        if (!st) return glErr("no WebGL context");
+        var vs = glObject(st, vsBits);
+        var fs = glObject(st, fsBits);
+        if (!vs || vs.kind !== "shader" || !fs || fs.kind !== "shader") return glErr("invalid shader handle");
+        try {
+          var program = st.gl.createProgram();
+          if (!program) return glErr("createProgram failed");
+          st.gl.attachShader(program, vs.value);
+          st.gl.attachShader(program, fs.value);
+          st.gl.linkProgram(program);
+          if (!st.gl.getProgramParameter(program, 35714)) {
+            var log = String(st.gl.getProgramInfoLog(program) || "program link failed");
+            try { st.gl.deleteProgram(program); } catch (e) {}
+            return glErr(log);
+          }
+          var id = st.nextObject++;
+          st.objects.set(id, { kind: "program", value: program });
+          return glOk(id);
+        } catch (e) {
+          return glErr("link error: " + (e && e.message ? e.message : String(e)));
+        }
+      },
+      web_gl_use_program: function (ctxBits, programBits) {
+        var st = glState(ctxBits);
+        var program = glObject(st, programBits);
+        if (!st || !program || program.kind !== "program") return;
+        st.gl.useProgram(program.value);
+      },
+      web_gl_attrib_location: function (ctxBits, programBits, namePtr) {
+        var st = glState(ctxBits);
+        var program = glObject(st, programBits);
+        if (!st || !program || program.kind !== "program") return -1n;
+        var loc = -1;
+        try { loc = Number(st.gl.getAttribLocation(program.value, readString(namePtr))); } catch (e) { loc = -1; }
+        if (!Number.isFinite(loc)) loc = -1;
+        return BigInt(loc);
+      },
+      web_gl_vertex_attrib: function (ctxBits, bufferBits, locationBits, sizeBits, strideBits, offsetBits) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        st.gl.bindBuffer(34962, buffer.value);
+        st.gl.enableVertexAttribArray(Number(locationBits));
+        st.gl.vertexAttribPointer(Number(locationBits), Number(sizeBits), 5126, false, Number(strideBits), Number(offsetBits));
+      },
+      web_gl_buffer: function (ctxBits) {
+        var st = glState(ctxBits);
+        if (!st) return 0n;
+        var buffer = null;
+        try { buffer = st.gl.createBuffer(); } catch (e) { buffer = null; }
+        if (!buffer) return 0n;
+        var id = st.nextObject++;
+        st.objects.set(id, { kind: "buffer", value: buffer });
+        return BigInt(id);
+      },
+      web_gl_upload_floats: function (ctxBits, bufferBits, dataPtr) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        st.gl.bindBuffer(34962, buffer.value);
+        st.gl.bufferData(34962, new Float32Array(readFloatList(dataPtr)), 35044);
+      },
+      web_gl_upload_indices: function (ctxBits, bufferBits, dataPtr) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        st.gl.bindBuffer(34963, buffer.value);
+        st.gl.bufferData(34963, new Uint16Array(readIntList(dataPtr)), 35044);
+      },
+      web_gl_uniform_vec3: function (ctxBits, programBits, namePtr, x, y, z) {
+        var st = glState(ctxBits);
+        var loc = glUniformLoc(st, programBits, namePtr);
+        if (!st || loc === null) return;
+        st.gl.uniform3f(loc, Number(x), Number(y), Number(z));
+      },
+      web_gl_uniform_mat4: function (ctxBits, programBits, namePtr, dataPtr) {
+        var st = glState(ctxBits);
+        var loc = glUniformLoc(st, programBits, namePtr);
+        if (!st || loc === null) return;
+        st.gl.uniformMatrix4fv(loc, false, new Float32Array(readFloatList(dataPtr)));
+      },
+      web_gl_draw_triangles: function (ctxBits, firstBits, countBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.drawArrays(4, Number(firstBits), Number(countBits));
+      },
+      web_gl_draw_indexed: function (ctxBits, bufferBits, countBits) {
+        var st = glState(ctxBits);
+        var buffer = glObject(st, bufferBits);
+        if (!st || !buffer || buffer.kind !== "buffer") return;
+        st.gl.bindBuffer(34963, buffer.value);
+        st.gl.drawElements(4, Number(countBits), 5123, 0);
+      },
+      web_gl_draw_lines: function (ctxBits, firstBits, countBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.drawArrays(1, Number(firstBits), Number(countBits));
+      },
+      web_gl_depth_test: function (ctxBits, onBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        if (Number(onBits) !== 0) {
+          st.gl.enable(2929);
+          st.gl.depthFunc(515);
+        } else {
+          st.gl.disable(2929);
+        }
+      },
+      web_gl_clear_color: function (ctxBits, r, g, b, a) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.clearColor(Number(r), Number(g), Number(b), Number(a));
+      },
+      web_gl_clear: function (ctxBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.clear(16640);
+      },
+      web_gl_resize: function (ctxBits) {
+        var st = glState(ctxBits);
+        if (!st || !st.el) return;
+        var dpr = deviceRatio();
+        st.dpr = dpr;
+        var cssW = Number(st.el.clientWidth) || (Number(st.el.width) / dpr) || 300;
+        var cssH = Number(st.el.clientHeight) || (Number(st.el.height) / dpr) || 150;
+        var w = Math.max(1, Math.round(cssW * dpr));
+        var h = Math.max(1, Math.round(cssH * dpr));
+        if (st.el.width !== w) st.el.width = w;
+        if (st.el.height !== h) st.el.height = h;
+        st.gl.viewport(0, 0, w, h);
+      },
+      web_gl_polygon_offset: function (ctxBits, factor, units) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.enable(32823);
+        st.gl.polygonOffset(Number(factor), Number(units));
       },
       web_log: function (ptr) {
         var text = readString(ptr);

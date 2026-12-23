@@ -1,4 +1,4 @@
-# Canvas and animation (v0.64.0; current release v0.65.0)
+# Canvas and animation (v0.64.0; current release v0.66.0)
 
 Status: implemented for Wasm builds in the built-in `web` module. D-0119, D-0120.
 
@@ -114,9 +114,19 @@ browser performance measurement; the live page measures real frame time. In a
 cloud Chromium check at 390 px wide (DPR 1, canvas 311×300 CSS and backing),
 the live readout settled at 17 ms and 59 fps with no horizontal overflow.
 
+`demos/orbit.vel` (v0.66.0) is the second canvas demo: a 3D wireframe cube
+(8 vertices, 12 edges) with a 96-point surface cloud, projected by Velith
+with its own `project` function and element assignment into preallocated
+projection lists. Pointer movement turns the cube and eases back to a slow
+idle spin; pause and reset work like the flow demo. It draws at 390×300 CSS
+(780×600 backing at DPR 2) with `web::line`, `web::stroke_arc` and `web::text`,
+and `scripts/check_demos.mjs` drives `orbit.wasm` against a stub canvas to
+assert changing frames, pointer turn, pause freeze, reset and the
+ms/fps/yaw readout. The page is `docs/orbit.html`; no WebGL is used in this 2D demo (WebGL lives in chapter 39 and `docs/gl.html`).
+
 ## Honest limits
 
-- No WebGL, WebGPU or shaders; 2D context only.
+- No WebGL, WebGPU or shaders in this 2D canvas module; WebGL is a separate `web::gl_*` module documented in chapter 39 and the `docs/gl.html` demo (v0.67.0).
 - No offscreen workers, OffscreenCanvas or worker threads; animation runs on
   the main thread.
 - No audio API.

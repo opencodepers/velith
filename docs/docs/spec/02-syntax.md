@@ -128,6 +128,15 @@ count = count + 1     // assignment is allowed for var only
 - `let` binds a name that cannot change. Assigning to it is a type error.
 - `var` binds a name that can change with `name = expr`. The new value must
   have the same type as the old value.
+- A list element can change with `xs[i] = expr` (v0.66). The base is a list
+  variable or another list index, for example `grid[i][j] = value`. The
+  index must be an `Int`, the value must match the list element type, and the
+  list contents are mutable through both `let` and `var` bindings, like
+  `push(xs, value)`. The check is at run time on both back ends: a negative
+  index or an index at or past `len(xs)` stops the program with
+  `runtime error: list index N is out of range (length M)` and exit code 1
+  on native, or a Wasm runtime error with the same message. There are no
+  compound forms such as `xs[i] += 1`; write `xs[i] = xs[i] + 1`.
 - A name can be declared again in the same block. The new binding hides the
   old one from that point on.
 - A variable must be declared before it is used.
@@ -357,13 +366,18 @@ fn main() {
 - `push(xs, value)` adds a value at the end. `len(xs)` gives the number of
   elements. `len(s)` on a `String` gives the number of UTF-8 bytes.
 - A list is a shared handle: copies of a list see the same elements, and
-  `push` through one copy is seen through all copies. `let` stops rebinding
-  the variable, not `push`.
+  `push` or `xs[i] = value` through one copy is seen through all copies.
+  `let` stops rebinding the variable, not changing the list contents.
+- Element assignment `xs[i] = value` (v0.66) evaluates the list, the index
+  and the value once, checks bounds, then stores the value. For a managed
+  element type (`String`, heap structs, lists and so on) the old element is
+  released or dropped and the new value is moved into the slot. Nested
+  targets such as `grid[i][j] = value` read the inner list and assign into
+  that shared list.
 - Lists are allocated on the heap. Both back ends free them by reference
   counting, and since v0.19 both the C and Wasm back ends also collect
   reference cycles (see [04-memory.md](04-memory.md) and
-  [18-native-memory.md](18-native-memory.md)). Element assignment `xs[i] = v`
-  is not in the grammar yet.
+  [18-native-memory.md](18-native-memory.md)).
 
 ## Generic functions
 

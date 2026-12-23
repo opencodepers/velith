@@ -131,7 +131,7 @@ fn main() {
 
 test("v0.34 poll loop transcript, docs, README, spec and rail CSS are documented and wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.65.0");
+  assert.equal(pkg.version, "0.67.0");
   const transcript = read("examples/server/transcript.txt");
   assert.match(transcript, /parallel burst: 20\/20 responses 200 with correct JSON in \d+ ms/);
   assert.match(transcript, /slow client: HTTP\/1\.1 200 OK with correct JSON in \d+ ms after a \d+ ms stall/);

@@ -53,10 +53,14 @@ counting and free rules apply on both back ends.
 
 - Primitive values and structs have value semantics. Assignment copies the
   value.
-- `List<T>` has reference semantics: copies share the elements. `push`
-  changes the shared list.
-- List indexing is bounds-checked at run time. A bad index stops the program
-  with a message and exit code 1.
+- `List<T>` has reference semantics: copies share the elements. `push` and
+  element assignment `xs[i] = value` (v0.66) change the shared list.
+- List indexing and element assignment are bounds-checked at run time. A bad
+  index stops the program with `runtime error: list index N is out of range
+  (length M)` and exit code 1 on native; on Wasm the host receives the same
+  message as a runtime error. For a managed element type the old slot value
+  is dropped and the new value is moved in, so replacing a string or struct
+  element releases the old one.
 - **Wasm (v0.5):** each heap block has a 16-byte header before the payload
   pointer: refcount `i32` at `ptr-16`, block size at `ptr-12`, kind at
   `ptr-8`, free-list next at `ptr-4`. Every expression yields an owned

@@ -2110,6 +2110,134 @@ for (const needle of [
   checks++;
 }
 
+// Orbit wireframe (v0.66): drive docs/demos/orbit.wasm against a stub 2D
+// canvas at a 390 px phone width, then check pointer, pause, reset and HTML.
+{
+  const ops = [];
+  const makeCtx = (el) => ({
+    canvas: el,
+    set fillStyle(v) { ops.push(["fillStyle", typeof v === "string" ? v : "gradient"]); },
+    set strokeStyle(v) { ops.push(["strokeStyle", v]); },
+    set lineWidth(v) { ops.push(["lineWidth", v]); },
+    set globalAlpha(v) { ops.push(["globalAlpha", v]); },
+    set font(v) { ops.push(["font", v]); },
+    set textAlign(v) { ops.push(["textAlign", v]); },
+    save() { ops.push(["save"]); }, restore() { ops.push(["restore"]); },
+    setTransform(...a) { ops.push(["setTransform", ...a]); },
+    fillRect(...a) { ops.push(["fillRect", ...a]); }, strokeRect(...a) { ops.push(["strokeRect", ...a]); },
+    beginPath() { ops.push(["beginPath"]); }, closePath() { ops.push(["closePath"]); },
+    arc(...a) { ops.push(["arc", ...a]); }, fill() { ops.push(["fill"]); }, stroke() { ops.push(["stroke"]); },
+    moveTo(...a) { ops.push(["moveTo", ...a]); }, lineTo(...a) { ops.push(["lineTo", ...a]); },
+    translate(...a) { ops.push(["translate", ...a]); }, rotate(...a) { ops.push(["rotate", ...a]); }, scale(...a) { ops.push(["scale", ...a]); },
+    fillText(...a) { ops.push(["fillText", ...a]); },
+    createLinearGradient(...a) { ops.push(["createLinearGradient", ...a]); return { addColorStop(o, c) { ops.push(["stop", o, c]); } }; },
+    createRadialGradient(...a) { ops.push(["createRadialGradient", ...a]); return { addColorStop(o, c) { ops.push(["stop", o, c]); } }; },
+    rect(...a) { ops.push(["rect", ...a]); }, clip() { ops.push(["clip"]); },
+    drawImage() { ops.push(["drawImage"]); },
+    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+    putImageData() {},
+    getImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+  });
+  const makeEl = (id) => ({
+    id, listeners: {}, attrs: {}, textContent: "", style: {}, width: 0, height: 0, clientWidth: 0, clientHeight: 0,
+    addEventListener(e, f) { (this.listeners[e] ||= []).push(f); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? ""; },
+    dispatch(type, ev = {}) { this.listeners[type]?.[0]?.(ev); },
+    focus() {}, select() {}, setPointerCapture() {},
+  });
+  const canvas = makeEl("orbit-canvas");
+  canvas.clientWidth = 390; canvas.clientHeight = 300;
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: canvas.clientWidth, height: canvas.clientHeight });
+  canvas.getContext = () => (canvas._ctx ||= makeCtx(canvas));
+  const dom = { "orbit-canvas": canvas };
+  for (const id of ["orbit-ms", "orbit-fps", "orbit-angle", "orbit-pause", "orbit-reset"]) dom[id] = makeEl(id);
+  const doc = {
+    getElementById(id) { return dom[id] || null; },
+    createElement(tag) { const el = makeEl(tag); el.getContext = () => makeCtx(el); return el; },
+  };
+  let rafSeq = 0; const rafs = new Map();
+  const opts = {
+    document: doc, devicePixelRatio: 2,
+    requestAnimationFrame(fn) { const id = ++rafSeq; rafs.set(id, fn); return id; },
+    cancelAnimationFrame(id) { rafs.delete(id); }, now() { return 1000; },
+  };
+  const program = Velith.instantiate(readFileSync(join(root, "docs", "demos", "orbit.wasm")), null, opts);
+  program.run("main");
+  check(canvas.width, 780, "orbit canvas backing width fits 390 CSS px at DPR 2");
+  check(canvas.height, 600, "orbit canvas backing height fits 300 CSS px at DPR 2");
+  check(canvas.style.width, "390px", "orbit canvas CSS width stays at the 390 px screen width");
+  check(rafs.size, 1, "orbit starts one requestAnimationFrame loop");
+  ops.length = 0;
+  const step = (ts) => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(ts); } };
+  const take = () => ops.splice(0, ops.length);
+  step(1000); const f1 = take();
+  step(1016); const f2 = take();
+  assert.ok(f1.some((o) => o[0] === "fillRect" && o[1] === 0 && o[2] === 0 && o[3] === 390 && o[4] === 300), "orbit fills the 390x300 stage");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "createRadialGradient"), "orbit paints a radial gradient");
+  checks++;
+  assert.ok(f1.filter((o) => o[0] === "arc").length >= 104, "orbit draws the 8 cube corners and 96 cloud points");
+  checks++;
+  assert.ok(f1.filter((o) => o[0] === "stroke").length >= 12, "orbit strokes the 12 cube edges");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "fillText" && String(o[1]).includes("WIREFRAME CUBE")), "orbit draws the canvas label with text");
+  checks++;
+  assert.ok(JSON.stringify(f1) !== JSON.stringify(f2), "orbit rotates between idle frames");
+  checks++;
+  canvas.dispatch("pointermove", { clientX: 390, clientY: 40, type: "pointermove" });
+  step(1033); const f3 = take();
+  assert.ok(JSON.stringify(f2) !== JSON.stringify(f3), "pointer move turns the cube");
+  checks++;
+  dom["orbit-pause"].dispatch("click", { target: dom["orbit-pause"] });
+  check(dom["orbit-pause"].textContent, "Resume", "orbit pause button toggles its label");
+  check(dom["orbit-pause"].attrs["aria-pressed"], "true", "orbit pause button exposes aria-pressed");
+  step(1050); const p1 = take();
+  step(1066); const p2 = take();
+  assert.equal(JSON.stringify(p1), JSON.stringify(p2), "paused orbit frames keep the same drawing");
+  checks++;
+  dom["orbit-reset"].dispatch("click", { target: dom["orbit-reset"] });
+  dom["orbit-pause"].dispatch("click", { target: dom["orbit-pause"] });
+  for (let k = 0; k < 5; k++) { step(1083 + k * 17); take(); }
+  assert.match(dom["orbit-ms"].textContent, /^\d+(\.\d)? ms$/, "orbit writes measured frame time to the page");
+  checks++;
+  assert.match(dom["orbit-fps"].textContent, /^\d+$/, "orbit writes measured frames per second to the page");
+  checks++;
+  assert.match(dom["orbit-angle"].textContent, /^-?\d+°$/, "orbit writes the yaw angle to the page");
+  checks++;
+  const orbitHtml = readFileSync(join(root, "docs", "orbit.html"), "utf8");
+  for (const needle of [
+    "orbit.wasm", "demos/orbit.vel", "orbit-ms", "orbit-fps", "orbit-angle", "orbit-canvas",
+    "orbit-pause", "orbit-reset", "What runs where", "No WebGL", "no shaders",
+    "requestAnimationFrame", "list element assignment", "390 px", "style.css", 'href="flow.html"',
+  ]) {
+    assert.ok(orbitHtml.includes(needle), `orbit.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(!orbitHtml.includes('href="orbit.html"'), "orbit.html does not link itself from the rail");
+  checks++;
+  const flowSource = readFileSync(join(root, "demos", "flow.vel"), "utf8");
+  assert.ok(!flowSource.includes("set_f(") && !flowSource.includes("set_i("), "flow.vel has no remove_at/insert setter helpers");
+  checks++;
+  for (const needle of ["px[i] = nx", "py[i] = ny", "age[i] = age[i] + dt", "cells[4] = cells[4] * 0.94"]) {
+    assert.ok(flowSource.includes(needle), `flow.vel uses element assignment ${needle}`);
+    checks++;
+  }
+  const particlesSource = readFileSync(join(root, "benchmarks", "particles.vel"), "utf8");
+  assert.ok(!particlesSource.includes("push(nx") && !particlesSource.includes("let nx: List<Float> = []"), "particles benchmark does not rebuild lists per step");
+  checks++;
+  for (const needle of ["x[i] = px", "y[i] = py", "vx[i] = ux", "vy[i] = uy", "var x: List<Float> = []"]) {
+    assert.ok(particlesSource.includes(needle), `particles benchmark uses preallocated element assignment ${needle}`);
+    checks++;
+  }
+  const flowHtml = readFileSync(join(root, "docs", "flow.html"), "utf8");
+  assert.ok(flowHtml.includes("px[i] = nx") && !flowHtml.includes("set_f("), "flow.html excerpt shows the v0.66 element assignment loop");
+  checks++;
+  const indexHtml = readFileSync(join(root, "docs", "index.html"), "utf8");
+  assert.ok(indexHtml.includes('href="orbit.html"'), "index rail links the orbit demo");
+  checks++;
+}
+
 // Buffered pixels, read-back and the wider 2D surface, compiled from Velith.
 {
   const src = `import web
@@ -2189,6 +2317,180 @@ fn main() {
     assert.ok(probeOps.some(pred), `canvas probe exercises ${kind}`);
     checks++;
   }
+}
+
+// WebGL lit cube (v0.67): drive docs/demos/gl.wasm against a stub WebGL 1
+// context, then check shader error Result paths, pointer drag, pause, reset,
+// HTML and CSS. Real GPU compilation and pixels are browser-only checks.
+{
+  const glOps = [];
+  let failLink = false;
+  const makeGl = () => ({
+    createShader(kind) { const sh = { kind, source: "" }; glOps.push(["createShader", kind]); return sh; },
+    shaderSource(shader, src) { shader.source = String(src); glOps.push(["shaderSource", shader.kind, String(src).includes("gl_Position") ? "vertex" : "fragment"]); },
+    compileShader(shader) { glOps.push(["compileShader"]); },
+    getShaderParameter(shader, pname) { return !shader.source.includes("bad shader"); },
+    getShaderInfoLog() { return "ERROR: bad shader"; },
+    deleteShader() { glOps.push(["deleteShader"]); },
+    createProgram() { const p = { shaders: [] }; glOps.push(["createProgram"]); return p; },
+    attachShader(program, shader) { program.shaders.push(shader); glOps.push(["attachShader"]); },
+    linkProgram() { glOps.push(["linkProgram"]); },
+    getProgramParameter() { return !failLink; },
+    getProgramInfoLog() { return "ERROR: bad link"; },
+    deleteProgram() {},
+    useProgram() { glOps.push(["useProgram"]); },
+    getAttribLocation(program, name) { return name === "a_normal" ? 1 : 0; },
+    getUniformLocation(program, name) { return name; },
+    createBuffer() { glOps.push(["createBuffer"]); return {}; },
+    bindBuffer(target, buffer) { glOps.push(["bindBuffer", target]); },
+    bufferData(target, data, usage) { glOps.push(["bufferData", target, data.length, usage]); },
+    enableVertexAttribArray(loc) { glOps.push(["enableVertexAttribArray", loc]); },
+    vertexAttribPointer(loc, size, type, norm, stride, off) { glOps.push(["vertexAttribPointer", loc, size, type, stride, off]); },
+    uniformMatrix4fv(loc, transpose, data) { glOps.push(["uniformMatrix4fv", loc, Array.from(data)]); },
+    uniform3f(loc, x, y, z) { glOps.push(["uniform3f", loc, x, y, z]); },
+    drawElements(mode, count, type, off) { glOps.push(["drawElements", mode, count, type, off]); },
+    drawArrays(mode, first, count) { glOps.push(["drawArrays", mode, first, count]); },
+    viewport(x, y, w, h) { glOps.push(["viewport", x, y, w, h]); },
+    clearColor(r, g, b, a) { glOps.push(["clearColor", r, g, b, a]); },
+    clear(mask) { glOps.push(["clear", mask]); },
+    enable(cap) { glOps.push(["enable", cap]); },
+    disable(cap) { glOps.push(["disable", cap]); },
+    depthFunc(f) { glOps.push(["depthFunc", f]); },
+    polygonOffset(f, u) { glOps.push(["polygonOffset", f, u]); },
+  });
+  const makeEl = (id) => ({
+    id, listeners: {}, attrs: {}, textContent: "", style: {}, width: 0, height: 0, clientWidth: 0, clientHeight: 0,
+    addEventListener(e, f) { (this.listeners[e] ||= []).push(f); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? ""; },
+    dispatch(type, ev = {}) { this.listeners[type]?.[0]?.(ev); },
+    focus() {}, select() {}, setPointerCapture() {},
+  });
+  const canvas = makeEl("gl-canvas");
+  canvas.clientWidth = 390; canvas.clientHeight = 300;
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: canvas.clientWidth, height: canvas.clientHeight });
+  let gl = null;
+  canvas.getContext = (type) => {
+    if (type === "webgl" || type === "experimental-webgl") return (gl ||= makeGl());
+    return null;
+  };
+  const dom = { "gl-canvas": canvas };
+  for (const id of ["gl-status", "gl-ms", "gl-fps", "gl-verts", "gl-pause", "gl-reset"]) dom[id] = makeEl(id);
+  const doc = { getElementById(id) { return dom[id] || null; }, createElement(tag) { return makeEl(tag); } };
+  let rafSeq = 0; const rafs = new Map();
+  const opts = {
+    document: doc, devicePixelRatio: 2,
+    requestAnimationFrame(fn) { const id = ++rafSeq; rafs.set(id, fn); return id; },
+    cancelAnimationFrame(id) { rafs.delete(id); }, now() { return 1000; },
+  };
+  const program = Velith.instantiate(readFileSync(join(root, "docs", "demos", "gl.wasm")), null, opts);
+  assert.ok(program.has("main"), "gl has main export");
+  program.run("main");
+  assert.ok(dom["gl-status"].textContent.includes("WebGL ready"), "gl setup reports WebGL ready");
+  checks++;
+  check(canvas.width, 780, "gl canvas backing width fits 390 CSS px at DPR 2");
+  check(canvas.height, 600, "gl canvas backing height fits 300 CSS px at DPR 2");
+  check(rafs.size, 1, "gl starts one requestAnimationFrame loop");
+  assert.ok(glOps.some((o) => o[0] === "viewport" && o[1] === 0 && o[2] === 0 && o[3] === 780 && o[4] === 600), "gl_resize sets the viewport to CSS size times DPR");
+  checks++;
+  assert.equal(glOps.filter((o) => o[0] === "createProgram").length, 2, "gl links two shader programs (solid and wire)");
+  checks++;
+  assert.equal(glOps.filter((o) => o[0] === "shaderSource" && o[2] === "vertex").length >= 2 && glOps.filter((o) => o[0] === "shaderSource" && o[2] === "fragment").length >= 2, true, "gl compiles vertex and fragment GLSL sources");
+  checks++;
+  assert.ok(glOps.some((o) => o[0] === "bufferData" && o[1] === 34962 && o[2] === 144), "gl uploads 24 interleaved cube vertices (144 floats)");
+  checks++;
+  assert.ok(glOps.some((o) => o[0] === "bufferData" && o[1] === 34963 && o[2] === 36), "gl uploads 36 triangle indices");
+  checks++;
+  assert.ok(glOps.some((o) => o[0] === "bufferData" && o[1] === 34962 && o[2] === 72), "gl uploads 24 wireframe line vertices (72 floats)");
+  checks++;
+  // First frame operations.
+  const step = (ts) => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(ts); } };
+  const take = () => glOps.splice(0, glOps.length);
+  step(1000); const f1 = take();
+  step(1016); const f2 = take();
+  assert.ok(f1.some((o) => o[0] === "enable" && o[1] === 2929) && f1.some((o) => o[0] === "depthFunc" && o[1] === 515), "gl enables depth testing");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "polygonOffset" && o[1] === 1 && o[2] === 1), "gl applies polygon offset for the wire overlay");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "clearColor" && o[1] === 0.031 && o[2] === 0.031 && o[3] === 0.039 && o[4] === 1) && f1.some((o) => o[0] === "clear" && o[1] === 16640), "gl clears colour and depth");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "drawElements" && o[1] === 4 && o[2] === 36 && o[3] === 5123 && o[4] === 0), "gl draws 36 indexed triangles");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "drawArrays" && o[1] === 1 && o[2] === 0 && o[3] === 24), "gl draws 24 wireframe line vertices");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "uniformMatrix4fv" && o[1] === "u_mvp" && o[2].length === 16) && f1.some((o) => o[0] === "uniformMatrix4fv" && o[1] === "u_model"), "gl sets mat4 uniforms");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "uniform3f" && o[1] === "u_light") && f1.some((o) => o[0] === "uniform3f" && o[1] === "u_color"), "gl sets vec3 uniforms");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "vertexAttribPointer" && o[1] === 0 && o[2] === 3 && o[4] === 24 && o[5] === 0) && f1.some((o) => o[0] === "vertexAttribPointer" && o[1] === 1 && o[5] === 12), "gl binds interleaved position and normal attributes with stride 24");
+  checks++;
+  const mvp1 = f1.filter((o) => o[0] === "uniformMatrix4fv" && o[1] === "u_mvp").map((o) => o[2]);
+  const mvp2 = f2.filter((o) => o[0] === "uniformMatrix4fv" && o[1] === "u_mvp").map((o) => o[2]);
+  assert.ok(JSON.stringify(mvp1) !== JSON.stringify(mvp2), "idle frames auto-spin the cube (mvp changes)");
+  checks++;
+  // Pointer drag: down then move changes rotation immediately.
+  canvas.dispatch("pointerdown", { clientX: 200, clientY: 150, type: "pointerdown" });
+  canvas.dispatch("pointermove", { clientX: 300, clientY: 175, type: "pointermove" });
+  step(1033); const f3 = take();
+  const mvp3 = f3.filter((o) => o[0] === "uniformMatrix4fv" && o[1] === "u_mvp").map((o) => o[2]);
+  assert.ok(JSON.stringify(mvp2) !== JSON.stringify(mvp3), "pointer drag turns the cube");
+  checks++;
+  canvas.dispatch("pointerup", { clientX: 300, clientY: 175, type: "pointerup" });
+  dom["gl-pause"].dispatch("click", { target: dom["gl-pause"] });
+  check(dom["gl-pause"].textContent, "Resume", "gl pause button toggles its label");
+  check(dom["gl-pause"].attrs["aria-pressed"], "true", "gl pause button exposes aria-pressed");
+  step(1050); const p1 = take();
+  step(1066); const p2 = take();
+  assert.equal(JSON.stringify(p1), JSON.stringify(p2), "paused gl frames keep the same draw calls and uniforms");
+  checks++;
+  dom["gl-reset"].dispatch("click", { target: dom["gl-reset"] });
+  dom["gl-pause"].dispatch("click", { target: dom["gl-pause"] });
+  for (let k = 0; k < 5; k++) { step(1083 + k * 17); take(); }
+  assert.match(dom["gl-ms"].textContent, /^\d+(\.\d)? ms$/, "gl writes measured frame time to the page");
+  checks++;
+  assert.match(dom["gl-fps"].textContent, /^\d+$/, "gl writes measured frames per second to the page");
+  checks++;
+  check(dom["gl-verts"].textContent, "24 verts", "gl writes the vertex count to the page");
+  // Shader and program errors come back as Result::Err with the driver log.
+  const probeHtml = 'import web\nfn main() {\n    let c = web::by_id("probe-gl")\n    let g = web::gl_context(c)\n    match web::gl_compile_shader(g, 0, "bad shader") {\n        Result::Ok(_) => print("ok"),\n        Result::Err(e) => print("err:" + e),\n    }\n    let vs = match web::gl_compile_shader(g, 0, "ok vs") {\n        Result::Ok(v) => v,\n        Result::Err(_) => 0,\n    }\n    let fs = match web::gl_compile_shader(g, 1, "ok fs") {\n        Result::Ok(v) => v,\n        Result::Err(_) => 0,\n    }\n    match web::gl_link_program(g, vs, fs) {\n        Result::Ok(_) => print("link ok"),\n        Result::Err(e) => print("link err:" + e),\n    }\n}\n';
+  const probeCanvas = makeEl("probe-gl");
+  failLink = true;
+  probeCanvas.getContext = (type) => (type === "webgl" || type === "experimental-webgl" ? makeGl() : null);
+  const probeDoc = { getElementById(id) { return id === "probe-gl" ? probeCanvas : null; }, createElement(tag) { return makeEl(tag); } };
+  const probeBytes = buildWasm("glprobe.vel", probeHtml);
+  const probeOut = [];
+  const probe = Velith.instantiate(probeBytes, (line) => probeOut.push(line), { document: probeDoc, devicePixelRatio: 1 });
+  probe.run("main");
+  check(probeOut.join("|"), "err:ERROR: bad shader|link err:ERROR: bad link", "gl shader and link failures return Result::Err with the driver log text");
+  failLink = false;
+  const glHtml = readFileSync(join(root, "docs", "gl.html"), "utf8");
+  for (const needle of [
+    "gl.wasm", "demos/gl.vel", "gl-canvas", "gl-ms", "gl-fps", "gl-verts", "gl-pause", "gl-reset",
+    "What runs where", "What only a real browser can check", "WebGL", "Result&lt;Int, String&gt;",
+    "390", "std::mat4", "style.css", 'class="rail"', 'href="orbit.html"', 'href="canvas.html"',
+  ]) {
+    assert.ok(glHtml.includes(needle), `gl.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(!glHtml.includes('href="gl.html"'), "gl.html does not link itself from the rail");
+  checks++;
+  const glSource = readFileSync(join(root, "demos", "gl.vel"), "utf8");
+  for (const needle of [
+    "web::gl_context", "web::gl_compile_shader", "web::gl_link_program", "web::gl_uniform_mat4",
+    "web::gl_uniform_vec3", "web::gl_draw_indexed", "web::gl_draw_lines", "web::gl_upload_floats",
+    "web::gl_upload_indices", "web::gl_depth_test", "web::gl_resize", "web::gl_polygon_offset",
+    "m::mat4_perspective", "m::mat4_look_at", "m::mat4_rotate_y", "m::mat4_rotate_x", "m::mat4_mul",
+  ]) {
+    assert.ok(glSource.includes(needle), `gl.vel uses ${needle}`);
+    checks++;
+  }
+  const glCss = readFileSync(join(root, "docs", "style.css"), "utf8");
+  assert.ok(glCss.includes("#gl-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px)") && glCss.includes(".gl-hud{"), "gl CSS keeps the stage treatment and fluid width");
+  checks++;
+  assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes('href="gl.html"'), "index rail links gl.html");
+  checks++;
+  assert.ok(readFileSync(join(root, "README.md"), "utf8").includes("gl.html"), "README links the WebGL demo");
+  checks++;
 }
 
 assert.equal(checks, EXPECTED_SUITE_CHECKS.demos, `demo check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS.demos}`);
