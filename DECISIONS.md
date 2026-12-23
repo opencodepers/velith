@@ -4405,3 +4405,62 @@ to fail P012 naming the right claim.
 
 Reason: the owner's concern is stale or invented documentation; a claim
 text that is re-checked against code and kernel cannot rot silently.
+
+## D-0123: List element assignment with bounds errors (v0.66.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `compiler/src/parser.ts`,
+`compiler/src/checker.ts`, `compiler/src/ir_builder.ts`,
+`compiler/src/codegen_wasm.ts`, `compiler/src/driver.ts`, `demos/velith.js`,
+`docs/spec/{02-syntax,03-types,04-memory}.md` + mirrors and
+`compiler/tests/v066.test.ts`.
+
+Decision: `xs[i] = value` and nested `m[1][0] = value` are statements whose
+base is an identifier followed by one or more index brackets. The index is
+evaluated exactly once and in source order (list, then index, then value).
+The checker requires a `List<T>` base and unifies the value with `T`; other
+targets keep their existing errors (`E0323` for non-lists, index type and
+mismatch messages). Native C uses the checked `vel_list_at` helper and exits
+1 with `runtime error: list index N is out of range (length M)`; Wasm emits
+the same runtime error by throwing from a `list_oob` host import that is
+included only when the module uses `index`/`list_set`, called by
+`emitIndexAddress` and `list_at` before `unreachable`. Assignment mutates
+the shared list (aliases see it), as `push` already does. No compound forms
+(`+=`, `-=`, etc.) are added because Velith has no compound assignment for
+locals, fields or any other target, and no unchecked fast path is added for
+assignments in this version. Formatter, linter, diagnostics and hover work
+through the existing assignment/index paths.
+
+Reason: the v0.64 graphics benchmark and flow demo rebuilt lists with
+`push` every frame because the language lacked element assignment; this was
+the biggest known language gap in the graphics niche. A clear cross-backend
+out-of-range error is part of the safety story.
+
+## D-0124: Rewritten flow/particles, v0.66 benchmark refresh and orbit demo (v0.66.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `demos/flow.vel`,
+`benchmarks/particles.vel`, `demos/orbit.vel`, `docs/orbit.html`,
+`docs/benchmarks.html`, `docs/benchmarks-data.js`, `docs/style.css`,
+`scripts/check_demos.mjs`, `scripts/built_data.mjs`,
+`scripts/doc_counts.mjs` and `compiler/tests/v066.test.ts`.
+
+Decision: `demos/flow.vel` stores its state in preallocated lists and
+assigns elements in place, with the old helper functions removed;
+`benchmarks/particles.vel` preallocates `x`, `y`, `vx`, `vy` once and
+updates them with element assignment, keeping the exact same checksum as C
+and Node. All eight benchmarks are re-run on the same machine at v0.66.0
+and `docs/benchmarks.html` is refreshed to that run. The page states
+honestly that the particle task improved (27.28 ms vs 60.30 ms native,
+90.48 ms vs 343.59 ms Wasm) while every unchanged task and several C/Node
+times were 10-30% slower in this run, attributed to shared-VM variation
+because the sources are byte-identical. New demo `demos/orbit.vel` is a
+390×300 CSS canvas (780×600 backing at DPR 2) painting a 3D wireframe cube
+and 96-point cloud with a tuple-returning `project` function and
+preallocated projection lists; pointer movement turns it with easing, and
+pause/reset/measured readouts mirror the flow demo. `check_demos` gains a
+stub-canvas block and expectations, and `doc_counts` moves demos 1235 ->
+1282 and Node tests 358 -> 364 with `compiler/tests/v066.test.ts`.
+
+Reason: honest benchmark reporting and a second real graphics demo show
+that Velith itself (not only page JavaScript) can draw and animate 3D-ish
+interactive content, within the 390 px width constraint.
+

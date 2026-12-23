@@ -436,7 +436,7 @@ function bodyBytes(locals: number[], code: Code): number[] {
   return out.bytes;
 }
 
-function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number, keyHashType: number, keyEqType: number, profiling = false): number[][] {
+function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closureDropType: number, keyHashType: number, keyEqType: number, profiling = false, listOobIdx = -1): number[][] {
   const bodies: number[][] = [];
 
   // __vel_alloc(size: i32) -> i32. Size-class free-list allocator with a bump top.
@@ -1184,6 +1184,12 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.i64(0n);
     c.op(0x53); // i64.lt_s
     c.ifVoid();
+    if (listOobIdx >= 0) {
+      c.lget(1);
+      c.lget(0);
+      c.load64(0);
+      c.call(listOobIdx);
+    }
     c.op(0x00);
     c.end();
     c.lget(1);
@@ -1191,6 +1197,12 @@ function helperBodies(h: HelperIndices, truePtr: number, falsePtr: number, closu
     c.load64(0);
     c.op(0x59); // i64.ge_s
     c.ifVoid();
+    if (listOobIdx >= 0) {
+      c.lget(1);
+      c.lget(0);
+      c.load64(0);
+      c.call(listOobIdx);
+    }
     c.op(0x00);
     c.end();
     c.lget(0);
@@ -2991,6 +3003,10 @@ class WasmFunction {
       this.w.sleb(0n, 64);
       this.op(0x53); // index < 0
       this.ifVoid();
+      this.getLocal(idxLocal);
+      this.getLocal(baseLocal);
+      this.w.load64(0);
+      this.callImport("list_oob");
       this.op(0x00);
       this.end();
       this.getLocal(idxLocal);
@@ -2998,6 +3014,10 @@ class WasmFunction {
       this.w.load64(0);
       this.op(0x59); // index >= length
       this.ifVoid();
+      this.getLocal(idxLocal);
+      this.getLocal(baseLocal);
+      this.w.load64(0);
+      this.callImport("list_oob");
       this.op(0x00);
       this.end();
     }
@@ -5942,6 +5962,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   let usesParseF64Ok = false;
   let usesPanic = false;
   let usesAssertFail = false;
+  let usesListOob = false;
   const extraImports = new Set<string>();
   const webOps = new Set<string>();
   const literalPointers = new Map<string, number>();
@@ -6147,6 +6168,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
         for (const el of e.elems) scanExpr(el);
         return;
       case "index":
+        usesListOob = true;
         visitType(e.baseType);
         visitType(e.elemType);
         visitType(e.type);
@@ -6154,6 +6176,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
         scanExpr(e.index);
         return;
       case "list_set":
+        usesListOob = true;
         visitType(exprType(e.list));
         visitType(e.elemType);
         scanExpr(e.list);
@@ -6268,6 +6291,7 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   if (usesParseF64Ok) addImport("parse_f64_ok", [I32], [I32]);
   if (usesPanic) addImport("panic", [I32], []);
   if (usesAssertFail) addImport("assert_fail", [I32, I64], []);
+  if (usesListOob) addImport("list_oob", [I64, I64], []);
   for (const name of extraImports) {
     const sig = EXTRA_IMPORT_SIGS[name]!;
     addImport(name, sig.params, sig.results);
@@ -7728,7 +7752,18 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
   {
     const w = new Writer();
     const bodies: number[][] = [];
-    bodies.push(...helperBodies(helperIndices, truePtr, falsePtr, helperTypeIdx.free_raw, keyHashType, keyEqType, profiling));
+    bodies.push(
+      ...helperBodies(
+        helperIndices,
+        truePtr,
+        falsePtr,
+        helperTypeIdx.free_raw,
+        keyHashType,
+        keyEqType,
+        profiling,
+        usesListOob ? importIdxByName.get("list_oob")! : -1,
+      ),
+    );
     bodies.push(...generatedBodies);
     const ctx: WasmContext = {
       mod,

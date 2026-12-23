@@ -7,6 +7,49 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-23
+
+List element assignment, a faster particle loop and a new interactive 3D
+wireframe demo. Existing v0.65 behavior is unchanged.
+
+### Added
+
+- **List element assignment:** `xs[i] = value` and nested `m[1][0] = value`
+  on C and Wasm. Index is evaluated once; element and value types are checked
+  at compile time; writes through shared aliases are visible. Out of range
+  fails with `runtime error: list index N is out of range (length M)` (exit 1
+  on C, thrown Wasm RuntimeError with the same message). No compound forms
+  (`xs[i] += 1`) because the language has none for any target. Parser,
+  checker, IR builder, Wasm codegen with conditional `list_oob` host import,
+  formatter, linter and hover accept it.
+- **Orbit demo:** `demos/orbit.vel` -> `docs/orbit.html` and
+  `docs/demos/orbit.wasm`; an interactive 3D wireframe cube (8 vertices, 12
+  edges) and 96-point surface cloud that turns with the pointer, eases to an
+  idle spin, pauses and resets, shows measured ms/fps/yaw and fits a 390 px
+  screen. Drawn with the existing canvas API; checked by `check_demos`
+  against a stub canvas (**1282** checks in the demos suite).
+- **Tests:** `compiler/tests/v066.test.ts` (6 tests) covers element types,
+  nested and alias writes, exact bounds errors on C and Wasm, compile-time
+  errors, formatter/linter/hover and docs/version/spec mirrors. Node tests
+  364.
+
+### Changed
+
+- `demos/flow.vel` updates preallocated state lists with element assignment
+  and no longer needs `set_f`/`set_i` helpers.
+- `benchmarks/particles.vel` preallocates four particle lists and updates
+  them in place with `x[i] = px` etc. All eight benchmarks re-run on the same
+  VM at v0.66.0: particles 27.28 ms native (from 60.30 ms in v0.65.0, -54.8%)
+  and 90.48 ms Wasm (from 343.59 ms, -73.7%); C 8.74 ms and Node 52.20 ms.
+  The unchanged tasks were slower in this VM run (for example matmul 123.78
+  ms from 101.90 ms, fib 500.61 ms from 456.78 ms, jsonparse 81.86 ms from
+  67.96 ms) and C/Node numbers moved too; `docs/benchmarks.html` reports all
+  of them as shared-VM variation with no hidden regressions.
+- Spec chapters 02, 03, 04 and 37 with mirrors; `docs/orbit.html`,
+  `docs/benchmarks.html`, links from index/built/canvas/flow, rebuilt
+  `docs/built-data.js`; DECISIONS D-0123/D-0124; README, PROGRESS, TASKS.
+- Version 0.66.0.
+
 ## [0.65.0] - 2026-12-23
 
 A proof kernel written in Velith, proof blocks in normal `.vel` files,

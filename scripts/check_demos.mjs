@@ -2110,6 +2110,134 @@ for (const needle of [
   checks++;
 }
 
+// Orbit wireframe (v0.66): drive docs/demos/orbit.wasm against a stub 2D
+// canvas at a 390 px phone width, then check pointer, pause, reset and HTML.
+{
+  const ops = [];
+  const makeCtx = (el) => ({
+    canvas: el,
+    set fillStyle(v) { ops.push(["fillStyle", typeof v === "string" ? v : "gradient"]); },
+    set strokeStyle(v) { ops.push(["strokeStyle", v]); },
+    set lineWidth(v) { ops.push(["lineWidth", v]); },
+    set globalAlpha(v) { ops.push(["globalAlpha", v]); },
+    set font(v) { ops.push(["font", v]); },
+    set textAlign(v) { ops.push(["textAlign", v]); },
+    save() { ops.push(["save"]); }, restore() { ops.push(["restore"]); },
+    setTransform(...a) { ops.push(["setTransform", ...a]); },
+    fillRect(...a) { ops.push(["fillRect", ...a]); }, strokeRect(...a) { ops.push(["strokeRect", ...a]); },
+    beginPath() { ops.push(["beginPath"]); }, closePath() { ops.push(["closePath"]); },
+    arc(...a) { ops.push(["arc", ...a]); }, fill() { ops.push(["fill"]); }, stroke() { ops.push(["stroke"]); },
+    moveTo(...a) { ops.push(["moveTo", ...a]); }, lineTo(...a) { ops.push(["lineTo", ...a]); },
+    translate(...a) { ops.push(["translate", ...a]); }, rotate(...a) { ops.push(["rotate", ...a]); }, scale(...a) { ops.push(["scale", ...a]); },
+    fillText(...a) { ops.push(["fillText", ...a]); },
+    createLinearGradient(...a) { ops.push(["createLinearGradient", ...a]); return { addColorStop(o, c) { ops.push(["stop", o, c]); } }; },
+    createRadialGradient(...a) { ops.push(["createRadialGradient", ...a]); return { addColorStop(o, c) { ops.push(["stop", o, c]); } }; },
+    rect(...a) { ops.push(["rect", ...a]); }, clip() { ops.push(["clip"]); },
+    drawImage() { ops.push(["drawImage"]); },
+    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+    putImageData() {},
+    getImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+  });
+  const makeEl = (id) => ({
+    id, listeners: {}, attrs: {}, textContent: "", style: {}, width: 0, height: 0, clientWidth: 0, clientHeight: 0,
+    addEventListener(e, f) { (this.listeners[e] ||= []).push(f); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? ""; },
+    dispatch(type, ev = {}) { this.listeners[type]?.[0]?.(ev); },
+    focus() {}, select() {}, setPointerCapture() {},
+  });
+  const canvas = makeEl("orbit-canvas");
+  canvas.clientWidth = 390; canvas.clientHeight = 300;
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: canvas.clientWidth, height: canvas.clientHeight });
+  canvas.getContext = () => (canvas._ctx ||= makeCtx(canvas));
+  const dom = { "orbit-canvas": canvas };
+  for (const id of ["orbit-ms", "orbit-fps", "orbit-angle", "orbit-pause", "orbit-reset"]) dom[id] = makeEl(id);
+  const doc = {
+    getElementById(id) { return dom[id] || null; },
+    createElement(tag) { const el = makeEl(tag); el.getContext = () => makeCtx(el); return el; },
+  };
+  let rafSeq = 0; const rafs = new Map();
+  const opts = {
+    document: doc, devicePixelRatio: 2,
+    requestAnimationFrame(fn) { const id = ++rafSeq; rafs.set(id, fn); return id; },
+    cancelAnimationFrame(id) { rafs.delete(id); }, now() { return 1000; },
+  };
+  const program = Velith.instantiate(readFileSync(join(root, "docs", "demos", "orbit.wasm")), null, opts);
+  program.run("main");
+  check(canvas.width, 780, "orbit canvas backing width fits 390 CSS px at DPR 2");
+  check(canvas.height, 600, "orbit canvas backing height fits 300 CSS px at DPR 2");
+  check(canvas.style.width, "390px", "orbit canvas CSS width stays at the 390 px screen width");
+  check(rafs.size, 1, "orbit starts one requestAnimationFrame loop");
+  ops.length = 0;
+  const step = (ts) => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(ts); } };
+  const take = () => ops.splice(0, ops.length);
+  step(1000); const f1 = take();
+  step(1016); const f2 = take();
+  assert.ok(f1.some((o) => o[0] === "fillRect" && o[1] === 0 && o[2] === 0 && o[3] === 390 && o[4] === 300), "orbit fills the 390x300 stage");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "createRadialGradient"), "orbit paints a radial gradient");
+  checks++;
+  assert.ok(f1.filter((o) => o[0] === "arc").length >= 104, "orbit draws the 8 cube corners and 96 cloud points");
+  checks++;
+  assert.ok(f1.filter((o) => o[0] === "stroke").length >= 12, "orbit strokes the 12 cube edges");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "fillText" && String(o[1]).includes("WIREFRAME CUBE")), "orbit draws the canvas label with text");
+  checks++;
+  assert.ok(JSON.stringify(f1) !== JSON.stringify(f2), "orbit rotates between idle frames");
+  checks++;
+  canvas.dispatch("pointermove", { clientX: 390, clientY: 40, type: "pointermove" });
+  step(1033); const f3 = take();
+  assert.ok(JSON.stringify(f2) !== JSON.stringify(f3), "pointer move turns the cube");
+  checks++;
+  dom["orbit-pause"].dispatch("click", { target: dom["orbit-pause"] });
+  check(dom["orbit-pause"].textContent, "Resume", "orbit pause button toggles its label");
+  check(dom["orbit-pause"].attrs["aria-pressed"], "true", "orbit pause button exposes aria-pressed");
+  step(1050); const p1 = take();
+  step(1066); const p2 = take();
+  assert.equal(JSON.stringify(p1), JSON.stringify(p2), "paused orbit frames keep the same drawing");
+  checks++;
+  dom["orbit-reset"].dispatch("click", { target: dom["orbit-reset"] });
+  dom["orbit-pause"].dispatch("click", { target: dom["orbit-pause"] });
+  for (let k = 0; k < 5; k++) { step(1083 + k * 17); take(); }
+  assert.match(dom["orbit-ms"].textContent, /^\d+(\.\d)? ms$/, "orbit writes measured frame time to the page");
+  checks++;
+  assert.match(dom["orbit-fps"].textContent, /^\d+$/, "orbit writes measured frames per second to the page");
+  checks++;
+  assert.match(dom["orbit-angle"].textContent, /^-?\d+°$/, "orbit writes the yaw angle to the page");
+  checks++;
+  const orbitHtml = readFileSync(join(root, "docs", "orbit.html"), "utf8");
+  for (const needle of [
+    "orbit.wasm", "demos/orbit.vel", "orbit-ms", "orbit-fps", "orbit-angle", "orbit-canvas",
+    "orbit-pause", "orbit-reset", "What runs where", "No WebGL", "no shaders",
+    "requestAnimationFrame", "list element assignment", "390 px", "style.css", 'href="flow.html"',
+  ]) {
+    assert.ok(orbitHtml.includes(needle), `orbit.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(!orbitHtml.includes('href="orbit.html"'), "orbit.html does not link itself from the rail");
+  checks++;
+  const flowSource = readFileSync(join(root, "demos", "flow.vel"), "utf8");
+  assert.ok(!flowSource.includes("set_f(") && !flowSource.includes("set_i("), "flow.vel has no remove_at/insert setter helpers");
+  checks++;
+  for (const needle of ["px[i] = nx", "py[i] = ny", "age[i] = age[i] + dt", "cells[4] = cells[4] * 0.94"]) {
+    assert.ok(flowSource.includes(needle), `flow.vel uses element assignment ${needle}`);
+    checks++;
+  }
+  const particlesSource = readFileSync(join(root, "benchmarks", "particles.vel"), "utf8");
+  assert.ok(!particlesSource.includes("push(nx") && !particlesSource.includes("let nx: List<Float> = []"), "particles benchmark does not rebuild lists per step");
+  checks++;
+  for (const needle of ["x[i] = px", "y[i] = py", "vx[i] = ux", "vy[i] = uy", "var x: List<Float> = []"]) {
+    assert.ok(particlesSource.includes(needle), `particles benchmark uses preallocated element assignment ${needle}`);
+    checks++;
+  }
+  const flowHtml = readFileSync(join(root, "docs", "flow.html"), "utf8");
+  assert.ok(flowHtml.includes("px[i] = nx") && !flowHtml.includes("set_f("), "flow.html excerpt shows the v0.66 element assignment loop");
+  checks++;
+  const indexHtml = readFileSync(join(root, "docs", "index.html"), "utf8");
+  assert.ok(indexHtml.includes('href="orbit.html"'), "index rail links the orbit demo");
+  checks++;
+}
+
 // Buffered pixels, read-back and the wider 2D surface, compiled from Velith.
 {
   const src = `import web

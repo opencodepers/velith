@@ -55,7 +55,7 @@
       <div class="rail-foot">
 
         Move the pointer over the canvas to pull particles toward it. Press to pull harder.<br>
-        <a href="index.html">Demos</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a><br>
+        <a href="index.html">Demos</a> · <a href="orbit.html">Orbit wireframe</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a><br>
         <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
@@ -63,7 +63,7 @@
     <main id="main" class="tool-page" tabindex="-1">
       <p class="kicker">Live canvas / Built in Velith</p>
       <h1 class="display">Flow field, <em>drawn every frame.</em></h1>
-      <p class="lead">This page runs <code>flow.wasm</code>. Velith computes 156 particles, the vector field, the trail geometry and the frame-time readout on every <code>requestAnimationFrame</code> tick. The browser only hands over a 2D context and the tick time.</p>
+      <p class="lead">This page runs <code>flow.wasm</code>. Velith computes 156 particles, the vector field, the trail geometry and the frame-time readout on every <code>requestAnimationFrame</code> tick. The browser only hands over a 2D context and the tick time. v0.66 updates the preallocated particle lists in place with list element assignment; see also the <a href="orbit.html">Orbit wireframe</a> demo.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/flow.vel">flow.vel source</a> · <a href="canvas.html">canvas and animation docs</a> · <a href="built.html">gallery entry</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
@@ -111,13 +111,19 @@
     let h = cells[1]
     if paused[0] == 0 {
         var dt = float(delta) / 16.6667
-        if dt > 3.0 { dt = 3.0 }
-        set_f(cells, 4, cells[4] * 0.94)
-        update_particles(px, py, age, w, h, modes[0], float(web::frame_elapsed()), dt, cells[2], cells[3], cells[4])
+        if dt &gt; 3.0 { dt = 3.0 }
+        cells[6] = float(web::frame_elapsed)
+        cells[4] = cells[4] * 0.94
+        update_particles(px, py, age, w, h, modes[0], cells[6], dt, cells[2], cells[3], cells[4])
     }
     draw_frame(c, px, py, w, h, modes[0], cells)
     update_stats(c, delta, cells)
 }
+
+// inside update_particles: the lists are preallocated once and updated in place
+px[i] = nx
+py[i] = ny
+age[i] = age[i] + dt
 
 web::on(c, "pointermove", on_move)
 web::on(c, "pointerdown", on_down)

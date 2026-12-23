@@ -58,7 +58,7 @@ const TASKS = [
     id: "particles",
     title: "Particle update loop",
     work: "12,000 particles (x, y, vx, vy), 60 steps per pass, 3 passes",
-    desc: "Updates position and velocity for 12,000 particles with a simple attractor field and 640x360 wrapping, and checksums positions each step. In Velith each step builds new flat lists because list element assignment is not in the language yet; C and JS arrays are updated in place.",
+    desc: "Updates position and velocity for 12,000 particles with a simple attractor field and 640x360 wrapping, and checksums positions each step. All three versions preallocate flat arrays/lists and update every particle in place with element assignment; the Velith lists are not rebuilt with push per frame.",
   },
   {
     id: "jsonparse",

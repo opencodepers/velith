@@ -146,7 +146,7 @@ export interface LetStmt extends Node {
 
 export interface AssignStmt extends Node {
   kind: "assign";
-  /** Either an IdentExpr or a FieldExpr whose base is an IdentExpr. */
+  /** An IdentExpr, a FieldExpr whose base is an IdentExpr, or an IndexExpr whose base is an IdentExpr or another IndexExpr. */
   target: Expr;
   value: Expr;
 }
