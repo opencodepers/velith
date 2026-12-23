@@ -4606,3 +4606,53 @@ without the extension and checks frames, readout, context loss/restore, the
 fallback draw loop, 1x1 solid texture bytes and disposal; the docs and spec
 state plainly that GPU output, real fps and context-loss behaviour can only
 be checked in a real browser.
+
+## D-0129: Real-browser WebGL proof harness (v0.69.0)
+
+Problem: every WebGL check before v0.69 ran against a stub context with a
+fake clock, so no check proved real pixels, real frame times or real
+context-loss events.
+
+Decision: add `tools/webgl-check.mjs` (npm script `check:webgl`, also last
+step of `npm test`). It starts headless Chromium through Playwright with
+ANGLE/SwiftShader WebGL, serves local `docs/` over a loopback server (or
+`--base-url` for published pages), loads `docs/glfield.html` and
+`docs/gl.html` at 1440×900 and 390×844, samples real canvas screenshots
+(distinct colour buckets, non-background coverage), asserts the HUD count,
+path, real ms/fps, texture/post state, image texture, object count, nonzero
+pixel readback, no overflow and no console/page errors, fires real
+`WEBGL_lose_context` loss/restore and asserts recovery, runs the VAO bench
+button and records real before/after frame times, writes
+`tools/webgl-out/report.json` and screenshots, and runs a pure-function
+self-test with deliberately wrong values that must report FAIL. Missing
+Playwright/Chromium/system libraries print a clear SKIP message and write a
+SKIP report, never a silent pass. Limits: SwiftShader software rendering on
+one machine, not a hardware GPU measurement; system libraries were supplied
+outside the repo in the test VM, so other environments may take the SKIP path
+until Playwright Chromium dependencies are installed.
+
+## D-0130: WebGL 2 path, Uint32 indices, VAOs, disposal, readback, image files (v0.69.0)
+
+Problem: animation work was blocked by WebGL 1-only context, 16-bit index
+buffers, no VAOs, no shader/program deletion or live object count, no extra
+render target attachment or pixel readback, and no texture loader from an
+image file.
+
+Decision: `gl_context` tries `webgl2` before `webgl`/`experimental-webgl`;
+`gl_api_level(ctx)` returns 2 or 1; `gl_instancing_path(ctx)` returns 1 for
+native WebGL 2 instancing or ANGLE_instanced_arrays and 0 for the fallback
+loop. Add `gl_has_uint_indices` and `gl_upload_indices32` (core WebGL 2 or
+`OES_element_index_uint`; returns false and does not upload when missing),
+`gl_vertex_array`/`gl_bind_vertex_array`/`gl_delete_vertex_array` (core VAOs
+on WebGL 2 or `OES_vertex_array_object`), `gl_delete_shader`,
+`gl_delete_program`, `gl_object_count`, `gl_framebuffer_extra` (WebGL 2
+COLOR_ATTACHMENT1, attached but not an active draw buffer, false on WebGL 1),
+`gl_read_pixel` (one pixel, packed 24-bit RGB), `gl_texture_image_file` and
+`gl_texture_file_state` (asynchronous `Image` upload). Extend
+`demos/glfield.vel` to use them in the live scene, keep the one-screen rail
+at 390 px and no external libraries, and add a VAO bench of 400 separate
+draws per frame measured 16 frames off then 16 frames on. Limits: software
+rendering only in checks, GLSL ES 1.00 shaders and one active draw buffer
+remain, pixel readback stalls the driver and omits alpha, image loading is
+asynchronous and leaves the old texture on failure, object count is host
+handle count not driver memory.

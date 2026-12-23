@@ -124,7 +124,7 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   gl_clear: { params: ["Int"], ret: "Unit" },
   gl_resize: { params: ["Int"], ret: "Unit" },
   gl_polygon_offset: { params: ["Int", "Float", "Float"], ret: "Unit" },
-  // WebGL 1 textures, framebuffers, instancing and context loss (v0.68).
+  // WebGL 1 textures, framebuffers, instancing and context loss (v0.69).
   gl_texture: { params: ["Int"], ret: "Int" },
   gl_bind_texture: { params: ["Int", "Int", "Int"], ret: "Unit" },
   gl_texture_rgba: { params: ["Int", "Int", "Int", "Int", "List<Int>"], ret: "Unit" },
@@ -146,6 +146,21 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   gl_delete_buffer: { params: ["Int", "Int"], ret: "Unit" },
   gl_delete_texture: { params: ["Int", "Int"], ret: "Unit" },
   gl_is_context_lost: { params: ["Int"], ret: "Bool" },
+  // v0.69: WebGL2 path, 32-bit indices, VAOs, shader/program deletion,
+  // object count, extra render target attachment, pixel readback, image files.
+  gl_api_level: { params: ["Int"], ret: "Int" },
+  gl_has_uint_indices: { params: ["Int"], ret: "Bool" },
+  gl_upload_indices32: { params: ["Int", "Int", "List<Int>"], ret: "Bool" },
+  gl_vertex_array: { params: ["Int"], ret: "Int" },
+  gl_bind_vertex_array: { params: ["Int", "Int"], ret: "Unit" },
+  gl_delete_vertex_array: { params: ["Int", "Int"], ret: "Unit" },
+  gl_delete_shader: { params: ["Int", "Int"], ret: "Unit" },
+  gl_delete_program: { params: ["Int", "Int"], ret: "Unit" },
+  gl_object_count: { params: ["Int"], ret: "Int" },
+  gl_framebuffer_extra: { params: ["Int", "Int", "Int"], ret: "Bool" },
+  gl_read_pixel: { params: ["Int", "Int", "Int"], ret: "Int" },
+  gl_texture_image_file: { params: ["Int", "Int", "String"], ret: "Bool" },
+  gl_texture_file_state: { params: ["Int", "Int"], ret: "Int" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */

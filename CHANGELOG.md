@@ -7,6 +7,84 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-23
+
+A real-browser WebGL proof harness plus the graphics API gaps that block
+animation work: WebGL 2 path, 32-bit indices, VAOs with a measured bench,
+disposal and object count, an extra render target attachment, pixel readback
+and image-file texture loading. Existing v0.68 behavior is unchanged on the
+WebGL 1 fallback.
+
+### Added
+
+- **Real-browser proof harness `tools/webgl-check.mjs`:** starts headless
+  Chromium through Playwright with ANGLE/SwiftShader software WebGL, serves
+  the local `docs/` copy (or `--base-url` for published pages), and loads
+  `docs/glfield.html` and `docs/gl.html` at 1440 and 390 px. It asserts a
+  live WebGL context, sampled canvas pixels (distinct colour buckets and
+  non-background coverage floor), `5000 inst`, live path readout, real
+  measured ms/fps, ground texture and post effect on, image-file texture
+  loaded, live object count, non-zero framebuffer pixel readback, cube
+  non-blank pixels, no horizontal overflow and no console/page errors. It
+  fires real `WEBGL_lose_context` loss/restore and asserts status, rebuilt
+  objects and non-blank drawing after restore. It writes
+  `tools/webgl-out/report.json`, full-page and canvas screenshots at 1440 and
+  390 px plus a restored-context screenshot, runs the VAO bench button and
+  records measured before/after frame times. A self-test feeds deliberately
+  wrong values through the same assertions and requires FAIL. Missing
+  Playwright/Chromium/libs print a clear SKIP message and write a SKIP report;
+  never a silent pass. Wired as `npm run check:webgl` and as the last step of
+  `npm test`.
+- **WebGL 2 path and 32-bit indices:** `gl_context` tries `webgl2` first and
+  falls back to WebGL 1; `gl_api_level(ctx) -> Int` reports 2/1;
+  `gl_instancing_path` reports native WebGL 2 instancing or ANGLE;
+  `gl_has_uint_indices(ctx) -> Bool` and
+  `gl_upload_indices32(ctx, buffer, values) -> Bool` use core WebGL 2 or
+  `OES_element_index_uint` on WebGL 1 and return false without uploading when
+  the extension is missing; indexed draws use the uploaded index type.
+- **VAOs:** `gl_vertex_array(ctx)`, `gl_bind_vertex_array(ctx, vao)` and
+  `gl_delete_vertex_array(ctx, vao)` use core VAOs on WebGL 2 or
+  `OES_vertex_array_object` on WebGL 1; `gl_vertex_array` returns 0 when
+  unavailable. `demos/glfield.vel` uses VAOs for ground, cube, post and bench
+  passes and has a **VAO bench** button that measures 400 separate indexed
+  draws per frame with attributes re-specified (VAO off) and with one bound
+  VAO (VAO on), 16 frames each, and writes real averages to the page.
+- **Disposal and object count:** `gl_delete_shader`, `gl_delete_program` and
+  `gl_object_count(ctx) -> Int`; `glfield` deletes both shaders after every
+  link and shows the live handle count.
+- **Extra render target attachment and pixel readback:**
+  `gl_framebuffer_extra(ctx, fb, tex) -> Bool` attaches a second colour
+  texture at `COLOR_ATTACHMENT1` on WebGL 2 (inactive draw buffer; false on
+  WebGL 1) and `gl_read_pixel(ctx, x, y) -> Int` reads one pixel back as
+  packed 24-bit RGB; `glfield` shows the readback in the HUD.
+- **Image-file texture loading:** `gl_texture_image_file(ctx, tex, url) -> Bool`
+  and `gl_texture_file_state(ctx, tex) -> Int` load
+  `docs/assets/glfield-ground.png` asynchronously and keep the procedural
+  64×64 packed-int texture as the fallback; `glfield` reports `image file`
+  in the HUD when the file is uploaded.
+- **Docs, spec, tests:** spec chapter 39 (and mirror) updated with the v0.69
+  API, real-browser harness and honest limits; `docs/glfield.html` updated;
+  `docs/built-data.js` rebuilt; `compiler/tests/v069.test.ts` added;
+  `scripts/check_demos.mjs` extended for the new calls, Uint32 draws, VAOs,
+  image upload, readback, object count and VAO bench; DECISIONS D-0129 and
+  D-0130; version bumped to 0.69.0.
+
+### Limits
+
+- The browser harness measures Chromium on SwiftShader (CPU software
+  rendering) on one machine; real hardware GPU speed is unmeasured. Its ms,
+  fps and VAO before/after numbers are software numbers from that run only.
+- The extra attachment is attached but not activated with `drawBuffers`;
+  shaders stay GLSL ES 1.00 and effects chain through a second framebuffer
+  texture, not multiple render targets from one pass.
+- Pixel readback reads one pixel as 24-bit RGB and stalls the driver;
+  `glfield` samples it every 60 frames, not every frame.
+- Image loading is asynchronous with no synchronous failure result beyond
+  `gl_texture_file_state`; failed loads leave the previous texture in place.
+  Textures remain RGBA8; mipmaps need power-of-two sizes.
+- Context loss/restore is triggered with the browser `WEBGL_lose_context`
+  extension, not a physical GPU reset.
+
 ## [0.68.0] - 2026-12-23
 
 A small WebGL scene engine: textures, instanced drawing with an honest

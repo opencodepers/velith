@@ -1,0 +1,495 @@
+// Real-browser WebGL proof harness (v0.69).
+// Starts headless Chromium through Playwright with SwiftShader WebGL, serves
+// the local docs/ copy over a static server, loads the real pages, samples
+// real screenshots and fires a real context loss/restore.
+//
+// Usage: node tools/webgl-check.mjs [--base-url http://...] [--out tools/webgl-out]
+// Exits 0 for PASS, 1 for FAIL. If Playwright or Chromium is unavailable it
+// prints SKIP and writes a report with status SKIP (never a silent pass).
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { extname, join, normalize, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const docs = join(root, "docs");
+const require = createRequire(join(root, "compiler", "package.json"));
+
+const args = process.argv.slice(2);
+let baseArg = null;
+let outDir = join(root, "tools", "webgl-out");
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--base-url") baseArg = args[++i];
+  if (args[i] === "--out") outDir = resolve(args[++i]);
+}
+mkdirSync(outDir, { recursive: true });
+
+const report = {
+  tool: "tools/webgl-check.mjs",
+  version: "0.69.0",
+  startedAt: new Date().toISOString(),
+  mode: baseArg ? "published" : "local-docs-static-server",
+  status: "FAIL",
+  browser: null,
+  launch: null,
+  pages: {},
+  contextLoss: null,
+  vaoBench: null,
+  selfTest: null,
+  misses: [],
+  errors: [],
+};
+
+function writeReport() {
+  report.finishedAt = new Date().toISOString();
+  writeFileSync(join(outDir, "report.json"), JSON.stringify(report, null, 2) + "\n");
+}
+
+function printSkip(reason) {
+  report.status = "SKIP";
+  report.misses.push(reason);
+  writeReport();
+  console.log("WebGL browser check SKIP: " + reason);
+  console.log("Report: " + join(outDir, "report.json"));
+  process.exit(0);
+}
+
+let chromium = null;
+try {
+  chromium = require("playwright").chromium;
+} catch (e) {
+  printSkip("Playwright is not installed (run `npm install --no-save playwright` and `npx playwright install chromium` in compiler/).");
+}
+
+const mime = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+};
+
+function startServer() {
+  return new Promise((resolveServer, reject) => {
+    const server = createServer((req, res) => {
+      try {
+        const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+        let rel = normalize(urlPath).replace(/^([/\\])+/, "");
+        if (rel === "" || rel.endsWith("/")) rel += "index.html";
+        const path = resolve(docs, rel);
+        if (!path.startsWith(docs) || !existsSync(path)) {
+          res.writeHead(404, { "content-type": "text/plain" });
+          res.end("not found: " + urlPath);
+          return;
+        }
+        res.writeHead(200, {
+          "content-type": mime[extname(path)] || "application/octet-stream",
+          "cache-control": "no-store",
+        });
+        res.end(readFileSync(path));
+      } catch (e) {
+        res.writeHead(500, { "content-type": "text/plain" });
+        res.end(String(e && e.message ? e.message : e));
+      }
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => resolveServer(server));
+  });
+}
+
+class Checks {
+  constructor(label) {
+    this.label = label;
+    this.items = [];
+  }
+  ok(cond, name, detail) {
+    this.items.push({ name, pass: !!cond, detail: detail === undefined ? null : detail });
+    return !!cond;
+  }
+  eq(actual, expected, name) {
+    return this.ok(actual === expected, name, { actual, expected });
+  }
+  result() {
+    const failed = this.items.filter((i) => !i.pass);
+    return { label: this.label, pass: failed.length === 0, total: this.items.length, failed: failed.length, checks: this.items };
+  }
+}
+
+// Assertions for the field page metrics. Kept as a pure function so the
+// self-test can feed a deliberately wrong value through the exact same path.
+function assertFieldPage(checks, state, metrics) {
+  checks.ok(state.hasWebgl, "WebGL context exists on the live canvas", state.contextType || null);
+  checks.ok(state.countText === "5000 inst", "page reports 5000 instances", { countText: state.countText });
+  checks.ok(state.pathText.length > 0 && !/^--/.test(state.pathText), "page reports the instancing path", { pathText: state.pathText });
+  checks.ok(/^(ANGLE_instanced_arrays|fallback draw loop|VAO|WebGL 2|WebGL 1)/.test(state.pathText) && /(WebGL|VAO|ANGLE|fallback)/.test(state.pathText), "instancing path text names the live path", { pathText: state.pathText });
+  const ms = state.msText.match(/^(\d+(?:\.\d+)?) ms$/);
+  const fps = state.fpsText.match(/^(\d+)$/);
+  checks.ok(!!ms && Number(ms[1]) > 0, "frame time is a real measured number in ms", { msText: state.msText });
+  checks.ok(!!fps && Number(fps[1]) > 0, "fps is a real measured number", { fpsText: state.fpsText });
+  checks.ok(state.status.includes("ground texture 64x64"), "ground texture is on", { status: state.status });
+  checks.ok(state.status.includes("post effect on (FBO 320x240)"), "post effect is on", { status: state.status });
+  checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "canvas screenshot has pixels", metrics);
+  checks.ok(metrics && metrics.distinctColors >= 12, "canvas is not blank: distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 12 });
+  checks.ok(metrics && metrics.nonBackgroundFraction >= 0.04, "canvas is not blank: non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.04 });
+  checks.ok(state.texText === "image file", "ground texture loaded from the image file", { texText: state.texText });
+  checks.ok(/^\d+ objects$/.test(state.objectsText || "") && parseInt(state.objectsText, 10) > 0, "live GL object count is reported", { objectsText: state.objectsText });
+  checks.ok(/^\d+$/.test(state.pixelText || "") && parseInt(state.pixelText, 10) > 0, "framebuffer pixel readback is non-zero", { pixelText: state.pixelText });
+  if (state.pathText.includes("WebGL 2")) checks.ok(state.contextType === "webgl2", "WebGL2 path matches a live WebGL2 context", { contextType: state.contextType });
+  if (state.pathText.includes("VAO")) checks.ok(/\+ VAO/.test(state.pathText), "VAO path is reported", { pathText: state.pathText });
+  if (state.pathText.includes("Uint32")) checks.ok(/\+ Uint32/.test(state.pathText), "32-bit index path is reported", { pathText: state.pathText });
+}
+
+function assertCubePage(checks, state, metrics) {
+  checks.ok(state.hasWebgl, "WebGL context exists on the live canvas", state.contextType || null);
+  checks.ok(state.status.includes("WebGL ready"), "cube page reports WebGL ready", { status: state.status });
+  const ms = state.msText.match(/^(\d+(?:\.\d+)?) ms$/);
+  checks.ok(!!ms && Number(ms[1]) > 0, "cube frame time is a real measured number in ms", { msText: state.msText });
+  checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "cube canvas screenshot has pixels", metrics);
+  checks.ok(metrics && metrics.distinctColors >= 8, "cube canvas is not blank: distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 8 });
+  checks.ok(metrics && metrics.nonBackgroundFraction >= 0.02, "cube canvas is not blank: non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.02 });
+}
+
+function parseVaoStats(text) {
+  const m = String(text || "").match(/VAO bench, 400 draws\/frame: off (\d+(?:\.\d+)?) ms, on (\d+(?:\.\d+)?) ms/);
+  if (!m) return null;
+  const offMs = Number(m[1]);
+  const onMs = Number(m[2]);
+  if (!(offMs > 0) || !(onMs > 0)) return null;
+  return { offMs, onMs, speedup: offMs / onMs, text: String(text || "") };
+}
+
+function selfTest() {
+  const checks = new Checks("self-test");
+  const wrongState = {
+    hasWebgl: false, contextType: null, countText: "4000 inst", pathText: "--", msText: "-- ms", fpsText: "--", status: "no ground texture, post effect off",
+    texText: "procedural", objectsText: "--", pixelText: "0",
+  };
+  const blankMetrics = { width: 780, height: 600, distinctColors: 1, nonBackgroundFraction: 0, meanLuma: 8 };
+  assertFieldPage(checks, wrongState, blankMetrics);
+  assertCubePage(checks, { hasWebgl: false, contextType: null, status: "not ready", msText: "-- ms" }, blankMetrics);
+  const vaoChecks = new Checks("self-test-vao");
+  vaoChecks.ok(parseVaoStats("VAO bench, 400 draws/frame: off 0 ms, on 0 ms.") !== null, "self-test: zero VAO timings rejected");
+  const failed = checks.items.filter((i) => !i.pass).length;
+  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas) and zero VAO timings", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
+  return result;
+}
+
+async function sampleCanvas(page, canvasSelector) {
+  const el = await page.$(canvasSelector);
+  if (!el) return null;
+  const shot = await el.screenshot();
+  return await page.evaluate(async ({ b64, selector }) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + b64;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    const colors = new Set();
+    let nonBg = 0;
+    let lumaSum = 0;
+    const total = c.width * c.height;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      colors.add(((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4));
+      if (Math.abs(r - 8) + Math.abs(g - 8) + Math.abs(b - 10) > 24) nonBg++;
+      lumaSum += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    const canvas = document.querySelector(selector);
+    let hasWebgl = false;
+    let contextType = null;
+    try {
+      let gl = null;
+      if (canvas) {
+        gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        if (gl) {
+          contextType = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl";
+          hasWebgl = true;
+        }
+      }
+    } catch (e) {
+      contextType = "error: " + (e && e.message ? e.message : String(e));
+    }
+    return {
+      width: c.width, height: c.height,
+      distinctColors: colors.size,
+      nonBackgroundFraction: total ? nonBg / total : 0,
+      meanLuma: total ? lumaSum / total : 0,
+      hasWebgl, contextType,
+    };
+  }, { b64: shot.toString("base64"), selector: canvasSelector });
+}
+
+async function waitForText(page, selector, test, timeout = 30000) {
+  const start = Date.now();
+  let last = "";
+  while (Date.now() - start < timeout) {
+    last = await page.$eval(selector, (el) => (el.textContent || "").trim()).catch(() => "");
+    if (test(last)) return last;
+    await page.waitForTimeout(100);
+  }
+  return last;
+}
+
+async function runPage(browser, base, pagePath, msId, statusId, viewport, canvasSelector) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
+  page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+  const url = base + "/" + pagePath;
+  const result = { url, viewport, status: "FAIL", checks: null, metrics: null, state: null, consoleErrors, pageErrors, screenshots: [] };
+  try {
+    await page.goto(url, { waitUntil: "load", timeout: 45000 });
+    const statusText = await waitForText(page, "#" + statusId, (t) => t.length > 0 && !/^Loading /.test(t), 30000);
+    // Give the animation loop time to write real measured frame stats.
+    await page.waitForFunction((id) => {
+      const el = document.getElementById(id);
+      return !!el && /^\d+(\.\d+)? ms$/.test((el.textContent || "").trim());
+    }, msId, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(700);
+    const state = await page.evaluate(({ msId, statusId, canvasSelector }) => {
+      const text = (id) => (document.getElementById(id)?.textContent || "").trim();
+      const canvas = document.querySelector(canvasSelector);
+      let hasWebgl = false, contextType = null;
+      try {
+        if (canvas) {
+          const gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+          if (gl) {
+            contextType = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext ? "webgl2" : "webgl";
+            hasWebgl = true;
+          }
+        }
+      } catch (e) { contextType = "error: " + (e && e.message ? e.message : String(e)); }
+      return {
+        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps"),
+        countText: text("gf-count"), pathText: text("gf-path"),
+        texText: text("gf-tex"), objectsText: text("gf-objects"), pixelText: text("gf-pixel"),
+        hasWebgl, contextType,
+        scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
+        canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
+        devicePixelRatio: window.devicePixelRatio,
+      };
+    }, { msId, statusId, canvasSelector });
+    result.state = state;
+    const metrics = await sampleCanvas(page, canvasSelector);
+    result.metrics = metrics;
+    const checks = new Checks(pagePath);
+    if (pagePath === "glfield.html") {
+      assertFieldPage(checks, { ...state, status: statusText }, metrics);
+      checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
+    } else {
+      assertCubePage(checks, { ...state, status: statusText }, metrics);
+      checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
+    }
+    // Full-page screenshot at this viewport plus the canvas screenshot.
+    const shotName = `${pagePath.replace(/\.html$/, "")}-${viewport.width}.png`;
+    await page.screenshot({ path: join(outDir, shotName), fullPage: false });
+    result.screenshots.push(shotName);
+    const canvasShot = await page.$(canvasSelector);
+    if (canvasShot) {
+      const cname = `${pagePath.replace(/\.html$/, "")}-${viewport.width}-canvas.png`;
+      await canvasShot.screenshot({ path: join(outDir, cname) });
+      result.screenshots.push(cname);
+    }
+    if (pagePath === "glfield.html") {
+      if (viewport.width === 1440) {
+        await page.click("#gf-bench");
+        const vaoText = await waitForText(page, "#gf-vao-stats", (t) => /VAO bench, 400 draws\/frame: off /.test(t), 90000);
+        const vao = parseVaoStats(vaoText);
+        result.vao = vao || { text: vaoText, offMs: null, onMs: null };
+        report.vaoBench = result.vao;
+        checks.ok(!!vao, "VAO bench reports real before/after frame times", result.vao);
+        checks.ok(/\+ VAO/.test(state.pathText), "demo uses VAOs on this context for the bench", { pathText: state.pathText });
+      }
+    }
+    checks.ok(consoleErrors.length === 0, "no console errors", consoleErrors);
+    checks.ok(pageErrors.length === 0, "no uncaught page exceptions", pageErrors);
+    result.checks = checks.result();
+    result.status = result.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    result.status = "FAIL";
+    result.error = String(e && e.stack ? e.stack : e);
+  }
+  await context.close();
+  return result;
+}
+
+async function contextLossTest(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+  const checks = new Checks("context-loss");
+  const out = { status: "FAIL", checks: null, pageErrors, metricsBefore: null, metricsAfter: null, lostStatus: "", restoredStatus: "", objectsBefore: null, objectsAfter: null, events: null };
+  try {
+    await page.goto(base + "/glfield.html", { waitUntil: "load", timeout: 45000 });
+    await waitForText(page, "#gf-status", (t) => t.includes("WebGL field ready"), 30000);
+    const before = await sampleCanvas(page, "#glfield-canvas");
+    out.metricsBefore = before;
+    const stateBefore = await page.evaluate(() => ({
+      status: document.getElementById("gf-status")?.textContent || "",
+      path: document.getElementById("gf-path")?.textContent || "",
+      objects: document.getElementById("gf-objects")?.textContent || "",
+      tex: document.getElementById("gf-tex")?.textContent || "",
+      pixel: document.getElementById("gf-pixel")?.textContent || "",
+    }));
+    out.stateBefore = stateBefore;
+    checks.ok(/^\d+ objects$/.test(stateBefore.objects) && parseInt(stateBefore.objects, 10) > 0, "object count is live before loss", { objects: stateBefore.objects });
+    const lost = await page.evaluate(async () => {
+      const canvas = document.getElementById("glfield-canvas");
+      const gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+      if (!gl) return { ok: false, reason: "no context" };
+      const ext = gl.getExtension("WEBGL_lose_context");
+      if (!ext) return { ok: false, reason: "no WEBGL_lose_context" };
+      window.__webglCheckGl = gl;
+      window.__webglCheckExt = ext;
+      window.__webglCheckEvents = { lost: 0, restored: 0 };
+      canvas.addEventListener("webglcontextlost", function () { window.__webglCheckEvents.lost++; }, false);
+      canvas.addEventListener("webglcontextrestored", function () { window.__webglCheckEvents.restored++; }, false);
+      ext.loseContext();
+      return { ok: true };
+    });
+    checks.ok(lost.ok, "WEBGL_lose_context extension fired loseContext", lost);
+    const lostStatus = await waitForText(page, "#gf-status", (t) => /context lost/i.test(t), 8000);
+    out.lostStatus = lostStatus;
+    checks.ok(/context lost/i.test(lostStatus), "page reports the lost context from the real event", { lostStatus });
+    await page.waitForTimeout(300);
+    const restored = await page.evaluate(() => {
+      const ext = window.__webglCheckExt;
+      if (!ext) return { ok: false, reason: "lose extension missing before loss" };
+      ext.restoreContext();
+      return { ok: true };
+    });
+    checks.ok(restored.ok, "restoreContext fired", restored);
+    const restoredStatus = await waitForText(page, "#gf-status", (t) => /restored/i.test(t) && /rebuilt/i.test(t), 12000);
+    out.restoredStatus = restoredStatus;
+    checks.ok(/restored/i.test(restoredStatus) && /rebuilt/i.test(restoredStatus), "page reports the rebuilt scene after the real restore event", { restoredStatus });
+    await page.waitForFunction(() => {
+      const el = document.getElementById("gf-ms");
+      return !!el && /^\d+(\.\d+)? ms$/.test((el.textContent || "").trim());
+    }, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    const after = await sampleCanvas(page, "#glfield-canvas");
+    out.metricsAfter = after;
+    checks.ok(after && after.distinctColors >= 12 && after.nonBackgroundFraction >= 0.04, "canvas draws again after restore", { distinctColors: after && after.distinctColors, nonBackgroundFraction: after && after.nonBackgroundFraction });
+    const stateAfter = await page.evaluate(() => ({
+      status: document.getElementById("gf-status")?.textContent || "",
+      count: document.getElementById("gf-count")?.textContent || "",
+      path: document.getElementById("gf-path")?.textContent || "",
+      objects: document.getElementById("gf-objects")?.textContent || "",
+      tex: document.getElementById("gf-tex")?.textContent || "",
+      pixel: document.getElementById("gf-pixel")?.textContent || "",
+      objectsRaw: typeof window.__velithGlObjects === "number" ? window.__velithGlObjects : null,
+    }));
+    out.stateAfter = stateAfter;
+    const events = await page.evaluate(() => window.__webglCheckEvents || { lost: 0, restored: 0 });
+    out.events = events;
+    checks.ok(events.lost >= 1 && events.restored >= 1, "real webglcontextlost and webglcontextrestored events were delivered", events);
+    checks.ok(stateAfter.status.includes("WebGL field ready") || stateAfter.status.includes("scene rebuilt"), "status stays healthy after restore", stateAfter);
+    checks.ok(/^\d+ objects$/.test(stateAfter.objects) && parseInt(stateAfter.objects, 10) > 0, "object table is rebuilt with live objects after restore", { objects: stateAfter.objects });
+    checks.ok(stateAfter.path === stateBefore.path, "instancing/VAO path matches before and after restore", { before: stateBefore.path, after: stateAfter.path });
+    checks.ok(/^\d+$/.test(stateAfter.pixel) && parseInt(stateAfter.pixel, 10) > 0, "framebuffer readback works after restore", { pixel: stateAfter.pixel });
+    checks.ok(pageErrors.length === 0, "no uncaught exception during context loss/restore", pageErrors);
+    const shotName = "glfield-context-restored-1440.png";
+    await page.screenshot({ path: join(outDir, shotName), fullPage: false });
+    out.screenshots = [shotName];
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  await context.close();
+  return out;
+}
+
+async function main() {
+  const st = selfTest();
+  report.selfTest = st;
+  if (!st.passed) {
+    report.status = "FAIL";
+    report.errors.push("self-test did not report FAIL on deliberately wrong values");
+    writeReport();
+    console.error("WebGL browser check self-test FAILED");
+    process.exit(1);
+  }
+  console.log("Self-test: deliberately wrong values -> " + st.observed + " (" + st.failedAssertions + "/" + st.totalAssertions + " assertions failed)");
+  let server = null;
+  let browser = null;
+  try {
+    const base = baseArg || await (async () => {
+      server = await startServer();
+      const addr = server.address();
+      return `http://127.0.0.1:${addr.port}`;
+    })();
+    report.base = base;
+    try {
+      browser = await chromium.launch({
+        headless: true,
+        args: [
+          "--use-gl=angle",
+          "--use-angle=swiftshader",
+          "--enable-unsafe-swiftshader",
+          "--ignore-gpu-blocklist",
+          "--disable-gpu-sandbox",
+        ],
+      });
+    } catch (e) {
+      const msg = String(e && e.message ? e.message : e).split("\n")[0];
+      printSkip("Chromium could not start (" + msg + "). Install Playwright Chromium and its system libraries, or run in an environment with them; no real-browser pixels were measured.");
+    }
+    report.browser = await browser.version();
+    report.launch = { headless: true, args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-sandbox"] };
+    const viewports = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
+    for (const [pagePath, msId, statusId, canvasSel] of [
+      ["glfield.html", "gf-ms", "gf-status", "#glfield-canvas"],
+      ["gl.html", "gl-ms", "gl-status", "#gl-canvas"],
+    ]) {
+      report.pages[pagePath] = [];
+      for (const vp of viewports) {
+        const r = await runPage(browser, base, pagePath, msId, statusId, vp, canvasSel);
+        report.pages[pagePath].push(r);
+        console.log(`${pagePath} @ ${vp.width}px: ${r.status}` + (r.metrics ? ` (${r.metrics.distinctColors} colours, ${(r.metrics.nonBackgroundFraction * 100).toFixed(1)}% non-bg, ${r.state.msText}, ${r.state.fpsText} fps)` : ""));
+        if (r.status !== "PASS") {
+          for (const c of r.checks ? r.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+          if (r.error) console.log("  ERROR: " + r.error.split("\n")[0]);
+        }
+      }
+    }
+    if (report.vaoBench) console.log(`VAO bench @ 1440px: off ${report.vaoBench.offMs} ms, on ${report.vaoBench.onMs} ms` + (report.vaoBench.speedup ? ` (${report.vaoBench.speedup.toFixed(2)}x)` : ""));
+    report.contextLoss = await contextLossTest(browser, base);
+    console.log("Context loss/restore: " + report.contextLoss.status);
+    if (report.contextLoss.status !== "PASS") {
+      for (const c of report.contextLoss.checks ? report.contextLoss.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.contextLoss.error) console.log("  ERROR: " + report.contextLoss.error.split("\n")[0]);
+    }
+    const allPages = Object.values(report.pages).flat();
+    const allPass = allPages.length === 4 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS";
+    report.status = allPass ? "PASS" : "FAIL";
+    writeReport();
+    console.log("WebGL browser check: " + report.status);
+    console.log("Report: " + join(outDir, "report.json"));
+    process.exit(allPass ? 0 : 1);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    if (server) await new Promise((r) => server.close(r));
+  }
+}
+
+main().catch((e) => {
+  report.status = "FAIL";
+  report.errors.push(String(e && e.stack ? e.stack : e));
+  writeReport();
+  console.error("WebGL browser check FAIL: " + (e && e.message ? e.message : String(e)));
+  process.exit(1);
+});

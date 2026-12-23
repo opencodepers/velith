@@ -317,13 +317,13 @@ export function buildBuiltData(root = defaultRoot) {
       name: "WebGL instanced field",
       kind: "Graphics demo",
       description:
-        "A lit 3D field of 5,000 instanced cubes drifting over a textured ground: Velith builds the instance offsets, RGBA ground texture, shaders and matrices, draws through ANGLE_instanced_arrays with a fallback draw loop, renders into a 320x240 framebuffer texture with a post effect, and rebuilds after WebGL context loss. The readout shows the instancing path it used.",
+        "A lit 3D field of 5,000 instanced cubes drifting over a textured ground: Velith builds the instance offsets, image-file and fallback RGBA ground textures, shaders and matrices, uses the WebGL 2 path with a WebGL 1 fallback, 32-bit indices, vertex array objects with a measured VAO bench, shader deletion and object count, an extra render target attachment, framebuffer pixel readback, a 320x240 post effect, and rebuilds after WebGL context loss.",
       sources: ["demos/glfield.vel", "stdlib/mat4.vel"],
       compilations: [wasmArtifact("glfield")],
-      features: ["web::gl_* textures", "ANGLE_instanced_arrays", "fallback draw loop", "render to texture", "post effect", "context-loss rebuild", "5,000 instances", "std::mat4 inverse/normal"],
+      features: ["web::gl_* WebGL 2/1", "32-bit indices", "vertex array objects", "measured VAO bench", "shader/program delete", "object count", "extra render target", "pixel readback", "image-file texture", "render to texture", "post effect", "context-loss rebuild", "5,000 instances", "real-browser harness"],
       live: { href: "glfield.html", label: "Open the WebGL instanced field" },
       proves:
-        "Velith can drive a small WebGL 1 scene engine: textures, instanced drawing or a fallback loop with an honest path readout, render-to-texture post effect, buffer/texture/framebuffer handles, and a rebuild after context loss, without JavaScript scene code.",
+        "Velith can drive a small WebGL 2/WebGL 1 scene engine: image-file and packed textures, WebGL 2 native instancing or ANGLE with a fallback loop and honest path readout, VAOs with a measured before/after bench, shader deletion and live object count, an extra render target attachment, framebuffer pixel readback, post effect and context-loss rebuild, without JavaScript scene code; tools/webgl-check.mjs proves real pixels and real context events in headless Chromium on SwiftShader.",
     },
     {
       id: "wordfreq",

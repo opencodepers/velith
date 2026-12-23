@@ -37,3 +37,6 @@ target/
 
 # Generated benchmark input (rebuilt by scripts/bench.mjs)
 benchmarks/bench_input.json
+
+# WebGL check output
+tools/webgl-out/
