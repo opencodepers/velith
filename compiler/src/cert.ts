@@ -1,6 +1,7 @@
 // Self-signed localhost certificate generation for `velith cert` (v0.42).
 // Builds a small v3 X.509 certificate by hand (DER) and signs it with Node's
-// crypto for P-256 (ecdsa-with-SHA256) or Ed25519. The certificate has
+// crypto for P-256 (ecdsa-with-SHA256), Ed25519 or RSA 2048
+// (sha256WithRSAEncryption). The certificate has
 // subjectAltName for localhost, 127.0.0.1, ::1 plus --host values,
 // basicConstraints CA:FALSE critical, keyUsage digitalSignature critical and
 // extendedKeyUsage serverAuth. It does not issue wildcard or public CA certs.
@@ -10,7 +11,7 @@ import { generateKeyPairSync, randomBytes, sign, createHash } from "node:crypto"
 import { isIP } from "node:net";
 import { dirname, resolve } from "node:path";
 
-export type CertKeyType = "p256" | "ed25519";
+export type CertKeyType = "p256" | "ed25519" | "rsa";
 
 export interface CertOptions {
   certPath: string;
@@ -73,6 +74,7 @@ const OID_SAN = [0x55, 0x1d, 0x11]; // 2.5.29.17
 const OID_SERVER_AUTH = [0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x01]; // 1.3.6.1.5.5.7.3.1
 const OID_ECDSA_SHA256 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]; // 1.2.840.10045.4.3.2
 const OID_ED25519 = [0x2b, 0x65, 0x70]; // 1.3.101.112
+const OID_RSA_SHA256 = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]; // 1.2.840.113549.1.1.11
 
 function utcTime(d: Date): Buffer {
   const y = d.getUTCFullYear();
@@ -216,8 +218,14 @@ export function generateSelfSignedCert(opts: CertOptions): CertResult {
     spkiDer = pair.publicKey.export({ type: "spki", format: "der" });
     signAlg = seq(oid(OID_ED25519));
     signFn = (tbs) => sign(null, tbs, pair.privateKey);
+  } else if (opts.keyType === "rsa") {
+    const pair = generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 0x10001 });
+    privateKeyPem = pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+    spkiDer = pair.publicKey.export({ type: "spki", format: "der" });
+    signAlg = seq(oid(OID_RSA_SHA256), tlv(0x05, Buffer.alloc(0)));
+    signFn = (tbs) => sign("sha256", tbs, pair.privateKey);
   } else {
-    throw new Error(`unknown key type \`${String(opts.keyType)}\` (use p256 or ed25519)`);
+    throw new Error(`unknown key type \`${String(opts.keyType)}\` (use p256, ed25519 or rsa)`);
   }
 
   const requestedHosts = ["localhost", "127.0.0.1", "::1", ...opts.hosts];

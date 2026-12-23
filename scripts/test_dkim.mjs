@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// v0.54 DKIM (ed25519-sha256), suppression list and deliverability tests.
+// v0.55 DKIM (ed25519-sha256 and rsa-sha256 by key type), suppression list
+// and deliverability tests.
 // Run from the repository root: node scripts/test_dkim.mjs
 //
 // - velith dkim-key: Ed25519 PKCS#8 key (mode 600), RFC 8463 DNS TXT record
@@ -17,6 +18,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  constants as cryptoConstants,
   createHash,
   createPrivateKey,
   createPublicKey,
@@ -335,14 +337,19 @@ function jsVerifyDkim(raw, pubB64) {
   }
   const blank = field.slice(0, field.lastIndexOf("b=") + 2);
   data += canonHeader(blank);
+  const sig = Buffer.from(tags.b, "base64");
+  if (tags.a === "rsa-sha256") {
+    const pub = createPublicKey({ key: Buffer.from(pubB64, "base64"), format: "der", type: "spki" });
+    const ok = cryptoVerify("sha256", Buffer.from(data, "binary"), { key: pub, padding: cryptoConstants.RSA_PKCS1_PADDING }, sig);
+    return { ok, reason: "checked", alg: tags.a };
+  }
   const digest = createHash("sha256").update(data, "binary").digest();
   const pub = createPublicKey({
     key: Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(pubB64, "base64")]),
     format: "der",
     type: "spki",
   });
-  const sig = Buffer.from(tags.b, "base64");
-  return { ok: cryptoVerify(null, digest, pub, sig), reason: "checked" };
+  return { ok: cryptoVerify(null, digest, pub, sig), reason: "checked", alg: tags.a };
 }
 
 function velithString(text) {
@@ -481,6 +488,44 @@ try {
   const wrongLen = verifyRun(signedFile, Buffer.alloc(16, 1).toString("base64"));
   check(wrongLen.includes("ok=false") && wrongLen.includes("bad_key"), "short public key reports bad_key");
 
+  // ---- 2b. RSA key: a=rsa-sha256 selected from the key type ----
+  const rsaPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const rsaPkcs8 = rsaPair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const rsaPkcs1 = rsaPair.privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+  const rsaPubB64 = rsaPair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const rsaKeyFile = path.join(work, "rsa-pkcs8.pem");
+  const rsaKey1File = path.join(work, "rsa-pkcs1.pem");
+  const rsaSignedFile = path.join(work, "rsa-signed.eml");
+  const rsaSigned1File = path.join(work, "rsa-signed1.eml");
+  writeFileSync(rsaKeyFile, rsaPkcs8);
+  writeFileSync(rsaKey1File, rsaPkcs1);
+  const rsaSign = probeRun(probe, "sign", { ...signEnv, DKIM_KEY_FILE: rsaKeyFile, DKIM_OUT_FILE: rsaSignedFile });
+  check(rsaSign.status === 0 && rsaSign.stdout.trim() === "OK", "Velith signs with an RSA PKCS#8 key: " + rsaSign.stdout + rsaSign.stderr);
+  const rsaSigned = readFileSync(rsaSignedFile, "utf8");
+  check(rsaSigned.startsWith("DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=velith; h=from:to:subject:date:message-id:content-type; bh="), "RSA key selects a=rsa-sha256 and the same tags");
+  const rsaSigB64 = /; b=([A-Za-z0-9+/=]+)\r\n/.exec(rsaSigned);
+  check(!!rsaSigB64 && Buffer.from(rsaSigB64[1], "base64").length === 256, "RSA DKIM signature is 256 bytes base64");
+  const rsaSign1 = probeRun(probe, "sign", { ...signEnv, DKIM_KEY_FILE: rsaKey1File, DKIM_OUT_FILE: rsaSigned1File });
+  check(rsaSign1.status === 0 && readFileSync(rsaSigned1File, "utf8") === rsaSigned, "RSA PKCS#1 and PKCS#8 keys give the same DKIM signature");
+  const rsaVerify = (file, pub = rsaPubB64) => {
+    writeFileSync(pubFile, pub);
+    return probeRun(probe, "verify", { DKIM_MSG_FILE: file, DKIM_PUB_FILE: pubFile }).stdout.trim();
+  };
+  let rv = rsaVerify(rsaSignedFile);
+  check(rv.startsWith("ok=true|reason=pass|domain=example.com|selector=velith"), "Velith verifier accepts rsa-sha256 DKIM: " + rv);
+  const jsRsaRes = jsVerifyDkim(rsaSigned, rsaPubB64);
+  check(jsRsaRes.ok === true && jsRsaRes.alg === "rsa-sha256", "independent Node crypto verifier accepts RSA DKIM: " + jsRsaRes.reason);
+  const rsaOther = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  check(rsaVerify(rsaSignedFile, rsaOther.publicKey.export({ type: "spki", format: "der" }).toString("base64")).startsWith("ok=false|reason=bad_signature"), "other RSA public key fails rsa-sha256");
+  check(rsaVerify(rsaSignedFile, Buffer.from("not der").toString("base64")).includes("ok=false|reason=bad_key"), "malformed RSA public key reports bad_key");
+  const negFile = path.join(work, "rsa-negative.eml");
+  writeFileSync(negFile, rsaSigned.replace("Hello  world", "Jello  world"));
+  check(rsaVerify(negFile).startsWith("ok=false|reason=bad_body_hash"), "RSA DKIM body byte flip fails body hash");
+  writeFileSync(negFile, rsaSigned.replace("Subject:  Hello   DKIM", "Subject:  Hello   DKIX"));
+  check(rsaVerify(negFile).startsWith("ok=false|reason=bad_signature"), "RSA DKIM signed header byte flip fails signature");
+  writeFileSync(negFile, signed.replace("a=ed25519-sha256", "a=rsa-sha256"));
+  check(rsaVerify(negFile).startsWith("ok=false|reason=bad_key") || rsaVerify(negFile).startsWith("ok=false|reason=bad_signature"), "Ed25519 p= key cannot verify a header relabelled rsa-sha256");
+
   // Body canonicalization vectors: empty, trailing empties, whitespace.
   const bhCases = [
     ["", "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="],
@@ -522,7 +567,7 @@ try {
   negative(signed.replace("d=example.com", "d=evil.example"), "bad_signature", "changing the domain fails signature");
   negative(signed.replace("s=velith", "s=other"), "bad_signature", "changing the selector fails signature");
   negative(signed.replace("From: Alice <alice@example.com>", "From: Mallory <mallory@evil.example>"), "bad_signature", "changing the From header fails signature");
-  negative(signed.replace("a=ed25519-sha256", "a=rsa-sha256"), "unsupported_algorithm", "RSA algorithm is refused as unsupported");
+  negative(signed.replace("a=ed25519-sha256", "a=rsa-sha512"), "unsupported_algorithm", "unknown algorithm rsa-sha512 is refused as unsupported");
   negative(signed.replace("c=relaxed/relaxed", "c=simple/simple"), "unsupported_canonicalization", "simple canonicalization is refused");
   negative(signed, "bad_signature", "a different key fails", Buffer.alloc(32, 9).toString("base64"));
   const unsignedOut = verifyRun(baseFile);
@@ -569,6 +614,28 @@ try {
     check(!readFileSync(path.join(dir, "audit.jsonl"), "utf8").includes("dkim_sign_failed"), "successful signing writes no dkim_sign_failed audit entry");
     const logs = s.getStdout() + s.getStderr();
     check(!logs.includes("DKIM key") && !logs.includes(pubB64), "server logs never print the key or public key");
+    await stopChat(s);
+    servers = servers.filter((x) => x !== s);
+  }
+
+  // ---- 3b. Chat server with an RSA DKIM key signs outgoing mail with rsa-sha256 ----
+  {
+    const dir = path.join(work, "rsa-chat");
+    const port = await freePort();
+    const mailFile = path.join(dir, "mail.log");
+    const s = await startChat(exe, ["--port", String(port), "--data", dir, "--mail-transport", "file", "--mail-file", mailFile, "--mail-tick-ms", "30", "--mail-retry-base-ms", "5000", "--allow-unverified-chat", "--dkim-key", rsaKeyFile, "--dkim-domain", "example.com", "--dkim-selector", "velith", "--smtp-from", "no-reply@example.com", "--breach-check", "offline"], port);
+    servers.push(s);
+    const base = `http://127.0.0.1:${port}`;
+    check((await signup(base, "rsasigned", "rsasigned@example.com", "rsa signed pass 123", "198.51.100.77")).status === 200, "RSA signed signup accepted");
+    await waitFor(() => mailChunks(mailFile).some((c) => c.includes("To: rsasigned@example.com")), "RSA signed verification mail");
+    const message = mailChunks(mailFile).find((c) => c.includes("To: rsasigned@example.com"));
+    check(message.includes("DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=velith; h=from:to:subject:date:message-id:content-type; bh="), "outgoing chat mail with an RSA key carries a=rsa-sha256");
+    const msgFile = path.join(work, "server-rsa-message.eml");
+    writeFileSync(msgFile, message);
+    check(rsaVerify(msgFile).startsWith("ok=true|reason=pass|domain=example.com|selector=velith"), "Velith verifier accepts chat mail signed with RSA");
+    check(jsVerifyDkim(message, rsaPubB64).ok === true, "independent Node verifier accepts chat mail signed with RSA");
+    const logs = s.getStdout() + s.getStderr();
+    check(!logs.includes("PRIVATE KEY") && !logs.includes(rsaPubB64), "RSA server logs never print key material");
     await stopChat(s);
     servers = servers.filter((x) => x !== s);
   }
@@ -756,7 +823,7 @@ try {
   await stopChat(s);
   servers = servers.filter((x) => x !== s);
   console.log(
-    "dkim: " + checks + " checks; keygen + DNS TXT, pure-Velith verify round trips and negatives, Node crypto cross-check, DKIM signed mail over file and SMTP, fail-closed missing/unreadable/wrong key, 5xx/DSN suppression, 4xx not suppressed, skip, queued drop, admin view/clear/CSRF",
+    "dkim: " + checks + " checks; keygen + DNS TXT, Ed25519 and RSA (rsa-sha256) signing/verify round trips and negatives, Node crypto cross-check, DKIM signed mail over file and SMTP, fail-closed missing/unreadable/wrong key, 5xx/DSN suppression, 4xx not suppressed, skip, queued drop, admin view/clear/CSRF",
   );
 } finally {
   for (const s of servers) await stopChat(s);

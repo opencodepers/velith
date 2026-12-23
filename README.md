@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.54.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.55.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -523,7 +523,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.54.0)
+## What works today (v0.55.0)
 
 - WebSockets and the production server (v0.44.0, v0.48.0): `stdlib/ws.vel`
   (`std/ws`) implements RFC 6455 in Velith, shared by server and client:
@@ -580,6 +580,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, single-threaded poll
   loop with the shared 64-connection cap, one subprotocol only, and
   self-signed certificates are local only.
+- RSA signing, stale-docs guard and RSA DKIM/certificates (v0.55.0): `std/sig` gains `rsa_sign_pkcs1_v1_5` with SHA-256/384/512 digest info prefixes and `rsa_sign_pss` with SHA-256 and salt 32, using the existing Montgomery exponentiation, and parses PKCS#8 and PKCS#1 (`RSAPRIVATEKEY`) RSA keys from PEM, refusing keys under 2048 bits and moduli that do not match the private key; RSA key generation in Velith is deliberately not added (use OpenSSL or another tool; `velith cert --key rsa` generates RSA only for local certificates). `scripts/test_rsasign.mjs` (79 checks) proves published/known-answer vectors, round trips through `std/sig` verifiers and Node `crypto.verify`, byte-for-byte PKCS#1 agreement with Node `crypto.sign`, flipped-byte failures, refusals and RSA certificates accepted by Node TLS. `std/dkim` selects `a=rsa-sha256` when the configured key is RSA and keeps `ed25519-sha256` as the default; the pure-Velith verifier accepts both. `velith cert --key rsa` / `--type rsa` makes an RSA 2048 certificate chain; `std/tls_server` signs RSA-PSS SHA-256 CertificateVerify and a Node TLS 1.3 client accepts it. `docs/email.html` Deliverability now states RSA is supported, key generation is external and no real provider was tested. Stale v0.52..v0.54 claims on `ops.html`, `email.html`, `auth.html`, `signatures.html`, `tls.html`, `crypto.html`, `https-server.html` and spec chapters were rewritten to honest current limits, and `check_site` now fails on a short exact forbidden-phrase list (`held during SMTP`, `no DKIM signing`, `no suppression list`, `no passkeys` outside Wasm context, `audit log is not tamper-evident` outside the truncation caveat) naming the page and phrase. Spec chapter 31 + mirror, DECISIONS D-0099..D-0102, CHANGELOG, PROGRESS, TASKS and `compiler/tests/v055.test.ts`; `scripts/test_dkim.mjs` 140 checks, `scripts/test_email.mjs` 92 checks, `scripts/test_tls_server.mjs` 77 checks. Honest limits: RSA signing in pure Velith is not constant-time or side-channel hardened, PSS uses a deterministic salt, RSA key generation is external, no real mail provider was tested, no remote audit anchor, no SMS recovery, single-process chat, no HTTP/2.
 - DKIM signing and suppression (v0.54.0): pure-Velith `std/dkim` signs outgoing mail with ed25519-sha256 (RFC 6376/8463), `c=relaxed/relaxed`, fixed `h=from:to:subject:date:message-id` plus `content-type` when present, relaxed body canonicalization with empty-body and trailing-CRLF rules; `velith dkim-key --domain <domain> [--selector velith] [--out dir]` writes a mode-600 PKCS#8 Ed25519 key and prints the DNS TXT `v=DKIM1; k=ed25519; p=<base64>` (bare 32-byte key); chat flags `--dkim-key`, `--dkim-domain`, `--dkim-selector` (and `VELITH_DKIM_*`) sign every outgoing message through `smtp_send_dkim` and fail closed on a missing, unreadable or wrong-type key with one failed job, masked log and `dkim_sign_failed` audit; pure-Velith verifier `dkim_verify_message` used only by tests; locked `<data>/suppression.json` records permanent SMTP 5xx and permanent DSNs (4xx never suppresses), skips future sends and drops queued jobs with reason `suppressed`, logs/audits masked addresses, and admins view/clear entries at `/admin/suppression` (CSRF, audited); `docs/email.html` Deliverability section has exact DKIM/SPF/DMARC DNS records, commands and an UNVERIFIED no-real-provider note; `scripts/test_dkim.mjs` (124 checks) plus `scripts/test_email.mjs` (89 checks), spec chapter 30, DECISIONS D-0094..D-0098. Honest limits: no RSA DKIM, no BIMI, no ARC, no DMARC report parsing, suppression local to one data directory, audit chain local with no remote anchor.
 - Passkeys, audit hash chain and email-change warning (v0.53.0): pure-Velith strict CBOR decoder `std/cbor` and ES256 P-256 WebAuthn verifier `std/webauthn` with typed errors (attestation `none`, origin/RP ID/challenge/flags/signature/counter rules, synced passkey 0+0 allowed, other algorithms refused); passkeys stored public-only in locked atomic `<data>/passkeys.json`; 32-byte single-use 5-minute challenges stored as hashes in `tokens.json` bound to account and ceremony; `/account/passkeys` list/register-options/register-finish/delete with CSRF, Origin, verified email and recent 15-minute session; passwordless `/login/passkey` with typed username or usernameless and a "Use a passkey instead" button on the 2FA step; `/passkey.js` progressive enhancement with plain fallback; last-passkey deletion warns clearly; audit `audit.jsonl` entries now carry `prev` and `hash` = SHA-256 over the canonical entry without `hash`, rotation keeps the chain from `.1`, and new `velith audit-verify [--data <dir>]` reports the first broken link or tampered entry with exit 1; `/admin/audit` states the chain and the honest limit (local, tail truncation not detectable); email change enqueues a warning mail to the old address naming the new address with no tokens or secrets; `scripts/test_passkeys.mjs` (157 checks), spec chapter 29, docs `auth.html`/`ops.html`/`email.html`. Honest limits: ES256 only, no attestation/AAGUID checks, counter rule is not clone detection, audit tail truncation not detectable, no email recovery beyond password/verified email.
 - Hardening for the chat server (v0.52.0): verified-email gate (unverified accounts can sign in, open `/account` and post CSRF-protected rate-limited generic audited `/verify-email/resend`, but chat pages show a plain check-inbox page and `WS /ws` gets 403 until verified; accounts unverified after `--unverified-expire-days`, default 7, are refused login with a clear audited message; `--allow-unverified-chat` is a test-only override); breached-password check at signup, change and reset using the HIBP Pwned Passwords k-anonymity range API over HTTPS (only the 5-char SHA-1 prefix leaves the server, suffix compared locally, 1500 ms timeout) with an offline common-password list and fail-open fallback; mail worker claims one job under the lock as `inflight` with `--mail-lease-ms` (default 30000 ms), releases the lock during SMTP I/O, reacquires to record, and reclaims expired leases; 5xx records `smtp_code`/short reason, DSN blocks appended to `--bounce-file` mark the matching job failed, admin `/admin/mailq` Retry/Drop (CSRF, audited); Origin/Referer check on state-changing POSTs on top of CSRF; `/admin` marks configured `--admin` and own role fixed so self or configured admins cannot be demoted; `scripts/test_hardening.mjs` (72 checks), spec chapter 28, `docs/ops.html`/`auth.html`/`email.html` updates. Honest limits: incoming bounces must be appended to `--bounce-file`; no outgoing DSN, suppression list or DKIM signing; breach check fails open to the small offline list when the API is unreachable; audit log remains local and not tamper-evident.
@@ -1193,7 +1194,9 @@ title, then done items. Ids are 1-based and move down after `remove`.
   PEM/DER private-key parsing for Ed25519 PKCS#8 and EC P-256 PKCS#8/SEC1,
   clear errors for unknown curves/lengths/encrypted/RSA keys, and a
   private-key/certificate SPKI match check. RSA PKCS#1 v1.5 SHA-256 signing
-  is not implemented; RSA private keys are refused with a clear error.
+  was not implemented in v0.42; RSA private keys were refused with a clear
+  error (superseded in v0.55: RSA signing, RSA certificates and RSA DKIM are
+  supported).
   `std/tls_server` (native only, pure Velith over blocking `std/net`) is a
   strict TLS 1.3 server: ClientHello validation (version, random, session-id
   echo, offered suites, SNI, supported_groups, key_share,
@@ -1212,9 +1215,9 @@ title, then done items. Ids are 1-based and move down after `remove`.
   64-connection cap and the 5 s read timeout, with clear startup errors for
   unreadable cert, bad key or key/cert mismatch; Wasm builds fail with
   E0401 naming the native-only call. `npm run test:httpsserver`
-  (`scripts/test_tls_server.mjs`, **66 checks**, native only) drives real
-  Velith TLS servers from real Node `tls.connect` clients: P-256 and Ed25519
-  certs, SNI/ALPN, 200 over TLS, KeyUpdate with rotated keys, 131072-byte
+  (`scripts/test_tls_server.mjs`, **77 checks** in v0.55, native only) drives real
+  Velith TLS servers from real Node `tls.connect` clients: P-256, Ed25519 and
+  RSA (v0.55) certs, SNI/ALPN, 200 over TLS, KeyUpdate with rotated keys, 131072-byte
   body, 40000-byte POST echo, raw HelloRetryRequest and forced failures
   (untrusted cert, wrong hostname, expired cert, key/cert mismatch, tampered
   Finished, unsupported ALPN, renegotiation attempt, bad files), plus plain
@@ -1225,7 +1228,7 @@ title, then done items. Ids are 1-based and move down after `remove`.
   commands, per-OS local trust steps, API, transcript and an honest
   "what it is NOT" list: not public hosting, no ACME/Let's Encrypt, no
   client certificates, no HTTP/2, no session resumption, no OCSP stapling, no
-  wildcard issuance, no RSA signing; self-signed means other machines will
+  wildcard issuance, no RSA signing in v0.42 (superseded in v0.55); self-signed means other machines will
   not trust it. `npm run test:sig` now runs **321 checks** including RFC 8032
   and RFC 6979 vectors and private-key parsing. Spec chapter 15 covers
   issuing local certificates; chapters 06/07/13/14 are updated.

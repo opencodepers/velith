@@ -116,7 +116,7 @@ chapter 23 stay in force.
   active/banned state, lists the 50 most recent messages, and renders every
   username, room and message through HTML escaping. It states plainly what
   it can and cannot do, including **no appeal flow** and that the audit log is local, editable
-  by the file owner, and not tamper-evident (v0.51.0).
+  by the file owner; since v0.53 entries are hash-chained so edits break the chain, but it is not tamper-evident against truncation of the tail.
 - Admin POST routes all require an admin session and a valid CSRF token
   (non-admin gets `403`, no state change):
   - `POST /admin/ban` with `username`: refuses self-ban; marks the account
@@ -198,7 +198,7 @@ HTTP responses carry the security headers.
   `X-Forwarded-For`.
 - Moderation has no appeal flow; admin actions and other security events are
   appended to local `<data>/audit.jsonl` (chapter 27), which is editable by
-  whoever has the file and not tamper-evident. Regular accounts can change
+  whoever has the file; hash chaining (v0.53) catches edits, but not truncation of the tail. Regular accounts can change
   role via `/admin/role`; configured `--admin` accounts stay fixed. There is
   no report queue and no bulk delete. Chat history and deleted-message state are still
   single-process: another live process on the same data directory may show a

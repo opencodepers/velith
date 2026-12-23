@@ -516,15 +516,24 @@ async function main() {
   // Certificates from the new `velith cert` tool.
   const p256Dir = path.join(dir, "cert-p256");
   const edDir = path.join(dir, "cert-ed25519");
+  const rsaDir = path.join(dir, "cert-rsa");
   const otherDir = path.join(dir, "cert-other");
   const expiredDir = path.join(dir, "cert-expired");
-  run("mkdir", ["-p", p256Dir, edDir, otherDir, expiredDir]);
+  run("mkdir", ["-p", p256Dir, edDir, rsaDir, otherDir, expiredDir]);
   const p256 = makeCert("p256", p256Dir);
   const ed = makeCert("ed25519", edDir);
+  const rsa = makeCert("rsa", rsaDir);
   const other = makeCert("p256", otherDir);
   const expired = makeExpiredCert(expiredDir);
   const p256Pem = readFileSync(p256.certPath);
   const edPem = readFileSync(ed.certPath);
+  const rsaPem = readFileSync(rsa.certPath);
+  check(rsa.stdout.includes("key type: rsa"), "velith cert --type rsa reports key type rsa");
+  checkEqual(statSync(rsa.keyPath).mode & 0o777, 0o600, "velith cert writes the RSA private key with mode 600");
+  const rsaX509 = new crypto.X509Certificate(rsaPem);
+  check(rsaX509.verify(rsaX509.publicKey), "RSA certificate verifies with its own RSA public key");
+  check(rsaX509.checkPrivateKey(crypto.createPrivateKey(readFileSync(rsa.keyPath))), "RSA certificate matches its private key");
+  checkEqual(crypto.createPrivateKey(readFileSync(rsa.keyPath)).asymmetricKeyType, "rsa", "RSA certificate key is RSA");
   check(p256.stdout.includes("leaf SHA-256 fingerprint:"), "velith cert prints the leaf SHA-256 fingerprint");
   checkEqual(statSync(p256.keyPath).mode & 0o777, 0o600, "velith cert writes the private key with mode 600");
   checkEqual(statSync(ed.keyPath).mode & 0o777, 0o600, "velith cert writes the Ed25519 private key with mode 600");
@@ -570,6 +579,30 @@ async function main() {
     check(st.alpnProtocol === false || st.alpnProtocol === null || st.alpnProtocol === undefined, "Ed25519: no ALPN extension accepted");
     check(http !== null && http.status === 200 && http.body === "hello over velith https\n", "Ed25519: 200 response over TLS");
     stopProc(srv.proc.child);
+  }
+
+  // RSA 2048 certificate: Node TLS 1.3 client trusts it and accepts RSA-PSS CertificateVerify.
+  {
+    const srv = await startServerFromExe(serverExe, rsa);
+    const st = await httpsRequest({ port: srv.port, ca: rsaPem, alpn: ["http/1.1"], servername: "localhost" });
+    const http = parseHttpResponse(st.data);
+    checkEqual(st.protocol, "TLSv1.3", "RSA: TLS 1.3 negotiated");
+    checkEqual(st.alpnProtocol, "http/1.1", "RSA: ALPN selects http/1.1");
+    checkEqual(st.authorized, true, "RSA: Node trusts the generated RSA certificate");
+    check(st.peer && st.peer.subject && st.peer.subject.CN === "localhost", "RSA: leaf subject CN=localhost");
+    check(http !== null && http.status === 200 && http.body === "hello over velith https\n", "RSA: 200 response over TLS");
+    stopProc(srv.proc.child);
+  }
+  {
+    const probePort = await freePort();
+    const probe = startBuiltServer(probeExe, { PORT: String(probePort), CERT: rsa.certPath, KEY: rsa.keyPath });
+    await waitForOutput(probe, "probe listening");
+    const st = await openTls({ port: probePort, ca: rsaPem, alpn: ["http/1.1"], servername: "localhost" });
+    st.socket.write("hi");
+    await waitClosed(st);
+    await waitExit(probe);
+    const out = probe.output();
+    check(out.includes("probe_sig=2052"), `RSA probe: RSA-PSS SHA-256 CertificateVerify scheme (output: ${out.trim()})`);
   }
 
   // SNI and ALPN observed on the server side via a direct std/tls_server probe.
@@ -840,4 +873,4 @@ if (failures.length > 0) {
   for (const f of failures.slice(0, 30)) console.error("  - " + f);
   process.exit(1);
 }
-console.log(`tls_server interop tests passed: ${checks} checks, ${skipped} skipped (P-256, Ed25519, ALPN, SNI, 200, KeyUpdate, big body, HRR, plain HTTP, forced failures)`);
+console.log(`tls_server interop tests passed: ${checks} checks, ${skipped} skipped (P-256, Ed25519, RSA, ALPN, SNI, 200, KeyUpdate, big body, HRR, plain HTTP, forced failures)`);

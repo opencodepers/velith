@@ -88,7 +88,7 @@ per-device session management, and admin 2FA reset and role change.
   `audit.jsonl`. There is never more than one rotated file.
 - **Admin page:** `GET /admin/audit` requires an admin session, renders the
   last 100 events with every field escaped, and states that the log is local,
-  editable by whoever has the file, and **not tamper-evident**.
+  editable by whoever has the file; later v0.53 added a hash chain that catches edits, but it is still **not tamper-evident against truncation of the tail**.
 
 ## Per-device sessions
 
@@ -121,10 +121,13 @@ per-device session management, and admin 2FA reset and role change.
   `--admin`/`--admin-file` are refused (400); regular accounts are updated and
   the change is audited as `role_change` with old and new role. Both forms are
   on `/admin`.
-- **Honest limits:** the audit log is a local file and not tamper-evident;
-  the queue is one locked file and its lock is held during SMTP I/O; the
-  queue seat stores bodies; configured admins stay fixed; no appeal flow,
-  bounce handling, DKIM/SPF setup, passkeys or remote log shipping.
+- **Honest limits:** the audit log is a local file; v0.53 added a hash chain that catches edits, but it is not tamper-evident against truncation of the tail;
+  the queue is one locked file; since v0.52 the worker claims one job under an
+  inflight lease so SMTP I/O does not hold the queue lock; the queue stores
+  bodies; configured admins stay fixed; no appeal flow, no outgoing DSN
+  generation (incoming bounces use --bounce-file), SPF/DMARC stay DNS/provider
+  setup while Velith signs DKIM, passkeys were added in v0.53, and there is no
+  remote log shipping.
 
 ## Settings added in v0.51.0
 

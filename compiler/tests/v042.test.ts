@@ -147,7 +147,7 @@ test("v0.42 velith cert writes valid local certificates and refuses unsafe overw
 
 test("v0.42 https-server page, example transcript, docs and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.54.0");
+  assert.equal(pkg.version, "0.55.0");
   assert.equal(pkg.scripts["test:httpsserver"], "node ../scripts/test_tls_server.mjs");
   assert.match(pkg.scripts.test, /test_tls_server\.mjs/);
 
@@ -160,9 +160,9 @@ test("v0.42 https-server page, example transcript, docs and spec are wired", () 
     "curl --cacert cert.pem https://localhost:8443/",
     "macOS", "Windows", "Linux", "Keychain", "certutil", "update-ca-certificates", "update-ca-trust",
     "not public-internet hosting", "ACME", "client certificates", "HTTP/2", "session resumption",
-    "OCSP stapling", "wildcard", "RSA signing is not implemented", "self-signed", "other machines",
+    "OCSP stapling", "wildcard", "RSA signing is supported for certificate authentication", "self-signed", "other machines",
     "TLSv1.3", "CN=localhost", "73:83:CB:CB", "Hello over HTTPS from Velith", "self-signed certificate",
-    "E0401", "66 checks", "WHAT IT IS NOT".toLowerCase(), "No ACME", "No HTTP/2",
+    "E0401", "77 checks", "WHAT IT IS NOT".toLowerCase(), "No ACME", "No HTTP/2",
   ]) {
     assert.ok(page.toLowerCase().includes(needle.toLowerCase()), `docs/https-server.html contains ${needle}`);
   }
@@ -195,8 +195,8 @@ test("v0.42 https-server page, example transcript, docs and spec are wired", () 
   const readme = read("README.md").toLowerCase().replace(/\s+/g, " ");
   for (const needle of [
     "v0.42.0", "HTTPS server (v0.42)", "std/tls_server", "velith cert", "https_server",
-    "test:httpsserver", "66 checks", "321 checks", "examples/https-server/transcript.txt",
-    "docs/https-server.html", "RSA PKCS#1 v1.5 SHA-256 signing is not implemented",
+    "test:httpsserver", "77 checks", "321 checks", "examples/https-server/transcript.txt",
+    "docs/https-server.html", "superseded in v0.55: RSA signing, RSA certificates and RSA DKIM are supported",
     "no ACME", "no client certificates", "no HTTP/2", "no session resumption", "no OCSP stapling",
     "no wildcard issuance", "other machines will not trust",
   ]) {
@@ -211,20 +211,20 @@ test("v0.42 https-server page, example transcript, docs and spec are wired", () 
   assert.ok(tasks.includes("Release v0.42.0"), "TASKS records Release v0.42.0");
   assert.ok(tasks.includes("v0.42.0 HTTPS server"), "TASKS records v0.42 work");
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-23 (v0.54.0)"));
+  assert.ok(progress.includes("Last update: 2026-12-23 (v0.55.0)"));
   assert.ok(progress.includes("v0.42.0: HTTPS server"));
   const decisions = read("DECISIONS.md");
   assert.match(decisions, /## D-0066: HTTPS server/);
   assert.ok(decisions.indexOf("## D-0066:") < decisions.indexOf("## D-0065:"));
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.54.0"), "built-data version is 0.48.0");
+  assert.ok(builtData.includes("0.55.0"), "built-data version is 0.48.0");
 
   for (const [fn, needles] of Object.entries({
-    "06-modules.md": ["std::tls_server", "https_server", "321 checks", "RSA PKCS#1 v1.5 signing not implemented"],
-    "07-toolchain.md": ["test_tls_server.mjs", "66 checks", "velith cert", "19-issuing-certificates.md"],
+    "06-modules.md": ["std::tls_server", "https_server", "321 checks", "rsa_sign_pkcs1_v1_5"],
+    "07-toolchain.md": ["test_tls_server.mjs", "77 checks", "velith cert", "19-issuing-certificates.md"],
     "13-apps-and-stdlib.md": ["HTTPS server and signing (v0.42.0", "https_server", "transcript.txt", "self-signed localhost only"],
-    "14-cli-packages-and-native-stdlib.md": ["HTTPS server, TLS server and cert command (v0.42.0", "velith cert", "66 checks", "key mode is `0600`"],
-    "19-issuing-certificates.md": ["velith cert", "--force", "0600", "CA:false", "digitalSignature", "serverAuth", "RSA signing is not implemented"],
+    "14-cli-packages-and-native-stdlib.md": ["HTTPS server, TLS server and cert command (v0.42.0", "velith cert", "77 checks", "key mode is `0600`"],
+    "19-issuing-certificates.md": ["velith cert", "--force", "0600", "CA:false", "digitalSignature", "serverAuth", "RSA signing exists since v0.55"],
   })) {
     const spec = read(`docs/spec/${fn}`);
     for (const needle of needles) assert.ok(spec.toLowerCase().includes(needle.toLowerCase()), `spec ${fn} contains ${needle}`);

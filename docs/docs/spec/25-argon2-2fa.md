@@ -200,7 +200,7 @@ stay in force.
   lost there is no self-service or admin reset path.
 - **The phone number and email story is still missing.** There is no phone or
   email on accounts, no SMS/email fallback and no account recovery contact.
-- No passkeys/WebAuthn, no "remember this device", no admin 2FA reset, no
+- Passkeys/WebAuthn were added later in v0.53 (chapter 29); no "remember this device", no admin 2FA reset, no
   2FA audit trail beyond log lines, and no breach-password check.
 - The TOTP secret must be readable on the server to verify codes, so it is
   stored in `users.json`; a stolen `users.json` lets an attacker compute

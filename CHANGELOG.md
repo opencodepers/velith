@@ -7,6 +7,68 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-23
+
+RSA signing in `std/sig`, RSA DKIM and RSA certificates, stale-docs fixes and
+a forbidden-phrase guard in `check_site`. No CI workflow or dependency changes.
+
+### Added
+
+- `std/sig` RSA signing: `rsa_sign_pkcs1_v1_5(key, message, hash)` with
+  SHA-256, SHA-384 and SHA-512 digest info prefixes, wrappers
+  `rsa_sign_pkcs1_v1_5_sha256/384/512`, `rsa_sign_pss_salt(key, message, salt)`
+  and `rsa_sign_pss(key, message)` (SHA-256, salt 32, deterministic default
+  salt), plus `sign_dispatched` for RSA schemes 2052/2057/1025/2049. Uses the
+  existing Montgomery `mont_pow`.
+- RSA private key PEM parsing: PKCS#8 `PRIVATE KEY` and PKCS#1
+  `RSA PRIVATE KEY`. Validates `p*q == n`, the RSA round trip, and refuses
+  keys under 2048 bits and mismatched moduli. `std/sig` does not generate RSA
+  keys; use OpenSSL or another tool (only `velith cert --key rsa` generates a
+  local certificate key through Node crypto).
+- `scripts/test_rsasign.mjs` (`npm run test:rsasign`, 79 checks) in `npm test`:
+  published/known-answer RSA-PSS and PKCS#1 vectors, PKCS#1 SHA-256/384/512
+  and PSS salt-32 round trips verified by `std/sig` and Node `crypto.verify`,
+  byte-for-byte PKCS#1 match with Node `crypto.sign`, flipped-byte and
+  wrong-key/wrong-message failures, key refusals, and `velith cert --key rsa`
+  / `--type rsa` certificates accepted by Node `X509Certificate` and a Node
+  TLS client.
+- RSA DKIM: `std/dkim` selects `a=rsa-sha256` when the configured key is RSA
+  and keeps `ed25519-sha256` as the default; `dkim_verify_message` accepts
+  both. `velith dkim-key` remains Ed25519 only; RSA keys come from OpenSSL or
+  another tool and publish `v=DKIM1; k=rsa; p=<base64 SPKI DER>`.
+- RSA certificates: `velith cert --key rsa` (type alias) and `--type rsa`
+  issue a 2048-bit RSA self-signed certificate with SHA-256 RSA signature,
+  mode-600 key; `std/tls_server` accepts it and signs RSA-PSS SHA-256
+  CertificateVerify (0x0804). Node TLS 1.3 clients accept it.
+- `scripts/check_site.mjs` stale-docs guard: a short exact forbidden-phrase
+  list fails the check with the page and phrase on live docs and spec pages
+  (`held during SMTP`, `no DKIM signing`, `no suppression list`, `no passkeys`
+  outside Wasm context, `audit log is not tamper-evident` outside the
+  truncation caveat).
+- Spec chapter 31 + mirror, DECISIONS D-0099..D-0102,
+  `compiler/tests/v055.test.ts`.
+
+### Fixed
+
+- Stale docs claims made false by v0.52.0, v0.53.0 and v0.54.0 were rewritten
+  to current limits: `ops.html` mail section (suppression list and DKIM now
+  exist), `email.html` Mail queue limits (SMTP I/O does not hold the queue
+  lock), `auth.html` passkey/audit/email statements, `signatures.html` scope
+  limits, `tls.html`, `crypto.html`, `https-server.html` and spec chapters
+  19/24/25/26/27/28/30. `email.html` Deliverability states RSA DKIM is
+  supported, key generation is external and no real provider was tested.
+- `scripts/test_dkim.mjs` now 140 checks (RSA DKIM signing/verify and wrong-key
+  negatives, chat mail with RSA key); `scripts/test_email.mjs` 92 checks
+  (RSA DKIM mail cycle); `scripts/test_tls_server.mjs` 77 checks (RSA
+  certificate real server + Node client).
+
+### Honest limits
+
+- Pure-Velith RSA signing is not constant-time or side-channel hardened; PSS
+  uses a deterministic salt; no RSA key generation inside Velith; no real
+  provider or real domain send was tested; no remote audit anchor; no SMS
+  recovery; chat remains single-process; no HTTP/2.
+
 ## [0.54.0] - 2026-12-23
 
 DKIM signing with ed25519-sha256, a pure-Velith verifier used only by tests, a

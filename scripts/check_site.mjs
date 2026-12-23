@@ -691,6 +691,42 @@ for (const name of files) {
   if (/^<!doctype html>/i.test(html)) checkTablesAndWidths(name, html);
 }
 
+
+// v0.55: statements made false by v0.52..v0.55 must not come back to the live
+// docs. Keep this list short and exact so normal prose is not blocked.
+const STALE_LIMITATION_RULES = [
+  { phrase: "held during SMTP", pattern: /held during SMTP/i },
+  { phrase: "no DKIM signing", pattern: /no DKIM signing/i },
+  { phrase: "no suppression list", pattern: /no suppression list/i },
+  {
+    phrase: "no passkeys",
+    pattern: /no passkeys/i,
+    allow: (line) => /wasm/i.test(line),
+  },
+  {
+    phrase: "audit log is not tamper-evident",
+    pattern: /audit log is not tamper-evident/i,
+    allow: (line) => /truncat/i.test(line),
+  },
+];
+function checkStaleLimitations(name, text) {
+  for (const rule of STALE_LIMITATION_RULES) {
+    const lines = text.split("\n");
+    const bad = lines.some((line) => rule.pattern.test(line) && !(rule.allow && rule.allow(line)));
+    ok(!bad, name, `stale phrase "${rule.phrase}" — rewrite it to state the current limit`);
+  }
+}
+for (const name of files) {
+  checkStaleLimitations(name, fs.readFileSync(path.join(docs, name), "utf8"));
+}
+for (const specDir of ["docs/spec", "docs/docs/spec"]) {
+  const abs = path.join(root, specDir);
+  if (!fs.existsSync(abs)) continue;
+  for (const name of fs.readdirSync(abs).filter((f) => f.endsWith(".md")).sort()) {
+    checkStaleLimitations(path.join(specDir, name), fs.readFileSync(path.join(abs, name), "utf8"));
+  }
+}
+
 if (failures.length) {
   console.error(`site check FAILED: ${failures.length} failure(s), ${checks} checks`);
   for (const f of failures) console.error("  - " + f);

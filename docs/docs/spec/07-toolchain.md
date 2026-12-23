@@ -554,16 +554,19 @@ compiler stops at the first error.
 
 - `velith cert [self-signed]` is a native compiler command in
   `compiler/src/cert.ts` using Node crypto and hand-built X.509 DER; it writes
-  `cert.pem`/`key.pem` by default and takes `--type p256|ed25519`, repeatable
+  `cert.pem`/`key.pem` by default and takes `--type p256|ed25519|rsa` (and `--key rsa` as a type alias), repeatable
   `--host`, `--out`, `--cert`, `--key`, `--days` and `--force`. Existing files
   need `--force`; key mode is `0600`; output prints paths, SANs, key type,
   validity end and leaf SHA-256 fingerprint. See
   [19-issuing-certificates.md](19-issuing-certificates.md).
-- `stdlib/sig.vel` (v0.42) adds Ed25519 (RFC 8032) and deterministic ECDSA
-  P-256 (RFC 6979) signing, PEM/DER private-key parsing for Ed25519 PKCS#8 and
-  EC P-256 PKCS#8/SEC1, and SPKI matching. RSA PKCS#1 v1.5 signing is not
-  implemented and RSA private keys are refused. `npm run test:sig` now runs
-  321 checks on native and Wasm.
+- `stdlib/sig.vel` (v0.42, RSA v0.55) adds Ed25519 (RFC 8032), deterministic
+  ECDSA P-256 (RFC 6979) and RSA PKCS#1 v1.5 SHA-256/384/512 / RSA-PSS
+  SHA-256 salt 32 signing, PEM/DER private-key parsing for Ed25519 PKCS#8,
+  EC P-256 PKCS#8/SEC1 and RSA PKCS#8/PKCS#1 `RSA PRIVATE KEY`, and SPKI
+  matching. RSA key generation is not in Velith (use OpenSSL or another
+  tool); keys under 2048 bits or with a mismatched modulus are refused.
+  `npm run test:sig` runs 321 checks on native and Wasm; `npm run test:rsasign`
+  runs 79 checks on RSA signing, vectors, refusals and Node cross-checks.
 - `stdlib/tls_server.vel` is registered in `compiler/src/modules.ts` and
   `compiler/src/analysis.ts` as `tls_server`; it is a native-only TLS 1.3
   server over blocking `std/net`, and Wasm calls give E0401 naming the
@@ -576,7 +579,8 @@ compiler stops at the first error.
   with rotated keys, 131072-byte body, 40000-byte POST echo, raw HRR,
   untrusted cert, wrong hostname, expired cert, key/cert mismatch, tampered
   Finished, unsupported ALPN, renegotiation injection, bad cert/key files,
-  plain HTTP unchanged and Wasm E0401; 66 checks.
+  plain HTTP unchanged and Wasm E0401; 77 checks including P-256, Ed25519
+  and RSA (RSA-PSS SHA-256 CertificateVerify 0x0804) certificates.
 - `examples/https-server/` contains `main.vel`, the generated `cert.pem` and
   `key.pem`, and a real `transcript.txt` captured on 2026-12-22 (curl -v over
   TLS 1.3 with subject and leaf fingerprint, 200 and body; a Node
@@ -584,7 +588,7 @@ compiler stops at the first error.
   `docs/https-server.html` is linked from the docs rails, `https.html`,
   `tls.html` and `index.html`; `docs/https.html` and `docs/tls.html` list the
   v0.42.0 server and remaining limits.
-- Honest caveats: RSA signing is not implemented; CI push is still blocked by
+- Honest caveats: RSA signing and RSA certificates exist since v0.55, but RSA key generation for arbitrary keys stays external (OpenSSL or another tool), no real mail provider was tested, and the pure-Velith RSA code is not side-channel hardened; CI push is still blocked by
   token scope; Windows/macOS builds are not run in this workspace; the
   badssl.com rows in `test:https` still prove handshake refusal (alert 40
   before ServerHello), not certificate rejection.

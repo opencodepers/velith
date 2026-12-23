@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HTTPS server · Velith std/http</title>
-  <meta name="description" content="Velith HTTPS server in v0.54.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
+  <meta name="description" content="Velith HTTPS server in v0.55.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -71,18 +71,18 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / HTTPS server · v0.54.0</p>
+      <p class="kicker">Docs / HTTPS server · v0.55.0</p>
       <h1 class="display">Serve HTTPS, <em>locally.</em></h1>
       <p class="lead">Velith can now serve <code>https://localhost</code> as well as fetch it. <code>velith cert self-signed</code> writes a localhost certificate and key, <code>std/tls_server</code> runs a strict TLS 1.3 handshake over blocking <code>std/net</code>, and <code>std/http</code> reuses the plain HTTP parser and response serializer behind that handshake. One Velith program, three commands, and curl or a browser trusts it after you add the generated certificate.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_server.vel">stdlib/tls_server.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls_server.mjs">scripts/test_tls_server.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/main.vel">examples/https-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/transcript.txt">transcript.txt</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.54.0</span>
+          <span class="label" id="overview-title">What works in v0.55.0</span>
           <span class="meta">server side, native builds</span>
         </div>
         <ul class="app-notes">
-          <li><strong>Signing in <code>std/sig</code>:</strong> Ed25519 signing (RFC 8032) and deterministic ECDSA P-256 signing (RFC 6979, SHA-256), plus PEM/DER private-key parsing for Ed25519 PKCS#8 and EC P-256 PKCS#8/SEC1. Unknown curves, encrypted keys and RSA private keys are refused with clear errors. RSA PKCS#1 v1.5 SHA-256 signing is not implemented this turn; the server never picks a signature scheme the loaded key cannot sign.</li>
+          <li><strong>Signing in <code>std/sig</code>:</strong> Ed25519 signing (RFC 8032), deterministic ECDSA P-256 signing (RFC 6979, SHA-256) and since v0.55 RSA PKCS#1 v1.5 (SHA-256/384/512) and RSA-PSS (SHA-256, salt 32) signing, plus PEM/DER private-key parsing for Ed25519 PKCS#8, EC P-256 PKCS#8/SEC1 and RSA PKCS#8/PKCS#1 (<code>RSAPRIVATEKEY</code>). Unknown curves, encrypted keys, RSA keys under 2048 bits and a modulus that does not match the private key are refused with clear errors. RSA key generation for arbitrary keys is external (OpenSSL or another tool); the server never picks a signature scheme the loaded key cannot sign.</li>
           <li><strong>TLS 1.3 server in <code>std/tls_server</code>:</strong> strict ClientHello parsing (version, random, session-id echo, cipher suites, SNI, supported_groups, key_share, signature_algorithms, ALPN), X25519 and P-256 key shares, HelloRetryRequest when the client offers only the other group, TLS_AES_128_GCM_SHA256 only, Certificate/CertificateVerify/Finished, client Finished verification, application data both ways, <code>close_notify</code>, KeyUpdate send/receive, and fail-closed checks for bad MAC, reorder, duplicates, plaintext after ServerHello (compatibility CCS is allowed) and oversize records.</li>
           <li><strong>Certificate and key check:</strong> the loaded private key is matched against the certificate SPKI before any handshake. A wrong key or malformed PEM fails at startup with a clear error.</li>
           <li><strong>HTTPS server in <code>std/http</code>:</strong> <code>http::https_server(host, port, cert_path, key_path).route(...).serve()</code> or the convenience <code>http::https_serve(port, cert_path, key_path, handler)</code>, with the same HTTP parse and response code as plain HTTP, the same 64-connection cap and 5 s idle timeout. The whole server path is native-only: Wasm builds still fail with E0401 naming the native-only call.</li>
@@ -115,11 +115,12 @@ curl --cacert cert.pem https://localhost:8443/</code></div>
         <p class="app-hint"><code>velith cert</code> (or <code>velith cert self-signed</code>) writes a self-signed localhost certificate and private key in PEM. It is implemented in the compiler with Node crypto and hand-built X.509 DER; no external <code>openssl</code> binary is needed.</p>
         <div class="code-block"><code>velith cert self-signed
 velith cert self-signed --type ed25519
+velith cert self-signed --key rsa
 velith cert self-signed --host dev.local --host 192.168.1.20 --out certs
 velith cert self-signed --force</code></div>
         <ul class="app-notes">
           <li><strong>Defaults:</strong> writes <code>cert.pem</code> and <code>key.pem</code>, P-256 key, subject <code>CN=localhost</code>, SANs <code>localhost</code>, <code>127.0.0.1</code> and <code>::1</code>, valid 30 days from now (backdated 5 minutes for clock skew), random serial, <code>basicConstraints CA:false</code>, <code>keyUsage digitalSignature</code>, <code>extendedKeyUsage serverAuth</code>.</li>
-          <li><strong>Key types:</strong> <code>--type p256</code> (default) or <code>--type ed25519</code> (alias <code>--key-type</code>). Signature schemes on the wire are ECDSA P-256 SHA-256 (0x0403) or Ed25519 (0x0807), matching the key.</li>
+          <li><strong>Key types:</strong> <code>--type p256</code> (default), <code>--type ed25519</code> or <code>--type rsa</code> (2048-bit RSA; alias <code>--key-type</code>, and <code>--key rsa</code> is accepted as a type alias when no <code>--type</code> is given). Signature schemes on the wire are ECDSA P-256 SHA-256 (0x0403), Ed25519 (0x0807) or RSA-PSS SHA-256 (0x0804), matching the key. The RSA key is generated with Node crypto by this command only; <code>std/sig</code> itself never generates RSA keys.</li>
           <li><strong>Options:</strong> <code>--host</code> (repeatable SAN host or IP), <code>--out DIR</code>, <code>--cert PATH</code>, <code>--key PATH</code>, <code>--days N</code>, <code>--force</code>. Wildcards and invalid host names are refused. Existing files are never overwritten without <code>--force</code>.</li>
           <li><strong>Output:</strong> prints the certificate and key paths, subject, SANs, key type, validity end and the leaf SHA-256 fingerprint. The key is written with mode <code>0600</code>; the certificate with <code>0644</code>.</li>
         </ul>
@@ -218,7 +219,7 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
           <span class="meta">npm run test:httpsserver</span>
         </div>
         <ul class="app-notes">
-          <li><strong>Real Node clients:</strong> <code>scripts/test_tls_server.mjs</code> (66 checks, native only) starts real Velith TLS servers on loopback and connects with Node <code>tls.connect</code>. It covers P-256 and Ed25519 certificates, ALPN and SNI probes, a 200 response over TLS, KeyUpdate with rotated keys, a 131072-byte response, a 40000-byte POST echo, and the raw HelloRetryRequest path.</li>
+          <li><strong>Real Node clients:</strong> <code>scripts/test_tls_server.mjs</code> (77 checks, native only) starts real Velith TLS servers on loopback and connects with Node <code>tls.connect</code>. It covers P-256, Ed25519 and RSA certificates (RSA uses RSA-PSS SHA-256 CertificateVerify 0x0804 and a Node TLS 1.3 client accepts it and gets a 200 over TLS), ALPN and SNI probes, KeyUpdate with rotated keys, a 131072-byte response, a 40000-byte POST echo, and the raw HelloRetryRequest path.</li>
           <li><strong>Forced failures:</strong> client does not trust the certificate, wrong hostname, expired certificate, key/certificate mismatch, tampered Finished, unsupported ALPN, renegotiation attempt (post-handshake ClientHello refused), missing/bad key or certificate files, and the plain HTTP server still passing unchanged.</li>
           <li><strong>Honest coverage:</strong> KeyUpdate and tampered-Finished checks use a real Node TLS 1.3 handshake plus records crafted from Node's keylog traffic secret; the server must accept or reject them with real keys, never a mock. Wasm builds of the HTTPS server are checked to fail with E0401 naming the native-only call. The suite skips plainly if Node TLS is unavailable and is offline-safe.</li>
           <li><strong>Other checks:</strong> <code>npm run test:sig</code> (321 checks, including RFC 8032 and RFC 6979 vectors and private-key parsing), <code>npm run test:http</code> (plain HTTP unchanged), <code>npm run test:tlsclient</code> and <code>npm run test:https</code>.</li>
@@ -228,7 +229,7 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
       <section class="tool-card" id="not" aria-labelledby="not-title">
         <div class="tool-head">
           <span class="label" id="not-title">What it is NOT</span>
-          <span class="meta">v0.54.0 limits</span>
+          <span class="meta">v0.55.0 limits</span>
         </div>
         <ul class="app-notes">
           <li><strong>Not public-internet hosting:</strong> this is a local development/server tool. It has no process manager, no privilege drop, no rate limiting beyond the 64-connection cap, and no reverse-proxy hardening. The chat example has accounts and an in-memory login lockout (see <a href="auth.html">Accounts and auth</a>), but no CSRF tokens, password reset, 2FA or multi-process sessions. Put a real server and a real CA in front of anything public.</li>
@@ -238,7 +239,7 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
           <li><strong>No session resumption:</strong> no PSK tickets, no session cache and no 0-RTT.</li>
           <li><strong>No OCSP stapling, no CRL:</strong> the server sends only the leaf certificate; it does not staple OCSP responses or fetch revocation data.</li>
           <li><strong>No wildcard issuance:</strong> <code>--host</code> refuses wildcard names, and a self-signed certificate is not a CA for other names anyway.</li>
-          <li><strong>RSA signing is not implemented:</strong> v0.42 signs with Ed25519 or ECDSA P-256 only. RSA private keys are rejected with a clear error; the server never selects RSA signature schemes (0x0401/0x0804) it cannot sign.</li>
+          <li><strong>RSA signing is supported for certificate authentication:</strong> <code>velith cert --key rsa</code> (or <code>--type rsa</code>) makes a 2048-bit RSA key and self-signed certificate, and <code>std/tls_server</code> signs CertificateVerify with RSA-PSS SHA-256 (scheme 0x0804); Node TLS 1.3 clients accept it. The server does not use RSA PKCS#1 v1.5 TLS schemes (for example 0x0401), does not support RSA key exchange, and still has no client-certificate signing path.</li>
           <li><strong>Self-signed means other machines do not trust it:</strong> another computer, phone or public client will reject the certificate unless you explicitly add it to that machine's trust store.</li>
           <li><strong>Not browser-grade TLS:</strong> no P-384/P-521 key exchange, no IP-literal SNI, no IPv6 listener in the example, blocking connections served one poll loop at a time, and no Certificate Transparency.</li>
           <li><strong>velith serve is local only too:</strong> no ACME, no HTTP/2, no compression for ranges, no caching proxy, no virtual hosts, no CGI, no process manager, no directory listing and no auth. See <a href="serve.html#not">the velith serve page</a>.</li>

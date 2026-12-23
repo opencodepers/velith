@@ -51,9 +51,12 @@ fn tls_server_scheme_for_key(kind: String) -> Result<Int, String> {
     if kind == "ed25519" {
         return Result::Ok(2055)
     }
+    if kind == "rsa" {
+        return Result::Ok(2052)
+    }
     return Result::Err(
         "tls_server: unsupported certificate key type `" + kind +
-            "` (only P-256 and Ed25519 sign in v0.42)",
+            "` (only P-256, Ed25519 and RSA sign in v0.55)",
     )
 }
 
@@ -95,9 +98,9 @@ struct TlsServerCredentials {
 }
 
 /// Build server credentials from certificate PEM text (leaf first, optional
-/// intermediates) and private key PEM text (PKCS#8 or SEC1 for Ed25519/P-256).
-/// The private key is checked against the leaf certificate SPKI before any
-/// handshake can start. RSA keys and unknown curves are refused.
+/// intermediates) and private key PEM text (PKCS#8, PKCS#1 or SEC1 for
+/// Ed25519/P-256/RSA). The private key is checked against the leaf
+/// certificate SPKI before any handshake can start. Unknown curves are refused.
 fn tls_server_credentials(
     cert_pem: String,
     key_pem: String,
@@ -128,10 +131,10 @@ fn tls_server_credentials(
         Result::Ok(value) => value,
         Result::Err(message) => Result::Err("tls_server: invalid private key: " + message)?,
     }
-    if leaf.key_kind != "p256" && leaf.key_kind != "ed25519" {
+    if leaf.key_kind != "p256" && leaf.key_kind != "ed25519" && leaf.key_kind != "rsa" {
         return Result::Err(
             "tls_server: certificate public key type `" + leaf.key_kind +
-                "` cannot sign in v0.42 (only P-256 and Ed25519 are supported)",
+                "` cannot sign (only P-256, Ed25519 and RSA are supported)",
         )
     }
     if key.kind != leaf.key_kind {
