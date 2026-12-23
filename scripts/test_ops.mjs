@@ -585,7 +585,7 @@ try {
     check(r.status === 303, "admin unban redirects");
     r = await postRaw(base, "/admin/messages/delete", formBody(adminForm2.csrf, { message_id: "1" }), ip, boss.session);
     check(r.status === 303, "admin delete message redirects");
-    check(!readJson(path.join(dir, "chat-state.json")).history.some((m) => m.id === 1), "message removed from chat-state.json");
+    check(readFileSync(path.join(dir, "chat-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).some((r) => r.type === "delete" && r.text === "1"), "message removal is a delete record in chat-log.jsonl");
     check(await signup(base, "deletee", "deletee@example.com", "deletee pass 123", ip) === 200, "deletee signup");
     const del = await login(base, "deletee", "deletee pass 123", ip);
     const delAcct = await getForm(base, "/account", ip, del.session);

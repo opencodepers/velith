@@ -304,7 +304,20 @@ function closeWs(ws) {
 
 const dir = mkdtempSync(path.join(tmpdir(), "velith-persist-"));
 const dataDir = path.join(dir, "chat-data");
-const statePath = path.join(dataDir, "chat-state.json");
+const logPath = path.join(dataDir, "chat-log.jsonl");
+function replayLog(file) {
+  const hist = [];
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    if (r.type === "message") {
+      hist.push({ id: r.seq, room: r.room, from: r.user, text: r.text });
+      const same = hist.filter((m) => m.room === r.room);
+      if (same.length > 200) hist.splice(hist.indexOf(same[0]), 1);
+    } else if (r.type === "delete") { const at = hist.findIndex((m) => m.id === Number(r.text)); if (at >= 0) hist.splice(at, 1); }
+  }
+  return hist;
+}
 const usersPath = path.join(dataDir, "users.json");
 const sessionsPath = path.join(dataDir, "sessions.json");
 const servers = [];
@@ -377,18 +390,22 @@ try {
   const killedAt = Date.now();
   await closeWs(alice);
   await killHard(first);
-  check(existsSync(statePath), "chat-state.json exists after SIGKILL");
+  check(existsSync(logPath), "chat-log.jsonl exists after SIGKILL");
   check(existsSync(usersPath), "users.json exists after SIGKILL");
   check(existsSync(sessionsPath), "sessions.json exists after SIGKILL");
-  check(!existsSync(statePath + ".tmp") && !existsSync(usersPath + ".tmp") && !existsSync(sessionsPath + ".tmp"), "no temporary file is left behind");
-  const saved = JSON.parse(readFileSync(statePath, "utf8"));
-  check(saved.rooms.includes("persist") && saved.rooms.includes("ops") && saved.rooms.includes("bulk"), "saved file has rooms");
-  check(saved.names.includes("alice"), "saved file has the account name");
-  const persistSaved = saved.history.filter((m) => m.room === "persist");
-  check(persistSaved.length === 1 && persistSaved[0].from === "alice" && persistSaved[0].text === "survives restart", "saved file has the persist message with account sender");
-  const bulkSaved = saved.history.filter((m) => m.room === "bulk");
-  check(bulkSaved.length === 200, `saved file caps bulk room at 200 (got ${bulkSaved.length})`);
-  check(bulkSaved[0].text === "bulk-5" && bulkSaved[199].text === "bulk-204", "saved bulk history is the last 200");
+  check(!existsSync(logPath + ".tmp") && !existsSync(usersPath + ".tmp") && !existsSync(sessionsPath + ".tmp"), "no temporary file is left behind");
+  const records = readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  check(records.every((r) => Number.isInteger(r.seq) && typeof r.room === "string" && typeof r.user === "string" && typeof r.text === "string" && typeof r.time === "number" && typeof r.type === "string"), "every chat-log record has seq, room, user, text, time and type");
+  const roomRecords = records.filter((r) => r.type === "room").map((r) => r.room);
+  check(["persist", "ops", "bulk"].every((r) => roomRecords.includes(r)), "chat-log records rooms");
+  const msgRecords = records.filter((r) => r.type === "message");
+  const persistSaved = msgRecords.filter((m) => m.room === "persist");
+  check(persistSaved.length === 1 && persistSaved[0].user === "alice" && persistSaved[0].text === "survives restart", "chat-log has the persist message with account sender");
+  const bulkSaved = msgRecords.filter((m) => m.room === "bulk");
+  check(bulkSaved.length === 205, `append-only chat-log keeps all bulk messages (got ${bulkSaved.length})`);
+  check(bulkSaved[0].text === "bulk-0" && bulkSaved[204].text === "bulk-204", "append-only chat-log preserves bulk order");
+  const replayed = replayLog(logPath).filter((m) => m.room === "bulk");
+  check(replayed.length === 200 && replayed[0].text === "bulk-5" && replayed[199].text === "bulk-204", "replayed bulk history is capped at the last 200");
 
   const users = JSON.parse(readFileSync(usersPath, "utf8"));
   check(users.users.length === 22 && users.users[0].username === "alice" && users.users.some((u) => u.username === "bulkuser21"), "users.json stores the accounts");
@@ -444,7 +461,7 @@ try {
   await closeWs(alice2);
   const totalMs = Date.now() - killedAt;
   console.log(
-    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 22 accounts, ${sessions.sessions.length} session(s), ${saved.rooms.length} rooms, ${saved.history.length} messages, bulk room capped at ${bulkSaved.length})`,
+    `persistence tests passed: ${checks} checks (restart loaded in ${loadedIn} ms; kill-to-verified ${totalMs} ms; restored 22 accounts, ${sessions.sessions.length} session(s), ${new Set(roomRecords).size} rooms, ${replayLog(logPath).length} live messages, bulk room capped at ${replayed.length})`,
   );
 } finally {
   for (const server of servers) await killHard(server);

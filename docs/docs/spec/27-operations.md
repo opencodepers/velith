@@ -3,7 +3,9 @@
 Status: **Implemented** in v0.51.0 (D-0079, D-0080, D-0081, D-0082). This
 chapter covers the chat server's multi-process safety and operational record:
 the shared token store, the durable outgoing mail queue, the local audit log,
-per-device session management, and admin 2FA reset and role change.
+per-device session management, and admin 2FA reset and role change. Shared
+chat history and live fan-out between processes on one host are described in
+chapter 32 (v0.56.0).
 
 ## Shared durable token store
 

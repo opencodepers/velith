@@ -172,6 +172,12 @@ struct AuditEvent {
     detail: String,
 }
 
+struct BusCursor {
+    file: String,
+    offset: Int,
+    first_seq: Int,
+}
+
 struct ChatState {
     history: List<ChatMessage>,
     members: List<Member>,
@@ -221,6 +227,17 @@ struct ChatState {
     dkim_key_path: List<String>,
     dkim_domain: List<String>,
     dkim_selector: List<String>,
+    log_path: List<String>,
+    bus_dir: List<String>,
+    pid: Int,
+    started_at: Int,
+    seq_read: List<Int>,
+    bus_enabled: List<Bool>,
+    bus_guard_fd: List<Int>,
+    bus_proc_path: List<String>,
+    bus_cursors: List<BusCursor>,
+    bus_written_rooms: List<String>,
+    ws_conn: List<http::WsConn>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -385,66 +402,162 @@ fn prune_room_history(state: ChatState, room: String) {
     }
 }
 
-fn save_state(state: ChatState) {
-    if !state.persist {
-        return
-    }
-    io::make_dir(state.data_dir)
-    var rooms = json::array
+fn message_index_by_id(state: ChatState, id: Int) -> Int {
     var i = 0
-    while i < len(state.rooms) {
-        rooms = json::array_push(rooms, json::string(state.rooms[i]))
-        i = i + 1
-    }
-    var names = json::array
-    i = 0
-    while i < len(state.names) {
-        names = json::array_push(names, json::string(state.names[i]))
-        i = i + 1
-    }
-    var messages = json::array
-    i = 0
     while i < len(state.history) {
-        let item = json::set(json::object, "id", json::integer(state.history[i].id))
-        let with_room = json::set(item, "room", json::string(state.history[i].room))
-        let with_from = json::set(with_room, "from", json::string(state.history[i].from))
-        let full = json::set(with_from, "text", json::string(state.history[i].text))
-        messages = json::array_push(messages, full)
+        if state.history[i].id == id {
+            return i
+        }
         i = i + 1
     }
-    let doc = json::set(json::object, "version", json::integer(2))
-    let with_rooms = json::set(doc, "rooms", rooms)
-    let with_names = json::set(with_rooms, "names", names)
-    let full_doc = json::set(with_names, "history", messages)
-    let text = json::serialize(full_doc) + "\n"
-    let path = state.state_path[0]
-    let tmp_path = path + ".tmp"
-    let written = io::write_file(tmp_path, text)
-    if written.is_err() {
-        let message = match written {
-            Result::Ok(_) => "",
-            Result::Err(error) => error,
+    return -1
+}
+
+fn remove_message_by_id(state: ChatState, id: Int) -> Bool {
+    var i = 0
+    while i < len(state.history) {
+        if state.history[i].id == id {
+            remove_at(state.history, i)
+            return true
         }
-        print("chat server: save failed: " + message)
+        i = i + 1
+    }
+    return false
+}
+
+fn history_insert(state: ChatState, msg: ChatMessage) {
+    if message_index_by_id(state, msg.id) >= 0 {
         return
     }
-    let moved = io::rename_file(tmp_path, path)
-    if moved.is_err() {
-        let message = match moved {
-            Result::Ok(_) => "",
-            Result::Err(error) => error,
+    var pos = len(state.history)
+    var i = 0
+    while i < len(state.history) {
+        if state.history[i].room == msg.room && state.history[i].id > msg.id {
+            pos = i
+            break
         }
-        print("chat server: rename failed: " + message)
+        i = i + 1
+    }
+    insert(state.history, pos, msg)
+    prune_room_history(state, msg.room)
+}
+
+fn seq_read_set(state: ChatState, seq: Int) {
+    if seq > state.seq_read[0] {
+        remove_at(state.seq_read, 0)
+        push(state.seq_read, seq)
     }
 }
 
-fn load_state(state: ChatState) {
+fn set_bus_enabled(state: ChatState, value: Bool) {
+    remove_at(state.bus_enabled, 0)
+    push(state.bus_enabled, value)
+}
+
+fn set_bus_proc_path(state: ChatState, value: String) {
+    remove_at(state.bus_proc_path, 0)
+    push(state.bus_proc_path, value)
+}
+
+fn log_record_text(
+    kind: String,
+    seq: Int,
+    room: String,
+    user: String,
+    text: String,
+    ts: Int,
+) -> String {
+    let obj = json::set(json::object, "seq", json::integer(seq))
+    let with_room = json::set(obj, "room", json::string(room))
+    let with_user = json::set(with_room, "user", json::string(user))
+    let with_text = json::set(with_user, "text", json::string(text))
+    let with_time = json::set(with_text, "time", json::integer(ts))
+    let full = json::set(with_time, "type", json::string(kind))
+    return json::serialize(full)
+}
+
+fn bus_record_text(
+    kind: String,
+    seq: Int,
+    room: String,
+    user: String,
+    text: String,
+    ts: Int,
+    origin: Int,
+) -> String {
+    let obj = json::set(json::object, "seq", json::integer(seq))
+    let with_room = json::set(obj, "room", json::string(room))
+    let with_user = json::set(with_room, "user", json::string(user))
+    let with_text = json::set(with_user, "text", json::string(text))
+    let with_time = json::set(with_text, "time", json::integer(ts))
+    let with_type = json::set(with_time, "type", json::string(kind))
+    let full = json::set(with_type, "origin", json::integer(origin))
+    return json::serialize(full)
+}
+
+fn chat_log_max_seq_from_text(text: String) -> Int {
+    var max_seq = 0
+    let lines = split(text, "\n")
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_ok() {
+                let value = parsed.unwrap_or(json::null_value)
+                let seq = json_int_field(value, "seq")
+                if seq > max_seq {
+                    max_seq = seq
+                }
+            }
+        }
+        i = i + 1
+    }
+    return max_seq
+}
+
+fn append_chat_record(
+    state: ChatState,
+    kind: String,
+    room: String,
+    user: String,
+    text: String,
+) -> Result<Int, String> {
+    if !state.persist {
+        return Result::Ok(0)
+    }
+    io::make_dir(state.data_dir)
+    let path = state.log_path[0]
+    let locked = io::lock_file(path + ".lock", 2000)
+    if locked.is_err() {
+        let message = match locked {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err("chat log lock: " + message)
+    }
+    let fd = locked.unwrap_or(-1)
+    var max_seq = 0
+    if io::file_exists(path) {
+        let read = io::read_file(path)
+        if read.is_ok() {
+            max_seq = chat_log_max_seq_from_text(read.unwrap_or(""))
+        }
+    }
+    let seq = max_seq + 1
+    let line = log_record_text(kind, seq, room, user, text, time::now_ms) + "\n"
+    io::append_file(path, line)
+    io::unlock_file(fd)
+    seq_read_set(state, seq)
+    return Result::Ok(seq)
+}
+
+fn replay_chat_log(state: ChatState) {
     if !state.persist {
         return
     }
-    let path = state.state_path[0]
+    let path = state.log_path[0]
     if !io::file_exists(path) {
-        print("chat server: no saved state at " + path + " (starting fresh)")
         return
     }
     let read = io::read_file(path)
@@ -453,22 +566,112 @@ fn load_state(state: ChatState) {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
-        print("chat server: load failed: " + message)
+        print("chat server: chat log read failed: " + message)
         return
     }
-    let text = match read {
-        Result::Ok(value) => value,
-        Result::Err(_) => "",
+    let text = read.unwrap_or("")
+    let lines = split(text, "\n")
+    var i = 0
+    var records = 0
+    var corrupt = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_err() {
+                corrupt = corrupt + 1
+                let message = match parsed {
+                    Result::Ok(_) => "",
+                    Result::Err(error) => error,
+                }
+                print(
+                    "chat server: skipped corrupt chat-log line " + from_int(i + 1) + ": " + message,
+                )
+            } else {
+                let rec = parsed.unwrap_or(json::null_value)
+                let kind = json_string_field(rec, "type")
+                let seq = json_int_field(rec, "seq")
+                let room = json_string_field(rec, "room")
+                let user = json_string_field(rec, "user")
+                let body = json_string_field(rec, "text")
+                if seq > 0 {
+                    seq_read_set(state, seq)
+                    records = records + 1
+                }
+                if kind == "room" {
+                    if len(room) > 0 && !list_has_string(state.rooms, room) {
+                        push(state.rooms, room)
+                    }
+                } else if kind == "name" {
+                    if len(body) > 0 && !list_has_string(state.names, body) {
+                        push(state.names, body)
+                    }
+                } else if kind == "message" {
+                    if len(room) > 0 && seq > 0 {
+                        history_insert(
+                            state,
+                            ChatMessage { id: seq, room: room, from: user, text: body },
+                        )
+                        if len(user) > 0 && !list_has_string(state.names, user) {
+                            push(state.names, user)
+                        }
+                    }
+                } else if kind == "delete" {
+                    let target = parse_int(trim(body))
+                    if target.is_ok() {
+                        let ignored = remove_message_by_id(state, target.unwrap_or(0))
+                    }
+                } else if kind == "delete_user" {
+                    var hi = 0
+                    while hi < len(state.history) {
+                        if state.history[hi].from == body {
+                            remove_at(state.history, hi)
+                        } else {
+                            hi = hi + 1
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1
     }
-    let parsed = json::parse_text(text)
+    print(
+        "chat server: loaded " + from_int(len(state.rooms)) + " rooms, " +
+            from_int(len(state.history)) +
+            " messages, " +
+            from_int(len(state.names)) +
+            " names from " +
+            path +
+            " (" +
+            from_int(records) +
+            " records, " +
+            from_int(corrupt) +
+            " corrupt lines skipped)",
+    )
+}
+
+fn migrate_chat_state_unlocked(state: ChatState) {
+    let legacy_path = state.state_path[0]
+    if !io::file_exists(legacy_path) {
+        print("chat server: no saved state at " + legacy_path + " (starting fresh)")
+        return
+    }
+    let read = io::read_file(legacy_path)
+    if read.is_err() {
+        let message = match read {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: legacy load failed: " + message)
+        return
+    }
+    let parsed = json::parse_text(read.unwrap_or(""))
     if parsed.is_err() {
         print("chat server: saved state is not valid JSON; starting fresh")
         return
     }
-    let value = match parsed {
-        Result::Ok(v) => v,
-        Result::Err(_) => json::null_value,
-    }
+    let value = parsed.unwrap_or(json::null_value)
+    var max_seq = 0
     let rooms = json_items(value, "rooms")
     var i = 0
     while i < len(rooms) {
@@ -509,25 +712,108 @@ fn load_state(state: ChatState) {
         let body = json_string_field(saved[i], "text")
         var id = json_int_field(saved[i], "id")
         if id <= 0 {
-            id = state.next_msg_id[0]
+            id = max_seq + 1
         }
-        if id >= state.next_msg_id[0] {
-            let next_id = id + 1
-            remove_at(state.next_msg_id, 0)
-            push(state.next_msg_id, next_id)
+        if id > max_seq {
+            max_seq = id
         }
         if len(room) > 0 {
-            push(state.history, ChatMessage { id: id, room: room, from: from, text: body })
-            prune_room_history(state, room)
+            history_insert(state, ChatMessage { id: id, room: room, from: from, text: body })
+            if len(from) > 0 && !list_has_string(state.names, from) {
+                push(state.names, from)
+            }
         }
         i = i + 1
     }
+    // Write the legacy state once as log records. Message records keep their
+    // old ids as seq so "delete message <id>" keeps working after migration.
+    let now = time::now_ms
+    var log_text = ""
+    i = 0
+    let hist = state.history
+    while i < len(hist) {
+        log_text = log_text +
+            log_record_text("message", hist[i].id, hist[i].room, hist[i].from, hist[i].text, now) +
+            "\n"
+        i = i + 1
+    }
+    var extra_seq = max_seq
+    i = 0
+    while i < len(state.rooms) {
+        extra_seq = extra_seq + 1
+        log_text = log_text + log_record_text("room", extra_seq, state.rooms[i], "", "", now) + "\n"
+        i = i + 1
+    }
+    i = 0
+    while i < len(state.names) {
+        extra_seq = extra_seq + 1
+        log_text = log_text + log_record_text("name", extra_seq, "", "", state.names[i], now) + "\n"
+        i = i + 1
+    }
+    let path = state.log_path[0]
+    let written = io::write_file(path + ".tmp", log_text)
+    if written.is_err() {
+        print("chat server: chat log migration write failed")
+        return
+    }
+    let moved = io::rename_file(path + ".tmp", path)
+    if moved.is_err() {
+        print("chat server: chat log migration rename failed")
+        return
+    }
+    seq_read_set(state, extra_seq)
     print(
-        "chat server: loaded " + from_int(len(state.rooms)) + " rooms, " +
-            from_int(len(state.history)) +
-            " messages from " +
+        "chat server: migrated " + from_int(len(state.history)) + " messages from " + legacy_path +
+            " to " +
             path,
     )
+}
+
+fn load_state(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    let path = state.log_path[0]
+    if io::file_exists(path) {
+        replay_chat_log(state)
+        return
+    }
+    io::make_dir(state.data_dir)
+    let locked = io::lock_file(path + ".lock", 2000)
+    if locked.is_err() {
+        let message = match locked {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat server: chat log lock failed during load: " + message)
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    if io::file_exists(path) {
+        io::unlock_file(fd)
+        replay_chat_log(state)
+        return
+    }
+    migrate_chat_state_unlocked(state)
+    io::unlock_file(fd)
+}
+
+fn bus_lock_status(state: ChatState) -> String {
+    if !state.persist {
+        return "ok"
+    }
+    io::make_dir(state.bus_dir[0])
+    let locked = io::lock_file(state.bus_dir[0] + "/bus.lock", 50)
+    if locked.is_err() {
+        let message = match locked {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return message
+    }
+    let fd = locked.unwrap_or(-1)
+    io::unlock_file(fd)
+    return "ok"
 }
 
 // ---- accounts, sessions and memberships persistence ----
@@ -2575,14 +2861,27 @@ fn save_accounts(state: ChatState) {
 
 fn healthz_json(state: ChatState) -> json::Json {
     let ignored = refresh_accounts(state)
-    let obj = json::set(json::object, "status", json::string("ok"))
+    let bus_msg = if state.bus_enabled[0] {
+        bus_lock_status(state)
+    } else {
+        "bus is not active for this process"
+    }
+    let bus_ok = bus_msg == "ok"
+    let status = if bus_ok { "ok" } else { "degraded" }
+    let obj = json::set(json::object, "status", json::string(status))
     let with_conn = json::set(obj, "connections", json::integer(len(state.conns)))
     let with_rooms = json::set(with_conn, "rooms", json::integer(len(state.rooms)))
     let with_msgs = json::set(with_rooms, "messages", json::integer(len(state.history)))
     let with_persisted = json::set(with_msgs, "persisted", json::boolean(state.persist))
     let with_accounts = json::set(with_persisted, "accounts", json::integer(len(state.accounts)))
+    let with_pid = json::set(with_accounts, "pid", json::integer(state.pid))
+    let with_started = json::set(with_pid, "started_at", json::integer(state.started_at))
+    let with_seq = json::set(with_started, "seq_read", json::integer(state.seq_read[0]))
+    let with_bus = json::set(with_seq, "bus_enabled", json::boolean(state.bus_enabled[0]))
+    let with_bus_ok = json::set(with_bus, "bus_lock_healthy", json::boolean(bus_ok))
+    let with_bus_msg = json::set(with_bus_ok, "bus_lock", json::string(bus_msg))
     let count = store_session_count(state)
-    return json::set(with_accounts, "sessions", json::integer(count))
+    return json::set(with_bus_msg, "sessions", json::integer(count))
 }
 
 // ---- request helpers ----
@@ -3284,8 +3583,38 @@ fn admin_delete_message_post(request: http::Request, state: ChatState) -> http::
         return admin_response(state, view.username, view.csrf, 404, "No such message.")
     }
     let removed_msg = state.history[idx]
+    let deleted = append_chat_record(
+        state,
+        "delete",
+        removed_msg.room,
+        view.username,
+        from_int(message_id),
+    )
+    if deleted.is_err() {
+        let message = match deleted {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: admin delete log append failed: " + message)
+        return admin_response(
+            state,
+            view.username,
+            view.csrf,
+            503,
+            "The chat log is busy. Try again shortly.",
+        )
+    }
+    let deleted_seq = deleted.unwrap_or(0)
     remove_at(state.history, idx)
-    save_state(state)
+    let ignored_bus = publish_bus_record(
+        state,
+        "delete",
+        deleted_seq,
+        removed_msg.room,
+        view.username,
+        from_int(message_id),
+        time::now_ms,
+    )
     print("chat: admin delete message id=" + from_int(message_id) + " by=" + view.username)
     audit_write(
         state,
@@ -9082,11 +9411,32 @@ fn account_delete_post(request: http::Request, state: ChatState) -> http::Respon
     if removed_sessions < 0 {
         print("chat: account delete: sessions could not be removed")
     }
-    // Remove this account's messages from room history and save the chat log.
+    // Remove this account's messages from room history; each removal is a
+    // delete record in the chat log so other processes replay it too.
     var hi = 0
     var removed_messages = 0
     while hi < len(state.history) {
         if state.history[hi].from == account {
+            let removed_msg = state.history[hi]
+            let removed_id = from_int(removed_msg.id)
+            let deleted = append_chat_record(state, "delete", removed_msg.room, account, removed_id)
+            if deleted.is_err() {
+                let message = match deleted {
+                    Result::Ok(_) => "",
+                    Result::Err(error) => error,
+                }
+                print("chat: account delete log append failed: " + message)
+            } else {
+                let ignored_bus = publish_bus_record(
+                    state,
+                    "delete",
+                    deleted.unwrap_or(0),
+                    removed_msg.room,
+                    account,
+                    removed_id,
+                    time::now_ms,
+                )
+            }
             remove_at(state.history, hi)
             removed_messages = removed_messages + 1
         } else {
@@ -9101,7 +9451,6 @@ fn account_delete_post(request: http::Request, state: ChatState) -> http::Respon
             ni = ni + 1
         }
     }
-    save_state(state)
     print(
         "chat: account deleted user=" + account + " sessions_removed=" + from_int(removed_sessions) +
             " messages_removed=" +
@@ -9266,6 +9615,459 @@ fn broadcast_names(conn: http::WsConn, state: ChatState, room: String) {
     broadcast_room(conn, state, room, payload)
 }
 
+fn bus_room_file(state: ChatState, room: String) -> String {
+    return state.bus_dir[0] + "/room-" + c::hex_encode(c::bytes_from_string(room)) + ".log"
+}
+
+fn list_same_strings(a: List<String>, b: List<String>) -> Bool {
+    if len(a) != len(b) {
+        return false
+    }
+    var i = 0
+    while i < len(a) {
+        if a[i] != b[i] {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn broadcast_state(state: ChatState, room: String, payload: String) {
+    if len(state.ws_conn) == 0 {
+        return
+    }
+    let conn = state.ws_conn[0]
+    var i = 0
+    while i < len(state.members) {
+        if state.members[i].room == room {
+            let ok = conn.send_to(state.members[i].id, payload)
+        }
+        i = i + 1
+    }
+}
+
+fn bus_write_process_file(state: ChatState) {
+    if !state.persist || !state.bus_enabled[0] || len(state.bus_proc_path[0]) == 0 {
+        return
+    }
+    var rooms: List<String> = []
+    var i = 0
+    while i < len(state.members) {
+        let r = state.members[i].room
+        if len(r) > 0 && !list_has_string(rooms, r) {
+            push(rooms, r)
+        }
+        i = i + 1
+    }
+    var arr = json::array
+    i = 0
+    while i < len(rooms) {
+        arr = json::array_push(arr, json::string(rooms[i]))
+        i = i + 1
+    }
+    let obj = json::set(json::object, "pid", json::integer(state.pid))
+    let with_started = json::set(obj, "started", json::integer(state.started_at))
+    let full = json::set(with_started, "rooms", arr)
+    let written = io::write_file(state.bus_proc_path[0], json::serialize(full) + "\n")
+    if written.is_err() {
+        print("chat bus: process file write failed")
+    }
+    while len(state.bus_written_rooms) > 0 {
+        remove_at(state.bus_written_rooms, 0)
+    }
+    i = 0
+    while i < len(rooms) {
+        push(state.bus_written_rooms, rooms[i])
+        i = i + 1
+    }
+}
+
+fn bus_update_process_file(state: ChatState) {
+    if !state.persist || !state.bus_enabled[0] || len(state.bus_proc_path[0]) == 0 {
+        return
+    }
+    var rooms: List<String> = []
+    var i = 0
+    while i < len(state.members) {
+        let r = state.members[i].room
+        if len(r) > 0 && !list_has_string(rooms, r) {
+            push(rooms, r)
+        }
+        i = i + 1
+    }
+    if !list_same_strings(rooms, state.bus_written_rooms) {
+        bus_write_process_file(state)
+    }
+}
+
+fn bus_prune_dead(state: ChatState) {
+    if !state.persist || len(state.bus_dir[0]) == 0 {
+        return
+    }
+    if !io::file_exists(state.bus_dir[0]) {
+        return
+    }
+    let names = io::list_dir(state.bus_dir[0])
+    var i = 0
+    while i < len(names) {
+        let name = names[i]
+        if starts_with(name, "proc-") && ends_with(name, ".json") {
+            let path = state.bus_dir[0] + "/" + name
+            if path != state.bus_proc_path[0] {
+                let locked = io::lock_file(path, 0)
+                if locked.is_ok() {
+                    let fd = locked.unwrap_or(-1)
+                    if io::file_exists(path) {
+                        io::remove_file(path)
+                        print("chat bus: pruned dead process file " + name)
+                    }
+                    io::unlock_file(fd)
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+fn bus_first_seq(text: String) -> Int {
+    let lines = split(text, "\n")
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_err() {
+                return -1
+            }
+            let value = parsed.unwrap_or(json::null_value)
+            let seq = json_int_field(value, "seq")
+            if seq > 0 {
+                return seq
+            }
+            return -1
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn bus_init(state: ChatState) {
+    if !state.persist {
+        set_bus_enabled(state, false)
+        return
+    }
+    io::make_dir(state.bus_dir[0])
+    set_bus_proc_path(state, state.bus_dir[0] + "/proc-" + from_int(state.pid) + ".json")
+    bus_prune_dead(state)
+    var names = io::list_dir(state.bus_dir[0])
+    var live = 0
+    var i = 0
+    while i < len(names) {
+        let name = names[i]
+        if starts_with(name, "proc-") && ends_with(name, ".json") {
+            if name != "proc-" + from_int(state.pid) + ".json" {
+                live = live + 1
+            }
+        }
+        i = i + 1
+    }
+    if live >= 64 {
+        print("chat bus: process file cap (64) reached; cross-process bus disabled")
+        set_bus_enabled(state, false)
+        return
+    }
+    let locked = io::lock_file(state.bus_proc_path[0], 0)
+    if locked.is_err() {
+        let message = match locked {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat bus: could not lock process file: " + message)
+        set_bus_enabled(state, false)
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    while len(state.bus_guard_fd) > 0 {
+        remove_at(state.bus_guard_fd, 0)
+    }
+    push(state.bus_guard_fd, fd)
+    set_bus_enabled(state, true)
+    bus_write_process_file(state)
+    // Existing room bus files are at their current end: history came from the
+    // chat log, so only records appended after this process started are live.
+    names = io::list_dir(state.bus_dir[0])
+    i = 0
+    while i < len(names) {
+        let name = names[i]
+        if starts_with(name, "room-") && ends_with(name, ".log") {
+            let path = state.bus_dir[0] + "/" + name
+            var text = ""
+            let read = io::read_file(path)
+            if read.is_ok() {
+                text = read.unwrap_or("")
+            }
+            let first = bus_first_seq(text)
+            push(state.bus_cursors, BusCursor { file: path, offset: len(text), first_seq: first })
+        }
+        i = i + 1
+    }
+    print(
+        "chat bus: process " + from_int(state.pid) + " ready at " + state.bus_dir[0] + " (" +
+            from_int(live + 1) +
+            " process files)",
+    )
+}
+
+fn bus_shutdown(state: ChatState) {
+    if !state.persist || !state.bus_enabled[0] {
+        return
+    }
+    if len(state.bus_proc_path[0]) > 0 && io::file_exists(state.bus_proc_path[0]) {
+        io::remove_file(state.bus_proc_path[0])
+    }
+    while len(state.bus_guard_fd) > 0 {
+        let fd = state.bus_guard_fd[0]
+        remove_at(state.bus_guard_fd, 0)
+        io::unlock_file(fd)
+    }
+    set_bus_enabled(state, false)
+}
+
+fn bus_compact_tail(existing: String, limit: Int) -> String {
+    let lines = split(existing, "\n")
+    var start = len(lines)
+    var total = 0
+    var i = len(lines) - 1
+    while i >= 0 {
+        let line = lines[i]
+        if len(line) > 0 {
+            if total + len(line) + 1 > limit {
+                break
+            }
+            total = total + len(line) + 1
+            start = i
+        }
+        i = i - 1
+    }
+    var out = ""
+    var j = start
+    while j < len(lines) {
+        if len(lines[j]) > 0 {
+            out = out + lines[j] + "\n"
+        }
+        j = j + 1
+    }
+    return out
+}
+
+fn publish_bus_record(
+    state: ChatState,
+    kind: String,
+    seq: Int,
+    room: String,
+    user: String,
+    text: String,
+    ts: Int,
+) -> Bool {
+    if !state.persist || !state.bus_enabled[0] || len(room) == 0 {
+        return false
+    }
+    let lock_path = state.bus_dir[0] + "/bus.lock"
+    let locked = io::lock_file(lock_path, 250)
+    if locked.is_err() {
+        let message = match locked {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat bus: publish skipped: " + message)
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let path = bus_room_file(state, room)
+    if !io::file_exists(path) {
+        let names = io::list_dir(state.bus_dir[0])
+        var count = 0
+        var i = 0
+        while i < len(names) {
+            if starts_with(names[i], "room-") && ends_with(names[i], ".log") {
+                count = count + 1
+            }
+            i = i + 1
+        }
+        if count >= 256 {
+            io::unlock_file(fd)
+            print("chat bus: room file cap (256) reached; skipped fan-out for room")
+            return false
+        }
+    }
+    var existing = ""
+    if io::file_exists(path) {
+        let read = io::read_file(path)
+        if read.is_ok() {
+            existing = read.unwrap_or("")
+        }
+    }
+    let line = bus_record_text(kind, seq, room, user, text, ts, state.pid) + "\n"
+    if len(existing) + len(line) > 65536 {
+        let kept = bus_compact_tail(existing, 32768)
+        let tmp = path + ".tmp"
+        let written = io::write_file(tmp, kept + line)
+        if written.is_err() {
+            io::unlock_file(fd)
+            print("chat bus: compact write failed")
+            return false
+        }
+        let moved = io::rename_file(tmp, path)
+        if moved.is_err() {
+            io::unlock_file(fd)
+            print("chat bus: compact rename failed")
+            return false
+        }
+    } else {
+        io::append_file(path, line)
+    }
+    io::unlock_file(fd)
+    return true
+}
+
+fn bus_apply_remote(
+    state: ChatState,
+    kind: String,
+    seq: Int,
+    room: String,
+    user: String,
+    text: String,
+) {
+    if kind == "message" {
+        if seq > 0 && len(room) > 0 && message_index_by_id(state, seq) < 0 {
+            if !list_has_string(state.rooms, room) {
+                push(state.rooms, room)
+            }
+            history_insert(state, ChatMessage { id: seq, room: room, from: user, text: text })
+            if len(user) > 0 && !list_has_string(state.names, user) {
+                push(state.names, user)
+            }
+            broadcast_state(state, room, message_payload(room, user, text))
+        }
+    } else if kind == "delete" {
+        let target = parse_int(trim(text))
+        if target.is_ok() {
+            let ignored = remove_message_by_id(state, target.unwrap_or(0))
+        }
+    } else if kind == "delete_user" {
+        var hi = 0
+        while hi < len(state.history) {
+            if state.history[hi].from == text {
+                remove_at(state.history, hi)
+            } else {
+                hi = hi + 1
+            }
+        }
+    } else if kind == "room" {
+        if len(room) > 0 && !list_has_string(state.rooms, room) {
+            push(state.rooms, room)
+        }
+    } else if kind == "name" {
+        if len(text) > 0 && !list_has_string(state.names, text) {
+            push(state.names, text)
+        }
+    }
+}
+
+fn bus_process_chunk(state: ChatState, name: String, chunk: String) {
+    let lines = split(chunk, "\n")
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_err() {
+                let message = match parsed {
+                    Result::Ok(_) => "",
+                    Result::Err(error) => error,
+                }
+                print("chat bus: skipped corrupt line in " + name + ": " + message)
+            } else {
+                let rec = parsed.unwrap_or(json::null_value)
+                let kind = json_string_field(rec, "type")
+                let seq = json_int_field(rec, "seq")
+                let room = json_string_field(rec, "room")
+                let user = json_string_field(rec, "user")
+                let body = json_string_field(rec, "text")
+                let origin = json_int_field(rec, "origin")
+                seq_read_set(state, seq)
+                if origin != state.pid {
+                    bus_apply_remote(state, kind, seq, room, user, body)
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+fn bus_cursor_index(state: ChatState, file: String) -> Int {
+    var i = 0
+    while i < len(state.bus_cursors) {
+        if state.bus_cursors[i].file == file {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn bus_cursor_set(state: ChatState, idx: Int, cursor: BusCursor) {
+    remove_at(state.bus_cursors, idx)
+    insert(state.bus_cursors, idx, cursor)
+}
+
+fn poll_bus(state: ChatState) {
+    if !state.persist || !state.bus_enabled[0] {
+        return
+    }
+    bus_prune_dead(state)
+    let names = io::list_dir(state.bus_dir[0])
+    var ni = 0
+    while ni < len(names) {
+        let name = names[ni]
+        if starts_with(name, "room-") && ends_with(name, ".log") {
+            let path = state.bus_dir[0] + "/" + name
+            let read = io::read_file(path)
+            if read.is_ok() {
+                let text = read.unwrap_or("")
+                let total = len(text)
+                let first = bus_first_seq(text)
+                var ci = bus_cursor_index(state, path)
+                if ci < 0 {
+                    push(state.bus_cursors, BusCursor { file: path, offset: 0, first_seq: first })
+                    ci = len(state.bus_cursors) - 1
+                }
+                let cur = state.bus_cursors[ci]
+                var off = cur.offset
+                if total < off || first != cur.first_seq {
+                    off = 0
+                }
+                var last_nl = -1
+                var pos = off
+                while pos < total {
+                    if byte_at(text, pos) == 10 {
+                        last_nl = pos
+                    }
+                    pos = pos + 1
+                }
+                if last_nl >= off {
+                    let chunk = slice(text, off, last_nl + 1)
+                    bus_process_chunk(state, name, chunk)
+                    off = last_nl + 1
+                }
+                bus_cursor_set(state, ci, BusCursor { file: path, offset: off, first_seq: first })
+            }
+        }
+        ni = ni + 1
+    }
+}
+
 /// Current account for a WebSocket connection. Re-checked on each event, so
 /// logout or session expiry revokes posting even on an open socket.
 fn conn_account(conn: http::WsConn, state: ChatState) -> String {
@@ -9278,6 +10080,7 @@ fn conn_account(conn: http::WsConn, state: ChatState) -> String {
 }
 
 fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String) {
+    poll_bus(state)
     var room = trim(room_raw)
     if len(room) == 0 {
         room = "lobby"
@@ -9304,7 +10107,18 @@ fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String) {
     }
     if !room_has(state, room) {
         push(state.rooms, room)
-        save_state(state)
+        let room_record = append_chat_record(state, "room", room, account, "")
+        if room_record.is_ok() {
+            let ignored_bus = publish_bus_record(
+                state,
+                "room",
+                room_record.unwrap_or(0),
+                room,
+                account,
+                "",
+                time::now_ms,
+            )
+        }
     }
     set_member(state, conn.id, room, name, account)
     add_unique_string(state.names, name)
@@ -9334,7 +10148,7 @@ fn handle_join(conn: http::WsConn, state: ChatState, room_raw: String) {
             }
         }
     }
-    save_state(state)
+    bus_update_process_file(state)
     let ignored = conn.send_to(conn.id, welcome_payload(state))
     let ignored2 = conn.send_to(conn.id, history_payload(state, room))
     let ignored3 = conn.send_to(conn.id, account_payload(account))
@@ -9406,12 +10220,20 @@ fn handle_chat_message(conn: http::WsConn, state: ChatState, raw_text: String) {
         return
     }
     add_unique_string(state.names, account)
-    let msg_id = state.next_msg_id[0]
-    remove_at(state.next_msg_id, 0)
-    push(state.next_msg_id, msg_id + 1)
-    push(state.history, ChatMessage { id: msg_id, room: room, from: account, text: text })
-    prune_room_history(state, room)
-    save_state(state)
+    let appended = append_chat_record(state, "message", room, account, text)
+    if appended.is_err() {
+        let message = match appended {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        print("chat: message log append failed user=" + account + ": " + message)
+        let ignored = conn.send_to(conn.id, error_payload("chat log is busy; try again shortly"))
+        return
+    }
+    let msg_id = appended.unwrap_or(0)
+    let msg_ts = time::now_ms
+    history_insert(state, ChatMessage { id: msg_id, room: room, from: account, text: text })
+    let ignored_bus = publish_bus_record(state, "message", msg_id, room, account, text, msg_ts)
     broadcast_room(conn, state, room, message_payload(room, account, text))
 }
 
@@ -9427,6 +10249,7 @@ fn handle_client_close(conn: http::WsConn, state: ChatState) {
         broadcast_room(conn, state, room, system_payload(room, name + " left #" + room))
         broadcast_names(conn, state, room)
     }
+    bus_update_process_file(state)
 }
 
 fn handle_text(conn: http::WsConn, state: ChatState, text: String) {
@@ -9884,6 +10707,17 @@ fn main() {
         banned_sessions: [],
         next_msg_id: [1],
         rate_max_entries: [512],
+        log_path: [data_dir + "/chat-log.jsonl"],
+        bus_dir: [data_dir + "/chat-bus"],
+        pid: io::process_id,
+        started_at: time::now_ms,
+        seq_read: [0],
+        bus_enabled: [false],
+        bus_guard_fd: [],
+        bus_proc_path: [""],
+        bus_cursors: [],
+        bus_written_rooms: [],
+        ws_conn: [],
         totp_key_path: [totp_key_path],
         totp_key_hex: [totp_key_hex],
         mail: [mail_config],
@@ -9942,6 +10776,7 @@ fn main() {
     migrate_totp_secrets(state)
     init_sessions(state)
     init_tokens(state)
+    bus_init(state)
     let queued_jobs = mailq_view(state)
     var queued_pending = 0
     var queued_failed = 0
@@ -9962,6 +10797,10 @@ fn main() {
         "chat server: mail transport=" + state.mail[0].transport + " totp secrets encrypted at rest",
     )
     fn on_socket(conn: http::WsConn) {
+        while len(state.ws_conn) > 0 {
+            remove_at(state.ws_conn, 0)
+        }
+        push(state.ws_conn, conn)
         chat_dispatch(conn, state)
     }
     fn ws_gate(request: http::Request) -> Bool {
@@ -9969,6 +10808,9 @@ fn main() {
     }
     fn mail_tick() {
         let ignored = mailq_flush(state)
+    }
+    fn bus_tick() {
+        poll_bus(state)
     }
     fn index(request: http::Request) -> http::Response {
         return finish_http(state, request, index_response(request, state))
@@ -10207,6 +11049,7 @@ fn main() {
         s.ws("/ws", on_socket)
         s.ws_guard(ws_gate)
         s.on_tick(state.mail_tick_ms[0], mail_tick)
+        s.on_tick(20, bus_tick)
         print(
             "chat server listening on https://127.0.0.1:" + from_int(port) +
                 " (wss endpoint /ws, cert=" +
@@ -10216,6 +11059,7 @@ fn main() {
                 ")",
         )
         let result = s.serve()
+        bus_shutdown(state)
         print("chat server stopped")
         return
     }
@@ -10281,12 +11125,14 @@ fn main() {
     s.ws("/ws", on_socket)
     s.ws_guard(ws_gate)
     s.on_tick(state.mail_tick_ms[0], mail_tick)
+    s.on_tick(20, bus_tick)
     print(
         "chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws, data=" +
             data_dir +
             ")",
     )
     let result = s.serve()
+    bus_shutdown(state)
     print("chat server stopped")
 }
 
@@ -10319,7 +11165,7 @@ fn login_template() -> String {
 }
 
 fn signup_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 20 characters, lowercase a-z, 0-9, _ or -. Email: one valid address, stored lowercased and never shown to other users. Password: 8 to 128 characters. New accounts start unverified; check your email for the link. History survives a restart in chat-state.json; accounts and room memberships are in users.json; sessions and CSRF tokens are in sessions.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" minlength=\"3\" maxlength=\"20\" pattern=\"[a-z0-9_]\{3,20\}\" autocomplete=\"username\" required>\n  <label for=\"email\">Email</label>\n  <input id=\"email\" name=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Signup answers the same way for a free or taken name; log in after signing up and verify your email.</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 20 characters, lowercase a-z, 0-9, _ or -. Email: one valid address, stored lowercased and never shown to other users. Password: 8 to 128 characters. New accounts start unverified; check your email for the link. History is appended to chat-log.jsonl (a legacy chat-state.json is imported once if no log exists); accounts and room memberships are in users.json; sessions and CSRF tokens are in sessions.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" minlength=\"3\" maxlength=\"20\" pattern=\"[a-z0-9_]\{3,20\}\" autocomplete=\"username\" required>\n  <label for=\"email\">Email</label>\n  <input id=\"email\" name=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Signup answers the same way for a free or taken name; log in after signing up and verify your email.</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn account_template() -> String {
@@ -10343,7 +11189,7 @@ fn twofa_recovery_template() -> String {
 }
 
 fn admin_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no password reset and no email verification. The audit log and mail queue are local files that whoever owns the server files can edit, so they are not tamper-evident. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a> · <a href=\"/admin/suppression\">Suppression list</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no password reset and no email verification. The audit log and mail queue are local files that whoever owns the server files can edit, so they are not tamper-evident. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history by appending a delete record to chat-log.jsonl (the append-only log keeps the original record). It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {

@@ -3754,3 +3754,67 @@ Date: 2026-12-23. Status: accepted.
 Reason: fixed limitations came back as stale claims on the live site; an
 exact phrase guard catches the same sentence returning without blocking
 normal prose.
+
+## D-0103: Shared append-only chat log and one-time chat-state migration (v0.56.0)
+
+Date: 2026-12-23. Status: accepted. Spec in `docs/spec/32-multiprocess-chat.md`.
+
+Context: chat history was loaded into memory and written to
+`<data>/chat-state.json` as one snapshot; two server processes on one data
+directory could overwrite each other and disagree about rooms and history.
+
+Decision: `<data>/chat-log.jsonl` is the authority. Every line is one JSON
+record with `seq`, `room`, `user`, `text`, `time` and `type` (`message`,
+`delete`, `room`, `name`). Every append takes `chat-log.jsonl.lock` with
+`io::lock_file` (2000 ms timeout), reads the maximum `seq` under that lock,
+assigns `max + 1`, appends one complete line with `io::append_file`, and
+unlocks. Start replays the log into each room's last 200 messages ordered by
+`seq`; `delete` is a record replayed as a removal; admin and account delete
+append delete records instead of rewriting state. If the log does not exist
+and `chat-state.json` does, the process takes the log lock, rechecks, imports
+the legacy rooms/names/history as log records preserving old message ids as
+`seq`, and atomically renames the log into place. After that the log exists
+and `chat-state.json` is ignored. Corrupt log lines are skipped and logged.
+Message ids are log `seq`, so delete works across processes.
+
+Reason: one lock-and-append path is enough for two processes to produce no
+interleaved lines, no duplicate ids and no lost messages without a database or
+new dependency. Keeping the log append-only makes deletes replayable and
+auditable, while the one-time import preserves old deployments and old ids.
+
+## D-0104: File-backed cross-process chat bus and honest health (v0.56.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/32-multiprocess-chat.md`.
+
+Context: after the shared log, a message sent on process A must reach
+WebSocket clients on process B on the same machine without Redis, threads or
+dependencies, and `/healthz` must expose process identity and bus lock health.
+
+Decision: `<data>/chat-bus/` holds one `proc-<pid>.json` per process (`pid`,
+`started`, `rooms`) locked with `io::lock_file(path, 0)` for the process
+lifetime; a free lock means the owner died, so another process prunes the
+file. Per-room `room-<hex(room)>.log` files hold newline JSON records with the
+log fields plus `origin`. Publish takes `bus.lock` (250 ms), appends and
+unlocks. A 20 ms `on_tick` in the existing serve loop (no new threads) tails
+each room file from `{file, offset, first_seq}`; own `origin` is skipped;
+remote messages are inserted by `seq` and broadcast to local sockets; remote
+deletes remove the id; corrupt lines are skipped and logged. Caps: 64 process
+files, 256 room files, and 65536 bytes per room file; when full, the writer
+compacts to the newest whole lines that fit 32768 bytes plus the new record
+and renames a `.tmp` file under `bus.lock`, so one slow reader cannot grow the
+bus without limit. Add native `io::process_id()`; `/healthz` adds `pid`,
+`started_at`, `seq_read`, `bus_enabled`, `bus_lock_healthy` and `bus_lock`,
+with a 50 ms lock probe that reports `status: degraded` and the timeout text
+when another process holds the lock too long.
+
+Reason: local files plus `flock` are the only shared state a single machine
+needs; polling keeps the existing single-threaded serve loop and avoids new
+threads. Bounded room files make a dead or slow reader harmless.
+
+Limits: order is guaranteed only by the log `seq` (live frames carry no
+`seq`); presence is only the bus process files plus each process's local
+members; there is no removal of log growth over time beyond external rotation
+(no built-in automatic rotation); the bus is a single-machine design, not
+shared storage across hosts (no NFS); compaction can lose old bus records for
+a very slow reader; a skipped bus publish still leaves the durable log record.

@@ -180,9 +180,12 @@ states plainly what is not protected.
   line; session creation needed by signup/login gets `503`; `/healthz`
   reports `sessions: -1` while the lock cannot be taken. It recovers on the
   next request after release.
-- Chat history and live connections are still owned by one process; do not
-  point two servers at one data directory for chat history. `sessions.json`
-  and `users.json` are shared safely, `chat-state.json` is not.
+- v0.46 had chat history and live connections owned by one process. Since
+  v0.56 `chat-log.jsonl` and `chat-bus/` share history and live fan-out
+  between processes on one host (chapter 32), together with shared
+  `sessions.json` and `users.json`. Limits remain: ordering only by log `seq`,
+  no presence beyond the bus process files, no automatic log rotation, and no
+  sharing across hosts or over NFS.
 
 ## Account lifecycle in the chat server
 

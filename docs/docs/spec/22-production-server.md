@@ -264,10 +264,14 @@ limits are in chapter 23.
 
 ## What this is not
 
-- One process owns one `chat-state.json`; there is no clustering for chat
-  history. Accounts and sessions are safely shared by two processes on one
-  data directory (`sessions.json.lock` / `users.json.lock`), but rooms, live
-  connections and history are not; do not run two chat servers for history.
+- v0.45 had one process own one `chat-state.json`; since v0.56 chat history is
+  an append-only `chat-log.jsonl` with locked appends and a file bus
+  (`chat-bus/`), so two or more processes on one host and one data directory
+  share rooms, history, deletes and live fan-out (chapter 32). Limits that
+  remain: order is guaranteed only by the log `seq`, presence is local plus
+  the bus process files, the log has no automatic rotation, and the bus is a
+  single-machine design, not shared storage across hosts (no NFS, no
+  multi-host clustering).
 - Origin checking is a browser policy, not authentication. A non-browser
   client can omit Origin. The chat example has accounts, session cookies,
   per-session CSRF tokens, HTML escaping, lifecycle routes and a login rate

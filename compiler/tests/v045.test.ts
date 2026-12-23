@@ -60,7 +60,8 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
     ".velith-chat",
     "rename_file",
     "while count > 200",
-    "fn save_state",
+    "fn replay_chat_log",
+    "fn append_chat_record",
     "fn load_state",
     "fn healthz_json",
     "http::json_response(200, healthz_json(state))",
@@ -110,29 +111,29 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.55.0");
+  assert.equal(pkg.version, "0.56.0");
   assert.equal(pkg.scripts["test:persist"], "node ../scripts/test_persist.mjs");
   assert.ok(pkg.scripts.test.includes("test_persist.mjs"), "npm test includes test_persist.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.55.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.55.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.55.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.55.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.56.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.56.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.56.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.56.0"));
   const testWs = read("scripts/test_ws.mjs");
   for (const needle of ["origin_allowed", "slow client id=3 dropped", "healthyAMs", "healthz", "Origin: https://allowed.example"]) {
     assert.ok(testWs.includes(needle), `test_ws.mjs contains ${needle}`);
   }
   const persistTest = read("scripts/test_persist.mjs");
-  for (const needle of ["SIGKILL", "chat-state.json", "statePath + \".tmp\"", "test:persist", "bulk-204", "healthz"]) {
+  for (const needle of ["SIGKILL", "chat-log.jsonl", "logPath", "bulk-204", "healthz", "replayed.length === 200"]) {
     assert.ok(persistTest.includes(needle), `test_persist.mjs contains ${needle}`);
   }
 
   // Docs, history and spec.
   assert.ok(read("CHANGELOG.md").includes("## [0.45.0] - 2026-12-22"), "CHANGELOG has 0.45.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.44.0] - 2026-12-22"), "CHANGELOG keeps 0.44.0");
-  assert.ok(read("README.md").includes("v0.55.0"), "README is v0.48.0");
+  assert.ok(read("README.md").includes("v0.56.0"), "README is v0.48.0");
   assert.ok(read("TASKS.md").includes("v0.45.0 run it for real"), "TASKS records v0.45 work");
   assert.ok(read("TASKS.md").includes("Release v0.45.0"), "TASKS records Release v0.45.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.55.0)"), "PROGRESS is v0.48.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.56.0)"), "PROGRESS is v0.48.0");
   assert.ok(read("PROGRESS.md").includes("v0.45.0: run it for real"), "PROGRESS records v0.45 work");
   assert.ok(read("DECISIONS.md").includes("## D-0069:"), "DECISIONS records D-0069");
   const spec = read("docs/spec/22-production-server.md");
@@ -148,6 +149,6 @@ test("v0.45 production server, persistence, deploy story and release wiring", ()
   assert.ok(!wsPage.includes("No origin checking"), "ws docs no longer claim no origin checking");
   assert.ok(!wsPage.includes("memory only"), "ws docs no longer claim memory-only history");
   const start = read("docs/start.html");
-  assert.ok(start.includes("v0.55.0"), "start page is v0.48.0");
-  assert.ok(read("docs/deploy.html").includes("v0.55.0"), "deploy page is v0.48.0");
+  assert.ok(start.includes("v0.56.0"), "start page is v0.48.0");
+  assert.ok(read("docs/deploy.html").includes("v0.56.0"), "deploy page is v0.48.0");
 });

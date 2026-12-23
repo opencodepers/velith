@@ -10,7 +10,7 @@
 //      refusal with retry_after and a log line, connection stays open.
 //   4. Admin roles from --admin/--admin-file: /admin 403 for non-admins,
 //      escaped values, ban/unban revokes sessions and blocks WS, delete
-//      message removes it from history and chat-state.json.
+//      message removes it from history by appending a delete record to chat-log.jsonl.
 // Run from the repository root: npm --prefix compiler run test:security
 
 import { spawn, spawnSync } from "node:child_process";
@@ -716,11 +716,11 @@ try {
     const deleteText = "bob-msg-to-delete";
     sendJson(bobWsOld, { type: "message", text: deleteText });
     await waitFor(() => bobWsOld.got.some((m) => m.type === "message" && m.text === deleteText), "bob message broadcast");
-    const statePath = path.join(data, "chat-state.json");
-    const stateBefore = JSON.parse(readFileSync(statePath, "utf8"));
-    const deleteMsg = stateBefore.history.find((m) => m.text === deleteText);
-    check(!!deleteMsg && Number.isInteger(deleteMsg.id), "chat-state.json stores message id");
-    const deleteId = deleteMsg.id;
+    const logPath = path.join(data, "chat-log.jsonl");
+    const logBefore = readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const deleteMsg = logBefore.find((m) => m.type === "message" && m.text === deleteText);
+    check(!!deleteMsg && Number.isInteger(deleteMsg.seq), "chat-log.jsonl stores message seq");
+    const deleteId = deleteMsg.seq;
 
     // Admin page renders escaped values and still works with secondcli admin.
     const adminPage = await getForm(base, "/admin", "198.51.100.200", adminCookie);
@@ -808,10 +808,15 @@ try {
     check(delRes.status === 303 && delRes.headers.get("location") === "/admin", "admin delete message redirects to /admin");
     await waitFor(() => server.getStdout().includes("chat: admin delete message id=" + deleteId + " by=admincli"), "admin delete log");
     check(true, "admin delete is logged with message id and admin");
-    const stateAfter = JSON.parse(readFileSync(statePath, "utf8"));
-    check(!stateAfter.history.some((m) => m.id === deleteId), "deleted message id is gone from chat-state.json");
-    check(!stateAfter.history.some((m) => m.text === deleteText), "deleted message text is gone from chat-state.json");
-    check(stateAfter.history.some((m) => m.text === xssText), "other messages remain in chat-state.json");
+    const logAfter = readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    check(!!logAfter.find((r) => r.type === "delete" && r.text === String(deleteId)), "delete is an append-only record in chat-log.jsonl");
+    const liveAfter = [];
+    for (const r of logAfter) {
+      if (r.type === "message") liveAfter.push(r);
+      else if (r.type === "delete") { const at = liveAfter.findIndex((m) => m.seq === Number(r.text)); if (at >= 0) liveAfter.splice(at, 1); }
+    }
+    check(!liveAfter.some((m) => m.text === deleteText), "deleted message is gone when chat-log.jsonl is replayed");
+    check(liveAfter.some((m) => m.text === xssText), "other messages remain when chat-log.jsonl is replayed");
     const bobWsNew = await openWs(port, bobNewCookie);
     await waitFor(() => bobWsNew.got.some((m) => m.type === "welcome"), "relogin ws welcome");
     await joinRoom(bobWsNew, "lobby");
@@ -828,7 +833,7 @@ try {
       adminCookie,
     );
     check(missingDelete.status === 404, "deleting a missing message returns 404 admin page");
-    console.log("moderation: admins from CLI and JSON file, non-admin 403, ban revokes sessions and blocks WS/login, unban restores login, delete removes message from history and chat-state.json, admin page escapes XSS");
+    console.log("moderation: admins from CLI and JSON file, non-admin 403, ban revokes sessions and blocks WS/login, unban restores login, delete removes message from history with an append-only delete record, admin page escapes XSS");
 
     // Per-user message rate limit (10 per 10s), separate clean account.
     const rateCookie = await mkUser("ratelogin", "ratelogin-pass-123", "198.51.100.210");
@@ -857,8 +862,7 @@ try {
     await waitFor(() => rateWs2.got.filter((m) => m.type === "error" && m.status === 429).length >= 2, "second refusal on same connection");
     check(!rateWs2.client.closed && !rateWs2.closeSeen, "same connection handles a second rate refusal without dropping");
     check(!rateWs1.got.some((m) => m.text === "rate-msg-11"), "refused message is not broadcast to room");
-    const stateRate = JSON.parse(readFileSync(statePath, "utf8"));
-    check(!stateRate.history.some((m) => m.text === "rate-msg-11"), "refused message is not persisted to chat-state.json");
+    check(!readFileSync(logPath, "utf8").includes("rate-msg-11"), "refused message is not appended to chat-log.jsonl");
     console.log("ws message limit: 10/10s per user shared across sockets; 11th gets error status=429 code=rate_limited with retry_after, connection stays open and refusal is logged");
   }
 

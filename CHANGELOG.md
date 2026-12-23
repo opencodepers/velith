@@ -7,6 +7,88 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-23
+
+Multi-process chat on one machine: shared append-only history, a file-backed
+fan-out bus and honest health. No dependency changes; `.github/workflows/` is
+untouched.
+
+### Added
+
+- **Shared durable chat history.** `<data>/chat-log.jsonl` replaces the
+  in-memory authority and `chat-state.json` snapshot. Each line is one JSON
+  record with `seq`, `room`, `user`, `text`, `time` and `type` (`message`,
+  `delete`, `room`, `name`). Every append takes `chat-log.jsonl.lock` with
+  `io::lock_file` (2000 ms timeout), reads the current maximum `seq` under the
+  lock, assigns `max + 1`, appends one complete line and unlocks, so two
+  processes never interleave a line and never reuse a `seq`. Start replays
+  the log into each room's last 200 messages in `seq` order; `delete` removes
+  a message on replay; corrupt lines are skipped and logged. Admin message
+  delete and account delete append `delete` records instead of rewriting a
+  snapshot. If `chat-log.jsonl` is absent and `chat-state.json` exists, it is
+  imported once under the log lock (old message ids become `seq`, so
+  `delete message <id>` keeps working); after that the legacy file is ignored.
+- **File-backed cross-process bus.** `<data>/chat-bus/` holds one
+  `proc-<pid>.json` per process (`pid`, `started`, `rooms`) locked with
+  `io::lock_file(path, 0)` for the process lifetime; a free lock means the
+  owner died, so another process prunes the file and logs it. Per-room
+  `room-<hex(room)>.log` files hold newline JSON records with the log fields
+  plus `origin`. After a log append the sender takes `bus.lock` (250 ms),
+  appends to the room file, and unlocks. A second `on_tick(20, bus_tick)` in
+  the existing `std/http` serve loop (no new threads) tails each room file
+  from a `{file, offset, first_seq}` cursor, applies records from other
+  origins to local history (insert by `seq`, prune 200) and broadcasts normal
+  `message` frames to local sockets; deletes remove the id locally; `room`
+  and `name` update local state. Caps: 64 process files, 256 room files, and
+  65536 bytes per room bus file; when an append would exceed the cap the
+  writer keeps the newest whole lines that fit 32768 bytes plus the new line
+  and renames a `.tmp` file under the bus lock, so a slow reader can never
+  grow the bus without limit. Corrupt bus lines are skipped and logged.
+- **Health.** New native-only `io::process_id()` (`std/io`; Wasm reports the
+  usual E0401 clear error). `/healthz` keeps its existing fields and adds
+  `pid`, `started_at`, `seq_read` (highest log/bus `seq` read), `bus_enabled`,
+  `bus_lock_healthy` and `bus_lock`. A 50 ms probe of `chat-bus/bus.lock`
+  returns `"status":"degraded"`, `"bus_lock_healthy":false` and the timeout
+  text when another process holds the lock too long; it recovers to `ok`.
+- **Tests.** New `scripts/test_cluster.mjs` (`npm run test:cluster`, in
+  `npm test`, **33 checks**) builds one binary and runs two real processes on
+  two ports against one `--data` directory: distinct health `pid`/`started_at`/
+  `seq_read`/healthy bus lock, two process files, login on A and a WebSocket
+  with that cookie on B, cross-process latency **21 ms max** locally (under
+  100 ms), SIGKILL of A keeps B serving and prunes A's bus file, restarted A
+  replays history and fans out again, concurrent 10+10 appends give **20/20**
+  messages in **40 ms** with 20 unique seqs and zero corrupt log lines, a
+  corrupt bus line is skipped and logged, 40 large messages keep the room bus
+  file at or below 65536 bytes (max seen 48120), holding `bus.lock` degrades
+  `/healthz` then recovers, and a corrupt chat-log line is skipped on restart.
+  `scripts/test_persist.mjs` now **43 checks** (log records, append-only log
+  keeping 205 bulk messages, replay cap 200); `test_security` 271 checks
+  (delete as an append-only record); `test_auth` 205 (account delete records);
+  `test_ops` 122 (legacy migration and admin delete).
+
+### Changed
+
+- `docs/chat.html`, `docs/deploy.html` (nginx sticky vs non-sticky, why no
+  Redis, what still cannot be done), `docs/auth.html`, `docs/ws.html`; spec
+  chapters 22/23/24/27/31 updated with current limits and new chapter
+  `docs/spec/32-multiprocess-chat.md` + mirror; spec README index; README,
+  PROGRESS, TASKS, DECISIONS D-0103 (shared append-only log and migration) and
+  D-0104 (file bus and health); `docs/built-data.js`; version 0.56.0.
+
+### Limits (stated plainly)
+
+- No ordering guarantee stronger than the log's `seq`; live `message` frames
+  do not carry `seq`.
+- No distributed presence beyond the bus process files; join/leave notices,
+  names lists and connection counts stay local to each process.
+- No removal of the log's growth over time beyond rotation: the log is
+  append-only with no built-in automatic rotation, compaction or expiry.
+- The bus is a single-machine design, not shared storage across hosts; do not
+  use NFS or share `--data` between machines.
+- Bus compaction drops old records for a much slower reader; a skipped bus
+  publish still leaves the record in the durable log for replay.
+- Still no remote audit anchor, no SMS recovery, no HTTP/2.
+
 ## [0.55.0] - 2026-12-23
 
 RSA signing in `std/sig`, RSA DKIM and RSA certificates, stale-docs fixes and

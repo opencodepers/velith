@@ -200,9 +200,12 @@ HTTP responses carry the security headers.
   appended to local `<data>/audit.jsonl` (chapter 27), which is editable by
   whoever has the file; hash chaining (v0.53) catches edits, but not truncation of the tail. Regular accounts can change
   role via `/admin/role`; configured `--admin` accounts stay fixed. There is
-  no report queue and no bulk delete. Chat history and deleted-message state are still
-  single-process: another live process on the same data directory may show a
-  deleted message until restart.
+  no report queue and no bulk delete. Since v0.56 a message delete is an
+  append-only `delete` record in `chat-log.jsonl` and is published on
+  `chat-bus/`, so other processes on the same host remove it from their live
+  history too (chapter 32). Limits remain: ordering only by log `seq`, no
+  presence beyond the bus process files, no automatic log rotation, and no
+  multi-host sharing.
 - A stolen session cookie still works until logout, expiry, password change
   or an admin ban. File locks are advisory with a 2 s timeout; lock or rate
   store failures fail closed.
