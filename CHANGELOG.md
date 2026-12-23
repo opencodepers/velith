@@ -7,6 +7,75 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-23
+
+Compact Merkle-chunk audit anchors (format v2), portable inclusion proofs,
+mixed v1/v2 anchor ledgers and new server anchor flags. Existing v1 anchor
+verification and all exit codes are unchanged.
+
+### Added
+
+- **Anchor format v2.** `velith audit-anchor --format v2 [--chunk-size N]`
+  writes `version: 2` anchors with fixed order `version, chain_id, seq, count,
+  head, time, prev, chunk_size, chunks, root, pubkey, sig, hash` and **no
+  `hashes`**. `chunk_size` defaults to 64 and accepts 16/32/64/128/256. Each
+  `chunks` entry is the Merkle root of that chunk's record hashes (leaf =
+  record hash, parent = SHA-256 of raw `left || right`, odd last node promoted
+  unchanged); `root` is the Merkle root of the chunk roots. The signature and
+  line hash cover the fixed-order unsigned/signed v2 JSON. The CLI default
+  stays v1 so existing v0.59 behavior and tests are unchanged.
+- **v2 verification.** `velith audit-verify --anchor` accepts v1, v2 and mixed
+  anchor files with the same distinct exit codes. v2 recomputes local chunk
+  roots and reports `DIVERGED at record <chunk start>` with the failing chunk
+  range (boundary records exact); v1 still names the exact differing record.
+  `TRUNCATED` and shorter whole-file replacement exit 3; wrong key/bad
+  signature exit 5; malformed v2 (missing `root`, wrong chunk count, wrong
+  chunk size, `hashes` present, root mismatch) exits 6.
+- **Inclusion proofs.** `velith audit-proof --data <dir> --anchor <file>
+  --record N [--anchor-key <pem.pub>] [--out <file>]` prints a compact JSON
+  Merkle path `{version:1, record, leaf, chunk_index, chunk_size, siblings,
+  chunk_root, root, anchor_seq}`. `velith audit-verify --anchor <file>
+  [--anchor-key <pem.pub>] --proof <file>` verifies one record against a v2
+  anchor **without reading the local log**; a tampered proof fails non-zero.
+  Siblings contain only the hashes needed on the path.
+- **Mixed anchor ledger.** v1 and v2 anchors chain by `prev` = previous anchor
+  `hash` and `seq` + 1 independent of version, so both may mix in one
+  `audit-anchors.jsonl`; an operator can upgrade without breaking the ledger.
+- **Server flags and health:** `chat-server --audit-anchor-format v1|v2`
+  (env `VELITH_AUDIT_ANCHOR_FORMAT`, default `v2`) and
+  `--audit-anchor-chunk-size N` (env `VELITH_AUDIT_ANCHOR_CHUNK_SIZE`, default
+  `64`). `/healthz` keeps its fields and adds `audit_last_anchor_format`
+  (`"v1"`, `"v2"` or `"none"`) and `audit_last_anchor_bytes` (exact length of
+  the last anchor line, 0 when none). The server never writes `hashes` in a v2
+  anchor.
+- **Tests:** `scripts/test_anchor.mjs` now runs **178 checks** (all 88 v0.59
+  checks retained): v2 equal 0, truncation 3, shorter replacement 3, edits
+  inside first/last chunk and at a chunk boundary (4), malformed v2 variants
+  (6), 100,000-record measured size, proof verify/tamper without local log,
+  mixed v1/v2 ledger, wrong key (5), and server default v2, chunk-size 16 and
+  format v1 with `/healthz` format/bytes.
+- **Docs:** `docs/anchors.html` updated for v2, chunking, proofs, measured
+  sizes and mixed-ledger upgrade; spec chapter 35 + mirror; README, PROGRESS,
+  TASKS, CHANGELOG, DECISIONS D-0111/D-0112; rebuilt `docs/built-data.js`.
+  Version 0.60.0.
+
+### Measured size and honest limits
+
+- **100,000 records at `chunk_size=64`:** 1,563 chunk roots, measured v2
+  anchor line **105,392 bytes** (about 103 KiB) versus roughly 6.7 MB for a v1
+  anchor holding all 100,000 hashes. **An anchor under 2 KB is impossible for
+  this format at 100,000 records:** 1,563 64-hex roots alone need >103 KB of
+  JSON. The format is implemented literally and the measured number is reported.
+- v2 stores only chunk roots, so it cannot name the exact edited record inside
+  a chunk; it names the first record of the first differing chunk. Boundary
+  records are exact.
+- Merkle tree leaves are local record hashes. An attacker who can rewrite the
+  whole data directory can still rewrite the anchor file there; only an
+  off-machine copy catches that.
+- Anchor size grows per chunk as the log grows; no anchor rotation/compaction.
+  Audit log keeps one `.1` rotation. No key rotation, witness, remote upload or
+  timer anchoring.
+
 ## [0.59.0] - 2026-12-23
 
 The audit hash chain gains signed checkpoints, anchor-based verification with

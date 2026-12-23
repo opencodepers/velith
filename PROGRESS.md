@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.59.0).
+Last update: 2026-12-23 (v0.60.0).
 
 ## Current phase
 
@@ -131,6 +131,41 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.60.0: Compact Merkle-chunk audit anchors, inclusion proofs and mixed v1/v2 ledger
+
+- Anchor format v2: fixed order `version, chain_id, seq, count, head, time,
+  prev, chunk_size, chunks, root, pubkey, sig, hash`; `chunk_size` default 64
+  (allowed 16/32/64/128/256); each chunk is a Merkle root over record hashes
+  (leaf = record hash, parent = SHA-256 of raw `left || right`, odd last node
+  promoted unchanged); `root` over chunk roots; `hashes` absent. CLI
+  `audit-anchor --format v2 --chunk-size N`; CLI default remains v1.
+- Verification: v1 unchanged; v2 compares local chunk roots, reports
+  `DIVERGED at record <chunk start>` plus chunk range (boundary records exact;
+  exact intra-chunk index is impossible from chunk roots alone). Exit codes
+  unchanged 0..6.
+- Proofs: `velith audit-proof --data <dir> --anchor <file> --record N
+  [--anchor-key <pem.pub>] [--out <file>]` prints `{version:1, record, leaf,
+  chunk_index, chunk_size, siblings, chunk_root, root, anchor_seq}`;
+  `velith audit-verify --anchor <file> --proof <file>` verifies inclusion
+  without the local log; malformed proof 6, mismatch 4, bad anchor key 5.
+- Mixed ledger: v1/v2 chain by `prev` and `seq` in one
+  `audit-anchors.jsonl`; upgrade does not break the ledger. Documented.
+- Server: `--audit-anchor-format v1|v2` default v2, `--audit-anchor-chunk-size
+  N` (env names `VELITH_AUDIT_ANCHOR_FORMAT`/`VELITH_AUDIT_ANCHOR_CHUNK_SIZE`);
+  `/healthz` adds `audit_last_anchor_format` and `audit_last_anchor_bytes`;
+  v2 anchors never include `hashes`.
+- Tests: `scripts/test_anchor.mjs` **178 checks** (88 existing kept + 90 new).
+- Measured: 100,000-record v2 anchor at chunk_size 64 = **105,392 bytes**
+  (1,563 chunks). Under 2 KB is impossible with one 64-hex root per 64 records.
+- Docs: spec chapter 35 + mirror, `docs/anchors.html`, README, PROGRESS, TASKS,
+  CHANGELOG, DECISIONS D-0111/D-0112, rebuilt `docs/built-data.js`; version
+  0.60.0.
+- Limits: chunk roots cannot locate the exact edited record inside a chunk;
+  Merkle leaves are local record hashes; a data-directory writer can still
+  rewrite the anchor file, so only an off-machine copy catches tampering; size
+  grows per chunk; no rotation/compaction, key rotation, witness, remote upload
+  or timer anchor.
 
 ### v0.59.0: Signed audit anchors, anchor verification exit codes and server auto-anchoring
 

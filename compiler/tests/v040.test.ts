@@ -48,7 +48,7 @@ test("v0.40 tls_client module, byte-safe net builtins and Wasm E0401 are wired",
 
 test("v0.40 client interop script, transcript and docs are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.59.0");
+  assert.equal(pkg.version, "0.60.0");
   assert.equal(pkg.scripts["test:tlsclient"], "node ../scripts/test_tls_client.mjs");
   assert.match(pkg.scripts.test, /test_tls_client\.mjs/);
   assert.equal(pkg.scripts["test:x509"], "node ../scripts/test_x509.mjs");
@@ -90,7 +90,7 @@ test("v0.40 client interop script, transcript and docs are wired", () => {
     assert.ok(html.includes("std/http") && html.includes("https://"), `${page} keeps the honest HTTPS limit`);
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.59.0"), "built-data version is 0.48.0");
+  assert.ok(builtData.includes("0.60.0"), "built-data version is 0.48.0");
   assert.ok(builtData.includes("stdlib/tls_client.vel"), "built-data lists tls_client.vel");
   assert.ok(builtData.includes("live Node TLS 1.3 interop"), "built-data lists live interop feature");
 });
@@ -115,7 +115,7 @@ test("v0.40 release metadata, README, CHANGELOG, tracking and spec are wired", (
   assert.match(tasks, /v0\.40\.0 TLS 1\.3 client/);
   assert.ok(tasks.includes("Release v0.40.0"));
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-23 (v0.59.0)"));
+  assert.ok(progress.includes("Last update: 2026-12-23 (v0.60.0)"));
   assert.match(progress, /v0\.40\.0: real TLS 1\.3 client/);
   const decisions = read("DECISIONS.md");
   assert.match(decisions, /## D-0064: Real TLS 1\.3 client/);
