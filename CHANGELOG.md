@@ -7,6 +7,68 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-23
+
+Passkeys (WebAuthn) as a passwordless sign-in and second factor, a tamper-evident
+hash-chained audit log with `velith audit-verify`, and a warning mail to the old
+address on email change.
+
+### Added
+
+- Pure-Velith strict CBOR decoder `stdlib/cbor.vel`: definite lengths only,
+  65536-byte input cap, depth 8, 1024 items, 256 entries per array/map,
+  minimal integer encoding; rejects indefinite lengths, tags, floats, 64-bit
+  arguments, bad UTF-8, truncated and trailing input. Tested against known
+  vectors and malformed inputs.
+- `stdlib/webauthn.vel`: typed `WebAuthnError { kind, message }`;
+  `verify_registration` checks clientDataJSON type/challenge/origin,
+  attestationObject (`fmt` `none`, empty `attStmt`), authData RP ID hash,
+  UP/UV/AT flags, bounds, COSE EC2 P-256 ES256 key and credential id; returns
+  public credential data. `verify_assertion` checks clientDataJSON,
+  authenticatorData RP ID hash and flags, ES256 signature over
+  `authData || SHA-256(clientDataJSON)` and the sign counter rule (0+0 synced
+  passkeys allowed, otherwise strictly increasing). Other algorithms fail
+  with `unsupported_algorithm`.
+- Chat passkeys stored in locked atomic `<data>/passkeys.json` (public key,
+  credential id, sign counter, label, created, last used; no private keys).
+  Challenges are 32-byte single-use 5-minute tokens in the shared
+  `tokens.json` store (`webauthn_register`, `webauthn_login`), bound to account
+  and ceremony.
+- Routes on both plain and HTTPS tables: `GET /account/passkeys`, `POST
+  /account/passkeys/register-options`, `register-finish`, `delete` (CSRF,
+  Origin, verified email, recent 15-minute session); `GET /login/passkey`,
+  `POST /login/passkey/options`, `finish` (typed username or usernameless,
+  Origin check); the `/login/2fa` code step offers "Use a passkey instead".
+  Deleting the last passkey warns clearly and audits `last=1`; all passkey
+  events audited. `/passkey.js` is an external progressive-enhancement script
+  with plain fallback messages; CSP unchanged (`script-src 'self'`).
+- Audit hash chain: every JSONL line now carries `prev` and `hash` = SHA-256
+  over the canonical entry without `hash` (fixed order `ts,event,actor,
+  target,detail,prev`); rotation carries the link from `.1` to the new current
+  file. New CLI `velith audit-verify [--data <dir>]` walks `.1` then current,
+  reports the first broken link or tampered entry and exits non-zero. The
+  `/admin/audit` note and docs state the honest limit: still local, tail
+  truncation not detectable.
+- Email-change warning: requesting a new address enqueues a mail to the old
+  address naming the requested new address and advising a password reset if it
+  was not the user; no tokens or secrets in that mail.
+
+### Tests and docs
+
+- `scripts/test_passkeys.mjs` (157 checks): CBOR vectors, software P-256
+  authenticator with real attestations/assertions, good registration and
+  passwordless/2FA passkey sign-in, negatives (wrong/replayed challenge, wrong
+  origin, wrong RP ID, bad signature, downgraded flags, counter regression,
+  unknown credential, tampered CBOR, unsupported algorithm, duplicate
+  credential, stale session, unverified email), last-passkey warning,
+  old-address warning without secrets, `velith audit-verify` intact, rotated,
+  tampered, broken-link and missing cases. New `scripts/test_2fa.mjs` check
+  allows only the external `/passkey.js`.
+- Docs: passkey and audit-chain sections plus updated honest tables on
+  `docs/auth.html`, `docs/ops.html`, `docs/email.html`; spec chapter 29 with
+  mirror and README rows; DECISIONS D-0089..D-0093; `compiler/tests/v053.test.ts`;
+  version 0.53.0.
+
 ## [0.52.0] - 2026-12-23
 
 Hardening release for the chat server: verified-email gate, breached-password

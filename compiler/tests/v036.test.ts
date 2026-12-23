@@ -88,7 +88,7 @@ test("v0.36 X25519, AES-GCM, HKDF and PBKDF2 agree with published vectors on nat
 
 test("v0.36 crypto docs, phone wrap guard, version and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.52.0");
+  assert.equal(pkg.version, "0.53.0");
   const html = read("docs/crypto.html");
   for (const needle of [
     "v0.39.0",

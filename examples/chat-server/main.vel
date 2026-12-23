@@ -63,6 +63,7 @@ import std::qr as qr
 import std::smtp as smtp
 import std::crypto as c
 import std::time as time
+import std::webauthn as webauthn
 
 struct ChatMessage {
     id: Int,
@@ -122,6 +123,16 @@ struct EmailToken {
     username: String,
     email: String,
     expires_at: Int,
+}
+
+struct Passkey {
+    username: String,
+    cred_id: String,
+    public_key: String,
+    sign_count: Int,
+    label: String,
+    created_at: Int,
+    last_used_at: Int,
 }
 
 struct MailJob {
@@ -198,6 +209,7 @@ struct ChatState {
     breach_api_trust: List<String>,
     breach_timeout_ms: List<Int>,
     allow_unverified_chat: List<Bool>,
+    passkeys_path: List<String>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -3303,7 +3315,7 @@ fn admin_audit_get(request: http::Request, state: ChatState) -> http::Response {
         Result::Err(_) => SessionView { username: "", csrf: "" },
     }
     let events = audit_tail(state, 100)
-    var body = "<p class=\"note\">Last 100 events from the local audit file audit.jsonl. This file is local and can be edited by whoever has the file, so it is not tamper-evident. Passwords, tokens and message bodies are not written here.</p>\n<ul class=\"admin-list\">"
+    var body = "<p class=\"note\">Last 100 events from the local audit file audit.jsonl. The log is still a local file, but each entry carries a SHA-256 hash chain: editing or removing an entry breaks the next link, and <code>velith audit-verify --data &lt;dir&gt;</code> reports the first broken link. It is still local and not tamper-evident against truncation of the tail: a holder of the file can still truncate the tail or cut off the end of the log. Passwords, tokens and message bodies are not written here.</p>\n<ul class=\"admin-list\">"
     var i = 0
     while i < len(events) {
         let e = events[i]
@@ -3702,7 +3714,7 @@ fn account_page(state: ChatState, account: String, csrf: String, message: String
     page = replace(
         page,
         "<p>Rooms:",
-        "<p><a href=\"/account/2fa\">Two-factor authentication</a> · <a href=\"/account/sessions\">Sessions</a></p><p>Rooms:",
+        "<p><a href=\"/account/2fa\">Two-factor authentication</a> · <a href=\"/account/passkeys\">Passkeys</a> · <a href=\"/account/sessions\">Sessions</a></p><p>Rooms:",
     )
     page = replace(page, "@@ROOMS@@", account_rooms_html(state, account))
     page = replace(page, "@@RECENT@@", account_recent_html(state, account))
@@ -3865,16 +3877,954 @@ fn audit_lock(state: ChatState) -> Result<Int, String> {
     return io::lock_file(state.audit_path[0] + ".lock", 2000)
 }
 
-/// Append one audit event. The log is a local file; it is not tamper-evident.
+// ---- passkeys (WebAuthn, v0.53) -------------------------------------------------
+// Stored in a locked, atomically replaced <data>/passkeys.json. Only public
+// data is kept: credential id, COSE public key, sign counter, label, created
+// and last-used times. Private keys never leave the authenticator.
+fn passkeys_lock(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.passkeys_path[0] + ".lock", 2000)
+}
+
+fn passkeys_json(items: List<Passkey>) -> String {
+    var arr = json::array
+    var i = 0
+    while i < len(items) {
+        let p = items[i]
+        var item = json::set(json::object, "username", json::string(p.username))
+        item = json::set(item, "cred_id", json::string(p.cred_id))
+        item = json::set(item, "public_key", json::string(p.public_key))
+        item = json::set(item, "sign_count", json::integer(p.sign_count))
+        item = json::set(item, "label", json::string(p.label))
+        item = json::set(item, "created_at", json::integer(p.created_at))
+        item = json::set(item, "last_used_at", json::integer(p.last_used_at))
+        arr = json::array_push(arr, item)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(1))
+    let full = json::set(doc, "passkeys", arr)
+    return json::serialize(full) + "\n"
+}
+
+fn passkeys_save_unlocked(state: ChatState, items: List<Passkey>) -> Result<Bool, String> {
+    io::make_dir(state.data_dir)
+    let path = state.passkeys_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, passkeys_json(items))
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    return Result::Ok(true)
+}
+
+fn passkeys_load_unlocked(state: ChatState) -> Result<List<Passkey>, String> {
+    let path = state.passkeys_path[0]
+    if !io::file_exists(path) {
+        return Result::Ok([])
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    let parsed = json::parse_text(read.unwrap_or(""))
+    if parsed.is_err() {
+        return Result::Err("passkeys.json is not valid JSON")
+    }
+    let value = parsed.unwrap_or(json::null_value)
+    let rows = json_items(value, "passkeys")
+    var out: List<Passkey> = []
+    var i = 0
+    while i < len(rows) {
+        let username = json_string_field(rows[i], "username")
+        let cred_id = json_string_field(rows[i], "cred_id")
+        let public_key = json_string_field(rows[i], "public_key")
+        if len(username) > 0 && len(cred_id) > 0 && len(public_key) > 0 {
+            push(
+                out,
+                Passkey {
+                    username: username,
+                    cred_id: cred_id,
+                    public_key: public_key,
+                    sign_count: json_int_field(rows[i], "sign_count"),
+                    label: json_string_field(rows[i], "label"),
+                    created_at: json_int_field(rows[i], "created_at"),
+                    last_used_at: json_int_field(rows[i], "last_used_at"),
+                },
+            )
+        }
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn passkeys_list(state: ChatState) -> List<Passkey> {
+    let locked = passkeys_lock(state)
+    if locked.is_err() {
+        return []
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = passkeys_load_unlocked(state)
+    io::unlock_file(fd)
+    if loaded.is_err() {
+        return []
+    }
+    return loaded.unwrap_or([])
+}
+
+fn passkey_find(items: List<Passkey>, cred_id: String) -> Int {
+    var i = 0
+    while i < len(items) {
+        if items[i].cred_id == cred_id {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn passkey_find_user(items: List<Passkey>, username: String, cred_id: String) -> Int {
+    var i = 0
+    while i < len(items) {
+        if items[i].username == username && items[i].cred_id == cred_id {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn passkey_count_user(items: List<Passkey>, username: String) -> Int {
+    var count = 0
+    var i = 0
+    while i < len(items) {
+        if items[i].username == username {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    return count
+}
+
+fn passkey_short_cred(cred_id: String) -> String {
+    if len(cred_id) > 10 {
+        return slice(cred_id, 0, 10) + "..."
+    }
+    return cred_id
+}
+
+/// True when the session's stored last_seen is within window_ms. Call before
+/// current_session/store_lookup, because that refreshes last_seen.
+fn session_recent(state: ChatState, token: String, window_ms: Int) -> Bool {
+    if len(token) < 32 || len(token) > 128 {
+        return false
+    }
+    let now = time::now_ms
+    let sid = auth::session_id(token)
+    if !state.persist {
+        var i = 0
+        while i < len(state.sessions.entries) {
+            let s = state.sessions.entries[i]
+            if s.id == sid {
+                return s.last_seen <= now && now - s.last_seen <= window_ms
+            }
+            i = i + 1
+        }
+        return false
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    var recent = false
+    if read.is_ok() {
+        let store = read.unwrap_or(auth::default_session_store)
+        var i = 0
+        while i < len(store.entries) {
+            let s = store.entries[i]
+            if s.id == sid {
+                recent = s.last_seen <= now && now - s.last_seen <= window_ms
+            }
+            i = i + 1
+        }
+    }
+    io::unlock_file(fd)
+    return recent
+}
+
+fn passkey_rp_id(request: http::Request) -> String {
+    let host = lower(trim(request.header("host")))
+    var cut = -1
+    var i = 0
+    while i < len(host) {
+        if byte_at(host, i) == 58 {
+            cut = i
+            i = len(host)
+            continue
+        }
+        i = i + 1
+    }
+    if cut > 0 {
+        return slice(host, 0, cut)
+    }
+    return host
+}
+
+fn passkey_origin(state: ChatState, request: http::Request) -> String {
+    let host = lower(trim(request.header("host")))
+    let scheme = if request_is_https(state, request) { "https" } else { "http" }
+    return scheme + "://" + host
+}
+
+fn passkey_json_error(status: Int, message: String) -> http::Response {
+    let obj = json::set(json::object, "ok", json::boolean(false))
+    let full = json::set(obj, "error", json::string(message))
+    return http::json_response(status, full)
+}
+
+fn passkey_allow_credentials(items: List<Passkey>) -> json::Json {
+    var arr = json::array
+    var i = 0
+    while i < len(items) {
+        var item = json::set(json::object, "type", json::string("public-key"))
+        item = json::set(item, "id", json::string(items[i].cred_id))
+        arr = json::array_push(arr, item)
+        i = i + 1
+    }
+    return arr
+}
+
+fn passkeys_for_user(items: List<Passkey>, username: String) -> List<Passkey> {
+    var out: List<Passkey> = []
+    var i = 0
+    while i < len(items) {
+        if items[i].username == username {
+            push(out, items[i])
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn account_passkeys_html(state: ChatState, username: String, csrf: String) -> String {
+    let items = passkeys_list(state)
+    var out = ""
+    var i = 0
+    while i < len(items) {
+        let p = items[i]
+        if p.username == username {
+            let last = if p.last_used_at > 0 { from_int(p.last_used_at) } else { "never" }
+            let label = if len(p.label) > 0 { p.label } else { "Passkey" }
+            out = out + "<li class=\"admin-item\"><b>" + http::escape_html(label) +
+                "</b> · credential <code>" +
+                http::escape_html(passkey_short_cred(p.cred_id)) +
+                "</code> · created " +
+                from_int(p.created_at) +
+                " · last used " +
+                last +
+                " · sign count " +
+                from_int(p.sign_count) +
+                http::csrf_field("csrf_token", csrf) +
+                "<input type=\"hidden\" name=\"cred_id\" value=\"" +
+                http::escape_html(p.cred_id) +
+                "\"><button type=\"submit\" class=\"danger\">Delete</button></form></li>"
+        }
+        i = i + 1
+    }
+    if len(out) == 0 {
+        return "<li class=\"admin-item\">No passkeys registered yet.</li>"
+    }
+    return out
+}
+
+fn account_passkeys_response(
+    state: ChatState,
+    username: String,
+    csrf: String,
+    status: Int,
+    message: String,
+) -> http::Response {
+    var page = account_passkeys_template()
+    page = replace(page, "@@USERNAME@@", http::escape_html(username))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
+    page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@PASSKEYS@@", account_passkeys_html(state, username, csrf))
+    return http::with_header(
+        http::response(status, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+}
+
+fn account_passkeys_get(request: http::Request, state: ChatState) -> http::Response {
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    return account_passkeys_response(state, view.username, view.csrf, 200, "")
+}
+
+fn account_passkey_options_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "passkey registration options")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => passkey_json_error(400, "bad form"),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "passkey registration options")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => passkey_json_error(403, "request blocked"),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let recent = session_recent(state, token, 900000)
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return passkey_json_error(401, "Sign in first.")
+    }
+    if !recent {
+        return passkey_json_error(
+            403,
+            "Adding a passkey needs a recent sign-in. Log in again and retry.",
+        )
+    }
+    if !account_is_verified(state, view.username) {
+        return passkey_json_error(403, "Verify your email address before adding a passkey.")
+    }
+    let now = time::now_ms
+    let issued = token_issue(state, "webauthn_register", view.username, "", 300000, now)
+    if issued.is_err() {
+        let error = match issued {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: passkey register challenge failed: " + error)
+        return passkey_json_error(503, "Could not create a passkey challenge. Try again shortly.")
+    }
+    let challenge = issued.unwrap_or("")
+    let own = passkeys_for_user(passkeys_list(state), view.username)
+    let rp_id = passkey_rp_id(request)
+    let rp = json::set(json::object, "name", json::string("Velith Chat"))
+    let rp_full = json::set(rp, "id", json::string(rp_id))
+    let user = json::set(
+        json::object,
+        "id",
+        json::string(webauthn::webauthn_b64url_encode(c::bytes_from_string(view.username))),
+    )
+    let user_full = json::set(user, "name", json::string(view.username))
+    let user_display = json::set(user_full, "displayName", json::string(view.username))
+    let param = json::set(json::object, "type", json::string("public-key"))
+    let param_alg = json::set(param, "alg", json::integer(-7))
+    let params = json::array_push(json::array, param_alg)
+    let selection = json::set(json::object, "residentKey", json::string("preferred"))
+    let selection_uv = json::set(selection, "userVerification", json::string("required"))
+    var out = json::set(json::object, "challenge", json::string(challenge))
+    out = json::set(out, "rp", rp_full)
+    out = json::set(out, "user", user_display)
+    out = json::set(out, "pubKeyCredParams", params)
+    out = json::set(out, "timeout", json::integer(300000))
+    out = json::set(out, "attestation", json::string("none"))
+    out = json::set(out, "authenticatorSelection", selection_uv)
+    out = json::set(out, "excludeCredentials", passkey_allow_credentials(own))
+    return http::json_response(200, out)
+}
+
+fn account_passkey_register_finish_post(
+    request: http::Request,
+    state: ChatState,
+) -> http::Response {
+    let parsed = form_or_error(request, state, 32768, "passkey registration finish")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => passkey_json_error(400, "bad form"),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "passkey registration finish")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => passkey_json_error(403, "request blocked"),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let recent = session_recent(state, token, 900000)
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return passkey_json_error(401, "Sign in first.")
+    }
+    if !recent {
+        return passkey_json_error(
+            403,
+            "Adding a passkey needs a recent sign-in. Log in again and retry.",
+        )
+    }
+    if !account_is_verified(state, view.username) {
+        return passkey_json_error(403, "Verify your email address before adding a passkey.")
+    }
+    if form.count("payload") != 1 {
+        return passkey_json_error(400, "Passkey registration payload is missing.")
+    }
+    let parsed_payload = json::parse_text(form.first("payload"))
+    if parsed_payload.is_err() {
+        return passkey_json_error(400, "Passkey registration payload is not valid JSON.")
+    }
+    let payload = parsed_payload.unwrap_or(json::null_value)
+    let id = json_string_field(payload, "id")
+    let challenge = json_string_field(payload, "challenge")
+    let client_b64 = json_string_field(payload, "clientDataJSON")
+    let att_b64 = json_string_field(payload, "attestationObject")
+    if len(id) == 0 || len(challenge) < 32 || len(client_b64) == 0 || len(att_b64) == 0 {
+        return passkey_json_error(400, "Passkey registration payload is incomplete.")
+    }
+    let id_bytes_res = webauthn::webauthn_b64url_decode(id)
+    let client_res = webauthn::webauthn_b64url_decode(client_b64)
+    let att_res = webauthn::webauthn_b64url_decode(att_b64)
+    if id_bytes_res.is_err() || client_res.is_err() || att_res.is_err() {
+        return passkey_json_error(400, "Passkey registration contains invalid base64url.")
+    }
+    let client_bytes = client_res.unwrap_or([])
+    let att_bytes = att_res.unwrap_or([])
+    let now = time::now_ms
+    let consumed = token_consume(state, challenge, "webauthn_register", now)
+    if consumed.is_err() {
+        audit_write(
+            state,
+            "passkey_register_failed",
+            view.username,
+            view.username,
+            "reason=bad_challenge",
+        )
+        return passkey_json_error(400, "Challenge is invalid, expired or already used.")
+    }
+    let tok = match consumed {
+        Result::Ok(value) => value,
+        Result::Err(_) => token_empty(),
+    }
+    if tok.username != view.username {
+        audit_write(
+            state,
+            "passkey_register_failed",
+            view.username,
+            view.username,
+            "reason=wrong_account",
+        )
+        return passkey_json_error(400, "Challenge belongs to another account.")
+    }
+    let verified = webauthn::verify_registration(
+        client_bytes,
+        att_bytes,
+        challenge,
+        passkey_origin(state, request),
+        passkey_rp_id(request),
+    )
+    if verified.is_err() {
+        let error = match verified {
+            Result::Ok(_) => "",
+            Result::Err(e) => webauthn::webauthn_error_text(e),
+        }
+        print("chat: passkey registration refused user=" + view.username + " reason=" + error)
+        audit_write(
+            state,
+            "passkey_register_failed",
+            view.username,
+            view.username,
+            "reason=" + error,
+        )
+        return passkey_json_error(400, error)
+    }
+    let reg = match verified {
+        Result::Ok(value) => value,
+        Result::Err(_) => webauthn::RegistrationResult {
+            cred_id: "",
+            public_key: "",
+            sign_count: 0,
+            aaguid: "",
+            fmt: "",
+        },
+    }
+    if id != reg.cred_id {
+        audit_write(
+            state,
+            "passkey_register_failed",
+            view.username,
+            view.username,
+            "reason=credential_id_mismatch",
+        )
+        return passkey_json_error(400, "Credential id does not match the attestation.")
+    }
+    var label = "Passkey"
+    if form.count("label") == 1 {
+        let raw_label = trim(form.first("label"))
+        if len(raw_label) > 0 {
+            if len(raw_label) > 64 {
+                label = slice(raw_label, 0, 64)
+            } else {
+                label = raw_label
+            }
+        }
+    }
+    let locked = passkeys_lock(state)
+    if locked.is_err() {
+        return passkey_json_error(503, "Passkey store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = passkeys_load_unlocked(state)
+    if loaded.is_err() {
+        io::unlock_file(fd)
+        return passkey_json_error(500, "Passkey store could not be read.")
+    }
+    var items = loaded.unwrap_or([])
+    if passkey_find(items, reg.cred_id) >= 0 {
+        io::unlock_file(fd)
+        audit_write(
+            state,
+            "passkey_register_failed",
+            view.username,
+            view.username,
+            "reason=duplicate_credential",
+        )
+        return passkey_json_error(409, "That passkey is already registered.")
+    }
+    push(
+        items,
+        Passkey {
+            username: view.username,
+            cred_id: reg.cred_id,
+            public_key: reg.public_key,
+            sign_count: reg.sign_count,
+            label: label,
+            created_at: now,
+            last_used_at: 0,
+        },
+    )
+    let saved = passkeys_save_unlocked(state, items)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: passkey save failed user=" + view.username)
+        return passkey_json_error(500, "The passkey could not be saved.")
+    }
+    print(
+        "chat: passkey registered user=" + view.username + " label=" + label + " count=" +
+            from_int(passkey_count_user(items, view.username)),
+    )
+    audit_write(
+        state,
+        "passkey_registered",
+        view.username,
+        view.username,
+        "label=" + label + " cred=" + passkey_short_cred(reg.cred_id),
+    )
+    let out = json::set(json::object, "ok", json::boolean(true))
+    let out_full = json::set(out, "redirect", json::string("/account/passkeys"))
+    return http::json_response(200, out_full)
+}
+
+fn account_passkey_delete_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "delete passkey")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "delete passkey")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let recent = session_recent(state, token, 900000)
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    if !recent {
+        return message_response(
+            403,
+            "Recent sign-in needed",
+            "Deleting a passkey needs a recent sign-in. Log in again and retry.",
+        )
+    }
+    if !account_is_verified(state, view.username) {
+        return message_response(
+            403,
+            "Verify your email",
+            "Verify your email address before deleting a passkey.",
+        )
+    }
+    if form.count("cred_id") != 1 {
+        return message_response(400, "Delete passkey", "A credential id is needed.")
+    }
+    let cred_id = trim(form.first("cred_id"))
+    let locked = passkeys_lock(state)
+    if locked.is_err() {
+        return message_response(503, "Busy", "The passkey store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = passkeys_load_unlocked(state)
+    if loaded.is_err() {
+        io::unlock_file(fd)
+        return message_response(500, "Delete passkey", "The passkey store could not be read.")
+    }
+    var items = loaded.unwrap_or([])
+    let idx = passkey_find_user(items, view.username, cred_id)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return message_response(
+            404,
+            "No such passkey",
+            "That passkey is not registered to this account.",
+        )
+    }
+    let removed = items[idx]
+    remove_at(items, idx)
+    let remaining = passkey_count_user(items, view.username)
+    let saved = passkeys_save_unlocked(state, items)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: passkey delete save failed user=" + view.username)
+        return message_response(500, "Passkey not deleted", "The passkey store could not be saved.")
+    }
+    var message = "Passkey removed."
+    var warning = 0
+    if remaining == 0 {
+        warning = 1
+        message = "Passkey removed. This was your last passkey. If you have no verified email address or other sign-in method, you may not be able to recover this account."
+    }
+    print(
+        "chat: passkey deleted user=" + view.username + " remaining=" + from_int(remaining) +
+            " warning=" +
+            from_int(warning),
+    )
+    audit_write(
+        state,
+        "passkey_deleted",
+        view.username,
+        view.username,
+        "label=" + removed.label + " cred=" + passkey_short_cred(removed.cred_id) + " last=" +
+            from_int(warning),
+    )
+    return account_passkeys_response(state, view.username, view.csrf, 200, message)
+}
+
+fn login_passkey_get(request: http::Request, state: ChatState) -> http::Response {
+    let account = current_account(request, state)
+    if len(account) > 0 {
+        return redirect_response("/", "")
+    }
+    return form_page(request, state, login_passkey_template(), "", 200)
+}
+
+fn login_passkey_options_post(request: http::Request, state: ChatState) -> http::Response {
+    if !post_origin_matches(request) {
+        return passkey_json_error(
+            403,
+            "Cross-origin request blocked. Reload the page and try again.",
+        )
+    }
+    let parsed = form_or_error(request, state, 4096, "passkey login options")
+    if parsed.is_err() {
+        return passkey_json_error(400, "bad form")
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    var username = ""
+    if form.count("username") == 1 {
+        username = lower(trim(form.first("username")))
+    }
+    let now = time::now_ms
+    let issued = token_issue(state, "webauthn_login", username, "", 300000, now)
+    if issued.is_err() {
+        return passkey_json_error(503, "Could not create a passkey challenge. Try again shortly.")
+    }
+    let challenge = issued.unwrap_or("")
+    var allow: List<Passkey> = []
+    if len(username) > 0 {
+        allow = passkeys_for_user(passkeys_list(state), username)
+    }
+    var out = json::set(json::object, "challenge", json::string(challenge))
+    out = json::set(out, "rpId", json::string(passkey_rp_id(request)))
+    out = json::set(out, "timeout", json::integer(300000))
+    out = json::set(out, "userVerification", json::string("required"))
+    out = json::set(out, "allowCredentials", passkey_allow_credentials(allow))
+    return http::json_response(200, out)
+}
+
+fn login_passkey_finish_post(request: http::Request, state: ChatState) -> http::Response {
+    if !post_origin_matches(request) {
+        return passkey_json_error(
+            403,
+            "Cross-origin request blocked. Reload the page and try again.",
+        )
+    }
+    let parsed = form_or_error(request, state, 32768, "passkey login finish")
+    if parsed.is_err() {
+        return passkey_json_error(400, "bad form")
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    if form.count("payload") != 1 {
+        return passkey_json_error(400, "Passkey sign-in payload is missing.")
+    }
+    let parsed_payload = json::parse_text(form.first("payload"))
+    if parsed_payload.is_err() {
+        return passkey_json_error(400, "Passkey sign-in payload is not valid JSON.")
+    }
+    let payload = parsed_payload.unwrap_or(json::null_value)
+    let id = json_string_field(payload, "id")
+    let challenge = json_string_field(payload, "challenge")
+    let client_b64 = json_string_field(payload, "clientDataJSON")
+    let auth_b64 = json_string_field(payload, "authenticatorData")
+    let sig_b64 = json_string_field(payload, "signature")
+    if len(id) == 0 || len(challenge) < 32 || len(client_b64) == 0 || len(auth_b64) == 0 ||
+        len(sig_b64) == 0 {
+        return passkey_json_error(400, "Passkey sign-in payload is incomplete.")
+    }
+    let client_res = webauthn::webauthn_b64url_decode(client_b64)
+    let auth_res = webauthn::webauthn_b64url_decode(auth_b64)
+    let sig_res = webauthn::webauthn_b64url_decode(sig_b64)
+    if client_res.is_err() || auth_res.is_err() || sig_res.is_err() {
+        return passkey_json_error(400, "Passkey sign-in contains invalid base64url.")
+    }
+    let client_bytes = client_res.unwrap_or([])
+    let auth_bytes = auth_res.unwrap_or([])
+    let sig_bytes = sig_res.unwrap_or([])
+    let ip = short_ip(client_ip(request))
+    let now = time::now_ms
+    let consumed = token_consume(state, challenge, "webauthn_login", now)
+    if consumed.is_err() {
+        audit_write(state, "passkey_login_failed", "", "unknown", "reason=bad_challenge ip=" + ip)
+        return passkey_json_error(401, "Challenge is invalid, expired or already used.")
+    }
+    let tok = match consumed {
+        Result::Ok(value) => value,
+        Result::Err(_) => token_empty(),
+    }
+    let locked = passkeys_lock(state)
+    if locked.is_err() {
+        return passkey_json_error(503, "Passkey store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = passkeys_load_unlocked(state)
+    if loaded.is_err() {
+        io::unlock_file(fd)
+        return passkey_json_error(500, "Passkey store could not be read.")
+    }
+    var items = loaded.unwrap_or([])
+    let idx = passkey_find(items, id)
+    if idx < 0 {
+        io::unlock_file(fd)
+        audit_write(
+            state,
+            "passkey_login_failed",
+            tok.username,
+            "unknown",
+            "reason=unknown_credential ip=" + ip,
+        )
+        return passkey_json_error(401, "Unknown passkey credential.")
+    }
+    let cred = items[idx]
+    if len(tok.username) > 0 && cred.username != tok.username {
+        io::unlock_file(fd)
+        audit_write(
+            state,
+            "passkey_login_failed",
+            tok.username,
+            cred.username,
+            "reason=wrong_account ip=" + ip,
+        )
+        return passkey_json_error(401, "This passkey does not belong to that account.")
+    }
+    let pub_res = webauthn::webauthn_b64url_decode(cred.public_key)
+    if pub_res.is_err() {
+        io::unlock_file(fd)
+        audit_write(
+            state,
+            "passkey_login_failed",
+            cred.username,
+            cred.username,
+            "reason=bad_stored_key ip=" + ip,
+        )
+        return passkey_json_error(500, "Stored passkey key is invalid.")
+    }
+    let pub_bytes = pub_res.unwrap_or([])
+    let ignored_refresh = refresh_accounts(state)
+    let user_idx = account_index(state, cred.username)
+    if user_idx < 0 || state.accounts[user_idx].banned {
+        io::unlock_file(fd)
+        audit_write(
+            state,
+            "passkey_login_failed",
+            cred.username,
+            cred.username,
+            "reason=account_unavailable ip=" + ip,
+        )
+        return passkey_json_error(403, "This account cannot sign in.")
+    }
+    let verified = webauthn::verify_assertion(
+        auth_bytes,
+        client_bytes,
+        sig_bytes,
+        pub_bytes,
+        challenge,
+        passkey_origin(state, request),
+        passkey_rp_id(request),
+        cred.sign_count,
+    )
+    if verified.is_err() {
+        let error = match verified {
+            Result::Ok(_) => "",
+            Result::Err(e) => webauthn::webauthn_error_text(e),
+        }
+        io::unlock_file(fd)
+        print(
+            "chat: passkey login refused user=" + cred.username + " reason=" + error + " ip=" + ip,
+        )
+        audit_write(
+            state,
+            "passkey_login_failed",
+            cred.username,
+            cred.username,
+            "reason=" + error + " ip=" + ip,
+        )
+        return passkey_json_error(401, error)
+    }
+    let assertion = match verified {
+        Result::Ok(value) => value,
+        Result::Err(_) => webauthn::AssertionResult { sign_count: cred.sign_count },
+    }
+    remove_at(items, idx)
+    insert(
+        items,
+        idx,
+        Passkey {
+            username: cred.username,
+            cred_id: cred.cred_id,
+            public_key: cred.public_key,
+            sign_count: assertion.sign_count,
+            label: cred.label,
+            created_at: cred.created_at,
+            last_used_at: now,
+        },
+    )
+    let saved = passkeys_save_unlocked(state, items)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: passkey login counter save failed user=" + cred.username)
+        return passkey_json_error(500, "The passkey counter could not be saved.")
+    }
+    let pending_token = request.cookie("velith_2fa")
+    var mode = "passwordless"
+    if len(pending_token) > 0 {
+        let ignored_pending = store_destroy_session(state, pending_token)
+        mode = "passwordless_2fa_step"
+    }
+    let created_res = store_create_session_ua(state, cred.username, false, ua_family(request))
+    if created_res.is_err() {
+        let error = match created_res {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: passkey login session failed: " + error)
+        return passkey_json_error(503, "The server could not start a session. Try again shortly.")
+    }
+    let created = match created_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionCreated { token: "", csrf: "" },
+    }
+    rate_login_success(state, cred.username)
+    print("chat: passkey login ok user=" + cred.username + " mode=" + mode + " ip=" + ip)
+    audit_write(
+        state,
+        "passkey_login_success",
+        cred.username,
+        cred.username,
+        "mode=" + mode + " cred=" + passkey_short_cred(cred.cred_id) + " ip=" + ip,
+    )
+    audit_write(state, "login_success", cred.username, cred.username, "ip=" + ip + " 2fa=passkey")
+    let out = json::set(json::object, "ok", json::boolean(true))
+    let out_full = json::set(out, "redirect", json::string("/"))
+    var resp = http::json_response(200, out_full)
+    resp = http::with_cookie(
+        resp,
+        session_cookie_header(state, request, created.token, session_max_age()),
+    )
+    if len(pending_token) > 0 {
+        resp = clear_pending_cookie(state, request, resp)
+    }
+    return resp
+}
+
+fn audit_zero_hash() -> String {
+    return "0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+fn audit_last_hash_from_text(text: String) -> String {
+    let lines = split(text, "\n")
+    var last = audit_zero_hash()
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_ok() {
+                let value = parsed.unwrap_or(json::null_value)
+                let last_hash = json_string_field(value, "hash")
+                if len(last_hash) == 64 {
+                    last = last_hash
+                }
+            }
+        }
+        i = i + 1
+    }
+    return last
+}
+
+/// Append one audit event with a SHA-256 hash chain. Each line carries `prev`
+/// (the previous line's hash) and `hash` over the canonical entry without
+/// `hash`: ts, event, actor, target, detail, prev. Rotation keeps the chain:
+/// the first line of a fresh audit.jsonl links to the last line of audit.jsonl.1.
 fn audit_write(state: ChatState, event: String, actor: String, target: String, detail: String) {
     let now = time::now_ms
-    let obj = json::object
-    let with_ts = json::set(obj, "ts", json::integer(now))
-    let with_event = json::set(with_ts, "event", json::string(event))
-    let with_actor = json::set(with_event, "actor", json::string(actor))
-    let with_target = json::set(with_actor, "target", json::string(target))
-    let full = json::set(with_target, "detail", json::string(detail))
-    let line = json::serialize(full)
     let locked = audit_lock(state)
     if locked.is_err() {
         let error = match locked {
@@ -3886,10 +4836,12 @@ fn audit_write(state: ChatState, event: String, actor: String, target: String, d
     }
     let fd = locked.unwrap_or(-1)
     let path = state.audit_path[0]
+    var prev = audit_zero_hash()
     if io::file_exists(path) {
         let read = io::read_file(path)
         if read.is_ok() {
             let text = read.unwrap_or("")
+            prev = audit_last_hash_from_text(text)
             if len(text) >= state.audit_max_bytes[0] {
                 if io::file_exists(path + ".1") {
                     io::remove_file(path + ".1")
@@ -3901,6 +4853,15 @@ fn audit_write(state: ChatState, event: String, actor: String, target: String, d
             }
         }
     }
+    var canonical = json::set(json::object, "ts", json::integer(now))
+    canonical = json::set(canonical, "event", json::string(event))
+    canonical = json::set(canonical, "actor", json::string(actor))
+    canonical = json::set(canonical, "target", json::string(target))
+    canonical = json::set(canonical, "detail", json::string(detail))
+    canonical = json::set(canonical, "prev", json::string(prev))
+    let entry_hash = c::sha256_hex(json::serialize(canonical))
+    let full = json::set(canonical, "hash", json::string(entry_hash))
+    let line = json::serialize(full)
     io::append_file(path, line + "\n")
     io::unlock_file(fd)
 }
@@ -6053,6 +7014,22 @@ fn account_email_post(request: http::Request, state: ChatState) -> http::Respons
         view.username,
         "address=" + mask_email(new_email),
     )
+    let old_email = account.email
+    if len(old_email) > 0 {
+        let warning_body = "Hello " + view.username +
+            ",\n\nYour Velith email address was asked to be changed to " +
+            new_email +
+            ".\n\nIf this was not you, reset your password now and review your active sessions. No change takes effect until the new address is confirmed.\n"
+        let warned = send_mail(
+            state,
+            old_email,
+            "Your Velith email was asked to be changed",
+            warning_body,
+        )
+        if !warned {
+            print("chat: email change warning mail could not be queued user=" + view.username)
+        }
+    }
     let issued = token_issue(state, "verify", view.username, new_email, 86400000, time::now_ms)
     if issued.is_ok() {
         let token = issued.unwrap_or("")
@@ -8469,6 +9446,7 @@ fn main() {
         base_url: [base_url],
         email_tokens: [],
         tokens_path: [data_dir + "/tokens.json"],
+        passkeys_path: [data_dir + "/passkeys.json"],
         mailq_path: [data_dir + "/mailq.json"],
         audit_path: [data_dir + "/audit.jsonl"],
         mail_retry_base_ms: [
@@ -8669,6 +9647,35 @@ fn main() {
         )
         return finish_http(state, request, body)
     }
+    fn account_passkeys_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_passkeys_get(request, state))
+    }
+    fn account_passkey_options_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_passkey_options_post(request, state))
+    }
+    fn account_passkey_register_finish_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_passkey_register_finish_post(request, state))
+    }
+    fn account_passkey_delete_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_passkey_delete_post(request, state))
+    }
+    fn login_passkey_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, login_passkey_get(request, state))
+    }
+    fn login_passkey_options_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, login_passkey_options_post(request, state))
+    }
+    fn login_passkey_finish_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, login_passkey_finish_post(request, state))
+    }
+    fn passkey_js_page(request: http::Request) -> http::Response {
+        let body = http::with_header(
+            http::response(200, passkey_js()),
+            "content-type",
+            "application/javascript; charset=utf-8",
+        )
+        return finish_http(state, request, body)
+    }
     fn favicon_page(request: http::Request) -> http::Response {
         return finish_http(state, request, http::response(204, ""))
     }
@@ -8714,6 +9721,13 @@ fn main() {
         s.route("GET", "/login/2fa", login_2fa_page)
         s.route("POST", "/login/2fa", login_2fa_submit)
         s.route("GET", "/account/sessions", account_sessions_page_get)
+        s.route("GET", "/account/passkeys", account_passkeys_page)
+        s.route("POST", "/account/passkeys/register-options", account_passkey_options_submit)
+        s.route("POST", "/account/passkeys/register-finish", account_passkey_register_finish_submit)
+        s.route("POST", "/account/passkeys/delete", account_passkey_delete_submit)
+        s.route("GET", "/login/passkey", login_passkey_page)
+        s.route("POST", "/login/passkey/options", login_passkey_options_submit)
+        s.route("POST", "/login/passkey/finish", login_passkey_finish_submit)
         s.route("POST", "/account/sessions/revoke", account_sessions_revoke_submit)
         s.route("GET", "/admin", admin_page_get)
         s.route("POST", "/admin/ban", admin_ban_submit)
@@ -8727,6 +9741,7 @@ fn main() {
         s.route("POST", "/admin/role", admin_role_submit)
         s.route("GET", "/app.css", app_css_page)
         s.route("GET", "/app.js", app_js_page)
+        s.route("GET", "/passkey.js", passkey_js_page)
         s.route("GET", "/favicon.ico", favicon_page)
         s.route("GET", "/health", health_page)
         s.route("GET", "/healthz", healthz)
@@ -8778,6 +9793,13 @@ fn main() {
     s.route("GET", "/login/2fa", login_2fa_page)
     s.route("POST", "/login/2fa", login_2fa_submit)
     s.route("GET", "/account/sessions", account_sessions_page_get)
+    s.route("GET", "/account/passkeys", account_passkeys_page)
+    s.route("POST", "/account/passkeys/register-options", account_passkey_options_submit)
+    s.route("POST", "/account/passkeys/register-finish", account_passkey_register_finish_submit)
+    s.route("POST", "/account/passkeys/delete", account_passkey_delete_submit)
+    s.route("GET", "/login/passkey", login_passkey_page)
+    s.route("POST", "/login/passkey/options", login_passkey_options_submit)
+    s.route("POST", "/login/passkey/finish", login_passkey_finish_submit)
     s.route("POST", "/account/sessions/revoke", account_sessions_revoke_submit)
     s.route("GET", "/admin", admin_page_get)
     s.route("POST", "/admin/ban", admin_ban_submit)
@@ -8791,6 +9813,7 @@ fn main() {
     s.route("POST", "/admin/role", admin_role_submit)
     s.route("GET", "/app.css", app_css_page)
     s.route("GET", "/app.js", app_js_page)
+    s.route("GET", "/passkey.js", passkey_js_page)
     s.route("GET", "/favicon.ico", favicon_page)
     s.route("GET", "/health", health_page)
     s.route("GET", "/healthz", healthz)
@@ -8819,8 +9842,20 @@ fn ui_template() -> String {
     return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"chat\">\n<header><b>velith</b><small>chat-server · std/http + std/ws + std/auth</small><div class=\"acct\" id=\"acct\">@@ACCOUNT@@</div></header>\n<div class=\"wrap\">\n<aside>\n <div class=\"note\">Guests can read. <a href=\"/login\">Log in</a> or <a href=\"/signup\">sign up</a> to post. Room membership is saved with your account. Forms carry a per-session CSRF token; SameSite=Lax is a second layer, not a replacement for the token.</div>\n <div><label>Rooms</label><div class=\"rooms\" id=\"rooms\"></div></div>\n <button class=\"ghost\" id=\"reconnect\" type=\"button\">Reconnect</button>\n</aside>\n<main>\n <div id=\"status\">Connecting...</div>\n <div id=\"messages\" aria-live=\"polite\"></div>\n <form id=\"form\"><input id=\"text\" placeholder=\"Write a message...\" autocomplete=\"off\"><button type=\"submit\">Send</button></form>\n</main>\n</div>\n<script src=\"/app.js\" defer></script>\n</body>\n</html>\n"
 }
 
+fn account_passkeys_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Passkeys · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Passkeys: @@USERNAME@@</h1>\n <p>Passkeys (WebAuthn) let you sign in without a password, or use a passkey instead of a code at the two-factor step. The server stores only the public key, credential id and sign counter in passkeys.json; the private key stays in your device or password manager.</p>\n <p class=\"msg\" id=\"passkey-msg\">@@MESSAGE@@</p>\n <section>\n  <h2>Add a passkey</h2>\n  <form id=\"passkey-register-form\" method=\"post\" action=\"/account/passkeys/register-finish\">\n   @@CSRF@@\n   <label for=\"passkey-label\">Label (optional)</label>\n   <input id=\"passkey-label\" name=\"label\" maxlength=\"64\" placeholder=\"Laptop or phone\">\n   <input type=\"hidden\" name=\"payload\" value=\"\">\n   <button type=\"button\" data-passkey-register=\"/account/passkeys/register-options\" data-passkey-finish=\"/account/passkeys/register-finish\">Add passkey</button>\n  </form>\n  <p class=\"note\">Adding or deleting a passkey needs a recent sign-in (within 15 minutes) and a verified email address. Your browser will ask for your fingerprint, face, screen lock or security key.</p>\n </section>\n <section>\n  <h2>Your passkeys</h2>\n  <ul class=\"admin-list\">@@PASSKEYS@@</ul>\n  <p class=\"note\"><b>Careful:</b> deleting your last passkey can lock you out if you have no verified email address or another sign-in method. Password sign-in still works if you know your password; passkeys are a passwordless option and a second factor.</p>\n </section>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/account/2fa\">Two-factor authentication</a><a href=\"/\">Back to chat</a></div>\n</div>\n<script src=\"/passkey.js\" defer></script>\n</body>\n</html>\n"
+}
+
+fn login_passkey_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Passkey sign-in · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign in with a passkey</h1>\n <p>Leave the username empty to pick a passkey on this device (usernameless), or type your username to narrow the list.</p>\n <form id=\"passkey-login-form\" method=\"post\" action=\"/login/passkey/finish\">\n  @@CSRF@@\n  <label for=\"passkey-username\">Username (optional)</label>\n  <input id=\"passkey-username\" name=\"username\" maxlength=\"20\" autocomplete=\"username webauthn\">\n  <input type=\"hidden\" name=\"payload\" value=\"\">\n  <button type=\"button\" data-passkey-login=\"/login/passkey/options\" data-passkey-finish=\"/login/passkey/finish\">Use a passkey</button>\n </form>\n <p class=\"msg\" id=\"passkey-msg\">@@MESSAGE@@</p>\n <p class=\"note\">A passkey is bound to this site's origin and RP ID. If your browser does not support passkeys, use the normal login with your password and authenticator code.</p>\n <div class=\"links\"><a href=\"/login\">Password login</a><a href=\"/\">Back to chat</a></div>\n</div>\n<script src=\"/passkey.js\" defer></script>\n</body>\n</html>\n"
+}
+
+fn passkey_js() -> String {
+    return "(function()\{\n \"use strict\";\n function supported()\{ return !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create && navigator.credentials.get); \}\n function b64uToBuf(s)\{ var p=s.replace(/-/g,\"+\").replace(/_/g,\"/\"); while(p.length%4)\{p+=\"=\";\} var b=atob(p); var u=new Uint8Array(b.length); for(var i=0;i<b.length;i++)\{u[i]=b.charCodeAt(i);\} return u; \}\n function bufToB64u(buf)\{ var u=new Uint8Array(buf); var s=\"\"; for(var i=0;i<u.length;i++)\{s+=String.fromCharCode(u[i]);\} return btoa(s).replace(/\\+/g,\"-\").replace(/\\//g,\"_\").replace(/=+$/g,\"\"); \}\n function show(el,msg)\{ if(el)\{ el.textContent=msg; \} \}\n function errText(err)\{ return (err && err.message) ? err.message : String(err); \}\n function csrfOf(el)\{ var f=el.closest(\"form\"); if(!f)\{return \"\";\} var i=f.querySelector(\"input[name=csrf_token]\"); return i?i.value:\"\"; \}\n function post(url,params)\{ return fetch(url,\{method:\"POST\",credentials:\"same-origin\",headers:\{\"Content-Type\":\"application/x-www-form-urlencoded\"\},body:new URLSearchParams(params)\}).then(function(r)\{ return r.json().catch(function()\{return \{ok:false,error:\"Server returned \"+r.status\};\}).then(function(j)\{ return \{ok:r.ok && j.ok !== false,status:r.status,data:j\}; \}); \}); \}\n function register(btn)\{\n  var msg=document.getElementById(\"passkey-msg\"); var form=btn.closest(\"form\"); var label=form?form.querySelector(\"input[name=label]\"):null;\n  if(!supported())\{ show(msg,\"This browser does not support passkeys. Use a newer browser or keep using your password and authenticator code.\"); return; \}\n  var csrf=csrfOf(btn);\n  post(btn.getAttribute(\"data-passkey-register\"),\{csrf_token:csrf,label:label?label.value:\"\"\}).then(function(opts)\{\n   if(!opts.ok)\{ throw new Error(opts.data.error||\"Could not start passkey registration.\"); \}\n   var o=opts.data;\n   var publicKey=\{challenge:b64uToBuf(o.challenge),rp:\{name:o.rp.name,id:o.rp.id\},user:\{id:b64uToBuf(o.user.id),name:o.user.name,displayName:o.user.displayName\},pubKeyCredParams:o.pubKeyCredParams,timeout:o.timeout,attestation:o.attestation,authenticatorSelection:o.authenticatorSelection,excludeCredentials:(o.excludeCredentials||[]).map(function(c)\{return \{type:c.type,id:b64uToBuf(c.id)\};\})\};\n   return navigator.credentials.create(\{publicKey:publicKey\}).then(function(cred)\{\n    if(!cred)\{ throw new Error(\"Passkey creation was cancelled.\"); \}\n    var resp=cred.response;\n    var payload=\{id:cred.id,challenge:o.challenge,clientDataJSON:bufToB64u(resp.clientDataJSON),attestationObject:resp.attestationObject?bufToB64u(resp.attestationObject):\"\"\};\n    return post(btn.getAttribute(\"data-passkey-finish\"),\{csrf_token:csrf,label:label?label.value:\"\",payload:JSON.stringify(payload)\});\n   \});\n  \}).then(function(done)\{ if(!done.ok)\{ throw new Error(done.data.error||\"Registration failed.\"); \} window.location=done.data.redirect||\"/account/passkeys\"; \}).catch(function(err)\{ show(msg,errText(err)); \});\n \}\n function login(btn)\{\n  var msg=document.getElementById(\"passkey-msg\");\n  if(!supported())\{ show(msg,\"This browser does not support passkeys. Use your password and authenticator code instead.\"); return; \}\n  var user=btn.getAttribute(\"data-passkey-username\");\n  if(!user)\{ var inp=document.getElementById(\"passkey-username\")||document.querySelector(\"input[name=username]\"); user=inp?inp.value:\"\"; \}\n  post(btn.getAttribute(\"data-passkey-login\"),\{username:user||\"\"\}).then(function(opts)\{\n   if(!opts.ok)\{ throw new Error(opts.data.error||\"Could not start passkey sign-in.\"); \}\n   var o=opts.data;\n   var publicKey=\{challenge:b64uToBuf(o.challenge),rpId:o.rpId,timeout:o.timeout,userVerification:o.userVerification,allowCredentials:(o.allowCredentials||[]).map(function(c)\{return \{type:c.type,id:b64uToBuf(c.id)\};\})\};\n   return navigator.credentials.get(\{publicKey:publicKey\}).then(function(cred)\{\n    if(!cred)\{ throw new Error(\"Passkey sign-in was cancelled.\"); \}\n    var resp=cred.response;\n    var payload=\{id:cred.id,challenge:o.challenge,clientDataJSON:bufToB64u(resp.clientDataJSON),authenticatorData:bufToB64u(resp.authenticatorData),signature:bufToB64u(resp.signature)\};\n    return post(btn.getAttribute(\"data-passkey-finish\"),\{payload:JSON.stringify(payload)\});\n   \});\n  \}).then(function(done)\{ if(!done.ok)\{ throw new Error(done.data.error||\"Passkey sign-in failed.\"); \} window.location=done.data.redirect||\"/\"; \}).catch(function(err)\{ show(msg,errText(err)); \});\n \}\n function init()\{\n  var regs=document.querySelectorAll(\"[data-passkey-register]\");\n  for(var i=0;i<regs.length;i++)\{ regs[i].addEventListener(\"click\",function()\{ register(this); \}); \}\n  var logins=document.querySelectorAll(\"[data-passkey-login]\");\n  for(var j=0;j<logins.length;j++)\{ logins[j].addEventListener(\"click\",function()\{ login(this); \}); \}\n  if(!supported())\{ var m=document.getElementById(\"passkey-msg\"); if(m && !m.textContent)\{ m.textContent=\"Passkeys are not supported in this browser. Use your password, or your password and an authenticator code.\"; \} \}\n \}\n if(document.readyState===\"loading\")\{ document.addEventListener(\"DOMContentLoaded\",init); \} else \{ init(); \}\n\})();\n"
+}
+
 fn login_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"20\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Accounts are in users.json; sessions and CSRF tokens are in sessions.json.</p>\n <div class=\"links\"><a href=\"/forgot\">Forgot password?</a><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"20\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p><a href=\"/login/passkey\">Sign in with a passkey</a></p>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Accounts are in users.json; sessions and CSRF tokens are in sessions.json.</p>\n <div class=\"links\"><a href=\"/forgot\">Forgot password?</a><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn signup_template() -> String {
@@ -8832,7 +9867,7 @@ fn account_template() -> String {
 }
 
 fn twofa_login_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor code · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor code</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. Enter the 6-digit code from your authenticator app, or one of your single-use recovery codes.</p>\n <form method=\"post\" action=\"/login/2fa\">\n  @@CSRF@@\n  <label for=\"code\">Authenticator code or recovery code</label>\n  <input id=\"code\" name=\"code\" maxlength=\"32\" autocomplete=\"one-time-code\" autofocus required>\n  <button type=\"submit\">Verify and log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">This code step has its own short-lived session. It expires in 5 minutes. Wrong codes count toward the same login rate limits as a wrong password.</p>\n <div class=\"links\"><a href=\"/login\">Start over</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Two-factor code · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Two-factor code</h1>\n <p>Signed in as <b>@@USERNAME@@</b>. Enter the 6-digit code from your authenticator app, or one of your single-use recovery codes.</p>\n <form method=\"post\" action=\"/login/2fa\">\n  @@CSRF@@\n  <label for=\"code\">Authenticator code or recovery code</label>\n  <input id=\"code\" name=\"code\" maxlength=\"32\" autocomplete=\"one-time-code\" autofocus required>\n  <button type=\"submit\">Verify and log in</button>\n </form>\n <p><button type=\"button\" class=\"ghost\" data-passkey-login=\"/login/passkey/options\" data-passkey-finish=\"/login/passkey/finish\" data-passkey-username=\"@@USERNAME@@\">Use a passkey instead</button></p>\n <p class=\"msg\" id=\"passkey-msg\"></p>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">This code step has its own short-lived session. It expires in 5 minutes. Wrong codes count toward the same login rate limits as a wrong password. If you have a passkey, you can use it instead of a code.</p>\n <div class=\"links\"><a href=\"/login\">Start over</a><a href=\"/\">Back to chat</a></div>\n</div>\n<script src=\"/passkey.js\" defer></script>\n</body>\n</html>\n"
 }
 
 fn twofa_enroll_template() -> String {

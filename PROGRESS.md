@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.52.0).
+Last update: 2026-12-23 (v0.53.0).
 
 ## Current phase
 
@@ -131,6 +131,32 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.53.0: Passkeys, audit hash chain and email-change warning
+
+- **Passkeys (WebAuthn).** Pure-Velith strict CBOR decoder (`std/cbor`) and
+  ES256 P-256 verifier (`std/webauthn`) with typed errors; 32-byte single-use
+  challenges in the shared token store bound to account and ceremony;
+  public-only passkeys in locked atomic `passkeys.json`; account routes
+  `/account/passkeys` (list, register-options, register-finish, delete) with
+  CSRF, Origin, verified email and recent 15-minute session; passwordless
+  `/login/passkey` with typed username or usernameless; a "Use a passkey
+  instead" button on the 2FA code step; `/passkey.js` progressive
+  enhancement; deleting the last passkey warns clearly. ES256 only,
+  attestation `none`, counter rule with synced 0+0 accepted.
+- **Tamper-evident audit log.** Each JSONL entry carries `prev` and
+  `hash = SHA-256(canonical entry without hash)`; rotation links `.1` to the
+  current file; `velith audit-verify [--data <dir>]` reports the first broken
+  link or tampered entry with exit 1. Honest limit: local file, tail
+  truncation not detectable.
+- **Email-change warning.** A change request enqueues a warning mail to the
+  old address naming the new address and advising a password reset; no
+  tokens or secrets in it.
+- Tests: `scripts/test_passkeys.mjs` (157 checks: CBOR vectors, software
+  P-256 authenticator, HTTP registration/sign-in/2FA/delete, all negatives,
+  email warning, audit verify intact/rotated/tampered/broken/missing);
+  `compiler/tests/v053.test.ts`; docs `auth.html`/`ops.html`/`email.html`;
+  spec chapter 29 + mirror; DECISIONS D-0089..D-0093.
 
 ### v0.52.0: Hardening: verified gate, breach passwords, mail leases, bounces and request origin
 

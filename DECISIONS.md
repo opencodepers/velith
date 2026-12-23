@@ -3470,3 +3470,106 @@ Date: 2026-12-23. Status: accepted.
 
 Reason: the CLI admin list is the operator's root of trust and must not be
 demotable from the web page, and users need to see why a row has no form.
+
+## D-0089: Passkeys stored in locked passkeys.json and challenges in tokens.json
+
+Date: 2026-12-23. Status: accepted.
+
+- Passkeys live in a separate locked, atomically replaced
+  `<data>/passkeys.json` (`passkeys.json.lock`), not in `users.json`. Fields:
+  `username`, `cred_id`, `public_key` (COSE), `sign_count`, `label`,
+  `created_at`, `last_used_at`; no private key is stored. Keeping the public
+  credential store separate avoids threading a new field through every
+  `Account` copy constructor and keeps password records and passkey records
+  apart.
+- Registration and login challenges reuse the shared locked
+  `<data>/tokens.json` store as kinds `webauthn_register` and
+  `webauthn_login`. The raw challenge is the 32-byte random base64url token
+  from `auth::generate_token`; only its SHA-256 hash is stored; TTL is
+  5 minutes; `token_consume` under lock is single use; register challenges
+  bind to the signed-in username and login challenges bind to the typed
+  username or empty for usernameless.
+
+Reason: reuse the existing single-use, restart-safe, multi-process token
+store instead of inventing a second challenge store, and keep only public
+credential data on disk.
+
+## D-0090: ES256-only verification with attestation none and typed errors
+
+Date: 2026-12-23. Status: accepted.
+
+- `stdlib/webauthn.vel` accepts only ES256 (COSE kty 2, alg -7, crv 1, P-256)
+  and verifies the signature over `authenticatorData || SHA-256(clientDataJSON)`
+  with `std/sig`. Other algorithms are refused with `unsupported_algorithm`.
+  Attestation `fmt` must be `none` with an empty `attStmt`.
+- Registration requires UP=1, UV=1, AT=1; assertions require UP=1, UV=1,
+  AT=0. Origin and RP ID hash are checked (RP ID and origin derived from the
+  request Host and scheme). The signature counter must increase, except
+  `0 -> 0` is accepted for synced passkeys; repeats and regressions fail with
+  `counter_regression`.
+- Errors are typed `WebAuthnError { kind, message }` rather than plain
+  strings.
+
+Reason: P-256 ES256 is the baseline supported by the existing `std/sig`
+implementation, and refusing attestation formats avoids pretending to validate
+certificates or trust chains that are not implemented.
+
+## D-0091: Passkey routes, 2FA step, recent session and last-passkey warning
+
+Date: 2026-12-23. Status: accepted.
+
+- Routes: `/account/passkeys` GET list, POST `register-options`,
+  `register-finish`, `delete`; `/login/passkey` GET page, POST `options`,
+  `finish`. Account routes require CSRF, Origin/Referer when present, a
+  verified email address and a session whose stored `last_seen` is within
+  15 minutes (checked before the request refreshes it). Login routes check
+  Origin when present.
+- Passwordless login accepts an optional typed username (options return that
+  account's credentials) or an empty username (usernameless: empty list, the
+  authenticator discovers a resident credential, the server looks it up).
+  The 2FA code step offers a "Use a passkey instead" button running the same
+  login options/finish for the pending username and clearing the pending
+  cookie on success.
+- Deleting the last passkey is allowed but warns clearly that without a
+  verified email or other sign-in method the account may be unrecoverable;
+  audit `passkey_deleted` includes `last=1`. `/passkey.js` is an external
+  progressive-enhancement script with plain fallback messages.
+
+Reason: account credential changes need stronger-than-CSRF checks, and a
+passkey must work both passwordless and as a real second factor without
+removing password/TOTP recovery paths.
+
+## D-0092: Audit hash chain, rotation link and velith audit-verify
+
+Date: 2026-12-23. Status: accepted.
+
+- Each audit JSONL entry has fields in insertion order `ts, event, actor,
+  target, detail, prev, hash`. `prev` is the previous entry's hash or 64 zero
+  hex characters for the first entry; `hash` is
+  `SHA-256(canonical JSON without hash)` with the fixed field order
+  `ts,event,actor,target,detail,prev`. Rotation to `audit.jsonl.1` keeps the
+  chain: the next line's `prev` is the old file's last hash.
+- `velith audit-verify [--data <dir>]` walks `.1` then `audit.jsonl`, checks
+  shape, link and content hash, reports the first broken link or tampered
+  entry with file and line, and exits 1 on failure.
+- Honest limit: a holder of the file can still truncate the tail, and the
+  next rotation drops older history; edits, reordering or deletion of middle
+  entries break the chain. No remote anchor or signing key. `/admin/audit`
+  states this.
+
+Reason: catch quiet edits of local audit history without claiming a local
+file can resist its owner.
+
+## D-0093: Email-change warning to the old address
+
+Date: 2026-12-23. Status: accepted.
+
+- `POST /account/email` enqueues a warning mail to the old address through
+  the existing `send_mail` queue: subject "Your Velith email was asked to be
+  changed", body naming the requested new address and advising to reset the
+  password now if it was not the user. No tokens, links or secrets are in
+  that mail; the verification mail with the single-use link still goes to the
+  new address and the change takes effect only after confirmation.
+
+Reason: the mailbox owner should learn about a takeover attempt even when
+the attacker has the password.
