@@ -269,16 +269,18 @@ limits are in chapter 23.
   (`chat-bus/`), so two or more processes on one host and one data directory
   share rooms, history, deletes and live fan-out (chapter 32). Limits that
   remain: order is guaranteed only by the log `seq`, presence is local plus
-  the bus process files, the log has no automatic rotation, and the bus is a
+  the bus process files, log growth is bounded only by size rotation and
+  `velith chat-gc` (chapter 33), and the bus is a
   single-machine design, not shared storage across hosts (no NFS, no
   multi-host clustering).
 - Origin checking is a browser policy, not authentication. A non-browser
-  client can omit Origin. The chat example has accounts, session cookies,
-  per-session CSRF tokens, HTML escaping, lifecycle routes and a login rate
-  limit (chapter 23), but no email verification, no password reset or
-  recovery, no 2FA, no roles/moderation, no HTTPS enforcement beyond the TLS
-  flag/trusted proxy headers, no shared chat history, and the login limiter
-  is in memory per process and resets on restart.
+  client can omit Origin. The chat example now has accounts, session cookies,
+  per-session CSRF tokens, HTML escaping, email verification, password reset,
+  TOTP 2FA with recovery codes, passkeys, shared rate limits, admin
+  moderation, a local hash-chained audit log and shared multi-process chat
+  history (chapters 23, 24, 27, 32, 33). Still missing: no SMS fallback, no
+  remote audit anchor, no appeal flow, no HTTP/2, and HTTPS enforcement
+  beyond the TLS flag/trusted proxy headers is opt-in.
 - The generic `std/http` WebSocket server does not persist application
   messages; persistence is in the chat example.
 - `velith cert` still issues self-signed localhost certificates only; use

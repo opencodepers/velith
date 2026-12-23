@@ -164,8 +164,9 @@ stay in force.
   never logged.
 - New pages use the rail stylesheet `/app.css` only; no inline script or
   style attribute. The account page links to `/account/2fa`; the admin page
-  no longer claims there is no 2FA and still states no password reset, no
-  email verification, no appeal flow and no audit trail yet.
+  states current recovery paths (email verification, password reset, passkeys,
+  admin 2FA reset) and the true remaining limits (no appeal flow, no SMS
+  fallback, no remote audit anchor).
 
 ## Docs table squeeze fix and `check_site` rule
 
@@ -193,20 +194,21 @@ stay in force.
 
 ## Honest limits
 
-- **No email verification.** Anyone can claim any unused username; there is
-  no confirmation email.
-- **No password reset yet.** Recovery codes are the only way back in if the
-  authenticator is lost; if both the authenticator and recovery codes are
-  lost there is no self-service or admin reset path.
-- **The phone number and email story is still missing.** There is no phone or
-  email on accounts, no SMS/email fallback and no account recovery contact.
-- Passkeys/WebAuthn were added later in v0.53 (chapter 29); no "remember this device", no admin 2FA reset, no
-  2FA audit trail beyond log lines, and no breach-password check.
-- The TOTP secret must be readable on the server to verify codes, so it is
-  stored in `users.json`; a stolen `users.json` lets an attacker compute
-  current TOTP codes for enabled accounts. Argon2id makes offline password
-  guessing costly but does not encrypt the secret or protect weak/reused
-  passwords.
+The v0.49 limits below were superseded by later releases: email verification
+and password reset arrived in v0.50.0, encrypted TOTP secrets, admin 2FA reset
+and the audit hash chain in v0.51.0, and passkeys in v0.53.0 (chapters 26, 27
+and 29). Current limits that remain:
+
+- **No SMS fallback and no recovery phone number.** Recovery uses email
+  password reset, a passkey instead of a code, an unused recovery code or an
+  admin two-factor reset. There is no SMS or phone fallback and no account
+  recovery contact beyond those paths.
+- Passkeys/WebAuthn are optional; there is no "remember this device", and the
+  local audit log catches edits but not truncation of its tail.
+- The TOTP secret is stored encrypted (AES-256-GCM with a server key file) in
+  `users.json`; a stolen key file plus `users.json` still lets an attacker
+  compute current codes. Argon2id makes offline password guessing costly but
+  does not protect weak or reused passwords.
 - QR rendering allows byte mode only, ECC M, versions 1–9 (180 bytes); longer
   text is rejected. The chat otpauth URIs are far below that limit.
 - Wasm cannot run Argon2id or secret/recovery generation; those fail with

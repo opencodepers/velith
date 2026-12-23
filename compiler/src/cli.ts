@@ -22,6 +22,7 @@ import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
 import { generateDkimKey } from "./dkim_key.ts";
 import { runServe } from "./serve.ts";
 import { verifyAuditLog } from "./audit_verify.ts";
+import { runChatGc } from "./chat_gc.ts";
 
 const USAGE = `Velith compiler v${VERSION}
 
@@ -37,6 +38,8 @@ Usage:
                                                   Build a WebAssembly module
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
   velith audit-verify [--data <dir>]              Verify the audit log chain (default .velith-chat)
+  velith chat-gc --data <dir> [--retain-days N] [--max-bytes N] [--dry-run]
+                                                  Reclaim rotated chat logs that are not needed for replay
   velith dkim-key --domain <domain> [--selector velith] [--out <dir>] [--key <path>]
                 [--force]                         Write an Ed25519 DKIM key and print the DNS TXT record
                                                   Serve static files over HTTP or HTTPS (native only)
@@ -135,6 +138,9 @@ interface Options {
   tls: boolean;
   indexName?: string;
   auditDataDir?: string;
+  chatGcRetainDays?: number;
+  chatGcMaxBytes?: number;
+  chatGcDryRun: boolean;
   noIndex: boolean;
   gzip: boolean;
   logRequests: boolean;
@@ -146,7 +152,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, dkimDomain: undefined, dkimSelector: undefined };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcDryRun: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -168,6 +174,20 @@ function parseArgs(argv: string[]): Options {
       opts.auditDataDir = v;
     } else if (a.startsWith("--data=")) {
       opts.auditDataDir = a.slice("--data=".length);
+    } else if (a === "--retain-days") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--retain-days` needs a value", pos(), 13, "for example `--retain-days 30`");
+      opts.chatGcRetainDays = Number(v);
+    } else if (a.startsWith("--retain-days=")) {
+      opts.chatGcRetainDays = Number(a.slice("--retain-days=".length));
+    } else if (a === "--max-bytes") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--max-bytes` needs a value", pos(), 11, "for example `--max-bytes 16777216`");
+      opts.chatGcMaxBytes = Number(v);
+    } else if (a.startsWith("--max-bytes=")) {
+      opts.chatGcMaxBytes = Number(a.slice("--max-bytes=".length));
+    } else if (a === "--dry-run") {
+      opts.chatGcDryRun = true;
     }
     else if (a === "--wasm") opts.wasm = true;
     else if (a === "--no-wasm-fallback") opts.noWasmFallback = true;
@@ -342,7 +362,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "dkim-key"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "dkim-key", "chat-gc"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -366,6 +386,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "serve") return await runServeCommand(opts);
   if (opts.command === "audit-verify") return runAuditVerifyCommand(opts);
   if (opts.command === "dkim-key") return runDkimKeyCommand(opts);
+  if (opts.command === "chat-gc") return runChatGcCommand(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;
@@ -674,6 +695,27 @@ function runAuditVerifyCommand(opts: Options): number {
   const where = result.file !== undefined ? `${displayPath(result.file)}${result.line ? `:${result.line}` : ""}: ` : "";
   process.stderr.write(`audit-verify: ${where}${result.message}\n`);
   return 1;
+}
+
+function runChatGcCommand(opts: Options): number {
+  if (opts.paths.length > 0) {
+    return fail(err("E0405", "`velith chat-gc` takes no positional arguments", pos(), 13, "use `--data <dir>` and optional `--retain-days N`, `--max-bytes N`, `--dry-run`"), null);
+  }
+  if (opts.chatGcRetainDays !== undefined && (!Number.isFinite(opts.chatGcRetainDays) || opts.chatGcRetainDays < 0)) {
+    return fail(err("E0405", `invalid retain days \`${String(opts.chatGcRetainDays)}\``, pos(), 13, "use a whole number of days, 0 or more"), null);
+  }
+  if (opts.chatGcMaxBytes !== undefined && (!Number.isFinite(opts.chatGcMaxBytes) || opts.chatGcMaxBytes < 0)) {
+    return fail(err("E0405", `invalid max bytes \`${String(opts.chatGcMaxBytes)}\``, pos(), 11, "use a whole number of bytes, 0 or more"), null);
+  }
+  const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
+  const result = runChatGc({
+    dataDir,
+    retainDays: opts.chatGcRetainDays,
+    maxBytes: opts.chatGcMaxBytes,
+    dryRun: opts.chatGcDryRun,
+  });
+  for (const line of result.lines) process.stdout.write(line + "\n");
+  return result.exitCode;
 }
 
 function runDkimKeyCommand(opts: Options): number {

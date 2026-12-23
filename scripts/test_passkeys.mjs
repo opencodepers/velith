@@ -398,7 +398,7 @@ try {
   const al = await login(base, "alice", "correct horse battery", ip);
   check(al.status === 303 && al.session.startsWith("velith_session="), "alice logs in with password");
   const page = await getForm(base, "/account/passkeys", ip, al.session);
-  check(page.status === 200 && page.html.includes("Passkeys: alice") && page.html.includes("/passkey.js") && page.html.includes("No passkeys registered yet."), "passkeys page lists none and loads script");
+  check(page.status === 200 && page.html.includes("Passkeys: alice") && page.html.includes("/passkey.js") && page.html.includes("You have not added a passkey yet."), "passkeys page lists none and loads script");
   const accountPage = await getForm(base, "/account", ip, al.session);
   check(accountPage.status === 200 && accountPage.html.includes("/account/passkeys"), "account page links passkeys");
   const jsRes = await fetch(base + "/passkey.js");

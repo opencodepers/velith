@@ -7,6 +7,96 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-23
+
+Bounded chat-log growth, safe garbage collection, and a rendered-page guard
+against stale server claims. No dependency changes; `.github/workflows/` is
+untouched.
+
+### Added
+
+- **Size rotation of the chat log.** `--log-max-bytes <n>` (env
+  `VELITH_LOG_MAX_BYTES`, default 8388608 = 8 MiB). `append_chat_record`
+  holds `chat-log.jsonl.lock`, reads the highest `seq` from the active file or
+  newest rotation, and when `len(active) + len(line) > limit` renames the
+  active file to the next `chat-log.<n>.jsonl` and appends the record to a
+  fresh active file. Rotation and appends share one lock, so two processes
+  never rotate together, `seq` stays monotonic, and no append fails during
+  rotation; a failed rename logs and still appends to active. The server logs
+  `rotated chat log to <path> (<bytes> bytes)`.
+- **Replay across rotations.** Start reads the active log plus
+  `chat-log.<n>.jsonl` rotations from newest to oldest, records newest first
+  within each file, until each room has 200 live messages. `delete` targets
+  and `delete_user` events seen in newer files apply to older messages, so
+  deletes stay in force across a rotation boundary. Rotations alone are
+  replayed when the active file is absent; legacy `chat-state.json` migration
+  runs only when no log or rotation exists. Corrupt lines are skipped and
+  logged with the file and line.
+- **`velith chat-gc`.** New `compiler/src/chat_gc.ts` and CLI command
+  `velith chat-gc --data <dir> [--retain-days N] [--max-bytes N] [--dry-run]`.
+  It replays without each rotation and treats a rotation as needed when
+  removing it changes any room's last 200 live messages or room/name lists.
+  Policy: `--retain-days N` selects rotations older than N days (`0` selects
+  all), `--max-bytes N` selects oldest rotations until total rotation bytes fit
+  N, neither selects all. Dry run prints `would remove <name> (<bytes>
+  bytes)`; a real run prints `removed <name> (<bytes> bytes)`; summaries give
+  file counts and real `stat` byte totals. The active file is never removed
+  or edited. A selected rotation still needed is not deleted; gc prints
+  `refused: <name> (<bytes> bytes) is still needed ...` and exits non-zero
+  (1); removable selections in the same real run are still removed. Dry-run
+  reports the same refusal and changes nothing.
+- **Page-claim guard.** New `scripts/test_claims.mjs` (`test:claims`, in
+  `npm test`, **24 checks**) builds and starts a real chat server, renders 14
+  pages (public, account, 2FA setup and enrolled, recovery codes, passkeys,
+  sessions, admin, audit, mailq, suppression), and fails naming the page and
+  phrase when any banned phrase appears: `no email verification`, `no
+  password reset`, `no account recovery`, `no passkeys`, `no suppression
+  list`, `no DKIM signing`. It also checks chat-server source, CLI `--help`
+  and all docs HTML/spec files. `check_site` guards the same phrases in docs
+  and specs.
+
+### Changed
+
+- **False server-page claims rewritten.** The 2FA setup page, enrolled 2FA
+  page, passkeys page and admin page no longer say there is no email
+  verification, no password reset, no account recovery or no passkeys. They
+  state the current recovery paths (email verification, password reset by
+  email, passkey sign-in, passkey instead of a code, admin 2FA reset) and the
+  real limits (no SMS fallback, no appeal flow, no report queue, no remote
+  audit anchor; the local audit hash chain catches edits but not truncation of
+  the tail; the mail queue is not tamper-evident). The empty passkeys list
+  says `You have not added a passkey yet.` The stale chat-server header
+  comments were rewritten for v0.57.
+- **Docs and tracking.** `docs/chat.html` and `docs/deploy.html` now state
+  measured bytes per message, what 8 MiB buys, what rotation does to disk use
+  over time, and what gc can and cannot reclaim; `docs/auth.html` and
+  `docs/ws.html` limits updated; spec chapter 33 + mirror, spec README rows,
+  chapters 22/23/25 current claims rewritten; README/PROGRESS/TASKS; DECISIONS
+  D-0105 (size rotation and replay) and D-0106 (safe chat-gc); rebuilt
+  `docs/built-data.js`; version 0.57.0.
+- **Measured numbers (real runs).** Rotation test: 3 senders on 2 processes,
+  24 messages with 170-character text at `--log-max-bytes 1200` produced 5
+  rotation files and measured **270 bytes per message**; 8 MiB holds about
+  **31,000 such messages** before one rotation. gc fixture: **9,084 bytes**
+  removed from one unneeded rotation, **23,338 bytes** refused as needed.
+  `scripts/test_rotation.mjs` **35 checks** covers concurrent appends with 24
+  unique seqs/texts and no corrupt or lost records, replay after five
+  rotations in seq order, admin delete of the oldest message across a
+  rotation boundary, and gc dry-run/real/refusal with exact byte counts.
+
+### Limits
+
+- No time-based expiry and no automatic byte cap on the data directory; disk
+  use grows by about one rotation per full active log until gc or an operator
+  archives old rotations.
+- gc removes whole rotations only; it never edits records or the active file
+  and cannot reclaim deleted-message tombstones in kept rotations or rotations
+  still needed for replay. A real run can remove some rotations, refuse
+  needed ones, and still exit non-zero.
+- Existing limits remain: ordering only by log `seq`, no distributed presence
+  beyond bus process files, single-machine bus (no NFS, no multi-host), no
+  remote audit anchor, no SMS fallback, no HTTP/2.
+
 ## [0.56.0] - 2026-12-23
 
 Multi-process chat on one machine: shared append-only history, a file-backed

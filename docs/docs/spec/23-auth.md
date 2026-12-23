@@ -184,8 +184,9 @@ states plainly what is not protected.
   v0.56 `chat-log.jsonl` and `chat-bus/` share history and live fan-out
   between processes on one host (chapter 32), together with shared
   `sessions.json` and `users.json`. Limits remain: ordering only by log `seq`,
-  no presence beyond the bus process files, no automatic log rotation, and no
-  sharing across hosts or over NFS.
+  no presence beyond the bus process files, log growth bounded only by size
+  rotation and `velith chat-gc` (chapter 33), and no sharing across hosts or
+  over NFS.
 
 ## Account lifecycle in the chat server
 
@@ -232,17 +233,20 @@ change revokes posting on an open socket.
 
 ## What this still does NOT protect
 
-- **Email, recovery, 2FA:** no email verification, no password reset or
-  recovery, no second factor, no account recovery if a password is lost.
-- **Authorization and moderation:** v0.48 adds admin roles, ban/unban and
-  single-message deletion (chapter 24); there is still no room ownership, no
-  report queue, no appeal flow and no audit trail yet. Any signed-in user can
-  read all rooms.
+- **Email, recovery, 2FA:** email verification, password reset by email, TOTP
+  2FA with recovery codes, passkeys and admin 2FA reset exist. Remaining
+  limits: no SMS fallback, no remote audit anchor, passkey attestation is
+  `none` only, and clone detection follows the sign counter rule only.
+- **Authorization and moderation:** admin roles, ban/unban, single-message
+  deletion, role change and a local hash-chained audit log exist (chapters 24
+  and 27). There is still no room ownership, no report queue, no appeal flow,
+  and the local audit file can be truncated at the tail by its owner. Any
+  signed-in user can read all rooms.
 - **Message removal on delete:** deleting an account removes its messages from
   room history, but other users may already have copied or screenshotted them.
   Other users' messages are never deleted.
-- **Password hashing:** PBKDF2-HMAC-SHA256 210000 iterations is standard but
-  not memory-hard (Argon2id/scrypt resist GPUs better). A stolen `users.json`
+- **Password hashing:** Argon2id v1.3 is memory-hard; legacy PBKDF2 records
+  still verify and rehash on login. A stolen `users.json`
   allows offline guessing; weak or reused passwords fall first.
 - **Enumeration:** signup answers the same for free and taken names and login
   uses a dummy hash, but login timing is still approximate and the login
