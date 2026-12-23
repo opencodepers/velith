@@ -269,8 +269,8 @@ limits are in chapter 23.
   (`chat-bus/`), so two or more processes on one host and one data directory
   share rooms, history, deletes and live fan-out (chapter 32). Limits that
   remain: order is guaranteed only by the log `seq`, presence is local plus
-  the bus process files, log growth is bounded only by size rotation and
-  `velith chat-gc` (chapter 33), and the bus is a
+  the bus process files, log growth is bounded by size rotation, the server total budget and
+  retention (chapter 34) and `velith chat-gc` (chapter 33), and the bus is a
   single-machine design, not shared storage across hosts (no NFS, no
   multi-host clustering).
 - Origin checking is a browser policy, not authentication. A non-browser

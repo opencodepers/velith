@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.57.0).
+Last update: 2026-12-23 (v0.58.0).
 
 ## Current phase
 
@@ -131,6 +131,56 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.58.0: Server-enforced chat-log budget, retention, shared needed rule and deploy safety net
+
+- **Server budget and retention.** `--log-max-total-bytes` (env
+  `VELITH_LOG_MAX_TOTAL_BYTES`, default 512 MiB = 536870912, `0` disables)
+  bounds all `chat-log*.jsonl` files; `--log-retain-days` (env
+  `VELITH_LOG_RETAIN_DAYS`, default 0 off) drops rotations whose newest record
+  is older than N days when not needed. After each rotation and on a serve tick
+  at most every 30 s (both plain and TLS loops), the server removes the oldest
+  rotation that is not needed and passes retention, at most 8 files per pass,
+  stopping under budget or when nothing more can be removed. Every removal
+  prints path and real bytes and writes its own audit entry (`chat_log_gc`,
+  target path, bytes, reason, trigger). Needed refusal logs once per process.
+  Two processes take `chat-log.gc.lock` non-blocking so only one prunes and the
+  other skips silently. Over-budget still unmet logs a clear warning and keeps
+  serving. `/healthz` adds `chat_log_bytes`, `chat_log_rotations`,
+  `chat_log_budget_bytes`, `chat_log_budget_ok` and `chat_log_last_gc` (`time`,
+  `files`, `bytes`, `stopped`).
+- **One shared needed rule.** `examples/chat-server/chatlog.vel` is the single
+  source of truth for "is this rotation needed to rebuild every room's last
+  200 live messages". The server calls it before removal; TypeScript
+  `compiler/src/chat_gc.ts` mirrors it and adds `--max-total-bytes N` for the
+  scheduled safety net. `scripts/test_budget.mjs` compiles the Velith module
+  into a native probe and checks both implementations and expected answers on
+  8 crafted fixtures (no deletes, delete before/after/spanning boundary, many
+  rooms, room rename, name change only, zero live records).
+- **Tests and numbers.** New `scripts/test_budget.mjs` (`test:budget`, in
+  `npm test`, **88 checks**) starts real servers with small `--log-max-bytes`
+  and `--log-max-total-bytes`: several rotations, total bytes at or under
+  budget, only unneeded rotations removed, needed rotation and active kept, no
+  lost or duplicate seq, contiguous new seq, delete across a rotation boundary
+  after pruning and restart, exact bytes in log and audit entries, healthz
+  fields, needed refusal logged once across more rotations, retention keeping
+  recent and needed rotations, and two servers ticking at once where exactly
+  one prunes. Measured: server removed **13,884 bytes in 2 rotations** and
+  stayed at or under budget; 8 shared-rule fixtures; v0.57 rate still 270
+  bytes/message and 8 MiB about 31,000 messages. `test_rotation` remains 35
+  checks; retention in `chat-gc` now uses newest record `time`.
+- **Docs and tracking.** `docs/deploy.html` adds the server budget, exact
+  flag and `/healthz` meanings, systemd timer unit and cron line for
+  `velith chat-gc --data <dir> --max-total-bytes N`, and what happens if the
+  tick prunes slower than messages arrive; `docs/chat.html`, `docs/auth.html`,
+  `docs/ws.html`, spec chapters 22/23/32/33 updated; new spec chapter 34 +
+  mirror and index; README/PROGRESS/CHANGELOG/TASKS; DECISIONS D-0107 (server
+  budget/retention) and D-0108 (single rule + fixtures); `check_site` guards
+  stale "no byte cap enforced by the server" claims; rebuilt
+  `docs/built-data.js`; version 0.58.0. Honest limits: best-effort budget, not
+  a hard quota; never deletes active file or needed rotations; writes are not
+  blocked; at most 8 removals per pass and one tick per 30 s, so disk can stay
+  above budget; single-machine locks; no automatic deletion of needed history.
 
 ### v0.57.0: Log rotation, replay across rotations, safe chat-gc and page-claim guard
 

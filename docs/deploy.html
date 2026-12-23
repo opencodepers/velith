@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deploy a Velith server · nginx, systemd, Docker</title>
-  <meta name="description" content="Deploy an account-backed Velith chat server in v0.57.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
+  <meta name="description" content="Deploy an account-backed Velith chat server in v0.58.0: a VPS with nginx and systemd, or Docker, in three beginner paths. Real nginx, systemd and Dockerfile files in the repo, a captured transcript with Velith TLS, curl and wss, and honest UNVERIFIED rows and auth limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -68,7 +68,7 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Deploy · v0.57.0</p>
+      <p class="kicker">Docs / Deploy · v0.58.0</p>
       <h1 class="display">From your terminal <em>to a server.</em></h1>
       <p class="lead">This guide shows three real ways to run the Velith chat server (<code>examples/chat-server/main.vel</code>) outside your laptop: a VPS with nginx and systemd, just the systemd service, or a Docker container. Every config file is in the repository under <code>deploy/</code>. The chat binary serves accounts too: signup, login, logout, an account page (change password, log out everywhere, delete account) and per-room membership. Accounts and memberships are in <code>users.json</code>; sessions and CSRF tokens are in <code>sessions.json</code> behind a file lock; chat history is an append-only <code>chat-log.jsonl</code>, with a small <code>chat-bus/</code> directory for fan-out between processes on one machine. Every state-changing form carries a hidden CSRF token, and rendered usernames, messages and rooms are HTML-escaped. The transcript below was captured from a real run with a <code>velith cert</code> certificate, curl over TLS, and a <code>wss://</code> client. nginx and Docker are not installed in the capture environment, so those rows are marked UNVERIFIED. Before exposing accounts publicly, read <a href="auth.html">Accounts and auth</a>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a></p>
@@ -265,25 +265,72 @@ upstream velith_chat {
           <li><strong>Why this works without Redis:</strong> all processes are on one machine and share one local data directory. The append-only log and <code>chat-bus/</code> files are the shared memory; <code>flock</code> locks serialise appends, a single <code>seq</code> comes from the log under its lock, and processes read the bus from their own offsets. There is no separate daemon or dependency to install.</li>
           <li><strong>What survives what:</strong> a process crash or <code>SIGKILL</code> drops only its own sockets; the other processes keep serving. Its bus process file is pruned by the survivors. Clients reconnect to any process and get history replayed from <code>chat-log.jsonl</code>. A restarted process replays the log and rejoins the bus; it does not need to catch up from another process.</li>
           <li><strong>Health per process:</strong> <code>/healthz</code> is answered by whichever process nginx picks. It reports <code>pid</code>, <code>started_at</code>, <code>seq_read</code> (highest record sequence read), <code>connections</code> and the bus lock health. If another process holds <code>chat-bus/bus.lock</code> longer than the 50 ms probe, the response says <code>degraded</code> with the lock message, and returns to <code>ok</code> after release.</li>
-          <li><strong>What it still cannot do:</strong> no ordering guarantee stronger than the log <code>seq</code> (live frames do not carry it, so clients that need strict order must sort or reload history); no distributed presence beyond the bus process files (join/leave notices and the names list are local to each process); log growth is bounded only by size rotation into <code>chat-log.&lt;n&gt;.jsonl</code> at <code>--log-max-bytes</code> (default 8 MiB) and by <code>velith chat-gc</code> removing rotations that are not needed to rebuild any room's last 200 live messages; there is no time-based expiry, the active file is never deleted, and needed rotations are refused; and the bus is a single-machine design, not shared storage across hosts. Do not use NFS or run the same data directory on two machines. Per-room bus files are capped at 65536 bytes so one slow reader cannot grow them without limit; a very slow reader loses compacted old bus records.</li>
+          <li><strong>What it still cannot do:</strong> no ordering guarantee stronger than the log <code>seq</code> (live frames do not carry it, so clients that need strict order must sort or reload history); no distributed presence beyond the bus process files (join/leave notices and the names list are local to each process); log growth is bounded by size rotation into <code>chat-log.&lt;n&gt;.jsonl</code> at <code>--log-max-bytes</code> (default 8 MiB), by the server's own total budget <code>--log-max-total-bytes</code> (default 512 MiB, <code>0</code> disables) and optional <code>--log-retain-days</code>, and by <code>velith chat-gc --max-total-bytes N</code> removing rotations not needed to rebuild any room's last 200 live messages; the active file is never deleted and needed rotations are refused; the budget is best effort and can stay exceeded if all rotations are needed or writes outpace pruning; and the bus is a single-machine design, not shared storage across hosts. Do not use NFS or run the same data directory on two machines. Per-room bus files are capped at 65536 bytes so one slow reader cannot grow them without limit; a very slow reader loses compacted old bus records.</li>
         </ul>
       </section>
 
       <section class="tool-card" id="log-gc" aria-labelledby="log-gc-title">
         <div class="tool-head">
-          <span class="label" id="log-gc-title">Log rotation and chat-gc (v0.57)</span>
-          <span class="meta">--log-max-bytes 8 MiB default · velith chat-gc</span>
+          <span class="label" id="log-gc-title">Log rotation and chat-gc (v0.58)</span>
+          <span class="meta">8 MiB active · 512 MiB total budget · velith chat-gc</span>
         </div>
         <p class="app-hint">The active <code>chat-log.jsonl</code> rotates by size. Before an append would pass <code>--log-max-bytes</code> (default 8 MiB, env <code>VELITH_LOG_MAX_BYTES</code>), the writer takes <code>chat-log.jsonl.lock</code>, renames the active file to the next <code>chat-log.&lt;n&gt;.jsonl</code>, and appends the record to a fresh active file. Two processes cannot rotate at the same time because rotation happens under the same lock as appends, so <code>seq</code> keeps increasing and no append fails during rotation. On start the server replays the active file plus the newest rotations, newest first, until each room has its 200 live messages; deletes and account deletes stay in force across rotation boundaries. Measured from the real two-process rotation test (170-character messages, three senders, 24 messages, 5 rotation files): <strong>270 bytes per message</strong>, so 8 MiB holds about <strong>31,000 such messages</strong> before one rotation. Each rotation adds about 8 MiB of disk until old rotations are reclaimed.</p>
         <div class="code-block"><code>velith chat-gc --data /var/lib/velith-chat --dry-run
 velith chat-gc --data /var/lib/velith-chat --retain-days 30
-velith chat-gc --data /var/lib/velith-chat --max-bytes 16777216</code></div>
+velith chat-gc --data /var/lib/velith-chat --max-bytes 16777216
+velith chat-gc --data /var/lib/velith-chat --max-total-bytes 536870912 --dry-run</code></div>
         <ul class="app-notes">
-          <li><strong>What gc does:</strong> it reads the active log and all <code>chat-log.&lt;n&gt;.jsonl</code> rotations, works out which rotations are still needed to rebuild every room's last 200 live messages (including deletes that cross a rotation boundary), and selects candidates by policy: <code>--retain-days N</code> selects rotations older than N days, <code>--max-bytes N</code> selects oldest rotations until the rotation total fits N bytes, and with neither option it selects all rotations. It prints each file with its real byte size (<code>would remove ... (N bytes)</code> in dry-run, <code>removed ... (N bytes)</code> in a real run) and a summary with total removed bytes. In the test run gc removed <strong>9,084 bytes</strong> (one unneeded rotation) and refused <strong>23,338 bytes</strong> of still-needed rotations.</li>
+          <li><strong>What gc does:</strong> it reads the active log and all <code>chat-log.&lt;n&gt;.jsonl</code> rotations, works out which rotations are still needed to rebuild every room's last 200 live messages (including deletes that cross a rotation boundary), and selects candidates by policy: <code>--retain-days N</code> selects rotations older than N days, <code>--max-bytes N</code> selects oldest rotations until the rotation total fits N bytes, <code>--max-total-bytes N</code> selects oldest rotations until the active file plus the remaining rotations fit N bytes, and with none of these options it selects all rotations. It prints each file with its real byte size (<code>would remove ... (N bytes)</code> in dry-run, <code>removed ... (N bytes)</code> in a real run) and a summary with total removed bytes. In the test run gc removed <strong>9,084 bytes</strong> (one unneeded rotation) and refused <strong>23,338 bytes</strong> of still-needed rotations.</li>
           <li><strong>Refusal and exit code:</strong> gc never deletes a rotation that is still needed for replay and never deletes the active file. If a selected rotation is still needed, it prints <code>refused: chat-log.&lt;n&gt;.jsonl (N bytes) is still needed ...</code> and exits non-zero; other removable selections are still handled in a real run. A dry run changes nothing and exits non-zero on the same refusal.</li>
-          <li><strong>What gc cannot reclaim:</strong> the active file, any rotation still needed to rebuild a room's last 200 live messages, deleted-message records inside retained rotations (the log stays append-only; deletes are tombstones, not erased bytes), and any rotation you did not select by policy. It never edits a file or compacts records. There is no time-based expiry, so disk use grows by about one rotation (8 MiB default) per full active log until you run gc or archive old rotations.</li>
-          <li><strong>Honest growth limit:</strong> rotation and gc bound how much old history remains on disk, not whether the active file grows. If write volume outpaces gc and retention, the data directory still grows without limit; monitor its size and run gc on a schedule.</li>
+          <li><strong>What gc cannot reclaim:</strong> the active file, any rotation still needed to rebuild a room's last 200 live messages, deleted-message records inside retained rotations (the log stays append-only; deletes are tombstones, not erased bytes), and any rotation you did not select by policy. It never edits a file or compacts records. Without the server budget or a schedule, disk use grows by about one rotation (8 MiB default) per full active log.</li>
+          <li><strong>Honest growth limit:</strong> rotation, the server budget and gc bound old history, not whether the active file grows. The server budget is best effort: it never deletes the active file or a needed rotation, prunes at most 8 files per pass, and can stay exceeded if all rotations are needed or writes outpace pruning. Monitor <code>/healthz</code> and keep the scheduled safety net below.</li>
         </ul>
+      </section>
+
+      <section class="tool-card" id="log-budget" aria-labelledby="log-budget-title">
+        <div class="tool-head">
+          <span class="label" id="log-budget-title">Server budget, retention and scheduled safety net (v0.58)</span>
+          <span class="meta">--log-max-total-bytes 512 MiB default · --log-retain-days 0</span>
+        </div>
+        <p class="app-hint">The server keeps its own disk bounded without an operator remembering to run gc. The needed-rotation rule lives in one place, <code>examples/chat-server/chatlog.vel</code>: a rotation is needed when removing it changes any room's last 200 live messages or the room/name lists. The server calls it before each removal, and <code>velith chat-gc</code> (TypeScript) mirrors it; a fixture test checks both agree on 8 crafted cases. Every removal logs <code>chat server: chat log gc removed &lt;path&gt; (&lt;bytes&gt; bytes, reason=budget|retention)</code> and writes one audit entry with event <code>chat_log_gc</code>, target path, and real bytes. Needed rotations are refused and logged once per process, not every tick.</p>
+        <ul class="app-notes">
+          <li><strong><code>--log-max-total-bytes N</code></strong> (env <code>VELITH_LOG_MAX_TOTAL_BYTES</code>, default <code>536870912</code> = 512 MiB): budget for all <code>chat-log*.jsonl</code> files (active <code>chat-log.jsonl</code> plus every <code>chat-log.&lt;n&gt;.jsonl</code>). <strong>Set <code>0</code> to turn the byte budget off</strong> (for example <code>--log-max-total-bytes 0</code>).</li>
+          <li><strong><code>--log-retain-days N</code></strong> (env <code>VELITH_LOG_RETAIN_DAYS</code>, default <code>0</code> = off): drops rotations whose newest record <code>time</code> is older than N days, and only when they are not needed. Needed old rotations are still kept and refused.</li>
+          <li><strong>When it runs:</strong> after each rotation, and on the serve tick at most every 30 s in both plain and TLS loops. One pass removes at most 8 rotation files. While over budget (or retention is on) it removes the oldest rotation that is not needed and passes retention, recomputes, and stops when under budget, when nothing more can be removed, or after 8 files. It never deletes the active file, never edits a record, and never deletes a needed rotation. Two processes take <code>chat-log.gc.lock</code> non-blocking; the one that loses skips silently, so only one prunes at a time and each file has one audit entry.</li>
+          <li><strong>If the budget still cannot be met:</strong> the server logs <code>chat server: chat log budget exceeded: ... bytes &gt; ... bytes (removed N rotation(s), stopped: ...)</code> and keeps serving. It never drops messages or deletes needed history to meet the budget. Writes are not blocked; if the tick prunes slower than messages arrive, the total can stay above budget temporarily, <code>/healthz</code> shows <code>chat_log_budget_ok: false</code>, and the scheduled safety net reduces it later.</li>
+          <li><strong>/healthz fields:</strong> <code>chat_log_bytes</code> = real total bytes of active plus rotations; <code>chat_log_rotations</code> = number of rotation files; <code>chat_log_budget_bytes</code> = configured budget (<code>0</code> = disabled); <code>chat_log_budget_ok</code> = true when disabled or <code>chat_log_bytes &lt;= chat_log_budget_bytes</code>, else false; <code>chat_log_last_gc</code> = object with <code>time</code> (epoch ms of last prune pass), <code>files</code> (rotations removed in that pass), <code>bytes</code> (bytes removed), and <code>stopped</code> (why it stopped: <code>within budget</code>, <code>disabled</code>, <code>no old unneeded rotation</code>, <code>per-run limit 8 rotations</code>, <code>no unneeded rotation passes retention; still over budget</code>, and so on; adds <code>; still over budget</code> when over).</li>
+          <li><strong>Measured budget test:</strong> with a small 600-byte active log and small total budget the real server removed <strong>13,884 bytes in 2 rotations</strong>, stayed at or under budget, kept the needed rotation and active file, wrote two audit entries with those exact bytes, and preserved all unique contiguous <code>seq</code> values. Two servers ticking at once made exactly one prune, with two removal lines and two audit entries total. Refusal, retention-only and budget-exceeded tests also pass (<code>npm --prefix compiler run test:budget</code>, 88 checks, including 8 shared-rule fixtures).</li>
+        </ul>
+        <p class="app-hint"><strong>Scheduled safety net:</strong> keep a timer or cron job as a second layer in case the server budget cannot prune fast enough or is disabled.</p>
+        <div class="code-block"><code># /etc/systemd/system/velith-chat-gc.service
+[Unit]
+Description=Velith chat log garbage collection
+After=network.target
+
+[Service]
+Type=oneshot
+User=velith
+Group=velith
+ExecStart=/usr/local/bin/velith chat-gc --data /var/lib/velith-chat --max-total-bytes 536870912
+
+# /etc/systemd/system/velith-chat-gc.timer
+[Unit]
+Description=Run Velith chat log gc every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+
+# Enable:
+# systemctl daemon-reload && systemctl enable --now velith-chat-gc.timer
+
+# Or cron, every 15 minutes:
+*/15 * * * * velith chat-gc --data /var/lib/velith-chat --max-total-bytes 536870912 &gt;&gt; /var/log/velith-chat-gc.log 2&gt;&amp;1</code></div>
+        <p class="app-hint"><code>--max-total-bytes N</code> in <code>velith chat-gc</code> selects the oldest rotations until active plus remaining rotations fit N bytes, counting the active file. It applies the same needed-rotation rule and refusal as the server, prints real bytes, and exits non-zero if a selected rotation is still needed; it never deletes the active file. If the server tick prunes slower than messages arrive, this timer later removes rotations that have become old and unneeded; it cannot remove needed or recent rotations, so disk use can still exceed N while history must be kept.</p>
       </section>
 
       <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
@@ -357,7 +404,7 @@ chat server stopped</code></div>
       <section class="tool-card" id="tests" aria-labelledby="tests-title">
         <div class="tool-head">
           <span class="label" id="tests-title">Tests covering the server</span>
-          <span class="meta">v0.57.0 sweep</span>
+          <span class="meta">v0.58.0 sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong>Accounts, CSRF, lifecycle and lockout:</strong> <code>npm --prefix compiler run test:auth</code> (205 checks) covers PBKDF2 vectors, wrong password, tampered hash, unknown record formats, rehash-on-login, 256-bit session tokens and CSRF tokens, expiry, token guessing, per-IP and per-username lockout, malformed forms, CSRF rejection (missing/wrong/cross-session/after rotation), HTML escaping and XSS attempts, change password / logout everywhere / delete account, std/io lock held and released, two-process shared sessions, lock-held fail-closed behavior, restart with accounts/sessions/history, and HTTP lockout (401,401,401,401,429 with Retry-After 900).</li>

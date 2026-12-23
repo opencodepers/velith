@@ -139,10 +139,14 @@ and all docs HTML/spec files.
 
 ## Honest limits
 
-- **No time-based expiry and no automatic byte cap on the data directory.**
-  Rotation caps one active file; old rotations stay until gc removes them.
-  Disk use still grows by about one rotation per full active log until gc or
-  an operator archives old rotations. gc bounds old history only if it is run.
+- **v0.57 had no time-based expiry and no automatic byte cap in the server.**
+  Rotation caps one active file; old rotations stayed until gc removed them.
+  **v0.58 supersedes this with the server-enforced best-effort total budget,
+  optional retention and bounded pruning in chapter 34.** The budget is not a
+  hard quota: needed rotations and the active file are never deleted, and
+  disk use can exceed the budget when history must be kept or writes outpace
+  pruning. `velith chat-gc --max-total-bytes N` remains the scheduled safety
+  net.
 - **gc removes whole rotations only.** It never edits records, never compacts
   a rotation, never deletes the active file, and cannot reclaim deleted
   messages inside retained rotations (delete records are tombstones in the
