@@ -386,7 +386,7 @@ try {
     check(await signup(base, "boss", "boss@example.com", "boss password 123") === 200, "boss signup queued");
     check(await signup(base, "pat", "pat@example.com", "pat password 123") === 200, "p1 signup queued");
     const qPath = path.join(dir, "mailq.json");
-    await waitFor(() => existsSync(qPath) && readJson(qPath).jobs.length === 2, "two queued jobs");
+    await waitFor(() => existsSync(qPath) && readJson(qPath).jobs.length === 2 && readJson(qPath).jobs.every((j) => j.attempts >= 1), "two queued jobs attempted");
     const q1 = readJson(qPath).jobs;
     check(q1.every((j) => j.status === "pending" && j.attempts >= 1 && j.last_error.includes("451")), "transient 4xx leaves pending jobs with last_error");
     const queuedBody = q1.find((j) => j.to === "pat@example.com").body;

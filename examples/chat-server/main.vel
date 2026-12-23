@@ -134,6 +134,8 @@ struct MailJob {
     next_attempt_at: Int,
     status: String,
     last_error: String,
+    lease_until: Int,
+    smtp_code: Int,
 }
 
 struct SessionInfo {
@@ -188,6 +190,14 @@ struct ChatState {
     mail_max_bytes: List<Int>,
     audit_max_bytes: List<Int>,
     mail_tick_ms: List<Int>,
+    mail_lease_ms: List<Int>,
+    bounce_path: List<String>,
+    unverified_expire_days: List<Int>,
+    breach_check_mode: List<String>,
+    breach_api_base: List<String>,
+    breach_api_trust: List<String>,
+    breach_timeout_ms: List<Int>,
+    allow_unverified_chat: List<Bool>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -2712,12 +2722,57 @@ fn form_page(
     return resp
 }
 
+fn post_origin_matches(request: http::Request) -> Bool {
+    var source = trim(request.header("origin"))
+    if len(source) == 0 {
+        source = trim(request.header("referer"))
+    }
+    if len(source) == 0 {
+        return true
+    }
+    let host = lower(trim(request.header("host")))
+    if len(host) == 0 {
+        return false
+    }
+    let low = lower(source)
+    var rest = ""
+    if starts_with(low, "https://") {
+        rest = slice(low, 8, len(low))
+    } else if starts_with(low, "http://") {
+        rest = slice(low, 7, len(low))
+    } else {
+        return false
+    }
+    var end = len(rest)
+    var i = 0
+    while i < len(rest) {
+        let code = byte_at(rest, i)
+        if code == 47 || code == 63 || code == 35 {
+            end = i
+            break
+        }
+        i = i + 1
+    }
+    let authority = slice(rest, 0, end)
+    return authority == host
+}
+
 fn require_csrf(
     request: http::Request,
     state: ChatState,
     form: http::Form,
     label: String,
 ) -> Result<Bool, http::Response> {
+    if !post_origin_matches(request) {
+        print("chat: csrf rejected on " + label + ": origin mismatch")
+        return Result::Err(
+            message_response(
+                403,
+                "Request blocked",
+                "Cross-origin request blocked. Reload the page and try again.",
+            ),
+        )
+    }
     let token = request.cookie("velith_session")
     let view = store_peek(state, token)
     if form.count("csrf_token") != 1 {
@@ -2831,7 +2886,7 @@ fn require_admin(
     return Result::Ok(view)
 }
 
-fn admin_accounts_html(state: ChatState, csrf: String) -> String {
+fn admin_accounts_html(state: ChatState, csrf: String, viewer: String) -> String {
     var out = ""
     var i = 0
     while i < len(state.accounts) {
@@ -2863,17 +2918,24 @@ fn admin_accounts_html(state: ChatState, csrf: String) -> String {
             "<input type=\"hidden\" name=\"username\" value=\"" +
             html_escape(account.username) +
             "\"><button type=\"submit\">Reset 2FA</button></form>"
-        let next_role = if account.role == "admin" { "user" } else { "admin" }
-        let next_label = if account.role == "admin" { "Make user" } else { "Make admin" }
-        row = row + "<form class=\"inline\" method=\"post\" action=\"/admin/role\">" +
-            http::csrf_field("csrf_token", csrf) +
-            "<input type=\"hidden\" name=\"username\" value=\"" +
-            html_escape(account.username) +
-            "\"><input type=\"hidden\" name=\"role\" value=\"" +
-            next_role +
-            "\"><button type=\"submit\">" +
-            next_label +
-            "</button></form>"
+        let fixed_admin = list_has_string(state.admins, account.username)
+        if fixed_admin {
+            row = row + " · role fixed (--admin)"
+        } else if account.username == viewer {
+            row = row + " · your role (cannot change here)"
+        } else {
+            let next_role = if account.role == "admin" { "user" } else { "admin" }
+            let next_label = if account.role == "admin" { "Make user" } else { "Make admin" }
+            row = row + "<form class=\"inline\" method=\"post\" action=\"/admin/role\">" +
+                http::csrf_field("csrf_token", csrf) +
+                "<input type=\"hidden\" name=\"username\" value=\"" +
+                html_escape(account.username) +
+                "\"><input type=\"hidden\" name=\"role\" value=\"" +
+                next_role +
+                "\"><button type=\"submit\">" +
+                next_label +
+                "</button></form>"
+        }
         out = out + row + "</li>"
         i = i + 1
     }
@@ -2920,7 +2982,7 @@ fn admin_response(
     page = replace(page, "@@ADMIN@@", html_escape(admin))
     page = replace(page, "@@CSRF@@", "")
     page = replace(page, "@@MESSAGE@@", html_escape(message))
-    page = replace(page, "@@ACCOUNTS@@", admin_accounts_html(state, csrf))
+    page = replace(page, "@@ACCOUNTS@@", admin_accounts_html(state, csrf, admin))
     page = replace(page, "@@MESSAGES@@", admin_messages_html(state, csrf))
     return http::with_header(
         http::response(status, page),
@@ -3285,7 +3347,7 @@ fn admin_mailq_get(request: http::Request, state: ChatState) -> http::Response {
         }
         i = i + 1
     }
-    var body = "<p class=\"note\">Local outgoing mail queue mailq.json. Recipients are masked. The queue is a local file and is not tamper-evident.</p>\n<p>pending=" +
+    var body = "<p class=\"note\">Local outgoing mail queue mailq.json. Recipients are masked. Jobs in flight hold a short lease; an expired lease is retried. The queue is a local file and is not tamper-evident. Failed jobs can be retried once or dropped, and both actions are audited.</p>\n<p>pending=" +
         from_int(pending) +
         " · failed=" +
         from_int(failed) +
@@ -3295,7 +3357,17 @@ fn admin_mailq_get(request: http::Request, state: ChatState) -> http::Response {
     i = 0
     while i < len(jobs) {
         let j = jobs[i]
-        body = body + "<li class=\"admin-item\"><b>" + html_escape(j.status) + "</b> · to=" +
+        var code_text = ""
+        if j.smtp_code > 0 {
+            code_text = " · smtp_code=" + from_int(j.smtp_code)
+        }
+        var lease_text = ""
+        if j.status == "inflight" {
+            lease_text = " · lease_until=" + from_int(j.lease_until)
+        }
+        body = body + "<li class=\"admin-item\"><b>" + html_escape(j.status) + "</b> · id=" +
+            html_escape(j.id) +
+            " · to=" +
             html_escape(mask_email(j.to)) +
             " · subject=" +
             html_escape(j.subject) +
@@ -3303,13 +3375,92 @@ fn admin_mailq_get(request: http::Request, state: ChatState) -> http::Response {
             from_int(j.attempts) +
             " · next_attempt_at=" +
             from_int(j.next_attempt_at) +
+            code_text +
+            lease_text +
             " · last_error=" +
-            html_escape(j.last_error) +
-            "</li>"
+            html_escape(j.last_error)
+        if j.status == "failed" {
+            body = body + "<form class=\"inline\" method=\"post\" action=\"/admin/mailq/retry\">" +
+                http::csrf_field("csrf_token", view.csrf) +
+                "<input type=\"hidden\" name=\"id\" value=\"" +
+                html_escape(j.id) +
+                "\"><button type=\"submit\">Retry job</button></form>"
+        }
+        body = body + "<form class=\"inline\" method=\"post\" action=\"/admin/mailq/drop\">" +
+            http::csrf_field("csrf_token", view.csrf) +
+            "<input type=\"hidden\" name=\"id\" value=\"" +
+            html_escape(j.id) +
+            "\"><button type=\"submit\" class=\"danger\">Drop job</button></form></li>"
         i = i + 1
     }
     body = body + "</ul>"
     return admin_sub_response("Mail queue", view.username, body, 200)
+}
+
+fn admin_mailq_action_post(
+    request: http::Request,
+    state: ChatState,
+    action: String,
+) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "admin mailq " + action)
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let checked = require_admin(request, state, "mail queue " + action)
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let csrf = require_csrf(request, state, form, "admin mailq " + action)
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("id") != 1 {
+        return admin_sub_response("Mail queue", view.username, "<p>A job id is required.</p>", 400)
+    }
+    let job_id = trim(form.first("id"))
+    var ok = false
+    if action == "retry" {
+        ok = mailq_retry_job(state, job_id)
+    } else {
+        ok = mailq_drop_job(state, job_id)
+    }
+    if !ok {
+        return admin_sub_response(
+            "Mail queue",
+            view.username,
+            "<p>No matching failed job for retry or no matching job for drop.</p>",
+            404,
+        )
+    }
+    let event = if action == "retry" { "mail_retry" } else { "mail_drop" }
+    audit_write(state, event, view.username, job_id, "action=" + action)
+    print("chat: admin mail queue " + action + " job=" + job_id + " by=" + view.username)
+    return redirect_response("/admin/mailq", "")
+}
+
+fn admin_mailq_retry_post(request: http::Request, state: ChatState) -> http::Response {
+    return admin_mailq_action_post(request, state, "retry")
+}
+
+fn admin_mailq_drop_post(request: http::Request, state: ChatState) -> http::Response {
+    return admin_mailq_action_post(request, state, "drop")
 }
 
 fn admin_2fa_reset_post(request: http::Request, state: ChatState) -> http::Response {
@@ -3822,7 +3973,9 @@ fn mailq_json(jobs: List<MailJob>) -> String {
             json::integer(j.next_attempt_at),
         )
         let with_status = json::set(with_next, "status", json::string(j.status))
-        let full = json::set(with_status, "last_error", json::string(j.last_error))
+        let with_error = json::set(with_status, "last_error", json::string(j.last_error))
+        let with_lease = json::set(with_error, "lease_until", json::integer(j.lease_until))
+        let full = json::set(with_lease, "smtp_code", json::integer(j.smtp_code))
         arr = json::array_push(arr, full)
         i = i + 1
     }
@@ -3895,6 +4048,8 @@ fn mailq_load_unlocked(state: ChatState) -> Result<List<MailJob>, String> {
                     next_attempt_at: json_int_field(rows[i], "next_attempt_at"),
                     status: st,
                     last_error: json_string_field(rows[i], "last_error"),
+                    lease_until: json_int_field(rows[i], "lease_until"),
+                    smtp_code: json_int_field(rows[i], "smtp_code"),
                 },
             )
         }
@@ -3923,6 +4078,174 @@ fn mail_backoff_delay(base_ms: Int, attempts: Int) -> Int {
     return base_ms * mult
 }
 
+fn mailq_find_index(jobs: List<MailJob>, id: String) -> Int {
+    var i = 0
+    while i < len(jobs) {
+        if jobs[i].id == id {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn mailq_parse_smtp_code(text: String) -> Int {
+    var i = 0
+    while i + 2 < len(text) {
+        let c0 = byte_at(text, i)
+        let c1 = byte_at(text, i + 1)
+        let c2 = byte_at(text, i + 2)
+        if c0 >= 53 && c0 <= 57 && c1 >= 48 && c1 <= 57 && c2 >= 48 && c2 <= 57 {
+            let left = i == 0 || byte_at(text, i - 1) < 48 || byte_at(text, i - 1) > 57
+            let right = i + 3 == len(text) || byte_at(text, i + 3) < 48 || byte_at(text, i + 3) > 57
+            if left && right {
+                return (c0 - 48) * 100 + (c1 - 48) * 10 + (c2 - 48)
+            }
+        }
+        i = i + 1
+    }
+    return 0
+}
+
+fn mailq_after_colon(line: String) -> String {
+    var i = 0
+    while i < len(line) {
+        if byte_at(line, i) == 58 {
+            return trim(slice(line, i + 1, len(line)))
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn mailq_last_semicolon(text: String) -> Int {
+    var i = len(text) - 1
+    while i >= 0 {
+        if byte_at(text, i) == 59 {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+/// Read the local bounce/DSN inbox (default <data>/bounce.log), mark matching
+/// queued jobs failed, then empty the inbox. A block needs Final-Recipient or
+/// Original-Recipient, Action: failed and a 5xx Status or Diagnostic-Code.
+fn mailq_process_bounces_unlocked(state: ChatState, jobs: List<MailJob>) -> Bool {
+    let path = state.bounce_path[0]
+    if !io::file_exists(path) {
+        return false
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        return false
+    }
+    let text = read.unwrap_or("")
+    if len(trim(text)) == 0 {
+        return false
+    }
+    let blocks = split(text, "\n\n")
+    var changed = false
+    var b = 0
+    while b < len(blocks) {
+        let block = blocks[b]
+        let low = lower(block)
+        if (contains(low, "final-recipient:") || contains(low, "original-recipient:")) &&
+            (contains(low, "action: failed") || contains(low, "status: 5")) {
+            let lines = split(block, "\n")
+            var recipient = ""
+            var status_code = 0
+            var reason = ""
+            var li = 0
+            while li < len(lines) {
+                let line = trim(lines[li])
+                let low_line = lower(line)
+                if starts_with(low_line, "final-recipient:") ||
+                    starts_with(low_line, "original-recipient:") {
+                    var value = mailq_after_colon(line)
+                    let semi = mailq_last_semicolon(value)
+                    if semi >= 0 {
+                        value = trim(slice(value, semi + 1, len(value)))
+                    }
+                    if len(recipient) == 0 || starts_with(low_line, "final-recipient:") {
+                        recipient = lower(value)
+                    }
+                } else if starts_with(low_line, "diagnostic-code:") {
+                    let value = mailq_after_colon(line)
+                    if len(reason) == 0 {
+                        reason = value
+                    }
+                    let parsed_code = mailq_parse_smtp_code(value)
+                    if status_code == 0 && parsed_code >= 500 {
+                        status_code = parsed_code
+                    }
+                } else if starts_with(low_line, "status:") {
+                    let value = mailq_after_colon(line)
+                    let parsed_code = mailq_parse_smtp_code(value)
+                    if status_code == 0 && parsed_code >= 500 {
+                        status_code = parsed_code
+                    }
+                    if len(reason) == 0 {
+                        reason = value
+                    }
+                }
+                li = li + 1
+            }
+            if len(recipient) > 0 {
+                var ji = 0
+                while ji < len(jobs) {
+                    if lower(jobs[ji].to) == recipient && jobs[ji].status != "failed" {
+                        var short_reason = reason
+                        if len(short_reason) > 180 {
+                            short_reason = slice(short_reason, 0, 180)
+                        }
+                        if len(short_reason) == 0 {
+                            short_reason = "delivery status notification: failed"
+                        }
+                        let old_job = jobs[ji]
+                        remove_at(jobs, ji)
+                        insert(
+                            jobs,
+                            ji,
+                            MailJob {
+                                id: old_job.id,
+                                to: old_job.to,
+                                subject: old_job.subject,
+                                body: old_job.body,
+                                created_at: old_job.created_at,
+                                attempts: old_job.attempts,
+                                next_attempt_at: 0,
+                                status: "failed",
+                                last_error: "dsn: " + short_reason,
+                                lease_until: 0,
+                                smtp_code: status_code,
+                            },
+                        )
+                        changed = true
+                        print(
+                            "chat: mail queue bounce marked failed id=" + old_job.id + " to=" +
+                                mask_email(recipient) +
+                                " code=" +
+                                from_int(status_code),
+                        )
+                        break
+                    }
+                    ji = ji + 1
+                }
+            }
+        }
+        b = b + 1
+    }
+    if changed || len(trim(text)) > 0 {
+        let cleared = io::write_file(path, "")
+        if cleared.is_err() {
+            print("chat: bounce file clear failed")
+        }
+    }
+    return changed
+}
+
 fn mailq_enqueue(state: ChatState, to: String, subject: String, body: String) -> Bool {
     let locked = mailq_lock(state)
     if locked.is_err() {
@@ -3945,6 +4268,7 @@ fn mailq_enqueue(state: ChatState, to: String, subject: String, body: String) ->
         return false
     }
     var jobs = read.unwrap_or([])
+    let ignored_bounces = mailq_process_bounces_unlocked(state, jobs)
     let now = time::now_ms
     if len(jobs) >= state.mail_max_jobs[0] ||
         mailq_total_bytes(jobs) + len(to) + len(subject) + len(body) > state.mail_max_bytes[0] {
@@ -3969,6 +4293,8 @@ fn mailq_enqueue(state: ChatState, to: String, subject: String, body: String) ->
             next_attempt_at: now,
             status: "pending",
             last_error: "",
+            lease_until: 0,
+            smtp_code: 0,
         },
     )
     let saved = mailq_save_unlocked(state, jobs)
@@ -3981,6 +4307,9 @@ fn mailq_enqueue(state: ChatState, to: String, subject: String, body: String) ->
     return true
 }
 
+/// Claim at most one due job under the queue lock, release the lock, send over
+/// SMTP, then reacquire the lock to record the result. An expired in-flight
+/// lease is retried by any process.
 fn mailq_flush(state: ChatState) -> Bool {
     let locked = mailq_lock(state)
     if locked.is_err() {
@@ -3994,13 +4323,22 @@ fn mailq_flush(state: ChatState) -> Bool {
     }
     var jobs = read.unwrap_or([])
     let now = time::now_ms
-    let cfg = state.mail[0]
     let max_attempts = state.mail_max_attempts[0]
+    let bounces_changed = mailq_process_bounces_unlocked(state, jobs)
+    var claim = -1
     var changed = false
     var i = 0
     while i < len(jobs) {
         let job = jobs[i]
-        if job.status == "failed" || job.next_attempt_at > now {
+        if job.status == "failed" {
+            i = i + 1
+            continue
+        }
+        if job.status == "inflight" && job.lease_until > now {
+            i = i + 1
+            continue
+        }
+        if job.status != "inflight" && job.next_attempt_at > now {
             i = i + 1
             continue
         }
@@ -4019,6 +4357,8 @@ fn mailq_flush(state: ChatState) -> Bool {
                     next_attempt_at: 0,
                     status: "failed",
                     last_error: job.last_error,
+                    lease_until: 0,
+                    smtp_code: job.smtp_code,
                 },
             )
             print("chat: mail queue capped attempts id=" + job.id + " to=" + mask_email(job.to))
@@ -4026,60 +4366,6 @@ fn mailq_flush(state: ChatState) -> Bool {
             i = i + 1
             continue
         }
-        let msg = smtp::SmtpMessage {
-            from: cfg.from,
-            to: job.to,
-            subject: job.subject,
-            text: job.body,
-            message_id: "",
-            date: "",
-        }
-        let sent = smtp::smtp_send(cfg, msg)
-        if sent.is_ok() {
-            remove_at(jobs, i)
-            changed = true
-            print(
-                "chat: mail queue delivered to " + mask_email(job.to) + " attempts=" +
-                    from_int(job.attempts + 1) +
-                    " subject=" +
-                    job.subject,
-            )
-            continue
-        }
-        let e = match sent {
-            Result::Ok(_) => smtp::SmtpError {
-                kind: "unknown",
-                code: 0,
-                transient: false,
-                message: "",
-            },
-            Result::Err(err) => err,
-        }
-        let attempts = job.attempts + 1
-        let error_text = smtp::smtp_error_text(e)
-        var short_error = error_text
-        if len(short_error) > 200 {
-            short_error = slice(short_error, 0, 200)
-        }
-        let permanently_failed = !e.transient || attempts >= max_attempts
-        var status = "pending"
-        var next_at = now + mail_backoff_delay(state.mail_retry_base_ms[0], attempts)
-        var log_line = "chat: mail queue failed to " + mask_email(job.to) + " attempts=" +
-            from_int(attempts) +
-            " error=" +
-            short_error
-        if permanently_failed {
-            status = "failed"
-            next_at = 0
-            log_line = "chat: mail queue permanently failed to " + mask_email(job.to) + " attempts=" +
-                from_int(attempts) +
-                " error=" +
-                short_error
-        } else {
-            let seconds = (mail_backoff_delay(state.mail_retry_base_ms[0], attempts) + 999) / 1000
-            log_line = log_line + " retry_in=" + from_int(seconds) + "s"
-        }
-        print(log_line)
         remove_at(jobs, i)
         insert(
             jobs,
@@ -4090,24 +4376,139 @@ fn mailq_flush(state: ChatState) -> Bool {
                 subject: job.subject,
                 body: job.body,
                 created_at: job.created_at,
-                attempts: attempts,
-                next_attempt_at: next_at,
-                status: status,
-                last_error: short_error,
+                attempts: job.attempts,
+                next_attempt_at: job.next_attempt_at,
+                status: "inflight",
+                last_error: job.last_error,
+                lease_until: now + state.mail_lease_ms[0],
+                smtp_code: job.smtp_code,
             },
         )
+        claim = i
         changed = true
-        i = i + 1
+        break
     }
-    if changed {
-        let saved = mailq_save_unlocked(state, jobs)
-        if saved.is_err() {
+    if claim < 0 {
+        if bounces_changed || changed {
+            let saved = mailq_save_unlocked(state, jobs)
+            if saved.is_err() {
+                print("chat: mail queue save failed")
+            }
+        }
+        io::unlock_file(fd)
+        return false
+    }
+    let claimed = jobs[claim]
+    let saved_claim = mailq_save_unlocked(state, jobs)
+    io::unlock_file(fd)
+    if saved_claim.is_err() {
+        print("chat: mail queue save failed")
+        return false
+    }
+    let cfg = state.mail[0]
+    let msg = smtp::SmtpMessage {
+        from: cfg.from,
+        to: claimed.to,
+        subject: claimed.subject,
+        text: claimed.body,
+        message_id: "",
+        date: "",
+    }
+    let sent = smtp::smtp_send(cfg, msg)
+    let locked2 = mailq_lock(state)
+    if locked2.is_err() {
+        print("chat: mail queue result lock failed id=" + claimed.id)
+        return false
+    }
+    let fd2 = locked2.unwrap_or(-1)
+    let read2 = mailq_load_unlocked(state)
+    if read2.is_err() {
+        io::unlock_file(fd2)
+        print("chat: mail queue result load failed id=" + claimed.id)
+        return false
+    }
+    var jobs2 = read2.unwrap_or([])
+    let idx = mailq_find_index(jobs2, claimed.id)
+    if idx < 0 {
+        io::unlock_file(fd2)
+        print("chat: mail queue job dropped while in flight id=" + claimed.id)
+        return true
+    }
+    let current = jobs2[idx]
+    if current.status != "inflight" {
+        io::unlock_file(fd2)
+        return true
+    }
+    if sent.is_ok() {
+        remove_at(jobs2, idx)
+        let saved_done = mailq_save_unlocked(state, jobs2)
+        io::unlock_file(fd2)
+        if saved_done.is_err() {
             print("chat: mail queue save failed")
-            io::unlock_file(fd)
             return false
         }
+        print(
+            "chat: mail queue delivered to " + mask_email(claimed.to) + " attempts=" +
+                from_int(claimed.attempts + 1) +
+                " subject=" +
+                claimed.subject,
+        )
+        return true
     }
-    io::unlock_file(fd)
+    let e = match sent {
+        Result::Ok(_) => smtp::SmtpError { kind: "unknown", code: 0, transient: false, message: "" },
+        Result::Err(err) => err,
+    }
+    let retry_now = time::now_ms
+    let attempts = current.attempts + 1
+    let error_text = smtp::smtp_error_text(e)
+    var short_error = error_text
+    if len(short_error) > 200 {
+        short_error = slice(short_error, 0, 200)
+    }
+    let permanently_failed = !e.transient || attempts >= max_attempts
+    var status = "pending"
+    var next_at = retry_now + mail_backoff_delay(state.mail_retry_base_ms[0], attempts)
+    var log_line = "chat: mail queue failed to " + mask_email(current.to) + " attempts=" +
+        from_int(attempts) +
+        " error=" +
+        short_error
+    if permanently_failed {
+        status = "failed"
+        next_at = 0
+        log_line = "chat: mail queue permanently failed to " + mask_email(current.to) + " attempts=" +
+            from_int(attempts) +
+            " error=" +
+            short_error
+    } else {
+        let seconds = (mail_backoff_delay(state.mail_retry_base_ms[0], attempts) + 999) / 1000
+        log_line = log_line + " retry_in=" + from_int(seconds) + "s"
+    }
+    print(log_line)
+    remove_at(jobs2, idx)
+    insert(
+        jobs2,
+        idx,
+        MailJob {
+            id: current.id,
+            to: current.to,
+            subject: current.subject,
+            body: current.body,
+            created_at: current.created_at,
+            attempts: attempts,
+            next_attempt_at: next_at,
+            status: status,
+            last_error: short_error,
+            lease_until: 0,
+            smtp_code: e.code,
+        },
+    )
+    let saved_fail = mailq_save_unlocked(state, jobs2)
+    io::unlock_file(fd2)
+    if saved_fail.is_err() {
+        print("chat: mail queue save failed")
+        return false
+    }
     return true
 }
 
@@ -4123,6 +4524,70 @@ fn mailq_view(state: ChatState) -> List<MailJob> {
         return []
     }
     return read.unwrap_or([])
+}
+
+fn mailq_retry_job(state: ChatState, id: String) -> Bool {
+    let locked = mailq_lock(state)
+    if locked.is_err() {
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = mailq_load_unlocked(state)
+    if read.is_err() {
+        io::unlock_file(fd)
+        return false
+    }
+    var jobs = read.unwrap_or([])
+    let idx = mailq_find_index(jobs, id)
+    if idx < 0 || jobs[idx].status != "failed" {
+        io::unlock_file(fd)
+        return false
+    }
+    let job = jobs[idx]
+    remove_at(jobs, idx)
+    insert(
+        jobs,
+        idx,
+        MailJob {
+            id: job.id,
+            to: job.to,
+            subject: job.subject,
+            body: job.body,
+            created_at: job.created_at,
+            attempts: 0,
+            next_attempt_at: time::now_ms,
+            status: "pending",
+            last_error: "",
+            lease_until: 0,
+            smtp_code: 0,
+        },
+    )
+    let saved = mailq_save_unlocked(state, jobs)
+    io::unlock_file(fd)
+    return saved.is_ok()
+}
+
+fn mailq_drop_job(state: ChatState, id: String) -> Bool {
+    let locked = mailq_lock(state)
+    if locked.is_err() {
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = mailq_load_unlocked(state)
+    if read.is_err() {
+        io::unlock_file(fd)
+        return false
+    }
+    var jobs = read.unwrap_or([])
+    let idx = mailq_find_index(jobs, id)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return false
+    }
+    remove_at(jobs, idx)
+    let saved = mailq_save_unlocked(state, jobs)
+    io::unlock_file(fd)
+    return saved.is_ok()
 }
 
 fn send_mail(state: ChatState, to: String, subject: String, body: String) -> Bool {
@@ -4574,9 +5039,198 @@ fn account_email_section(state: ChatState, account: String, csrf: String) -> Str
     return out
 }
 
+fn account_is_verified(state: ChatState, username: String) -> Bool {
+    if state.allow_unverified_chat[0] {
+        return true
+    }
+    if len(username) == 0 {
+        return false
+    }
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, username)
+    if idx < 0 {
+        return false
+    }
+    if len(state.accounts[idx].email) == 0 {
+        return true
+    }
+    return state.accounts[idx].email_verified
+}
+
+fn account_target_email(state: ChatState, username: String) -> String {
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, username)
+    if idx < 0 {
+        return ""
+    }
+    if len(state.accounts[idx].pending_email) > 0 {
+        return state.accounts[idx].pending_email
+    }
+    return state.accounts[idx].email
+}
+
+fn check_inbox_page(state: ChatState, account: String, csrf: String, message: String) -> String {
+    let target = account_target_email(state, account)
+    var masked = mask_email(target)
+    if len(masked) == 0 {
+        masked = "your email address"
+    }
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Check your inbox · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Check your inbox</h1>\n <p>Signed in as <b>" +
+        http::escape_html(account) +
+        "</b>.</p>\n <p class=\"notice\"><b>Verify your email to use chat.</b> We sent a verification link to <b>" +
+        http::escape_html(masked) +
+        "</b>. Open that link to unlock chat pages and posting.</p>\n <p>Until the address is verified, chat is blocked. Account settings and this resend button still work.</p>\n <p class=\"msg\" id=\"msg\">" +
+        http::escape_html(message) +
+        "</p>\n <form method=\"post\" action=\"/verify-email/resend\">\n  " +
+        http::csrf_field("csrf_token", csrf) +
+        "\n  <button type=\"submit\">Resend verification email</button>\n </form>\n <p class=\"note\">Each resend is rate limited and written to the audit log. The answer is the same for any account state.</p>\n <form method=\"post\" action=\"/logout\">\n  " +
+        http::csrf_field("csrf_token", csrf) +
+        "\n  <button type=\"submit\" class=\"ghost\">Log out</button>\n </form>\n <div class=\"links\"><a href=\"/account\">Account settings</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn ws_gate_allowed(request: http::Request, state: ChatState) -> Bool {
+    if state.allow_unverified_chat[0] {
+        return true
+    }
+    let token = request.cookie("velith_session")
+    if len(token) == 0 {
+        return true
+    }
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return true
+    }
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        return true
+    }
+    if len(state.accounts[idx].email) == 0 {
+        return true
+    }
+    return state.accounts[idx].email_verified
+}
+
+fn verify_resend_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "resend verification")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "resend verification")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let ip = short_ip(client_ip(request))
+    let now = time::now_ms
+    let lim = rate_count(state, "resend-ip:" + ip, 900000, 5, now)
+    if len(lim.error) > 0 {
+        print("chat: resend rate limit failed ip=" + ip + ": " + lim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !lim.allowed {
+        let seconds = (lim.retry_after_ms + 999) / 1000
+        print("chat: resend rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        let page = check_inbox_page(
+            state,
+            view.username,
+            view.csrf,
+            "Too many resend requests. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(html_custom_response(page, 429), "retry-after", from_int(seconds))
+    }
+    let ulim = rate_count(state, "resend-user:" + view.username, 900000, 3, now)
+    if len(ulim.error) > 0 {
+        print("chat: resend user rate limit failed: " + ulim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !ulim.allowed {
+        let seconds = (ulim.retry_after_ms + 999) / 1000
+        print("chat: resend user rate limited retry_after=" + from_int(seconds) + "s")
+        let page = check_inbox_page(
+            state,
+            view.username,
+            view.csrf,
+            "Too many resend requests. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(html_custom_response(page, 429), "retry-after", from_int(seconds))
+    }
+    var target = ""
+    var need_send = false
+    let locked = lock_users(state)
+    if locked.is_ok() {
+        let fd = locked.unwrap_or(-1)
+        let ignored = refresh_accounts(state)
+        let idx = account_index(state, view.username)
+        if idx >= 0 {
+            let account = account_copy(state.accounts[idx])
+            if len(account.pending_email) > 0 {
+                target = account.pending_email
+                need_send = true
+            } else if !account.email_verified {
+                target = account.email
+                need_send = true
+            } else {
+                target = account.email
+            }
+        }
+        io::unlock_file(fd)
+    }
+    if need_send && valid_email(target) {
+        let issued = token_issue(state, "verify", view.username, target, 86400000, time::now_ms)
+        if issued.is_ok() {
+            let token = issued.unwrap_or("")
+            let link = base_url_for(state, request) + "/verify-email?token=" + token
+            let body = "Hello " + view.username +
+                ",\n\nConfirm your email address for Velith chat:\n" +
+                link +
+                "\n\nThis link expires in 24 hours and works once. If you did not ask for this, ignore this email.\n"
+            let sent = send_mail(state, target, "Verify your Velith email", body)
+            if sent {
+                print(
+                    "chat: verification resent to " + mask_email(target) + " user=" + view.username,
+                )
+            }
+        } else {
+            print("chat: resend token creation failed user=" + view.username)
+        }
+    }
+    let masked_target = mask_email(target)
+    audit_write(
+        state,
+        "email_verification_resent",
+        view.username,
+        view.username,
+        "address=" + masked_target + " generic=true",
+    )
+    let page = check_inbox_page(
+        state,
+        view.username,
+        view.csrf,
+        "If a verification is pending, a new email was sent to " + masked_target + ".",
+    )
+    return html_custom_response(page, 200)
+}
+
 // ---- HTTP handlers ----
 fn index_response(request: http::Request, state: ChatState) -> http::Response {
     let view = current_session(request, state)
+    if len(view.username) > 0 && !account_is_verified(state, view.username) {
+        return html_custom_response(check_inbox_page(state, view.username, view.csrf, ""), 200)
+    }
     return html_response(ui_page(view.username, view.csrf))
 }
 
@@ -4594,6 +5248,180 @@ fn login_get(request: http::Request, state: ChatState) -> http::Response {
         return redirect_response("/", "")
     }
     return form_page(request, state, login_template(), "", 200)
+}
+
+fn breach_offline_list() -> List<String> {
+    return [
+        "password",
+        "password1",
+        "password123",
+        "123456",
+        "1234567",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "qwerty",
+        "qwerty123",
+        "abc123",
+        "letmein",
+        "welcome",
+        "admin",
+        "admin123",
+        "iloveyou",
+        "monkey",
+        "dragon",
+        "football",
+        "baseball",
+        "sunshine",
+        "princess",
+        "trustno1",
+        "master",
+        "shadow",
+        "superman",
+        "michael",
+        "jennifer",
+        "jordan",
+        "hunter",
+        "buster",
+        "soccer",
+        "harley",
+        "batman",
+        "andrew",
+        "tigger",
+        "charlie",
+        "robert",
+        "thomas",
+        "daniel",
+        "matthew",
+        "joshua",
+        "amanda",
+        "ashley",
+        "nicole",
+        "jessica",
+        "111111",
+        "000000",
+        "123123",
+        "654321",
+        "666666",
+        "888888",
+        "!qaz2wsx",
+        "1q2w3e4r",
+        "zaq12wsx",
+        "qazwsx",
+    ]
+}
+
+fn breach_offline_hit(password: String) -> Bool {
+    let low = lower(password)
+    let list = breach_offline_list()
+    var i = 0
+    while i < len(list) {
+        if low == list[i] {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+/// Call the Pwned Passwords range API: only the first 5 hex chars of the
+/// SHA-1 leave the server, and the returned suffix is compared locally.
+fn breach_https_get(state: ChatState, url: String) -> Result<http::ClientResponse, String> {
+    let headers: Map<String, String> = Map::new()
+    headers.insert("add-padding", "true")
+    if len(state.breach_api_trust[0]) > 0 {
+        let read = io::read_file(state.breach_api_trust[0])
+        if read.is_err() {
+            return Result::Err("breach API trust file could not be read")
+        }
+        let opts = http::https_with_timeout(
+            http::https_options(read.unwrap_or("")),
+            state.breach_timeout_ms[0],
+        )
+        return http::https_request("GET", url, headers, "", opts)
+    }
+    let base = http::https_options_default
+    if base.is_err() {
+        let message = match base {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(message)
+    }
+    let base_opts = base.unwrap_or(http::https_options(""))
+    let opts = http::https_with_timeout(base_opts, state.breach_timeout_ms[0])
+    return http::https_request("GET", url, headers, "", opts)
+}
+
+/// Returns an empty string when the password is allowed, or a clear refusal
+/// message. Fails open to the offline list when the API is unreachable.
+fn breach_check_password(state: ChatState, password: String, actor: String) -> String {
+    let refusal = "This password is too common or appears in known data breaches. Choose a different password."
+    if breach_offline_hit(password) {
+        print("chat: password rejected by breach check user=" + actor + " source=offline")
+        return refusal
+    }
+    if state.breach_check_mode[0] == "offline" {
+        return ""
+    }
+    let digest = upper(c::sha1_hex(password))
+    let prefix = slice(digest, 0, 5)
+    let suffix = slice(digest, 5, len(digest))
+    let url = trim(state.breach_api_base[0]) + "/range/" + prefix
+    let requested = breach_https_get(state, url)
+    if requested.is_err() {
+        print("chat: breach check API unreachable user=" + actor + " source=offline_fallback")
+        return ""
+    }
+    let resp = requested.unwrap_or(
+        http::ClientResponse {
+            status: 0,
+            headers: Map::new(),
+            body: "",
+            final_url: "",
+            redirects: 0,
+            cipher_suite: 0,
+            group: 0,
+            cert_subject: "",
+            cert_issuer: "",
+            chain_length: 0,
+            cert_sha256: "",
+            spki_sha256: "",
+            bytes_sent: 0,
+            bytes_received: 0,
+            elapsed_ms: 0,
+        },
+    )
+    if resp.status != 200 {
+        print(
+            "chat: breach check API status=" + from_int(resp.status) + " user=" + actor +
+                " source=offline_fallback",
+        )
+        return ""
+    }
+    let lines = split(resp.body, "\n")
+    var i = 0
+    while i < len(lines) {
+        let line = trim(lines[i])
+        let parts = split(line, ":")
+        if len(parts) >= 2 {
+            let candidate = upper(trim(parts[0]))
+            if candidate == suffix {
+                let count_res = parse_int(trim(parts[1]))
+                if count_res.is_ok() {
+                    let count = count_res.unwrap_or(0)
+                    if count > 0 {
+                        print(
+                            "chat: password rejected by breach check user=" + actor + " source=api",
+                        )
+                        return refusal
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    return ""
 }
 
 fn signup_post(request: http::Request, state: ChatState) -> http::Response {
@@ -4658,6 +5486,11 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
                 " seconds.",
         )
         return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    let breach_msg = breach_check_password(state, password, username)
+    if len(breach_msg) > 0 {
+        print("chat: signup rejected: breached password user=" + username)
+        return form_page(request, state, signup_template(), breach_msg, 400)
     }
     let locked = lock_users(state)
     if locked.is_err() {
@@ -4924,6 +5757,11 @@ fn reset_post(request: http::Request, state: ChatState) -> http::Response {
             reset_page(token, "The passwords do not match."),
             400,
         )
+    }
+    let breach_msg = breach_check_password(state, new_password, found_tok.username)
+    if len(breach_msg) > 0 {
+        print("chat: password reset rejected: breached password user=" + found_tok.username)
+        return form_ctx_response(request, state, reset_page(token, breach_msg), 400)
     }
     let hashed = auth::hash_password(new_password)
     if hashed.is_err() {
@@ -5538,6 +6376,27 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         print("chat: login failed ip=" + ip + " failures_left=" + from_int(failed.failures_left))
         audit_write(state, "login_failure", username, username, "reason=bad_password ip=" + ip)
         return form_page(request, state, login_template(), "Wrong username or password.", 401)
+    }
+    if idx >= 0 && !state.allow_unverified_chat[0] && len(state.accounts[idx].email) > 0 &&
+        !state.accounts[idx].email_verified {
+        let limit_days = state.unverified_expire_days[0]
+        let age_ms = now - state.accounts[idx].created_at
+        if age_ms > limit_days * 86400000 {
+            print("chat: login refused: unverified email expired user=" + username)
+            audit_write(
+                state,
+                "login_failure",
+                username,
+                username,
+                "reason=unverified_expired ip=" + ip,
+            )
+            return message_response(
+                403,
+                "Email not verified",
+                "This account is more than " + from_int(limit_days) +
+                    " days old and its email address is still not verified. Log in is blocked. Open the verification link in your inbox, or ask an admin.",
+            )
+        }
     }
     if idx >= 0 && state.accounts[idx].totp_enabled {
         let pending_created = store_create_pending(state, username, 300000)
@@ -6596,6 +7455,11 @@ fn account_password_post(request: http::Request, state: ChatState) -> http::Resp
             "New password and confirmation do not match.",
         )
     }
+    let breach_msg = breach_check_password(state, new_password, account)
+    if len(breach_msg) > 0 {
+        print("chat: password change rejected: breached password user=" + account)
+        return account_response(request, state, account, view.csrf, 400, breach_msg)
+    }
     let locked = lock_users(state)
     if locked.is_err() {
         let error = match locked {
@@ -7522,6 +8386,29 @@ fn configured_totp_key_path(data_dir: String) -> String {
     return path
 }
 
+fn configured_string_flag(flag: String, env_name: String, fallback: String) -> String {
+    var raw = trim(arg_value(flag))
+    if len(raw) == 0 {
+        raw = trim(io::env(env_name))
+    }
+    if len(raw) == 0 {
+        return fallback
+    }
+    return raw
+}
+
+fn configured_bounce_path(data_dir: String) -> String {
+    let from_flag = trim(arg_value("--bounce-file"))
+    if len(from_flag) > 0 {
+        return from_flag
+    }
+    let from_env = trim(io::env("VELITH_BOUNCE_FILE"))
+    if len(from_env) > 0 {
+        return from_env
+    }
+    return data_dir + "/bounce.log"
+}
+
 fn configured_int_flag(flag: String, env_name: String, fallback: Int) -> Int {
     var raw = trim(arg_value(flag))
     if len(raw) == 0 {
@@ -7596,6 +8483,31 @@ fn main() {
             configured_int_flag("--audit-max-bytes", "VELITH_AUDIT_MAX_BYTES", 1048576),
         ],
         mail_tick_ms: [configured_int_flag("--mail-tick-ms", "VELITH_MAIL_TICK_MS", 1000)],
+        mail_lease_ms: [configured_int_flag("--mail-lease-ms", "VELITH_MAIL_LEASE_MS", 30000)],
+        bounce_path: [configured_bounce_path(data_dir)],
+        unverified_expire_days: [
+            configured_int_flag("--unverified-expire-days", "VELITH_UNVERIFIED_EXPIRE_DAYS", 7),
+        ],
+        breach_check_mode: [
+            lower(configured_string_flag("--breach-check", "VELITH_BREACH_CHECK", "auto")),
+        ],
+        breach_api_base: [
+            configured_string_flag(
+                "--breach-api-base",
+                "VELITH_BREACH_API_BASE",
+                "https://api.pwnedpasswords.com",
+            ),
+        ],
+        breach_api_trust: [
+            configured_string_flag("--breach-api-trust", "VELITH_BREACH_API_TRUST", ""),
+        ],
+        breach_timeout_ms: [
+            configured_int_flag("--breach-timeout-ms", "VELITH_BREACH_TIMEOUT_MS", 1500),
+        ],
+        allow_unverified_chat: [
+            flag_present("--allow-unverified-chat") ||
+                len(trim(io::env("VELITH_ALLOW_UNVERIFIED_CHAT"))) > 0,
+        ],
     }
     load_state(state)
     load_accounts(state)
@@ -7623,6 +8535,9 @@ fn main() {
     )
     fn on_socket(conn: http::WsConn) {
         chat_dispatch(conn, state)
+    }
+    fn ws_gate(request: http::Request) -> Bool {
+        return ws_gate_allowed(request, state)
     }
     fn mail_tick() {
         let ignored = mailq_flush(state)
@@ -7705,6 +8620,9 @@ fn main() {
     fn account_email_resend_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, account_email_resend_post(request, state))
     }
+    fn verify_resend_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, verify_resend_post(request, state))
+    }
     fn admin_page_get(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_get(request, state))
     }
@@ -7722,6 +8640,12 @@ fn main() {
     }
     fn admin_mailq_page(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_mailq_get(request, state))
+    }
+    fn admin_mailq_retry_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_mailq_retry_post(request, state))
+    }
+    fn admin_mailq_drop_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_mailq_drop_post(request, state))
     }
     fn admin_2fa_reset_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_2fa_reset_post(request, state))
@@ -7777,6 +8701,7 @@ fn main() {
         s.route("POST", "/verify-email", verify_email_submit)
         s.route("POST", "/account/email", account_email_submit)
         s.route("POST", "/account/email/resend", account_email_resend_submit)
+        s.route("POST", "/verify-email/resend", verify_resend_submit)
         s.route("POST", "/logout", logout_submit)
         s.route("GET", "/account", account_page_get)
         s.route("POST", "/account/password", account_password_submit)
@@ -7796,6 +8721,8 @@ fn main() {
         s.route("POST", "/admin/messages/delete", admin_delete_message_submit)
         s.route("GET", "/admin/audit", admin_audit_page)
         s.route("GET", "/admin/mailq", admin_mailq_page)
+        s.route("POST", "/admin/mailq/retry", admin_mailq_retry_submit)
+        s.route("POST", "/admin/mailq/drop", admin_mailq_drop_submit)
         s.route("POST", "/admin/2fa-reset", admin_2fa_reset_submit)
         s.route("POST", "/admin/role", admin_role_submit)
         s.route("GET", "/app.css", app_css_page)
@@ -7805,6 +8732,7 @@ fn main() {
         s.route("GET", "/healthz", healthz)
         s.route("*", "*", fallback)
         s.ws("/ws", on_socket)
+        s.ws_guard(ws_gate)
         s.on_tick(state.mail_tick_ms[0], mail_tick)
         print(
             "chat server listening on https://127.0.0.1:" + from_int(port) +
@@ -7837,6 +8765,7 @@ fn main() {
     s.route("POST", "/verify-email", verify_email_submit)
     s.route("POST", "/account/email", account_email_submit)
     s.route("POST", "/account/email/resend", account_email_resend_submit)
+    s.route("POST", "/verify-email/resend", verify_resend_submit)
     s.route("POST", "/logout", logout_submit)
     s.route("GET", "/account", account_page_get)
     s.route("POST", "/account/password", account_password_submit)
@@ -7856,6 +8785,8 @@ fn main() {
     s.route("POST", "/admin/messages/delete", admin_delete_message_submit)
     s.route("GET", "/admin/audit", admin_audit_page)
     s.route("GET", "/admin/mailq", admin_mailq_page)
+    s.route("POST", "/admin/mailq/retry", admin_mailq_retry_submit)
+    s.route("POST", "/admin/mailq/drop", admin_mailq_drop_submit)
     s.route("POST", "/admin/2fa-reset", admin_2fa_reset_submit)
     s.route("POST", "/admin/role", admin_role_submit)
     s.route("GET", "/app.css", app_css_page)
@@ -7865,6 +8796,7 @@ fn main() {
     s.route("GET", "/healthz", healthz)
     s.route("*", "*", fallback)
     s.ws("/ws", on_socket)
+    s.ws_guard(ws_gate)
     s.on_tick(state.mail_tick_ms[0], mail_tick)
     print(
         "chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws, data=" +

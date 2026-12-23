@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.51.0).
+Last update: 2026-12-23 (v0.52.0).
 
 ## Current phase
 
@@ -131,6 +131,49 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.52.0: Hardening: verified gate, breach passwords, mail leases, bounces and request origin
+
+- **Verified-email gate.** Unverified accounts can sign in, open `/account`
+  settings and post `/verify-email/resend` (CSRF, shared resend limits,
+  generic answer, audited `email_verification_resent`); chat HTTP pages render
+  a plain "Check your inbox" page with the masked address and resend form and
+  the WebSocket handshake returns 403 until verified. Accounts still
+  unverified after `--unverified-expire-days` (default 7) are refused login
+  with a clear message and audited `unverified_expired`. `std/http` gains
+  `ws_gate`/`ws_guard` on both servers; legacy accounts without an email are
+  chat-allowed; `--allow-unverified-chat` is an off-by-default test override.
+- **Breach-password check.** Signup, password change and reset call
+  `breach_check_password`: HIBP Pwned Passwords range API over HTTPS with only
+  the first 5 uppercase SHA-1 hex chars leaving the server, suffix compared
+  locally, `add-padding: true`, 1500 ms timeout, optional trust PEM and base
+  override; offline list of about 56 common passwords; fail open to the
+  offline list on API failure; 400 refusal message; password never logged or
+  sent.
+- **Lock-free mail worker.** Jobs carry `lease_until` and `smtp_code`;
+  `mailq_flush` claims one due job under the lock as `inflight`, releases the
+  lock for SMTP I/O, then reacquires it to record the result; expired leases
+  from a crashed worker are retried. Two-process test with a 1.5 s slow SMTP
+  recipient proves another process enqueues and delivers in about 150 ms, and
+  a killed worker's job is delivered after lease expiry.
+- **Bounce/DSN and admin retry/drop.** Permanent 5xx stores `smtp_code` and a
+  short reason; DSN blocks in `--bounce-file` (default `<data>/bounce.log`)
+  mark the matching non-failed job failed with `dsn: ...` and the 5xx code and
+  empty the inbox. `/admin/mailq` lists failed jobs with CSRF-protected,
+  audited Retry and Drop actions (`mail_retry`, `mail_drop`). No outgoing DSN;
+  `docs/email.html` carries the DKIM/SPF/DMARC setup note.
+- **Origin/Referer and admin roles.** `post_origin_matches` runs inside
+  `require_csrf`: present Origin or Referer authority must match the Host or
+  the POST gets 403 and no state change; absent both is allowed with a valid
+  CSRF token. `/admin` marks configured `--admin` accounts and the viewer's
+  own role as fixed; self/configured-admin demotions are refused.
+- **Tests and release.** New `scripts/test_hardening.mjs` (72 checks);
+  `test_ops` 122, `test_email` 83, `test_2fa` 74, `test_auth` 205,
+  `test_security` 271, `test_persist` 42, `test_ws` 51 all pass with the
+  test-only `--allow-unverified-chat` flag on legacy suites. Docs updated
+  (`ops.html`, `auth.html`, `email.html`), spec chapter 28 + mirror,
+  DECISIONS D-0083..D-0088, CHANGELOG, README, TASKS, `compiler/tests/v052.test.ts`,
+  version 0.52.0.
 
 ### v0.51.0: Operations: shared tokens, mail queue, audit, sessions and admin reset
 

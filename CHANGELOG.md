@@ -7,6 +7,69 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-23
+
+Hardening release for the chat server: verified-email gate, breached-password
+check, lock-free mail worker with leases, bounce/DSN handling and admin
+retry/drop, Origin/Referer checks on POSTs, and fixed admin role UI.
+
+### Added
+
+- Verified-email gate: unverified accounts may sign in, open `/account`
+  settings and post `/verify-email/resend` (CSRF, shared limits 5/15 min IP
+  and 3/15 min user, generic answer, audited `email_verification_resent`), but
+  chat HTTP pages show a plain "Check your inbox" page with the masked address
+  and resend form, and `WS /ws` gets `403 {"error":"email not verified"}`
+  before upgrade (`std/http` gains `ws_gate`/`ws_guard` and a gate parameter
+  to `ws_try_upgrade`). Accounts still unverified after
+  `--unverified-expire-days` (default 7, checked against `created_at`) are
+  refused login with `403 Email not verified` and audit
+  `login_failure reason=unverified_expired`; legacy accounts with no email are
+  chat-allowed; `--allow-unverified-chat` is an off-by-default test override.
+- Breached-password check at signup, password change and reset: SHA-1 prefix
+  (first 5 uppercase hex chars only) sent to the HIBP Pwned Passwords range
+  API over HTTPS with the shipped CA bundle, optional `--breach-api-trust`,
+  `--breach-timeout-ms` (default 1500 ms), `add-padding: true`, suffix
+  compared locally; offline list of about 56 common passwords; fail open to
+  the offline list on API failure with `source=offline_fallback` in logs; hit
+  returns 400 with a clear rejection message; password never logged or sent.
+  Flags `--breach-check auto|offline`, `--breach-api-base`.
+- Lock-free mail worker: `MailJob` adds `lease_until` and `smtp_code`;
+  `mailq_flush` claims one due job under the lock as `inflight` with
+  `--mail-lease-ms` (default 30000 ms), releases the lock for SMTP I/O, then
+  reacquires it to record the result; expired leases from a crashed worker are
+  reclaimed and retried. Two-process test proves a 1.5 s slow send does not
+  block another process's enqueue/delivery (about 150 ms) and a killed worker's
+  job is retried after lease expiry.
+- Bounce and permanent-failure handling: 5xx records `smtp_code` and a short
+  reason; `--bounce-file` (default `<data>/bounce.log`) DSN blocks with
+  `Final-Recipient:`/`Original-Recipient:`, `Action: failed`, `Status:` or
+  `Diagnostic-Code:` mark the matching non-failed job `failed` with
+  `last_error` `dsn: ...` and the 5xx code, then empty the inbox; `/admin/mailq`
+  shows failed jobs and adds CSRF-protected audited `POST /admin/mailq/retry`
+  and `POST /admin/mailq/drop` (redirect 303, 404 when missing); no outgoing
+  DSN. `docs/email.html` adds a DKIM/SPF/DMARC setup note.
+- Origin/Referer check inside `require_csrf` on every state-changing POST:
+  present `Origin` (or `Referer` fallback) authority must match the Host;
+  mismatch returns `403 Cross-origin request blocked.` and makes no state
+  change; both absent allowed only with a valid CSRF token.
+- Admin role UI: `/admin` marks `--admin` accounts `role fixed (--admin)` and
+  the viewer's own role `your role (cannot change here)`; `POST /admin/role`
+  refuses self and configured-admin demotions (400), including by another
+  admin, and audits accepted changes.
+- New `scripts/test_hardening.mjs` (72 checks) and `test:hardening`; docs
+  `docs/ops.html`, `docs/auth.html`, `docs/email.html` updated; spec chapter 28
+  (`docs/spec/28-hardening.md` + mirror), spec READMEs, DECISIONS
+  D-0083..D-0088, README, PROGRESS, TASKS; `compiler/tests/v052.test.ts`.
+
+### Changed
+
+- `mailq.json` jobs add `lease_until` and `smtp_code`; legacy jobs default to
+  0 and pending. `std/http` constructors initialize `ws_gate: []` and both
+  serve loops pass it to upgrade handling. Existing suites start the chat
+  server with `--allow-unverified-chat` so legacy flows remain covered.
+- `npm test` runs `scripts/test_hardening.mjs`; version 0.52.0.
+
 ## [0.51.0] - 2026-12-23
 
 Operations release for the chat server: shared durable tokens, a durable mail

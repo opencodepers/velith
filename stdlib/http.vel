@@ -60,6 +60,7 @@ struct Server {
     ws_allow_origins: List<String>,
     extra_headers: Map<String, String>,
     ticks: List<Tick>,
+    ws_gate: List<fn(Request) -> Bool>,
 }
 
 struct HttpsServer {
@@ -75,6 +76,7 @@ struct HttpsServer {
     ws_allow_origins: List<String>,
     extra_headers: Map<String, String>,
     ticks: List<Tick>,
+    ws_gate: List<fn(Request) -> Bool>,
 }
 
 struct ClientResponse {
@@ -533,12 +535,23 @@ fn ws_try_upgrade(
     request: Request,
     scheme: String,
     allow_origins: List<String>,
+    gate_handlers: List<fn(Request) -> Bool>,
 ) -> Int {
     let r = ws_route_index(routes, request.path)
     if r < 0 {
         return 0
     }
     let route = routes[r]
+    if len(gate_handlers) > 0 && !gate_handlers[0](request) {
+        print(scheme + ": ws upgrade refused " + request.path + " (gate)")
+        let resp = serialize_response_mode(
+            error_response(403, "email not verified"),
+            false,
+            request.method,
+        )
+        let ignored = ws_transport_write_all(transport, c::bytes_from_string(resp))
+        return 2
+    }
     let origin = request.headers.get_or("origin", "")
     let host = request.headers.get_or("host", "")
     if !ws::origin_allowed(origin, host, allow_origins) {
@@ -1723,6 +1736,7 @@ fn server(host: String, port: Int) -> Server {
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
         ticks: [],
+        ws_gate: [],
     }
 }
 
@@ -1743,6 +1757,7 @@ fn server_once(host: String, port: Int) -> Server {
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
         ticks: [],
+        ws_gate: [],
     }
 }
 
@@ -1790,6 +1805,15 @@ fn (s: Server) ws_origin_allowed(allowlist: List<String>) {
         push(s.ws_allow_origins, allowlist[i])
         i = i + 1
     }
+}
+
+/// Optional WebSocket upgrade gate. When set, it runs before the 101 response
+/// and returns false to refuse the handshake with 403.
+fn (s: Server) ws_guard(handler: fn(Request) -> Bool) {
+    while len(s.ws_gate) > 0 {
+        remove_at(s.ws_gate, 0)
+    }
+    push(s.ws_gate, handler)
 }
 
 fn (s: Server) dispatch(request: Request) -> Response {
@@ -2032,6 +2056,7 @@ fn plain_handle_buffer(
         complete,
         "http",
         s.ws_allow_origins,
+        s.ws_gate,
     )
     if ws_outcome == 1 {
         remove_at(streams, idx)
@@ -3660,6 +3685,7 @@ fn https_server(host: String, port: Int, cert_path: String, key_path: String) ->
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
         ticks: [],
+        ws_gate: [],
     }
 }
 
@@ -3682,6 +3708,7 @@ fn https_server_once(host: String, port: Int, cert_path: String, key_path: Strin
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
         ticks: [],
+        ws_gate: [],
     }
 }
 
@@ -3727,6 +3754,14 @@ fn (s: HttpsServer) ws_origin_allowed(allowlist: List<String>) {
         push(s.ws_allow_origins, allowlist[i])
         i = i + 1
     }
+}
+
+/// Optional WebSocket upgrade gate (see Server.ws_guard).
+fn (s: HttpsServer) ws_guard(handler: fn(Request) -> Bool) {
+    while len(s.ws_gate) > 0 {
+        remove_at(s.ws_gate, 0)
+    }
+    push(s.ws_gate, handler)
 }
 
 fn (s: HttpsServer) dispatch(request: Request) -> Response {
@@ -3918,6 +3953,7 @@ fn https_handle_buffer(
         complete,
         "https",
         server.ws_allow_origins,
+        server.ws_gate,
     )
     if ws_outcome == 1 {
         remove_at(conns, idx)

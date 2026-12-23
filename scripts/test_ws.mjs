@@ -49,7 +49,7 @@ async function waitFor(fn, label, timeout = 4000) {
 
 function startChat(rawArgs, expected) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, "run", "examples/chat-server/main.vel", "--", ...rawArgs], {
+    const child = spawn(process.execPath, [cli, "run", "examples/chat-server/main.vel", "--", ...rawArgs, "--allow-unverified-chat"], {
       cwd: root,
       env: { ...process.env },
     });
