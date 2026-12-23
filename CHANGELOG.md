@@ -7,6 +7,45 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-23
+
+Canvas drawing, a requestAnimationFrame frame loop and graphics benchmarks.
+Existing v0.63 behavior is unchanged.
+
+### Added
+
+- **Canvas 2D surface in `web` (Wasm):** `web::canvas(id)` plus
+  `canvas_width/height`, `canvas_css_width/height`, `canvas_dpr`,
+  `canvas_resize`, `canvas_pointer_x/y`; `clear_canvas`, `fill_rect`,
+  `stroke_rect`, `fill_circle`, `stroke_circle`, `stroke_arc`, `line`,
+  `polyline`, `fill_polygon`; paths (`path_begin`, `path_move_to`,
+  `path_line_to`, `path_close`, `path_fill`, `path_stroke`); `rgba`,
+  `set_line_width`, `set_alpha`, `text`, `text_align`; `translate`, `rotate`,
+  `scale`, `save`, `restore`; `set_linear_gradient`, `set_radial_gradient`,
+  `fill_rect_current`, `fill_path_current`; `clip_rect`, `clip_reset`;
+  `draw_image`; packed RGBA `blit_pixels` and `read_pixels`.
+- **Frame loop:** `animation_start(canvas, closure)` with `fn(Int) -> Unit`
+  delta callback reusing the `web::on` closure glue, `animation_stop`,
+  `frame_elapsed` and `frame_count`.
+- **Animated demo:** `demos/flow.vel` and `docs/flow.html`, full Velith
+  particle flow field with modes, pointer attraction, pause/reset and a
+  measured frame-time readout; flow gallery entry in `docs/built-data.js`;
+  stub-canvas behaviour checks and pixel read-back probe in
+  `scripts/check_demos.mjs` (1235 assertions).
+- **Graphics benchmarks:** `benchmarks/pixelfill.{vel,c,js}` and
+  `benchmarks/particles.{vel,c,js}`, added to `scripts/bench.mjs`; all eight
+  benchmarks re-run at v0.64.0 with identical outputs across Velith, gcc -O2
+  and Node, including Wasm runs.
+- **Docs:** `docs/canvas.html`, spec chapter 37 + mirror, spec README,
+  DECISIONS D-0119/D-0120, refreshed `docs/benchmarks.html` with the v0.64.0
+  numbers and the v0.24.0 before/after table.
+
+### Limits
+
+- 2D canvas only: no WebGL/WebGPU, no shaders, no offscreen workers, no audio,
+  no bezier/quadratic curves, no image decoding in Velith, packed Int pixels
+  rather than bytes, and no native `web` implementation (E0401).
+
 ## [0.63.0] - 2026-12-23
 
 Workspace symbols, quick fixes and inlay hints in the language server and VS

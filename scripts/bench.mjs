@@ -49,6 +49,18 @@ const TASKS = [
     desc: "Naive double recursion; measures call and return overhead.",
   },
   {
+    id: "pixelfill",
+    title: "Pixel fill and 2x blit",
+    work: "320x180 RGBA source frame filled and nearest-scaled into a 640x360 buffer, 12 passes",
+    desc: "Fills every source pixel with a deterministic RGBA value, then blits the whole frame into a larger buffer with 2x nearest-neighbour scaling and checksums every destination pixel. Same byte buffer sizes as a small canvas frame; no browser canvas API is timed.",
+  },
+  {
+    id: "particles",
+    title: "Particle update loop",
+    work: "12,000 particles (x, y, vx, vy), 60 steps per pass, 3 passes",
+    desc: "Updates position and velocity for 12,000 particles with a simple attractor field and 640x360 wrapping, and checksums positions each step. In Velith each step builds new flat lists because list element assignment is not in the language yet; C and JS arrays are updated in place.",
+  },
+  {
     id: "jsonparse",
     title: "JSON parse",
     work: "1,500-record generated JSON document (about 130 KB), parsed 3 times",

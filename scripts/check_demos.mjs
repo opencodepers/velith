@@ -4,6 +4,8 @@
 // Run from the repository root after scripts/build_demos.mjs: node scripts/check_demos.mjs
 
 import assert from "node:assert/strict";
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
+import { buildWasm } from "../compiler/src/driver.ts";
 import vm from "node:vm";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -1307,7 +1309,7 @@ function load(name) {
   const bmData = readFileSync(join(root, "docs", "benchmarks-data.js"), "utf8");
   const bmBox = { window: {} };
   new Function("window", bmData)(bmBox.window);
-  check(bmBox.window.VELITH_BENCH.tasks.length, 6, "benchmarks-data.js has 6 tasks");
+  check(bmBox.window.VELITH_BENCH.tasks.length, 8, "benchmarks-data.js has 8 tasks");
   const bmSource = readFileSync(join(root, "scripts", "bench.mjs"), "utf8");
   assert.ok(bmSource.includes("bench_input.json") && bmSource.includes("median") && bmSource.includes("runner.c"), "bench.mjs measures with the C runner and builds the JSON input");
   checks++;
@@ -1993,4 +1995,201 @@ for (const needle of [
   checks++;
 }
 
+
+// Canvas and animation (v0.64): drive docs/demos/flow.wasm against a stub 2D
+// canvas and a fake requestAnimationFrame clock, and compile a small probe
+// for buffered pixels and read-back.
+{
+  const ops = [];
+  const makeCtx = (el) => ({
+    canvas: el,
+    set fillStyle(v) { ops.push(["fillStyle", typeof v === "string" ? v : "gradient"]); },
+    set strokeStyle(v) { ops.push(["strokeStyle", v]); },
+    set lineWidth(v) { ops.push(["lineWidth", v]); },
+    set globalAlpha(v) { ops.push(["globalAlpha", v]); },
+    set font(v) { ops.push(["font", v]); },
+    set textAlign(v) { ops.push(["textAlign", v]); },
+    save() { ops.push(["save"]); }, restore() { ops.push(["restore"]); },
+    setTransform(...a) { ops.push(["setTransform", ...a]); },
+    fillRect(...a) { ops.push(["fillRect", ...a]); }, strokeRect(...a) { ops.push(["strokeRect", ...a]); },
+    beginPath() { ops.push(["beginPath"]); }, closePath() { ops.push(["closePath"]); },
+    arc(...a) { ops.push(["arc", ...a]); }, fill() { ops.push(["fill"]); }, stroke() { ops.push(["stroke"]); },
+    moveTo(...a) { ops.push(["moveTo", ...a]); }, lineTo(...a) { ops.push(["lineTo", ...a]); },
+    translate(...a) { ops.push(["translate", ...a]); }, rotate(...a) { ops.push(["rotate", ...a]); }, scale(...a) { ops.push(["scale", ...a]); },
+    fillText(...a) { ops.push(["fillText", ...a]); },
+    createLinearGradient(...a) { ops.push(["createLinearGradient", ...a]); return { addColorStop(o, c) { ops.push(["stop", o, c]); } }; },
+    createRadialGradient(...a) { ops.push(["createRadialGradient", ...a]); return { addColorStop(o, c) { ops.push(["stop", o, c]); } }; },
+    rect(...a) { ops.push(["rect", ...a]); }, clip() { ops.push(["clip"]); },
+    drawImage() { ops.push(["drawImage"]); },
+    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+    putImageData(img, x, y) { el.pixelData = Array.from(img.data); ops.push(["putImageData", img.width, img.height, x, y]); },
+    getImageData(x, y, w, h) { return { width: w, height: h, data: new Uint8ClampedArray(el.pixelData.slice(0, w * h * 4)) }; },
+  });
+  const makeEl = (id) => ({
+    id, listeners: {}, attrs: {}, textContent: "", style: {}, width: 0, height: 0, clientWidth: 0, clientHeight: 0,
+    addEventListener(e, f) { (this.listeners[e] ||= []).push(f); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? ""; },
+    dispatch(type, ev = {}) { this.listeners[type]?.[0]?.(ev); },
+    focus() {}, select() {}, setPointerCapture() {},
+  });
+  const canvas = makeEl("flow-canvas");
+  canvas.clientWidth = 640; canvas.clientHeight = 360;
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: canvas.clientWidth, height: canvas.clientHeight });
+  canvas.getContext = () => (canvas._ctx ||= makeCtx(canvas));
+  const dom = { "flow-canvas": canvas };
+  for (const id of ["flow-ms", "flow-fps", "flow-frames", "mode-flow", "mode-vortex", "mode-weave", "flow-pause", "flow-reset"]) dom[id] = makeEl(id);
+  const doc = {
+    getElementById(id) { return dom[id] || null; },
+    createElement(tag) { const el = makeEl(tag); el.getContext = () => makeCtx(el); return el; },
+  };
+  let rafSeq = 0; const rafs = new Map();
+  const opts = {
+    document: doc, devicePixelRatio: 2,
+    requestAnimationFrame(fn) { const id = ++rafSeq; rafs.set(id, fn); return id; },
+    cancelAnimationFrame(id) { rafs.delete(id); }, now() { return 1000; },
+  };
+  const program = Velith.instantiate(readFileSync(join(root, "docs", "demos", "flow.wasm")), null, opts);
+  program.run("main");
+  check(canvas.width, 1280, "flow canvas backing width uses devicePixelRatio");
+  check(canvas.height, 720, "flow canvas backing height uses devicePixelRatio");
+  check(canvas.style.width, "640px", "flow canvas CSS width kept in pixels");
+  check(rafs.size, 1, "flow starts one requestAnimationFrame loop");
+  ops.length = 0;
+  const step = (ts) => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(ts); } };
+  const take = () => ops.splice(0, ops.length);
+  step(1000); const f1 = take();
+  step(1016); const f2 = take();
+  step(1033); take();
+  step(1050); take();
+  step(1066); const f6 = take();
+  step(1083); take();
+  assert.ok(f1.some((o) => o[0] === "fillRect" && o[1] === 0 && o[2] === 0 && o[3] === 640 && o[4] === 360), "flow fills the stage");
+  assert.ok(f1.some((o) => o[0] === "createRadialGradient"), "flow paints a radial gradient");
+  assert.ok(f1.filter((o) => o[0] === "beginPath").length >= 3 && f1.filter((o) => o[0] === "stroke").length >= 3, "flow strokes three trail groups per frame");
+  assert.ok(f1.some((o) => o[0] === "fillText" && String(o[1]).includes("FLOW FIELD")), "flow draws the canvas label with text");
+  assert.ok(f1.some((o) => o[0] === "arc" && o[3] === 1.35), "flow draws particle heads");
+  assert.ok(JSON.stringify(f1) !== JSON.stringify(f2), "particles move between frames");
+  check(dom["flow-frames"].textContent, "6", "frame counter updates from the real loop");
+  assert.match(dom["flow-ms"].textContent, /^\d+(\.\d)? ms$/, "measured frame time is written to the page");
+  assert.match(dom["flow-fps"].textContent, /^\d+$/, "measured frames per second is written to the page");
+  canvas.dispatch("pointermove", { clientX: 110, clientY: 70, type: "pointermove" });
+  step(1100);
+  const f7 = take();
+  assert.ok(f7.some((o) => o[0] === "arc" && o[1] === 100 && o[2] === 50 && o[3] > 16), "pointer move places the attractor ring under the pointer");
+  dom["mode-vortex"].dispatch("click", { target: dom["mode-vortex"] });
+  check(dom["mode-vortex"].attrs["aria-current"], "true", "mode button becomes current");
+  check(dom["mode-flow"].attrs["aria-current"], "false", "old mode button is cleared");
+  step(1117);
+  const f8 = take();
+  assert.ok(JSON.stringify(f7) !== JSON.stringify(f8), "changing the mode changes the drawn frame");
+  dom["flow-pause"].dispatch("click", { target: dom["flow-pause"] });
+  check(dom["flow-pause"].textContent, "Resume", "pause button toggles its label");
+  check(dom["flow-pause"].attrs["aria-pressed"], "true", "pause button exposes aria-pressed");
+  step(1133);
+  const paused = take();
+  step(1150);
+  assert.equal(JSON.stringify(take()), JSON.stringify(paused), "paused frames keep the same particles");
+  dom["mode-weave"].dispatch("click", { target: dom["mode-weave"] });
+  dom["flow-pause"].dispatch("click", { target: dom["flow-pause"] });
+  canvas.clientWidth = 390; canvas.clientHeight = 300;
+  step(1167);
+  check(canvas.width, 780, "resize sets backing width to CSS width times devicePixelRatio");
+  check(canvas.height, 600, "resize sets backing height to CSS height times devicePixelRatio");
+  check(canvas.style.width, "390px", "resize updates CSS width");
+  const flowHtml = readFileSync(join(root, "docs", "flow.html"), "utf8");
+  for (const needle of [
+    "flow.wasm", "demos/flow.vel", "flow-ms", "flow-fps", "flow-frames", "flow-canvas",
+    "mode-flow", "mode-vortex", "mode-weave", "flow-pause", "flow-reset",
+    "What runs where", "No WebGL", "no shaders", "no offscreen workers", "no audio", "requestAnimationFrame",
+  ]) {
+    assert.ok(flowHtml.includes(needle), `flow.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(!flowHtml.includes('href="flow.html"'), "flow.html does not link itself from the rail");
+  checks++;
+}
+
+// Buffered pixels, read-back and the wider 2D surface, compiled from Velith.
+{
+  const src = `import web
+fn main() {
+    let c = web::canvas("probe")
+    web::clear_canvas(c, "#08080A")
+    let px: List<Int> = [4283171327, 16711808]
+    web::blit_pixels(c, 2, 1, px, 3.0, 4.0, 1.0)
+    let back = web::read_pixels(c, 0, 0, 2, 1)
+    print(from_int(len(back)) + ":" + from_int(back[0]) + "," + from_int(back[1]))
+    web::stroke_rect(c, 1.0, 2.0, 30.0, 20.0, web::rgba(242, 239, 231, 255))
+    web::line(c, 0.0, 0.0, 10.0, 10.0, "#FF4B1F")
+    let pts: List<Float> = [0.0, 0.0, 10.0, 5.0, 20.0, 0.0]
+    web::polyline(c, pts, "#FF4B1F")
+    web::fill_polygon(c, pts, "#FF4B1F")
+    web::save(c)
+    web::translate(c, 4.0, 5.0)
+    web::rotate(c, 0.25)
+    web::scale(c, 2.0, 2.0)
+    web::set_linear_gradient(c, 0.0, 0.0, 10.0, 0.0, "#FF4B1F", "#08080A")
+    web::clip_rect(c, 0.0, 0.0, 40.0, 40.0)
+    web::restore(c)
+    web::clip_reset(c)
+    web::draw_image(c, "data:image/png;base64,AAAA", 0.0, 0.0, 8.0, 8.0)
+    web::text(c, "hi", 5.0, 6.0, 12.0, "Inter, sans-serif", "#F2EFE7")
+}`;
+  const probeOps = [];
+  const probeEl = {
+    id: "probe", style: {}, width: 0, height: 0, clientWidth: 32, clientHeight: 16, listeners: {},
+    addEventListener() {}, setAttribute() {}, getAttribute() { return ""; },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 32, height: 16 }; },
+  };
+  probeEl.getContext = () => ({
+    set fillStyle(v) { probeOps.push(["fillStyle", typeof v === "string" ? v : "gradient"]); },
+    set strokeStyle(v) { probeOps.push(["strokeStyle", v]); },
+    set lineWidth(v) { probeOps.push(["lineWidth", v]); }, set globalAlpha(v) { probeOps.push(["globalAlpha", v]); },
+    set font(v) { probeOps.push(["font", v]); }, set textAlign(v) { probeOps.push(["textAlign", v]); },
+    save() { probeOps.push(["save"]); }, restore() { probeOps.push(["restore"]); }, setTransform() {},
+    fillRect(...a) { probeOps.push(["fillRect", ...a]); }, strokeRect(...a) { probeOps.push(["strokeRect", ...a]); },
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
+    arc(...a) { probeOps.push(["arc", ...a]); }, fill() { probeOps.push(["fill"]); }, stroke() { probeOps.push(["stroke"]); },
+    translate(...a) { probeOps.push(["translate", ...a]); }, rotate(...a) { probeOps.push(["rotate", ...a]); }, scale(...a) { probeOps.push(["scale", ...a]); },
+    fillText(...a) { probeOps.push(["fillText", ...a]); },
+    createLinearGradient(...a) { probeOps.push(["createLinearGradient", ...a]); return { addColorStop(o, c) { probeOps.push(["stop", o, c]); } }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    rect(...a) { probeOps.push(["rect", ...a]); }, clip() { probeOps.push(["clip"]); },
+    drawImage(...a) { probeOps.push(["drawImage", ...a]); },
+    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+    putImageData(img, x, y) { probeEl.pixelData = Array.from(img.data); probeOps.push(["putImageData", img.width, img.height, x, y]); },
+    getImageData(x, y, w, h) { return { width: w, height: h, data: new Uint8ClampedArray((probeEl.pixelData || []).slice(0, w * h * 4)) }; },
+  });
+  const doc = { getElementById(id) { return id === "probe" ? probeEl : null; }, createElement() { return { style: {}, getContext: () => probeEl.getContext() }; } };
+  const probeBytes = buildWasm("probe.vel", src);
+  assert.ok(probeBytes.length > 0, "canvas probe compiles to Wasm");
+  checks++;
+  const out = [];
+  class StubImage { set src(v) { this._src = v; this.width = 8; this.height = 8; if (this.onload) this.onload(); } get src() { return this._src; } }
+  const prog = Velith.instantiate(probeBytes, (l) => out.push(l), { document: doc, devicePixelRatio: 1, Image: StubImage });
+  prog.run("main");
+  check(out.join(""), "2:4283171327,16711808", "blit_pixels puts packed RGBA pixels and read_pixels returns them");
+  assert.ok(probeOps.some((o) => o[0] === "putImageData" && o[1] === 2 && o[2] === 1 && o[3] === 3 && o[4] === 4), "blit_pixels calls putImageData at x,y");
+  checks++;
+  for (const [kind, pred] of [
+    ["strokeRect", (o) => o[1] === 1 && o[2] === 2 && o[3] === 30 && o[4] === 20],
+    ["fillPolygon", (o) => o[0] === "fill"],
+    ["polyline", (o) => o[0] === "stroke"],
+    ["line", (o) => o[0] === "stroke"],
+    ["save/restore", (o) => o[0] === "save" || o[0] === "restore"],
+    ["translate", (o) => o[0] === "translate" && o[1] === 4 && o[2] === 5],
+    ["rotate", (o) => o[0] === "rotate" && o[1] === 0.25],
+    ["scale", (o) => o[0] === "scale" && o[1] === 2 && o[2] === 2],
+    ["linear gradient", (o) => o[0] === "createLinearGradient"],
+    ["clip rect", (o) => o[0] === "rect" && o[3] === 40 && o[4] === 40],
+    ["drawImage", (o) => o[0] === "drawImage"],
+    ["text", (o) => o[0] === "fillText" && o[1] === "hi" && o[2] === 5 && o[3] === 6],
+  ]) {
+    assert.ok(probeOps.some(pred), `canvas probe exercises ${kind}`);
+    checks++;
+  }
+}
+
+assert.equal(checks, EXPECTED_SUITE_CHECKS.demos, `demo check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS.demos}`);
 console.log(`demo checks passed (${checks} assertions).`);

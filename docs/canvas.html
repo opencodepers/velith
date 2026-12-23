@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Canvas and animation · Velith</title>
+  <meta name="description" content="Velith canvas and animation API in v0.64.0: 2D drawing calls, frame loop with delta time, gradients, paths, transforms, text, clipping, images, packed pixel blit and read-back, compiled to WebAssembly. Honest limits.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the docs</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>canvas and animation</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="flow.html">Flow field</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Canvas docs sections">
+      <nav aria-label="Sections">
+        <a class="rail-btn" href="#surface" aria-current="true"><span class="n" aria-hidden="true">01</span>Surface</a>
+        <a class="rail-btn" href="#loop"><span class="n" aria-hidden="true">02</span>Frame loop</a>
+        <a class="rail-btn" href="#pixels"><span class="n" aria-hidden="true">03</span>Pixels</a>
+        <a class="rail-btn" href="#code"><span class="n" aria-hidden="true">04</span>Real code</a>
+        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">05</span>Limits</a>
+      </nav>
+      <div class="rail-foot">
+        Everything here is the built-in <code>web</code> module for Wasm.<br>
+        <a href="flow.html"><strong>Flow field live demo</strong></a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
+        <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Canvas and animation · v0.64.0</p>
+      <h1 class="display">Pixels, <em>from Velith.</em></h1>
+      <p class="lead">Velith v0.64 adds a small 2D canvas surface and a frame loop to the <code>web</code> module for Wasm builds. The <a href="flow.html">flow field</a> page draws 156 particles every frame from <code>flow.wasm</code>; no JavaScript computes its state or calls the canvas for it.</p>
+      <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/web.ts">compiler/src/web.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/velith.js">demos/velith.js</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/flow.vel">demos/flow.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/37-canvas-and-animation.md">spec chapter 37</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card" id="surface" aria-labelledby="surface-title">
+          <div class="tool-head">
+            <span class="label" id="surface-title">The 2D surface</span>
+            <span class="meta">Wasm only · Node handle</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Canvas:</b> <code>web::canvas(id) -&gt; Node</code>, <code>canvas_width/height</code>, <code>canvas_css_width/height</code>, <code>canvas_dpr</code>, <code>canvas_resize(canvas, css_w, css_h)</code>. Backing store = CSS size × device pixel ratio; a 640×360 CSS canvas at DPR 2 gets 1280×720 pixels.</li>
+            <li><b>Shapes:</b> <code>clear_canvas</code>, <code>fill_rect</code>, <code>stroke_rect</code>, <code>fill_circle</code>, <code>stroke_circle</code>, <code>stroke_arc</code>, <code>line</code>, <code>polyline</code>, <code>fill_polygon</code>; paths with <code>path_begin</code>, <code>path_move_to</code>, <code>path_line_to</code>, <code>path_close</code>, <code>path_fill</code>, <code>path_stroke</code>.</li>
+            <li><b>Paint:</b> colours as CSS strings (<code>"#FF4B1F"</code>, <code>"rgba(…)"</code>) plus <code>web::rgba(r, g, b, a)</code>, <code>set_line_width</code>, <code>set_alpha</code>, <code>set_linear_gradient</code>, <code>set_radial_gradient</code> with <code>fill_rect_current</code> / <code>fill_path_current</code>.</li>
+            <li><b>State:</b> <code>translate</code>, <code>rotate</code>, <code>scale</code>, <code>save</code>, <code>restore</code>, <code>clip_rect</code>, <code>clip_reset</code>.</li>
+            <li><b>Text:</b> <code>text(canvas, text, x, y, size, family, color)</code> and <code>text_align</code>.</li>
+            <li><b>Images:</b> <code>draw_image(canvas, data_url, x, y, w, h)</code> loads the source in the browser and draws it when ready.</li>
+            <li><b>Pointer:</b> <code>canvas_pointer_x(canvas)</code> and <code>canvas_pointer_y(canvas)</code> give CSS pixels relative to the canvas inside a <code>web::on</code> handler.</li>
+          </ul>
+          <p class="app-hint">Every entry lowers through the same <code>web</code> path as the DOM functions. On native builds the native C backend stops at the module boundary with <code>E0401: the web module works only in Wasm builds</code> (checked with a real native build).</p>
+        </section>
+
+        <aside class="tool-card" id="loop" aria-labelledby="loop-title">
+          <div class="tool-head">
+            <span class="label" id="loop-title">Frame loop and pixels</span>
+            <span class="meta">closures reuse web::on glue</span>
+          </div>
+          <ul class="app-notes">
+            <li><code>web::animation_start(canvas, callback)</code> starts a <code>requestAnimationFrame</code> loop and passes the delta in milliseconds to <code>fn(Int)</code>. The callback uses the same closure glue as <code>web::on</code>; the closure is kept alive until <code>animation_stop(canvas)</code>.</li>
+            <li><code>web::frame_elapsed() -&gt; Int</code> reads elapsed milliseconds since the loop started and <code>web::frame_count() -&gt; Int</code> reads ticks. Starting again replaces an old loop on the same canvas.</li>
+            <li><b>Buffered pixels:</b> <code>web::blit_pixels(canvas, w, h, pixels, x, y, scale)</code> takes a <code>List&lt;Int&gt;</code> of packed RGBA values (<code>0xRRGGBBAA</code>), builds one <code>ImageData</code> and calls <code>putImageData</code> once; <code>web::read_pixels(canvas, x, y, w, h) -&gt; List&lt;Int&gt;</code> returns packed RGBA values from one <code>getImageData</code> call.</li>
+            <li><code>scripts/check_demos.mjs</code> asserts the buffered path with a compiled probe: two packed pixels go through <code>blit_pixels</code>, come back through <code>read_pixels</code> as <code>2:4283171327,16711808</code>, and <code>putImageData</code> is called at the requested <code>x, y</code>.</li>
+          </ul>
+          <p class="app-hint" id="pixels">The flow demo uses vector paths, not <code>blit_pixels</code>: 156 particle trails in three colour groups plus 18 ember heads, a radial gradient background, an attractor ring while the pointer is over the canvas, and one canvas label. The stub canvas check records 418 drawing operations for the first frame (417 thereafter) and confirms the operations change between frames, pause freezes them, pointer moves place the ring under the pointer, mode buttons change the frame, and a resize updates backing size to CSS size × DPR.</p>
+        </aside>
+      </div>
+
+      <section class="tool-card flow-code" id="code" aria-labelledby="code-title">
+        <div class="tool-head">
+          <span class="label" id="code-title">Real code: the frame callback from demos/flow.vel</span>
+          <span class="meta">abridged from the compiled demo</span>
+        </div>
+        <pre class="code-block"><code>fn on_frame(delta: Int) {
+    resize_if_needed()
+    let w = cells[0]
+    let h = cells[1]
+    if paused[0] == 0 {
+        var dt = float(delta) / 16.6667
+        if dt &gt; 3.0 { dt = 3.0 }
+        if dt &lt; 0.0 { dt = 0.0 }
+        set_f(cells, 6, float(web::frame_elapsed))
+        set_f(cells, 4, cells[4] * 0.94)
+        update_particles(px, py, age, w, h, modes[0], cells[6], dt, cells[2], cells[3], cells[4])
+    }
+    draw_frame(c, px, py, w, h, modes[0], cells)
+    update_stats(c, delta, cells)
+}
+
+fn on_move(target: Node) {
+    set_f(cells, 2, float(web::canvas_pointer_x(c)))
+    set_f(cells, 3, float(web::canvas_pointer_y(c)))
+    set_f(cells, 4, 1.0)
+}
+
+web::on(c, "pointermove", on_move)
+web::on(web::by_id("flow-pause"), "click", on_pause)
+web::animation_start(c, on_frame)</code></pre>
+        <p class="app-hint"><b>Measured numbers:</b> the flow page shows live smoothed milliseconds per frame, frames per second and tick count written from Velith every sixth frame using the real <code>delta</code>. The automated stub run advances a fake clock by 16–17 ms ticks and asserts the page text becomes <code>16.3 ms</code>, <code>61</code> fps and tick <code>6</code> at tick 6; those numbers come from the test clock, not a claim about your device's refresh rate. The page itself is the measurement for real hardware. In the cloud Chromium check of this page's sibling <code>flow.html</code> at 390 px wide (DPR 1, canvas 311×300 CSS and backing): the readout settled at <b>17 ms</b> and <b>59 fps</b> (for example 180 ticks after about 1.5 s), with no horizontal overflow; pointer move, mode switch and pause changed state in the live page. A different device and display will report its own numbers.</p>
+      </section>
+
+      <section class="tool-card" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head">
+          <span class="label" id="limits-title">What is not done yet</span>
+          <span class="meta">honest limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>No WebGL, no WebGPU, no shaders.</b> The module wraps the 2D canvas context only; there is no 3D pipeline, no vertex or fragment shaders, no render targets.</li>
+          <li><b>No offscreen workers, no OffscreenCanvas, no worker threads.</b> Animation runs on the main thread through <code>requestAnimationFrame</code>.</li>
+          <li><b>No audio API.</b> No Web Audio, oscillators, buffers or media playback.</li>
+          <li><b>No curves in paths.</b> Paths have move, line and close only; <code>stroke_arc</code> draws arcs and circles. No bezier, quadratic curve, ellipse or dash pattern.</li>
+          <li><b>No image decoding in Velith.</b> <code>draw_image</code> hands a data URL or path to the browser's <code>Image</code> object and draws when it loads; pixels are not readable into Velith until you use <code>read_pixels</code> after drawing.</li>
+          <li><b>No native canvas.</b> The whole <code>web</code> module is Wasm-only and fails with <code>E0401</code> on native builds; there is no C implementation of these calls.</li>
+          <li><b>Pixels are packed RGBA ints.</b> <code>blit_pixels</code> and <code>read_pixels</code> use <code>List&lt;Int&gt;</code> (<code>0xRRGGBBAA</code>), not bytes; a 640×360 frame is a 230,400-element list and each element is a full Int in Velith memory.</li>
+          <li><b>No pointer pressure, tilt, pointer capture, wheel or keyboard helpers.</b> Use the existing DOM events and <code>canvas_pointer_x/y</code>; <code>canvas_pointer_x/y</code> read the last event's client coordinates, so call them inside a pointer handler.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith canvas · prose that runs</span>
+        <span><a href="flow.html">Flow field</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () { Velith.initTheme(); })();
+  </script>
+</body>
+</html>

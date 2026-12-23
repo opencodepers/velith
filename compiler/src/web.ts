@@ -2,7 +2,7 @@
 // Shared by the module loader, checker, IR builder and Wasm code generator.
 // This file is pure: no Node.js imports, so the browser playground can use it.
 
-export type WebType = "String" | "Node" | "Int" | "Bool" | "Unit" | "List<Int>";
+export type WebType = "String" | "Node" | "Int" | "Float" | "Bool" | "Unit" | "List<Int>" | "List<Float>";
 
 export interface WebSpec {
   params: WebType[];
@@ -55,10 +55,58 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   ws_send_binary: { params: ["Int", "List<Int>"], ret: "Bool" },
   ws_close: { params: ["Int", "Int", "String"], ret: "Unit" },
   ws_ready_state: { params: ["Int"], ret: "Int" },
+  // v0.64: canvas drawing, buffered pixels and requestAnimationFrame animation.
+  canvas: { params: ["String"], ret: "Node" },
+  canvas_width: { params: ["Node"], ret: "Int" },
+  canvas_height: { params: ["Node"], ret: "Int" },
+  canvas_css_width: { params: ["Node"], ret: "Int" },
+  canvas_css_height: { params: ["Node"], ret: "Int" },
+  canvas_dpr: { params: ["Node"], ret: "Float" },
+  canvas_resize: { params: ["Node", "Int", "Int"], ret: "Unit" },
+  canvas_pointer_x: { params: ["Node"], ret: "Int" },
+  canvas_pointer_y: { params: ["Node"], ret: "Int" },
+  clear_canvas: { params: ["Node", "String"], ret: "Unit" },
+  fill_rect: { params: ["Node", "Float", "Float", "Float", "Float", "String"], ret: "Unit" },
+  stroke_rect: { params: ["Node", "Float", "Float", "Float", "Float", "String"], ret: "Unit" },
+  fill_circle: { params: ["Node", "Float", "Float", "Float", "String"], ret: "Unit" },
+  stroke_circle: { params: ["Node", "Float", "Float", "Float", "String"], ret: "Unit" },
+  stroke_arc: { params: ["Node", "Float", "Float", "Float", "Float", "Float", "String"], ret: "Unit" },
+  line: { params: ["Node", "Float", "Float", "Float", "Float", "String"], ret: "Unit" },
+  polyline: { params: ["Node", "List<Float>", "String"], ret: "Unit" },
+  fill_polygon: { params: ["Node", "List<Float>", "String"], ret: "Unit" },
+  path_begin: { params: ["Node"], ret: "Unit" },
+  path_move_to: { params: ["Node", "Float", "Float"], ret: "Unit" },
+  path_line_to: { params: ["Node", "Float", "Float"], ret: "Unit" },
+  path_close: { params: ["Node"], ret: "Unit" },
+  path_fill: { params: ["Node", "String"], ret: "Unit" },
+  path_stroke: { params: ["Node", "String"], ret: "Unit" },
+  rgba: { params: ["Int", "Int", "Int", "Int"], ret: "String" },
+  set_line_width: { params: ["Node", "Float"], ret: "Unit" },
+  set_alpha: { params: ["Node", "Float"], ret: "Unit" },
+  translate: { params: ["Node", "Float", "Float"], ret: "Unit" },
+  rotate: { params: ["Node", "Float"], ret: "Unit" },
+  scale: { params: ["Node", "Float", "Float"], ret: "Unit" },
+  save: { params: ["Node"], ret: "Unit" },
+  restore: { params: ["Node"], ret: "Unit" },
+  text: { params: ["Node", "String", "Float", "Float", "Float", "String", "String"], ret: "Unit" },
+  text_align: { params: ["Node", "String"], ret: "Unit" },
+  set_linear_gradient: { params: ["Node", "Float", "Float", "Float", "Float", "String", "String"], ret: "Unit" },
+  set_radial_gradient: { params: ["Node", "Float", "Float", "Float", "Float", "Float", "Float", "String", "String"], ret: "Unit" },
+  fill_rect_current: { params: ["Node", "Float", "Float", "Float", "Float"], ret: "Unit" },
+  fill_path_current: { params: ["Node"], ret: "Unit" },
+  clip_rect: { params: ["Node", "Float", "Float", "Float", "Float"], ret: "Unit" },
+  clip_reset: { params: ["Node"], ret: "Unit" },
+  draw_image: { params: ["Node", "String", "Float", "Float", "Float", "Float"], ret: "Unit" },
+  blit_pixels: { params: ["Node", "Int", "Int", "List<Int>", "Float", "Float", "Float"], ret: "Unit" },
+  read_pixels: { params: ["Node", "Int", "Int", "Int", "Int"], ret: "List<Int>" },
+  animation_start: { params: ["Node", "Unit"], ret: "Unit" },
+  animation_stop: { params: ["Node"], ret: "Unit" },
+  frame_elapsed: { params: [], ret: "Int" },
+  frame_count: { params: [], ret: "Int" },
 };
 
 /** `web` calls with closure arguments handled by dedicated checker and codegen paths. */
-export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval", "paste_text", "ws_open", "ws_send_binary"];
+export const WEB_CALLBACK_OPS = ["fetch", "set_timeout", "set_interval", "clear_timeout", "clear_interval", "paste_text", "ws_open", "ws_send_binary", "animation_start"];
 
 export const WEB_FUNCTION_ORDER = Object.keys(WEB_FUNCTIONS);
 

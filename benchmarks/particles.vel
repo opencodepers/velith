@@ -1,0 +1,66 @@
+// Graphics-shaped benchmark: update 12,000 particles for 60 steps, 3 passes.
+// Each particle carries x, y, vx, vy in flat lists and wraps at 640x360.
+fn main() {
+    let n = 12000
+    let steps = 60
+    let reps = 3
+    var x: List<Float> = []
+    var y: List<Float> = []
+    var vx: List<Float> = []
+    var vy: List<Float> = []
+    var init = 0
+    while init < n {
+        push(x, float(init * 37 % 640) + 0.5)
+        push(y, float(init * 53 % 360) + 0.5)
+        push(vx, float(init % 7 - 3) * 0.05)
+        push(vy, float(init % 5 - 2) * 0.05)
+        init = init + 1
+    }
+    var checksum = 0
+    var rep = 0
+    while rep < reps {
+        var step = 0
+        while step < steps {
+            let nx: List<Float> = []
+            let ny: List<Float> = []
+            let nvx: List<Float> = []
+            let nvy: List<Float> = []
+            var total = 0
+            var i = 0
+            while i < n {
+                var px = x[i]
+                var py = y[i]
+                var ux = vx[i] * 0.985 + (py - 180.0) * 0.0006 + float(i % 13 - 6) * 0.002
+                var uy = vy[i] * 0.985 - (px - 320.0) * 0.0006 + float(i % 11 - 5) * 0.002
+                px = px + ux
+                py = py + uy
+                if px < 0.0 {
+                    px = px + 640.0
+                }
+                if px >= 640.0 {
+                    px = px - 640.0
+                }
+                if py < 0.0 {
+                    py = py + 360.0
+                }
+                if py >= 360.0 {
+                    py = py - 360.0
+                }
+                push(nx, px)
+                push(ny, py)
+                push(nvx, ux)
+                push(nvy, uy)
+                total = total + int(px * 10.0) + int(py * 10.0)
+                i = i + 1
+            }
+            x = nx
+            y = ny
+            vx = nvx
+            vy = nvy
+            checksum = (checksum + total % 1000000007) % 1000000007
+            step = step + 1
+        }
+        rep = rep + 1
+    }
+    print("particles n=12000 steps=60 reps=3 checksum=" + from_int(checksum))
+}

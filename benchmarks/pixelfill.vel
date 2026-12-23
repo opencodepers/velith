@@ -1,0 +1,48 @@
+// Graphics-shaped benchmark: fill a 320x180 RGBA source frame, then blit it
+// with 2x nearest-neighbour scaling into a 640x360 destination buffer.
+// Every pixel is checked through a checksum; 12 passes are timed.
+fn main() {
+    let sw = 320
+    let sh = 180
+    let dw = 640
+    let dh = 360
+    let reps = 12
+    var checksum = 0
+    var rep = 0
+    while rep < reps {
+        let src: List<Int> = []
+        var y = 0
+        while y < sh {
+            var x = 0
+            while x < sw {
+                let r = (x * 7 + y * 3 + rep * 11) % 256
+                let g = (x * 2 + y * 5 + rep * 17) % 256
+                let b = (x + y * 7 + rep * 29) % 256
+                push(src, r * 16777216 + g * 65536 + b * 256 + 255)
+                x = x + 1
+            }
+            y = y + 1
+        }
+        let dst: List<Int> = []
+        var dy = 0
+        while dy < dh {
+            let sy = dy / 2
+            var dx = 0
+            while dx < dw {
+                let sx = dx / 2
+                push(dst, src[sy * sw + sx])
+                dx = dx + 1
+            }
+            dy = dy + 1
+        }
+        var i = 0
+        var total = 0
+        while i < len(dst) {
+            total = (total + dst[i] % 1000003) % 1000000007
+            i = i + 1
+        }
+        checksum = (checksum + total + len(src) % 1000) % 1000000007
+        rep = rep + 1
+    }
+    print("pixelfill src=320x180 dst=640x360 reps=12 checksum=" + from_int(checksum))
+}

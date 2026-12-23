@@ -265,6 +265,88 @@
 
     var WebSocketCtor = typeof opts.WebSocket === "function" ? opts.WebSocket : (typeof WebSocket === "function" ? WebSocket : null);
 
+    // Canvas, buffered pixels and requestAnimationFrame (v0.64).
+    // A canvas is a normal DOM Node handle; the 2D context is cached per handle.
+    var canvasStates = new Map();
+    var animations = new Map();
+    var frameElapsedMs = 0;
+    var frameCount = 0;
+    function deviceRatio() {
+      var d = typeof opts.devicePixelRatio === "number" ? opts.devicePixelRatio : (typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
+      return d > 0 ? d : 1;
+    }
+    function readIntList(ptr) {
+      var dv = new DataView(memory().buffer);
+      var n = Number(dv.getBigInt64(ptr, true));
+      var data = dv.getInt32(ptr + 16, true);
+      var out = [];
+      for (var i = 0; i < n; i++) out.push(Number(dv.getBigInt64(data + i * 8, true)));
+      return out;
+    }
+    function readFloatList(ptr) {
+      var dv = new DataView(memory().buffer);
+      var n = Number(dv.getBigInt64(ptr, true));
+      var data = dv.getInt32(ptr + 16, true);
+      var out = [];
+      for (var i = 0; i < n; i++) out.push(dv.getFloat64(data + i * 8, true));
+      return out;
+    }
+    function buildIntList(vals) {
+      var n = vals.length;
+      var dataPtr = n > 0 ? allocBytes(n * 8) : 0;
+      var listPtr = allocBytes(24);
+      var dv = new DataView(memory().buffer);
+      dv.setBigInt64(listPtr, BigInt(n), true);
+      dv.setBigInt64(listPtr + 8, BigInt(n), true);
+      dv.setInt32(listPtr + 16, dataPtr, true);
+      for (var i = 0; i < n; i++) dv.setBigInt64(dataPtr + i * 8, BigInt(vals[i]), true);
+      return listPtr;
+    }
+    function canvasCtx(handle) {
+      var el = nodeFor(handle);
+      var key = Number(handle);
+      var st = canvasStates.get(key);
+      if (!st) {
+        var ctx = null;
+        try { ctx = el && typeof el.getContext === "function" ? el.getContext("2d") : null; } catch (e) { ctx = null; }
+        st = { el: el, ctx: ctx, dpr: deviceRatio() };
+        canvasStates.set(key, st);
+      }
+      return st;
+    }
+    function sizeCanvas(st, cssW, cssH) {
+      var el = st.el;
+      if (!el) return;
+      st.dpr = deviceRatio();
+      var w = Math.max(1, Math.round(cssW * st.dpr));
+      var h = Math.max(1, Math.round(cssH * st.dpr));
+      el.width = w;
+      el.height = h;
+      if (el.style) {
+        el.style.width = String(cssW) + "px";
+        el.style.height = String(cssH) + "px";
+      }
+      if (st.ctx && typeof st.ctx.setTransform === "function") st.ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+    }
+    function canvasLogical(st) {
+      var el = st.el;
+      var dpr = st.dpr || 1;
+      return { w: el ? Number(el.width) / dpr : 0, h: el ? Number(el.height) / dpr : 0 };
+    }
+    function rgbaText(r, g, b, a) {
+      function clamp(v) { return Math.max(0, Math.min(255, Math.round(Number(v)))); }
+      var alpha = clamp(a) / 255;
+      var at = alpha === 0 ? "0" : alpha === 1 ? "1" : String(Number(alpha.toFixed(3)));
+      return "rgba(" + clamp(r) + ", " + clamp(g) + ", " + clamp(b) + ", " + at + ")";
+    }
+    function nowMs() {
+      if (typeof opts.now === "function") return Number(opts.now());
+      if (typeof performance !== "undefined" && typeof performance.now === "function") return performance.now();
+      return Date.now();
+    }
+    var rafFn = typeof opts.requestAnimationFrame === "function" ? opts.requestAnimationFrame : (typeof requestAnimationFrame === "function" ? function (fn) { return requestAnimationFrame(fn); } : function (fn) { return setTimeout(function () { fn(nowMs()); }, 16); });
+    var cafFn = typeof opts.cancelAnimationFrame === "function" ? opts.cancelAnimationFrame : (typeof cancelAnimationFrame === "function" ? function (id) { cancelAnimationFrame(id); } : function (id) { clearTimeout(id); });
+
     var env = {
       print_i64: function (v) {
         emit(String(v));
@@ -795,6 +877,351 @@
         if (!entry) return BigInt(3);
         if (!entry.socket) return BigInt(3);
         return BigInt(entry.socket.readyState);
+      },
+      // Canvas drawing, buffered pixels and animation (v0.64).
+      web_canvas: function (ptr) {
+        var el = doc && typeof doc.getElementById === "function" ? doc.getElementById(readString(ptr)) : null;
+        if (!el) return 0n;
+        var h = handleFor(el);
+        var st = canvasCtx(h);
+        var cw = Number(el.clientWidth) || Number(el.width) || 300;
+        var ch = Number(el.clientHeight) || Number(el.height) || 150;
+        sizeCanvas(st, cw, ch);
+        return h;
+      },
+      web_canvas_width: function (handle) {
+        var st = canvasCtx(handle);
+        return BigInt(st.el ? Number(st.el.width) || 0 : 0);
+      },
+      web_canvas_height: function (handle) {
+        var st = canvasCtx(handle);
+        return BigInt(st.el ? Number(st.el.height) || 0 : 0);
+      },
+      web_canvas_css_width: function (handle) {
+        var st = canvasCtx(handle);
+        if (!st.el) return 0n;
+        if (Number(st.el.clientWidth) > 0) return BigInt(Math.round(Number(st.el.clientWidth)));
+        return BigInt(Math.round(Number(st.el.width) / (st.dpr || 1)));
+      },
+      web_canvas_css_height: function (handle) {
+        var st = canvasCtx(handle);
+        if (!st.el) return 0n;
+        if (Number(st.el.clientHeight) > 0) return BigInt(Math.round(Number(st.el.clientHeight)));
+        return BigInt(Math.round(Number(st.el.height) / (st.dpr || 1)));
+      },
+      web_canvas_dpr: function (handle) {
+        var st = canvasCtx(handle);
+        return st.dpr;
+      },
+      web_canvas_resize: function (handle, w, h) {
+        var st = canvasCtx(handle);
+        sizeCanvas(st, Math.max(1, Number(w)), Math.max(1, Number(h)));
+      },
+      web_canvas_pointer_x: function (handle) {
+        var st = canvasCtx(handle);
+        if (!st.el || !lastEvent || lastEvent.clientX == null) return 0n;
+        var rect = typeof st.el.getBoundingClientRect === "function" ? st.el.getBoundingClientRect() : { left: 0, top: 0, width: Number(st.el.clientWidth) || 0, height: Number(st.el.clientHeight) || 0 };
+        return BigInt(Math.round(Number(lastEvent.clientX) - Number(rect.left || 0)));
+      },
+      web_canvas_pointer_y: function (handle) {
+        var st = canvasCtx(handle);
+        if (!st.el || !lastEvent || lastEvent.clientY == null) return 0n;
+        var rect = typeof st.el.getBoundingClientRect === "function" ? st.el.getBoundingClientRect() : { left: 0, top: 0, width: Number(st.el.clientWidth) || 0, height: Number(st.el.clientHeight) || 0 };
+        return BigInt(Math.round(Number(lastEvent.clientY) - Number(rect.top || 0)));
+      },
+      web_clear_canvas: function (handle, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        var size = canvasLogical(st);
+        if (typeof st.ctx.save === "function") st.ctx.save();
+        if (typeof st.ctx.setTransform === "function") st.ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+        st.ctx.fillStyle = readString(colorPtr);
+        st.ctx.fillRect(0, 0, size.w, size.h);
+        if (typeof st.ctx.restore === "function") st.ctx.restore();
+      },
+      web_fill_rect: function (handle, x, y, w, h, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.fillStyle = readString(colorPtr);
+        st.ctx.fillRect(Number(x), Number(y), Number(w), Number(h));
+      },
+      web_stroke_rect: function (handle, x, y, w, h, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.strokeStyle = readString(colorPtr);
+        st.ctx.strokeRect(Number(x), Number(y), Number(w), Number(h));
+      },
+      web_fill_circle: function (handle, cx, cy, r, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.fillStyle = readString(colorPtr);
+        st.ctx.beginPath();
+        st.ctx.arc(Number(cx), Number(cy), Math.max(0, Number(r)), 0, Math.PI * 2);
+        st.ctx.fill();
+      },
+      web_stroke_circle: function (handle, cx, cy, r, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.strokeStyle = readString(colorPtr);
+        st.ctx.beginPath();
+        st.ctx.arc(Number(cx), Number(cy), Math.max(0, Number(r)), 0, Math.PI * 2);
+        st.ctx.stroke();
+      },
+      web_stroke_arc: function (handle, cx, cy, r, start, end, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.strokeStyle = readString(colorPtr);
+        st.ctx.beginPath();
+        st.ctx.arc(Number(cx), Number(cy), Math.max(0, Number(r)), Number(start), Number(end));
+        st.ctx.stroke();
+      },
+      web_line: function (handle, x1, y1, x2, y2, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.strokeStyle = readString(colorPtr);
+        st.ctx.beginPath();
+        st.ctx.moveTo(Number(x1), Number(y1));
+        st.ctx.lineTo(Number(x2), Number(y2));
+        st.ctx.stroke();
+      },
+      web_polyline: function (handle, listPtr, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        var pts = readFloatList(listPtr);
+        if (pts.length < 4) return;
+        st.ctx.strokeStyle = readString(colorPtr);
+        st.ctx.beginPath();
+        st.ctx.moveTo(pts[0], pts[1]);
+        for (var i = 2; i + 1 < pts.length; i += 2) st.ctx.lineTo(pts[i], pts[i + 1]);
+        st.ctx.stroke();
+      },
+      web_fill_polygon: function (handle, listPtr, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        var pts = readFloatList(listPtr);
+        if (pts.length < 6) return;
+        st.ctx.fillStyle = readString(colorPtr);
+        st.ctx.beginPath();
+        st.ctx.moveTo(pts[0], pts[1]);
+        for (var i = 2; i + 1 < pts.length; i += 2) st.ctx.lineTo(pts[i], pts[i + 1]);
+        st.ctx.closePath();
+        st.ctx.fill();
+      },
+      web_path_begin: function (handle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.beginPath();
+      },
+      web_path_move_to: function (handle, x, y) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.moveTo(Number(x), Number(y));
+      },
+      web_path_line_to: function (handle, x, y) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.lineTo(Number(x), Number(y));
+      },
+      web_path_close: function (handle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.closePath();
+      },
+      web_path_fill: function (handle, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.fillStyle = readString(colorPtr);
+        st.ctx.fill();
+      },
+      web_path_stroke: function (handle, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.strokeStyle = readString(colorPtr);
+        st.ctx.stroke();
+      },
+      web_rgba: function (r, g, b, a) {
+        return writeString(rgbaText(Number(r), Number(g), Number(b), Number(a)));
+      },
+      web_set_line_width: function (handle, w) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.lineWidth = Math.max(0, Number(w));
+      },
+      web_set_alpha: function (handle, a) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.globalAlpha = Math.max(0, Math.min(1, Number(a)));
+      },
+      web_translate: function (handle, x, y) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.translate(Number(x), Number(y));
+      },
+      web_rotate: function (handle, angle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.rotate(Number(angle));
+      },
+      web_scale: function (handle, sx, sy) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.scale(Number(sx), Number(sy));
+      },
+      web_save: function (handle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.save();
+      },
+      web_restore: function (handle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.restore();
+      },
+      web_text: function (handle, textPtr, x, y, size, familyPtr, colorPtr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.font = String(Number(size)) + "px " + readString(familyPtr);
+        st.ctx.fillStyle = readString(colorPtr);
+        if (typeof st.ctx.fillText === "function") st.ctx.fillText(readString(textPtr), Number(x), Number(y));
+      },
+      web_text_align: function (handle, alignPtr) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.textAlign = readString(alignPtr);
+      },
+      web_set_linear_gradient: function (handle, x0, y0, x1, y1, c0Ptr, c1Ptr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx || typeof st.ctx.createLinearGradient !== "function") return;
+        var g = st.ctx.createLinearGradient(Number(x0), Number(y0), Number(x1), Number(y1));
+        g.addColorStop(0, readString(c0Ptr));
+        g.addColorStop(1, readString(c1Ptr));
+        st.ctx.fillStyle = g;
+      },
+      web_set_radial_gradient: function (handle, x0, y0, r0, x1, y1, r1, c0Ptr, c1Ptr) {
+        var st = canvasCtx(handle);
+        if (!st.ctx || typeof st.ctx.createRadialGradient !== "function") return;
+        var g = st.ctx.createRadialGradient(Number(x0), Number(y0), Number(r0), Number(x1), Number(y1), Number(r1));
+        g.addColorStop(0, readString(c0Ptr));
+        g.addColorStop(1, readString(c1Ptr));
+        st.ctx.fillStyle = g;
+      },
+      web_fill_rect_current: function (handle, x, y, w, h) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.fillRect(Number(x), Number(y), Number(w), Number(h));
+      },
+      web_fill_path_current: function (handle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.fill();
+      },
+      web_clip_rect: function (handle, x, y, w, h) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        st.ctx.save();
+        st.ctx.beginPath();
+        st.ctx.rect(Number(x), Number(y), Number(w), Number(h));
+        st.ctx.clip();
+      },
+      web_clip_reset: function (handle) {
+        var st = canvasCtx(handle);
+        if (st.ctx) st.ctx.restore();
+      },
+      web_draw_image: function (handle, srcPtr, x, y, w, h) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        var Img = opts.Image || (typeof Image !== "undefined" ? Image : null);
+        if (!Img) return;
+        var img = new Img();
+        var draw = function () { st.ctx.drawImage(img, Number(x), Number(y), Number(w), Number(h)); };
+        img.onload = draw;
+        img.src = readString(srcPtr);
+      },
+      web_blit_pixels: function (handle, w, h, listPtr, x, y, scale) {
+        var st = canvasCtx(handle);
+        if (!st.ctx) return;
+        var width = Math.max(0, Number(w));
+        var height = Math.max(0, Number(h));
+        if (width === 0 || height === 0) return;
+        var vals = readIntList(listPtr);
+        var img = typeof st.ctx.createImageData === "function" ? st.ctx.createImageData(width, height) : null;
+        if (!img && doc && typeof doc.createElement === "function") {
+          var probe = doc.createElement("canvas").getContext("2d");
+          if (probe && typeof probe.createImageData === "function") img = probe.createImageData(width, height);
+        }
+        if (!img) return;
+        var n = Math.min(vals.length, width * height);
+        for (var i = 0; i < n; i++) {
+          var v = vals[i] >>> 0;
+          img.data[i * 4] = (v >>> 24) & 255;
+          img.data[i * 4 + 1] = (v >>> 16) & 255;
+          img.data[i * 4 + 2] = (v >>> 8) & 255;
+          img.data[i * 4 + 3] = v & 255;
+        }
+        var sc = Number(scale);
+        if (!(sc > 0)) sc = 1;
+        if (sc === 1 && typeof st.ctx.putImageData === "function") {
+          st.ctx.putImageData(img, Math.round(Number(x)), Math.round(Number(y)));
+          return;
+        }
+        if (doc && typeof doc.createElement === "function" && typeof st.ctx.drawImage === "function") {
+          var off = doc.createElement("canvas");
+          off.width = width;
+          off.height = height;
+          var octx = off.getContext("2d");
+          if (octx && typeof octx.putImageData === "function") {
+            octx.putImageData(img, 0, 0);
+            st.ctx.drawImage(off, Number(x), Number(y), width * sc, height * sc);
+          }
+        }
+      },
+      web_read_pixels: function (handle, x, y, w, h) {
+        var st = canvasCtx(handle);
+        if (!st.ctx || typeof st.ctx.getImageData !== "function") return buildIntList([]);
+        var img = st.ctx.getImageData(Number(x), Number(y), Math.max(0, Number(w)), Math.max(0, Number(h)));
+        var vals = [];
+        var d = img.data;
+        for (var i = 0; i + 3 < d.length; i += 4) {
+          vals.push(((d[i] << 24) | (d[i + 1] << 16) | (d[i + 2] << 8) | d[i + 3]) >>> 0);
+        }
+        return buildIntList(vals);
+      },
+      web_animation_start: function (handle, closurePtr) {
+        var key = Number(handle);
+        var prev = animations.get(key);
+        if (prev) {
+          prev.stopped = true;
+          if (prev.raf != null) cafFn(prev.raf);
+          dropClosure(prev.closure);
+        }
+        var state = { stopped: false, closure: closurePtr, raf: null, started: false, last: 0, start: 0, elapsed: 0, count: 0 };
+        animations.set(key, state);
+        var tick = function (ts) {
+          if (state.stopped) return;
+          var now = typeof ts === "number" ? ts : nowMs();
+          if (!state.started) {
+            state.started = true;
+            state.start = now;
+            state.last = now;
+          }
+          var delta = Math.max(0, Math.round(now - state.last));
+          state.last = now;
+          state.elapsed = Math.max(0, Math.round(now - state.start));
+          state.count++;
+          frameElapsedMs = state.elapsed;
+          frameCount = state.count;
+          try {
+            if (state.closure) callClosure1i(state.closure, delta);
+          } catch (e) {
+            state.stopped = true;
+            animations.delete(key);
+            if (state.closure) { var ptr = state.closure; state.closure = 0; dropClosure(ptr); }
+            throw e;
+          }
+          if (!state.stopped) state.raf = rafFn(tick);
+        };
+        state.raf = rafFn(tick);
+      },
+      web_animation_stop: function (handle) {
+        var key = Number(handle);
+        var state = animations.get(key);
+        if (!state) return;
+        state.stopped = true;
+        if (state.raf != null) cafFn(state.raf);
+        animations.delete(key);
+        if (state.closure) { var ptr = state.closure; state.closure = 0; dropClosure(ptr); }
+      },
+      web_frame_elapsed: function () {
+        return BigInt(frameElapsedMs);
+      },
+      web_frame_count: function () {
+        return BigInt(frameCount);
       },
       web_log: function (ptr) {
         var text = readString(ptr);

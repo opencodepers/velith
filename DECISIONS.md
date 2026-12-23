@@ -4290,3 +4290,66 @@ increase to 351 with `compiler/tests/v063.test.ts`.
 
 Reason: keep every documented suite count machine-checked and keep the editors
 page and spec honest as capabilities grow.
+
+## D-0119: Canvas 2D surface and frame loop in the Wasm `web` module (v0.64.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `compiler/src/web.ts`,
+`compiler/src/checker.ts`, `compiler/src/codegen_wasm.ts` and
+`demos/velith.js`.
+
+Decision: represent a canvas with the existing `Node` handle
+(`web::canvas(id) -> Node`) instead of a new nominal type, so canvas values
+flow through the same checker, codegen and local-list/closure rules as DOM
+handles. Colours are CSS strings plus `web::rgba`; pixel buffers are
+`List<Int>` of packed `0xRRGGBBAA` values, matching `read_pixels`, so one
+`List<Int>` crosses the host boundary per blit instead of one call per pixel.
+`animation_start` takes `fn(Int) -> Unit` (delta milliseconds), reuses the
+existing `__vel_call_closure1` closure glue and `WEB_CALLBACK_OPS` path, and
+`usesClosureGlue` includes it so captured environments stay alive.
+`frame_elapsed` and `frame_count` are separate getters read inside the
+callback rather than extra callback parameters, which keeps the callback
+signature to one Int and avoids new closure arities. The loader accepts
+injectable `document`, `devicePixelRatio`, `requestAnimationFrame`,
+`cancelAnimationFrame`, `now` and `Image` options so Node checks can drive a
+real Wasm demo without a browser. The whole `web` module stays Wasm-only and
+fails with E0401 on native builds; no native stub is pretended.
+
+Reason: small honest surface, zero new diagnostic codes, reuse of the
+existing callback/closure model, and testability of real Velith drawing and
+frame state in Node.
+
+Limits: 2D context only; no WebGL/WebGPU/shaders, no offscreen workers, no
+audio, no bezier/quadratic curves, no image decoding in Velith, packed Int
+pixels, no native implementation.
+
+## D-0120: Flow demo, graphics benchmarks and v0.64 claim counts
+
+Date: 2026-12-23. Status: accepted. Implemented in `demos/flow.vel`,
+`docs/flow.html`, `docs/canvas.html`, `docs/spec/37-canvas-and-animation.md`
++ mirror, `scripts/check_demos.mjs`, `scripts/bench.mjs`,
+`benchmarks/pixelfill.*`, `benchmarks/particles.*`,
+`scripts/built_data.mjs`, `scripts/doc_counts.mjs` and
+`compiler/tests/v064.test.ts`.
+
+Decision: the site's proof of the graphics work is `demos/flow.vel`, a
+156-particle flow field whose state, field vectors, trails, colour groups and
+frame-time smoothing are all computed in Velith Wasm; the page only supplies
+the canvas element and the browser 2D context/rAF clock. `pause` freezes a
+stored clock cell as well as particle updates so paused frames are
+byte-identical in the stub check. `scripts/check_demos.mjs` asserts real
+behaviour against a stub canvas and fake clock (not only that the wasm
+exists) and compiles a small Velith probe that blits and reads back packed
+pixels. Two graphics-shaped benchmarks are added to the same runner: a pixel
+fill + 2x nearest blit (`pixelfill`) and a particle update loop
+(`particles`); all eight tasks keep the identical-output check across Velith,
+gcc -O2 and Node and report Wasm honestly (all eight built and ran here).
+The particle benchmark is documented as a language-gap benchmark because
+Velith has no list element assignment and rebuilds flat lists per step.
+`scripts/doc_counts.mjs` `EXPECTED_NODE_TESTS` moves 351 -> 352 with
+`compiler/tests/v064.test.ts`. The benchmark page keeps the v0.24.0
+before/after table and reports the wordfreq +1.3% movement as VM noise
+because the sources are unchanged.
+
+Reason: the owner requires Velith itself to be the graphics/animation story
+and the benchmarks to be current, reproducible and honest about both Wasm and
+regressions.
