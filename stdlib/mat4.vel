@@ -209,3 +209,150 @@ fn mat4_mul(a: List<Float>, b: List<Float>) -> List<Float> {
     }
     return m
 }
+
+// Translation matrix with the offset in the last column.
+fn mat4_translate(x: Float, y: Float, z: Float) -> List<Float> {
+    var m = mat4_identity()
+    m[12] = x
+    m[13] = y
+    m[14] = z
+    return m
+}
+
+// Scale matrix on the three axes.
+fn mat4_scale(x: Float, y: Float, z: Float) -> List<Float> {
+    var m = mat4_identity()
+    m[0] = x
+    m[5] = y
+    m[10] = z
+    return m
+}
+
+// Transpose a column-major 4x4 matrix.
+fn mat4_transpose(a: List<Float>) -> List<Float> {
+    var m: List<Float> = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+    var col = 0
+    while col < 4 {
+        var row = 0
+        while row < 4 {
+            m[col * 4 + row] = a[row * 4 + col]
+            row = row + 1
+        }
+        col = col + 1
+    }
+    return m
+}
+
+// General 4x4 inverse by Gauss-Jordan elimination with row pivoting.
+// Returns the identity when the matrix is singular (determinant near zero).
+fn mat4_inverse(a: List<Float>) -> List<Float> {
+    var work: List<Float> = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]
+    var inv = mat4_identity()
+    var i = 0
+    while i < 16 {
+        work[i] = a[i]
+        i = i + 1
+    }
+    var col = 0
+    while col < 4 {
+        var pivot = col
+        var best = math::abs(work[col * 4 + col])
+        var row = col + 1
+        while row < 4 {
+            let v = math::abs(work[row * 4 + col])
+            if v > best {
+                best = v
+                pivot = row
+            }
+            row = row + 1
+        }
+        if best < 0.000000000001 {
+            return mat4_identity()
+        }
+        if pivot != col {
+            var k = 0
+            while k < 4 {
+                let tmp = work[col * 4 + k]
+                work[col * 4 + k] = work[pivot * 4 + k]
+                work[pivot * 4 + k] = tmp
+                let ti = inv[col * 4 + k]
+                inv[col * 4 + k] = inv[pivot * 4 + k]
+                inv[pivot * 4 + k] = ti
+                k = k + 1
+            }
+        }
+        let scale = work[col * 4 + col]
+        var c = 0
+        while c < 4 {
+            work[col * 4 + c] = work[col * 4 + c] / scale
+            inv[col * 4 + c] = inv[col * 4 + c] / scale
+            c = c + 1
+        }
+        row = 0
+        while row < 4 {
+            if row != col {
+                let factor = work[row * 4 + col]
+                if factor != 0.0 {
+                    var j = 0
+                    while j < 4 {
+                        work[row * 4 + j] = work[row * 4 + j] - factor * work[col * 4 + j]
+                        inv[row * 4 + j] = inv[row * 4 + j] - factor * inv[col * 4 + j]
+                        j = j + 1
+                    }
+                }
+            }
+            row = row + 1
+        }
+        col = col + 1
+    }
+    return inv
+}
+
+// Normal matrix for lighting: inverse transpose of the model matrix with the
+// translation cleared and the bottom row set to 0, 0, 0, 1. Pass it as a mat4
+// uniform and use mat3(u_normal) in the shader for non-uniform scales.
+fn mat4_normal(m: List<Float>) -> List<Float> {
+    var n = mat4_transpose(mat4_inverse(m))
+    n[3] = 0.0
+    n[7] = 0.0
+    n[11] = 0.0
+    n[12] = 0.0
+    n[13] = 0.0
+    n[14] = 0.0
+    n[15] = 1.0
+    return n
+}

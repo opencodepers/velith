@@ -313,6 +313,19 @@ export function buildBuiltData(root = defaultRoot) {
         "Velith can draw real 3D through WebGL without JavaScript geometry or matrix code: shaders are compiled with error text returned as Result, buffers are uploaded as float and index data, and depth-tested shaded triangles plus a wireframe overlay are drawn every frame.",
     },
     {
+      id: "glfield",
+      name: "WebGL instanced field",
+      kind: "Graphics demo",
+      description:
+        "A lit 3D field of 5,000 instanced cubes drifting over a textured ground: Velith builds the instance offsets, RGBA ground texture, shaders and matrices, draws through ANGLE_instanced_arrays with a fallback draw loop, renders into a 320x240 framebuffer texture with a post effect, and rebuilds after WebGL context loss. The readout shows the instancing path it used.",
+      sources: ["demos/glfield.vel", "stdlib/mat4.vel"],
+      compilations: [wasmArtifact("glfield")],
+      features: ["web::gl_* textures", "ANGLE_instanced_arrays", "fallback draw loop", "render to texture", "post effect", "context-loss rebuild", "5,000 instances", "std::mat4 inverse/normal"],
+      live: { href: "glfield.html", label: "Open the WebGL instanced field" },
+      proves:
+        "Velith can drive a small WebGL 1 scene engine: textures, instanced drawing or a fallback loop with an honest path readout, render-to-texture post effect, buffer/texture/framebuffer handles, and a rebuild after context loss, without JavaScript scene code.",
+    },
+    {
       id: "wordfreq",
       name: "Word frequency",
       kind: "Browser tool",

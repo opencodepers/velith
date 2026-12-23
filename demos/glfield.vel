@@ -1,0 +1,548 @@
+// glfield: a lit 3D field of 5,000 instanced cubes drifting over a textured
+// ground, rendered to a texture and finished with a post effect (v0.68).
+// Geometry, matrices, shaders, textures, instance data, FBO setup, pointer
+// orbit, context rebuild and the readout are Velith Wasm. Only WebGL calls
+// cross into the browser through the web::gl_* module.
+import web
+import std::math as math
+import std::mat4 as m
+
+fn cube_vs() -> String {
+    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_inst;\nuniform mat4 u_vp;\nuniform float u_time;\nuniform vec3 u_offset;\nvarying vec3 v_normal;\nvarying vec3 v_world;\nvoid main() \{\n    vec3 off = a_inst + u_offset;\n    off.y = off.y + sin(u_time * 0.65 + off.x * 0.45 + off.z * 0.35) * 0.55;\n    off.x = off.x + cos(u_time * 0.4 + off.z * 0.3) * 0.16;\n    float ang = u_time * 0.35 + off.x * 0.5 + off.z * 0.4;\n    float ca = cos(ang);\n    float sa = sin(ang);\n    vec3 rp = vec3(a_pos.x * ca + a_pos.z * sa, a_pos.y, -a_pos.x * sa + a_pos.z * ca);\n    vec3 rn = vec3(a_normal.x * ca + a_normal.z * sa, a_normal.y, -a_normal.x * sa + a_normal.z * ca);\n    vec3 world = off + rp * 0.22;\n    v_normal = rn;\n    v_world = world;\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
+}
+
+fn cube_fs() -> String {
+    return "precision mediump float;\nvarying vec3 v_normal;\nvarying vec3 v_world;\nuniform vec3 u_light;\nuniform vec3 u_eye;\nvoid main() \{\n    vec3 n = normalize(v_normal);\n    vec3 l = normalize(u_light);\n    float d = max(dot(n, l), 0.0);\n    float rim = pow(1.0 - max(dot(n, normalize(u_eye - v_world)), 0.0), 2.0);\n    float h = fract(v_world.x * 0.137 + v_world.y * 0.211 + v_world.z * 0.173);\n    vec3 base = mix(vec3(0.20, 0.70, 0.86), vec3(0.98, 0.46, 0.22), smoothstep(0.15, 0.9, h));\n    vec3 lit = base * (0.28 + 0.72 * d) + vec3(1.0, 0.93, 0.84) * rim * 0.28;\n    gl_FragColor = vec4(lit, 1.0);\n\}\n"
+}
+
+fn ground_vs() -> String {
+    return "attribute vec3 a_pos;\nattribute vec2 a_uv;\nuniform mat4 u_vp;\nvarying vec2 v_uv;\nvarying vec3 v_world;\nvoid main() \{\n    v_uv = a_uv;\n    v_world = a_pos;\n    gl_Position = u_vp * vec4(a_pos, 1.0);\n\}\n"
+}
+
+fn ground_fs() -> String {
+    return "precision mediump float;\nvarying vec2 v_uv;\nvarying vec3 v_world;\nuniform sampler2D u_tex;\nvoid main() \{\n    vec3 c = texture2D(u_tex, v_uv).rgb;\n    float d = length(v_world.xz);\n    float fog = clamp(1.0 - d / 10.5, 0.18, 1.0);\n    c = c * (0.55 + 0.45 * fog) + vec3(0.03, 0.035, 0.05) * (1.0 - fog);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
+}
+
+fn post_vs() -> String {
+    return "attribute vec2 a_pos;\nattribute vec2 a_uv;\nvarying vec2 v_uv;\nvoid main() \{\n    v_uv = a_uv;\n    gl_Position = vec4(a_pos, 0.0, 1.0);\n\}\n"
+}
+
+fn post_fs() -> String {
+    return "precision mediump float;\nvarying vec2 v_uv;\nuniform sampler2D u_scene;\nvoid main() \{\n    vec3 c = texture2D(u_scene, v_uv).rgb;\n    float d = distance(v_uv, vec2(0.5, 0.5));\n    float vig = 1.0 - smoothstep(0.28, 0.72, d) * 0.55;\n    c = c * vig;\n    c = pow(max(c, vec3(0.0)), vec3(0.92));\n    c = c * vec3(1.02, 0.99, 1.05) + vec3(0.008, 0.010, 0.016);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
+}
+
+fn build_program(ctx: Int, vs_source: String, fs_source: String) -> Result<Int, String> {
+    return match web::gl_compile_shader(ctx, 0, vs_source) {
+        Result::Err(e) => Result::Err("vertex shader: " + e),
+        Result::Ok(vs) => match web::gl_compile_shader(ctx, 1, fs_source) {
+            Result::Err(e) => Result::Err("fragment shader: " + e),
+            Result::Ok(fs) => web::gl_link_program(ctx, vs, fs),
+        },
+    }
+}
+
+fn result_value(r: Result<Int, String>) -> Int {
+    return match r {
+        Result::Ok(v) => v,
+        Result::Err(_) => -1,
+    }
+}
+
+fn result_error(r: Result<Int, String>) -> String {
+    return match r {
+        Result::Ok(_) => "",
+        Result::Err(e) => e,
+    }
+}
+
+fn push_cube_vertex(
+    data: List<Float>,
+    x: Float,
+    y: Float,
+    z: Float,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+) {
+    push(data, x)
+    push(data, y)
+    push(data, z)
+    push(data, nx)
+    push(data, ny)
+    push(data, nz)
+}
+
+fn push_cube_face(
+    data: List<Float>,
+    nx: Float,
+    ny: Float,
+    nz: Float,
+    ux: Float,
+    uy: Float,
+    uz: Float,
+    vx: Float,
+    vy: Float,
+    vz: Float,
+) {
+    let cx = nx
+    let cy = ny
+    let cz = nz
+    push_cube_vertex(data, cx - ux - vx, cy - uy - vy, cz - uz - vz, nx, ny, nz)
+    push_cube_vertex(data, cx + ux - vx, cy + uy - vy, cz + uz - vz, nx, ny, nz)
+    push_cube_vertex(data, cx + ux + vx, cy + uy + vy, cz + uz + vz, nx, ny, nz)
+    push_cube_vertex(data, cx - ux + vx, cy - uy + vy, cz - uz + vz, nx, ny, nz)
+}
+
+fn build_cube(vertices: List<Float>, indices: List<Int>) {
+    push_cube_face(vertices, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    push_cube_face(vertices, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    push_cube_face(vertices, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    var f = 0
+    while f < 6 {
+        let b = f * 4
+        push(indices, b)
+        push(indices, b + 1)
+        push(indices, b + 2)
+        push(indices, b)
+        push(indices, b + 2)
+        push(indices, b + 3)
+        f = f + 1
+    }
+}
+
+fn push_ground_vertex(data: List<Float>, x: Float, y: Float, z: Float, u: Float, v: Float) {
+    push(data, x)
+    push(data, y)
+    push(data, z)
+    push(data, u)
+    push(data, v)
+}
+
+fn build_ground(data: List<Float>) {
+    let y = -1.65
+    push_ground_vertex(data, -9.0, y, -9.0, 0.0, 0.0)
+    push_ground_vertex(data, 9.0, y, -9.0, 4.0, 0.0)
+    push_ground_vertex(data, 9.0, y, 9.0, 4.0, 4.0)
+    push_ground_vertex(data, -9.0, y, -9.0, 0.0, 0.0)
+    push_ground_vertex(data, 9.0, y, 9.0, 4.0, 4.0)
+    push_ground_vertex(data, -9.0, y, 9.0, 0.0, 4.0)
+}
+
+fn build_post_quad(data: List<Float>) {
+    push(data, -1.0)
+    push(data, -1.0)
+    push(data, 0.0)
+    push(data, 0.0)
+    push(data, 1.0)
+    push(data, -1.0)
+    push(data, 1.0)
+    push(data, 0.0)
+    push(data, 1.0)
+    push(data, 1.0)
+    push(data, 1.0)
+    push(data, 1.0)
+    push(data, -1.0)
+    push(data, -1.0)
+    push(data, 0.0)
+    push(data, 0.0)
+    push(data, 1.0)
+    push(data, 1.0)
+    push(data, 1.0)
+    push(data, 1.0)
+    push(data, -1.0)
+    push(data, 1.0)
+    push(data, 0.0)
+    push(data, 1.0)
+}
+
+fn hash01(i: Int, k: Float) -> Float {
+    let x = math::sin(float(i) * 12.9898 + k * 78.233) * 43758.5453
+    return x - math::floor(x)
+}
+
+fn build_offsets(offsets: List<Float>, count: Int) {
+    var i = 0
+    while i < count {
+        let a = hash01(i, 1.0) * 6.283185307179586
+        let radius = 1.1 + hash01(i, 2.0) * 7.4
+        let x = math::cos(a) * radius
+        let z = math::sin(a) * radius
+        let y = -0.85 + hash01(i, 3.0) * 4.0
+        push(offsets, x)
+        push(offsets, y)
+        push(offsets, z)
+        i = i + 1
+    }
+}
+
+fn rgba(r: Int, g: Int, b: Int) -> Int {
+    return r * 16777216 + g * 65536 + b * 256 + 255
+}
+
+fn build_ground_pixels(pixels: List<Int>) {
+    var y = 0
+    while y < 64 {
+        var x = 0
+        while x < 64 {
+            let gx = int(math::floor(float(x) / 8.0))
+            let gy = int(math::floor(float(y) / 8.0))
+            let checker = gx - int(float(gx) / 2.0) * 2 + gy - int(float(gy) / 2.0) * 2
+            var col = rgba(27, 29, 38)
+            if checker == 1 {
+                col = rgba(34, 37, 51)
+            }
+            let lx = x - gx * 8
+            let ly = y - gy * 8
+            if lx == 0 || ly == 0 {
+                col = rgba(59, 63, 85)
+            }
+            let ax = x - int(math::floor(float(x) / 32.0)) * 32
+            let ay = y - int(math::floor(float(y) / 32.0)) * 32
+            if ax == 0 || ay == 0 {
+                col = rgba(106, 59, 44)
+            }
+            push(pixels, col)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+fn set_status(text: String) {
+    web::set_text(web::by_id("gf-status"), text)
+}
+
+fn path_text(path: Int) -> String {
+    if path == 1 {
+        return "ANGLE_instanced_arrays"
+    }
+    return "fallback draw loop"
+}
+
+fn update_stats(cells: List<Float>, res: List<Int>, delta: Int) {
+    if cells[5] == 1.0 {
+        return
+    }
+    if delta > 0 {
+        if cells[6] <= 0.0 {
+            cells[6] = float(delta)
+        } else {
+            cells[6] = cells[6] * 0.88 + float(delta) * 0.12
+        }
+    }
+    let count = web::frame_count
+    if count - int(float(count) / 6.0) * 6 == 0 {
+        let ms = cells[6]
+        let fps = 1000.0 / ms
+        web::set_text(web::by_id("gf-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
+        web::set_text(web::by_id("gf-fps"), from_float(math::round(fps)))
+        web::set_text(web::by_id("gf-count"), str(5000) + " inst")
+        web::set_text(web::by_id("gf-path"), path_text(res[17]))
+    }
+}
+
+fn draw_scene(
+    ctx: Int,
+    res: List<Int>,
+    offsets: List<Float>,
+    vp: List<Float>,
+    eye: m::Vec3,
+    t: Float,
+) {
+    web::gl_use_program(ctx, res[1])
+    web::gl_uniform_mat4(ctx, res[1], "u_vp", vp)
+    web::gl_texture_unit(ctx, res[1], "u_tex", 0)
+    web::gl_bind_texture(ctx, 0, res[7])
+    web::gl_vertex_attrib(ctx, res[5], res[13], 3, 20, 0)
+    web::gl_vertex_attrib(ctx, res[5], res[14], 2, 20, 12)
+    web::gl_draw_triangles(ctx, 0, 6)
+    let cube = res[0]
+    web::gl_use_program(ctx, cube)
+    web::gl_uniform_mat4(ctx, cube, "u_vp", vp)
+    web::gl_uniform_float(ctx, cube, "u_time", t)
+    web::gl_uniform_vec3(ctx, cube, "u_light", 0.45, 0.82, 0.58)
+    web::gl_uniform_vec3(ctx, cube, "u_eye", eye.x, eye.y, eye.z)
+    web::gl_vertex_attrib(ctx, res[3], res[10], 3, 24, 0)
+    web::gl_vertex_attrib(ctx, res[3], res[11], 3, 24, 12)
+    if res[17] == 1 {
+        web::gl_uniform_vec3(ctx, cube, "u_offset", 0.0, 0.0, 0.0)
+        web::gl_vertex_attrib_divisor(ctx, res[6], res[12], 3, 12, 0, 1)
+        web::gl_draw_indexed_instanced(ctx, res[4], 36, 5000)
+    } else {
+        var i = 0
+        while i < 5000 {
+            web::gl_uniform_vec3(
+                ctx,
+                cube,
+                "u_offset",
+                offsets[i * 3],
+                offsets[i * 3 + 1],
+                offsets[i * 3 + 2],
+            )
+            web::gl_draw_indexed(ctx, res[4], 36)
+            i = i + 1
+        }
+    }
+}
+
+fn main() {
+    let c = web::by_id("glfield-canvas")
+    let ctx = web::gl_context(c)
+    if ctx == 0 {
+        set_status("WebGL is not available in this browser.")
+        return
+    }
+    web::gl_resize(ctx)
+    let offsets: List<Float> = []
+    build_offsets(offsets, 5000)
+    let pixels: List<Int> = []
+    build_ground_pixels(pixels)
+    // cells: 0 yaw, 1 pitch, 2 dragging, 3 last x, 4 last y, 5 paused,
+    // 6 smoothed ms, 7 clock ms.
+    let cells: List<Float> = [0.65, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    // res handles: 0 cube, 1 ground, 2 post, 3 cube vbo, 4 cube ibo,
+    // 5 ground vbo, 6 inst vbo, 7 ground tex, 8 target tex, 9 framebuffer,
+    // 10..16 attribute locations, 17 instancing path, 18 post active,
+    // 19 post vbo, 20 post pos loc, 21 post uv loc.
+    let res: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    fn setup() -> Bool {
+        let cube_res = build_program(ctx, cube_vs(), cube_fs())
+        let cube = result_value(cube_res)
+        if cube < 0 {
+            set_status("Cube shader error: " + result_error(cube_res))
+            return false
+        }
+        let ground_res = build_program(ctx, ground_vs(), ground_fs())
+        let ground = result_value(ground_res)
+        if ground < 0 {
+            set_status("Ground shader error: " + result_error(ground_res))
+            return false
+        }
+        let post_res = build_program(ctx, post_vs(), post_fs())
+        let post = result_value(post_res)
+        if post < 0 {
+            set_status("Post shader error: " + result_error(post_res))
+            return false
+        }
+        let cube_data: List<Float> = []
+        let cube_indices: List<Int> = []
+        build_cube(cube_data, cube_indices)
+        let ground_data: List<Float> = []
+        build_ground(ground_data)
+        let post_data: List<Float> = []
+        build_post_quad(post_data)
+        let cube_vbo = web::gl_buffer(ctx)
+        let cube_ibo = web::gl_buffer(ctx)
+        let ground_vbo = web::gl_buffer(ctx)
+        let inst_vbo = web::gl_buffer(ctx)
+        let post_vbo = web::gl_buffer(ctx)
+        if cube_vbo == 0 || cube_ibo == 0 || ground_vbo == 0 || inst_vbo == 0 || post_vbo == 0 {
+            set_status("WebGL buffer creation failed.")
+            return false
+        }
+        web::gl_upload_floats(ctx, cube_vbo, cube_data)
+        web::gl_upload_indices(ctx, cube_ibo, cube_indices)
+        web::gl_upload_floats(ctx, ground_vbo, ground_data)
+        web::gl_upload_floats(ctx, inst_vbo, offsets)
+        web::gl_upload_floats(ctx, post_vbo, post_data)
+        let ground_tex = web::gl_texture(ctx)
+        var target_tex = web::gl_texture(ctx)
+        if ground_tex == 0 || target_tex == 0 {
+            set_status("WebGL texture creation failed.")
+            return false
+        }
+        web::gl_texture_rgba(ctx, ground_tex, 64, 64, pixels)
+        web::gl_texture_filter(ctx, ground_tex, 5, 1)
+        web::gl_texture_wrap(ctx, ground_tex, 0, 0)
+        web::gl_texture_mipmaps(ctx, ground_tex)
+        web::gl_texture_image(ctx, target_tex, 320, 240)
+        web::gl_texture_filter(ctx, target_tex, 1, 1)
+        web::gl_texture_wrap(ctx, target_tex, 1, 1)
+        let target = web::gl_framebuffer(ctx, target_tex)
+        var post_active = 1
+        if target == 0 {
+            post_active = 0
+            web::gl_delete_texture(ctx, target_tex)
+            target_tex = 0
+        }
+        res[0] = cube
+        res[1] = ground
+        res[2] = post
+        res[3] = cube_vbo
+        res[4] = cube_ibo
+        res[5] = ground_vbo
+        res[6] = inst_vbo
+        res[7] = ground_tex
+        res[8] = target_tex
+        res[9] = target
+        res[10] = web::gl_attrib_location(ctx, cube, "a_pos")
+        res[11] = web::gl_attrib_location(ctx, cube, "a_normal")
+        res[12] = web::gl_attrib_location(ctx, cube, "a_inst")
+        res[13] = web::gl_attrib_location(ctx, ground, "a_pos")
+        res[14] = web::gl_attrib_location(ctx, ground, "a_uv")
+        res[15] = web::gl_attrib_location(ctx, post, "a_pos")
+        res[16] = web::gl_attrib_location(ctx, post, "a_uv")
+        res[17] = web::gl_instancing_path(ctx)
+        res[18] = post_active
+        res[19] = post_vbo
+        res[20] = res[15]
+        res[21] = res[16]
+        return true
+    }
+    fn report_ready(prefix: String) {
+        var post_note = "post effect on (FBO " + str(320) + "x" + str(240) + ")"
+        if res[18] == 0 {
+            post_note = "post effect off (framebuffer incomplete, direct draw)"
+        }
+        web::set_text(web::by_id("gf-count"), str(5000) + " inst")
+        web::set_text(web::by_id("gf-path"), path_text(res[17]))
+        set_status(
+            prefix + str(5000) + " instances via " + path_text(res[17]) + ", ground texture 64x64, " +
+                post_note +
+                ".",
+        )
+    }
+    if !setup() {
+        return
+    }
+    report_ready("WebGL field ready: ")
+    fn draw_frame(delta: Int) {
+        if web::gl_is_context_lost(ctx) {
+            return
+        }
+        web::gl_resize(ctx)
+        let cw = float(web::canvas_css_width(c))
+        let ch = float(web::canvas_css_height(c))
+        let yaw = cells[0]
+        let pitch = cells[1]
+        let cp = math::cos(pitch)
+        let r = 9.4
+        let eye = m::vec3(
+            math::sin(yaw) * cp * r,
+            1.5 + math::sin(pitch) * r,
+            math::cos(yaw) * cp * r,
+        )
+        let target_point = m::vec3(0.0, 0.35, 0.0)
+        let view = m::mat4_look_at(eye, target_point, m::vec3(0.0, 1.0, 0.0))
+        let t = cells[7] * 0.001
+        if res[18] == 1 {
+            web::gl_bind_framebuffer(ctx, res[9])
+            web::gl_viewport(ctx, 320, 240)
+            let proj = m::mat4_perspective(0.85, float(320) / float(240), 0.1, 60.0)
+            let vp = m::mat4_mul(proj, view)
+            web::gl_clear_color(ctx, 0.031, 0.031, 0.039, 1.0)
+            web::gl_clear(ctx)
+            web::gl_depth_test(ctx, true)
+            draw_scene(ctx, res, offsets, vp, eye, t)
+            web::gl_bind_framebuffer(ctx, 0)
+            web::gl_resize(ctx)
+            web::gl_depth_test(ctx, false)
+            web::gl_clear_color(ctx, 0.031, 0.031, 0.039, 1.0)
+            web::gl_clear(ctx)
+            web::gl_use_program(ctx, res[2])
+            web::gl_bind_texture(ctx, 0, res[8])
+            web::gl_texture_unit(ctx, res[2], "u_scene", 0)
+            web::gl_vertex_attrib(ctx, res[19], res[20], 2, 16, 0)
+            web::gl_vertex_attrib(ctx, res[19], res[21], 2, 16, 8)
+            web::gl_draw_triangles(ctx, 0, 6)
+            web::gl_bind_framebuffer(ctx, 0)
+        } else {
+            var aspect = 1.0
+            if ch > 0.0 {
+                aspect = cw / ch
+            }
+            web::gl_bind_framebuffer(ctx, 0)
+            web::gl_resize(ctx)
+            let proj = m::mat4_perspective(0.85, aspect, 0.1, 60.0)
+            let vp = m::mat4_mul(proj, view)
+            web::gl_clear_color(ctx, 0.031, 0.031, 0.039, 1.0)
+            web::gl_clear(ctx)
+            web::gl_depth_test(ctx, true)
+            draw_scene(ctx, res, offsets, vp, eye, t)
+        }
+        update_stats(cells, res, delta)
+    }
+    fn on_frame(delta: Int) {
+        if cells[5] == 0.0 {
+            var dt = float(delta) / 16.6667
+            if dt > 3.0 {
+                dt = 3.0
+            }
+            if dt < 0.0 {
+                dt = 0.0
+            }
+            if !web::gl_is_context_lost(ctx) {
+                cells[7] = cells[7] + float(delta)
+                if cells[2] == 0.0 {
+                    cells[0] = cells[0] + dt * 0.00045
+                }
+            }
+        }
+        draw_frame(delta)
+    }
+    fn on_down(target: Node) {
+        cells[2] = 1.0
+        cells[3] = float(web::canvas_pointer_x(c))
+        cells[4] = float(web::canvas_pointer_y(c))
+        web::capture(c)
+    }
+    fn on_move(target: Node) {
+        if cells[2] == 1.0 {
+            let px = float(web::canvas_pointer_x(c))
+            let py = float(web::canvas_pointer_y(c))
+            cells[0] = cells[0] + (px - cells[3]) * 0.01
+            var pitch = cells[1] + (py - cells[4]) * 0.008
+            if pitch > 1.15 {
+                pitch = 1.15
+            }
+            if pitch < 0.02 {
+                pitch = 0.02
+            }
+            cells[1] = pitch
+            cells[3] = px
+            cells[4] = py
+        }
+    }
+    fn on_up(target: Node) {
+        cells[2] = 0.0
+    }
+    fn on_pause(target: Node) {
+        if cells[5] == 0.0 {
+            cells[5] = 1.0
+            web::set_text(web::by_id("gf-pause"), "Resume")
+            web::set_attr(web::by_id("gf-pause"), "aria-pressed", "true")
+        } else {
+            cells[5] = 0.0
+            web::set_text(web::by_id("gf-pause"), "Pause")
+            web::set_attr(web::by_id("gf-pause"), "aria-pressed", "false")
+        }
+    }
+    fn on_reset(target: Node) {
+        cells[0] = 0.65
+        cells[1] = 0.3
+        cells[2] = 0.0
+        cells[7] = 0.0
+    }
+    fn on_lost(target: Node) {
+        set_status(
+            "WebGL context lost; waiting for restore. The loop keeps running and skips draws.",
+        )
+    }
+    fn on_restored(target: Node) {
+        if setup() {
+            report_ready("WebGL context restored; scene rebuilt: ")
+        }
+    }
+    web::on(c, "pointerdown", on_down)
+    web::on(c, "pointermove", on_move)
+    web::on(c, "pointerup", on_up)
+    web::on(c, "pointercancel", on_up)
+    web::on(c, "webglcontextlost", on_lost)
+    web::on(c, "webglcontextrestored", on_restored)
+    web::on(web::by_id("gf-pause"), "click", on_pause)
+    web::on(web::by_id("gf-reset"), "click", on_reset)
+    web::animation_start(c, on_frame)
+}

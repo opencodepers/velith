@@ -135,7 +135,7 @@ fn main() {
 });
 
 test("v0.67 WebGL docs, version, spec mirror and demo files are consistent", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.67.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.68.0");
   for (const path of ["stdlib/mat4.vel", "demos/gl.vel", "docs/gl.html", "docs/demos/gl.wasm", "docs/demos/gl.vel"]) {
     assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), `${path} exists`);
   }
@@ -148,7 +148,7 @@ test("v0.67 WebGL docs, version, spec mirror and demo files are consistent", () 
     assert.equal(a, read(`docs/docs/spec/${spec}`), `${spec} mirror matches`);
   }
   const spec = read("docs/spec/39-webgl.md");
-  for (const needle of ["v0.67", "web::gl_context", "web::gl_compile_shader", "Result<Int, String>", "mat4_perspective", "mat4_look_at", "mat4_rotate", "mat4_mul", "gl_resize", "real browser"]) {
+  for (const needle of ["v0.68", "web::gl_context", "web::gl_compile_shader", "Result<Int, String>", "mat4_perspective", "mat4_look_at", "mat4_rotate", "mat4_mul", "gl_resize", "real browser"]) {
     assert.ok(spec.includes(needle), `spec 39 contains ${needle}`);
   }
   const glHtml = read("docs/gl.html");
