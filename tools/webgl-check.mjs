@@ -1,14 +1,15 @@
-// Real-browser WebGL proof harness (v0.69).
+// Real-browser WebGL proof harness (v0.70).
 // Starts headless Chromium through Playwright with SwiftShader WebGL, serves
 // the local docs/ copy over a static server, loads the real pages, samples
-// real screenshots and fires a real context loss/restore.
+// real screenshots, fires a real context loss/restore and checks that the
+// timeline animation page moves, pauses, scrubs and reports no errors.
 //
 // Usage: node tools/webgl-check.mjs [--base-url http://...] [--out tools/webgl-out]
 // Exits 0 for PASS, 1 for FAIL. If Playwright or Chromium is unavailable it
 // prints SKIP and writes a report with status SKIP (never a silent pass).
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +18,7 @@ const docs = join(root, "docs");
 const require = createRequire(join(root, "compiler", "package.json"));
 
 const args = process.argv.slice(2);
+const shotsDir = join(root, "tools", "screenshots");
 let baseArg = null;
 let outDir = join(root, "tools", "webgl-out");
 for (let i = 0; i < args.length; i++) {
@@ -24,10 +26,11 @@ for (let i = 0; i < args.length; i++) {
   if (args[i] === "--out") outDir = resolve(args[++i]);
 }
 mkdirSync(outDir, { recursive: true });
+mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.69.0",
+  version: "0.70.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -36,6 +39,7 @@ const report = {
   pages: {},
   contextLoss: null,
   vaoBench: null,
+  animation: null,
   selfTest: null,
   misses: [],
   errors: [],
@@ -154,6 +158,38 @@ function assertCubePage(checks, state, metrics) {
   checks.ok(metrics && metrics.nonBackgroundFraction >= 0.02, "cube canvas is not blank: non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.02 });
 }
 
+function assertAnimPage(checks, state, metrics) {
+  checks.ok(state.hasWebgl, "animation: WebGL context exists on the live canvas", state.contextType || null);
+  checks.ok(state.status.includes("Animation ready"), "animation: page reports ready", { status: state.status });
+  checks.ok(state.animInst === "2400 inst", "animation: page reports 2400 instances", { animInst: state.animInst });
+  checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.animPath || "") && /(WebGL|ANGLE|fallback)/.test(state.animPath || ""), "animation: path text names the live path", { animPath: state.animPath });
+  if ((state.animPath || "").includes("WebGL 2")) checks.ok(state.contextType === "webgl2", "animation: WebGL2 path matches a live WebGL2 context", { contextType: state.contextType });
+  const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
+  const fps = (state.fpsText || "").match(/^(\d+)$/);
+  checks.ok(!!ms && Number(ms[1]) > 0, "animation: frame time is a real measured number in ms", { msText: state.msText });
+  checks.ok(!!fps && Number(fps[1]) > 0, "animation: fps is a real measured number", { fpsText: state.fpsText });
+  checks.ok(/^(playing|paused) /.test(state.animState || ""), "animation: state readout names clock state, speed and loop", { animState: state.animState });
+  checks.ok(/^\d+(\.\d+)? s$/.test(state.animTime || ""), "animation: clock time is shown", { animTime: state.animTime });
+  checks.ok(/wave .*twist .*breath .*hue .*pulse .*lift/.test(state.animValues || ""), "animation: sampled timeline values are shown", { animValues: state.animValues });
+  checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "animation: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
+  checks.ok(metrics && metrics.distinctColors >= 28, "animation: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
+  checks.ok(metrics && metrics.nonBackgroundFraction >= 0.1, "animation: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.1 });
+  checks.ok(metrics && metrics.meanLuma > 12, "animation: canvas is not near black", { meanLuma: metrics && metrics.meanLuma, floor: 12 });
+}
+
+// Pure animation-motion assertions. The self-test feeds wrong values through
+// this same function and requires it to fail.
+function assertAnimMotion(checks, m) {
+  checks.ok(m.playingDiff > 0.01, "animation: pixels differ between two sampled times while playing", { playingDiff: m.playingDiff, floor: 0.01 });
+  checks.ok(m.playingTimeChanged, "animation: clock time advances while playing", { before: m.playingTimeBefore, after: m.playingTimeAfter });
+  checks.ok(m.pausedTimeSame, "animation: clock time does not move while paused", { before: m.pausedTimeBefore, after: m.pausedTimeAfter });
+  checks.ok(m.pausedDiff === 0, "animation: paused clock draws the same pixels", { pausedDiff: m.pausedDiff });
+  checks.ok(m.scrubTimeChanged, "animation: scrubbing changes the clock time", { before: m.scrubTimeBefore, after: m.scrubTimeAfter });
+  checks.ok(m.scrubValuesChanged, "animation: scrubbing changes sampled timeline values", { before: m.scrubValuesBefore, after: m.scrubValuesAfter });
+  checks.ok(m.scrubDiff > 0.01, "animation: scrubbing changes the frame pixels", { scrubDiff: m.scrubDiff, floor: 0.01 });
+  checks.ok(!m.scrubPausedAfter, "animation: clock stays paused after scrubbing", { state: m.scrubState });
+}
+
 function parseVaoStats(text) {
   const m = String(text || "").match(/VAO bench, 400 draws\/frame: off (\d+(?:\.\d+)?) ms, on (\d+(?:\.\d+)?) ms/);
   if (!m) return null;
@@ -172,10 +208,12 @@ function selfTest() {
   const blankMetrics = { width: 780, height: 600, distinctColors: 1, nonBackgroundFraction: 0, meanLuma: 8 };
   assertFieldPage(checks, wrongState, blankMetrics);
   assertCubePage(checks, { hasWebgl: false, contextType: null, status: "not ready", msText: "-- ms" }, blankMetrics);
+  assertAnimPage(checks, { hasWebgl: false, contextType: null, status: "not ready", animInst: "1200 inst", animPath: "--", msText: "-- ms", fpsText: "--", animState: "stopped", animTime: "--", animValues: "wave --" }, blankMetrics);
+  assertAnimMotion(checks, { playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25, scrubTimeChanged: false, scrubValuesChanged: false, scrubDiff: 0, scrubPausedAfter: true });
   const vaoChecks = new Checks("self-test-vao");
   vaoChecks.ok(parseVaoStats("VAO bench, 400 draws/frame: off 0 ms, on 0 ms.") !== null, "self-test: zero VAO timings rejected");
   const failed = checks.items.filter((i) => !i.pass).length;
-  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas) and zero VAO timings", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
+  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas, stopped animation and zero VAO timings)", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
   return result;
 }
 
@@ -271,9 +309,11 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         }
       } catch (e) { contextType = "error: " + (e && e.message ? e.message : String(e)); }
       return {
-        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps"),
+        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps"),
         countText: text("gf-count"), pathText: text("gf-path"),
         texText: text("gf-tex"), objectsText: text("gf-objects"), pixelText: text("gf-pixel"),
+        animInst: text("an-inst"), animPath: text("an-path"), animTime: text("an-time"),
+        animState: text("an-state"), animValues: text("an-values"), animMs: text("an-ms"), animFps: text("an-fps"),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
         canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
@@ -287,6 +327,9 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     if (pagePath === "glfield.html") {
       assertFieldPage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
+    } else if (pagePath === "anim.html") {
+      assertAnimPage(checks, { ...state, status: statusText }, metrics);
+      checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
     } else {
       assertCubePage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
@@ -295,6 +338,16 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     const shotName = `${pagePath.replace(/\.html$/, "")}-${viewport.width}.png`;
     await page.screenshot({ path: join(outDir, shotName), fullPage: false });
     result.screenshots.push(shotName);
+    if (pagePath === "anim.html") {
+      // Canonical animation screenshots are kept in the repo for review.
+      // Full-page capture from the top shows the title, canvas and controls together.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const fullName = `anim-${viewport.width}-full.png`;
+      await page.screenshot({ path: join(outDir, fullName), fullPage: true });
+      result.screenshots.push(fullName);
+      copyFileSync(join(outDir, fullName), join(shotsDir, `anim-${viewport.width}.png`));
+      result.repoScreenshot = `tools/screenshots/anim-${viewport.width}.png`;
+    }
     const canvasShot = await page.$(canvasSelector);
     if (canvasShot) {
       const cname = `${pagePath.replace(/\.html$/, "")}-${viewport.width}-canvas.png`;
@@ -413,6 +466,171 @@ async function contextLossTest(browser, base) {
   return out;
 }
 
+async function canvasShot(page, selector) {
+  const el = await page.$(selector);
+  if (!el) throw new Error("canvas not found: " + selector);
+  // Compare the scene area above the HUD overlay; HUD frame-time text changes
+  // every few frames even when the WebGL scene is paused and identical.
+  const box = await el.boundingBox();
+  if (!box) throw new Error("canvas has no box: " + selector);
+  return await page.screenshot({
+    clip: { x: box.x, y: box.y, width: box.width, height: Math.max(40, Math.floor(box.height * 0.72)) },
+  });
+}
+
+async function pixelDiff(page, a, b) {
+  return await page.evaluate(async ({ a64, b64 }) => {
+    async function load(b64) {
+      const img = new Image();
+      img.src = "data:image/png;base64," + b64;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, c.width, c.height);
+    }
+    const da = await load(a64);
+    const db = await load(b64);
+    if (da.width !== db.width || da.height !== db.height) {
+      return { width: da.width, height: da.height, diffPixels: da.width * da.height, total: da.width * da.height, diffFraction: 1 };
+    }
+    let diff = 0;
+    const total = da.width * da.height;
+    for (let i = 0; i < da.data.length; i += 4) {
+      if (Math.abs(da.data[i] - db.data[i]) + Math.abs(da.data[i + 1] - db.data[i + 1]) + Math.abs(da.data[i + 2] - db.data[i + 2]) > 18) diff++;
+    }
+    return { width: da.width, height: da.height, diffPixels: diff, total, diffFraction: total ? diff / total : 0 };
+  }, { a64: a.toString("base64"), b64: b.toString("base64") });
+}
+
+async function readAnimState(page) {
+  return await page.evaluate(() => {
+    const text = (id) => (document.getElementById(id)?.textContent || "").trim();
+    return {
+      status: text("an-status"),
+      ms: text("an-ms"), fps: text("an-fps"), time: text("an-time"), inst: text("an-inst"),
+      path: text("an-path"), state: text("an-state"), values: text("an-values"),
+      playText: text("an-play"), loopText: text("an-loop"), speedText: text("an-speed"),
+      loopPressed: document.getElementById("an-loop")?.getAttribute("aria-pressed") || "",
+      scrub: document.getElementById("an-scrub")?.value || "",
+    };
+  });
+}
+
+async function animationTest(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
+  page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+  const checks = new Checks("animation");
+  const out = { status: "FAIL", checks: null, motion: null, initial: null, paused: null, scrub: null, controls: null, consoleErrors, pageErrors };
+  try {
+    await page.goto(base + "/anim.html", { waitUntil: "load", timeout: 45000 });
+    await waitForText(page, "#an-status", (t) => t.includes("Animation ready"), 30000);
+    await page.waitForFunction(() => /^\d+(\.\d+)? ms$/.test((document.getElementById("an-ms")?.textContent || "").trim()), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(700);
+    const initial = await readAnimState(page);
+    out.initial = initial;
+    checks.ok(/^playing /.test(initial.state), "starts playing", { state: initial.state });
+    checks.ok(initial.playText === "Pause", "play button shows Pause while playing", { playText: initial.playText });
+    const shotA = await canvasShot(page, "#anim-canvas");
+    await page.waitForTimeout(300);
+    await page.waitForFunction((prev) => (document.getElementById("an-time")?.textContent || "").trim() !== prev, initial.time, { timeout: 12000 });
+    await page.waitForTimeout(450);
+    const playing = await readAnimState(page);
+    const shotB = await canvasShot(page, "#anim-canvas");
+    const playingDiff = await pixelDiff(page, shotA, shotB);
+
+    // Pause: the clock stops and two frames must be the same pixels.
+    await page.click("#an-play");
+    await waitForText(page, "#an-state", (t) => /^paused /.test(t), 10000);
+    await page.waitForTimeout(400);
+    const p1 = await readAnimState(page);
+    const shotP1 = await canvasShot(page, "#anim-canvas");
+    await page.waitForTimeout(650);
+    const p2 = await readAnimState(page);
+    const shotP2 = await canvasShot(page, "#anim-canvas");
+    const pausedDiff = await pixelDiff(page, shotP1, shotP2);
+    out.paused = { before: p1, after: p2, diff: pausedDiff };
+    checks.ok(p1.playText === "Play", "play button shows Play while paused", { playText: p1.playText });
+
+    // Scrub while paused to two different times: the frame must change.
+    await page.$eval("#an-scrub", (el) => { el.value = "100"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("an-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("an-time")?.textContent || "NaN");
+      return scrub === "100" && Math.abs(t - 1.0) < 0.02;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const s1 = await readAnimState(page);
+    const shotS1 = await canvasShot(page, "#anim-canvas");
+    await page.$eval("#an-scrub", (el) => { el.value = "450"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("an-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("an-time")?.textContent || "NaN");
+      return scrub === "450" && Math.abs(t - 4.5) < 0.02;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const s2 = await readAnimState(page);
+    const shotS2 = await canvasShot(page, "#anim-canvas");
+    const scrubDiff = await pixelDiff(page, shotS1, shotS2);
+    out.scrub = { before: s1, after: s2, diff: scrubDiff };
+
+    const motion = {
+      playingDiff: playingDiff.diffFraction,
+      playingTimeBefore: initial.time,
+      playingTimeAfter: playing.time,
+      playingTimeChanged: playing.time !== initial.time,
+      pausedTimeBefore: p1.time,
+      pausedTimeAfter: p2.time,
+      pausedTimeSame: p1.time === p2.time,
+      pausedDiff: pausedDiff.diffFraction,
+      scrubTimeBefore: s1.time,
+      scrubTimeAfter: s2.time,
+      scrubTimeChanged: s2.time !== s1.time,
+      scrubValuesBefore: s1.values,
+      scrubValuesAfter: s2.values,
+      scrubValuesChanged: s2.values !== s1.values,
+      scrubDiff: scrubDiff.diffFraction,
+      scrubPausedAfter: !/^paused /.test(s2.state) || s2.playText !== "Play",
+      scrubState: s2.state,
+      playingDiffDetail: playingDiff,
+      pausedDiffDetail: pausedDiff,
+      scrubDiffDetail: scrubDiff,
+    };
+    out.motion = motion;
+    assertAnimMotion(checks, motion);
+
+    // Loop and speed controls must change visible state.
+    await page.click("#an-loop");
+    const loopOff = await readAnimState(page);
+    await page.click("#an-loop");
+    const loopOn = await readAnimState(page);
+    await page.click("#an-speed");
+    const speedFast = await readAnimState(page);
+    await page.click("#an-speed");
+    const speedSlow = await readAnimState(page);
+    out.controls = { loopOff, loopOn, speedFast, speedSlow };
+    checks.ok(loopOff.loopText === "Loop: off" && loopOff.loopPressed === "false", "loop button switches loop off", { loopText: loopOff.loopText, pressed: loopOff.loopPressed });
+    checks.ok(loopOn.loopText === "Loop: on" && loopOn.loopPressed === "true", "loop button switches loop on", { loopText: loopOn.loopText, pressed: loopOn.loopPressed });
+    checks.ok(speedFast.speedText === "Speed 2x", "speed button steps 1x to 2x", { speedText: speedFast.speedText });
+    checks.ok(speedSlow.speedText === "Speed 0.25x", "speed button steps 2x to 0.25x", { speedText: speedSlow.speedText });
+    checks.ok(consoleErrors.length === 0, "animation: no console errors", consoleErrors);
+    checks.ok(pageErrors.length === 0, "animation: no uncaught page exceptions", pageErrors);
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  await context.close();
+  return out;
+}
+
 async function main() {
   const st = selfTest();
   report.selfTest = st;
@@ -454,6 +672,7 @@ async function main() {
     for (const [pagePath, msId, statusId, canvasSel] of [
       ["glfield.html", "gf-ms", "gf-status", "#glfield-canvas"],
       ["gl.html", "gl-ms", "gl-status", "#gl-canvas"],
+      ["anim.html", "an-ms", "an-status", "#anim-canvas"],
     ]) {
       report.pages[pagePath] = [];
       for (const vp of viewports) {
@@ -473,8 +692,14 @@ async function main() {
       for (const c of report.contextLoss.checks ? report.contextLoss.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
       if (report.contextLoss.error) console.log("  ERROR: " + report.contextLoss.error.split("\n")[0]);
     }
+    report.animation = await animationTest(browser, base);
+    console.log("Animation motion/pause/scrub: " + report.animation.status);
+    if (report.animation.status !== "PASS") {
+      for (const c of report.animation.checks ? report.animation.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.animation.error) console.log("  ERROR: " + report.animation.error.split("\n")[0]);
+    }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 4 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS";
+    const allPass = allPages.length === 6 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HTTPS server · Velith std/http</title>
-  <meta name="description" content="Velith HTTPS server in v0.69.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
+  <meta name="description" content="Velith HTTPS server in v0.70.0: velith cert self-signed, std/tls_server over std/net, and https::serve in std/http. A local trusted https://localhost server in three commands, with an honest list of limits and what it is not.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
@@ -106,14 +106,14 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Serve HTTPS, locally.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / HTTPS server · v0.69.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / HTTPS server · v0.70.0</p>
       <h1 class="display">Serve HTTPS, <em>locally.</em></h1>
       <p class="lead">Velith can now serve <code>https://localhost</code> as well as fetch it. <code>velith cert self-signed</code> writes a localhost certificate and key, <code>std/tls_server</code> runs a strict TLS 1.3 handshake over blocking <code>std/net</code>, and <code>std/http</code> reuses the plain HTTP parser and response serializer behind that handshake. One Velith program, three commands, and curl or a browser trusts it after you add the generated certificate.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_server.vel">stdlib/tls_server.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls_server.mjs">scripts/test_tls_server.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/main.vel">examples/https-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-server/transcript.txt">transcript.txt</a></p>
 
       <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="overview-title">What works in v0.69.0</span>
+          <span class="label Label Label--secondary" id="overview-title">What works in v0.70.0</span>
           <span class="meta Text text-small color-fg-muted">server side, native builds</span>
         </div>
         <ul class="app-notes">
@@ -264,7 +264,7 @@ curl: (60) SSL certificate problem: self-signed certificate</code></div>
       <section class="tool-card Box" id="not" aria-labelledby="not-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="not-title">What it is NOT</span>
-          <span class="meta Text text-small color-fg-muted">v0.69.0 limits</span>
+          <span class="meta Text text-small color-fg-muted">v0.70.0 limits</span>
         </div>
         <ul class="app-notes">
           <li><strong>Not public-internet hosting:</strong> this is a local development/server tool. It has no process manager, no privilege drop, no rate limiting beyond the 64-connection cap, and no reverse-proxy hardening. The chat example has accounts and an in-memory login lockout (see <a href="auth.html">Accounts and auth</a>), but no CSRF tokens, password reset, 2FA or multi-process sessions. Put a real server and a real CA in front of anything public.</li>

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Timeline animation · Velith</title>
+  <meta name="description" content="2,400 animated instanced cubes driven by std::timeline: scalar, vec3 and list tracks, six easing curves, looping and ping-pong, a clock advanced by delta time, play, pause, scrub, speed and a loop switch, rendered by Velith through WebGL.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
+    })();
+  </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>timeline animation</small>
+    </a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="glfield.html">Instanced field</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="gl.html">Lit cube</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Timeline animation controls">
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">4</span></div>
+      <nav class="NavList" aria-label="Timeline animation controls"><ul class="ActionListWrap">
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="an-play" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="an-loop" aria-pressed="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Loop: on</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="an-speed"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Speed 1x</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="an-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Reset</span></button></li>
+      </ul></nav>
+      <div class="rail-foot">
+        Play, pause, loop and speed sit on this rail. Drag the scrub bar to seek the timeline.<br>
+        <a href="glfield.html">Instanced field (v0.69)</a> · <a href="index.html">Demos</a> · <a href="gl.html">Lit cube</a> · <a href="orbit.html">Orbit wireframe</a><br>
+        <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Timeline animation.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.70</p>
+      <h1 class="display">A field of cubes, <em>on a timeline.</em></h1>
+      <p class="lead">This page runs <code>anim.wasm</code>. Velith builds 2,400 instanced cubes and drives them with <code>std::timeline</code>: six scalar tracks (wave, twist, breath, hue, pulse, lift), one vec3 track for the light and one list track for the palette. The tracks use all six easing curves. A global clock advances by frame delta time; the page can play, pause, scrub, change speed and switch looping.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/anim.vel">anim.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/timeline.vel">stdlib/timeline.vel</a> · <a href="glfield.html">WebGL instanced field</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card Box" aria-labelledby="an-title">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="an-title">2,400 animated cubes driven by std::timeline</span>
+            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm</span>
+          </div>
+          <div class="gl-stage">
+            <canvas id="anim-canvas" aria-label="2,400 lit instanced cubes moving on a timeline, drawn by Velith through WebGL"></canvas>
+            <div class="gl-hud" aria-live="off">
+              <span>frame <b id="an-ms">-- ms</b></span>
+              <span><b id="an-fps">-- fps</b></span>
+              <span>t <b id="an-time">0 s</b></span>
+              <span><b id="an-inst">2400 inst</b></span>
+              <span><b id="an-path">--</b></span>
+              <span><b id="an-state">--</b></span>
+            </div>
+          </div>
+          <div class="anim-controls">
+            <label for="an-scrub">Scrub</label>
+            <input type="range" id="an-scrub" class="anim-scrub form-range" min="0" max="640" step="1" value="0" aria-label="Scrub the timeline in hundredths of a second">
+            <span class="app-meta" id="an-values" aria-live="off">wave -- · twist -- · breath -- · hue -- · pulse -- · lift --</span>
+          </div>
+          <p id="an-status" class="label app-meta" aria-live="polite">Loading anim.wasm...</p>
+          <p class="app-hint">The rail has <b>Pause/Play</b>, <b>Loop</b>, <b>Speed</b> and <b>Reset</b>. The scrub bar seeks the clock from 0 to 6.4 s. With Loop on, the clock wraps and the tracks loop (lift reflects in ping-pong); with Loop off, the clock stops at the end. Frame time is measured from real requestAnimationFrame deltas and smoothed; it is not a fixed number.</p>
+        </section>
+
+        <aside class="tool-card Box app-side" aria-labelledby="an-how">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="an-how">What runs where</span>
+            <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Velith computes:</b> the 2,400 instance grid, the cube geometry, shaders, projection and view matrices, every timeline track and clock step, every uniform, draw calls, UI events and the readout. <code>std::timeline</code> is pure Velith and also runs on the native backend.</li>
+            <li><b>Tracks on the timeline:</b> wave (EaseInOut), twist (Cubic), breath (Spring), hue (Linear), pulse (EaseIn) and lift (EaseOut, ping-pong) return scalars; the light track returns a vec3; the palette track returns a list of six scalars. <code>tl::sample_scene(scene, t)</code> samples them all at one time.</li>
+            <li><b>Clock:</b> <code>tl::clock_advance(clock, delta_s)</code> adds scaled delta time; <code>clock_pause</code>, <code>clock_resume</code>, <code>clock_toggle</code>, <code>clock_seek</code>, <code>clock_set_speed</code>, <code>clock_set_loop</code> and <code>clock_time_at</code> drive the UI. The shader receives sampled track values; nothing animates on its own when the clock is paused.</li>
+            <li><b>Instancing and post:</b> one <code>drawElementsInstanced</code> call submits 2,400 cubes on WebGL 2 or ANGLE instancing, with a fallback draw loop; the scene renders to a 320×240 framebuffer texture and a post shader adds the vignette and colour grade. VAOs, shader deletion and context-loss rebuild follow the v0.69 WebGL path.</li>
+            <li><b>No external library:</b> no three.js, no animation library, no build step. The page keeps the Primer rail and tokens and fits 390 px.</li>
+          </ul>
+          <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), pauses the clock to compare two frames, scrubs between two times to prove pixels change, checks that the paused clock repeats the same frame, and checks for page errors. Software frame times on one machine are not hardware GPU speed.</p>
+        </aside>
+      </div>
+
+      <section class="tool-card Box gl-code" aria-labelledby="an-api-title">
+        <div class="tool-head Subhead d-flex items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="an-api-title">std::timeline in v0.70</span>
+          <span class="meta Text text-small color-fg-muted">keys · easing · clock · scene</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>Easing:</b> <code>Easing::Linear</code>, <code>Easing::EaseIn</code>, <code>Easing::EaseOut</code>, <code>Easing::EaseInOut</code>, <code>Easing::Cubic</code> and <code>Easing::Spring</code> (ease-out back, overshoots past 1). <code>tl::ease(kind, t)</code> clamps t to [0, 1].</li>
+          <li><b>Keys and tracks:</b> <code>tl::key(time, value) -> Keyframe</code>, <code>tl::vec3_key(time, vec3) -> Vec3Keyframe</code>, <code>tl::list_key(time, list) -> ListKeyframe</code>; <code>tl::scalar_track(keys, easing, loop_mode)</code>, <code>tl::vec3_track</code>, <code>tl::list_track</code>. Loop modes are <code>Once</code> (clamp), <code>Loop</code> (wrap) and <code>PingPong</code> (reflect).</li>
+          <li><b>Sampling:</b> <code>tl::sample_track(track, t) -> Float</code>, <code>tl::sample_vec3_track(track, t) -> Vec3</code>, <code>tl::sample_list_track(track, t) -> List&lt;Float&gt;</code>. Values clamp outside the first and last key and hit keyframe values exactly at key times.</li>
+          <li><b>Whole scene:</b> <code>tl::scene(scalar_tracks, vector_tracks, list_tracks)</code> and <code>tl::sample_scene(scene, t) -> SceneSample</code> with <code>.scalars</code>, <code>.vectors</code> and <code>.lists</code> in track order; <code>tl::empty_scene()</code> creates an empty scene.</li>
+          <li><b>Clock:</b> <code>tl::clock_new(speed, looping) -> Clock</code>, <code>clock_advance(clock, dt) -> Clock</code>, <code>clock_toggle</code>, <code>clock_seek</code>, <code>clock_set_speed</code>, <code>clock_set_loop</code>, <code>clock_time_at(clock, duration)</code>.</li>
+          <li><b>Tests:</b> Node tests run the same timeline program on the native C backend and Wasm and assert easing values at known points, clamping, exact key hits, loop and ping-pong, vec3 and list interpolation, clock behaviour and whole-scene sampling. Spec chapter 41 documents the API and limits.</li>
+        </ul>
+        <pre class="code-block"><code>import std::timeline as tl
+import std::mat4 as m
+var keys: List&lt;tl::Keyframe&gt; = []
+push(keys, tl::key(0.0, 0.0))
+push(keys, tl::key(1.0, 10.0))
+let track = tl::scalar_track(keys, tl::Easing::Spring, tl::LoopMode::Loop)
+var clock = tl::clock_new(1.0, true)
+clock = tl::clock_advance(clock, 1.0 / 60.0)
+let t = tl::clock_time_at(clock, 6.4)
+let scene = tl::scene([track], [light_track], [palette_track])
+let sample = tl::sample_scene(scene, t)
+let value = sample.scalars[0]</code></pre>
+        <p class="app-hint">Times are seconds. Keys in one track must be in non-decreasing time order. Lists interpolate up to the shorter input length. Interpolation is linear in the key values after the easing curve maps the segment position. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
+      </section>
+
+      <footer class="foot d-flex flex-items-center flex-justify-between">
+        <span>velith timeline animation · prose that runs</span>
+        <span><a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("an-status");
+      var initial = status.textContent;
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The animation demo did not load. Reload the page to try again." : "The animation demo stopped. Reload the page to try again.";
+        status.setAttribute("data-state", "error");
+      }
+      fetch("demos/anim.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+          if (status.textContent === initial) status.textContent = "anim.wasm running · timeline loop started by Velith";
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>

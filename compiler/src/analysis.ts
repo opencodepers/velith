@@ -202,7 +202,7 @@ const MATH_MEMBERS: { name: string; kind: number; detail: string }[] = [
   })),
 ];
 
-const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "auth", "argon2", "totp", "qr"];
+const KNOWN_MODULES = ["web", "io", "json", "math", "tensor", "text", "format", "time", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "auth", "argon2", "totp", "qr", "timeline"];
 
 function cleanPrefixes(text: string): string {
   return text
@@ -398,7 +398,7 @@ function stdlibMembers(name: string): ModuleMember[] | null {
   if (!stdDeclCache) {
     stdDeclCache = new Map();
     const dir = fileURLToPath(new URL("../../stdlib/", import.meta.url));
-    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "auth", "argon2", "totp", "qr"]) {
+    for (const mod of ["json", "tensor", "text", "format", "time", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "auth", "argon2", "totp", "qr", "timeline"]) {
       try {
         const file = resolve(dir, `${mod}.vel`);
         const src = readFileSync(file, "utf8");

@@ -34,7 +34,7 @@ const KEYWORDS = new Set([
 ]);
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
 const KNOWN_STD_MODULES = new Set([
-  "io", "web", "math", "json", "tensor", "text", "time", "net", "http", "format", "crypto", "tls", "sig", "ws",
+  "io", "web", "math", "json", "tensor", "text", "time", "net", "http", "format", "crypto", "tls", "sig", "ws", "timeline",
 ]);
 
 function normFile(file: string): string {

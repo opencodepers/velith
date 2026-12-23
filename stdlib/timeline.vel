@@ -1,0 +1,459 @@
+// Velith standard library: timeline (v0.70).
+// Keyframes, easing curves, scalar/vec3/list interpolation, looping,
+// ping-pong, a global clock and whole-scene sampling. Pure Velith, so it
+// runs on both the native and Wasm backends.
+//
+// Times are seconds. Keyframes in one track must be in non-decreasing time
+// order. Tracks with no keys sample to zero; lists interpolate up to the
+// shorter input length.
+import std::math as math
+import std::mat4 as m
+
+/// Easing curves. Pass one to a track constructor.
+enum Easing {
+    Linear,
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+    Cubic,
+    Spring,
+}
+
+/// How a track behaves outside its time range.
+enum LoopMode {
+    Once,
+    Loop,
+    PingPong,
+}
+
+struct Keyframe {
+    time: Float,
+    value: Float,
+}
+
+struct ScalarTrack {
+    keys: List<Keyframe>,
+    easing: Easing,
+    loop_mode: LoopMode,
+}
+
+struct Vec3Keyframe {
+    time: Float,
+    value: m::Vec3,
+}
+
+struct Vec3Track {
+    keys: List<Vec3Keyframe>,
+    easing: Easing,
+    loop_mode: LoopMode,
+}
+
+struct ListKeyframe {
+    time: Float,
+    value: List<Float>,
+}
+
+struct ListTrack {
+    keys: List<ListKeyframe>,
+    easing: Easing,
+    loop_mode: LoopMode,
+}
+
+struct Scene {
+    scalar_tracks: List<ScalarTrack>,
+    vector_tracks: List<Vec3Track>,
+    list_tracks: List<ListTrack>,
+}
+
+struct SceneSample {
+    scalars: List<Float>,
+    vectors: List<m::Vec3>,
+    lists: List<List<Float>>,
+}
+
+/// Global animation clock. `delta` is the scaled time added on the last
+/// advance (zero while paused). `speed` may be negative to play backward.
+struct Clock {
+    time: Float,
+    delta: Float,
+    speed: Float,
+    paused: Bool,
+    looping: Bool,
+}
+
+fn key(time: Float, value: Float) -> Keyframe {
+    return Keyframe { time: time, value: value }
+}
+
+fn vec3_key(time: Float, value: m::Vec3) -> Vec3Keyframe {
+    return Vec3Keyframe { time: time, value: value }
+}
+
+fn list_key(time: Float, value: List<Float>) -> ListKeyframe {
+    return ListKeyframe { time: time, value: value }
+}
+
+/// Scalar track from sorted keys with one easing and one loop mode.
+fn scalar_track(keys: List<Keyframe>, easing: Easing, loop_mode: LoopMode) -> ScalarTrack {
+    return ScalarTrack { keys: keys, easing: easing, loop_mode: loop_mode }
+}
+
+fn vec3_track(keys: List<Vec3Keyframe>, easing: Easing, loop_mode: LoopMode) -> Vec3Track {
+    return Vec3Track { keys: keys, easing: easing, loop_mode: loop_mode }
+}
+
+fn list_track(keys: List<ListKeyframe>, easing: Easing, loop_mode: LoopMode) -> ListTrack {
+    return ListTrack { keys: keys, easing: easing, loop_mode: loop_mode }
+}
+
+/// Evaluate an easing curve at t in [0, 1]. Values outside are clamped.
+/// Formulas (t clamped): Linear = t; EaseIn = t*t; EaseOut = 1-(1-t)^2;
+/// EaseInOut = quadratic in/out; Cubic = t*t*t; Spring = ease-out back with
+/// overshoot constant 1.70158 (goes above 1 before settling at 1).
+fn ease(kind: Easing, t_in: Float) -> Float {
+    var t = t_in
+    if t < 0.0 {
+        t = 0.0
+    }
+    if t > 1.0 {
+        t = 1.0
+    }
+    return match kind {
+        Easing::Linear => t,
+        Easing::EaseIn => t * t,
+        Easing::EaseOut => 1.0 - (1.0 - t) * (1.0 - t),
+        Easing::EaseInOut => ease_in_out(t),
+        Easing::Cubic => t * t * t,
+        Easing::Spring => spring(t),
+    }
+}
+
+fn ease_in_out(t: Float) -> Float {
+    if t < 0.5 {
+        return 2.0 * t * t
+    }
+    let u = -2.0 * t + 2.0
+    return 1.0 - u * u / 2.0
+}
+
+fn spring(t: Float) -> Float {
+    let u = t - 1.0
+    return 1.0 + 2.70158 * u * u * u + 1.70158 * u * u
+}
+
+fn clamp_time(t: Float, low: Float, high: Float) -> Float {
+    var out = t
+    if out < low {
+        out = low
+    }
+    if out > high {
+        out = high
+    }
+    return out
+}
+
+/// Map a raw time into the track range for the loop mode.
+/// Once clamps, Loop wraps modulo the duration, PingPong reflects at both ends.
+fn resolve_time(t: Float, duration: Float, mode: LoopMode) -> Float {
+    if duration <= 0.0 {
+        return 0.0
+    }
+    return match mode {
+        LoopMode::Once => clamp_time(t, 0.0, duration),
+        LoopMode::Loop => t - math::floor(t / duration) * duration,
+        LoopMode::PingPong => pingpong_time(t, duration),
+    }
+}
+
+fn pingpong_time(t: Float, duration: Float) -> Float {
+    let period = duration * 2.0
+    var phase = t - math::floor(t / period) * period
+    if phase > duration {
+        phase = period - phase
+    }
+    return phase
+}
+
+/// Sample scalar keys at time t with clamping outside the first/last key.
+fn sample_scalar_keys(keys: List<Keyframe>, easing: Easing, t: Float) -> Float {
+    let n = len(keys)
+    if n == 0 {
+        return 0.0
+    }
+    if t <= keys[0].time {
+        return keys[0].value
+    }
+    if t >= keys[n - 1].time {
+        return keys[n - 1].value
+    }
+    var i = 0
+    while i + 1 < n {
+        let a = keys[i]
+        let b = keys[i + 1]
+        if t < b.time {
+            let span = b.time - a.time
+            if span <= 0.0 {
+                return b.value
+            }
+            let u = (t - a.time) / span
+            return a.value + (b.value - a.value) * ease(easing, u)
+        }
+        if t == b.time {
+            return b.value
+        }
+        i = i + 1
+    }
+    return keys[n - 1].value
+}
+
+/// Sample scalar keys after applying the loop mode.
+fn sample_track(track: ScalarTrack, t: Float) -> Float {
+    let n = len(track.keys)
+    if n == 0 {
+        return 0.0
+    }
+    let duration = track.keys[n - 1].time - track.keys[0].time
+    let local = resolve_time(t - track.keys[0].time, duration, track.loop_mode)
+    return sample_scalar_keys(track.keys, track.easing, track.keys[0].time + local)
+}
+
+/// Component-wise vec3 interpolation between two values.
+fn lerp_vec3(a: m::Vec3, b: m::Vec3, k: Float) -> m::Vec3 {
+    return m::Vec3 { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k }
+}
+
+fn sample_vec3_keys(keys: List<Vec3Keyframe>, easing: Easing, t: Float) -> m::Vec3 {
+    let n = len(keys)
+    if n == 0 {
+        return m::vec3(0.0, 0.0, 0.0)
+    }
+    if t <= keys[0].time {
+        return keys[0].value
+    }
+    if t >= keys[n - 1].time {
+        return keys[n - 1].value
+    }
+    var i = 0
+    while i + 1 < n {
+        let a = keys[i]
+        let b = keys[i + 1]
+        if t < b.time {
+            let span = b.time - a.time
+            if span <= 0.0 {
+                return b.value
+            }
+            let u = (t - a.time) / span
+            return lerp_vec3(a.value, b.value, ease(easing, u))
+        }
+        if t == b.time {
+            return b.value
+        }
+        i = i + 1
+    }
+    return keys[n - 1].value
+}
+
+fn sample_vec3_track(track: Vec3Track, t: Float) -> m::Vec3 {
+    let n = len(track.keys)
+    if n == 0 {
+        return m::vec3(0.0, 0.0, 0.0)
+    }
+    let duration = track.keys[n - 1].time - track.keys[0].time
+    let local = resolve_time(t - track.keys[0].time, duration, track.loop_mode)
+    return sample_vec3_keys(track.keys, track.easing, track.keys[0].time + local)
+}
+
+fn lerp_list(a: List<Float>, b: List<Float>, k: Float) -> List<Float> {
+    var out: List<Float> = []
+    var n = len(a)
+    if len(b) < n {
+        n = len(b)
+    }
+    var i = 0
+    while i < n {
+        push(out, a[i] + (b[i] - a[i]) * k)
+        i = i + 1
+    }
+    return out
+}
+
+fn copy_list(a: List<Float>) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < len(a) {
+        push(out, a[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn sample_list_keys(keys: List<ListKeyframe>, easing: Easing, t: Float) -> List<Float> {
+    let n = len(keys)
+    if n == 0 {
+        return []
+    }
+    if t <= keys[0].time {
+        return copy_list(keys[0].value)
+    }
+    if t >= keys[n - 1].time {
+        return copy_list(keys[n - 1].value)
+    }
+    var i = 0
+    while i + 1 < n {
+        let a = keys[i]
+        let b = keys[i + 1]
+        if t < b.time {
+            let span = b.time - a.time
+            if span <= 0.0 {
+                return copy_list(b.value)
+            }
+            let u = (t - a.time) / span
+            return lerp_list(a.value, b.value, ease(easing, u))
+        }
+        if t == b.time {
+            return copy_list(b.value)
+        }
+        i = i + 1
+    }
+    return copy_list(keys[n - 1].value)
+}
+
+fn sample_list_track(track: ListTrack, t: Float) -> List<Float> {
+    let n = len(track.keys)
+    if n == 0 {
+        return []
+    }
+    let duration = track.keys[n - 1].time - track.keys[0].time
+    let local = resolve_time(t - track.keys[0].time, duration, track.loop_mode)
+    return sample_list_keys(track.keys, track.easing, track.keys[0].time + local)
+}
+
+/// Empty scene with no tracks.
+fn empty_scene() -> Scene {
+    return Scene { scalar_tracks: [], vector_tracks: [], list_tracks: [] }
+}
+
+/// Scene from ordered track lists. Samples keep track order.
+fn scene(
+    scalar_tracks: List<ScalarTrack>,
+    vector_tracks: List<Vec3Track>,
+    list_tracks: List<ListTrack>,
+) -> Scene {
+    return Scene {
+        scalar_tracks: scalar_tracks,
+        vector_tracks: vector_tracks,
+        list_tracks: list_tracks,
+    }
+}
+
+/// Sample every track of a scene at time t (seconds).
+fn sample_scene(s: Scene, t: Float) -> SceneSample {
+    var scalars: List<Float> = []
+    var i = 0
+    while i < len(s.scalar_tracks) {
+        push(scalars, sample_track(s.scalar_tracks[i], t))
+        i = i + 1
+    }
+    var vectors: List<m::Vec3> = []
+    i = 0
+    while i < len(s.vector_tracks) {
+        push(vectors, sample_vec3_track(s.vector_tracks[i], t))
+        i = i + 1
+    }
+    var lists: List<List<Float>> = []
+    i = 0
+    while i < len(s.list_tracks) {
+        push(lists, sample_list_track(s.list_tracks[i], t))
+        i = i + 1
+    }
+    return SceneSample { scalars: scalars, vectors: vectors, lists: lists }
+}
+
+/// New clock at time 0, playing at `speed` (1.0 = normal).
+fn clock_new(speed: Float, looping: Bool) -> Clock {
+    return Clock { time: 0.0, delta: 0.0, speed: speed, paused: false, looping: looping }
+}
+
+/// Advance the clock by delta seconds. A paused clock keeps its time and
+/// reports delta 0; otherwise time grows by delta * speed.
+fn clock_advance(clock: Clock, delta_seconds: Float) -> Clock {
+    var d = 0.0
+    if !clock.paused {
+        d = delta_seconds * clock.speed
+    }
+    return Clock {
+        time: clock.time + d,
+        delta: d,
+        speed: clock.speed,
+        paused: clock.paused,
+        looping: clock.looping,
+    }
+}
+
+fn clock_pause(clock: Clock) -> Clock {
+    return Clock {
+        time: clock.time,
+        delta: 0.0,
+        speed: clock.speed,
+        paused: true,
+        looping: clock.looping,
+    }
+}
+
+fn clock_resume(clock: Clock) -> Clock {
+    return Clock {
+        time: clock.time,
+        delta: 0.0,
+        speed: clock.speed,
+        paused: false,
+        looping: clock.looping,
+    }
+}
+
+fn clock_toggle(clock: Clock) -> Clock {
+    if clock.paused {
+        return clock_resume(clock)
+    }
+    return clock_pause(clock)
+}
+
+fn clock_seek(clock: Clock, t: Float) -> Clock {
+    return Clock {
+        time: t,
+        delta: 0.0,
+        speed: clock.speed,
+        paused: clock.paused,
+        looping: clock.looping,
+    }
+}
+
+fn clock_set_speed(clock: Clock, speed: Float) -> Clock {
+    return Clock {
+        time: clock.time,
+        delta: 0.0,
+        speed: speed,
+        paused: clock.paused,
+        looping: clock.looping,
+    }
+}
+
+fn clock_set_loop(clock: Clock, looping: Bool) -> Clock {
+    return Clock {
+        time: clock.time,
+        delta: 0.0,
+        speed: clock.speed,
+        paused: clock.paused,
+        looping: looping,
+    }
+}
+
+/// Wrap a clock time into [0, duration) when the clock loops, otherwise keep it.
+fn clock_time_at(clock: Clock, duration: Float) -> Float {
+    if duration <= 0.0 {
+        return 0.0
+    }
+    if clock.looping {
+        return clock.time - math::floor(clock.time / duration) * duration
+    }
+    return clock.time
+}

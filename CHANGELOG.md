@@ -7,6 +7,48 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-23
+
+A timeline animation system in the standard library, a real animated WebGL
+demo and real-browser proof that the animation moves, pauses and scrubs.
+
+- **`stdlib/timeline.vel`:** typed keyframes and scalar, vec3 and list tracks
+  with `Once`, `Loop` and `PingPong` loop modes; exact keyframe hits and
+  clamping outside the key range; `Scene`/`sample_scene` samples all tracks at
+  one time. Pure Velith, working on both native C and Wasm.
+- **Easing curves:** `Easing::Linear`, `EaseIn`, `EaseOut`, `EaseInOut`,
+  `Cubic` and `Spring` (ease-out back, overshoots past 1) are first-class
+  values passed to track constructors; unit tests check exact values at known
+  points on C and Wasm.
+- **Global clock:** pure `Clock` advanced by `clock_advance(clock, delta_s)`
+  with pause, resume, toggle, seek, speed, loop and `clock_time_at`.
+- **`demos/anim.vel` -> `docs/anim.html`:** 2,400 lit instanced cubes driven by
+  six scalar tracks using all six easings, a vec3 light track and a list
+  palette track; Play/Pause, Loop, Speed, Reset, a 0..6.4 s scrub bar, sampled
+  values and real ms/fps readout; WebGL 2/ANGLE instancing with VAOs, 320x240
+  FBO and post effect; Primer rail kept, fits 390 px, no external library.
+- **Real-browser harness:** `tools/webgl-check.mjs` now loads `anim.html` at
+  1440 and 390 px and proves pixels differ between two playing times, stay
+  identical at a paused clock (0 differing pixels), change on scrub, and the
+  page reports no errors; it checks Loop and Speed text and keeps the self-test
+  that must FAIL on deliberately wrong values. Real screenshots are saved in
+  `tools/screenshots/anim-1440.png` and `anim-390.png`.
+- **Measured on the test VM (SwiftShader software rendering, final build):**
+  anim 1440 px PASS 197 colours, 56.7% non-background, 30.6 ms, 33 fps; 390 px
+  PASS 178 colours, 64.2% non-background, 24.9 ms, 40 fps; playing pixels
+  changed by 51.64% between 0.75 s and 1.88 s; paused pixels changed by 0 at
+  2.6 s over 650 ms; scrub changed 52.98% of pixels between 1 s and 4.5 s. These are
+  software-rendered numbers on one machine, not hardware GPU speed; repeat
+  runs differ.
+- **Docs and tests:** spec chapter 41 + mirror, spec README, README, PROGRESS,
+  TASKS, CHANGELOG, D-0133/D-0134, `compiler/tests/v070.test.ts` (10 tests;
+  Node tests 390), rebuilt `docs/built-data.js` (31 entries), version 0.70.0.
+- **Limits:** closed-form easing only, linear interpolation in key values,
+  keys must be sorted, lists truncate to the shorter input, no fixed-step
+  accumulator; HUD excluded from paused pixel comparison; SwiftShader software
+  frame times, hardware GPU speed unmeasured; Chromium system libraries are
+  external to the repo so other environments may take the harness SKIP path.
+
 ## [0.69.0] - 2026-12-23
 
 A real-browser WebGL proof harness plus the graphics API gaps that block
