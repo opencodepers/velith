@@ -7,6 +7,72 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-23
+
+DKIM signing with ed25519-sha256, a pure-Velith verifier used only by tests, a
+locked local suppression list with admin view/clear, and deliverability docs
+with DNS records and an UNVERIFIED real-provider note.
+
+### Added
+
+- Pure-Velith `stdlib/dkim.vel`: RFC 6376 DKIM with RFC 8463
+  `ed25519-sha256` and `relaxed/relaxed` canonicalization. Signs the fixed
+  header list `from:to:subject:date:message-id`, adds `content-type` to `h=`
+  when present, implements relaxed body canonicalization (trailing whitespace,
+  interior whitespace runs, trailing empty lines, empty-body SHA-256 vector
+  `47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=`, one final CRLF), and signs
+  the SHA-256 digest of the canonical headers plus the canonical signature
+  header with `b=` emptied. RSA DKIM, BIMI and ARC are not implemented.
+- `stdlib/smtp.vel` gains `smtp_send_dkim`; the chat mail worker signs every
+  outgoing message with `DKIM-Signature: v=1; a=ed25519-sha256;
+  c=relaxed/relaxed; d=<domain>; s=<selector>; h=...; bh=...; b=...` when
+  `--dkim-key`/`VELITH_DKIM_KEY` is set. `--dkim-domain` default is the
+  `--smtp-from` domain; selector default is `velith`.
+- `velith dkim-key --domain <domain> [--selector velith] [--out dir]
+  [--key path] [--force]`: generates an Ed25519 PKCS#8 PEM key (default
+  `<out>/dkim.key`, mode 600) and prints the DNS TXT record
+  `v=DKIM1; k=ed25519; p=<base64>` with the bare 32-byte public key
+  (RFC 8463). Refuses to overwrite without `--force`; validates names.
+- Fail closed: a configured but missing, unreadable, malformed or wrong-type
+  (for example P-256) key refuses the send with a clear error, marks the job
+  failed after one attempt (no endless retry), logs with a masked address and
+  audits `dkim_sign_failed`.
+- Pure-Velith verifier `dkim_verify_message(message, public_key_b64)` (used
+  only by tests, not a mail route) reports pass/fail with reason and
+  domain/selector; `no_signature`, `unsupported_algorithm` and
+  `bad_signature` are tested.
+- Suppression list `<data>/suppression.json` under a lock with atomic
+  replace: permanent SMTP 5xx and permanent DSNs (`5.x.x` or parsed 500-599)
+  record the lowercased address; transient 4xx and `4.x.x` DSNs never
+  suppress. Future sends are skipped at enqueue; queued jobs for a suppressed
+  address are dropped with reason `suppressed`. Logs, audit and admin UI use
+  masked addresses; events `address_suppressed`, `mail_suppressed_skip`,
+  `mail_suppressed_drop` and `suppression_cleared`.
+- Admin suppression page and action on both plain and HTTPS route tables:
+  `GET /admin/suppression` lists masked entries, `POST
+  /admin/suppression/clear` clears one entry (admin-only, CSRF, audited,
+  unknown id 404); linked from `/admin` and `/admin/mailq`.
+- `docs/email.html` Deliverability section: what DKIM signs, exact SPF and
+  DMARC TXT records, DKIM TXT record from `velith dkim-key`, key/server
+  commands, what receivers do without the records, suppression/admin notes
+  and an honest UNVERIFIED note that no send against a real provider or real
+  domain was done here.
+- `scripts/test_dkim.mjs` (`npm run test:dkim`, 124 checks) wired into
+  `npm test`; `scripts/test_email.mjs` grows to 89 checks with signed-cycle
+  assertions; `compiler/tests/v054.test.ts`; spec chapter 30 with mirror;
+  DECISIONS D-0094..D-0098; README/PROGRESS/TASKS; version 0.54.0.
+
+### Honest limits
+
+- No RSA DKIM (needs RSA signing, still not implemented), no BIMI, no ARC, no
+  DMARC aggregate or forensic report parsing, no DNS checking.
+- Suppression list is local to one data directory; `suppression.json` stores
+  raw addresses, so protect the data directory.
+- Audit chain is local and has no remote anchor; tail truncation remains
+  undetectable.
+- No send against a real provider or real domain has been tested (UNVERIFIED).
+
+
 ## [0.53.0] - 2026-12-23
 
 Passkeys (WebAuthn) as a passwordless sign-in and second factor, a tamper-evident

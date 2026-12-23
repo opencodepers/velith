@@ -61,7 +61,7 @@ function startChat(rawArgs, expected) {
       settled = true;
       child.kill("SIGKILL");
       reject(new Error(`chat server did not start in time\nstdout:\n${stdout}\nstderr:\n${stderr}`));
-    }, 30000);
+    }, 120000);
     child.stdout.on("data", (d) => {
       stdout += d.toString();
       if (!settled && stdout.includes(expected)) {

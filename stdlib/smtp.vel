@@ -19,6 +19,7 @@ import std::io as io
 import std::net as net
 import std::time as time
 import std::tls_client as tc
+import std::dkim as dkim
 
 struct SmtpError {
     kind: String,
@@ -1278,6 +1279,51 @@ fn smtp_file_send(
             message: built,
         },
     )
+}
+
+/// Build a message, prepend a DKIM-Signature (ed25519-sha256, relaxed/relaxed)
+/// and send it like smtp_send. Key and signing errors fail closed as permanent
+/// SmtpError values with kind "dkim" before any network connection starts.
+fn smtp_send_dkim(
+    config: SmtpConfig,
+    msg: SmtpMessage,
+    key_pem: String,
+    domain: String,
+    selector: String,
+) -> Result<SmtpResult, SmtpError> {
+    let checked_from = smtp_address_value(msg.from, "From")?
+    let checked_to = smtp_address_value(msg.to, "To")?
+    let built_res = smtp_build_message(msg)
+    if built_res.is_err() {
+        return Result::Err(
+            match built_res {
+                Result::Ok(_) => smtp_err("protocol", 0, false, "message build failed"),
+                Result::Err(e) => e,
+            },
+        )
+    }
+    let raw = built_res.unwrap_or("")
+    let signed_res = dkim::dkim_sign_message(raw, domain, selector, key_pem)
+    if signed_res.is_err() {
+        let message = match signed_res {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(smtp_err("dkim", 0, false, message))
+    }
+    let built = signed_res.unwrap_or("")
+    let clean_msg = SmtpMessage {
+        from: checked_from,
+        to: checked_to,
+        subject: msg.subject,
+        text: msg.text,
+        message_id: msg.message_id,
+        date: msg.date,
+    }
+    if lower(trim(config.transport)) == "file" {
+        return smtp_file_send(config, built, clean_msg)
+    }
+    return smtp_connect_network(config, built, clean_msg)
 }
 
 /// Send a message: file transport appends to file_path, anything else speaks

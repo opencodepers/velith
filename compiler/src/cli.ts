@@ -19,6 +19,7 @@ import { sortVersionsDescending } from "./pkg/semver.ts";
 import { createProject, isNewTemplate, templateListText } from "./new.ts";
 import { runTestFile } from "./test_runner.ts";
 import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
+import { generateDkimKey } from "./dkim_key.ts";
 import { runServe } from "./serve.ts";
 import { verifyAuditLog } from "./audit_verify.ts";
 
@@ -36,6 +37,8 @@ Usage:
                                                   Build a WebAssembly module
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
   velith audit-verify [--data <dir>]              Verify the audit log chain (default .velith-chat)
+  velith dkim-key --domain <domain> [--selector velith] [--out <dir>] [--key <path>]
+                [--force]                         Write an Ed25519 DKIM key and print the DNS TXT record
                                                   Serve static files over HTTP or HTTPS (native only)
   velith emit-c [file.vel]                        Print the generated C
   velith fmt [--check] [file|dir ...]             Format Velith files in place
@@ -124,6 +127,8 @@ interface Options {
   outDir?: string;
   certPath?: string;
   keyPath?: string;
+  dkimDomain?: string;
+  dkimSelector?: string;
   days?: number;
   servePort?: number;
   serveHost?: string;
@@ -141,7 +146,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, dkimDomain: undefined, dkimSelector: undefined };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -226,6 +231,18 @@ function parseArgs(argv: string[]): Options {
       opts.keyPath = v;
     } else if (a.startsWith("--key=")) {
       opts.keyPath = a.slice("--key=".length);
+    } else if (a === "--domain") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--domain` needs a value", pos(), 8, "for example `--domain example.com`");
+      opts.dkimDomain = v;
+    } else if (a.startsWith("--domain=")) {
+      opts.dkimDomain = a.slice("--domain=".length);
+    } else if (a === "--selector") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--selector` needs a value", pos(), 10, "for example `--selector velith`");
+      opts.dkimSelector = v;
+    } else if (a.startsWith("--selector=")) {
+      opts.dkimSelector = a.slice("--selector=".length);
     } else if (a === "--days") {
       const v = argv[++i];
       if (v === undefined) throw err("E0405", "option `--days` needs a value", pos(), 6, "for example `--days 30`");
@@ -325,7 +342,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "dkim-key"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -348,6 +365,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "cert") return runCert(opts);
   if (opts.command === "serve") return await runServeCommand(opts);
   if (opts.command === "audit-verify") return runAuditVerifyCommand(opts);
+  if (opts.command === "dkim-key") return runDkimKeyCommand(opts);
 
   let file: string;
   let modules: ModuleLoadOptions | undefined;
@@ -656,6 +674,31 @@ function runAuditVerifyCommand(opts: Options): number {
   const where = result.file !== undefined ? `${displayPath(result.file)}${result.line ? `:${result.line}` : ""}: ` : "";
   process.stderr.write(`audit-verify: ${where}${result.message}\n`);
   return 1;
+}
+
+function runDkimKeyCommand(opts: Options): number {
+  if (opts.paths.length > 0) {
+    return fail(err("E0405", "`velith dkim-key` takes no positional arguments", pos(), 8, "use `velith dkim-key --domain example.com`"), null);
+  }
+  const domain = (opts.dkimDomain ?? "").trim();
+  if (domain === "") {
+    return fail(err("E0405", "`velith dkim-key` needs `--domain <domain>`", pos(), 8, "for example `velith dkim-key --domain example.com`"), null);
+  }
+  const selector = (opts.dkimSelector ?? "velith").trim();
+  try {
+    const outDir = opts.outDir !== undefined ? resolve(opts.outDir) : process.cwd();
+    const keyPath = opts.keyPath !== undefined ? resolve(opts.keyPath) : join(outDir, "dkim.key");
+    const result = generateDkimKey({ domain, selector, keyPath, force: opts.force });
+    process.stdout.write(`wrote DKIM private key: ${displayPath(result.keyPath)} (mode 600, Ed25519 PKCS#8 PEM)\n`);
+    process.stdout.write(`domain: ${result.domain}\n`);
+    process.stdout.write(`selector: ${result.selector}\n`);
+    process.stdout.write(`public key (base64, bare 32 bytes per RFC 8463): ${result.publicKeyB64}\n`);
+    process.stdout.write(`DNS TXT record to publish:\n${result.txtRecord}\n`);
+    return 0;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return fail(err("E0405", `dkim-key: ${msg}`, pos(), 8, "run `velith dkim-key --domain example.com` for a key and DNS record"), null);
+  }
 }
 
 function runCert(opts: Options): number {

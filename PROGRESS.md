@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.53.0).
+Last update: 2026-12-23 (v0.54.0).
 
 ## Current phase
 
@@ -131,6 +131,32 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.54.0: DKIM signing, verifier, suppression and deliverability
+
+- **DKIM (ed25519-sha256).** Pure-Velith `std/dkim` signs outgoing chat mail
+  with `v=1; a=ed25519-sha256; c=relaxed/relaxed`, fixed `h=` list plus
+  `content-type` when present, relaxed header/body canonicalization with
+  empty-body and trailing-CRLF rules; `velith dkim-key` writes a mode-600
+  PKCS#8 Ed25519 key and prints the bare 32-byte `p=` DNS TXT record.
+  Signing is off without `--dkim-key`; a missing, unreadable or wrong-type key
+  fails closed with a clear error, one failed job and `dkim_sign_failed` audit.
+- **Pure-Velith verifier (tests only).** `dkim_verify_message` proves a signed
+  round trip and rejects one body byte, one signed header byte, domain,
+  selector, From header, wrong key and unsigned messages; cross-checked with
+  Node `crypto.verify`.
+- **Suppression list.** Locked `<data>/suppression.json` records permanent
+  SMTP 5xx and permanent DSNs (never 4xx); future sends skip and queued jobs
+  drop with reason `suppressed`; masked logs/audit; admin view/clear at
+  `/admin/suppression` (CSRF, audited, unknown id 404).
+- **Deliverability docs.** `docs/email.html` has exact DKIM/SPF/DMARC DNS
+  records, key/server commands, receiver behaviour and an UNVERIFIED note:
+  no send against a real provider or real domain was tested.
+- Tests: `scripts/test_dkim.mjs` (124 checks) in `npm test`,
+  `scripts/test_email.mjs` (89 checks), `compiler/tests/v054.test.ts`; spec
+  chapter 30 + mirror; DECISIONS D-0094..D-0098. Limits: no RSA DKIM, no
+  BIMI, no ARC, no DMARC report parsing, suppression local to one data
+  directory, audit chain has no remote anchor.
 
 ### v0.53.0: Passkeys, audit hash chain and email-change warning
 

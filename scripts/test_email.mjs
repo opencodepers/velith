@@ -156,11 +156,15 @@ function mailFor(email) {
 try {
   const build = spawnSync(process.execPath, [cli, "build", "examples/chat-server/main.vel", "-o", exe], { cwd: root, encoding: "utf8" });
   check(build.status === 0 && existsSync(exe), "chat server compiles: " + (build.stderr || ""));
+  const dkimKey = path.join(dir, "dkim.key");
+  const dkimGen = spawnSync(process.execPath, [cli, "dkim-key", "--domain", "example.com", "--selector", "velith", "--key", dkimKey], { cwd: root, encoding: "utf8" });
+  check(dkimGen.status === 0 && existsSync(dkimKey), "dkim-key generates a signing key for the mail suite");
   server = await startChat(
     exe,
     [
       "--port", String(port), "--data", dataDir, "--mail-transport", "file",
       "--mail-file", mailFile, "--base-url", base, "--smtp-from", "no-reply@example.com",
+      "--dkim-key", dkimKey, "--dkim-domain", "example.com", "--dkim-selector", "velith",
     ],
     port,
   );
@@ -197,6 +201,9 @@ try {
   const vmail = mailFor("alice@example.com")[0] || "";
   check(vmail.includes("From: no-reply@example.com\r\n") && vmail.includes("Subject: Verify your Velith email\r\n"), "verification mail has From and Subject headers");
   check(vmail.includes("MIME-Version: 1.0\r\n") && vmail.includes("Content-Type: text/plain; charset=utf-8\r\n"), "verification mail has MIME and UTF-8 text headers");
+  check(vmail.includes("DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=example.com; s=velith; h=from:to:subject:date:message-id:content-type; bh="), "verification mail is signed with ed25519-sha256 DKIM");
+  check(/DKIM-Signature:.*; b=[A-Za-z0-9+/=]{86}==\r\nFrom: no-reply@example.com/.test(vmail), "DKIM-Signature is inserted before From with a 64-byte signature");
+  check(!existsSync(path.join(dataDir, "suppression.json")), "no suppression list is written for normal accepted mail");
   check(/\r\nDate: /.test(vmail) && /\r\nMessage-ID: </.test(vmail), "verification mail has Date and Message-ID headers");
   const verify1 = lastToken("verify-email", "alice@example.com");
 
@@ -357,6 +364,9 @@ try {
   check(logs.includes("chat: password reset completed user=alice"), "reset completion is logged");
   check(logs.includes("chat: email verified user=alice"), "email verification is logged");
   check(!logs.includes(keyHex), "logs never contain the TOTP key");
+  const allChunks = mailText().split("--- velith smtp file message ---").filter((c) => c.trim().length > 0);
+  check(allChunks.length >= 5 && allChunks.every((c) => c.includes("DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=example.com; s=velith;")), "every outgoing mail message in the cycle is DKIM signed");
+  check(!readFileSync(path.join(dataDir, "audit.jsonl"), "utf8").includes("dkim_sign_failed"), "no DKIM failure audit entry in the normal cycle");
 
   const summary = "email: " + checks + " checks; cycle signup 200 -> verify GET 200 -> verify POST 200 -> change email 200 -> forgot 200 -> reset GET 200 -> reset POST 200 -> login 303 with file transport; enumeration, CSRF, single-use tokens, rate limits, masked logs and mode-600 key verified";
   console.log(summary);
