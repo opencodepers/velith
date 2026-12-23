@@ -1,12 +1,16 @@
-// Signed audit checkpoints for chat-server audit.jsonl (v0.59).
+// Signed audit checkpoints for chat-server audit.jsonl (v0.59 v1, v0.60 v2).
 //
-// An anchor is one JSON line in <data>/audit-anchors.jsonl. It records:
-// anchor sequence number (seq), audit record count (count), head audit hash
-// (head), chain id, time, the record hash list, the anchor chain link (prev),
-// the Ed25519 public key and signature, and this line's own hash. Anchors are
-// append-only under flock and never rewritten. The canonical anchor format is
-// also implemented by examples/chat-server/main.vel so the server can anchor
-// its own audit chain; both sides sign and hash the same fixed-order JSON.
+// An anchor is one JSON line in <data>/audit-anchors.jsonl. v1 stores every
+// audit record hash in `hashes`. v2 is the compact Merkle-chunk format:
+// records are split into chunks of `chunk_size` (16/32/64/128/256, default 64);
+// each chunk root is the Merkle root of its record hashes (leaf = record hash,
+// parent = SHA-256(left bytes || right bytes), an odd last node is promoted
+// unchanged); `root` is the Merkle root of the chunk roots; `hashes` is absent.
+// Both versions share version, chain_id, seq, count, head, time, prev, pubkey,
+// sig and hash. Anchors are append-only under flock and never rewritten. v1 and
+// v2 anchors may mix in one ledger because prev chains to the previous line's
+// hash regardless of version. The same format is implemented by
+// examples/chat-server/main.vel so the server can anchor its own audit chain.
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { openSync, closeSync, unlinkSync } from "node:fs";
@@ -16,21 +20,39 @@ import { ZERO_HASH, HEX64, auditChainId, inspectAuditLog } from "./audit_verify.
 import type { AuditChainInfo } from "./audit_verify.ts";
 
 export const ANCHOR_FILE = "audit-anchors.jsonl";
-export const ANCHOR_VERSION = 1;
+export const ANCHOR_VERSION = 2;
+export const ANCHOR_V1 = 1;
+export const ANCHOR_V2 = 2;
+export const DEFAULT_CHUNK_SIZE = 64;
+export const CHUNK_SIZES = [16, 32, 64, 128, 256] as const;
 
-export interface AnchorLine {
-  version: number;
+export interface AnchorBase {
   chain_id: string;
   seq: number;
   count: number;
   head: string;
   time: number;
   prev: string;
-  hashes: string[];
   pubkey: string;
   sig: string;
   hash: string;
 }
+
+export interface AnchorLineV1 extends AnchorBase {
+  version: 1;
+  hashes: string[];
+}
+
+export interface AnchorLineV2 extends AnchorBase {
+  version: 2;
+  chunk_size: number;
+  chunks: string[];
+  root: string;
+}
+
+export type AnchorLine = AnchorLineV1 | AnchorLineV2;
+export type AnchorUnsigned = Omit<AnchorLineV1, "sig" | "hash"> | Omit<AnchorLineV2, "sig" | "hash">;
+export type AnchorSigned = Omit<AnchorLineV1, "hash"> | Omit<AnchorLineV2, "hash">;
 
 export type AnchorFailureCode =
   | "local_invalid"
@@ -64,41 +86,163 @@ function sha256Hex(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
+function sha256PairHex(leftHex: string, rightHex: string): string {
+  return createHash("sha256")
+    .update(Buffer.concat([Buffer.from(leftHex, "hex"), Buffer.from(rightHex, "hex")]))
+    .digest("hex");
+}
+
+export function isValidChunkSize(value: number): boolean {
+  return Number.isInteger(value) && (CHUNK_SIZES as readonly number[]).includes(value);
+}
+
+/** Merkle root over hashes: leaf values stay as-is; odd last node is promoted. */
+export function merkleRoot(leaves: string[]): string {
+  if (leaves.length === 0) return ZERO_HASH;
+  let level = leaves.slice();
+  while (level.length > 1) {
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      if (i + 1 < level.length) next.push(sha256PairHex(level[i]!, level[i + 1]!));
+      else next.push(level[i]!);
+    }
+    level = next;
+  }
+  return level[0]!;
+}
+
+export function chunkCountFor(count: number, chunkSize: number): number {
+  return count === 0 ? 0 : Math.ceil(count / chunkSize);
+}
+
+/** Per-chunk Merkle roots over record hashes up to `upToCount` (whole chunks). */
+export function computeChunkRoots(hashes: string[], chunkSize: number, upToCount = hashes.length): string[] {
+  const out: string[] = [];
+  const limit = Math.min(upToCount, hashes.length);
+  for (let start = 0; start < limit; start += chunkSize) {
+    out.push(merkleRoot(hashes.slice(start, Math.min(start + chunkSize, limit))));
+  }
+  return out;
+}
+
+export interface MerkleProofPath {
+  root: string;
+  siblings: string[];
+}
+
+export function buildMerkleProof(leaves: string[], index: number): MerkleProofPath {
+  if (index < 0 || index >= leaves.length) throw new Error("proof index out of range");
+  let level = leaves.slice();
+  let idx = index;
+  const siblings: string[] = [];
+  while (level.length > 1) {
+    if (idx % 2 === 0) {
+      if (idx + 1 < level.length) siblings.push(level[idx + 1]!);
+      // Odd last node is promoted: it has no sibling at this level.
+    } else {
+      siblings.push(level[idx - 1]!);
+    }
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      if (i + 1 < level.length) next.push(sha256PairHex(level[i]!, level[i + 1]!));
+      else next.push(level[i]!);
+    }
+    level = next;
+    idx = Math.floor(idx / 2);
+  }
+  return { root: level[0]!, siblings };
+}
+
+export function rootFromProof(leaf: string, siblings: string[], index: number, leavesCount: number): string | null {
+  if (!HEX64.test(leaf) || index < 0 || index >= leavesCount) return null;
+  let hash = leaf;
+  let idx = index;
+  let size = leavesCount;
+  let si = 0;
+  while (size > 1) {
+    if (idx % 2 === 0) {
+      if (idx + 1 < size) {
+        if (si >= siblings.length || !HEX64.test(siblings[si]!)) return null;
+        hash = sha256PairHex(hash, siblings[si++]!);
+      }
+      // else odd last node promoted, no sibling consumed
+    } else {
+      if (si >= siblings.length || !HEX64.test(siblings[si]!)) return null;
+      hash = sha256PairHex(siblings[si++]!, hash);
+    }
+    size = Math.ceil(size / 2);
+    idx = Math.floor(idx / 2);
+  }
+  if (si !== siblings.length) return null;
+  return hash;
+}
+
 export function anchorPathIn(dir: string): string {
   return join(dir, ANCHOR_FILE);
 }
 
 /** Fixed-order unsigned checkpoint JSON (the bytes both sides sign). */
-export function canonicalAnchorUnsigned(a: Omit<AnchorLine, "sig" | "hash">): string {
+export function canonicalAnchorUnsigned(a: AnchorUnsigned): string {
+  if (a.version === 1) {
+    return JSON.stringify({
+      version: 1,
+      chain_id: a.chain_id,
+      seq: a.seq,
+      count: a.count,
+      head: a.head,
+      time: a.time,
+      prev: a.prev,
+      hashes: a.hashes,
+      pubkey: a.pubkey,
+    });
+  }
   return JSON.stringify({
-    version: a.version,
+    version: 2,
     chain_id: a.chain_id,
     seq: a.seq,
     count: a.count,
     head: a.head,
     time: a.time,
     prev: a.prev,
-    hashes: a.hashes,
+    chunk_size: a.chunk_size,
+    chunks: a.chunks,
+    root: a.root,
     pubkey: a.pubkey,
   });
 }
 
-export function canonicalAnchorSigned(a: Omit<AnchorLine, "hash">): string {
+export function canonicalAnchorSigned(a: AnchorSigned): string {
+  if (a.version === 1) {
+    return JSON.stringify({
+      version: 1,
+      chain_id: a.chain_id,
+      seq: a.seq,
+      count: a.count,
+      head: a.head,
+      time: a.time,
+      prev: a.prev,
+      hashes: a.hashes,
+      pubkey: a.pubkey,
+      sig: a.sig,
+    });
+  }
   return JSON.stringify({
-    version: a.version,
+    version: 2,
     chain_id: a.chain_id,
     seq: a.seq,
     count: a.count,
     head: a.head,
     time: a.time,
     prev: a.prev,
-    hashes: a.hashes,
+    chunk_size: a.chunk_size,
+    chunks: a.chunks,
+    root: a.root,
     pubkey: a.pubkey,
     sig: a.sig,
   });
 }
 
-export function anchorLineHash(line: Omit<AnchorLine, "hash">): string {
+export function anchorLineHash(line: AnchorSigned): string {
   return sha256Hex(canonicalAnchorSigned(line));
 }
 
@@ -125,45 +269,57 @@ export function anchorPublicFromPrivatePem(pem: string): { rawHex: string; priva
   return { rawHex, privateKey, publicKey };
 }
 
-export function isAnchorLine(value: unknown): value is AnchorLine {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const a = value as Record<string, unknown>;
-  if (a.version !== 1) return false;
+function commonAnchorFieldsValid(a: Record<string, unknown>): boolean {
   if (typeof a.chain_id !== "string" || !HEX64.test(a.chain_id)) return false;
   if (typeof a.seq !== "number" || !Number.isInteger(a.seq) || a.seq < 1) return false;
   if (typeof a.count !== "number" || !Number.isInteger(a.count) || a.count < 0) return false;
   if (typeof a.head !== "string" || !HEX64.test(a.head)) return false;
   if (typeof a.time !== "number" || !Number.isFinite(a.time)) return false;
   if (typeof a.prev !== "string" || !HEX64.test(a.prev)) return false;
-  if (!Array.isArray(a.hashes) || a.hashes.length !== a.count) return false;
-  for (const h of a.hashes) if (typeof h !== "string" || !HEX64.test(h)) return false;
   if (typeof a.pubkey !== "string" || !/^[0-9a-f]{64}$/.test(a.pubkey)) return false;
   if (typeof a.sig !== "string" || !/^[0-9a-f]{128}$/.test(a.sig)) return false;
   if (typeof a.hash !== "string" || !HEX64.test(a.hash)) return false;
   return true;
 }
 
-function parseAnchorValue(raw: unknown): AnchorLine | null {
-  if (!isAnchorLine(raw)) return null;
-  const a = raw as AnchorLine;
-  if (a.count === 0) {
-    if (a.head !== ZERO_HASH) return null;
-  } else if (a.head !== a.hashes[a.count - 1]) {
-    return null;
+function validateAnchorValue(value: unknown): { anchor?: AnchorLine; error?: string } {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return { error: "not a JSON object" };
+  const a = value as Record<string, unknown>;
+  if (a.version === 1) {
+    if (!commonAnchorFieldsValid(a)) return { error: "missing or invalid fields" };
+    if (!Array.isArray(a.hashes) || a.hashes.length !== a.count) return { error: "wrong hashes length" };
+    for (const h of a.hashes) if (typeof h !== "string" || !HEX64.test(h)) return { error: "invalid hashes item" };
+    const v1 = a as unknown as AnchorLineV1;
+    if (v1.count === 0) {
+      if (v1.head !== ZERO_HASH) return { error: "empty anchor head is not zero" };
+    } else if (v1.head !== v1.hashes[v1.count - 1]) {
+      return { error: "head does not match last hashes item" };
+    }
+    if (v1.hash !== anchorLineHash({ ...v1, sig: v1.sig })) return { error: "line hash mismatch" };
+    return { anchor: v1 };
   }
-  const unsigned = {
-    version: a.version,
-    chain_id: a.chain_id,
-    seq: a.seq,
-    count: a.count,
-    head: a.head,
-    time: a.time,
-    prev: a.prev,
-    hashes: a.hashes,
-    pubkey: a.pubkey,
-  };
-  if (a.hash !== anchorLineHash({ ...unsigned, sig: a.sig })) return null;
-  return a;
+  if (a.version === 2) {
+    if (!commonAnchorFieldsValid(a)) return { error: "missing or invalid fields" };
+    if (Object.prototype.hasOwnProperty.call(a, "hashes")) return { error: "v2 anchor must not contain hashes" };
+    if (typeof a.chunk_size !== "number" || !isValidChunkSize(a.chunk_size)) {
+      return { error: `chunk_size must be one of ${CHUNK_SIZES.join("/")}` };
+    }
+    if (!Array.isArray(a.chunks)) return { error: "missing chunks array" };
+    const expected = chunkCountFor(a.count as number, a.chunk_size);
+    if (a.chunks.length !== expected) return { error: `wrong chunk count: expected ${expected}, got ${a.chunks.length}` };
+    for (const c of a.chunks) if (typeof c !== "string" || !HEX64.test(c)) return { error: "invalid chunk hash" };
+    if (typeof a.root !== "string" || !HEX64.test(a.root)) return { error: "missing or invalid root" };
+    if (a.root !== merkleRoot(a.chunks as string[])) return { error: "root does not match chunks" };
+    if (a.count === 0 && a.head !== ZERO_HASH) return { error: "empty anchor head is not zero" };
+    const v2 = a as unknown as AnchorLineV2;
+    if (v2.hash !== anchorLineHash({ ...v2, sig: v2.sig })) return { error: "line hash mismatch" };
+    return { anchor: v2 };
+  }
+  return { error: "unsupported version" };
+}
+
+export function isAnchorLine(value: unknown): value is AnchorLine {
+  return validateAnchorValue(value).anchor !== undefined;
 }
 
 function verifyAnchorSignature(a: AnchorLine, publishedKeyHex: string | null): { ok: boolean; message: string } {
@@ -183,20 +339,9 @@ function verifyAnchorSignature(a: AnchorLine, publishedKeyHex: string | null): {
   } catch {
     return { ok: false, message: "anchor signature is not hex" };
   }
-  const unsigned = {
-    version: a.version,
-    chain_id: a.chain_id,
-    seq: a.seq,
-    count: a.count,
-    head: a.head,
-    time: a.time,
-    prev: a.prev,
-    hashes: a.hashes,
-    pubkey: a.pubkey,
-  };
   let ok = false;
   try {
-    ok = verify(null, Buffer.from(canonicalAnchorUnsigned(unsigned), "utf8"), publicKey, sigBuf);
+    ok = verify(null, Buffer.from(canonicalAnchorUnsigned(a), "utf8"), publicKey, sigBuf);
   } catch (e) {
     return { ok: false, message: `anchor signature check failed: ${e instanceof Error ? e.message : String(e)}` };
   }
@@ -235,10 +380,12 @@ export function parseAnchorChainText(text: string, publishedKeyPem?: string): An
     } catch {
       return { ok: false, code: "malformed", anchors, message: `anchor file line ${i + 1}: malformed anchor checkpoint (invalid JSON)` };
     }
-    const a = parseAnchorValue(parsed);
-    if (a === null) {
-      return { ok: false, code: "malformed", anchors, message: `anchor file line ${i + 1}: malformed anchor checkpoint` };
+    const validated = validateAnchorValue(parsed);
+    if (validated.anchor === undefined) {
+      const why = validated.error && validated.error !== "missing or invalid fields" ? ` (${validated.error})` : "";
+      return { ok: false, code: "malformed", anchors, message: `anchor file line ${i + 1}: malformed anchor checkpoint${why}` };
     }
+    const a = validated.anchor;
     const sigCheck = verifyAnchorSignature(a, publishedKeyHex);
     if (!sigCheck.ok) {
       return { ok: false, code: "signature", anchors, message: `anchor file line ${i + 1}: ${sigCheck.message}` };
@@ -291,19 +438,8 @@ function localInvalidMessage(chain: AuditChainInfo): string {
   return `${where}${chain.message}`;
 }
 
-/** Compare an internally valid local audit chain with one anchor checkpoint. */
-export function verifyWithAnchor(
-  chain: AuditChainInfo,
-  anchor: AnchorLine,
-): AnchorVerifyResult {
-  if (!chain.ok) {
-    if (chain.message.startsWith("audit log not found") && anchor.count > 0) {
-      return fail("truncated", `TRUNCATED: local audit chain is missing (${chain.message}); anchor seq ${anchor.seq} expects ${anchor.count} records`, { anchor, chain });
-    }
-    return fail("local_invalid", localInvalidMessage(chain), { anchor, chain });
-  }
+function verifyV1WithAnchor(chain: AuditChainInfo, anchor: AnchorLineV1): AnchorVerifyResult {
   if (chain.chainId !== anchor.chain_id) {
-    // Different first record (or a whole-file replacement). Find the first differing hash.
     let idx = 0;
     while (idx < anchor.count && idx < chain.hashes.length && chain.hashes[idx] === anchor.hashes[idx]) idx++;
     return fail("diverged", `DIVERGED at record ${idx + 1}: local chain id ${chain.chainId.slice(0, 12)}... does not match anchor chain id ${anchor.chain_id.slice(0, 12)}...`, { anchor, record: idx + 1, chain });
@@ -340,12 +476,75 @@ export function verifyWithAnchor(
   };
 }
 
+function verifyV2WithAnchor(chain: AuditChainInfo, anchor: AnchorLineV2): AnchorVerifyResult {
+  if (chain.chainId !== anchor.chain_id) {
+    return fail("diverged", `DIVERGED at record 1: local chain id ${chain.chainId.slice(0, 12)}... does not match anchor chain id ${anchor.chain_id.slice(0, 12)}...`, { anchor, record: 1, chain });
+  }
+  const cs = anchor.chunk_size;
+  // Compare complete chunks that the local chain can build. The first chunk
+  // whose root differs is the failing chunk; its first record is reported.
+  for (let c = 0; c < anchor.chunks.length; c++) {
+    const start = c * cs;
+    const expectedLen = Math.min(cs, anchor.count - start);
+    if (chain.entries < start + expectedLen) break;
+    const localRoot = merkleRoot(chain.hashes.slice(start, start + expectedLen));
+    if (localRoot !== anchor.chunks[c]) {
+      const first = start + 1;
+      const last = start + expectedLen;
+      const exact = first === last ? `record ${first}` : `chunk ${c + 1} (records ${first}-${last}); the first differing chunk starts at record ${first}`;
+      return fail("diverged", `DIVERGED at record ${first}: local chunk root ${localRoot.slice(0, 12)}... does not match anchor chunk ${c + 1} root ${anchor.chunks[c]!.slice(0, 12)}... in ${exact}`, { anchor, record: first, chain });
+    }
+  }
+  if (chain.entries < anchor.count) {
+    return fail("truncated", `TRUNCATED: local audit chain has ${chain.entries} records, anchor seq ${anchor.seq} has ${anchor.count} records (tail or whole-file truncation)`, { anchor, chain });
+  }
+  const anchoredHead = anchor.count === 0 ? ZERO_HASH : chain.hashes[anchor.count - 1]!;
+  if (anchoredHead !== anchor.head) {
+    return fail("diverged", `DIVERGED at record ${anchor.count}: local head ${anchoredHead.slice(0, 12)}... does not match anchor head ${anchor.head.slice(0, 12)}...`, { anchor, record: anchor.count, chain });
+  }
+  if (chain.entries > anchor.count) {
+    return {
+      ok: true,
+      code: "ok",
+      exitCode: 0,
+      message: `OK: audit chain matches anchor seq=${anchor.seq} through record ${anchor.count} (v2 chunk_size=${cs}); local has ${chain.entries - anchor.count} newer records after the anchor; ${chain.message}`,
+      anchor,
+      chain,
+    };
+  }
+  return {
+    ok: true,
+    code: "ok",
+    exitCode: 0,
+    message: `OK: audit chain equals anchor seq=${anchor.seq} records=${anchor.count} head=${anchor.head} (v2 chunk_size=${cs}); ${chain.message}`,
+    anchor,
+    chain,
+  };
+}
+
+/** Compare an internally valid local audit chain with one anchor checkpoint. */
+export function verifyWithAnchor(
+  chain: AuditChainInfo,
+  anchor: AnchorLine,
+): AnchorVerifyResult {
+  if (!chain.ok) {
+    if (chain.message.startsWith("audit log not found") && anchor.count > 0) {
+      return fail("truncated", `TRUNCATED: local audit chain is missing (${chain.message}); anchor seq ${anchor.seq} expects ${anchor.count} records`, { anchor, chain });
+    }
+    return fail("local_invalid", localInvalidMessage(chain), { anchor, chain });
+  }
+  if (anchor.version === 1) return verifyV1WithAnchor(chain, anchor);
+  return verifyV2WithAnchor(chain, anchor);
+}
+
 export interface CreateAnchorOptions {
   dataDir: string;
   keyPath: string;
   anchorDir?: string;
   outPath?: string;
   print?: boolean;
+  format?: 1 | 2;
+  chunkSize?: number;
 }
 
 export interface CreateAnchorResult {
@@ -357,13 +556,8 @@ export interface CreateAnchorResult {
 }
 
 function withAppendLock<T>(lockPath: string, fn: () => T): T {
-  // Use flock when available so the CLI shares the server's lock. Fall back to
-  // an exclusive lock file when flock is not installed.
   const probe = spawnSync("flock", ["--version"], { encoding: "utf8" });
   if (probe.status === 0) {
-    // Acquire with flock on a helper shell that appends stdin to the target.
-    // Reading the previous anchors happens before the append; the append
-    // itself is serialised under the same lock file the Velith server uses.
     return fn();
   }
   let fd = -1;
@@ -396,7 +590,38 @@ function appendLineUnderFlock(lockPath: string, target: string, line: string): v
   appendFileSync(target, line, "utf8");
 }
 
+function previousAnchorMatchesLocal(chain: AuditChainInfo, last: AnchorLine): string | null {
+  if (last.chain_id !== chain.chainId) return "refusing to anchor: local audit chain_id does not match the previous anchor";
+  if (chain.entries < last.count) {
+    return `refusing to anchor: local audit chain has ${chain.entries} records but previous anchor seq ${last.seq} has ${last.count}`;
+  }
+  if (last.version === 1) {
+    for (let i = 0; i < last.count; i++) {
+      if (chain.hashes[i] !== last.hashes[i]) {
+        return `refusing to anchor: local chain diverges from previous anchor at record ${i + 1}`;
+      }
+    }
+    return null;
+  }
+  const cs = last.chunk_size;
+  for (let c = 0; c < last.chunks.length; c++) {
+    const start = c * cs;
+    const len = Math.min(cs, last.count - start);
+    const localRoot = merkleRoot(chain.hashes.slice(start, start + len));
+    if (localRoot !== last.chunks[c]) {
+      return `refusing to anchor: local chain diverges from previous anchor in chunk ${c + 1} (records ${start + 1}-${start + len})`;
+    }
+  }
+  return null;
+}
+
 export function createAuditAnchor(opts: CreateAnchorOptions): CreateAnchorResult {
+  const format = opts.format ?? 1;
+  const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
+  if (format !== 1 && format !== 2) return { ok: false, message: "anchor format must be 1 or 2" };
+  if (format === 2 && !isValidChunkSize(chunkSize)) {
+    return { ok: false, message: `chunk size must be one of ${CHUNK_SIZES.join("/")}, got ${String(chunkSize)}` };
+  }
   let keyPem: string;
   try {
     keyPem = readFileSync(opts.keyPath, "utf8");
@@ -413,44 +638,37 @@ export function createAuditAnchor(opts: CreateAnchorOptions): CreateAnchorResult
   if (!chain.ok) return { ok: false, message: chain.message };
   const anchorDir = opts.anchorDir ?? opts.dataDir;
   const anchorFile = anchorPathIn(anchorDir);
-  if (existsSync(anchorFile)) {
-    const previous = parseAnchorFile(anchorFile);
-    if (!previous.ok) return { ok: false, message: `refusing to append to a broken anchor file: ${previous.message}` };
-    const last = previous.anchors[previous.anchors.length - 1]!;
-    // Never anchor a chain that is behind or diverged from the previous
-    // anchor; a longer local chain with the same anchored prefix is normal.
-    if (last.chain_id !== chain.chainId) return { ok: false, message: "refusing to anchor: local audit chain_id does not match the previous anchor" };
-    if (chain.entries < last.count) return { ok: false, message: `refusing to anchor: local audit chain has ${chain.entries} records but previous anchor seq ${last.seq} has ${last.count}` };
-    for (let i = 0; i < last.count; i++) {
-      if (chain.hashes[i] !== last.hashes[i]) {
-        return { ok: false, message: `refusing to anchor: local chain diverges from previous anchor at record ${i + 1}` };
-      }
-    }
-  }
   let prevAnchor = ZERO_HASH;
   let seq = 1;
   if (existsSync(anchorFile)) {
     const previous = parseAnchorFile(anchorFile);
-    if (!previous.ok) return { ok: false, message: previous.message ?? "malformed anchor file" };
+    if (!previous.ok) return { ok: false, message: `refusing to append to a broken anchor file: ${previous.message}` };
     const last = previous.anchors[previous.anchors.length - 1]!;
+    const mismatch = previousAnchorMatchesLocal(chain, last);
+    if (mismatch !== null) return { ok: false, message: mismatch };
     prevAnchor = last.hash;
     seq = last.seq + 1;
   }
-  const unsigned = {
-    version: ANCHOR_VERSION,
+  const base = {
     chain_id: chain.chainId,
     seq,
     count: chain.entries,
     head: chain.head,
     time: Date.now(),
     prev: prevAnchor,
-    hashes: chain.hashes,
     pubkey: signedKey.rawHex,
   };
+  let unsigned: AnchorUnsigned;
+  if (format === 1) {
+    unsigned = { version: 1, ...base, hashes: chain.hashes };
+  } else {
+    const chunks = computeChunkRoots(chain.hashes, chunkSize);
+    unsigned = { version: 2, ...base, chunk_size: chunkSize, chunks, root: merkleRoot(chunks) };
+  }
   const payload = canonicalAnchorUnsigned(unsigned);
   const sig = sign(null, Buffer.from(payload, "utf8"), signedKey.privateKey).toString("hex");
-  const hash = anchorLineHash({ ...unsigned, sig });
-  const anchor: AnchorLine = { ...unsigned, sig, hash };
+  const hash = anchorLineHash({ ...unsigned, sig } as AnchorSigned);
+  const anchor = { ...unsigned, sig, hash } as AnchorLine;
   const line = JSON.stringify(anchor) + "\n";
   try {
     withAppendLock(anchorFile + ".lock", () => {
@@ -490,8 +708,6 @@ export function verifyAuditAgainstAnchor(opts: VerifyAnchorOptions): AnchorVerif
     if (!HEX64.test(opts.anchorHash)) {
       return fail("malformed", `anchor hash must be 64 lowercase hex characters, got ${JSON.stringify(opts.anchorHash)}`, { chain });
     }
-    // First accept an anchor sequence selector from the local anchor file when
-    // the pasted hash matches that anchor's head or its line hash.
     if (opts.anchorSeq !== undefined && Number.isInteger(opts.anchorSeq) && opts.anchorSeq >= 1) {
       const localAnchors = readAnchorFileIfExists(anchorPathIn(opts.dataDir), opts.anchorKeyPem);
       if (localAnchors !== null && localAnchors.ok) {
@@ -502,7 +718,6 @@ export function verifyAuditAgainstAnchor(opts: VerifyAnchorOptions): AnchorVerif
         return fail(localAnchors.code === "signature" ? "signature" : "malformed", `local anchor file: ${localAnchors.message}`, { chain });
       }
     }
-    // Pasted checkpoint: --anchor-hash <head> --anchor-seq <record-count>.
     if (!chain.ok) {
       if (chain.message.startsWith("audit log not found") && (opts.anchorSeq ?? 0) > 0) {
         return fail("truncated", `TRUNCATED: local audit chain is missing (${chain.message}); pasted anchor expects ${opts.anchorSeq} records`, { chain });
@@ -546,8 +761,6 @@ export function verifyAuditAgainstAnchor(opts: VerifyAnchorOptions): AnchorVerif
     const code: AnchorFailureCode = parsed.code === "signature" ? "signature" : "malformed";
     return fail(code, parsed.message ?? "anchor file is malformed", { chain });
   }
-  // If the local data directory has its own anchor chain, catch a supplied
-  // anchor file whose tail was removed while local anchors are newer.
   const localAnchors = readAnchorFileIfExists(anchorPathIn(opts.dataDir), opts.anchorKeyPem);
   if (localAnchors !== null) {
     if (!localAnchors.ok) {
@@ -577,4 +790,165 @@ export function verifyAuditAgainstAnchor(opts: VerifyAnchorOptions): AnchorVerif
     return fail("local_invalid", localInvalidMessage(chain), { anchor, chain });
   }
   return verifyWithAnchor(chain, anchor);
+}
+
+export interface AuditProof {
+  version: 1;
+  record: number;
+  leaf: string;
+  chunk_index: number;
+  chunk_size: number;
+  siblings: string[];
+  chunk_root: string;
+  root: string;
+  anchor_seq: number;
+}
+
+export interface ProofResult {
+  ok: boolean;
+  code?: AnchorFailureCode | "ok";
+  exitCode: number;
+  message: string;
+  proof?: AuditProof;
+}
+
+function proofFail(code: AnchorFailureCode, message: string): ProofResult {
+  return { ok: false, code, exitCode: ANCHOR_EXIT[code], message };
+}
+
+export interface CreateProofOptions {
+  dataDir: string;
+  anchorPath: string;
+  anchorKeyPem?: string;
+  record: number;
+}
+
+/** Build an inclusion proof for one anchored record from the local audit log. */
+export function createAuditProof(opts: CreateProofOptions): ProofResult {
+  const parsed = parseAnchorFile(opts.anchorPath, opts.anchorKeyPem);
+  if (!parsed.ok) {
+    const code: AnchorFailureCode = parsed.code === "signature" ? "signature" : "malformed";
+    return proofFail(code, parsed.message ?? "anchor file is malformed");
+  }
+  const anchor = parsed.anchors[parsed.anchors.length - 1]!;
+  if (anchor.version !== 2) {
+    return proofFail("malformed", `anchor seq ${anchor.seq} is version 1; audit-proof needs a version 2 anchor with chunk_size`);
+  }
+  if (!Number.isInteger(opts.record) || opts.record < 1 || opts.record > anchor.count) {
+    return proofFail("malformed", `record must be between 1 and ${anchor.count}, got ${String(opts.record)}`);
+  }
+  const chain = inspectAuditLog(opts.dataDir);
+  if (!chain.ok) return proofFail("local_invalid", localInvalidMessage(chain));
+  if (chain.chainId !== anchor.chain_id) {
+    return proofFail("diverged", "DIVERGED at record 1: local chain id does not match anchor chain id");
+  }
+  const cs = anchor.chunk_size;
+  const chunkIndex = Math.floor((opts.record - 1) / cs);
+  const start = chunkIndex * cs;
+  const chunkLen = Math.min(cs, anchor.count - start);
+  if (chain.entries < start + chunkLen) {
+    return proofFail("truncated", `TRUNCATED: local audit chain has ${chain.entries} records, anchor seq ${anchor.seq} needs ${start + chunkLen} records for chunk ${chunkIndex + 1}`);
+  }
+  const leaves = chain.hashes.slice(start, start + chunkLen);
+  const path = buildMerkleProof(leaves, opts.record - 1 - start);
+  if (path.root !== anchor.chunks[chunkIndex]) {
+    return proofFail("diverged", `DIVERGED at record ${start + 1}: local chunk ${chunkIndex + 1} root ${path.root.slice(0, 12)}... does not match anchor chunk root ${anchor.chunks[chunkIndex]!.slice(0, 12)}... (cannot build an inclusive proof from this local log)`);
+  }
+  const proof: AuditProof = {
+    version: 1,
+    record: opts.record,
+    leaf: leaves[opts.record - 1 - start]!,
+    chunk_index: chunkIndex,
+    chunk_size: cs,
+    siblings: path.siblings,
+    chunk_root: path.root,
+    root: anchor.root,
+    anchor_seq: anchor.seq,
+  };
+  return {
+    ok: true,
+    code: "ok",
+    exitCode: 0,
+    message: `audit-proof: record ${proof.record} chunk_index=${proof.chunk_index} sibling_hashes=${proof.siblings.length} chunk_root=${proof.chunk_root.slice(0, 12)}... root=${proof.root.slice(0, 12)}... anchor_seq=${proof.anchor_seq}`,
+    proof,
+  };
+}
+
+export interface VerifyProofOptions {
+  anchorPath: string;
+  anchorKeyPem?: string;
+  proofPath: string;
+}
+
+/** Verify one-record inclusion against a v2 anchor without reading the local log. */
+export function verifyAuditProofFile(opts: VerifyProofOptions): AnchorVerifyResult {
+  const parsed = parseAnchorFile(opts.anchorPath, opts.anchorKeyPem);
+  if (!parsed.ok) {
+    return fail(parsed.code === "signature" ? "signature" : "malformed", parsed.message ?? "anchor file is malformed");
+  }
+  const anchor = parsed.anchors[parsed.anchors.length - 1]!;
+  if (anchor.version !== 2) {
+    return fail("malformed", `anchor seq ${anchor.seq} is version 1; proofs need a version 2 anchor`);
+  }
+  let raw = "";
+  try {
+    raw = readFileSync(opts.proofPath, "utf8");
+  } catch (e) {
+    return fail("malformed", `cannot read proof file ${opts.proofPath}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(raw.trim());
+  } catch {
+    return fail("malformed", "malformed proof: invalid JSON");
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return fail("malformed", "malformed proof: not a JSON object");
+  }
+  const p = value as Record<string, unknown>;
+  const siblings = p.siblings;
+  if (
+    p.version !== 1 ||
+    typeof p.record !== "number" || !Number.isInteger(p.record) || p.record < 1 ||
+    typeof p.leaf !== "string" || !HEX64.test(p.leaf) ||
+    typeof p.chunk_index !== "number" || !Number.isInteger(p.chunk_index) || p.chunk_index < 0 ||
+    typeof p.chunk_size !== "number" || !isValidChunkSize(p.chunk_size) ||
+    !Array.isArray(siblings) || siblings.some((s) => typeof s !== "string" || !HEX64.test(s)) ||
+    typeof p.chunk_root !== "string" || !HEX64.test(p.chunk_root) ||
+    typeof p.root !== "string" || !HEX64.test(p.root) ||
+    typeof p.anchor_seq !== "number" || !Number.isInteger(p.anchor_seq) || p.anchor_seq < 1
+  ) {
+    return fail("malformed", "malformed proof: missing or invalid fields");
+  }
+  const proof = p as unknown as AuditProof;
+  if (proof.anchor_seq !== anchor.seq) {
+    return fail("diverged", `proof is for anchor seq ${proof.anchor_seq}, but the supplied anchor file ends at seq ${anchor.seq}`);
+  }
+  if (proof.record > anchor.count) {
+    return fail("diverged", `proof record ${proof.record} is beyond anchor count ${anchor.count}`);
+  }
+  if (proof.chunk_size !== anchor.chunk_size) {
+    return fail("diverged", `proof chunk_size ${proof.chunk_size} does not match anchor chunk_size ${anchor.chunk_size}`);
+  }
+  const expectedChunk = Math.floor((proof.record - 1) / anchor.chunk_size);
+  if (proof.chunk_index !== expectedChunk) {
+    return fail("diverged", `proof chunk_index ${proof.chunk_index} does not match record ${proof.record} in chunk ${expectedChunk}`);
+  }
+  const chunkLen = Math.min(anchor.chunk_size, anchor.count - expectedChunk * anchor.chunk_size);
+  const recomputed = rootFromProof(proof.leaf, proof.siblings, proof.record - 1 - expectedChunk * anchor.chunk_size, chunkLen);
+  if (recomputed === null || recomputed !== proof.chunk_root || proof.chunk_root !== anchor.chunks[expectedChunk]) {
+    return fail("diverged", `proof does not verify: leaf and sibling hashes do not give anchor chunk ${expectedChunk + 1} root ${anchor.chunks[expectedChunk]!.slice(0, 12)}...`);
+  }
+  if (proof.root !== anchor.root) {
+    return fail("diverged", `proof root ${proof.root.slice(0, 12)}... does not match anchor root ${anchor.root.slice(0, 12)}...`);
+  }
+  if (proof.record === anchor.count && proof.leaf !== anchor.head) {
+    return fail("diverged", `proof leaf ${proof.leaf.slice(0, 12)}... does not match anchor head ${anchor.head.slice(0, 12)}...`);
+  }
+  return {
+    ok: true,
+    code: "ok",
+    exitCode: 0,
+    message: `OK: proof verifies record ${proof.record} (leaf ${proof.leaf.slice(0, 12)}..., chunk ${proof.chunk_index + 1}/${anchor.chunks.length}, sibling hashes ${proof.siblings.length}) against anchor seq=${anchor.seq} root=${anchor.root.slice(0, 12)}...; local audit log was not read`,
+  };
 }

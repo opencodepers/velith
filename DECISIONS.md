@@ -4012,3 +4012,83 @@ Limits: these codes cover local and anchor comparison only; they do not make a
 local anchor tamper-evident. Exit code 6 lumps several structural failures
 together and the message gives the detail. Existing `audit-verify` without an
 anchor used to exit 0; v0.59 makes it exit 2, and scripts/tests were updated.
+
+## D-0111: Audit anchor format v2 with per-chunk Merkle roots and chunk root (v0.60.0)
+
+Date: 2026-12-23. Status: accepted. Spec in `docs/spec/35-audit-anchors.md`.
+
+Context: v1 anchors store every audit record hash, so an anchor over a large
+log is large and grows linearly with every record (100,000 records is roughly
+6.7 MB of JSON). A compact checkpoint is needed without changing the audit log
+or breaking v1 verification.
+
+Decision: keep v1 byte-for-byte compatible and add `version: 2` anchors with
+fixed order `version, chain_id, seq, count, head, time, prev, chunk_size,
+chunks, root, pubkey, sig, hash`; `hashes` must be absent. Records are split
+into chunks of `chunk_size` (default 64; allowed 16/32/64/128/256). Each chunk
+root is the Merkle root of that chunk's record hashes with leaf = record hash,
+parent = SHA-256 over raw `left || right` bytes, and an odd last node promoted
+unchanged (not duplicated). `root` is the same Merkle root over the chunk
+roots. The signature covers the fixed-order unsigned v2 JSON and `hash` covers
+the signed line. Both the TypeScript CLI and the Velith server implement the
+same format. v2 anchors chain by `prev` exactly like v1 and both versions may
+mix in one `audit-anchors.jsonl`. The CLI defaults to v1 for compatibility and
+takes `--format v2`/`--chunk-size`; the server defaults to v2 via
+`--audit-anchor-format v1|v2` and `--audit-anchor-chunk-size N`, and `/healthz`
+adds `audit_last_anchor_format` and `audit_last_anchor_bytes`. Verification of
+v2 compares local chunk roots and reports the first record of the first
+differing chunk, because the anchor stores chunk roots and not leaves.
+
+Reason: one 64-hex chunk hash per 64 records cuts anchor size by about 64x;
+promoting the odd node avoids hashing a node with itself and is simple to
+implement identically in Node and Velith; mixing versions lets an operator
+upgrade without breaking the anchor ledger; keeping v1 as the CLI default keeps
+all existing v0.59 behavior and tests unchanged.
+
+Limits and measured deviation: with `chunk_size=64`, 100,000 records need
+`ceil(100000/64)=1563` chunk roots. Each root is 66 JSON characters, so the
+`chunks` array alone exceeds 103 KB; a measured anchor line is **105,392 bytes**.
+The requested "under ~2 KB at 100,000 records" is mathematically impossible
+with one 64-hex root per 64-record chunk; this format does not fake it. Chunk
+roots alone cannot locate the exact edited record inside a chunk (boundary
+records are exact); v1 still reports exact record numbers. Merkle leaves are
+local record hashes, size still grows linearly per chunk as the log grows (no
+rotation/compaction), and an attacker who can rewrite the whole data directory
+can still rewrite the anchor file: only an off-machine copy catches that.
+
+## D-0112: Portable inclusion proofs with `velith audit-proof` and `--proof` verification (v0.60.0)
+
+Date: 2026-12-23. Status: accepted. Spec in
+`docs/spec/35-audit-anchors.md`.
+
+Context: a verifier who holds only an off-machine anchor copy should be able to
+check that one audit record is included without receiving the whole audit log
+or reading the local log.
+
+Decision: add `velith audit-proof --data <dir> --anchor <file> --record <N>
+[--anchor-key <pem.pub>] [--out <file>]`. It prints one compact JSON proof line:
+`{version:1, record, leaf, chunk_index, chunk_size, siblings, chunk_root, root,
+anchor_seq}`. `siblings` is the bottom-up Merkle path (a promoted odd node
+contributes no sibling step), containing only the subtree/leaf hashes needed on
+that path and no other record hashes. `siblings` is for a v2 anchor; requesting
+a proof from a v1 anchor or out-of-range record fails malformed (6), and a
+diverged local chunk fails diverged (4). `velith audit-verify --anchor <file>
+[--anchor-key <pem.pub>] --proof <file>` verifies inclusion without reading the
+local audit log and without needing `--data` to exist: it validates the anchor
+file (signature and anchor chain included), checks proof fields, `anchor_seq`,
+`chunk_index`, `chunk_size`, recomputes the chunk root from `leaf` and
+`siblings` at the record's position and compares it to the anchored chunk root,
+checks `root` equals anchor `root`, and checks the leaf equals `head` for the
+last record. Malformed proof = exit 6, valid-shaped proof that does not match
+the anchor = exit 4, anchor signature/wrong key = exit 5.
+
+Reason: Merkle sibling paths prove one leaf in O(log chunk_size) hashes, keep
+the proof small and avoid disclosing unrelated record hashes; verifying against
+the signed anchor makes the proof portable between parties and removes any need
+to trust or read the local log.
+
+Limits: a proof proves only that a record with that hash is included; it does
+not prove the record content is truthful or that the local log was not
+rewritten. It works only with v2 anchors. The anchor signature key and
+off-machine copy remain the root of trust, and a data-directory writer can
+still rewrite the local anchor unless a copy lives off-machine.

@@ -153,6 +153,23 @@ function verifyCmd(args) {
 function run(args) {
   return spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: "utf8" });
 }
+function proofCmd(args) {
+  return spawnSync(process.execPath, [cli, "audit-proof", ...args], { cwd: root, encoding: "utf8" });
+}
+async function signupAt(baseUrl, username, ip) {
+  const res = await fetch(baseUrl + "/signup", { headers: { "x-forwarded-for": ip } });
+  const html = await res.text();
+  const m = html.match(/name="csrf_token" value="([^"]+)"/);
+  const cookie = res.headers.getSetCookie().map((x) => x.split(";")[0]).join("; ");
+  const post = await fetch(baseUrl + "/signup", {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": ip, cookie },
+    body: `csrf_token=${encodeURIComponent(m[1])}&username=${encodeURIComponent(username)}&email=${encodeURIComponent(username + "@example.com")}&password=${encodeURIComponent("correct-horse-1")}`,
+  });
+  await post.text();
+  return post.status;
+}
 
 let checks = 0;
 function check(cond, label) {
@@ -332,11 +349,17 @@ try {
   await waitFor(() => existsSync(path.join(srvDir, "audit-anchors.jsonl")) && readFileSync(path.join(srvDir, "audit-anchors.jsonl"), "utf8").trim().split("\n").length >= 1, "server first anchor");
   const h1 = await (await fetch(baseUrl + "/healthz")).json();
   check(h1.audit_anchors === 1 && h1.audit_last_anchor_seq === 1 && h1.audit_last_anchor_time > 0, "healthz reports first auto anchor fields: " + JSON.stringify({ audit_anchors: h1.audit_anchors, seq: h1.audit_last_anchor_seq, time: h1.audit_last_anchor_time }));
+  const firstSrvLine = readFileSync(path.join(srvDir, "audit-anchors.jsonl"), "utf8").trim().split("\n")[0];
+  const firstSrvAnchor = JSON.parse(firstSrvLine);
+  check(firstSrvAnchor.version === 2 && !Object.prototype.hasOwnProperty.call(firstSrvAnchor, "hashes") && Array.isArray(firstSrvAnchor.chunks) && firstSrvAnchor.chunk_size === 64, "server defaults to v2 anchors without hashes (chunk_size 64)");
+  check(h1.audit_last_anchor_format === "v2" && h1.audit_last_anchor_bytes === Buffer.byteLength(firstSrvLine), "healthz reports audit_last_anchor_format=v2 and exact audit_last_anchor_bytes");
   check((await signup("cara", "198.51.100.22")) === 200, "server signup 3 accepted");
   check((await signup("dave", "198.51.100.23")) === 200, "server signup 4 accepted");
   await waitFor(() => readFileSync(path.join(srvDir, "audit-anchors.jsonl"), "utf8").trim().split("\n").length >= 2, "server second anchor");
   const h2 = await (await fetch(baseUrl + "/healthz")).json();
   check(h2.audit_anchors === 2 && h2.audit_last_anchor_seq === 2 && h2.audit_last_anchor_time >= h1.audit_last_anchor_time, "healthz anchor fields move after N more writes: " + JSON.stringify({ audit_anchors: h2.audit_anchors, seq: h2.audit_last_anchor_seq }));
+  const srvLines2 = readFileSync(path.join(srvDir, "audit-anchors.jsonl"), "utf8").trim().split("\n");
+  check(h2.audit_last_anchor_format === "v2" && h2.audit_last_anchor_bytes === Buffer.byteLength(srvLines2[1]), "healthz v2 anchor bytes track the newly written second anchor");
   check(server.getStdout().includes("audit anchor wrote seq=1") && server.getStdout().includes("audit anchor wrote seq=2"), "server logs each anchor write");
   // The server's Velith-signed anchor must verify with the TypeScript CLI.
   const srvVerify = verifyCmd(["--data", srvDir, "--anchor", path.join(srvDir, "audit-anchors.jsonl"), "--anchor-key", pubPath]);
@@ -393,9 +416,180 @@ try {
   const missHealth = await (await fetch(missBase + "/healthz")).json();
   check(missHealth.status === "ok" || typeof missHealth.status === "string", "server with missing key still answers /healthz");
   check(missHealth.audit_anchors === 0 && missHealth.audit_last_anchor_seq === 0 && missHealth.audit_last_anchor_time === 0, "missing key writes no anchors and healthz stays at zero");
+  check(missHealth.audit_last_anchor_format === "none" && missHealth.audit_last_anchor_bytes === 0, "healthz reports no anchor format/bytes when no anchor exists");
   check(!existsSync(path.join(missDir, "audit-anchors.jsonl")), "missing key writes no audit-anchors.jsonl");
   const warnLines = server.getStdout().split("\n").filter((l) => l.includes("audit anchoring off"));
   check(warnLines.length === 1, "missing key logs exactly once across multiple audit writes (got " + warnLines.length + ")");
+  await killHard(server);
+  server = null;
+
+  // ---- 14. v2 anchor: compact shape, equal/truncated/shorter replacement, chunk divergence ----
+  const v2Dir = path.join(work, "v2-base");
+  const v2Info = makeAudit(v2Dir, 140);
+  const v2Run = anchorCmd(["--data", v2Dir, "--key", keyPath, "--format", "v2", "--chunk-size", "64", "--print"]);
+  check(v2Run.status === 0, "v2 anchor creates: " + v2Run.stderr);
+  const v2Anchor = JSON.parse(v2Run.stdout.trim());
+  const v2Line = v2Run.stdout.trim();
+  const v2File = path.join(work, "v2-anchor.jsonl");
+  writeFileSync(v2File, v2Line + "\n");
+  check(v2Anchor.version === 2 && v2Anchor.chunk_size === 64 && Array.isArray(v2Anchor.chunks) && v2Anchor.chunks.length === 3, "v2 anchor carries version 2, chunk_size 64 and 3 chunk roots for 140 records");
+  check(Object.prototype.hasOwnProperty.call(v2Anchor, "root") && /^[0-9a-f]{64}$/.test(v2Anchor.root), "v2 anchor carries a 64-hex root over chunk roots");
+  check(!Object.prototype.hasOwnProperty.call(v2Anchor, "hashes") && !v2Line.includes('"hashes"'), "v2 anchor has no hashes field");
+  check(v2Anchor.chunks.every((h) => /^[0-9a-f]{64}$/.test(h)), "v2 chunks are 64-hex Merkle roots");
+  check(v2Anchor.count === 140 && v2Anchor.head === v2Info.head && v2Anchor.seq === 1, "v2 anchor keeps count, head and seq fields");
+  expectVerify(["--data", v2Dir, "--anchor", v2File, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals anchor seq=1 records=140", "v2 chunk_size=64"], "v2 anchor equal verifies 0");
+
+  const v2Tail = path.join(work, "v2-tail-cut");
+  copyDir(v2Dir, v2Tail);
+  const v2TailLines = readFileSync(path.join(v2Tail, "audit.jsonl"), "utf8").trim().split("\n");
+  writeFileSync(path.join(v2Tail, "audit.jsonl"), v2TailLines.slice(0, 100).join("\n") + "\n");
+  expectVerify(["--data", v2Tail, "--anchor", v2File, "--anchor-key", pubPath], EXIT.truncated, ["TRUNCATED", "100 records", "140 records"], "v2 tail truncation exits 3");
+
+  const v2Short = path.join(work, "v2-shorter-replacement");
+  makeAudit(v2Short, 12);
+  expectVerify(["--data", v2Short, "--anchor", v2File, "--anchor-key", pubPath], EXIT.truncated, ["TRUNCATED", "12 records", "140 records"], "v2 whole-file shorter valid replacement exits 3");
+
+  const v2FirstEdit = path.join(work, "v2-edit-first-chunk");
+  copyDir(v2Dir, v2FirstEdit);
+  rewriteFrom(v2FirstEdit, 3, "edited-inside-first-chunk");
+  expectVerify(["--data", v2FirstEdit, "--anchor", v2File, "--anchor-key", pubPath], EXIT.diverged, ["DIVERGED at record 1", "does not match anchor chunk 1 root", "chunk 1 (records 1-64); the first differing chunk starts at record 1"], "v2 edit inside first chunk diverges in chunk 1 (anchor stores chunk roots only, reports chunk start record 1)");
+
+  const v2BoundaryEdit = path.join(work, "v2-edit-boundary");
+  copyDir(v2Dir, v2BoundaryEdit);
+  rewriteFrom(v2BoundaryEdit, 65, "edited-at-chunk-boundary");
+  expectVerify(["--data", v2BoundaryEdit, "--anchor", v2File, "--anchor-key", pubPath], EXIT.diverged, ["DIVERGED at record 65", "does not match anchor chunk 2 root", "chunk 2 (records 65-128); the first differing chunk starts at record 65"], "v2 edit at chunk boundary reports exact record 65");
+
+  const v2LastEdit = path.join(work, "v2-edit-last-chunk");
+  copyDir(v2Dir, v2LastEdit);
+  rewriteFrom(v2LastEdit, 130, "edited-inside-last-chunk");
+  expectVerify(["--data", v2LastEdit, "--anchor", v2File, "--anchor-key", pubPath], EXIT.diverged, ["DIVERGED at record 129", "does not match anchor chunk 3 root", "chunk 3 (records 129-140); the first differing chunk starts at record 129"], "v2 edit inside last chunk diverges in chunk 3 (reports chunk start record 129)");
+
+  // ---- 15. malformed v2 anchors exit 6 ----
+  function writeV2Variant(name, mutate) {
+    const obj = JSON.parse(v2Line);
+    mutate(obj);
+    const file = path.join(work, name);
+    writeFileSync(file, JSON.stringify(obj) + "\n");
+    return file;
+  }
+  expectVerify(["--data", v2Dir, "--anchor", writeV2Variant("v2-no-root.jsonl", (o) => { delete o.root; })], EXIT.malformed, ["malformed", "missing or invalid root"], "v2 missing root exits 6");
+  expectVerify(["--data", v2Dir, "--anchor", writeV2Variant("v2-wrong-chunk-count.jsonl", (o) => { o.chunks = o.chunks.slice(0, 2); })], EXIT.malformed, ["malformed", "wrong chunk count"], "v2 wrong chunk count exits 6");
+  expectVerify(["--data", v2Dir, "--anchor", writeV2Variant("v2-wrong-chunk-size.jsonl", (o) => { o.chunk_size = 63; })], EXIT.malformed, ["malformed", "chunk_size must be one of"], "v2 wrong chunk size exits 6");
+  const v2WithHashes = writeV2Variant("v2-with-hashes.jsonl", (o) => { o.hashes = []; });
+  expectVerify(["--data", v2Dir, "--anchor", v2WithHashes], EXIT.malformed, ["malformed", "v2 anchor must not contain hashes"], "v2 anchor with hashes present exits 6");
+  const v2BadRoot = writeV2Variant("v2-root-mismatch.jsonl", (o) => { o.root = "f".repeat(64); });
+  expectVerify(["--data", v2Dir, "--anchor", v2BadRoot], EXIT.malformed, ["malformed", "root does not match chunks"], "v2 root not matching chunks exits 6");
+
+  // ---- 16. v2 wrong key exits 5 ----
+  expectVerify(["--data", v2Dir, "--anchor", v2File, "--anchor-key", otherPub], EXIT.signature, ["does not match the supplied anchor key", "wrong public key"], "v2 wrong public key exits 5");
+
+  // ---- 17. inclusion proofs verify without the local log; tampering fails ----
+  const proofRun = proofCmd(["--data", v2Dir, "--anchor", v2File, "--record", "3"]);
+  check(proofRun.status === 0, "audit-proof prints a proof: " + proofRun.stderr);
+  const proof = JSON.parse(proofRun.stdout.trim());
+  check(proof.version === 1 && proof.record === 3 && proof.chunk_index === 0 && proof.chunk_size === 64 && proof.anchor_seq === 1, "proof carries record 3, chunk index 0, chunk size 64 and anchor seq 1");
+  check(/^[0-9a-f]{64}$/.test(proof.leaf) && proof.leaf === v2Info.hashes[2], "proof leaf is the anchored record hash");
+  check(Array.isArray(proof.siblings) && proof.siblings.length > 0 && proof.siblings.every((h) => /^[0-9a-f]{64}$/.test(h)), "proof carries Merkle sibling hashes");
+  check(proof.chunk_root === v2Anchor.chunks[0] && proof.root === v2Anchor.root, "proof carries chunk root and anchor root");
+  check(!proofRun.stdout.includes(v2Info.hashes[9]) && !proofRun.stdout.includes(v2Info.hashes[63]) && !Object.prototype.hasOwnProperty.call(proof, "hashes"), "proof does not reveal record hashes outside the needed Merkle path");
+  const proofFile = path.join(work, "record-3.proof.json");
+  writeFileSync(proofFile, proofRun.stdout.trim() + "\n");
+  const noLocalDir = path.join(work, "there-is-no-local-log-here");
+  const proofVerify = verifyCmd(["--data", noLocalDir, "--anchor", v2File, "--anchor-key", pubPath, "--proof", proofFile]);
+  check(proofVerify.status === EXIT.ok && proofVerify.stdout.includes("OK: proof verifies record 3") && proofVerify.stdout.includes("local audit log was not read"), "proof verifies without reading the local log (missing data dir): " + proofVerify.stdout + proofVerify.stderr);
+  const leafProof = path.join(work, "record-3.proof.jsonl");
+  writeFileSync(leafProof, JSON.stringify({ ...proof, leaf: "a".repeat(64) }) + "\n");
+  expectVerify(["--data", noLocalDir, "--anchor", v2File, "--anchor-key", pubPath, "--proof", leafProof], EXIT.diverged, ["proof does not verify"], "tampered proof leaf fails without the local log");
+  const rootProof = path.join(work, "record-3-root.proof.jsonl");
+  writeFileSync(rootProof, JSON.stringify({ ...proof, root: "b".repeat(64) }) + "\n");
+  expectVerify(["--data", noLocalDir, "--anchor", v2File, "--anchor-key", pubPath, "--proof", rootProof], EXIT.diverged, ["proof root", "does not match anchor root"], "tampered proof root fails");
+  const lastProofRun = proofCmd(["--data", v2Dir, "--anchor", v2File, "--record", "140"]);
+  check(lastProofRun.status === 0, "audit-proof works for the last record in a partial chunk: " + lastProofRun.stderr);
+  const lastProofFile = path.join(work, "record-140.proof.json");
+  writeFileSync(lastProofFile, lastProofRun.stdout.trim() + "\n");
+  const lastVerify = verifyCmd(["--anchor", v2File, "--anchor-key", pubPath, "--proof", lastProofFile]);
+  check(lastVerify.status === EXIT.ok && lastVerify.stdout.includes("OK: proof verifies record 140"), "last-record proof verifies even with no --data option at all: " + lastVerify.stdout + lastVerify.stderr);
+  const editedProof = proofCmd(["--data", v2FirstEdit, "--anchor", v2File, "--record", "3"]);
+  check(editedProof.status === EXIT.diverged && editedProof.stderr.includes("cannot build an inclusive proof"), "audit-proof refuses a diverged local log with exit 4");
+
+  // ---- 18. mixed v1 + v2 ledger chains and verifies ----
+  const mixedDir = path.join(work, "mixed-ledger");
+  makeAudit(mixedDir, 140);
+  const m1 = anchorCmd(["--data", mixedDir, "--key", keyPath, "--print"]);
+  check(m1.status === 0, "mixed ledger v1 first anchor: " + m1.stderr);
+  const m1a = JSON.parse(m1.stdout.trim());
+  appendAudit(mixedDir, 141);
+  const m2 = anchorCmd(["--data", mixedDir, "--key", keyPath, "--format", "v2", "--print"]);
+  check(m2.status === 0, "mixed ledger v2 second anchor: " + m2.stderr);
+  const m2a = JSON.parse(m2.stdout.trim());
+  appendAudit(mixedDir, 142);
+  const m3 = anchorCmd(["--data", mixedDir, "--key", keyPath, "--format", "v1", "--print"]);
+  check(m3.status === 0, "mixed ledger v1 third anchor: " + m3.stderr);
+  const m3a = JSON.parse(m3.stdout.trim());
+  check(m1a.version === 1 && m2a.version === 2 && m3a.version === 1, "mixed ledger stores v1, v2, v1 anchors in order");
+  check(m2a.prev === m1a.hash && m3a.prev === m2a.hash && m2a.seq === 2 && m3a.seq === 3, "v1/v2 anchors chain prev to the previous anchor hash regardless of version");
+  const mixedFile = path.join(work, "mixed-anchors.jsonl");
+  copyFileSync(path.join(mixedDir, "audit-anchors.jsonl"), mixedFile);
+  expectVerify(["--data", mixedDir, "--anchor", mixedFile, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals anchor seq=3 records=142"], "mixed v1+v2 ledger verifies (last is v1)");
+  // End on a v2 anchor so the mixed chain is verified through the v2 path too.
+  appendAudit(mixedDir, 143);
+  const m4 = anchorCmd(["--data", mixedDir, "--key", keyPath, "--format", "v2", "--print"]);
+  check(m4.status === 0, "mixed ledger v2 fourth anchor: " + m4.stderr);
+  const mixedFile2 = path.join(work, "mixed-anchors-v2-tail.jsonl");
+  copyFileSync(path.join(mixedDir, "audit-anchors.jsonl"), mixedFile2);
+  expectVerify(["--data", mixedDir, "--anchor", mixedFile2, "--anchor-key", pubPath], EXIT.ok, ["OK:", "equals anchor seq=4 records=143", "v2 chunk_size=64"], "mixed v1->v2->v1->v2 ledger verifies through v2 tail");
+
+  // ---- 19. 100,000 synthetic records: measured v2 anchor size ----
+  const bigDir = path.join(work, "big-100k");
+  makeAudit(bigDir, 100000);
+  const bigRun = anchorCmd(["--data", bigDir, "--key", keyPath, "--format", "v2", "--print"]);
+  check(bigRun.status === 0, "v2 anchor over 100,000 synthetic records creates: " + bigRun.stderr.slice(0, 300));
+  const bigLine = bigRun.stdout.trim();
+  const bigBytes = Buffer.byteLength(bigLine);
+  const bigAnchor = JSON.parse(bigLine);
+  check(bigAnchor.version === 2 && bigAnchor.count === 100000 && bigAnchor.chunk_size === 64 && bigAnchor.chunks.length === 1563 && !Object.prototype.hasOwnProperty.call(bigAnchor, "hashes"), "100,000-record v2 anchor has 1563 chunk roots and no hashes");
+  // With one 32-byte (64-hex) root per 64-record chunk, 1563 chunks alone need
+  // at least 1563 * 67 = 104,721 bytes in JSON. Under 2 KB is mathematically
+  // impossible for this format; record the measured size and a bounded limit.
+  check(bigBytes > 2048 && bigBytes < 120000, "measured 100,000-record v2 anchor is " + bigBytes + " bytes (under 2 KB is impossible: 1563 chunks need > 104 KB)");
+  console.log("v2 anchor size at 100,000 records, chunk_size=64: " + bigBytes + " bytes (" + bigAnchor.chunks.length + " chunks); 2 KB target is impossible with one 64-hex chunk root per 64 records");
+
+  // ---- 20. server flags: --audit-anchor-chunk-size 16 and --audit-anchor-format v1 ----
+  const chunkDir = path.join(work, "server-chunk16");
+  const chunkPort = await freePort();
+  server = await startChat(
+    exe,
+    ["--port", String(chunkPort), "--data", chunkDir, "--audit-anchor-every", "1", "--audit-anchor-chunk-size", "16", "--audit-anchor-key", keyPath],
+    chunkPort,
+  );
+  const chunkBase = `http://127.0.0.1:${chunkPort}`;
+  check((await signupAt(chunkBase, "chunkone", "198.51.100.61")) === 200, "chunk16 server signup 1 accepted");
+  await waitFor(() => existsSync(path.join(chunkDir, "audit-anchors.jsonl")), "chunk16 server anchor");
+  const chunkHealth = await (await fetch(chunkBase + "/healthz")).json();
+  const chunkLine = readFileSync(path.join(chunkDir, "audit-anchors.jsonl"), "utf8").trim().split("\n")[0];
+  const chunkAnchor = JSON.parse(chunkLine);
+  check(chunkAnchor.version === 2 && chunkAnchor.chunk_size === 16 && chunkAnchor.chunks.length === Math.ceil(chunkAnchor.count / 16), "server --audit-anchor-chunk-size 16 writes v2 anchors with chunk_size 16");
+  check(chunkHealth.audit_last_anchor_format === "v2" && chunkHealth.audit_last_anchor_bytes === Buffer.byteLength(chunkLine), "healthz reports v2 format and bytes for chunk16 server");
+  await killHard(server);
+  server = null;
+
+  const v1Dir = path.join(work, "server-v1");
+  const v1Port = await freePort();
+  server = await startChat(
+    exe,
+    ["--port", String(v1Port), "--data", v1Dir, "--audit-anchor-every", "1", "--audit-anchor-format", "v1", "--audit-anchor-key", keyPath],
+    v1Port,
+  );
+  const v1Base = `http://127.0.0.1:${v1Port}`;
+  check((await signupAt(v1Base, "vone", "198.51.100.62")) === 200, "v1 server signup accepted");
+  await waitFor(() => existsSync(path.join(v1Dir, "audit-anchors.jsonl")), "v1 server anchor");
+  const v1Health = await (await fetch(v1Base + "/healthz")).json();
+  const v1Line = readFileSync(path.join(v1Dir, "audit-anchors.jsonl"), "utf8").trim().split("\n")[0];
+  const v1AnchorObj = JSON.parse(v1Line);
+  check(v1AnchorObj.version === 1 && Array.isArray(v1AnchorObj.hashes) && v1AnchorObj.hashes.length === v1AnchorObj.count, "server --audit-anchor-format v1 writes a v1 anchor with hashes");
+  check(v1Health.audit_last_anchor_format === "v1" && v1Health.audit_last_anchor_bytes === Buffer.byteLength(v1Line), "healthz reports audit_last_anchor_format=v1 and bytes for v1 server");
+  const v1Verify = verifyCmd(["--data", v1Dir, "--anchor", path.join(v1Dir, "audit-anchors.jsonl"), "--anchor-key", pubPath]);
+  check(v1Verify.status === 0 && v1Verify.stdout.includes("OK:"), "server-written v1 anchor verifies with CLI: " + v1Verify.stdout + v1Verify.stderr);
   await killHard(server);
   server = null;
 } catch (e) {

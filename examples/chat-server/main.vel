@@ -167,6 +167,9 @@ struct AuditAnchor {
     time: Int,
     prev: String,
     hashes: List<String>,
+    chunk_size: Int,
+    chunks: List<String>,
+    root: String,
     pubkey: String,
     sig: String,
     hash: String,
@@ -250,6 +253,8 @@ struct ChatState {
     ws_conn: List<http::WsConn>,
     audit_anchor_every: List<Int>,
     audit_anchor_dir: List<String>,
+    audit_anchor_format: List<String>,
+    audit_anchor_chunk_size: List<Int>,
     audit_anchor_key_path: List<String>,
     audit_anchor_writes: List<Int>,
     audit_anchor_key_warned: List<Bool>,
@@ -3302,8 +3307,18 @@ fn healthz_json(state: ChatState) -> json::Json {
         "audit_last_anchor_time",
         json::integer(anchor_stats[2]),
     )
+    let with_anchor_format = json::set(
+        with_anchor_time,
+        "audit_last_anchor_format",
+        json::string(audit_anchor_last_format(state)),
+    )
+    let with_anchor_bytes = json::set(
+        with_anchor_format,
+        "audit_last_anchor_bytes",
+        json::integer(audit_anchor_last_bytes(state)),
+    )
     let count = store_session_count(state)
-    return json::set(with_anchor_time, "sessions", json::integer(count))
+    return json::set(with_anchor_bytes, "sessions", json::integer(count))
 }
 
 // ---- request helpers ----
@@ -5741,6 +5756,109 @@ fn audit_anchor_hashes_json(hashes: List<String>) -> json::Json {
     return arr
 }
 
+fn json_fields_has_key(fields: List<json::JsonField>, key: String) -> Bool {
+    var i = 0
+    while i < len(fields) {
+        if fields[i].key == key {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn json_has_key(value: json::Json, key: String) -> Bool {
+    return match value {
+        json::Json::Object(fields) => json_fields_has_key(fields, key),
+        json::Json::Bool(_) => false,
+        json::Json::Number(_) => false,
+        json::Json::String(_) => false,
+        json::Json::Array(_) => false,
+        json::Json::Null => false,
+    }
+}
+
+fn audit_chunk_size_ok(value: Int) -> Bool {
+    return value == 16 || value == 32 || value == 64 || value == 128 || value == 256
+}
+
+fn audit_chunk_count(count: Int, chunk_size: Int) -> Int {
+    if count <= 0 || chunk_size <= 0 {
+        return 0
+    }
+    return (count + chunk_size - 1) / chunk_size
+}
+
+fn audit_sha256_pair(left: String, right: String) -> String {
+    let lb = c::hex_decode(left)
+    let rb = c::hex_decode(right)
+    if lb.is_err() || rb.is_err() {
+        return audit_zero_hash_local()
+    }
+    var data: List<Int> = []
+    let a = lb.unwrap_or([])
+    var i = 0
+    while i < len(a) {
+        push(data, a[i])
+        i = i + 1
+    }
+    let b = rb.unwrap_or([])
+    i = 0
+    while i < len(b) {
+        push(data, b[i])
+        i = i + 1
+    }
+    return c::sha256_bytes_hex(data)
+}
+
+fn audit_merkle_root(leaves: List<String>) -> String {
+    if len(leaves) == 0 {
+        return audit_zero_hash_local()
+    }
+    var level = leaves
+    while len(level) > 1 {
+        var next: List<String> = []
+        var i = 0
+        while i < len(level) {
+            if i + 1 < len(level) {
+                push(next, audit_sha256_pair(level[i], level[i + 1]))
+            } else {
+                push(next, level[i])
+            }
+            i = i + 2
+        }
+        level = next
+    }
+    return level[0]
+}
+
+fn audit_chunk_roots(hashes: List<String>, chunk_size: Int, up_to_count: Int) -> List<String> {
+    var out: List<String> = []
+    if chunk_size <= 0 {
+        return out
+    }
+    var limit = up_to_count
+    if limit > len(hashes) {
+        limit = len(hashes)
+    }
+    var start = 0
+    while start < limit {
+        var end = start + chunk_size
+        if end > limit {
+            end = limit
+        }
+        var leaves: List<String> = []
+        var i = start
+        while i < end {
+            push(leaves, hashes[i])
+            i = i + 1
+        }
+        push(out, audit_merkle_root(leaves))
+        start = start + chunk_size
+    }
+    return out
+}
+
 fn audit_anchor_canonical_unsigned(a: AuditAnchor) -> String {
     var obj = json::set(json::object, "version", json::integer(a.version))
     obj = json::set(obj, "chain_id", json::string(a.chain_id))
@@ -5749,7 +5867,13 @@ fn audit_anchor_canonical_unsigned(a: AuditAnchor) -> String {
     obj = json::set(obj, "head", json::string(a.head))
     obj = json::set(obj, "time", json::integer(a.time))
     obj = json::set(obj, "prev", json::string(a.prev))
-    obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    if a.version == 1 {
+        obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    } else {
+        obj = json::set(obj, "chunk_size", json::integer(a.chunk_size))
+        obj = json::set(obj, "chunks", audit_anchor_hashes_json(a.chunks))
+        obj = json::set(obj, "root", json::string(a.root))
+    }
     obj = json::set(obj, "pubkey", json::string(a.pubkey))
     return json::serialize(obj)
 }
@@ -5762,9 +5886,36 @@ fn audit_anchor_canonical_signed(a: AuditAnchor) -> String {
     obj = json::set(obj, "head", json::string(a.head))
     obj = json::set(obj, "time", json::integer(a.time))
     obj = json::set(obj, "prev", json::string(a.prev))
-    obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    if a.version == 1 {
+        obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    } else {
+        obj = json::set(obj, "chunk_size", json::integer(a.chunk_size))
+        obj = json::set(obj, "chunks", audit_anchor_hashes_json(a.chunks))
+        obj = json::set(obj, "root", json::string(a.root))
+    }
     obj = json::set(obj, "pubkey", json::string(a.pubkey))
     obj = json::set(obj, "sig", json::string(a.sig))
+    return json::serialize(obj)
+}
+
+fn audit_anchor_full_json(a: AuditAnchor) -> String {
+    var obj = json::set(json::object, "version", json::integer(a.version))
+    obj = json::set(obj, "chain_id", json::string(a.chain_id))
+    obj = json::set(obj, "seq", json::integer(a.seq))
+    obj = json::set(obj, "count", json::integer(a.count))
+    obj = json::set(obj, "head", json::string(a.head))
+    obj = json::set(obj, "time", json::integer(a.time))
+    obj = json::set(obj, "prev", json::string(a.prev))
+    if a.version == 1 {
+        obj = json::set(obj, "hashes", audit_anchor_hashes_json(a.hashes))
+    } else {
+        obj = json::set(obj, "chunk_size", json::integer(a.chunk_size))
+        obj = json::set(obj, "chunks", audit_anchor_hashes_json(a.chunks))
+        obj = json::set(obj, "root", json::string(a.root))
+    }
+    obj = json::set(obj, "pubkey", json::string(a.pubkey))
+    obj = json::set(obj, "sig", json::string(a.sig))
+    obj = json::set(obj, "hash", json::string(a.hash))
     return json::serialize(obj)
 }
 
@@ -5820,17 +5971,23 @@ fn audit_anchor_from_json(value: json::Json) -> AuditAnchor {
     let anchor_time = json_int_field(value, "time")
     let prev = json_string_field(value, "prev")
     let hashes = json_string_items(value, "hashes")
+    let chunk_size = json_int_field(value, "chunk_size")
+    let chunks = json_string_items(value, "chunks")
+    let root = json_string_field(value, "root")
     let pubkey = json_string_field(value, "pubkey")
     let signature = json_string_field(value, "sig")
     let line_hash = json_string_field(value, "hash")
-    var valid = version == 1 && hex_string_len_ok(chain_id, 32) && seq >= 1 && count >= 0 &&
+    var valid = (version == 1 || version == 2) && hex_string_len_ok(chain_id, 32) && seq >= 1 &&
+        count >= 0 &&
         hex_string_len_ok(head, 32) &&
         hex_string_len_ok(prev, 32) &&
-        len(hashes) == count &&
         hex_string_len_ok(pubkey, 32) &&
         hex_string_len_ok(signature, 64) &&
         hex_string_len_ok(line_hash, 32)
-    if valid {
+    if valid && version == 1 {
+        if !json_has_key(value, "hashes") || len(hashes) != count {
+            valid = false
+        }
         var hi = 0
         while hi < len(hashes) {
             if !hex_string_len_ok(hashes[hi], 32) {
@@ -5838,11 +5995,47 @@ fn audit_anchor_from_json(value: json::Json) -> AuditAnchor {
             }
             hi = hi + 1
         }
-        if count == 0 {
-            if head != audit_zero_hash_local() {
+        if valid {
+            if count == 0 {
+                if head != audit_zero_hash_local() {
+                    valid = false
+                }
+            } else if head != hashes[count - 1] {
                 valid = false
             }
-        } else if head != hashes[count - 1] {
+        }
+    }
+    if valid && version == 2 {
+        if json_has_key(value, "hashes") {
+            valid = false
+        }
+        if !audit_chunk_size_ok(chunk_size) {
+            valid = false
+        }
+        if !json_has_key(value, "chunks") {
+            valid = false
+        }
+        var expected_chunks = 0
+        if audit_chunk_size_ok(chunk_size) {
+            expected_chunks = audit_chunk_count(count, chunk_size)
+        }
+        if len(chunks) != expected_chunks {
+            valid = false
+        }
+        var ci = 0
+        while ci < len(chunks) {
+            if !hex_string_len_ok(chunks[ci], 32) {
+                valid = false
+            }
+            ci = ci + 1
+        }
+        if !hex_string_len_ok(root, 32) {
+            valid = false
+        }
+        if valid && audit_merkle_root(chunks) != root {
+            valid = false
+        }
+        if count == 0 && head != audit_zero_hash_local() {
             valid = false
         }
     }
@@ -5855,6 +6048,9 @@ fn audit_anchor_from_json(value: json::Json) -> AuditAnchor {
         time: anchor_time,
         prev: prev,
         hashes: hashes,
+        chunk_size: chunk_size,
+        chunks: chunks,
+        root: root,
         pubkey: pubkey,
         sig: signature,
         hash: line_hash,
@@ -5897,6 +6093,9 @@ fn audit_anchor_read(state: ChatState) -> List<AuditAnchor> {
                         time: 0,
                         prev: "",
                         hashes: [],
+                        chunk_size: 0,
+                        chunks: [],
+                        root: "",
                         pubkey: "",
                         sig: "",
                         hash: "",
@@ -5926,6 +6125,36 @@ fn audit_anchor_stats(state: ChatState) -> List<Int> {
         i = i + 1
     }
     return [count, last_seq, last_time]
+}
+
+fn audit_anchor_last_format(state: ChatState) -> String {
+    let anchors = audit_anchor_read(state)
+    if len(anchors) == 0 {
+        return "none"
+    }
+    let last = anchors[len(anchors) - 1]
+    if !last.valid {
+        return "none"
+    }
+    if last.version == 1 {
+        return "v1"
+    }
+    if last.version == 2 {
+        return "v2"
+    }
+    return "none"
+}
+
+fn audit_anchor_last_bytes(state: ChatState) -> Int {
+    let anchors = audit_anchor_read(state)
+    if len(anchors) == 0 {
+        return 0
+    }
+    let last = anchors[len(anchors) - 1]
+    if !last.valid {
+        return 0
+    }
+    return len(audit_anchor_full_json(last))
 }
 
 fn audit_local_hashes(state: ChatState) -> Result<List<String>, String> {
@@ -6078,17 +6307,53 @@ fn audit_anchor_verify(state: ChatState) -> String {
     if local_chain_id != last.chain_id {
         return "DIVERGED at record 1 from anchor seq " + from_int(last.seq) + ": chain_id mismatch"
     }
-    var common = len(hashes)
-    if last.count < common {
-        common = last.count
-    }
-    var ci = 0
-    while ci < common {
-        if hashes[ci] != last.hashes[ci] {
-            return "DIVERGED at record " + from_int(ci + 1) + " from anchor seq " +
-                from_int(last.seq)
+    if last.version == 1 {
+        var common = len(hashes)
+        if last.count < common {
+            common = last.count
         }
-        ci = ci + 1
+        var ci = 0
+        while ci < common {
+            if hashes[ci] != last.hashes[ci] {
+                return "DIVERGED at record " + from_int(ci + 1) + " from anchor seq " +
+                    from_int(last.seq)
+            }
+            ci = ci + 1
+        }
+    } else {
+        var cs = last.chunk_size
+        var chunk_i = 0
+        var stop_chunks = false
+        while chunk_i < len(last.chunks) && !stop_chunks {
+            let start = chunk_i * cs
+            var expected_len = cs
+            if last.count - start < expected_len {
+                expected_len = last.count - start
+            }
+            if len(hashes) < start + expected_len {
+                stop_chunks = true
+            } else {
+                var leaves: List<String> = []
+                var li = start
+                while li < start + expected_len {
+                    push(leaves, hashes[li])
+                    li = li + 1
+                }
+                let local_root = audit_merkle_root(leaves)
+                if local_root != last.chunks[chunk_i] {
+                    return "DIVERGED at record " + from_int(start + 1) + " from anchor seq " +
+                        from_int(last.seq) +
+                        ": chunk " +
+                        from_int(chunk_i + 1) +
+                        " (records " +
+                        from_int(start + 1) +
+                        "-" +
+                        from_int(start + expected_len) +
+                        ") differs"
+                }
+            }
+            chunk_i = chunk_i + 1
+        }
     }
     if len(hashes) < last.count {
         return "TRUNCATED: local audit chain has " + from_int(len(hashes)) + " records, anchor seq " +
@@ -6197,17 +6462,33 @@ fn audit_anchor_write(state: ChatState, trigger: String) {
             io::unlock_file(fd)
             return
         }
-        var di = 0
-        while di < last.count {
-            if hashes[di] != last.hashes[di] {
-                print(
-                    "chat server: audit anchor refused: local chain diverges from previous anchor at record " +
-                        from_int(di + 1),
-                )
-                io::unlock_file(fd)
-                return
+        if last.version == 1 {
+            var di = 0
+            while di < last.count {
+                if hashes[di] != last.hashes[di] {
+                    print(
+                        "chat server: audit anchor refused: local chain diverges from previous anchor at record " +
+                            from_int(di + 1),
+                    )
+                    io::unlock_file(fd)
+                    return
+                }
+                di = di + 1
             }
-            di = di + 1
+        } else {
+            let local_chunks = audit_chunk_roots(hashes, last.chunk_size, last.count)
+            var ci = 0
+            while ci < len(last.chunks) {
+                if ci >= len(local_chunks) || local_chunks[ci] != last.chunks[ci] {
+                    print(
+                        "chat server: audit anchor refused: local chain diverges from previous anchor in chunk " +
+                            from_int(ci + 1),
+                    )
+                    io::unlock_file(fd)
+                    return
+                }
+                ci = ci + 1
+            }
         }
         prev_anchor = last.hash
         seq = last.seq + 1
@@ -6216,15 +6497,38 @@ fn audit_anchor_write(state: ChatState, trigger: String) {
     if len(hashes) > 0 {
         head = hashes[len(hashes) - 1]
     }
+    let format = state.audit_anchor_format[0]
+    var version = 2
+    if format == "v1" {
+        version = 1
+    }
+    var cs = state.audit_anchor_chunk_size[0]
+    if !audit_chunk_size_ok(cs) {
+        cs = 64
+    }
+    var anchor_hashes: List<String> = []
+    var anchor_chunks: List<String> = []
+    var anchor_root = ""
+    var anchor_chunk_size = 0
+    if version == 1 {
+        anchor_hashes = hashes
+    } else {
+        anchor_chunk_size = cs
+        anchor_chunks = audit_chunk_roots(hashes, cs, len(hashes))
+        anchor_root = audit_merkle_root(anchor_chunks)
+    }
     var anchor = AuditAnchor {
-        version: 1,
+        version: version,
         chain_id: audit_chain_id_for(hashes),
         seq: seq,
         count: len(hashes),
         head: head,
         time: time::now_ms,
         prev: prev_anchor,
-        hashes: hashes,
+        hashes: anchor_hashes,
+        chunk_size: anchor_chunk_size,
+        chunks: anchor_chunks,
+        root: anchor_root,
         pubkey: c::hex_encode(key.public_key),
         sig: "",
         hash: "",
@@ -6243,21 +6547,12 @@ fn audit_anchor_write(state: ChatState, trigger: String) {
     }
     anchor.sig = c::hex_encode(sig_res.unwrap_or([]))
     anchor.hash = c::sha256_hex(audit_anchor_canonical_signed(anchor))
-    var full = json::set(json::object, "version", json::integer(anchor.version))
-    full = json::set(full, "chain_id", json::string(anchor.chain_id))
-    full = json::set(full, "seq", json::integer(anchor.seq))
-    full = json::set(full, "count", json::integer(anchor.count))
-    full = json::set(full, "head", json::string(anchor.head))
-    full = json::set(full, "time", json::integer(anchor.time))
-    full = json::set(full, "prev", json::string(anchor.prev))
-    full = json::set(full, "hashes", audit_anchor_hashes_json(anchor.hashes))
-    full = json::set(full, "pubkey", json::string(anchor.pubkey))
-    full = json::set(full, "sig", json::string(anchor.sig))
-    full = json::set(full, "hash", json::string(anchor.hash))
-    io::append_file(anchor_path, json::serialize(full) + "\n")
+    io::append_file(anchor_path, audit_anchor_full_json(anchor) + "\n")
     io::unlock_file(fd)
     print(
-        "chat server: audit anchor wrote seq=" + from_int(anchor.seq) + " records=" +
+        "chat server: audit anchor wrote seq=" + from_int(anchor.seq) + " format=v" +
+            from_int(anchor.version) +
+            " records=" +
             from_int(anchor.count) +
             " head=" +
             slice(anchor.head, 0, 12) +
@@ -6269,7 +6564,7 @@ fn audit_anchor_write(state: ChatState, trigger: String) {
 fn admin_anchors_html(state: ChatState) -> String {
     let anchors = audit_anchor_read(state)
     let stats = audit_anchor_stats(state)
-    var out = "<p class=\"note\">Signed audit checkpoints live in <code>audit-anchors.jsonl</code> (append-only, one JSON line per anchor, each anchor hash chained to the previous anchor). A local anchor file can be rewritten by anyone who can write the data directory; copy the line off-machine (git, paste, email, scp) to detect tampering. Without an off-machine copy, truncation of the local audit and anchor files together is not detectable.</p>"
+    var out = "<p class=\"note\">Signed audit checkpoints live in <code>audit-anchors.jsonl</code> (append-only, one JSON line per anchor, each anchor hash chained to the previous anchor; v1 and v2 anchors can mix in one ledger). v2 anchors store a Merkle root per chunk of records and a root over the chunks, not every record hash. A local anchor file can be rewritten by anyone who can write the data directory; copy the line off-machine (git, paste, email, scp) to detect tampering. Without an off-machine copy, truncation of the local audit and anchor files together is not detectable.</p>"
     if len(anchors) == 0 {
         return out +
             "<p><b>Last anchor:</b> none yet. Set <code>--audit-anchor-key</code> and <code>--audit-anchor-every N</code>, or run <code>velith audit-anchor --data &lt;dir&gt; --key &lt;pem&gt; --print</code>.</p>"
@@ -6277,6 +6572,10 @@ fn admin_anchors_html(state: ChatState) -> String {
     let last = anchors[len(anchors) - 1]
     out = out + "<p><b>Anchors stored:</b> " + from_int(stats[0]) + " · <b>Last anchor:</b> seq=" +
         from_int(last.seq) +
+        " format=v" +
+        from_int(last.version) +
+        " bytes=" +
+        from_int(audit_anchor_last_bytes(state)) +
         " records=" +
         from_int(last.count) +
         " time=" +
@@ -11683,6 +11982,26 @@ fn configured_nonneg_int_flag(flag: String, env_name: String, fallback: Int) -> 
     return value
 }
 
+fn configured_audit_anchor_format() -> String {
+    let raw = trim(
+        configured_string_flag("--audit-anchor-format", "VELITH_AUDIT_ANCHOR_FORMAT", "v2"),
+    )
+    if raw == "v1" || raw == "v2" {
+        return raw
+    }
+    print("chat server: invalid --audit-anchor-format; using v2")
+    return "v2"
+}
+
+fn configured_audit_anchor_chunk_size() -> Int {
+    let n = configured_int_flag("--audit-anchor-chunk-size", "VELITH_AUDIT_ANCHOR_CHUNK_SIZE", 64)
+    if audit_chunk_size_ok(n) {
+        return n
+    }
+    print("chat server: invalid --audit-anchor-chunk-size; using 64")
+    return 64
+}
+
 fn configured_audit_anchor_key_path() -> String {
     var value = trim(arg_value("--audit-anchor-key"))
     if len(value) == 0 {
@@ -11815,6 +12134,8 @@ fn main() {
         audit_anchor_dir: [
             configured_string_flag("--audit-anchor-dir", "VELITH_AUDIT_ANCHOR_DIR", data_dir),
         ],
+        audit_anchor_format: [configured_audit_anchor_format()],
+        audit_anchor_chunk_size: [configured_audit_anchor_chunk_size()],
         audit_anchor_key_path: [configured_audit_anchor_key_path()],
         audit_anchor_writes: [0],
         audit_anchor_key_warned: [false],

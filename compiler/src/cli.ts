@@ -22,7 +22,7 @@ import { generateSelfSignedCert, type CertKeyType } from "./cert.ts";
 import { generateDkimKey } from "./dkim_key.ts";
 import { runServe } from "./serve.ts";
 import { verifyAuditLog } from "./audit_verify.ts";
-import { createAuditAnchor, verifyAuditAgainstAnchor } from "./audit_anchor.ts";
+import { CHUNK_SIZES, DEFAULT_CHUNK_SIZE, createAuditAnchor, createAuditProof, isValidChunkSize, verifyAuditAgainstAnchor, verifyAuditProofFile } from "./audit_anchor.ts";
 import { runChatGc } from "./chat_gc.ts";
 
 const USAGE = `Velith compiler v${VERSION}
@@ -39,10 +39,14 @@ Usage:
                                                   Build a WebAssembly module
   velith serve [dir] [--port 8080] [--host 127.0.0.1] [--tls]
   velith audit-anchor --data <dir> [--key <pem>] [--out <file>] [--print]
-                                                  Append a signed audit checkpoint (Ed25519)
+                [--format v1|v2] [--chunk-size 16|32|64|128|256]
+                                                  Append a signed audit checkpoint (Ed25519); format defaults to v1
   velith audit-verify --data <dir> [--anchor <file>] [--anchor-key <pem.pub>]
                 [--anchor-hash <hex> --anchor-seq <count>]
-                                                  Verify the audit log chain against an anchor
+                [--proof <file>]
+                                                  Verify the audit log chain against a v1/v2 anchor, or verify one proof
+  velith audit-proof --data <dir> --anchor <file> --record <N> [--anchor-key <pem.pub>] [--out <file>]
+                                                  Print a v2 Merkle inclusion proof for one anchored record
   velith chat-gc --data <dir> [--retain-days N] [--max-bytes N] [--max-total-bytes N] [--dry-run]
                                                   Reclaim rotated chat logs that are not needed for replay
   velith dkim-key --domain <domain> [--selector velith] [--out <dir>] [--key <path>]
@@ -148,6 +152,10 @@ interface Options {
   anchorHash?: string;
   anchorSeq?: number;
   anchorOut?: string;
+  anchorFormat?: string;
+  chunkSize?: number;
+  proofPath?: string;
+  proofRecord?: number;
   printOutput: boolean;
   chatGcRetainDays?: number;
   chatGcMaxBytes?: number;
@@ -164,7 +172,7 @@ interface Options {
 }
 
 function parseArgs(argv: string[]): Options {
-  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, anchorPath: undefined, anchorKeyPath: undefined, anchorHash: undefined, anchorSeq: undefined, anchorOut: undefined, printOutput: false, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
+  const opts: Options = { command: "", paths: [], target: "native", check: false, deny: false, dev: false, pre: false, skipTests: false, list: false, wasm: false, noWasmFallback: false, force: false, hosts: [], tls: false, noIndex: false, gzip: false, logRequests: false, quiet: false, cors: false, programArgs: [], help: false, version: false, auditDataDir: undefined, anchorPath: undefined, anchorKeyPath: undefined, anchorHash: undefined, anchorSeq: undefined, anchorOut: undefined, anchorFormat: undefined, chunkSize: undefined, proofPath: undefined, proofRecord: undefined, printOutput: false, dkimDomain: undefined, dkimSelector: undefined, chatGcRetainDays: undefined, chatGcMaxBytes: undefined, chatGcMaxTotalBytes: undefined, chatGcDryRun: false };
   const positional: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -230,6 +238,30 @@ function parseArgs(argv: string[]): Options {
       opts.anchorSeq = Number(v);
     } else if (a.startsWith("--anchor-seq=")) {
       opts.anchorSeq = Number(a.slice("--anchor-seq=".length));
+    } else if (a === "--format" || a === "--anchor-format") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", `option \`${a}\` needs a value`, pos(), a.length, "use v1 or v2");
+      opts.anchorFormat = v;
+    } else if (a.startsWith("--format=") || a.startsWith("--anchor-format=")) {
+      opts.anchorFormat = a.slice(a.indexOf("=") + 1);
+    } else if (a === "--chunk-size") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--chunk-size` needs a value", pos(), 12, "use 16, 32, 64, 128 or 256");
+      opts.chunkSize = Number(v);
+    } else if (a.startsWith("--chunk-size=")) {
+      opts.chunkSize = Number(a.slice("--chunk-size=".length));
+    } else if (a === "--proof") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--proof` needs a value", pos(), 8, "for example `--proof record.proof.json`");
+      opts.proofPath = v;
+    } else if (a.startsWith("--proof=")) {
+      opts.proofPath = a.slice("--proof=".length);
+    } else if (a === "--record") {
+      const v = argv[++i];
+      if (v === undefined) throw err("E0405", "option `--record` needs a value", pos(), 8, "for example `--record 3`");
+      opts.proofRecord = Number(v);
+    } else if (a.startsWith("--record=")) {
+      opts.proofRecord = Number(a.slice("--record=".length));
     } else if (a === "--print") {
       opts.printOutput = true;
     }
@@ -406,7 +438,7 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(USAGE);
     return opts.command === "" && !opts.help ? 1 : 0;
   }
-  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "dkim-key", "chat-gc"];
+  const known = ["new", "init", "check", "run", "build", "emit-c", "fmt", "lint", "test", "lsp", "add", "remove", "install", "update", "login", "logout", "publish", "search", "info", "cert", "serve", "audit-verify", "audit-anchor", "audit-proof", "dkim-key", "chat-gc"];
   if (!known.includes(opts.command)) {
     return fail(err("E0405", `unknown command \`${opts.command}\``, pos(), opts.command.length, "run `velith --help` to see the commands"), null);
   }
@@ -430,6 +462,7 @@ async function main(argv: string[]): Promise<number> {
   if (opts.command === "serve") return await runServeCommand(opts);
   if (opts.command === "audit-anchor") return runAuditAnchorCommand(opts);
   if (opts.command === "audit-verify") return runAuditVerifyCommand(opts);
+  if (opts.command === "audit-proof") return runAuditProofCommand(opts);
   if (opts.command === "dkim-key") return runDkimKeyCommand(opts);
   if (opts.command === "chat-gc") return runChatGcCommand(opts);
 
@@ -729,7 +762,18 @@ async function runServeCommand(opts: Options): Promise<number> {
 
 function runAuditAnchorCommand(opts: Options): number {
   if (opts.paths.length > 0) {
-    return fail(err("E0405", "`velith audit-anchor` takes no positional arguments", pos(), 13, "use `--data <dir>`, `--key <pem>`, optional `--out <file>` and `--print`"), null);
+    return fail(err("E0405", "`velith audit-anchor` takes no positional arguments", pos(), 13, "use `--data <dir>`, `--key <pem>`, optional `--format`, `--chunk-size`, `--out <file>` and `--print`"), null);
+  }
+  let format: 1 | 2 = 1;
+  if (opts.anchorFormat !== undefined) {
+    const f = opts.anchorFormat.trim().toLowerCase();
+    if (f === "v1" || f === "1") format = 1;
+    else if (f === "v2" || f === "2") format = 2;
+    else return fail(err("E0405", `invalid anchor format \`${opts.anchorFormat}\``, pos(), 13, "use `--format v1` or `--format v2`"), null);
+  }
+  const chunkSize = opts.chunkSize ?? DEFAULT_CHUNK_SIZE;
+  if (opts.chunkSize !== undefined && (!Number.isInteger(chunkSize) || !isValidChunkSize(chunkSize))) {
+    return fail(err("E0405", `invalid chunk size \`${String(opts.chunkSize)}\``, pos(), 13, `use one of ${CHUNK_SIZES.join(", ")}`), null);
   }
   const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
   const keyPathRaw = opts.anchorKeyPath ?? opts.keyPath ?? (process.env.VELITH_AUDIT_ANCHOR_KEY ?? "");
@@ -738,7 +782,7 @@ function runAuditAnchorCommand(opts: Options): number {
   }
   const keyPath = resolve(keyPathRaw);
   const outPath = opts.outDir !== undefined ? resolve(opts.outDir) : opts.anchorOut !== undefined ? resolve(opts.anchorOut) : undefined;
-  const result = createAuditAnchor({ dataDir, keyPath, outPath, print: opts.printOutput });
+  const result = createAuditAnchor({ dataDir, keyPath, outPath, print: opts.printOutput, format, chunkSize });
   if (!result.ok) {
     process.stderr.write(`audit-anchor: ${result.message}\n`);
     return 1;
@@ -752,26 +796,46 @@ function runAuditAnchorCommand(opts: Options): number {
   return 0;
 }
 
+function readAnchorPublicKey(opts: Options, command: string): { ok: true; pem?: string } | { ok: false; code: number } {
+  const anchorKeyPathRaw = opts.anchorKeyPath ?? (process.env.VELITH_AUDIT_ANCHOR_KEY ?? "");
+  if (anchorKeyPathRaw.trim() === "") return { ok: true, pem: undefined };
+  try {
+    return { ok: true, pem: readFileSync(resolve(anchorKeyPathRaw), "utf8") };
+  } catch (e) {
+    process.stderr.write(`${command}: cannot read anchor public key ${displayPath(resolve(anchorKeyPathRaw))}: ${e instanceof Error ? e.message : String(e)}\n`);
+    return { ok: false, code: 6 };
+  }
+}
+
 function runAuditVerifyCommand(opts: Options): number {
   if (opts.paths.length > 0) {
     return fail(err("E0405", "`velith audit-verify` takes no positional arguments", pos(), 13, "use `--data <dir>` and an anchor option"), null);
   }
-  const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
-  const anchorKeyPathRaw = opts.anchorKeyPath ?? (process.env.VELITH_AUDIT_ANCHOR_KEY ?? "");
-  let anchorKeyPem: string | undefined;
-  if (anchorKeyPathRaw.trim() !== "") {
-    try {
-      anchorKeyPem = readFileSync(resolve(anchorKeyPathRaw), "utf8");
-    } catch (e) {
-      process.stderr.write(`audit-verify: cannot read anchor public key ${displayPath(resolve(anchorKeyPathRaw))}: ${e instanceof Error ? e.message : String(e)}\n`);
+  const key = readAnchorPublicKey(opts, "audit-verify");
+  if (!key.ok) return key.code;
+  if (opts.proofPath !== undefined) {
+    if (opts.anchorPath === undefined) {
+      process.stderr.write("audit-verify: --proof needs --anchor <file> (a version 2 anchor)\n");
       return 6;
     }
+    const result = verifyAuditProofFile({
+      anchorPath: resolve(opts.anchorPath),
+      anchorKeyPem: key.pem,
+      proofPath: resolve(opts.proofPath),
+    });
+    if (result.ok) {
+      process.stdout.write(`audit-verify: ${result.message}\n`);
+      return 0;
+    }
+    process.stderr.write(`audit-verify: ${result.message}\n`);
+    return result.exitCode;
   }
+  const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
   const anchorPath = opts.anchorPath !== undefined ? resolve(opts.anchorPath) : undefined;
   const result = verifyAuditAgainstAnchor({
     dataDir,
     anchorPath,
-    anchorKeyPem,
+    anchorKeyPem: key.pem,
     anchorHash: opts.anchorHash,
     anchorSeq: opts.anchorSeq,
   });
@@ -795,6 +859,42 @@ function runAuditVerifyCommand(opts: Options): number {
   }
   process.stderr.write(`audit-verify: ${result.message}\n`);
   return result.exitCode;
+}
+
+function runAuditProofCommand(opts: Options): number {
+  if (opts.paths.length > 0) {
+    return fail(err("E0405", "`velith audit-proof` takes no positional arguments", pos(), 13, "use `--data <dir>`, `--anchor <file>`, `--record <N>` and optional `--out <file>`"), null);
+  }
+  if (opts.anchorPath === undefined) {
+    process.stderr.write("audit-proof: needs --anchor <file> (a version 2 anchor)\n");
+    return 6;
+  }
+  if (opts.proofRecord === undefined || !Number.isFinite(opts.proofRecord)) {
+    process.stderr.write("audit-proof: needs --record <N> (a record number from 1)\n");
+    return 6;
+  }
+  const key = readAnchorPublicKey(opts, "audit-proof");
+  if (!key.ok) return key.code;
+  const dataDir = opts.auditDataDir !== undefined ? resolve(opts.auditDataDir) : resolve(process.cwd(), ".velith-chat");
+  const anchorPath = resolve(opts.anchorPath);
+  const result = createAuditProof({ dataDir, anchorPath, anchorKeyPem: key.pem, record: opts.proofRecord });
+  if (!result.ok || result.proof === undefined) {
+    process.stderr.write(`audit-proof: ${result.message}\n`);
+    return result.exitCode || 1;
+  }
+  const line = JSON.stringify(result.proof);
+  process.stdout.write(line + "\n");
+  const out = opts.outDir !== undefined ? resolve(opts.outDir) : opts.anchorOut !== undefined ? resolve(opts.anchorOut) : undefined;
+  if (out !== undefined) {
+    try {
+      writeFileSync(out, line + "\n", "utf8");
+      process.stderr.write(`audit-proof: wrote proof ${displayPath(out)}\n`);
+    } catch (e) {
+      process.stderr.write(`audit-proof: cannot write proof ${displayPath(out)}: ${e instanceof Error ? e.message : String(e)}\n`);
+      return 1;
+    }
+  }
+  return 0;
 }
 
 function runChatGcCommand(opts: Options): number {
