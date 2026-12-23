@@ -406,7 +406,7 @@ has no build step. Wasm build time and module size are stored separately and
 no Wasm runtime claim is made. Every task's output must match before data is
 written.
 
-## Editors and language server (v0.31, editor intelligence v0.62)
+## Editors and language server (v0.31, editor intelligence v0.62, workspace symbols / quick fixes / inlay hints v0.63)
 
 `editors/vscode` is a plain VS Code extension folder with no build step and no
 npm dependencies. `package.json` contributes the `velith` language id, `.vel`
@@ -429,17 +429,21 @@ stdio (no `vscode-languageclient`), performs the `initialize`/`initialized`
 handshake, sends `didOpen`/`didChange`/`didClose` for `.vel` documents, shares
 `textDocument/publishDiagnostics` through a `DiagnosticCollection`, and
 forwards completion, hover, definition, formatting, rename, references,
-signature help and document symbol providers. Rename registers a prepare
-provider, references use the built-in Shift+F12 binding, signature help uses
-trigger characters `(` and `,`, and document symbols use the built-in outline.
+signature help, document symbol, workspace symbol, code action and inlay hint
+providers. Rename registers a prepare provider, references use the built-in
+Shift+F12 binding, signature help uses trigger characters `(` and `,`, document
+symbols use the built-in outline, workspace symbols use the Ctrl+T picker, code
+actions supply Quick Fix menu items and inlay hints use the editor's Inlay
+Hints toggle.
 It stops and restarts when `velith.server.enabled` or `velith.server.command`
 changes. If
 the command cannot be spawned (`ENOENT`), it shows one clear error message and
 does not retry in a loop; an unexpected exit logs to the output channel and
 waits for `Velith: Restart Language Server`.
 
-`velith lsp` (`compiler/src/lsp.ts`, with `compiler/src/analysis.ts` and
-`compiler/src/editor_intel.ts`) is a Language Server Protocol server. It reads JSON-RPC 2.0 messages with
+`velith lsp` (`compiler/src/lsp.ts`, with `compiler/src/analysis.ts`,
+`compiler/src/editor_intel.ts` and `compiler/src/editor_more.ts`) is a Language
+Server Protocol server. It reads JSON-RPC 2.0 messages with
 `Content-Length` headers from stdin and writes replies to stdout. Implemented
 methods:
 
@@ -448,8 +452,9 @@ methods:
   `documentFormattingProvider: true`, `completionProvider` with trigger
   characters `.` and `:`, `hoverProvider: true`, `definitionProvider: true`,
   `renameProvider: { prepareProvider: true }`, `referencesProvider: true`,
-  `signatureHelpProvider` with trigger characters `(` and `,`, and
-  `documentSymbolProvider: true`.
+  `signatureHelpProvider` with trigger characters `(` and `,`,
+  `documentSymbolProvider: true`, `workspaceSymbolProvider: true`,
+  `codeActionProvider: true` and `inlayHintProvider: true`.
 - `textDocument/didOpen`, `textDocument/didChange` and
   `textDocument/didClose` store or drop the document text and send
   `textDocument/publishDiagnostics`. Diagnostics come from `compileSource` on
@@ -504,6 +509,30 @@ methods:
   `#[test]` functions and top-level declarations, each with its LSP kind and a
   full-line range. Velith has no top-level `const` declaration syntax, so no
   top-level constants are listed.
+- `workspace/symbol` indexes every `.vel` file under the workspace roots the
+  server knows (from `initialize` `rootUri`/`rootPath`/`workspaceFolders`, plus
+  open-file roots that contain `velith.toml`; open documents are always
+  overlaid with their unsaved text) and returns functions, structs, enums,
+  enum variants, struct methods and `#[test]` functions with name, LSP kind,
+  file URI, full-line range and containing symbol (struct for methods, enum for
+  variants, empty for top-level items). Matching is case-insensitive substring
+  on name and container. An empty query returns a bounded list of at most 100
+  items. Broken files are skipped without failing the index. Velith has no
+  type-alias syntax, so no type aliases are emitted.
+- `textDocument/codeAction` returns `CodeAction` items with `kind: "quickfix"`
+  and a `WorkspaceEdit` (`edit.changes` keyed by file URI) for real compiler
+  diagnostics: add a missing `import`, add a missing struct field with a typed
+  default value, change a misspelled identifier to the nearest known name, remove
+  an unused local (`W0502`), change `let` to `var` when a `let` binding is
+  reassigned, and insert a missing `;` at the next token. Each candidate edit is
+  validated by re-running the real analysis, so an action is offered only when
+  the resulting code compiles; a clean file returns an empty list.
+- `textDocument/inlayHint` returns plain hints (string labels, no resolve step):
+  inferred types for unannotated `let`/`var` bindings (`: Int`, `: Point`,
+  kind 1) and parameter name hints at call sites for functions, imported
+  functions, struct methods and built-ins (`a:`, kind 2). Annotated `let`
+  bindings get no type hint; a range without hints and a broken file return an
+  empty list.
 - `shutdown` returns `null`; the `exit` notification stops the server, with
   exit code 1 if `shutdown` was not received first.
 
@@ -511,14 +540,16 @@ Unknown requests return JSON-RPC error `-32601` Method not found. Invalid
 JSON or a missing/bad `Content-Length` returns `-32700` and the server keeps
 running. Files cut off mid-function, mid-string or mid-comment produce a
 compiler diagnostic; completion, hover, definition, references, prepare-rename,
-rename, signature help and document symbols return clean empty or null results
-and the server keeps running. Rename, references, signature help and document
-symbols also run on open unsaved buffers and open-buffer module overrides. The
-server uses full-text sync only. It has no code actions or quick fixes, no
-workspace symbol search, no semantic tokens, no call hierarchy, no inlay hints,
-no snippets in completion and no incremental sync, and it does not load project
-`velith.toml` packages yet. There is one diagnostic per publish because the
-compiler stops at the first error.
+rename, signature help, document symbols, workspace symbols, code actions and
+inlay hints return clean empty or null results and the server keeps running.
+Rename, references, signature help, document symbols, workspace symbols, code
+actions and inlay hints also run on open unsaved buffers and open-buffer module
+overrides. The server uses full-text sync only. It still has no semantic tokens,
+no call hierarchy, no snippets in completion and no incremental sync, and it
+does not load project `velith.toml` packages yet; workspace symbols index `.vel`
+files in known workspace roots plus open buffers, and quick fixes cover only the
+listed diagnostics and require the fixed source to compile. There is one
+diagnostic per publish because the compiler stops at the first error.
 
 ## Testing
 
@@ -556,13 +587,18 @@ compiler stops at the first error.
   new names refused, references with and without declaration, cross-file
   references and renames, signature help at parameter 0/1/2 and outside a
   call, document symbols with nested fields/variants/methods/`#[test]`,
-  unsaved-buffer behaviour and broken-file safety (test:lsp — 148 assertions;
-  `node scripts/test_lsp.mjs` prints `lsp test passed: 148 assertions.`).
+  unsaved-buffer behaviour and broken-file safety; v0.63 adds `workspace/symbol`
+  across two files with one broken file and unsaved buffers, each of the six
+  quick fixes applied and then re-checked that diagnostics go clean (plus no
+  action when nothing applies), and inlay hints with exact inferred-type and
+  parameter-name ranges and negative cases (test:lsp — 203 assertions;
+  `node scripts/test_lsp.mjs` prints `lsp test passed: 203 assertions.`).
   `compiler/tests/v030.test.ts` and `compiler/tests/v031.test.ts` add tests for
   the extension files, server protocol, analysis facts, version labels,
   extension client contract, editors page/phone rail and CLI help;
   `compiler/tests/v062.test.ts` covers the v0.62 CLI default, LSP wiring,
-  extension providers and docs.
+  extension providers and docs; `compiler/tests/v063.test.ts` covers v0.63
+  workspace symbols, quick fixes, inlay hints, VS Code providers and docs.
 - CI runs the tests on Linux, macOS and Windows for every pull request.
 
 

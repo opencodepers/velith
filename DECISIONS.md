@@ -4237,3 +4237,56 @@ machine-checked like every other suite.
 Limits: `test_anchor.mjs` legacy v1 scenarios pass `--format v1` explicitly;
 docs must keep `test:lsp` and its assertion count on the same line for the
 check_site heuristic.
+
+## D-0117: Workspace symbols, compiler-validated quick fixes and plain inlay hints (v0.63.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in
+`compiler/src/editor_more.ts`, `compiler/src/lsp.ts`,
+`editors/vscode/extension.js`, `scripts/test_lsp.mjs`.
+
+Context: the language server had completion, hover, definition, formatting,
+rename, references, signature help and document symbols, but no workspace-wide
+search, no quick fixes and no inline type/parameter hints.
+
+Decision: add `compiler/src/editor_more.ts`. `workspaceSymbolsFor` collects
+functions, structs, enums, variants, struct methods and `#[test]` functions from
+parsed sources (skipping parse failures), matches case-insensitive substrings
+and caps results at 100. `lsp.ts` indexes workspace roots from `initialize`
+(`rootUri`/`rootPath`/`workspaceFolders`) and open-file roots (skipping the
+filesystem temp directory itself, and using `velith.toml` roots when present)
+plus open buffers overlaid on disk text. `codeActionsFor` derives candidates
+from real diagnostics (missing import, missing struct field, nearest-identifier
+typo, unused local from linter `W0502`, `let` reassignment, missing semicolon
+at the parser's next token) and re-runs `compileSource` on every candidate,
+returning only a clean compile as a `quickfix` `CodeAction` with a
+`WorkspaceEdit`. `inlayHintsFor` returns plain string-labeled hints (kind 1 for
+inferred let/var types, kind 2 with `paddingRight` for parameter names at call
+sites) without a resolve method.
+
+Reason: quick fixes must never offer edits that break the build, so validation
+uses the real compiler instead of pattern guesses; workspace symbols and inlay
+hints use compiler facts rather than regexes. Plain hints avoid a second
+round-trip and work with clients that do not support resolve.
+
+Limits: Velith has no type-alias syntax, so no type aliases appear in workspace
+symbols. Workspace indexing walks known `.vel` roots (depth 8, up to 3000 files)
+and open buffers, not `velith.toml` dependency packages. Interactive VS Code
+UI actions for the new providers were not run in this environment; the server
+end is tested end to end. Still no semantic tokens, call hierarchy, snippets
+in completion or incremental sync.
+
+## D-0118: Shared LSP suite count 203 and Node test count 351 (v0.63.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in
+`scripts/doc_counts.mjs`, `scripts/test_lsp.mjs`,
+`compiler/tests/v063.test.ts`, `docs/editors.html`, spec 07 + mirror.
+
+Decision: register `lsp: 203` in `scripts/doc_counts.mjs` and assert it from
+`scripts/test_lsp.mjs`; the unknown-method check moves to
+`textDocument/semanticTokens/full` because `textDocument/codeAction` is now
+implemented. `docs/editors.html` and spec 07 keep `test:lsp` and
+`203 assertions` on the same line for the check_site count rule. Node tests
+increase to 351 with `compiler/tests/v063.test.ts`.
+
+Reason: keep every documented suite count machine-checked and keep the editors
+page and spec honest as capabilities grow.
