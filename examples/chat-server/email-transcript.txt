@@ -1,0 +1,7 @@
+$ node scripts/test_email.mjs
+cycle signup: POST /signup -> 200 generic answer, account alice unverified, mail sent to a***@example.com
+cycle verify: GET /verify-email?token=... -> 200 confirm page (not consumed); POST -> 200 email verified; reuse -> 400
+cycle forgot: POST /forgot -> 200 generic answer (unknown username too, no mail); 6th attempt -> 429
+cycle reset: GET /reset?token=... -> 200; POST /reset -> 200 password updated (Argon2id), CSRF rotated, reset token single use
+cycle login: old password -> 401; new password -> 303 /; old session -> 303 /login; account shows verified alice.new@example.com
+email: 83 checks; cycle signup 200 -> verify GET 200 -> verify POST 200 -> change email 200 -> forgot 200 -> reset GET 200 -> reset POST 200 -> login 303 with file transport; enumeration, CSRF, single-use tokens, rate limits, masked logs and mode-600 key verified

@@ -60,6 +60,8 @@ import std::auth as auth
 import std::argon2 as argon2
 import std::totp as totp
 import std::qr as qr
+import std::smtp as smtp
+import std::crypto as c
 import std::time as time
 
 struct ChatMessage {
@@ -78,6 +80,9 @@ struct Member {
 
 struct Account {
     username: String,
+    email: String,
+    email_verified: Bool,
+    pending_email: String,
     stored_hash: String,
     created_at: Int,
     role: String,
@@ -111,6 +116,14 @@ struct RoomMembership {
     room: String,
 }
 
+struct EmailToken {
+    token_hash: String,
+    kind: String,
+    username: String,
+    email: String,
+    expires_at: Int,
+}
+
 struct ChatState {
     history: List<ChatMessage>,
     members: List<Member>,
@@ -133,6 +146,11 @@ struct ChatState {
     banned_sessions: List<String>,
     next_msg_id: List<Int>,
     rate_max_entries: List<Int>,
+    totp_key_path: List<String>,
+    totp_key_hex: List<String>,
+    mail: List<smtp::SmtpConfig>,
+    base_url: List<String>,
+    email_tokens: List<EmailToken>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -484,6 +502,9 @@ fn room_has_member(state: ChatState, username: String, room: String) -> Bool {
 fn account_copy(a: Account) -> Account {
     return Account {
         username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
         stored_hash: a.stored_hash,
         created_at: a.created_at,
         role: a.role,
@@ -500,6 +521,9 @@ fn account_copy(a: Account) -> Account {
 fn account_with_pending(a: Account, pending: String) -> Account {
     return Account {
         username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
         stored_hash: a.stored_hash,
         created_at: a.created_at,
         role: a.role,
@@ -516,6 +540,9 @@ fn account_with_pending(a: Account, pending: String) -> Account {
 fn account_with_enabled(a: Account, hashes: List<String>, step: Int) -> Account {
     return Account {
         username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
         stored_hash: a.stored_hash,
         created_at: a.created_at,
         role: a.role,
@@ -532,6 +559,9 @@ fn account_with_enabled(a: Account, hashes: List<String>, step: Int) -> Account 
 fn account_with_disabled(a: Account) -> Account {
     return Account {
         username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
         stored_hash: a.stored_hash,
         created_at: a.created_at,
         role: a.role,
@@ -548,6 +578,9 @@ fn account_with_disabled(a: Account) -> Account {
 fn account_with_2fa_use(a: Account, step: Int, hashes: List<String>) -> Account {
     return Account {
         username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
         stored_hash: a.stored_hash,
         created_at: a.created_at,
         role: a.role,
@@ -558,6 +591,188 @@ fn account_with_2fa_use(a: Account, step: Int, hashes: List<String>) -> Account 
         totp_pending: a.totp_pending,
         totp_last_step: step,
         recovery_hashes: hashes,
+    }
+}
+
+fn totp_key_bytes(state: ChatState) -> Result<List<Int>, String> {
+    if len(state.totp_key_hex[0]) == 0 {
+        return Result::Err("totp key is not loaded")
+    }
+    let decoded = c::hex_decode(state.totp_key_hex[0])
+    if decoded.is_err() {
+        return Result::Err("totp key is not valid hex")
+    }
+    let bytes = decoded.unwrap_or([])
+    if len(bytes) != 32 {
+        return Result::Err("totp key must be 32 bytes")
+    }
+    return Result::Ok(bytes)
+}
+
+fn account_with_secrets(a: Account, secret: String, pending: String) -> Account {
+    return Account {
+        username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: a.totp_enabled,
+        totp_secret: secret,
+        totp_pending: pending,
+        totp_last_step: a.totp_last_step,
+        recovery_hashes: a.recovery_hashes,
+    }
+}
+
+fn encrypt_totp_secret(
+    state: ChatState,
+    username: String,
+    plain: String,
+) -> Result<String, String> {
+    if len(plain) == 0 {
+        return Result::Ok("")
+    }
+    let key = totp_key_bytes(state)?
+    let nonce = c::random_bytes(12)?
+    let ciphertext = c::aes256_gcm_encrypt(
+        key,
+        nonce,
+        c::bytes_from_string(plain),
+        c::bytes_from_string(username),
+    )?
+    var blob: List<Int> = []
+    var i = 0
+    while i < len(nonce) {
+        push(blob, nonce[i])
+        i = i + 1
+    }
+    i = 0
+    while i < len(ciphertext) {
+        push(blob, ciphertext[i])
+        i = i + 1
+    }
+    return Result::Ok("enc:v1:" + c::base64_encode(blob))
+}
+
+fn decrypt_totp_secret(
+    state: ChatState,
+    username: String,
+    stored: String,
+) -> Result<String, String> {
+    if len(stored) == 0 {
+        return Result::Ok("")
+    }
+    if !starts_with(stored, "enc:v1:") {
+        return Result::Err("totp secret is not encrypted")
+    }
+    let key = totp_key_bytes(state)?
+    let raw = c::base64_decode(slice(stored, 7, len(stored)))?
+    if len(raw) < 28 {
+        return Result::Err("encrypted totp secret is too short")
+    }
+    let nonce = slice(raw, 0, 12)
+    let body = slice(raw, 12, len(raw))
+    let plain = c::aes256_gcm_decrypt(key, nonce, body, c::bytes_from_string(username))?
+    var out = ""
+    var i = 0
+    while i < len(plain) {
+        out = out + from_codepoint(plain[i] % 256)
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn load_or_create_totp_key(path: String) -> String {
+    if io::file_exists(path) {
+        let read = io::read_file(path)
+        if read.is_err() {
+            print("chat server: totp key file could not be read: " + path)
+            return ""
+        }
+        let text = trim(read.unwrap_or(""))
+        let decoded = c::hex_decode(text)
+        if decoded.is_err() || len(decoded.unwrap_or([])) != 32 {
+            print("chat server: totp key file is invalid (need 32-byte hex): " + path)
+            return ""
+        }
+        let chmod = io::chmod_file(path, 384)
+        if chmod.is_err() {
+            print("chat server: totp key chmod failed: " + path)
+        }
+        return text
+    }
+    let generated = c::random_bytes(32)
+    if generated.is_err() {
+        print("chat server: totp key generation failed")
+        return ""
+    }
+    let hex = c::hex_encode(generated.unwrap_or([]))
+    let written = io::write_file(path, hex + "\n")
+    if written.is_err() {
+        print("chat server: totp key file could not be written: " + path)
+        return ""
+    }
+    let chmod = io::chmod_file(path, 384)
+    if chmod.is_err() {
+        print("chat server: totp key chmod failed: " + path)
+    }
+    print("chat server: generated totp key file " + path + " (mode 600, back it up)")
+    return hex
+}
+
+/// Encrypt any legacy plaintext TOTP secrets in users.json on load.
+fn migrate_totp_secrets(state: ChatState) {
+    if !state.persist {
+        return
+    }
+    let ignored = refresh_accounts(state)
+    var migrated = 0
+    var i = 0
+    while i < len(state.accounts) {
+        let a = account_copy(state.accounts[i])
+        var secret = a.totp_secret
+        var pending = a.totp_pending
+        var changed = false
+        if len(secret) > 0 && !starts_with(secret, "enc:v1:") {
+            let enc = encrypt_totp_secret(state, a.username, secret)
+            if enc.is_err() {
+                print("chat server: totp secret migration failed user=" + a.username)
+            } else {
+                secret = enc.unwrap_or("")
+                changed = true
+                migrated = migrated + 1
+            }
+        }
+        if len(pending) > 0 && !starts_with(pending, "enc:v1:") {
+            let enc = encrypt_totp_secret(state, a.username, pending)
+            if enc.is_err() {
+                print("chat server: totp pending migration failed user=" + a.username)
+            } else {
+                pending = enc.unwrap_or("")
+                changed = true
+                migrated = migrated + 1
+            }
+        }
+        if changed {
+            remove_at(state.accounts, i)
+            insert(state.accounts, i, account_with_secrets(a, secret, pending))
+        }
+        i = i + 1
+    }
+    if migrated > 0 {
+        let saved = write_accounts(state)
+        if saved.is_err() {
+            print("chat server: totp secret migration save failed")
+        } else {
+            print(
+                "chat: migrated " + from_int(migrated) +
+                    " plaintext TOTP secret(s) to encrypted form",
+            )
+        }
     }
 }
 
@@ -575,7 +790,22 @@ fn write_accounts(state: ChatState) -> Result<Bool, String> {
     var i = 0
     while i < len(state.accounts) {
         let item = json::set(json::object, "username", json::string(state.accounts[i].username))
-        let with_hash = json::set(item, "hash", json::string(state.accounts[i].stored_hash))
+        let with_email = json::set(item, "email", json::string(state.accounts[i].email))
+        let with_verified = json::set(
+            with_email,
+            "email_verified",
+            json::boolean(state.accounts[i].email_verified),
+        )
+        let with_pending_email = json::set(
+            with_verified,
+            "pending_email",
+            json::string(state.accounts[i].pending_email),
+        )
+        let with_hash = json::set(
+            with_pending_email,
+            "hash",
+            json::string(state.accounts[i].stored_hash),
+        )
         let with_created = json::set(
             with_hash,
             "created_at",
@@ -635,7 +865,7 @@ fn write_accounts(state: ChatState) -> Result<Bool, String> {
         banned_ids = json::array_push(banned_ids, json::string(state.banned_sessions[i]))
         i = i + 1
     }
-    let doc = json::set(json::object, "version", json::integer(4))
+    let doc = json::set(json::object, "version", json::integer(5))
     let with_users = json::set(doc, "users", users)
     let with_members = json::set(with_users, "memberships", memberships)
     let full_doc = json::set(with_members, "banned_sessions", banned_ids)
@@ -714,6 +944,9 @@ fn refresh_accounts(state: ChatState) -> Bool {
         }
         let banned = json_bool_field(users[i], "banned")
         let seen = json_int_field(users[i], "last_seen")
+        let email = lower(trim(json_string_field(users[i], "email")))
+        let email_verified = json_bool_field(users[i], "email_verified")
+        let pending_email = lower(trim(json_string_field(users[i], "pending_email")))
         let totp_enabled = json_bool_field(users[i], "totp_enabled")
         let totp_secret = json_string_field(users[i], "totp_secret")
         let totp_pending = json_string_field(users[i], "totp_pending")
@@ -751,6 +984,9 @@ fn refresh_accounts(state: ChatState) -> Bool {
                 accounts,
                 Account {
                     username: username,
+                    email: email,
+                    email_verified: email_verified,
+                    pending_email: pending_email,
                     stored_hash: stored,
                     created_at: created,
                     role: role,
@@ -2544,6 +2780,9 @@ fn admin_ban_post(request: http::Request, state: ChatState) -> http::Response {
         idx,
         Account {
             username: old.username,
+            email: old.email,
+            email_verified: old.email_verified,
+            pending_email: old.pending_email,
             stored_hash: old.stored_hash,
             created_at: old.created_at,
             role: old.role,
@@ -2649,6 +2888,9 @@ fn admin_unban_post(request: http::Request, state: ChatState) -> http::Response 
         idx,
         Account {
             username: old.username,
+            email: old.email,
+            email_verified: old.email_verified,
+            pending_email: old.pending_email,
             stored_hash: old.stored_hash,
             created_at: old.created_at,
             role: old.role,
@@ -2772,6 +3014,7 @@ fn account_page(state: ChatState, account: String, csrf: String, message: String
     page = replace(page, "@@USERNAME@@", http::escape_html(account))
     page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", csrf))
     page = replace(page, "@@MESSAGE@@", http::escape_html(message))
+    page = replace(page, "@@EMAIL_SECTION@@", account_email_section(state, account, csrf))
     page = replace(
         page,
         "<p>Rooms:",
@@ -2796,6 +3039,372 @@ fn account_response(
         "content-type",
         "text/html; charset=utf-8",
     )
+}
+
+// ---- email verification and password reset helpers (v0.50) ----
+fn valid_email(raw: String) -> Bool {
+    let email = lower(trim(raw))
+    if len(email) < 3 || len(email) > 254 {
+        return false
+    }
+    var at = -1
+    var i = 0
+    while i < len(email) {
+        let code = byte_at(email, i)
+        if code == 10 || code == 13 || code == 32 || code == 9 {
+            return false
+        }
+        if code == 64 {
+            if at >= 0 {
+                return false
+            }
+            at = i
+        }
+        i = i + 1
+    }
+    if at < 1 || at > 64 || at >= len(email) - 1 {
+        return false
+    }
+    let local = slice(email, 0, at)
+    var li = 0
+    while li < len(local) {
+        let code = byte_at(local, li)
+        let ok = code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 46 || code == 95 ||
+            code == 37 ||
+            code == 43 ||
+            code == 45
+        if !ok {
+            return false
+        }
+        li = li + 1
+    }
+    let domain = slice(email, at + 1, len(email))
+    if len(domain) > 253 || !contains(domain, ".") {
+        return false
+    }
+    let labels = split(domain, ".")
+    var dots = 0
+    while dots < len(labels) {
+        let label = labels[dots]
+        if len(label) < 1 || len(label) > 63 {
+            return false
+        }
+        if byte_at(label, 0) == 45 || byte_at(label, len(label) - 1) == 45 {
+            return false
+        }
+        var di = 0
+        while di < len(label) {
+            let code = byte_at(label, di)
+            let ok = code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 45
+            if !ok {
+                return false
+            }
+            di = di + 1
+        }
+        dots = dots + 1
+    }
+    let tld = labels[len(labels) - 1]
+    if len(tld) < 2 {
+        return false
+    }
+    var ti = 0
+    while ti < len(tld) {
+        let code = byte_at(tld, ti)
+        if code < 97 || code > 122 {
+            return false
+        }
+        ti = ti + 1
+    }
+    return true
+}
+
+fn mask_email(email: String) -> String {
+    let cleaned = trim(email)
+    var at = -1
+    var i = 0
+    while i < len(cleaned) {
+        if byte_at(cleaned, i) == 64 && at < 0 {
+            at = i
+        }
+        i = i + 1
+    }
+    if at < 0 {
+        return "***"
+    }
+    var first = "*"
+    if at > 0 {
+        first = char_at(cleaned, 0)
+    }
+    return first + "***@" + slice(cleaned, at + 1, len(cleaned))
+}
+
+fn query_param(query: String, name: String) -> String {
+    let parts = split(query, "&")
+    var i = 0
+    while i < len(parts) {
+        let part = parts[i]
+        var eq = -1
+        var j = 0
+        while j < len(part) {
+            if byte_at(part, j) == 61 && eq < 0 {
+                eq = j
+            }
+            j = j + 1
+        }
+        if eq > 0 && slice(part, 0, eq) == name {
+            return slice(part, eq + 1, len(part))
+        }
+        i = i + 1
+    }
+    return ""
+}
+
+fn base_url_for(state: ChatState, request: http::Request) -> String {
+    var configured = trim(state.base_url[0])
+    while len(configured) > 0 && ends_with(configured, "/") {
+        configured = slice(configured, 0, len(configured) - 1)
+    }
+    if len(configured) > 0 {
+        return configured
+    }
+    let host = trim(request.header("host"))
+    if len(host) == 0 {
+        return "http://127.0.0.1"
+    }
+    let scheme = if request_is_https(state, request) { "https" } else { "http" }
+    return scheme + "://" + host
+}
+
+fn send_mail(state: ChatState, to: String, subject: String, body: String) -> Bool {
+    let cfg = state.mail[0]
+    let msg = smtp::SmtpMessage {
+        from: cfg.from,
+        to: to,
+        subject: subject,
+        text: body,
+        message_id: "",
+        date: "",
+    }
+    let sent = smtp::smtp_send(cfg, msg)
+    if sent.is_err() {
+        let e = match sent {
+            Result::Ok(_) => smtp::SmtpError {
+                kind: "unknown",
+                code: 0,
+                transient: false,
+                message: "",
+            },
+            Result::Err(err) => err,
+        }
+        print("chat: mail send failed to " + mask_email(to) + ": " + smtp::smtp_error_text(e))
+        return false
+    }
+    print(
+        "chat: mail sent to " + mask_email(to) + " transport=" + cfg.transport + " subject=" +
+            subject,
+    )
+    return true
+}
+
+fn token_prune(state: ChatState, now: Int) {
+    var i = 0
+    while i < len(state.email_tokens) {
+        if state.email_tokens[i].expires_at <= now {
+            remove_at(state.email_tokens, i)
+        } else {
+            i = i + 1
+        }
+    }
+}
+
+fn token_revoke(state: ChatState, kind: String, username: String) {
+    var i = 0
+    while i < len(state.email_tokens) {
+        if state.email_tokens[i].kind == kind && state.email_tokens[i].username == username {
+            remove_at(state.email_tokens, i)
+        } else {
+            i = i + 1
+        }
+    }
+}
+
+fn token_issue(
+    state: ChatState,
+    kind: String,
+    username: String,
+    email: String,
+    ttl_ms: Int,
+    now: Int,
+) -> Result<String, String> {
+    token_prune(state, now)
+    token_revoke(state, kind, username)
+    let raw = auth::generate_token?
+    let token_digest = c::sha256_hex(raw)
+    push(
+        state.email_tokens,
+        EmailToken {
+            token_hash: token_digest,
+            kind: kind,
+            username: username,
+            email: email,
+            expires_at: now + ttl_ms,
+        },
+    )
+    return Result::Ok(raw)
+}
+
+fn token_lookup(state: ChatState, raw: String, kind: String, now: Int) -> Int {
+    if len(raw) < 32 || len(raw) > 128 {
+        return -1
+    }
+    let token_digest = c::sha256_hex(raw)
+    let hash_bytes = c::bytes_from_string(token_digest)
+    var i = 0
+    while i < len(state.email_tokens) {
+        let t = state.email_tokens[i]
+        if t.kind == kind && t.expires_at > now {
+            if c::constant_time_eq(c::bytes_from_string(t.token_hash), hash_bytes) {
+                return i
+            }
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn account_with_email(a: Account, email: String, verified: Bool, pending: String) -> Account {
+    return Account {
+        username: a.username,
+        email: email,
+        email_verified: verified,
+        pending_email: pending,
+        stored_hash: a.stored_hash,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: a.totp_enabled,
+        totp_secret: a.totp_secret,
+        totp_pending: a.totp_pending,
+        totp_last_step: a.totp_last_step,
+        recovery_hashes: a.recovery_hashes,
+    }
+}
+
+fn account_with_password(a: Account, stored: String) -> Account {
+    return Account {
+        username: a.username,
+        email: a.email,
+        email_verified: a.email_verified,
+        pending_email: a.pending_email,
+        stored_hash: stored,
+        created_at: a.created_at,
+        role: a.role,
+        banned: a.banned,
+        last_seen: a.last_seen,
+        totp_enabled: a.totp_enabled,
+        totp_secret: a.totp_secret,
+        totp_pending: a.totp_pending,
+        totp_last_step: a.totp_last_step,
+        recovery_hashes: a.recovery_hashes,
+    }
+}
+
+fn email_shell(title: String, inner: String) -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" +
+        http::escape_html(title) +
+        " · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>" +
+        http::escape_html(title) +
+        "</h1>\n" +
+        inner +
+        "\n <div class=\"links\"><a href=\"/\">Back to chat</a><a href=\"/login\">Log in</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn form_ctx_response(
+    request: http::Request,
+    state: ChatState,
+    page: String,
+    status: Int,
+) -> http::Response {
+    let ctx_res = form_context(request, state)
+    if ctx_res.is_err() {
+        return message_response(500, "Server error", "The server could not start a form session.")
+    }
+    let ctx = match ctx_res {
+        Result::Ok(value) => value,
+        Result::Err(_) => FormContext { token: "", csrf: "", cookie_header: "" },
+    }
+    let html = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", ctx.csrf))
+    let resp = http::with_header(
+        http::response(status, html),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+    if len(ctx.cookie_header) > 0 {
+        return http::with_cookie(resp, ctx.cookie_header)
+    }
+    return resp
+}
+
+fn verification_confirm_page(token: String, masked: String) -> String {
+    let inner = "<p>Confirm the email address <b>" + http::escape_html(masked) +
+        "</b> for this account. Mail scanners that open the link do not finish this step; only the button below does.</p>\n <form method=\"post\" action=\"/verify-email\">\n  <input type=\"hidden\" name=\"token\" value=\"" +
+        http::escape_html(token) +
+        "\">\n  @@CSRF@@\n  <p class=\"msg\">@@MESSAGE@@</p>\n  <button type=\"submit\">Confirm email</button>\n </form>\n <p class=\"note\">This link works once and expires after 24 hours.</p>"
+    let page = email_shell("Confirm your email", inner)
+    return replace(page, "@@MESSAGE@@", "")
+}
+
+fn forgot_template() -> String {
+    let inner = "<p>Enter your username. If the account has an email address, the server sends a reset link that works once and expires after 60 minutes.</p>\n <form method=\"post\" action=\"/forgot\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"20\" autocomplete=\"username\" required>\n  <button type=\"submit\">Send reset link</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">The answer is the same for known and unknown usernames.</p>"
+    return email_shell("Forgot password", inner)
+}
+
+fn reset_page(token: String, message: String) -> String {
+    let inner = "<p>Choose a new password. Using this link logs out every other session and rotates this form's security token.</p>\n <form method=\"post\" action=\"/reset\">\n  <input type=\"hidden\" name=\"token\" value=\"" +
+        http::escape_html(token) +
+        "\">\n  @@CSRF@@\n  <label for=\"new_password\">New password</label>\n  <input id=\"new_password\" name=\"new_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <label for=\"confirm_password\">Confirm new password</label>\n  <input id=\"confirm_password\" name=\"confirm_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Reset password</button>\n </form>\n <p class=\"msg\">" +
+        http::escape_html(message) +
+        "</p>"
+    return email_shell("Reset password", inner)
+}
+
+fn account_email_section(state: ChatState, account: String, csrf: String) -> String {
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, account)
+    if idx < 0 {
+        return ""
+    }
+    let a = state.accounts[idx]
+    var status = ""
+    if a.email_verified {
+        status = "<p>Email: <b>" + http::escape_html(a.email) + "</b> — verified.</p>"
+    } else if len(a.pending_email) > 0 {
+        status = "<p class=\"notice\"><b>Verify your email.</b> Waiting for verification at <b>" +
+            http::escape_html(mask_email(a.pending_email)) +
+            "</b>. Your current address stays <b>" +
+            http::escape_html(a.email) +
+            "</b> and is unverified until the new address is confirmed.</p>"
+    } else {
+        status = "<p class=\"notice\"><b>Verify your email.</b> <b>" + http::escape_html(a.email) +
+            "</b> is not verified yet. Check your inbox for the link, or resend it below.</p>"
+    }
+    var mail_to = a.email
+    let can_resend = !a.email_verified
+    if len(a.pending_email) > 0 {
+        mail_to = a.pending_email
+    }
+    var out = "<section>\n  <h2>Email</h2>\n  " + status + "\n"
+    if can_resend {
+        out = out + "  <form method=\"post\" action=\"/account/email/resend\">\n   " +
+            http::csrf_field("csrf_token", csrf) +
+            "\n   <button type=\"submit\" class=\"ghost\">Resend verification email</button>\n  </form>\n"
+    }
+    out = out +
+        "  <h2>Change email</h2>\n  <p>New address: it must be verified before it takes effect. The old verification is removed at once. The address is never shown to other users.</p>\n  <form method=\"post\" action=\"/account/email\">\n   " +
+        http::csrf_field("csrf_token", csrf) +
+        "\n   <label for=\"new_email\">New email</label>\n   <input id=\"new_email\" name=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required>\n   <button type=\"submit\">Change email</button>\n  </form>\n </section>"
+    return out
 }
 
 // ---- HTTP handlers ----
@@ -2839,17 +3448,23 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
             Result::Err(resp) => resp,
         }
     }
-    if form.count("username") != 1 || form.count("password") != 1 {
-        let message = "signup needs exactly one username and one password"
+    if form.count("username") != 1 || form.count("password") != 1 || form.count("email") != 1 {
+        let message = "signup needs exactly one username, one email and one password"
         print("chat: signup rejected: " + message)
         return form_page(request, state, signup_template(), message, 400)
     }
     let username = lower(trim(form.first("username")))
     let password = form.first("password")
+    let email = lower(trim(form.first("email")))
     if !valid_username(username) {
         let message = "Username must be 3 to 20 characters: lowercase a-z, 0-9, _ or -. Got: " +
             username
         print("chat: signup rejected: invalid username")
+        return form_page(request, state, signup_template(), message, 400)
+    }
+    if !valid_email(email) {
+        let message = "Enter a valid email address (for example alice@example.com)."
+        print("chat: signup rejected: invalid email")
         return form_page(request, state, signup_template(), message, 400)
     }
     if len(password) < 8 || len(password) > 128 {
@@ -2908,6 +3523,9 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
             state.accounts,
             Account {
                 username: username,
+                email: email,
+                email_verified: false,
+                pending_email: "",
                 stored_hash: stored,
                 created_at: now,
                 role: new_role,
@@ -2933,10 +3551,610 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
         print("chat: signup created account " + username)
     }
     io::unlock_file(fd)
+    if !exists {
+        let issued = token_issue(state, "verify", username, email, 86400000, time::now_ms)
+        if issued.is_ok() {
+            let vtoken = issued.unwrap_or("")
+            let link = base_url_for(state, request) + "/verify-email?token=" + vtoken
+            let body = "Hello " + username + ",\n\nConfirm your email address for Velith chat:\n" +
+                link +
+                "\n\nThis link expires in 24 hours and works once. If you did not sign up, ignore this email.\n"
+            let sent = send_mail(state, email, "Verify your Velith email", body)
+            if sent {
+                print("chat: verification email sent to " + mask_email(email) + " user=" + username)
+            }
+        } else {
+            print("chat: verification token creation failed user=" + username)
+        }
+    }
     return message_response(
         200,
         "Signup received",
-        "If that username is free, the account was created. Log in to continue.",
+        "If that username is free, the account was created. Log in to continue; check your email to verify it.",
+    )
+}
+
+fn forgot_get(request: http::Request, state: ChatState) -> http::Response {
+    return form_page(request, state, forgot_template(), "", 200)
+}
+
+fn forgot_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "forgot")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "forgot")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("username") != 1 {
+        return form_page(request, state, forgot_template(), "Enter a username.", 400)
+    }
+    let ip = short_ip(client_ip(request))
+    let now = time::now_ms
+    let lim = rate_count(state, "forgot-ip:" + ip, 900000, 5, now)
+    if len(lim.error) > 0 {
+        print("chat: forgot rate limit failed ip=" + ip + ": " + lim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !lim.allowed {
+        let seconds = (lim.retry_after_ms + 999) / 1000
+        print("chat: forgot rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        let resp = message_response(
+            429,
+            "Too many requests",
+            "Too many password reset requests. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    let username = lower(trim(form.first("username")))
+    let user_lim = rate_count(state, "forgot-user:" + username, 900000, 5, now)
+    if len(user_lim.error) > 0 {
+        print("chat: forgot user rate limit failed: " + user_lim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !user_lim.allowed {
+        let seconds = (user_lim.retry_after_ms + 999) / 1000
+        print("chat: forgot user rate limited retry_after=" + from_int(seconds) + "s")
+        let resp = message_response(
+            429,
+            "Too many requests",
+            "Too many password reset requests. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    var found = false
+    var target_email = ""
+    var target_user = ""
+    let locked = lock_users(state)
+    if locked.is_ok() {
+        let fd = locked.unwrap_or(-1)
+        let ignored = refresh_accounts(state)
+        let idx = account_index(state, username)
+        if idx >= 0 {
+            found = true
+            target_user = state.accounts[idx].username
+            target_email = state.accounts[idx].email
+        }
+        io::unlock_file(fd)
+    } else {
+        print("chat: forgot account store lock failed")
+    }
+    if found && valid_email(target_email) {
+        let issued = token_issue(state, "reset", target_user, target_email, 3600000, time::now_ms)
+        if issued.is_ok() {
+            let token = issued.unwrap_or("")
+            let link = base_url_for(state, request) + "/reset?token=" + token
+            let body = "Hello " + target_user +
+                ",\n\nA password reset was requested for your Velith chat account. Open this link to choose a new password:\n" +
+                link +
+                "\n\nThis link expires in 60 minutes and works once. If you did not ask for this, ignore this email.\n"
+            let sent = send_mail(state, target_email, "Reset your Velith password", body)
+            if sent {
+                print(
+                    "chat: password reset email sent to " + mask_email(target_email) + " user=" +
+                        target_user,
+                )
+            }
+        } else {
+            print("chat: password reset token creation failed")
+        }
+    } else {
+        print("chat: password reset requested for unknown username")
+    }
+    return message_response(
+        200,
+        "Check your email",
+        "If that username has an account with an email, a reset link is on its way. Check your inbox.",
+    )
+}
+
+fn reset_get(request: http::Request, state: ChatState) -> http::Response {
+    let token = query_param(request.query, "token")
+    let idx = token_lookup(state, token, "reset", time::now_ms)
+    if idx < 0 {
+        return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
+    }
+    return form_ctx_response(request, state, reset_page(token, ""), 200)
+}
+
+fn reset_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "reset")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "reset")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("token") != 1 {
+        return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
+    }
+    let token = trim(form.first("token"))
+    let idx = token_lookup(state, token, "reset", time::now_ms)
+    if idx < 0 {
+        return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
+    }
+    let tok = state.email_tokens[idx]
+    if form.count("new_password") != 1 || form.count("confirm_password") != 1 {
+        return form_ctx_response(
+            request,
+            state,
+            reset_page(token, "Enter the new password twice."),
+            400,
+        )
+    }
+    let new_password = form.first("new_password")
+    let confirm = form.first("confirm_password")
+    if len(new_password) < 8 || len(new_password) > 128 {
+        return form_ctx_response(
+            request,
+            state,
+            reset_page(token, "Password must be 8 to 128 characters."),
+            400,
+        )
+    }
+    if new_password != confirm {
+        return form_ctx_response(
+            request,
+            state,
+            reset_page(token, "The passwords do not match."),
+            400,
+        )
+    }
+    let hashed = auth::hash_password(new_password)
+    if hashed.is_err() {
+        print("chat: reset hash failed")
+        return message_response(500, "Reset failed", "The server could not hash the new password.")
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: reset failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let aidx = account_index(state, tok.username)
+    if aidx < 0 ||
+        state.accounts[aidx].email != tok.email && state.accounts[aidx].pending_email != tok.email {
+        io::unlock_file(fd)
+        return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
+    }
+    let old_account = account_copy(state.accounts[aidx])
+    remove_at(state.accounts, aidx)
+    insert(state.accounts, aidx, account_with_password(old_account, hashed.unwrap_or("")))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: reset save failed user=" + tok.username)
+        return message_response(500, "Reset failed", "The server could not save the new password.")
+    }
+    token_revoke(state, "reset", tok.username)
+    let revoked = store_destroy_user_sessions(state, tok.username, "")
+    if revoked < 0 {
+        print("chat: reset session revocation failed user=" + tok.username)
+    }
+    let old_session = request.cookie("velith_session")
+    let ignored_destroy = store_destroy_session(state, old_session)
+    let rotated = store_create_session(state, "", true)
+    var cookie = ""
+    if rotated.is_ok() {
+        let created = rotated.unwrap_or(SessionCreated { token: "", csrf: "" })
+        cookie = session_cookie_header(state, request, created.token, session_max_age())
+    }
+    print(
+        "chat: password reset completed user=" + tok.username + " sessions_revoked=" +
+            from_int(revoked),
+    )
+    let inner = "<p class=\"msg\">Your password is updated. Every old session is logged out and this form has a new security token.</p>\n <div class=\"links\"><a href=\"/login\">Log in with the new password</a><a href=\"/\">Back to chat</a></div>"
+    let page = email_shell("Password reset", inner)
+    let resp = http::with_header(
+        http::response(200, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+    if len(cookie) > 0 {
+        return http::with_cookie(resp, cookie)
+    }
+    return resp
+}
+
+fn verify_email_get(request: http::Request, state: ChatState) -> http::Response {
+    let token = query_param(request.query, "token")
+    let idx = token_lookup(state, token, "verify", time::now_ms)
+    if idx < 0 {
+        return message_response(
+            400,
+            "Verification link invalid",
+            "This verification link is invalid or expired.",
+        )
+    }
+    let tok = state.email_tokens[idx]
+    let page = verification_confirm_page(token, mask_email(tok.email))
+    return form_ctx_response(request, state, page, 200)
+}
+
+fn verify_email_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "verify email")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "verify email")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("token") != 1 {
+        return message_response(
+            400,
+            "Verification link invalid",
+            "This verification link is invalid or expired.",
+        )
+    }
+    let token = trim(form.first("token"))
+    let idx = token_lookup(state, token, "verify", time::now_ms)
+    if idx < 0 {
+        return message_response(
+            400,
+            "Verification link invalid",
+            "This verification link is invalid or expired.",
+        )
+    }
+    let tok = state.email_tokens[idx]
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: verify email failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let aidx = account_index(state, tok.username)
+    if aidx < 0 {
+        io::unlock_file(fd)
+        token_revoke(state, "verify", tok.username)
+        return message_response(
+            400,
+            "Verification link invalid",
+            "This verification link is invalid or expired.",
+        )
+    }
+    let account = account_copy(state.accounts[aidx])
+    var new_email = account.email
+    var new_verified = account.email_verified
+    var new_pending = account.pending_email
+    var matched = false
+    if len(account.pending_email) > 0 && account.pending_email == tok.email {
+        new_email = account.pending_email
+        new_pending = ""
+        new_verified = true
+        matched = true
+    } else if account.email == tok.email {
+        new_verified = true
+        matched = true
+    }
+    if !matched {
+        io::unlock_file(fd)
+        return message_response(
+            400,
+            "Verification link invalid",
+            "This link was issued for a different address or account.",
+        )
+    }
+    remove_at(state.accounts, aidx)
+    insert(state.accounts, aidx, account_with_email(account, new_email, new_verified, new_pending))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: verify email save failed user=" + tok.username)
+        return message_response(
+            500,
+            "Verification failed",
+            "The server could not save the account.",
+        )
+    }
+    token_revoke(state, "verify", tok.username)
+    print("chat: email verified user=" + tok.username + " address=" + mask_email(new_email))
+    return message_response(
+        200,
+        "Email verified",
+        "Your email address is verified. You can log in or open your account.",
+    )
+}
+
+fn account_email_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "change email")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "change email")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    if form.count("email") != 1 {
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Enter a new email address.",
+        )
+    }
+    let new_email = lower(trim(form.first("email")))
+    if !valid_email(new_email) {
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Enter a valid email address (for example alice@example.com).",
+        )
+    }
+    let ip = short_ip(client_ip(request))
+    let lim = rate_count(state, "email-change-ip:" + ip, 900000, 5, time::now_ms)
+    if len(lim.error) > 0 {
+        print("chat: change email rate limit failed ip=" + ip + ": " + lim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !lim.allowed {
+        let seconds = (lim.retry_after_ms + 999) / 1000
+        print(
+            "chat: change email rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s",
+        )
+        let resp = account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            429,
+            "Too many email changes. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: change email failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let account = account_copy(state.accounts[idx])
+    if new_email == account.email {
+        io::unlock_file(fd)
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "That is already your email address.",
+        )
+    }
+    remove_at(state.accounts, idx)
+    insert(state.accounts, idx, account_with_email(account, account.email, false, new_email))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: change email save failed user=" + view.username)
+        return message_response(500, "Email not changed", "The server could not save the account.")
+    }
+    let issued = token_issue(state, "verify", view.username, new_email, 86400000, time::now_ms)
+    if issued.is_ok() {
+        let token = issued.unwrap_or("")
+        let link = base_url_for(state, request) + "/verify-email?token=" + token
+        let body = "Hello " + view.username +
+            ",\n\nConfirm your new email address for Velith chat:\n" +
+            link +
+            "\n\nThe new address takes effect only after you confirm it. This link expires in 24 hours and works once.\n"
+        let sent = send_mail(state, new_email, "Confirm your new Velith email", body)
+        if sent {
+            print(
+                "chat: email change verification sent to " + mask_email(new_email) + " user=" +
+                    view.username,
+            )
+        }
+    } else {
+        print("chat: email change token creation failed user=" + view.username)
+    }
+    return account_response(
+        request,
+        state,
+        view.username,
+        view.csrf,
+        200,
+        "Check your new address. Your email changes only after you confirm it.",
+    )
+}
+
+fn account_email_resend_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "resend verification")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "resend verification")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let ip = short_ip(client_ip(request))
+    let now = time::now_ms
+    let lim = rate_count(state, "resend-ip:" + ip, 900000, 5, now)
+    if len(lim.error) > 0 {
+        print("chat: resend rate limit failed ip=" + ip + ": " + lim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !lim.allowed {
+        let seconds = (lim.retry_after_ms + 999) / 1000
+        print("chat: resend rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        let resp = account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            429,
+            "Too many resends. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    let ulim = rate_count(state, "resend-user:" + view.username, 900000, 3, now)
+    if len(ulim.error) > 0 {
+        print("chat: resend user rate limit failed: " + ulim.error)
+        return message_response(503, "Busy", "The rate limit store is busy. Try again shortly.")
+    }
+    if !ulim.allowed {
+        let seconds = (ulim.retry_after_ms + 999) / 1000
+        print("chat: resend user rate limited retry_after=" + from_int(seconds) + "s")
+        let resp = account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            429,
+            "Too many resends. Try again in " + from_int(seconds) + " seconds.",
+        )
+        return http::with_header(resp, "retry-after", from_int(seconds))
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: resend failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, view.username)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return redirect_response("/login", "")
+    }
+    let account = account_copy(state.accounts[idx])
+    io::unlock_file(fd)
+    var target = account.email
+    if len(account.pending_email) > 0 {
+        target = account.pending_email
+    }
+    if len(account.pending_email) == 0 && account.email_verified {
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Your email is already verified.",
+        )
+    }
+    if !valid_email(target) {
+        return account_response(
+            request,
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Add an email address first.",
+        )
+    }
+    let issued = token_issue(state, "verify", view.username, target, 86400000, time::now_ms)
+    if issued.is_ok() {
+        let token = issued.unwrap_or("")
+        let link = base_url_for(state, request) + "/verify-email?token=" + token
+        let body = "Hello " + view.username + ",\n\nConfirm your email address for Velith chat:\n" +
+            link +
+            "\n\nThis link expires in 24 hours and works once. If you did not ask for this, ignore this email.\n"
+        let sent = send_mail(state, target, "Verify your Velith email", body)
+        if sent {
+            print("chat: verification resent to " + mask_email(target) + " user=" + view.username)
+        }
+    } else {
+        print("chat: resend token creation failed user=" + view.username)
+    }
+    return account_response(
+        request,
+        state,
+        view.username,
+        view.csrf,
+        200,
+        "If a verification is pending, a new email was sent to " + mask_email(target) + ".",
     )
 }
 
@@ -3054,6 +4272,9 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
                 idx,
                 Account {
                     username: old_account.username,
+                    email: old_account.email,
+                    email_verified: old_account.email_verified,
+                    pending_email: old_account.pending_email,
                     stored_hash: new_hash,
                     created_at: old_account.created_at,
                     role: old_account.role,
@@ -3142,6 +4363,9 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
                 seen_idx,
                 Account {
                     username: old_seen.username,
+                    email: old_seen.email,
+                    email_verified: old_seen.email_verified,
+                    pending_email: old_seen.pending_email,
                     stored_hash: old_seen.stored_hash,
                     created_at: old_seen.created_at,
                     role: old_seen.role,
@@ -3320,7 +4544,20 @@ fn account_2fa_get(request: http::Request, state: ChatState) -> http::Response {
         io::unlock_file(fd)
         return html_custom_response(twofa_enabled_page(view.username, view.csrf, "", left), 200)
     }
-    var secret = account.totp_pending
+    var secret = ""
+    if len(account.totp_pending) > 0 {
+        let dec = decrypt_totp_secret(state, view.username, account.totp_pending)
+        if dec.is_err() {
+            io::unlock_file(fd)
+            print("chat: 2fa pending decrypt failed user=" + view.username)
+            return message_response(
+                500,
+                "Two-factor authentication",
+                "The server could not read enrolment.",
+            )
+        }
+        secret = dec.unwrap_or("")
+    }
     if len(secret) == 0 {
         let generated = totp::generate_secret
         if generated.is_err() {
@@ -3337,8 +4574,18 @@ fn account_2fa_get(request: http::Request, state: ChatState) -> http::Response {
             )
         }
         secret = generated.unwrap_or("")
+        let encrypted = encrypt_totp_secret(state, view.username, secret)
+        if encrypted.is_err() {
+            io::unlock_file(fd)
+            print("chat: 2fa secret encryption failed user=" + view.username)
+            return message_response(
+                500,
+                "Two-factor authentication",
+                "The server could not start enrolment.",
+            )
+        }
         remove_at(state.accounts, idx)
-        insert(state.accounts, idx, account_with_pending(account, secret))
+        insert(state.accounts, idx, account_with_pending(account, encrypted.unwrap_or("")))
         let saved = write_accounts(state)
         if saved.is_err() {
             io::unlock_file(fd)
@@ -3419,7 +4666,21 @@ fn account_2fa_confirm_post(request: http::Request, state: ChatState) -> http::R
         io::unlock_file(fd)
         return redirect_response("/account/2fa", "")
     }
-    let check = totp::verify_code(account.totp_pending, code, time::now_secs, 30, 6, "SHA1", -1)
+    let pending_dec = decrypt_totp_secret(state, view.username, account.totp_pending)
+    if pending_dec.is_err() {
+        io::unlock_file(fd)
+        print("chat: 2fa confirm decrypt failed user=" + view.username)
+        return message_response(400, "Two-factor authentication", "Start enrolment again.")
+    }
+    let check = totp::verify_code(
+        pending_dec.unwrap_or(""),
+        code,
+        time::now_secs,
+        30,
+        6,
+        "SHA1",
+        -1,
+    )
     var ok = false
     var step = -1
     if check.is_ok() {
@@ -3435,7 +4696,7 @@ fn account_2fa_confirm_post(request: http::Request, state: ChatState) -> http::R
                 view.username,
                 view.csrf,
                 "Wrong code. Check the time on your phone and try again.",
-                account.totp_pending,
+                pending_dec.unwrap_or(""),
             ),
             401,
         )
@@ -3501,11 +4762,16 @@ fn account_2fa_qr_get(request: http::Request, state: ChatState) -> http::Respons
         io::unlock_file(fd)
         return http::text_response(404, "not found")
     }
-    let secret = state.accounts[idx].totp_pending
+    let stored_pending = state.accounts[idx].totp_pending
     io::unlock_file(fd)
-    if len(secret) == 0 {
+    if len(stored_pending) == 0 {
         return http::text_response(404, "not found")
     }
+    let pending_plain = decrypt_totp_secret(state, view.username, stored_pending)
+    if pending_plain.is_err() {
+        return http::text_response(500, "totp secret unreadable")
+    }
+    let secret = pending_plain.unwrap_or("")
     let uri = totp::otpauth_uri("Velith", view.username, secret, "SHA1", 6, 30)
     let svg = qr::qr_svg(uri, 4, 4)
     if svg.is_err() {
@@ -3586,8 +4852,10 @@ fn account_2fa_disable_post(request: http::Request, state: ChatState) -> http::R
     var new_step = account.totp_last_step
     var new_hashes = account.recovery_hashes
     if password_ok {
+        let secret_plain = decrypt_totp_secret(state, view.username, account.totp_secret)
+        let secret_for_check = secret_plain.unwrap_or("")
         let totp_res = totp::verify_code(
-            account.totp_secret,
+            secret_for_check,
             code,
             time::now_secs,
             30,
@@ -3761,8 +5029,10 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
         return clear_pending_cookie(state, request, redirect_response("/login", ""))
     }
     let code = trim(form.first("code"))
+    let secret_plain = decrypt_totp_secret(state, username, account.totp_secret)
+    let secret_for_check = secret_plain.unwrap_or("")
     let totp_res = totp::verify_code(
-        account.totp_secret,
+        secret_for_check,
         code,
         time::now_secs,
         30,
@@ -4022,6 +5292,9 @@ fn account_password_post(request: http::Request, state: ChatState) -> http::Resp
         idx,
         Account {
             username: old_account.username,
+            email: old_account.email,
+            email_verified: old_account.email_verified,
+            pending_email: old_account.pending_email,
             stored_hash: hashed.unwrap_or(""),
             created_at: old_account.created_at,
             role: old_account.role,
@@ -4742,6 +6015,133 @@ fn configured_admins() -> List<String> {
     return admins
 }
 
+fn configured_mail(data_dir: String) -> smtp::SmtpConfig {
+    var transport = lower(trim(arg_value("--mail-transport")))
+    if len(transport) == 0 {
+        transport = lower(trim(io::env("VELITH_MAIL_TRANSPORT")))
+    }
+    let smtp_host = trim(arg_value("--smtp-host"))
+    if len(transport) == 0 {
+        if len(smtp_host) > 0 {
+            transport = "smtp"
+        } else {
+            transport = "file"
+        }
+    }
+    var file_path = trim(arg_value("--mail-file"))
+    if len(file_path) == 0 {
+        file_path = trim(io::env("VELITH_MAIL_FILE"))
+    }
+    if len(file_path) == 0 {
+        file_path = data_dir + "/mail.log"
+    }
+    var from_addr = trim(arg_value("--smtp-from"))
+    if len(from_addr) == 0 {
+        from_addr = trim(io::env("VELITH_SMTP_FROM"))
+    }
+    if len(from_addr) == 0 {
+        from_addr = "no-reply@velith.local"
+    }
+    if transport == "file" {
+        return smtp::SmtpConfig {
+            transport: "file",
+            host: "",
+            port: 0,
+            security: "",
+            username: "",
+            password: "",
+            from: from_addr,
+            server_name: "",
+            trust_path: "",
+            timeout_ms: 10000,
+            allow_insecure: false,
+            file_path: file_path,
+        }
+    }
+    var security = lower(trim(arg_value("--smtp-security")))
+    if len(security) == 0 {
+        security = lower(trim(io::env("VELITH_SMTP_SECURITY")))
+    }
+    var port = 587
+    if security == "implicit" {
+        port = 465
+    }
+    let port_text = trim(arg_value("--smtp-port"))
+    if len(port_text) > 0 {
+        port = parse_port(port_text, port)
+    } else if len(trim(io::env("VELITH_SMTP_PORT"))) > 0 {
+        port = parse_port(io::env("VELITH_SMTP_PORT"), port)
+    }
+    if len(security) == 0 {
+        if port == 465 {
+            security = "implicit"
+        } else {
+            security = "starttls"
+        }
+    }
+    var username = trim(arg_value("--smtp-user"))
+    if len(username) == 0 {
+        username = trim(io::env("VELITH_SMTP_USER"))
+    }
+    var password = arg_value("--smtp-password")
+    if len(password) == 0 {
+        password = io::env("VELITH_SMTP_PASSWORD")
+    }
+    var server_name = trim(arg_value("--smtp-server-name"))
+    if len(server_name) == 0 {
+        server_name = trim(io::env("VELITH_SMTP_SERVER_NAME"))
+    }
+    var trust_path = trim(arg_value("--smtp-trust"))
+    if len(trust_path) == 0 {
+        trust_path = trim(io::env("VELITH_SMTP_TRUST"))
+    }
+    var timeout_ms = 10000
+    let timeout_text = trim(arg_value("--smtp-timeout-ms"))
+    if len(timeout_text) > 0 {
+        let parsed_timeout = parse_int(timeout_text)
+        if parsed_timeout.is_ok() {
+            timeout_ms = parsed_timeout.unwrap_or(10000)
+        }
+    }
+    var allow_insecure = flag_present("--smtp-allow-insecure")
+    if !allow_insecure && io::env("VELITH_SMTP_INSECURE") == "1" {
+        allow_insecure = true
+    }
+    return smtp::SmtpConfig {
+        transport: "smtp",
+        host: smtp_host,
+        port: port,
+        security: security,
+        username: username,
+        password: password,
+        from: from_addr,
+        server_name: server_name,
+        trust_path: trust_path,
+        timeout_ms: timeout_ms,
+        allow_insecure: allow_insecure,
+        file_path: file_path,
+    }
+}
+
+fn configured_base_url() -> String {
+    var value = trim(arg_value("--base-url"))
+    if len(value) == 0 {
+        value = trim(io::env("VELITH_BASE_URL"))
+    }
+    return value
+}
+
+fn configured_totp_key_path(data_dir: String) -> String {
+    var path = trim(arg_value("--totp-key"))
+    if len(path) == 0 {
+        path = trim(io::env("VELITH_TOTP_KEY"))
+    }
+    if len(path) == 0 {
+        path = data_dir + "/totp.key"
+    }
+    return path
+}
+
 fn main() {
     let data_dir = configured_data_dir()
     let port = configured_port()
@@ -4750,6 +6150,11 @@ fn main() {
     let secure = len(cert) > 0 && len(key) > 0
     let redirect_flag = flag_present("--https-redirect") && !secure
     let admins = configured_admins()
+    let totp_key_path = configured_totp_key_path(data_dir)
+    io::make_dir(data_dir)
+    let totp_key_hex = load_or_create_totp_key(totp_key_path)
+    let mail_config = configured_mail(data_dir)
+    let base_url = configured_base_url()
     let state = ChatState {
         history: [],
         members: [],
@@ -4772,10 +6177,19 @@ fn main() {
         banned_sessions: [],
         next_msg_id: [1],
         rate_max_entries: [512],
+        totp_key_path: [totp_key_path],
+        totp_key_hex: [totp_key_hex],
+        mail: [mail_config],
+        base_url: [base_url],
+        email_tokens: [],
     }
     load_state(state)
     load_accounts(state)
+    migrate_totp_secrets(state)
     init_sessions(state)
+    print(
+        "chat server: mail transport=" + state.mail[0].transport + " totp secrets encrypted at rest",
+    )
     fn on_socket(conn: http::WsConn) {
         chat_dispatch(conn, state)
     }
@@ -4826,6 +6240,30 @@ fn main() {
     }
     fn account_2fa_disable_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, account_2fa_disable_post(request, state))
+    }
+    fn forgot_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, forgot_get(request, state))
+    }
+    fn forgot_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, forgot_post(request, state))
+    }
+    fn reset_page_get(request: http::Request) -> http::Response {
+        return finish_http(state, request, reset_get(request, state))
+    }
+    fn reset_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, reset_post(request, state))
+    }
+    fn verify_email_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, verify_email_get(request, state))
+    }
+    fn verify_email_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, verify_email_post(request, state))
+    }
+    fn account_email_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_email_post(request, state))
+    }
+    fn account_email_resend_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_email_resend_post(request, state))
     }
     fn admin_page_get(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_get(request, state))
@@ -4879,6 +6317,14 @@ fn main() {
         s.route("POST", "/signup", signup_submit)
         s.route("GET", "/login", login_page)
         s.route("POST", "/login", login_submit)
+        s.route("GET", "/forgot", forgot_page)
+        s.route("POST", "/forgot", forgot_submit)
+        s.route("GET", "/reset", reset_page_get)
+        s.route("POST", "/reset", reset_submit)
+        s.route("GET", "/verify-email", verify_email_page)
+        s.route("POST", "/verify-email", verify_email_submit)
+        s.route("POST", "/account/email", account_email_submit)
+        s.route("POST", "/account/email/resend", account_email_resend_submit)
         s.route("POST", "/logout", logout_submit)
         s.route("GET", "/account", account_page_get)
         s.route("POST", "/account/password", account_password_submit)
@@ -4924,6 +6370,14 @@ fn main() {
     s.route("POST", "/signup", signup_submit)
     s.route("GET", "/login", login_page)
     s.route("POST", "/login", login_submit)
+    s.route("GET", "/forgot", forgot_page)
+    s.route("POST", "/forgot", forgot_submit)
+    s.route("GET", "/reset", reset_page_get)
+    s.route("POST", "/reset", reset_submit)
+    s.route("GET", "/verify-email", verify_email_page)
+    s.route("POST", "/verify-email", verify_email_submit)
+    s.route("POST", "/account/email", account_email_submit)
+    s.route("POST", "/account/email/resend", account_email_resend_submit)
     s.route("POST", "/logout", logout_submit)
     s.route("GET", "/account", account_page_get)
     s.route("POST", "/account/password", account_password_submit)
@@ -4968,15 +6422,15 @@ fn ui_template() -> String {
 }
 
 fn login_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"20\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Accounts are in users.json; sessions and CSRF tokens are in sessions.json.</p>\n <div class=\"links\"><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Log in · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Log in</h1>\n <p>Post as your account. Guests can read rooms without logging in.</p>\n <form method=\"post\" action=\"/login\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" maxlength=\"20\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n  <button type=\"submit\">Log in</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Accounts are in users.json; sessions and CSRF tokens are in sessions.json.</p>\n <div class=\"links\"><a href=\"/forgot\">Forgot password?</a><a href=\"/signup\">Create an account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn signup_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 20 characters, lowercase a-z, 0-9, _ or -. Password: 8 to 128 characters. History survives a restart in chat-state.json; accounts and room memberships are in users.json; sessions and CSRF tokens are in sessions.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" minlength=\"3\" maxlength=\"20\" pattern=\"[a-z0-9_]\{3,20\}\" autocomplete=\"username\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Signup answers the same way for a free or taken name; log in after signing up.</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sign up · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card\">\n <div class=\"brand\">velith chat</div>\n <h1>Sign up</h1>\n <p>Username: 3 to 20 characters, lowercase a-z, 0-9, _ or -. Email: one valid address, stored lowercased and never shown to other users. Password: 8 to 128 characters. New accounts start unverified; check your email for the link. History survives a restart in chat-state.json; accounts and room memberships are in users.json; sessions and CSRF tokens are in sessions.json in the server data directory (<code>--data</code>, default <code>.velith-chat</code>).</p>\n <form method=\"post\" action=\"/signup\">\n  @@CSRF@@\n  <label for=\"username\">Username</label>\n  <input id=\"username\" name=\"username\" minlength=\"3\" maxlength=\"20\" pattern=\"[a-z0-9_]\{3,20\}\" autocomplete=\"username\" required>\n  <label for=\"email\">Email</label>\n  <input id=\"email\" name=\"email\" type=\"email\" maxlength=\"254\" autocomplete=\"email\" required>\n  <label for=\"password\">Password</label>\n  <input id=\"password\" name=\"password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n  <button type=\"submit\">Create account</button>\n </form>\n <p class=\"msg\" id=\"msg\">@@MESSAGE@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Signup answers the same way for a free or taken name; log in after signing up and verify your email.</p>\n <div class=\"links\"><a href=\"/login\">Already have an account? Log in</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn account_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Account · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Account: @@USERNAME@@</h1>\n <p class=\"msg\">@@MESSAGE@@</p>\n <p>Rooms: @@ROOMS@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Sessions and CSRF tokens are stored in sessions.json.</p>\n <section>\n  <h2>Change password</h2>\n  <p>You must prove your current password. Other sessions are logged out; this session stays signed in.</p>\n  <form method=\"post\" action=\"/account/password\">\n   @@CSRF@@\n   <label for=\"current_password\">Current password</label>\n   <input id=\"current_password\" name=\"current_password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"new_password\">New password</label>\n   <input id=\"new_password\" name=\"new_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <label for=\"confirm_password\">Confirm new password</label>\n   <input id=\"confirm_password\" name=\"confirm_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <button type=\"submit\">Change password</button>\n  </form>\n </section>\n <section>\n  <h2>Log out everywhere</h2>\n  <p>Ends every session for this account, including this one, on every server process that shares this data directory.</p>\n  <form method=\"post\" action=\"/account/logout-all\">\n   @@CSRF@@\n   <button type=\"submit\" class=\"ghost\">Log out everywhere</button>\n  </form>\n </section>\n <section>\n  <h2>Delete account</h2>\n  <p><b>Deleting removes your account, all sessions, room memberships, and removes your messages from the room history.</b> This cannot be undone.</p>\n  <form method=\"post\" action=\"/account/delete\">\n   @@CSRF@@\n   <label for=\"delete_password\">Confirm your password</label>\n   <input id=\"delete_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <button type=\"submit\" class=\"danger\">Delete account</button>\n  </form>\n </section>\n <section>\n  <h2>Your recent messages</h2>\n  @@RECENT@@\n </section>\n <div class=\"links\"><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Account · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Account: @@USERNAME@@</h1>\n <p class=\"msg\">@@MESSAGE@@</p>\n <p>Rooms: @@ROOMS@@</p>\n <p class=\"note\">Forms carry a per-session CSRF token. SameSite=Lax is a second layer, not the same thing as the token. Sessions and CSRF tokens are stored in sessions.json.</p>\n @@EMAIL_SECTION@@\n <section>\n  <h2>Change password</h2>\n  <p>You must prove your current password. Other sessions are logged out; this session stays signed in.</p>\n  <form method=\"post\" action=\"/account/password\">\n   @@CSRF@@\n   <label for=\"current_password\">Current password</label>\n   <input id=\"current_password\" name=\"current_password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <label for=\"new_password\">New password</label>\n   <input id=\"new_password\" name=\"new_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <label for=\"confirm_password\">Confirm new password</label>\n   <input id=\"confirm_password\" name=\"confirm_password\" type=\"password\" minlength=\"8\" maxlength=\"128\" autocomplete=\"new-password\" required>\n   <button type=\"submit\">Change password</button>\n  </form>\n </section>\n <section>\n  <h2>Log out everywhere</h2>\n  <p>Ends every session for this account, including this one, on every server process that shares this data directory.</p>\n  <form method=\"post\" action=\"/account/logout-all\">\n   @@CSRF@@\n   <button type=\"submit\" class=\"ghost\">Log out everywhere</button>\n  </form>\n </section>\n <section>\n  <h2>Delete account</h2>\n  <p><b>Deleting removes your account, all sessions, room memberships, and removes your messages from the room history.</b> This cannot be undone.</p>\n  <form method=\"post\" action=\"/account/delete\">\n   @@CSRF@@\n   <label for=\"delete_password\">Confirm your password</label>\n   <input id=\"delete_password\" name=\"password\" type=\"password\" maxlength=\"128\" autocomplete=\"current-password\" required>\n   <button type=\"submit\" class=\"danger\">Delete account</button>\n  </form>\n </section>\n <section>\n  <h2>Your recent messages</h2>\n  @@RECENT@@\n </section>\n <div class=\"links\"><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
 }
 
 fn twofa_login_template() -> String {

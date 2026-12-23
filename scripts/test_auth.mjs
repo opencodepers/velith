@@ -128,7 +128,7 @@ function formBody(csrf, fields) {
 
 async function signupUser(base, username, password, ip = "198.51.100.10") {
   const form = await getForm(base, "/signup", ip);
-  const body = formBody(form.csrf, { username, password });
+  const body = formBody(form.csrf, { username, email: username.includes("@") ? username : username.replace(/[^a-z0-9_.-]/gi, "x").slice(0, 40) + "@example.com", password });
   const res = await postRaw(base, "/signup", body, ip, form.cookie);
   return { res, html: await res.text(), form };
 }
@@ -797,13 +797,13 @@ try {
   check(accountCount() === 0, "missing CSRF token creates no account (no state change)");
 
   const wrongToken = "A".repeat(43);
-  const badCsrf = await postRaw(base, "/signup", formBody(wrongToken, { username: "alice", password: "correct-horse-1" }), clientIp, signupForm.cookie);
+  const badCsrf = await postRaw(base, "/signup", formBody(wrongToken, { username: "alice", email: "alice@example.com", password: "correct-horse-1" }), clientIp, signupForm.cookie);
   check(badCsrf.status === 403, "signup POST with a wrong CSRF token gets 403");
   await waitFor(() => first.getStdout().includes("chat: csrf rejected on signup: token mismatch"), "wrong CSRF log");
   check(true, "wrong CSRF token logs the reason");
   check(accountCount() === 0, "wrong CSRF token creates no account");
 
-  const crossCsrf = await postRaw(base, "/signup", formBody(loginForm.csrf, { username: "alice", password: "correct-horse-1" }), clientIp, signupForm.cookie);
+  const crossCsrf = await postRaw(base, "/signup", formBody(loginForm.csrf, { username: "alice", email: "alice@example.com", password: "correct-horse-1" }), clientIp, signupForm.cookie);
   check(crossCsrf.status === 403, "signup POST with another session's CSRF token gets 403");
   await waitFor(() => first.getStdout().includes("chat: csrf rejected on signup: token mismatch"), "cross-session CSRF log");
   check(accountCount() === 0, "token from another session creates no account");
@@ -820,13 +820,13 @@ try {
   await waitFor(() => first.getStdout().includes("chat: malformed form on signup: form: bad percent escape"), "malformed form log");
   const dupField = await postRaw(base, "/signup", "csrf_token=" + encodeURIComponent(signupForm.csrf) + "&username=alice&username=bob&password=long-enough-1", clientIp, signupForm.cookie);
   check(dupField.status === 400 && (await dupField.text()).includes("exactly one username"), "repeated username field is rejected with 400");
-  const badName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "AB", password: "long-enough-1" }), clientIp, signupForm.cookie);
+  const badName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "AB", email: "ab@example.com", password: "long-enough-1" }), clientIp, signupForm.cookie);
   check(badName.status === 400 && (await badName.text()).includes("lowercase a-z"), "invalid username is rejected with 400");
-  const longName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "a".repeat(21), password: "long-enough-1" }), clientIp, signupForm.cookie);
+  const longName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "a".repeat(21), email: "long@example.com", password: "long-enough-1" }), clientIp, signupForm.cookie);
   check(longName.status === 400 && (await longName.text()).includes("3 to 20 characters"), "21-char username is rejected with 400");
-  const spaceName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "bad name", password: "long-enough-1" }), clientIp, signupForm.cookie);
+  const spaceName = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "bad name", email: "bad@example.com", password: "long-enough-1" }), clientIp, signupForm.cookie);
   check(spaceName.status === 400, "username with a space is rejected");
-  const shortPw = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "shortpw", password: "123" }), clientIp, signupForm.cookie);
+  const shortPw = await postRaw(base, "/signup", formBody(signupForm.csrf, { username: "shortpw", email: "short@example.com", password: "123" }), clientIp, signupForm.cookie);
   check(shortPw.status === 400 && (await shortPw.text()).includes("8 to 128"), "short password is rejected with 400");
 
   // XSS attempt as a username: rejected by the charset, echoed escaped, raw tag absent.
@@ -868,7 +868,7 @@ try {
   const aliceToken1 = aliceCookie1.pair.slice("velith_session=".length);
   check(!loginAlice.html.includes(aliceToken1), "raw token is not in the login response body");
 
-  const oldGuestReplay = await postRaw(base, "/login", formBody(loginAlice.form.csrf, { username: "alice", password: "correct-horse-1" }), clientIp, loginAlice.form.cookie);
+  const oldGuestReplay = await postRaw(base, "/login", formBody(loginAlice.form.csrf, { username: "alice", email: "alice@example.com", password: "correct-horse-1" }), clientIp, loginAlice.form.cookie);
   check(oldGuestReplay.status === 403, "pre-login CSRF token is rejected after login rotation");
   await waitFor(() => first.getStdout().includes("chat: csrf rejected on login: no session"), "rotated CSRF log");
   check(true, "reusing the pre-login session logs no session on CSRF check");
@@ -1149,7 +1149,7 @@ try {
 
   const sessionsBeforeLockedLogin = JSON.parse(readFileSync(sessionsPath, "utf8")).sessions.length;
   const hold2 = await startLockHolder(sessionsLockPath, 500, 2300);
-  const lockedLogin = await postRaw(base2, "/login", formBody(preLockLogin.csrf, { username: "alice", password: "correct-horse-1" }), "198.51.100.70", preLockLogin.cookie);
+  const lockedLogin = await postRaw(base2, "/login", formBody(preLockLogin.csrf, { username: "alice", email: "alice@example.com", password: "correct-horse-1" }), "198.51.100.70", preLockLogin.cookie);
   check(lockedLogin.status === 403, "login POST with the session lock held gets 403 (CSRF check fails closed): got " + lockedLogin.status);
   await waitFor(() => second.getStdout().includes("chat: csrf rejected on login: no session"), "lock held csrf log");
   await waitFor(() => second.getStdout().includes("chat: session read failed: session store lock: io::lock_file: timed out after 2000 ms"), "lock held csrf lock log");

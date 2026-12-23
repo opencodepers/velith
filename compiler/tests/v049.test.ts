@@ -143,29 +143,29 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
   for (const needle of [
     "stack-mobile",
     'data-label="Area"',
-    'data-label="Protected now (v0.49.0)"',
+    'data-label="Protected now (v0.50.0)"',
     'data-label="Still not"',
     "Argon2id v1.3",
     "m=65536 KiB (64 MiB), t=3, p=1",
     "PBKDF2-SHA256 records still verify and rehash",
-    "No email verification",
-    "No password reset yet",
-    "Recovery codes are the only way back in",
-    "phone number/email story is still missing",
+    "no bounce handling",
+    "no queue or retry daemon",
+    "losing the TOTP key locks out 2FA",
+    "phone number story is still missing",
     "TOTP two-factor auth",
     "pure-Velith QR",
     "jsQR",
     "140–190 ms",
     "66,816 KiB",
     "spec chapter 25",
-    "v0.49.0",
+    "v0.50.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
   const table = authPage.slice(authPage.indexOf('<table class="stack-mobile">'), authPage.indexOf("</table>", authPage.indexOf('<table class="stack-mobile">')));
   const tdCount = (table.match(/<td\b/g) || []).length;
   const labelCount = (table.match(/<td data-label="[^"]+"/g) || []).length;
-  assert.ok(tdCount === 24 && labelCount === 24, `auth stack-mobile table labels every body cell (${labelCount}/${tdCount})`);
+  assert.ok(tdCount === 21 && labelCount === 21, `auth stack-mobile table labels every body cell (${labelCount}/${tdCount})`);
 
   // Spec chapter 25, mirror and READMEs.
   const spec = read("docs/spec/25-argon2-2fa.md");
@@ -194,17 +194,17 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.49.0");
+  assert.equal(pkg.version, "0.50.0");
   assert.equal(pkg.scripts["test:argon2"], "node ../scripts/test_argon2.mjs");
   assert.equal(pkg.scripts["test:totp"], "node ../scripts/test_totp.mjs");
   assert.equal(pkg.scripts["test:2fa"], "node ../scripts/test_2fa.mjs");
   for (const s of ["test_argon2.mjs", "test_totp.mjs", "test_2fa.mjs"]) {
     assert.ok(pkg.scripts.test.includes(s), `npm test includes ${s}`);
   }
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.49.0"'), "driver VERSION is 0.49.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.49.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.49.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.49.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.50.0"'), "driver VERSION is 0.49.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.50.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.50.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.50.0"));
   for (const script of ["scripts/test_argon2.mjs", "scripts/test_totp.mjs", "scripts/test_2fa.mjs"]) {
     const text = read(script);
     for (const needle of ["RFC 9106", "RFC 6238", "replay", "QR_FIXTURE", "recovery"].filter((n) => (script.includes("argon2") ? n === "RFC 9106" : script.includes("totp") ? n === "RFC 6238" || n === "QR_FIXTURE" : n === "replay" || n === "recovery"))) {
@@ -215,14 +215,14 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
   // History.
   assert.ok(read("CHANGELOG.md").includes("## [0.49.0] - 2026-12-22"), "CHANGELOG has 0.49.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.48.0] - 2026-12-22"), "CHANGELOG keeps 0.48.0");
-  assert.ok(read("README.md").includes("v0.49.0"), "README is v0.49.0");
+  assert.ok(read("README.md").includes("v0.50.0"), "README is v0.50.0");
   assert.ok(read("TASKS.md").includes("v0.49.0 Argon2id and 2FA"), "TASKS records v0.49 work");
-  assert.ok(read("TASKS.md").includes("Release v0.49.0"), "TASKS records Release v0.49.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.49.0)"), "PROGRESS is v0.49.0");
+  assert.ok(read("TASKS.md").includes("Release v0.50.0"), "TASKS records Release v0.50.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.50.0)"), "PROGRESS is v0.50.0");
   assert.ok(read("PROGRESS.md").includes("v0.49.0: Argon2id, TOTP two-factor auth and readable docs tables"), "PROGRESS records v0.49 work");
   assert.ok(read("DECISIONS.md").includes("## D-0073:"), "DECISIONS records D-0073");
   assert.ok(read("DECISIONS.md").includes("## D-0074:"), "DECISIONS records D-0074");
   assert.ok(read("DECISIONS.md").includes("## D-0075:"), "DECISIONS records D-0075");
-  assert.ok(read("docs/built-data.js").includes("0.49.0"), "built-data version is 0.49.0");
-  assert.ok(read("docs/start.html").includes("v0.49.0"), "start page is v0.49.0");
+  assert.ok(read("docs/built-data.js").includes("0.50.0"), "built-data version is 0.49.0");
+  assert.ok(read("docs/start.html").includes("v0.50.0"), "start page is v0.50.0");
 });

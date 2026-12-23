@@ -20,6 +20,7 @@ export const IO_FUNCTIONS: Record<string, IoSpec> = {
   lock_file: { params: ["String", "Int"], ret: "Result<Int, String>" },
   unlock_file: { params: ["Int"], ret: "Unit" },
   make_dir: { params: ["String"], ret: "Unit" },
+  chmod_file: { params: ["String", "Int"], ret: "Result<Bool, String>" },
   list_dir: { params: ["String"], ret: "List<String>" },
   args: { params: [], ret: "List<String>" },
   env: { params: ["String"], ret: "String" },

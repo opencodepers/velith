@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Email, verification and reset · Velith</title>
+  <meta name="description" content="Email accounts in Velith v0.50.0: std/smtp with implicit TLS, STARTTLS and a file transport, email verification, password reset, change email, encrypted TOTP secrets, settings, tests and the honest list of what is still not covered (no bounce handling, no queue or retry daemon, single-process token store).">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to email and reset</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>email</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only" href="auth.html">Auth</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Email and reset sections">
+      <nav aria-label="Email and reset sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#settings"><span class="n" aria-hidden="true">02</span>Settings</a>
+        <a class="rail-btn" href="#smtp"><span class="n" aria-hidden="true">03</span>std/smtp client</a>
+        <a class="rail-btn" href="#transport"><span class="n" aria-hidden="true">04</span>TLS and file transport</a>
+        <a class="rail-btn" href="#verify"><span class="n" aria-hidden="true">05</span>Email verification</a>
+        <a class="rail-btn" href="#reset"><span class="n" aria-hidden="true">06</span>Password reset</a>
+        <a class="rail-btn" href="#change"><span class="n" aria-hidden="true">07</span>Change email</a>
+        <a class="rail-btn" href="#secrets"><span class="n" aria-hidden="true">08</span>TOTP secrets at rest</a>
+        <a class="rail-btn" href="#protected"><span class="n" aria-hidden="true">09</span>Protected now vs not</a>
+        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">10</span>What is still not</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">11</span>Tests</a>
+        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">12</span>Accounts and auth</a>
+        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">13</span>Deploy guide</a>
+      </nav>
+      <div class="rail-foot">
+        <code>std/smtp</code> TLS mail client and file transport; <code>std/tls_client</code> STARTTLS and implicit TLS; <code>std/crypto</code> AES-256-GCM and SHA-256; <code>std/io::chmod_file</code> mode 600 key file. Chat routes for verification, reset and change email.<br>
+        Losing the TOTP key locks out 2FA enrolment; there is no bounce handling, queue or retry daemon, and the token store is single-process memory. Read <a href="#not">what is still not</a> before exposing mail.<br>
+        <a href="auth.html">Accounts and auth</a> · <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="ws.html">WebSockets</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Email, verification and reset · v0.50.0</p>
+      <h1 class="display">A real <em>account</em> story.</h1>
+      <p class="lead">v0.50 closes the account loop: <code>std/smtp</code> sends real mail over implicit TLS (port 465) or STARTTLS (port 587) with the shipped CA bundle, full certificate and hostname checks and a file transport for development and tests. The chat server collects a validated, lowercased email at signup, marks accounts unverified until a single-use 24-hour link is confirmed by a CSRF-protected POST (so a mail scanner cannot consume it), adds <code>/forgot</code> and <code>/reset</code> with generic answers and 60-minute single-use tokens that revoke every older session and rotate the CSRF token, and lets signed-in users request a new address that only takes effect after verification at that new address. TOTP secrets leave <code>users.json</code> in plaintext: they are now AES-256-GCM encrypted under a separate mode-600 key file, with the account name as AAD and automatic migration of plaintext secrets on load. What is still not covered is listed plainly below and in the table.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/smtp.vel">stdlib/smtp.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_smtp.mjs">scripts/test_smtp.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_email.mjs">scripts/test_email.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/26-email-accounts-smtp.md">spec chapter 26</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">The email account loop</span>
+          <span class="meta">signup → verify → forgot → reset → login</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Sign up:</strong> the signup form asks for username, email and password. The email is trimmed, validated and stored lowercased; it is never shown to other users. New accounts start unverified, can log in, and see a clear “Verify your email.” state on <code>/account</code> with a resend form and a change-email form.</li>
+          <li><strong>Verify:</strong> after signup (or a resend) the server issues a 24-hour random token, stores only its SHA-256 hash in memory, and mails <code>&lt;base&gt;/verify-email?token=…</code>. Opening the link only renders a confirm page with a hidden token and a CSRF-protected POST form; a mail scanner that fetches the link cannot mark the address verified. The POST marks the account verified and consumes the token.</li>
+          <li><strong>Forgot and reset:</strong> <code>/forgot</code> always answers with the same generic message whether the username exists or not, sends no mail for unknown users, and obeys the shared file-backed rate limits. A reset token is single use, valid for 60 minutes, stored only as a SHA-256 hash and bound to the account and address. Using it requires the same password rules as signup, hashes the new password with Argon2id, destroys every existing session for that user and gives the browser a fresh guest session and CSRF token.</li>
+          <li><strong>Change email:</strong> a signed-in user enters a new address. The old address stays active, verification is cleared, and a 24-hour link goes only to the new address. Confirming that link moves the new address into place; the pending state cannot be used to log in or recover until it is verified.</li>
+          <li><strong>Encrypted TOTP secrets:</strong> TOTP secrets in <code>users.json</code> were plaintext in v0.49; v0.50 encrypts them with AES-256-GCM under a 32-byte key in a separate mode-600 file (<code>&lt;data&gt;/totp.key</code> by default), uses the account name as AAD, and migrates plaintext secrets on load.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="settings" aria-labelledby="settings-title">
+        <div class="tool-head">
+          <span class="label" id="settings-title">Chat server settings</span>
+          <span class="meta">flags and environment variables</span>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>Setting</th><th>Flag / environment variable</th><th>Default</th></tr></thead>
+            <tbody>
+              <tr><td data-label="Setting"><strong>Mail transport</strong></td><td data-label="Flag / environment variable"><code>--mail-transport file|smtp</code> / <code>VELITH_MAIL_TRANSPORT</code></td><td data-label="Default"><code>file</code>; switches to <code>smtp</code> when a host is set</td></tr>
+              <tr><td data-label="Setting"><strong>Mail file</strong></td><td data-label="Flag / environment variable"><code>--mail-file &lt;path&gt;</code> / <code>VELITH_MAIL_FILE</code></td><td data-label="Default"><code>&lt;data&gt;/mail.log</code></td></tr>
+              <tr><td data-label="Setting"><strong>SMTP host</strong></td><td data-label="Flag / environment variable"><code>--smtp-host &lt;host&gt;</code> / <code>VELITH_SMTP_HOST</code></td><td data-label="Default">empty (file transport)</td></tr>
+              <tr><td data-label="Setting"><strong>SMTP port</strong></td><td data-label="Flag / environment variable"><code>--smtp-port &lt;port&gt;</code> / <code>VELITH_SMTP_PORT</code></td><td data-label="Default">465 for implicit TLS, otherwise 587</td></tr>
+              <tr><td data-label="Setting"><strong>SMTP security</strong></td><td data-label="Flag / environment variable"><code>--smtp-security implicit|starttls</code> / <code>VELITH_SMTP_SECURITY</code></td><td data-label="Default">implicit when port is 465, otherwise STARTTLS</td></tr>
+              <tr><td data-label="Setting"><strong>SMTP username</strong></td><td data-label="Flag / environment variable"><code>--smtp-user &lt;name&gt;</code> / <code>VELITH_SMTP_USER</code></td><td data-label="Default">empty (no AUTH)</td></tr>
+              <tr><td data-label="Setting"><strong>SMTP password</strong></td><td data-label="Flag / environment variable"><code>--smtp-password &lt;secret&gt;</code> / <code>VELITH_SMTP_PASSWORD</code></td><td data-label="Default">empty; never logged</td></tr>
+              <tr><td data-label="Setting"><strong>From address</strong></td><td data-label="Flag / environment variable"><code>--smtp-from &lt;address&gt;</code> / <code>VELITH_SMTP_FROM</code></td><td data-label="Default"><code>no-reply@velith.local</code></td></tr>
+              <tr><td data-label="Setting"><strong>TLS server name</strong></td><td data-label="Flag / environment variable"><code>--smtp-server-name &lt;name&gt;</code> / <code>VELITH_SMTP_SERVER_NAME</code></td><td data-label="Default">the SMTP host</td></tr>
+              <tr><td data-label="Setting"><strong>Extra trust store</strong></td><td data-label="Flag / environment variable"><code>--smtp-trust &lt;pem&gt;</code> / <code>VELITH_SMTP_TRUST</code></td><td data-label="Default">empty (shipped CA bundle only)</td></tr>
+              <tr><td data-label="Setting"><strong>SMTP timeout</strong></td><td data-label="Flag / environment variable"><code>--smtp-timeout-ms &lt;ms&gt;</code> / <code>VELITH_SMTP_TIMEOUT_MS</code></td><td data-label="Default">10000 ms</td></tr>
+              <tr><td data-label="Setting"><strong>Allow plaintext</strong></td><td data-label="Flag / environment variable"><code>--smtp-allow-insecure</code> / <code>VELITH_SMTP_INSECURE=1</code></td><td data-label="Default">off; plaintext mail delivery is refused</td></tr>
+              <tr><td data-label="Setting"><strong>Public base URL</strong></td><td data-label="Flag / environment variable"><code>--base-url &lt;url&gt;</code> / <code>VELITH_BASE_URL</code></td><td data-label="Default">built from the request Host and scheme</td></tr>
+              <tr><td data-label="Setting"><strong>TOTP key file</strong></td><td data-label="Flag / environment variable"><code>--totp-key &lt;path&gt;</code> / <code>VELITH_TOTP_KEY</code></td><td data-label="Default"><code>&lt;data&gt;/totp.key</code>, generated mode 600 on first run</td></tr>
+              <tr><td data-label="Setting"><strong>Token lifetimes</strong></td><td data-label="Flag / environment variable">fixed in the chat server</td><td data-label="Default">verification 24 h, reset 60 min, single use</td></tr>
+              <tr><td data-label="Setting"><strong>Rate limits</strong></td><td data-label="Flag / environment variable">shared <code>&lt;data&gt;/ratelimit.json</code></td><td data-label="Default">forgot 5/15 min per IP and user; resend 5 IP / 3 user per 15 min; email change 5/15 min per IP</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="code-block"><code># Development and tests: no mail account, messages go to a file
+velith run examples/chat-server/main.vel --data ./chat-data \
+  --mail-transport file --mail-file ./chat-data/mail.log \
+  --base-url http://127.0.0.1:8787
+
+# Real mail over STARTTLS (port 587)
+velith run examples/chat-server/main.vel --data ./chat-data \
+  --smtp-host smtp.example.com --smtp-port 587 --smtp-security starttls \
+  --smtp-user "no-reply@example.com" --smtp-password "$SMTP_PASSWORD" \
+  --smtp-from "no-reply@example.com" --base-url https://chat.example.com
+
+# Real mail over implicit TLS (port 465)
+velith run examples/chat-server/main.vel --data ./chat-data \
+  --smtp-host smtp.example.com --smtp-port 465 --smtp-security implicit \
+  --smtp-user "no-reply@example.com" --smtp-password "$SMTP_PASSWORD" \
+  --smtp-from "no-reply@example.com" --base-url https://chat.example.com</code></div>
+        <p class="app-hint">Keep <code>--smtp-password</code> out of shell history and process listings: put it in <code>VELITH_SMTP_PASSWORD</code> or a service manager secret. The password, tokens and mail bodies are never logged.</p>
+      </section>
+
+      <section class="tool-card" id="smtp" aria-labelledby="smtp-title">
+        <div class="tool-head">
+          <span class="label" id="smtp-title">std/smtp client and message builder</span>
+          <span class="meta">native only · Wasm E0401</span>
+        </div>
+        <div class="code-block"><code>import std::smtp
+
+let cfg = smtp::smtp_config_default("no-reply@example.com")
+    .with_host("smtp.example.com")
+    .with_port(587)
+    .with_security("starttls")
+    .with_username("no-reply@example.com")
+    .with_password(secret)
+
+let msg = smtp::message("no-reply@example.com", "alice@example.com", "Verify your email", text)?
+let result = smtp::smtp_send(cfg, msg)
+if !result.ok {
+    // result.error.kind: connect | tls | auth | recipient | protocol | timeout
+    // result.error.transient tells 4xx from permanent 5xx
+    print(smtp::smtp_error_text(result.error))
+}</code></div>
+        <ul class="app-notes">
+          <li><strong>Protocol:</strong> reads the 220 greeting, sends EHLO and parses the capability lines, upgrades with STARTTLS when asked, authenticates with AUTH PLAIN (and LOGIN when offered), then MAIL FROM, RCPT TO, DATA and QUIT. Reply codes are parsed as multiline SMTP replies; timeouts apply to every read and write.</li>
+          <li><strong>Message builder:</strong> <code>smtp::message(from, to, subject, text)</code> builds headers <code>From</code>, <code>To</code>, <code>Subject</code>, <code>Date</code>, <code>Message-ID</code>, <code>MIME-Version: 1.0</code> and <code>Content-Type: text/plain; charset=utf-8</code>, uses CRLF line endings, dot-stuffs body lines that start with <code>.</code> and refuses any <code>\r</code> or <code>\n</code> in a header value (header injection is an error, not silent stripping).</li>
+          <li><strong>Typed errors:</strong> <code>SmtpError { kind, code, transient, message }</code> separates connect and timeout failures, TLS and certificate failures, authentication refusals, rejected recipients, protocol errors and transient 4xx versus permanent 5xx replies, with <code>smtp_error_text</code> for a readable line.</li>
+          <li><strong>TLS:</strong> both implicit TLS and STARTTLS use the existing <code>std/tls_client</code> with the shipped CA bundle, full chain verification and hostname matching against the configured server name. Plaintext delivery is refused unless <code>allow_insecure</code> is explicitly set.</li>
+          <li><strong>Wasm:</strong> mail is native only. A Wasm build that calls <code>smtp::smtp_send</code> fails with <strong>E0401</strong> naming the native-only call and explaining that mail needs the native runtime.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="transport" aria-labelledby="transport-title">
+        <div class="tool-head">
+          <span class="label" id="transport-title">Transports and certificate checks</span>
+          <span class="meta">TLS 465 · STARTTLS 587 · file for tests</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Implicit TLS (port 465):</strong> the TCP connection is wrapped in TLS before any SMTP bytes are exchanged; the greeting is read inside TLS.</li>
+          <li><strong>STARTTLS (port 587):</strong> the client reads the greeting, sends EHLO, requires STARTTLS in the capability list, upgrades the existing socket with <code>tls_client::tls_client_upgrade(fd, opts)</code>, then sends EHLO again inside TLS before AUTH and MAIL FROM. A server that does not offer STARTTLS is refused, not silently used in plaintext.</li>
+          <li><strong>Certificate and hostname:</strong> the server certificate chain is validated against the shipped CA bundle (plus an optional extra trust PEM), the hostname in the certificate must match the configured server name, and expired or mismatched certificates fail with a typed TLS error. <code>test:smtp</code> runs a real local Node SMTP server with a test certificate for both implicit TLS and STARTTLS, plus AUTH accept and reject, dot-stuffed body, refused header injection and transient 4xx retry reporting.</li>
+          <li><strong>File transport:</strong> <code>transport = "file"</code> appends the built message bytes to <code>file_path</code> between <code>--- velith smtp file message ---</code> separators instead of connecting anywhere. This is the default for local development and is what <code>test:email</code> uses to run the complete account cycle offline.</li>
+          <li><strong>No plaintext fallback:</strong> <code>allow_insecure</code> exists only for an explicitly chosen local test server; the default is false and every production example sets TLS.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="verify" aria-labelledby="verify-title">
+        <div class="tool-head">
+          <span class="label" id="verify-title">Email verification and change email</span>
+          <span class="meta">24 h · single use · SHA-256 at rest</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>What is stored:</strong> <code>users.json</code> v5 adds <code>email</code>, <code>email_verified</code> and <code>pending_email</code>. The email is validated, trimmed and lowercased; other users never see it in chat, admin or account pages. Existing accounts from v0.49 load with empty email and unverified state.</li>
+          <li><strong>Token:</strong> 32 random bytes (43-char base64url), stored only as a SHA-256 hash together with the kind (<code>verify</code> or <code>reset</code>), username, target email and expiry. Issuing a new token revokes the previous token of the same kind for that user. The raw token exists only in the mail body and the confirm form, never in logs or <code>users.json</code>.</li>
+          <li><strong>Confirm page, not a consuming GET:</strong> <code>GET /verify-email?token=…</code> looks up the token without consuming it and renders a confirm page with a hidden <code>token</code> field and a CSRF-protected <code>POST /verify-email</code>. A mail scanner or link preview that follows the GET changes nothing; only the POST with the browser’s session CSRF token marks the address verified and consumes the token.</li>
+          <li><strong>Change email:</strong> <code>POST /account/email</code> (signed in, CSRF) validates the new address, stores it in <code>pending_email</code>, sets <code>email_verified = false</code>, keeping the old address until the new one is confirmed. This invalidates the old verification. The mail goes only to the new address and uses the same confirm page and POST. <code>POST /account/email/resend</code> issues a fresh verification token for the pending address when one exists, otherwise for the current address.</li>
+          <li><strong>Resend limits:</strong> shared file-backed limits allow 5 resends per 15 minutes per IP and 3 per 15 minutes per user; the fourth user resend gets <code>429</code> with <code>Retry-After</code>.</li>
+          <li><strong>Masked logs:</strong> mail lines log only a masked address such as <code>a***@example.com</code>, for example <code>chat: verification email sent to a***@example.com user=alice</code>, <code>chat: email verified user=alice</code>, <code>chat: email change verification sent to a***@example.com user=alice</code>. Tokens, passwords and mail bodies never appear in logs.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="reset" aria-labelledby="reset-title">
+        <div class="tool-head">
+          <span class="label" id="reset-title">Password reset</span>
+          <span class="meta">60 min · generic answer · revokes sessions</span>
+        </div>
+        <div class="code-block"><code>GET  /forgot             username form with CSRF token
+POST /forgot             always: "If that username has an account with an email,
+                         a reset link is on its way. Check your inbox."
+GET  /reset?token=...    new-password form (or 400 invalid/expired)
+POST /reset              CSRF + token + new_password + confirm_password
+                         -> Argon2id, password rules as signup, all other sessions revoked,
+                            fresh guest session cookie and rotated CSRF token</code></div>
+        <ul class="app-notes">
+          <li><strong>No account enumeration:</strong> known username and unknown username return the same status, body and timing shape; unknown usernames send no mail and log only <code>chat: password reset requested for unknown username</code>. A user with no email on file is treated the same way in the response.</li>
+          <li><strong>Shared limits:</strong> <code>/forgot</code> uses the shared <code>ratelimit.json</code> store with 5 attempts per 15 minutes per IP and 5 per 15 minutes per username; over the limit returns <code>429</code> with <code>Retry-After</code>.</li>
+          <li><strong>Reset token:</strong> single use, expires after 60 minutes, stored only as SHA-256 hash and bound to the account and email address. Issuing a new reset link revokes the previous one; a failed validation attempt does not consume the token.</li>
+          <li><strong>New password:</strong> must pass the same 8–128 character rule as signup and match confirmation, then is hashed with Argon2id at the current default cost. Wrong CSRF gets 403, short or mismatched passwords get 400 with no change.</li>
+          <li><strong>Session revocation and CSRF rotation:</strong> a successful reset destroys every session for that account (including the current browser’s old session) and gives the browser a fresh anonymous session with a new CSRF token. Old cookies are immediately guests; the old password no longer logs in and the new password does. The used link is refused a second time even with a fresh CSRF token.</li>
+          <li><strong>Logs:</strong> <code>chat: password reset requested for alice</code> (masked address where mail is sent) and <code>chat: password reset completed user=alice sessions_revoked=N</code>; no password, token or mail body.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="change" aria-labelledby="change-title">
+        <div class="tool-head">
+          <span class="label" id="change-title">Changing the address safely</span>
+          <span class="meta">verify the new mailbox first</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Old address stays until proof:</strong> requesting <code>alice.new@example.com</code> sets <code>pending_email</code> and clears <code>email_verified</code>; <code>email</code> remains the old address until the new link is confirmed, so a typo or an attacker with a live session cannot silently take over the recovery address.</li>
+          <li><strong>Old verification is invalidated:</strong> any earlier verification token becomes useless for the new state; the account reads as unverified on <code>/account</code> and shows the pending address and the resend form.</li>
+          <li><strong>Confirm at the new address:</strong> only <code>POST /verify-email</code> with the token sent to the new address moves <code>pending_email</code> into <code>email</code>, clears <code>pending_email</code> and sets <code>email_verified = true</code>. Password reset then targets the new verified address.</li>
+          <li><strong>Rate limit:</strong> <code>POST /account/email</code> is limited to 5 requests per 15 minutes per IP through the shared store, and requires a signed-in session plus CSRF token.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="secrets" aria-labelledby="secrets-title">
+        <div class="tool-head">
+          <span class="label" id="secrets-title">TOTP secrets encrypted at rest</span>
+          <span class="meta">AES-256-GCM · separate mode-600 key</span>
+        </div>
+        <div class="code-block"><code>users.json:  "totp_secret": "enc:v1:&lt;base64(nonce(12) || ciphertext || tag(16))&gt;"
+key file:    &lt;data&gt;/totp.key  (32 random bytes as 64 hex chars + newline, mode 0600)
+AAD:         the account name bytes (for example "alice")
+migration:   plaintext secrets are encrypted on load and users.json is rewritten</code></div>
+        <ul class="app-notes">
+          <li><strong>Format and key:</strong> TOTP secrets (enabled and pending) are encrypted with AES-256-GCM using a fresh 12-byte nonce per value; the account name is the AAD, so copying a ciphertext to another account fails authentication. The 32-byte key is generated on first run from the runtime CSPRNG into <code>&lt;data&gt;/totp.key</code> (or <code>--totp-key</code> / <code>VELITH_TOTP_KEY</code>), created mode 600 via <code>io::chmod_file</code>, and never logged. Startup logs only the key path and <code>totp secrets encrypted at rest</code>.</li>
+          <li><strong>Migration on load:</strong> any plaintext <code>totp_secret</code> or <code>totp_pending</code> read from an older <code>users.json</code> is encrypted in place and the file is saved atomically; the log says <code>migrated N plaintext TOTP secret(s) to encrypted form</code> without any secret. <code>test:2fa</code> deletes the key, plants a plaintext secret, restarts the server, and checks the new mode-600 key, the encrypted value, decryption with the new key and account AAD, and that the plaintext is gone.</li>
+          <li><strong>Back up the key with users.json:</strong> a backup of <code>users.json</code> without <code>totp.key</code> cannot decrypt TOTP secrets. Back up both together in the same encrypted place, with the key file still mode 600 and not world-readable. Treat the key as a secret: anyone with both files can compute current codes.</li>
+          <li><strong>Rotate the key:</strong> stop the server, make a backup of <code>users.json</code> and <code>totp.key</code>, decrypt each <code>enc:v1:</code> value with the old key and account AAD, re-encrypt with a new 32-byte key, write the new key file mode 600, and start the server. There is no automatic rotation command yet; a wrong or mismatched key makes 2FA decryption fail closed and logs an error without the secret.</li>
+          <li><strong>Losing the key locks out 2FA enrolment:</strong> if <code>totp.key</code> is lost, TOTP secrets for enabled accounts cannot be decrypted, so those accounts cannot complete the second login step with codes or disable 2FA with a code. Recovery codes still work for login and disable where they were issued, and password reset does not remove 2FA. Keep the key backed up; there is no admin key-recovery or forced 2FA reset yet.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="protected" aria-labelledby="protected-title">
+        <div class="tool-head">
+          <span class="label" id="protected-title">What is protected now, what is still not</span>
+          <span class="meta">plain table · v0.50.0</span>
+        </div>
+        <div class="table-wrap stack-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>Area</th><th>Protected now (v0.50.0)</th><th>Still not</th></tr></thead>
+            <tbody>
+              <tr><td data-label="Area"><strong>Mail delivery</strong></td><td data-label="Protected now (v0.50.0)"><code>std/smtp</code> speaks SMTP over implicit TLS (465) or STARTTLS (587) using the shipped CA bundle, full certificate and hostname checks; plaintext refuses unless <code>allow_insecure</code> is set explicitly. Greeting, EHLO capabilities, STARTTLS upgrade, AUTH PLAIN/LOGIN, MAIL/RCPT/DATA/QUIT, dot-stuffing, CRLF, multiline replies, timeouts, typed transient 4xx and permanent 5xx errors; header injection is refused; message builder adds From/To/Subject/Date/Message-ID/MIME-Version/Content-Type UTF-8 text; a file transport covers offline tests.</td><td data-label="Still not">No bounce handling (no DSN parsing, no bounce mailbox, no suppression list); no DKIM or SPF setup beyond this note: configure SPF, DKIM and DMARC at your DNS and mail provider, Velith neither signs mail nor checks DNS; no queue, retry or background delivery daemon (a 4xx is returned to the caller, not retried later).</td></tr>
+              <tr><td data-label="Area"><strong>Email verification</strong></td><td data-label="Protected now (v0.50.0)">Signup collects a validated lowercased email never shown to other users; accounts start unverified but can log in and see a clear verify state. 24-hour single-use random token stored only as SHA-256 hash, bound to account and target email; GET renders a CSRF-protected confirm POST so a mail scanner cannot consume the token; POST marks verified. A new email must be verified at the new address before it takes effect and invalidates the old verification. Resend limited to 5/15 min per IP and 3/15 min per user.</td><td data-label="Still not">Single-process in-memory token store (tokens are lost on restart and are not shared across processes); an unverified account can still log in and use the chat; no expiry reminder email; no email change cooldown beyond the IP limit; a compromised mailbox can confirm an address.</td></tr>
+              <tr><td data-label="Area"><strong>Password reset</strong></td><td data-label="Protected now (v0.50.0)"><code>/forgot</code> always gives the same generic answer (no account enumeration) and respects shared limits: 5/15 min per IP and per username. Single-use 60-minute token stored only as SHA-256 hash, bound to account and email. New password uses signup rules and Argon2id; success revokes every other session and rotates the session cookie and CSRF token; CSRF and token reuse are refused.</td><td data-label="Still not">Anyone who controls the mailbox can reset the password and take over the account; no reset notification to the old address; no "sessions active" listing after reset; in-memory tokens are lost on restart; no admin-initiated reset; users without an email on file cannot reset.</td></tr>
+              <tr><td data-label="Area"><strong>TOTP secrets at rest</strong></td><td data-label="Protected now (v0.50.0)">AES-256-GCM with a fresh nonce per secret under a separate 32-byte key file (default <code>&lt;data&gt;/totp.key</code>, mode 600, generated on first run, never logged); account name as AAD binds ciphertext to the account; plaintext secrets from older files are encrypted on load. Logs contain neither key nor secrets. Losing the key fails closed with no secret in logs.</td><td data-label="Still not">The key sits on the same server as <code>users.json</code>: anyone who steals both files can decrypt secrets and compute codes. Losing the key locks out 2FA for enabled accounts (recovery codes still work where held; no admin reset); no automatic key rotation command, no HSM/KMS integration, no per-account key.</td></tr>
+              <tr><td data-label="Area"><strong>Logs and secrets</strong></td><td data-label="Protected now (v0.50.0)">Mail logs use masked addresses such as <code>a***@example.com</code>; tokens, passwords, SMTP passwords, mail bodies and the TOTP key never appear in stdout/stderr logs. Tokens are stored only as SHA-256 hashes; raw tokens exist only in the sent message and the confirm/reset form.</td><td data-label="Still not">The file-transport mail file and any real mailbox contain the raw links and bodies, so protect that file as a secret; SMTP debug transcripts returned to callers can contain message content; no log redaction for a future custom debug line.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="app-hint">Honest limits that remain: <strong>no bounce handling, no DKIM/SPF advice beyond a note, no queue or retry daemon, a single-process in-memory token store, and losing the TOTP key locks out 2FA.</strong> They are still missing, not hidden behind the table.</p>
+      </section>
+
+      <section class="tool-card" id="not" aria-labelledby="not-title">
+        <div class="tool-head">
+          <span class="label" id="not-title">What is still not protected or built</span>
+          <span class="meta">honest gaps</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>No bounce handling:</strong> a rejected or later-bounced address is not tracked, retried or suppressed. The SMTP client reports the immediate reply, and nothing else follows up. A bad address simply gets no mail.</li>
+          <li><strong>No DKIM or SPF advice beyond this note:</strong> Velith does not sign outbound mail and does not query DNS. For real delivery configure SPF, DKIM and DMARC at your DNS and SMTP provider; otherwise receivers may spam-folder or reject the verification and reset links. The built-in client is an SMTP submission client, not a mail transfer agent.</li>
+          <li><strong>No queue or retry daemon:</strong> sending is synchronous inside the request handler. A transient 4xx from the server is surfaced as a typed transient error and logged as a failed send; there is no persistent outbox, exponential retry, or background worker. If the SMTP server is down, the user has to request a resend.</li>
+          <li><strong>Single-process token store:</strong> verification and reset tokens live in the chat server’s memory (<code>ChatState.email_tokens</code>). Restarting the process drops all pending tokens (links stop working; request a new one), and two processes sharing one data directory do not share tokens. Write them in the log only as masked addresses; the file transport writes raw links to the mail file, which must be protected like a mailbox.</li>
+          <li><strong>Losing the TOTP key locks out 2FA:</strong> the key file is the only way to decrypt TOTP secrets. Back it up with <code>users.json</code>. If it is lost, enabled accounts cannot verify codes or disable 2FA with a code; recovery codes still work where the user has them, and there is no admin reset or key escrow.</li>
+          <li><strong>Remaining account limits:</strong> no passkeys/WebAuthn, no device/session listing, no breach-password check, no admin 2FA reset, no appeal flow and no audit trail beyond log lines. A stolen session cookie works until logout or expiry; a stolen <code>users.json</code> without the key file does not reveal TOTP secrets, but still allows offline Argon2id password guessing, and weak or reused passwords still fall.</li>
+          <li><strong>Not an email inbox:</strong> Velith sends mail; it does not receive, parse or display it. The file transport is a development and test sink, not a mail server.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests and real output</span>
+          <span class="meta">local servers, no external account</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><code>npm --prefix compiler run test:smtp</code> — 57 checks.</strong> <code>scripts/test_smtp.mjs</code> starts a real local Node SMTP server with a generated test certificate: implicit TLS and STARTTLS upgrade, AUTH PLAIN accepted and rejected, rejected recipient with typed permanent error, transient 4xx marked retryable, dot-stuffed body, refused header injection, CRLF/message headers, timeouts and the file transport. Also verifies Wasm returns E0401 with a clear native-only message.</li>
+          <li><strong><code>npm --prefix compiler run test:email</code> — 83 checks.</strong> Real chat server binary with file transport: signup 200 (email stored lowercased, unverified, users.json v5, no plaintext password or token), verification GET 200 does not consume, POST without CSRF 403, POST with CSRF 200 verified and single use; change email pending only, old verification invalidated, new address verified at the new address; resend 429 on the fourth attempt with Retry-After; forgot generic for known and unknown usernames, sixth attempt 429; reset GET/POST, wrong CSRF 403, short/mismatched password 400, Argon2id record, old session revoked, fresh guest cookie and CSRF rotation, token single use, old password 401, new password 303 login; logs contain no token/password/full address and show masked addresses; TOTP key file mode 600 and not logged. Captured summary: <code>email: 83 checks; cycle signup 200 -&gt; verify GET 200 -&gt; verify POST 200 -&gt; change email 200 -&gt; forgot 200 -&gt; reset GET 200 -&gt; reset POST 200 -&gt; login 303 with file transport; enumeration, CSRF, single-use tokens, rate limits, masked logs and mode-600 key verified</code>. The real captured run is in <code>examples/chat-server/email-transcript.txt</code>.</li>
+          <li><strong><code>npm --prefix compiler run test:2fa</code> — 74 checks.</strong> Enrol, two-step login, replay refusal, single-use recovery, two-proof disable, shared lockout, masked logs, AES-256-GCM decryption with the key file and account AAD, wrong-AAD refusal, plaintext rejected in users.json, and migration of a planted plaintext secret on restart with a regenerated mode-600 key.</li>
+          <li><strong>Updated suites:</strong> <code>test:auth</code> 205 checks (signup now sends an email), <code>test:security</code> 271 checks (headers on the new token pages, users.json v5), <code>test:persist</code> 42, <code>test:ws</code> 51. <code>test_smtp</code> and <code>test_email</code> run in <code>npm test</code>.</li>
+          <li><strong>Docs check:</strong> <code>node scripts/check_site.mjs</code> covers the settings table and the protected-vs-not table on this page with the shared table rules, and both were checked at 390 px with <code>scrollWidth === clientWidth</code> and viewed as cards.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith docs · prose that runs</span>
+        <span><a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="auth.html">Accounts and auth</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
