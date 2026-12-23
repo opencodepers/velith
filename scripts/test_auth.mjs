@@ -781,7 +781,7 @@ try {
   check(signupForm.status === 200 && (signupForm.res.headers.get("content-type") || "").includes("text/html"), "GET /signup serves HTML");
   check(/^velith_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/.test(signupForm.res.headers.getSetCookie()[0] || ""), "GET /signup starts an anonymous form session cookie");
   check(signupForm.csrf.length === 43 && signupForm.html.includes('name="csrf_token" value="' + signupForm.csrf + '"'), "signup form has a 43-char hidden CSRF field from the session");
-  check(signupForm.html.includes('action="/signup"') && signupForm.html.includes("chat-state.json") && signupForm.html.includes("users.json") && signupForm.html.includes("sessions.json"), "signup page names storage files");
+  check(signupForm.html.includes('action="/signup"') && signupForm.html.includes("chat-log.jsonl") && signupForm.html.includes("chat-state.json") && signupForm.html.includes("users.json") && signupForm.html.includes("sessions.json"), "signup page names storage files");
   check(signupForm.html.includes("3 to 20 characters") && signupForm.html.includes('maxlength="20"'), "signup page states the tightened 3-20 username rule");
   check(signupForm.html.includes("SameSite=Lax is a second layer, not the same thing as the token"), "signup page plainly separates CSRF tokens from SameSite");
   const loginForm = await getForm(base, "/login", clientIp);
@@ -1018,8 +1018,13 @@ try {
   check(!usersAfterDelete.memberships.some((m) => m.username === "deluser"), "deleted account memberships are removed");
   const sessionsAfterDelete = JSON.parse(readFileSync(sessionsPath, "utf8"));
   check(!sessionsAfterDelete.sessions.some((s) => s.username === "deluser"), "deleted account sessions are removed from sessions.json");
-  const chatSavedAfterDelete = JSON.parse(readFileSync(path.join(dataDir, "chat-state.json"), "utf8"));
-  check(!chatSavedAfterDelete.history.some((m) => m.from === "deluser" || m.text === "delete me please"), "deleted account messages are removed from saved history");
+  const authLog = readFileSync(path.join(dataDir, "chat-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const authLive = [];
+  for (const r of authLog) {
+    if (r.type === "message") authLive.push(r);
+    else if (r.type === "delete") { const at = authLive.findIndex((m) => m.seq === Number(r.text)); if (at >= 0) authLive.splice(at, 1); }
+  }
+  check(authLog.some((r) => r.type === "delete" && r.user === "deluser") && !authLive.some((m) => m.user === "deluser" || m.text === "delete me please"), "deleted account messages are remove records in the chat log");
   check((await fetch(base + "/", { headers: { cookie: delCookie2.pair } }).then((r) => r.text())).includes("Reading as guest (read only)"), "second session of deleted account is logged out");
   const delLogin = await loginUser(base, "deluser", "delete-password-1", "198.51.100.42");
   check(delLogin.res.status === 401, "deleted account can no longer log in");

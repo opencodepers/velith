@@ -27,6 +27,7 @@ export const IO_FUNCTIONS: Record<string, IoSpec> = {
   read_line: { params: [], ret: "String" },
   print: { params: ["String"], ret: "Unit" },
   eprintln: { params: ["String"], ret: "Unit" },
+  process_id: { params: [], ret: "Int" },
 };
 
 export const IO_FUNCTION_ORDER = Object.keys(IO_FUNCTIONS);

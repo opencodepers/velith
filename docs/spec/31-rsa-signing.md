@@ -113,5 +113,7 @@ for a 2048-bit private operation in the native build on the test machine);
 PSS uses a deterministic salt rather than a random one; SHA-1 and RSA keys
 under 2048 bits are refused; RSA key generation is external except for local
 `velith cert --key rsa`; no real mail provider was tested; there is no remote
-audit anchor, no SMS recovery, the chat remains single-process, and there is
-no HTTP/2.
+audit anchor, no SMS recovery, the chat is multi-process only on one host
+with the chapter 32 limits (ordering only by log seq, no presence beyond bus
+files, no automatic log rotation, no shared storage across hosts), and there
+is no HTTP/2.

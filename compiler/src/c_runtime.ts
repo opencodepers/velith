@@ -2387,6 +2387,10 @@ static bool vel_io_try_chmod_file(const char* path, int64_t mode, const char** e
     return true;
 }
 
+static int64_t vel_io_process_id(void) {
+    return (int64_t)getpid();
+}
+
 static bool vel_io_try_lock_file(const char* path, int64_t timeout_ms, int64_t* out_fd, const char** err) {
     int fd = open(path, O_RDWR | O_CREAT, 0644);
     if (fd < 0) {

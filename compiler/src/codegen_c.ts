@@ -1743,6 +1743,8 @@ class CFunction {
             this.emit(`vel_io_eprintln(${a[0]!.c});`);
             this.dropAll(a);
             return { c: "((void)0)", type: "Unit" };
+          case "process_id":
+            return this.primTemp("Int", "vel_io_process_id()");
           default:
             throw new Error(`internal error: unknown io op ${e.op}`);
         }

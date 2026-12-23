@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> Status: early development (v0.55.0, Phase 1 complete, Phase 2 tooling
+> Status: early development (v0.56.0, Phase 1 complete, Phase 2 tooling
 > started, Phase 5 maths and AI started). The language core
 > works: functions, nested functions, `let`/`var`, `if`/`else` and `if`
 > expressions, `while`, `for`, `Int`, `Float`, `Bool`, `String`, `Unit`,
@@ -523,8 +523,9 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.55.0)
+## What works today (v0.56.0)
 
+- Multi-process chat, shared log and file bus (v0.56.0): the chat server's authority is now the append-only `<data>/chat-log.jsonl` (one JSON record per line with `seq`, `room`, `user`, `text`, `time`, `type`; `message`, `delete`, `room`, `name`). Every append takes `chat-log.jsonl.lock` with `io::lock_file`, reads the maximum `seq` under the lock, assigns the next `seq` and appends one complete line, so two processes never interleave or lose a line. Start replays the log into each room's last 200 messages in `seq` order; a `delete` record removes a message on replay, and admin delete / account delete append delete records instead of rewriting a snapshot. A legacy `chat-state.json` is imported once if no log exists (message ids become `seq`). Cross-process fan-out uses `<data>/chat-bus/`: one locked `proc-<pid>.json` per process (`pid`, `started`, `rooms`) whose held `flock` is the liveness signal (dead files are pruned), and per-room `room-<hex>.log` files of newline JSON records with `origin`. A 20 ms `on_tick` in the existing serve loop tails each room from its cursor, skips own records, applies remote messages/deletes, and skips and logs corrupt lines; no new threads and no Redis. Bounds: 64 process files, 256 room files, and 65536 bytes per room bus file (compacted to the newest lines under 32768 bytes plus the new record when full), so one slow reader cannot grow a bus file without limit. `/healthz` adds `pid` (new native `io::process_id()`), `started_at`, `seq_read`, `connections`, `bus_enabled`, `bus_lock_healthy` and `bus_lock`; if another process holds the bus lock past the 50 ms probe, `status` becomes `degraded` and `bus_lock` names the timeout. `scripts/test_cluster.mjs` (`npm run test:cluster`, in `npm test`, **33 checks**) starts two real processes on two ports against one `--data` directory: login on A accepted by a socket on B, cross-process message latency measured **21 ms maximum** locally (under 100 ms), a **20-message concurrent burst** from both processes delivered complete in **40 ms** with **20 unique seqs** and zero corrupt lines, SIGKILL keeps B serving and prunes A's bus file, restart replays history, a corrupt bus line is skipped and logged, 40 large messages keep the room bus file at or below 65536 bytes, and a held bus lock makes health `degraded` then recover. `test_persist` is now **43 checks** (log records, append-only 205 messages, replay cap 200), `test_security` 271, `test_auth` 205, `test_ops` 122. Docs updated in `docs/chat.html`, `docs/deploy.html` (nginx sticky vs non-sticky, why no Redis, what it cannot do), `docs/auth.html`, `docs/ws.html`; spec chapter 32 + mirror; DECISIONS D-0103, D-0104; version 0.56.0. Honest limits: message order is guaranteed only by the log `seq` (live frames do not carry it), presence is only local members plus the bus process files, no removal of the log's growth over time beyond rotation (no built-in automatic rotation), and the bus is a single-machine design, not shared storage across hosts (no NFS, no multi-host clustering). A killed process drops only its own sockets and clients reconnect and replay history.
 - WebSockets and the production server (v0.44.0, v0.48.0): `stdlib/ws.vel`
   (`std/ws`) implements RFC 6455 in Velith, shared by server and client:
   SHA-1/base64 accept, version 13 only, `Connection`/`Upgrade` validation,
@@ -552,9 +553,11 @@ title, then done items. Ids are 1-based and move down after `remove`.
   playground has a `ws` preset that says it needs a local server.
   `examples/chat-server/main.vel` serves the UI at `/`, JSON `/healthz`
   (`status`, `connections`, `rooms`, `messages`, `persisted`) and `/ws`
-  (rooms, names, last 200 messages per room persisted to
-  `<data>/chat-state.json` with `--data <dir>` or `VELITH_CHAT_DATA`, default
-  `.velith-chat`, atomic `.tmp` + rename, loaded on start, optional TLS).
+  (rooms and the last 200 messages per room replayed from the append-only
+  `<data>/chat-log.jsonl` with `--data <dir>` or `VELITH_CHAT_DATA`, default
+  `.velith-chat`, locked appends, legacy `chat-state.json` imported once,
+  optional TLS; multiple processes on one host share the log and fan out
+  through `<data>/chat-bus/`).
   `demos/chat.vel` compiles to `docs/chat.html` with rooms, name entry,
   messages, status, reconnect, keyboard send and an honest cannot-connect
   state; it says plainly that history survives a restart and where it is
@@ -564,11 +567,13 @@ title, then done items. Ids are 1-based and move down after `remove`.
   failures, Origin allowed/refused/absent/allowlist, `/healthz` plain and
   HTTPS, and the slow-client scenario: three clients, one paused reader,
   23 x 128 KiB fills, healthy broadcast in **23 ms / 23 ms** (asserted
-  < 100 ms) and slow peer close `1008`. `scripts/test_persist.mjs`
-  (`npm run test:persist`, in `npm test`, **26 checks**) kills the real chat
-  server with `SIGKILL` and restarts it on the same `--data` directory:
-  restart load **2 ms**, kill-to-verified **197 ms**, restored **5 rooms and
-  203 messages**, bulk room capped at the last 200 and no `.tmp` left.
+  < 100 ms) and slow peer close `1008`.   `scripts/test_persist.mjs`
+  (`npm run test:persist`, in `npm test`, **43 checks**) kills the real chat
+  server with `SIGKILL` and restarts it on the same `--data` directory: checks
+  `chat-log.jsonl` records, the append-only log keeping all 205 bulk messages,
+  replay capping each room at the last 200, restored accounts/sessions/rooms
+  and no `.tmp` left. `scripts/test_cluster.mjs` adds 33 checks with two real
+  processes sharing one data directory.
   `docs/ws.html` and `docs/deploy.html` are the rail pages; the deploy story
   ships real `deploy/nginx/velith-chat.conf`, `deploy/systemd/velith-chat.service`
   and `deploy/Dockerfile` files with a captured transcript
@@ -576,10 +581,12 @@ title, then done items. Ids are 1-based and move down after `remove`.
   server plus curl and a wss client; nginx, systemd and Docker rows are marked
   UNVERIFIED because those tools are absent in the capture environment.
   Limits: nginx/Docker/systemd unverified here, Origin checking is not
-  authentication (absent Origin is allowed), one process owns one state file,
+  authentication (absent Origin is allowed), multi-process chat works on one
+  host only (ordering only by log `seq`, presence only local plus bus process
+  files, no automatic log rotation, no shared storage across hosts or NFS),
   no permessage-deflate, no HTTP/2 or HTTP/3, no SSE, single-threaded poll
-  loop with the shared 64-connection cap, one subprotocol only, and
-  self-signed certificates are local only.
+  loop per process with the shared 64-connection cap, one subprotocol only,
+  and self-signed certificates are local only.
 - RSA signing, stale-docs guard and RSA DKIM/certificates (v0.55.0): `std/sig` gains `rsa_sign_pkcs1_v1_5` with SHA-256/384/512 digest info prefixes and `rsa_sign_pss` with SHA-256 and salt 32, using the existing Montgomery exponentiation, and parses PKCS#8 and PKCS#1 (`RSAPRIVATEKEY`) RSA keys from PEM, refusing keys under 2048 bits and moduli that do not match the private key; RSA key generation in Velith is deliberately not added (use OpenSSL or another tool; `velith cert --key rsa` generates RSA only for local certificates). `scripts/test_rsasign.mjs` (79 checks) proves published/known-answer vectors, round trips through `std/sig` verifiers and Node `crypto.verify`, byte-for-byte PKCS#1 agreement with Node `crypto.sign`, flipped-byte failures, refusals and RSA certificates accepted by Node TLS. `std/dkim` selects `a=rsa-sha256` when the configured key is RSA and keeps `ed25519-sha256` as the default; the pure-Velith verifier accepts both. `velith cert --key rsa` / `--type rsa` makes an RSA 2048 certificate chain; `std/tls_server` signs RSA-PSS SHA-256 CertificateVerify and a Node TLS 1.3 client accepts it. `docs/email.html` Deliverability now states RSA is supported, key generation is external and no real provider was tested. Stale v0.52..v0.54 claims on `ops.html`, `email.html`, `auth.html`, `signatures.html`, `tls.html`, `crypto.html`, `https-server.html` and spec chapters were rewritten to honest current limits, and `check_site` now fails on a short exact forbidden-phrase list (`held during SMTP`, `no DKIM signing`, `no suppression list`, `no passkeys` outside Wasm context, `audit log is not tamper-evident` outside the truncation caveat) naming the page and phrase. Spec chapter 31 + mirror, DECISIONS D-0099..D-0102, CHANGELOG, PROGRESS, TASKS and `compiler/tests/v055.test.ts`; `scripts/test_dkim.mjs` 140 checks, `scripts/test_email.mjs` 92 checks, `scripts/test_tls_server.mjs` 77 checks. Honest limits: RSA signing in pure Velith is not constant-time or side-channel hardened, PSS uses a deterministic salt, RSA key generation is external, no real mail provider was tested, no remote audit anchor, no SMS recovery, single-process chat, no HTTP/2.
 - DKIM signing and suppression (v0.54.0): pure-Velith `std/dkim` signs outgoing mail with ed25519-sha256 (RFC 6376/8463), `c=relaxed/relaxed`, fixed `h=from:to:subject:date:message-id` plus `content-type` when present, relaxed body canonicalization with empty-body and trailing-CRLF rules; `velith dkim-key --domain <domain> [--selector velith] [--out dir]` writes a mode-600 PKCS#8 Ed25519 key and prints the DNS TXT `v=DKIM1; k=ed25519; p=<base64>` (bare 32-byte key); chat flags `--dkim-key`, `--dkim-domain`, `--dkim-selector` (and `VELITH_DKIM_*`) sign every outgoing message through `smtp_send_dkim` and fail closed on a missing, unreadable or wrong-type key with one failed job, masked log and `dkim_sign_failed` audit; pure-Velith verifier `dkim_verify_message` used only by tests; locked `<data>/suppression.json` records permanent SMTP 5xx and permanent DSNs (4xx never suppresses), skips future sends and drops queued jobs with reason `suppressed`, logs/audits masked addresses, and admins view/clear entries at `/admin/suppression` (CSRF, audited); `docs/email.html` Deliverability section has exact DKIM/SPF/DMARC DNS records, commands and an UNVERIFIED no-real-provider note; `scripts/test_dkim.mjs` (124 checks) plus `scripts/test_email.mjs` (89 checks), spec chapter 30, DECISIONS D-0094..D-0098. Honest limits: no RSA DKIM, no BIMI, no ARC, no DMARC report parsing, suppression local to one data directory, audit chain local with no remote anchor.
 - Passkeys, audit hash chain and email-change warning (v0.53.0): pure-Velith strict CBOR decoder `std/cbor` and ES256 P-256 WebAuthn verifier `std/webauthn` with typed errors (attestation `none`, origin/RP ID/challenge/flags/signature/counter rules, synced passkey 0+0 allowed, other algorithms refused); passkeys stored public-only in locked atomic `<data>/passkeys.json`; 32-byte single-use 5-minute challenges stored as hashes in `tokens.json` bound to account and ceremony; `/account/passkeys` list/register-options/register-finish/delete with CSRF, Origin, verified email and recent 15-minute session; passwordless `/login/passkey` with typed username or usernameless and a "Use a passkey instead" button on the 2FA step; `/passkey.js` progressive enhancement with plain fallback; last-passkey deletion warns clearly; audit `audit.jsonl` entries now carry `prev` and `hash` = SHA-256 over the canonical entry without `hash`, rotation keeps the chain from `.1`, and new `velith audit-verify [--data <dir>]` reports the first broken link or tampered entry with exit 1; `/admin/audit` states the chain and the honest limit (local, tail truncation not detectable); email change enqueues a warning mail to the old address naming the new address with no tokens or secrets; `scripts/test_passkeys.mjs` (157 checks), spec chapter 29, docs `auth.html`/`ops.html`/`email.html`. Honest limits: ES256 only, no attestation/AAGUID checks, counter rule is not clone detection, audit tail truncation not detectable, no email recovery beyond password/verified email.

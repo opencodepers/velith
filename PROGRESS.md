@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.55.0).
+Last update: 2026-12-23 (v0.56.0).
 
 ## Current phase
 
@@ -132,6 +132,47 @@ version labels on every page.
 
 ## Done
 
+### v0.56.0: Multi-process chat, shared log and file bus
+
+- **Append-only chat history.** `<data>/chat-log.jsonl` is the authority; each
+  line has `seq`, `room`, `user`, `text`, `time` and `type` (`message`,
+  `delete`, `room`, `name`). Appends take `chat-log.jsonl.lock`, read the
+  maximum `seq` under the lock, assign `max + 1`, and append one line; two
+  processes never interleave or lose a message. Start replays the log to each
+  room's last 200 messages ordered by `seq`; delete is a record replayed as a
+  removal; corrupt lines are skipped and logged. `chat-state.json` is imported
+  once when no log exists, preserving old message ids as `seq`.
+- **Cross-process bus.** `<data>/chat-bus/` has one locked `proc-<pid>.json`
+  per process (`pid`, `started`, `rooms`) whose held `flock` is the liveness
+  signal (dead files pruned) and per-room `room-<hex>.log` newline records
+  with `origin`. A 20 ms tick in the existing serve loop tails each room from
+  its offset (and resets on first-seq/size change after compaction); own
+  origin is skipped; remote messages/deletes update local history and local
+  sockets. Caps: 64 process files, 256 room files, 65536 bytes per room file
+  (compacted to the newest lines under 32768 bytes plus the new record when
+  full). No new threads, no Redis, no dependencies.
+- **Health.** New native `std/io::process_id()`; `/healthz` adds `pid`,
+  `started_at`, `seq_read`, `bus_enabled`, `bus_lock_healthy` and `bus_lock`.
+  A 50 ms probe of `chat-bus/bus.lock` reports `status: degraded` with the
+  lock timeout text when another process holds it too long, then recovers.
+- **Tests.** New `scripts/test_cluster.mjs` (`test:cluster`, in `npm test`)
+  **33 checks** with two real processes: latency max **21 ms**, concurrent
+  10+10 burst **20/20** messages in **40 ms** with 20 unique seqs and no
+  corrupt lines, SIGKILL pruning/restart, corrupt bus and log line skips,
+  65536-byte bus cap (max seen 48120 bytes), health degraded/recovered, login
+  on A and socket on B. `test_persist` **43 checks** (`chat-log.jsonl`,
+  append-only 205, replay cap 200); `test_security` 271; `test_auth` 205;
+  `test_ops` 122.
+- **Docs and tracking.** `docs/chat.html`, `docs/deploy.html` (sticky vs
+  non-sticky nginx, why no Redis, what still cannot be done), `docs/auth.html`,
+  `docs/ws.html`; spec chapters 22/23/24/27/31 notes and new chapter 32 +
+  mirror; README/CHANGELOG/TASKS/DECISIONS D-0103, D-0104; version 0.56.0.
+  Honest limits: order only by log `seq` (live frames carry no `seq`), no
+  distributed presence beyond bus files, no removal of log growth beyond
+  rotation (no built-in automatic rotation), bus is single-machine only (no
+  NFS or shared storage across hosts); remote audit anchor, SMS recovery and
+  HTTP/2 remain absent.
+
 ### v0.55.0: RSA signing, RSA DKIM/certificates and stale-docs guard
 
 - **RSA signing in std/sig.** `rsa_sign_pkcs1_v1_5` (SHA-256/384/512 digest
@@ -165,7 +206,8 @@ version labels on every page.
   Honest limits: pure-Velith RSA is not side-channel hardened, PSS salt is
   deterministic, RSA key generation is external, no real-provider send was
   tested, audit chain has no remote anchor, no SMS recovery, single-process
-  chat, no HTTP/2.
+  chat (superseded in v0.56: one-host multi-process chat with chapter 32
+  limits), no HTTP/2.
 
 ### v0.54.0: DKIM signing, verifier, suppression and deliverability
 
