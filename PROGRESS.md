@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.49.0).
+Last update: 2026-12-22 (v0.50.0).
 
 ## Current phase
 
@@ -131,6 +131,61 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.50.0: Email accounts, std/smtp and encrypted TOTP secrets
+
+- **std/smtp (native only).** `stdlib/smtp.vel` adds a real SMTP submission
+  client: implicit TLS (465) and STARTTLS (587) on `std/tls_client` with the
+  shipped CA bundle, full certificate and hostname checks, refusing plaintext
+  unless `allow_insecure` is set. Greeting, EHLO capability parsing,
+  STARTTLS via `tls_client_upgrade`, AUTH PLAIN/LOGIN, MAIL FROM/RCPT TO/DATA/
+  QUIT, dot-stuffing, CRLF, multiline replies, timeouts and typed
+  `SmtpError { kind, code, transient, message }` (connect/timeout, TLS, auth,
+  rejected recipient, protocol, transient 4xx vs permanent 5xx). The message
+  builder adds From/To/Subject/Date/Message-ID/MIME-Version/Content-Type
+  text/plain charset=utf-8 and refuses `\r`/`\n` in headers. A file transport
+  records mail for development and tests. Wasm gives E0401 with a clear
+  native-only message. `io::chmod_file` added for mode-600 key files.
+- **Email verification, reset and change email.** `users.json` v5 adds
+  `email`, `email_verified`, `pending_email`; signup validates and lowercases
+  the email, starts unverified, and mails a 24 h single-use token stored only
+  as SHA-256 and bound to account+email. GET `/verify-email` renders a
+  CSRF-protected confirm page without consuming; POST marks verified and
+  consumes. Resend and change email (`POST /account/email`, pending only,
+  invalidates old verification, new address must be verified before it takes
+  effect) are rate limited. `/forgot` always answers generically (no
+  enumeration, shared limits); reset tokens last 60 min, are hashed at rest
+  and single use, require signup password rules + Argon2id, revoke every other
+  session and rotate the CSRF cookie. Logs show masked addresses only and
+  never tokens, passwords or mail bodies.
+- **TOTP secrets encrypted at rest.** AES-256-GCM with `enc:v1:` format,
+  fresh nonce, account name as AAD, under a separate `<data>/totp.key` (32
+  random bytes hex, mode 600, generated on first run, never logged). Plaintext
+  secrets migrate on load and users.json is rewritten. Docs cover key backup,
+  rotation and the honest key-loss lockout.
+- **Tests.** `scripts/test_smtp.mjs` 57 checks with a local Node TLS/STARTTLS
+  SMTP server; `scripts/test_email.mjs` 83 checks with real chat server and
+  file transport (signup -> verify -> change email -> forgot -> reset ->
+  login, CSRF, enumeration, single-use, rate limits, masked logs, key mode);
+  `scripts/test_2fa.mjs` extended to 74 checks (AES-256-GCM/AAD/wrong AAD,
+  migration after restart); `test_auth` 205, `test_security` 271 (new token
+  pages headers, users.json v5), `test_persist` 42, `test_ws` 51;
+  `compiler/tests/v050.test.ts`. Real cycle output is captured in
+  `examples/chat-server/email-transcript.txt`. Full sweep: TypeScript 349,
+  crypto 207, tls 181, sig 321, x509 313, tls_client 252, https 14,
+  tls_server 66, serve 127, ws 51, persist 42, auth 205, security 271,
+  argon2 32, totp 39, 2fa 74, smtp 57, email 83, lsp 75, http 99;
+  `check_site` 2454 across 32 pages + 11 redirect stubs, `check_demos` 1190,
+  `fmt:check` 100 files, lint 0 errors (113 warnings), `tsc` clean. Chromium
+  390 px checks: all 10 table pages had `scrollWidth === clientWidth` (375);
+  email settings table 296 px (48/48 labels), email protected table 311 px
+  (15/15), auth table 311 px (21/21); screenshots viewed.
+- **Docs and release.** `docs/email.html` in the rail design with settings
+  and protected-vs-not tables, `docs/auth.html` updates, spec chapter 26 and
+  mirror, spec README rows, DECISIONS D-0076/D-0077/D-0078, README,
+  CHANGELOG, TASKS; version 0.50.0. Honest limits: no bounce handling, no
+  DKIM/SPF advice beyond a note, no queue or retry daemon, single-process
+  in-memory token store, and losing the TOTP key locks out 2FA.
 
 ### v0.49.0: Argon2id, TOTP two-factor auth and readable docs tables
 

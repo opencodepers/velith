@@ -1711,6 +1711,16 @@ class CFunction {
             this.emit(`vel_io_make_dir(${a[0]!.c});`);
             this.dropAll(a);
             return { c: "((void)0)", type: "Unit" };
+          case "chmod_file": {
+            const errv = this.temp();
+            this.emit(`const char* ${errv} = NULL;`);
+            const found = this.temp();
+            this.emit(`bool ${found} = vel_io_try_chmod_file(${a[0]!.c}, ${a[1]!.c}, &${errv});`);
+            this.dropAll(a);
+            const res = this.zeroTemp(e.type);
+            this.emit(`if (${found}) { ${res.c} = vel_make_${e.type}_Ok(true); } else { ${res.c} = vel_make_${e.type}_Err(${errv}); }`);
+            return res;
+          }
           case "list_dir": {
             const res = this.ownedTemp(e.type, `vel_io_list_dir(${a[0]!.c})`);
             this.dropAll(a);

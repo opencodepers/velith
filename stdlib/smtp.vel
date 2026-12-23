@@ -1,0 +1,1311 @@
+// std/smtp: SMTP client and message builder (v0.50). Native builds only.
+//
+// Transports:
+//   transport = "smtp"  real SMTP over implicit TLS ("implicit", port 465
+//                      style), STARTTLS ("starttls", port 587 style), or plain
+//                      TCP only when allow_insecure is true.
+//   transport = "file"  append the built message to file_path; no network.
+//
+// TLS uses std/tls_client with the shipped CA bundle (or trust_path PEM):
+// full certificate chain, hostname and validity checks, TLS 1.3 only. There is
+// no silent downgrade. Errors are typed SmtpError values with a stable kind:
+// config, insecure, connect, timeout, tls, protocol, header, auth, recipient,
+// transient (4xx, transient=true), permanent (5xx), io.
+//
+// AUTH secrets are never put in errors or transcript lines. On Wasm the
+// native io/net/tls_client calls give the compiler E0401 error.
+import std::crypto as c
+import std::io as io
+import std::net as net
+import std::time as time
+import std::tls_client as tc
+
+struct SmtpError {
+    kind: String,
+    code: Int,
+    transient: Bool,
+    message: String,
+}
+
+struct SmtpConfig {
+    transport: String,
+    host: String,
+    port: Int,
+    security: String,
+    username: String,
+    password: String,
+    from: String,
+    server_name: String,
+    trust_path: String,
+    timeout_ms: Int,
+    allow_insecure: Bool,
+    file_path: String,
+}
+
+struct SmtpMessage {
+    from: String,
+    to: String,
+    subject: String,
+    text: String,
+    message_id: String,
+    date: String,
+}
+
+struct SmtpResult {
+    transport: String,
+    accepted: List<String>,
+    reply: String,
+    transcript: String,
+    message: String,
+}
+
+struct SmtpReply {
+    code: Int,
+    lines: List<String>,
+}
+
+fn smtp_set_at(xs: List<Int>, i: Int, v: Int) {
+    remove_at(xs, i)
+    insert(xs, i, v)
+}
+
+struct SmtpStream {
+    fd: List<Int>,
+    conns: List<tc::TlsClientConnection>,
+    buf: List<Int>,
+    timeout_ms: Int,
+    transcript: List<String>,
+}
+
+fn smtp_err(kind: String, code: Int, transient: Bool, message: String) -> SmtpError {
+    return SmtpError { kind: kind, code: code, transient: transient, message: message }
+}
+
+/// Stable one-line text for logs and tests: "smtp: <kind> (code <code>): <message>".
+fn smtp_error_text(e: SmtpError) -> String {
+    return "smtp: " + e.kind + " (code " + from_int(e.code) + "): " + e.message
+}
+
+fn smtp_config_default(
+    host: String,
+    port: Int,
+    security: String,
+    username: String,
+    password: String,
+    from: String,
+) -> SmtpConfig {
+    return SmtpConfig {
+        transport: "smtp",
+        host: host,
+        port: port,
+        security: security,
+        username: username,
+        password: password,
+        from: from,
+        server_name: "",
+        trust_path: "",
+        timeout_ms: 10000,
+        allow_insecure: false,
+        file_path: "",
+    }
+}
+
+fn smtp_has_crlf(text: String) -> Bool {
+    var i = 0
+    while i < len(text) {
+        let code = byte_at(text, i)
+        if code == 13 || code == 10 {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn smtp_header_value(value: String, name: String) -> Result<String, SmtpError> {
+    if smtp_has_crlf(value) {
+        return Result::Err(
+            smtp_err("header", 0, false, "header injection refused: " + name + " contains CR or LF"),
+        )
+    }
+    return Result::Ok(value)
+}
+
+fn smtp_address_value(value: String, name: String) -> Result<String, SmtpError> {
+    let trimmed = trim(value)
+    if len(trimmed) == 0 {
+        return Result::Err(smtp_err("header", 0, false, name + " is empty"))
+    }
+    if smtp_has_crlf(trimmed) {
+        return Result::Err(
+            smtp_err("header", 0, false, "header injection refused: " + name + " contains CR or LF"),
+        )
+    }
+    return Result::Ok(trimmed)
+}
+
+fn smtp_domain_of(address: String) -> String {
+    var at = -1
+    var i = 0
+    while i < len(address) {
+        if byte_at(address, i) == 64 {
+            at = i
+        }
+        i = i + 1
+    }
+    if at < 0 || at + 1 >= len(address) {
+        return "localhost"
+    }
+    let domain = trim(slice(address, at + 1, len(address)))
+    if len(domain) == 0 || smtp_has_crlf(domain) {
+        return "localhost"
+    }
+    return domain
+}
+
+fn smtp_weekday_name(index: Int) -> String {
+    let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    if index < 0 || index > 6 {
+        return "Thu"
+    }
+    return names[index]
+}
+
+fn smtp_month_name(month: Int) -> String {
+    let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    if month < 1 || month > 12 {
+        return "Jan"
+    }
+    return names[month - 1]
+}
+
+/// RFC 5322 date in UTC for the current clock: "Tue, 22 Dec 2026 23:00:00 +0000".
+fn smtp_date_now() -> String {
+    let secs = time::now_secs
+    var days = secs / 86400
+    var rem = secs % 86400
+    if rem < 0 {
+        rem = rem + 86400
+        days = days - 1
+    }
+    let (year, month, day) = time::date_from_days(days)
+    let hour = rem / 3600
+    let minute = rem % 3600 / 60
+    let second = rem % 60
+    let week = time::weekday(days)
+    return smtp_weekday_name(week) + ", " + time::pad2(day) + " " + smtp_month_name(month) + " " +
+        time::pad_left(year, 4) +
+        " " +
+        time::pad2(hour) +
+        ":" +
+        time::pad2(minute) +
+        ":" +
+        time::pad2(second) +
+        " +0000"
+}
+
+fn smtp_message_id_for(from: String) -> String {
+    let domain = smtp_domain_of(from)
+    let bytes = c::random_bytes(12)
+    var hex = ""
+    if bytes.is_ok() {
+        hex = c::hex_encode(bytes.unwrap_or([]))
+    } else {
+        hex = c::hex_encode([time::now_secs % 256, time::now_ms % 256])
+    }
+    return "<" + hex + "@" + domain + ">"
+}
+
+fn smtp_normalize_body(text: String) -> String {
+    var out = ""
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        if ch == "\r" {
+            if i + 1 < len(text) && char_at(text, i + 1) == "\n" {
+                i = i + 1
+            }
+            out = out + "\r\n"
+        } else if ch == "\n" {
+            out = out + "\r\n"
+        } else {
+            out = out + ch
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Build a text/plain UTF-8 message with CRLF line endings. Rejects CR or LF
+/// in any header value (from, to, subject, date or Message-ID). Returns the
+/// full message ending in CRLF. Dot-stuffing happens in smtp_send.
+fn smtp_build_message(msg: SmtpMessage) -> Result<String, SmtpError> {
+    let from = smtp_address_value(msg.from, "From")?
+    let to = smtp_address_value(msg.to, "To")?
+    let subject = smtp_header_value(msg.subject, "Subject")?
+    var date = msg.date
+    if len(date) == 0 {
+        date = smtp_date_now()
+    } else {
+        let checked_date = smtp_header_value(date, "Date")?
+        date = checked_date
+    }
+    var message_id = msg.message_id
+    if len(message_id) == 0 {
+        message_id = smtp_message_id_for(from)
+    } else {
+        let checked_id = smtp_header_value(message_id, "Message-ID")?
+        message_id = checked_id
+    }
+    let body = smtp_normalize_body(msg.text)
+    var message = "From: " + from + "\r\n" + "To: " + to + "\r\n" + "Subject: " + subject + "\r\n" +
+        "Date: " +
+        date +
+        "\r\n" +
+        "Message-ID: " +
+        message_id +
+        "\r\n" +
+        "MIME-Version: 1.0\r\n" +
+        "Content-Type: text/plain; charset=utf-8\r\n" +
+        "Content-Transfer-Encoding: 8bit\r\n" +
+        "\r\n" +
+        body
+    if len(message) < 2 || slice(message, len(message) - 2, len(message)) != "\r\n" {
+        message = message + "\r\n"
+    }
+    return Result::Ok(message)
+}
+
+fn smtp_default_bundle_path() -> Result<String, String> {
+    let from_env = trim(io::env("VELITH_CA_BUNDLE"))
+    if len(from_env) > 0 {
+        return Result::Ok(from_env)
+    }
+    let candidates = [
+        "stdlib/ca-bundle.pem",
+        "../stdlib/ca-bundle.pem",
+        "../../stdlib/ca-bundle.pem",
+    ]
+    var i = 0
+    while i < len(candidates) {
+        if io::file_exists(candidates[i]) {
+            return Result::Ok(candidates[i])
+        }
+        i = i + 1
+    }
+    let home = trim(io::env("HOME"))
+    if len(home) > 0 {
+        let installed = home + "/.velith/share/velith-0.50.0/stdlib/ca-bundle.pem"
+        if io::file_exists(installed) {
+            return Result::Ok(installed)
+        }
+    }
+    return Result::Err(
+        "smtp: default CA bundle not found (looked for stdlib/ca-bundle.pem); set VELITH_CA_BUNDLE or pass trust_path",
+    )
+}
+
+fn smtp_load_trust(config: SmtpConfig) -> Result<String, SmtpError> {
+    var path = trim(config.trust_path)
+    if len(path) == 0 {
+        let found = smtp_default_bundle_path()
+        if found.is_err() {
+            let message = match found {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return Result::Err(smtp_err("tls", 0, false, message))
+        }
+        path = match found {
+            Result::Ok(value) => value,
+            Result::Err(_) => "",
+        }
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let message = match read {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(
+            smtp_err("tls", 0, false, "cannot read trust store `" + path + "`: " + message),
+        )
+    }
+    let pem = match read {
+        Result::Ok(value) => value,
+        Result::Err(_) => "",
+    }
+    if len(trim(pem)) == 0 {
+        return Result::Err(smtp_err("tls", 0, false, "trust store `" + path + "` is empty"))
+    }
+    return Result::Ok(pem)
+}
+
+fn smtp_tls_options(config: SmtpConfig, pem: String) -> tc::TlsClientOptions {
+    let name = trim(config.server_name)
+    var server_name = name
+    if len(server_name) == 0 {
+        server_name = config.host
+    }
+    return tc::tls_client_options(
+        config.host,
+        config.port,
+        server_name,
+        pem,
+        [],
+        time::now_secs,
+        300,
+        config.timeout_ms,
+    )
+}
+
+fn smtp_socket_error(op: String, message: String) -> SmtpError {
+    let low = lower(message)
+    if contains(low, "timed out") {
+        return smtp_err("timeout", 0, true, op + ": " + message)
+    }
+    return smtp_err("protocol", 0, false, op + ": " + message)
+}
+
+fn smtp_close_stream(s: SmtpStream) {
+    if len(s.conns) > 0 {
+        let closed = tc::tls_client_close(s.conns[0])
+        if closed.is_err() {
+            // The socket may already be gone; closing is best effort here.
+        }
+    } else if s.fd[0] >= 0 {
+        let closed = net::close(s.fd[0])
+        if closed.is_err() {
+            // Best effort close.
+        }
+        smtp_set_at(s.fd, 0, -1)
+    }
+}
+
+fn smtp_fail_stream(s: SmtpStream, e: SmtpError) -> SmtpError {
+    smtp_close_stream(s)
+    return e
+}
+
+fn smtp_write_raw(s: SmtpStream, text: String) -> Result<Bool, SmtpError> {
+    if len(s.conns) > 0 {
+        let sent = tc::tls_client_send_text(s.conns[0], text)
+        if sent.is_err() {
+            let message = match sent {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return Result::Err(smtp_socket_error("smtp send", message))
+        }
+        return Result::Ok(true)
+    }
+    let bytes = c::bytes_from_string(text)
+    let written = net::write_all_bytes(s.fd[0], bytes)
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(smtp_socket_error("smtp send", message))
+    }
+    return Result::Ok(true)
+}
+
+fn smtp_command(s: SmtpStream, line: String, shown: String) -> Result<Bool, SmtpError> {
+    push(s.transcript, "C: " + shown)
+    return smtp_write_raw(s, line + "\r\n")
+}
+
+fn smtp_read_chunk(s: SmtpStream) -> Result<List<Int>, SmtpError> {
+    if len(s.conns) > 0 {
+        let chunk = tc::tls_client_read(s.conns[0])
+        if chunk.is_err() {
+            let message = match chunk {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return Result::Err(smtp_socket_error("smtp read", message))
+        }
+        return Result::Ok(chunk.unwrap_or([]))
+    }
+    let chunk = net::read_bytes(s.fd[0], 4096)
+    if chunk.is_err() {
+        let message = match chunk {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(smtp_socket_error("smtp read", message))
+    }
+    return Result::Ok(chunk.unwrap_or([]))
+}
+
+fn smtp_bytes_to_line(bytes: List<Int>) -> String {
+    var out = ""
+    var i = 0
+    while i < len(bytes) {
+        out = out + from_codepoint(bytes[i] % 256)
+        i = i + 1
+    }
+    return out
+}
+
+fn smtp_read_line(s: SmtpStream) -> Result<String, SmtpError> {
+    var nl = -1
+    var i = 0
+    while i < len(s.buf) {
+        if s.buf[i] == 10 && nl < 0 {
+            nl = i
+        }
+        i = i + 1
+    }
+    while nl < 0 {
+        if len(s.buf) > 70000 {
+            return Result::Err(smtp_err("protocol", 0, false, "SMTP reply line is too long"))
+        }
+        let chunk_res = smtp_read_chunk(s)
+        if chunk_res.is_err() {
+            return Result::Err(
+                match chunk_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "smtp read failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let chunk = chunk_res.unwrap_or([])
+        if len(chunk) == 0 {
+            return Result::Err(
+                smtp_err("protocol", 0, false, "connection closed before end of reply"),
+            )
+        }
+        var ci = 0
+        while ci < len(chunk) {
+            if chunk[ci] == 10 && nl < 0 {
+                nl = len(s.buf)
+            }
+            push(s.buf, chunk[ci] % 256)
+            ci = ci + 1
+        }
+    }
+    var stop = nl
+    if stop > 0 && s.buf[stop - 1] == 13 {
+        stop = stop - 1
+    }
+    var line_bytes: List<Int> = []
+    i = 0
+    while i < stop {
+        push(line_bytes, s.buf[i])
+        i = i + 1
+    }
+    var ri = 0
+    while ri <= nl {
+        remove_at(s.buf, 0)
+        ri = ri + 1
+    }
+    let line = smtp_bytes_to_line(line_bytes)
+    if len(line) > 8192 {
+        return Result::Err(smtp_err("protocol", 0, false, "SMTP reply line exceeds 8192 bytes"))
+    }
+    return Result::Ok(line)
+}
+
+fn smtp_digit(code: Int) -> Bool {
+    return code >= 48 && code <= 57
+}
+
+fn smtp_parse_reply_code(line: String) -> Int {
+    if len(line) < 3 {
+        return -1
+    }
+    if !smtp_digit(byte_at(line, 0)) || !smtp_digit(byte_at(line, 1)) ||
+        !smtp_digit(byte_at(line, 2)) {
+        return -1
+    }
+    let parsed = parse_int(slice(line, 0, 3))
+    if parsed.is_err() {
+        return -1
+    }
+    return parsed.unwrap_or(-1)
+}
+
+fn smtp_read_reply(s: SmtpStream) -> Result<SmtpReply, SmtpError> {
+    let first_res = smtp_read_line(s)
+    if first_res.is_err() {
+        return Result::Err(
+            match first_res {
+                Result::Ok(_) => smtp_err("protocol", 0, false, "smtp read failed"),
+                Result::Err(e) => e,
+            },
+        )
+    }
+    let first = first_res.unwrap_or("")
+    let code = smtp_parse_reply_code(first)
+    if code < 100 || code > 599 {
+        return Result::Err(smtp_err("protocol", 0, false, "malformed SMTP reply: " + first))
+    }
+    if len(first) < 4 || byte_at(first, 3) != 32 && byte_at(first, 3) != 45 {
+        return Result::Err(
+            smtp_err("protocol", code, false, "malformed SMTP reply separator: " + first),
+        )
+    }
+    var lines: List<String> = []
+    push(lines, trim(slice(first, 4, len(first))))
+    var more = byte_at(first, 3) == 45
+    while more {
+        let next_res = smtp_read_line(s)
+        if next_res.is_err() {
+            return Result::Err(
+                match next_res {
+                    Result::Ok(_) => smtp_err("protocol", code, false, "smtp read failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let next = next_res.unwrap_or("")
+        let next_code = smtp_parse_reply_code(next)
+        if next_code != code || len(next) < 4 || byte_at(next, 3) != 32 && byte_at(next, 3) != 45 {
+            return Result::Err(
+                smtp_err("protocol", code, false, "malformed multiline SMTP reply: " + next),
+            )
+        }
+        push(lines, trim(slice(next, 4, len(next))))
+        more = byte_at(next, 3) == 45
+    }
+    push(s.transcript, "S: " + from_int(code) + " " + smtp_last_line(lines))
+    return Result::Ok(SmtpReply { code: code, lines: lines })
+}
+
+fn smtp_last_line(lines: List<String>) -> String {
+    if len(lines) == 0 {
+        return ""
+    }
+    return lines[len(lines) - 1]
+}
+
+fn smtp_reply_text(reply: SmtpReply) -> String {
+    return from_int(reply.code) + " " + smtp_last_line(reply.lines)
+}
+
+fn smtp_expect(
+    s: SmtpStream,
+    reply: SmtpReply,
+    ok_a: Int,
+    ok_b: Int,
+    what: String,
+) -> Result<SmtpReply, SmtpError> {
+    if reply.code == ok_a || reply.code == ok_b {
+        return Result::Ok(reply)
+    }
+    let text = "SMTP " + what + ": " + smtp_reply_text(reply)
+    if reply.code >= 400 && reply.code < 500 {
+        return Result::Err(smtp_err("transient", reply.code, true, text))
+    }
+    if reply.code >= 500 && reply.code < 600 {
+        return Result::Err(smtp_err("permanent", reply.code, false, text))
+    }
+    return Result::Err(smtp_err("protocol", reply.code, false, text))
+}
+
+fn smtp_reply_has_cap(reply: SmtpReply, cap: String) -> Bool {
+    let want = lower(cap)
+    var i = 0
+    while i < len(reply.lines) {
+        let low = lower(trim(reply.lines[i]))
+        if low == want || starts_with(low, want + " ") {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn smtp_reply_has_auth(reply: SmtpReply, mechanism: String) -> Bool {
+    let want = lower(mechanism)
+    var i = 0
+    while i < len(reply.lines) {
+        let low = lower(trim(reply.lines[i]))
+        if starts_with(low, "auth ") || starts_with(low, "auth=") {
+            let rest = slice(low, 5, len(low))
+            let cleaned = replace(rest, "=", " ")
+            let parts = split(cleaned, " ")
+            var pi = 0
+            while pi < len(parts) {
+                if trim(parts[pi]) == want {
+                    return true
+                }
+                pi = pi + 1
+            }
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn smtp_ehlo(s: SmtpStream) -> Result<SmtpReply, SmtpError> {
+    let sent = smtp_command(s, "EHLO localhost", "EHLO localhost")
+    if sent.is_err() {
+        return Result::Err(
+            match sent {
+                Result::Ok(_) => smtp_err("protocol", 0, false, "EHLO send failed"),
+                Result::Err(e) => e,
+            },
+        )
+    }
+    let reply_res = smtp_read_reply(s)
+    if reply_res.is_err() {
+        return Result::Err(
+            match reply_res {
+                Result::Ok(_) => smtp_err("protocol", 0, false, "EHLO reply failed"),
+                Result::Err(e) => e,
+            },
+        )
+    }
+    let checked = smtp_expect(
+        s,
+        reply_res.unwrap_or(SmtpReply { code: 0, lines: [] }),
+        250,
+        250,
+        "EHLO",
+    )
+    if checked.is_err() {
+        return Result::Err(
+            match checked {
+                Result::Ok(_) => smtp_err("protocol", 0, false, "EHLO refused"),
+                Result::Err(e) => e,
+            },
+        )
+    }
+    return Result::Ok(checked.unwrap_or(SmtpReply { code: 250, lines: [] }))
+}
+
+fn smtp_auth(s: SmtpStream, config: SmtpConfig, caps: SmtpReply) -> Result<Bool, SmtpError> {
+    if len(config.username) == 0 && len(config.password) == 0 {
+        return Result::Ok(true)
+    }
+    let has_plain = smtp_reply_has_auth(caps, "PLAIN")
+    let has_login = smtp_reply_has_auth(caps, "LOGIN")
+    if has_plain {
+        var payload: List<Int> = [0]
+        let user_bytes = c::bytes_from_string(config.username)
+        let pass_bytes = c::bytes_from_string(config.password)
+        var i = 0
+        while i < len(user_bytes) {
+            push(payload, user_bytes[i] % 256)
+            i = i + 1
+        }
+        push(payload, 0)
+        i = 0
+        while i < len(pass_bytes) {
+            push(payload, pass_bytes[i] % 256)
+            i = i + 1
+        }
+        let encoded = c::base64_encode(payload)
+        let sent = smtp_command(s, "AUTH PLAIN " + encoded, "AUTH PLAIN [redacted]")
+        if sent.is_err() {
+            return Result::Err(
+                match sent {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH PLAIN send failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let reply_res = smtp_read_reply(s)
+        if reply_res.is_err() {
+            return Result::Err(
+                match reply_res {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH PLAIN reply failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let reply = reply_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+        if reply.code == 235 {
+            return Result::Ok(true)
+        }
+        return Result::Err(
+            smtp_err(
+                "auth",
+                reply.code,
+                reply.code >= 400 && reply.code < 500,
+                "SMTP AUTH PLAIN rejected: " + smtp_reply_text(reply),
+            ),
+        )
+    }
+    if has_login {
+        let sent = smtp_command(s, "AUTH LOGIN", "AUTH LOGIN")
+        if sent.is_err() {
+            return Result::Err(
+                match sent {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH LOGIN send failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let r1_res = smtp_read_reply(s)
+        if r1_res.is_err() {
+            return Result::Err(
+                match r1_res {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH LOGIN reply failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let r1 = r1_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+        if r1.code != 334 {
+            return Result::Err(
+                smtp_err(
+                    "auth",
+                    r1.code,
+                    r1.code >= 400 && r1.code < 500,
+                    "SMTP AUTH LOGIN not accepted: " + smtp_reply_text(r1),
+                ),
+            )
+        }
+        let user_b64 = c::base64_encode(c::bytes_from_string(config.username))
+        let u_sent = smtp_command(s, user_b64, "[redacted]")
+        if u_sent.is_err() {
+            return Result::Err(
+                match u_sent {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH LOGIN username send failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let r2_res = smtp_read_reply(s)
+        if r2_res.is_err() {
+            return Result::Err(
+                match r2_res {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH LOGIN username reply failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let r2 = r2_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+        if r2.code != 334 {
+            return Result::Err(
+                smtp_err(
+                    "auth",
+                    r2.code,
+                    r2.code >= 400 && r2.code < 500,
+                    "SMTP AUTH LOGIN username rejected: " + smtp_reply_text(r2),
+                ),
+            )
+        }
+        let pass_b64 = c::base64_encode(c::bytes_from_string(config.password))
+        let p_sent = smtp_command(s, pass_b64, "[redacted]")
+        if p_sent.is_err() {
+            return Result::Err(
+                match p_sent {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH LOGIN password send failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let r3_res = smtp_read_reply(s)
+        if r3_res.is_err() {
+            return Result::Err(
+                match r3_res {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH LOGIN password reply failed"),
+                    Result::Err(e) => e,
+                },
+            )
+        }
+        let r3 = r3_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+        if r3.code == 235 {
+            return Result::Ok(true)
+        }
+        return Result::Err(
+            smtp_err(
+                "auth",
+                r3.code,
+                r3.code >= 400 && r3.code < 500,
+                "SMTP AUTH LOGIN rejected: " + smtp_reply_text(r3),
+            ),
+        )
+    }
+    return Result::Err(
+        smtp_err("auth", 0, false, "server does not advertise AUTH PLAIN or AUTH LOGIN"),
+    )
+}
+
+fn smtp_dot_stuff(text: String) -> String {
+    var out = ""
+    var at_line_start = true
+    var i = 0
+    while i < len(text) {
+        let ch = char_at(text, i)
+        if at_line_start && ch == "." {
+            out = out + "."
+        }
+        out = out + ch
+        at_line_start = ch == "\n"
+        i = i + 1
+    }
+    return out
+}
+
+fn smtp_connect_network(
+    config: SmtpConfig,
+    built: String,
+    msg: SmtpMessage,
+) -> Result<SmtpResult, SmtpError> {
+    if config.port < 1 || config.port > 65535 {
+        return Result::Err(smtp_err("config", 0, false, "SMTP port must be between 1 and 65535"))
+    }
+    if config.timeout_ms < 1 || config.timeout_ms > 600000 {
+        return Result::Err(
+            smtp_err("config", 0, false, "SMTP timeout_ms must be between 1 and 600000"),
+        )
+    }
+    let security = lower(trim(config.security))
+    if security != "implicit" && security != "starttls" && security != "plain" {
+        return Result::Err(
+            smtp_err(
+                "config",
+                0,
+                false,
+                "security must be implicit, starttls or plain (got `" + config.security + "`)",
+            ),
+        )
+    }
+    if security == "plain" && !config.allow_insecure {
+        return Result::Err(
+            smtp_err(
+                "insecure",
+                0,
+                false,
+                "plaintext SMTP delivery refused; use implicit or starttls, or set allow_insecure explicitly",
+            ),
+        )
+    }
+    let pem = smtp_load_trust(config)?
+    let options = smtp_tls_options(config, pem)
+    var fd = -1
+    var conns: List<tc::TlsClientConnection> = []
+    if security == "implicit" {
+        let conn_res = tc::tls_client_connect(options)
+        if conn_res.is_err() {
+            let message = match conn_res {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            let low = lower(message)
+            if contains(low, "timed out") {
+                return Result::Err(smtp_err("timeout", 0, true, message))
+            }
+            if contains(low, "connect failed") {
+                return Result::Err(smtp_err("connect", 0, true, message))
+            }
+            return Result::Err(smtp_err("tls", 0, false, message))
+        }
+        push(conns, conn_res.unwrap())
+    } else {
+        let connect_res = net::connect_timeout(config.host, config.port, config.timeout_ms)
+        if connect_res.is_err() {
+            let message = match connect_res {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            if contains(lower(message), "timed out") {
+                return Result::Err(smtp_err("timeout", 0, true, message))
+            }
+            return Result::Err(smtp_err("connect", 0, true, message))
+        }
+        fd = connect_res.unwrap_or(-1)
+        let timeout_res = net::set_timeout(fd, config.timeout_ms)
+        if timeout_res.is_err() {
+            let ignored = net::close(fd)
+            let message = match timeout_res {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return Result::Err(smtp_err("connect", 0, true, "set_timeout failed: " + message))
+        }
+    }
+    let s = SmtpStream {
+        fd: [fd],
+        conns: conns,
+        buf: [],
+        timeout_ms: config.timeout_ms,
+        transcript: [],
+    }
+    let greeting_res = smtp_read_reply(s)
+    if greeting_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match greeting_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "greeting failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let greeting = greeting_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+    if greeting.code != 220 {
+        let fail = if greeting.code >= 400 && greeting.code < 500 {
+            smtp_err(
+                "transient",
+                greeting.code,
+                true,
+                "SMTP greeting: " + smtp_reply_text(greeting),
+            )
+        } else {
+            smtp_err(
+                "permanent",
+                greeting.code,
+                false,
+                "SMTP greeting: " + smtp_reply_text(greeting),
+            )
+        }
+        return Result::Err(smtp_fail_stream(s, fail))
+    }
+    let ehlo_res = smtp_ehlo(s)
+    if ehlo_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match ehlo_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "EHLO failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    var caps = ehlo_res.unwrap_or(SmtpReply { code: 250, lines: [] })
+    if security == "starttls" {
+        if !smtp_reply_has_cap(caps, "starttls") {
+            return Result::Err(
+                smtp_fail_stream(s, smtp_err("tls", 0, false, "server does not offer STARTTLS")),
+            )
+        }
+        let cmd = smtp_command(s, "STARTTLS", "STARTTLS")
+        if cmd.is_err() {
+            return Result::Err(
+                smtp_fail_stream(
+                    s,
+                    match cmd {
+                        Result::Ok(_) => smtp_err("tls", 0, false, "STARTTLS send failed"),
+                        Result::Err(e) => e,
+                    },
+                ),
+            )
+        }
+        let r_res = smtp_read_reply(s)
+        if r_res.is_err() {
+            return Result::Err(
+                smtp_fail_stream(
+                    s,
+                    match r_res {
+                        Result::Ok(_) => smtp_err("tls", 0, false, "STARTTLS reply failed"),
+                        Result::Err(e) => e,
+                    },
+                ),
+            )
+        }
+        let start_reply = r_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+        if start_reply.code != 220 {
+            let fail = smtp_err(
+                "tls",
+                start_reply.code,
+                false,
+                "STARTTLS refused: " + smtp_reply_text(start_reply),
+            )
+            return Result::Err(smtp_fail_stream(s, fail))
+        }
+        // Upgrade the existing TCP socket to TLS 1.3 with full certificate
+        // chain and hostname checks.
+        let plain_fd = s.fd[0]
+        let upgraded = tc::tls_client_upgrade(plain_fd, options)
+        if upgraded.is_err() {
+            let message = match upgraded {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            smtp_set_at(s.fd, 0, -1)
+            // tls_client_upgrade closes the fd on failure.
+            let kind = if contains(lower(message), "timed out") { "timeout" } else { "tls" }
+            return Result::Err(smtp_err(kind, 0, kind == "timeout", message))
+        }
+        smtp_set_at(s.fd, 0, -1)
+        push(s.conns, upgraded.unwrap())
+        let ehlo2_res = smtp_ehlo(s)
+        if ehlo2_res.is_err() {
+            return Result::Err(
+                smtp_fail_stream(
+                    s,
+                    match ehlo2_res {
+                        Result::Ok(_) => smtp_err("tls", 0, false, "EHLO after STARTTLS failed"),
+                        Result::Err(e) => e,
+                    },
+                ),
+            )
+        }
+        caps = ehlo2_res.unwrap_or(SmtpReply { code: 250, lines: [] })
+    }
+    let auth_res = smtp_auth(s, config, caps)
+    if auth_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match auth_res {
+                    Result::Ok(_) => smtp_err("auth", 0, false, "AUTH failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let mail_cmd = smtp_command(s, "MAIL FROM:<" + msg.from + ">", "MAIL FROM:<" + msg.from + ">")
+    if mail_cmd.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match mail_cmd {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "MAIL FROM send failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let mail_res = smtp_read_reply(s)
+    if mail_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match mail_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "MAIL FROM reply failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let mail_checked = smtp_expect(
+        s,
+        mail_res.unwrap_or(SmtpReply { code: 0, lines: [] }),
+        250,
+        250,
+        "MAIL FROM",
+    )
+    if mail_checked.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match mail_checked {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "MAIL FROM refused"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let rcpt_cmd = smtp_command(s, "RCPT TO:<" + msg.to + ">", "RCPT TO:<" + msg.to + ">")
+    if rcpt_cmd.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match rcpt_cmd {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "RCPT TO send failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let rcpt_res = smtp_read_reply(s)
+    if rcpt_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match rcpt_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "RCPT TO reply failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let rcpt = rcpt_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+    if rcpt.code != 250 && rcpt.code != 251 {
+        let fail = if rcpt.code >= 400 && rcpt.code < 500 {
+            smtp_err("transient", rcpt.code, true, "SMTP RCPT TO: " + smtp_reply_text(rcpt))
+        } else {
+            smtp_err("recipient", rcpt.code, false, "SMTP RCPT TO: " + smtp_reply_text(rcpt))
+        }
+        return Result::Err(smtp_fail_stream(s, fail))
+    }
+    let data_cmd = smtp_command(s, "DATA", "DATA")
+    if data_cmd.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match data_cmd {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "DATA send failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let data_res = smtp_read_reply(s)
+    if data_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match data_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "DATA reply failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let data_checked = smtp_expect(
+        s,
+        data_res.unwrap_or(SmtpReply { code: 0, lines: [] }),
+        354,
+        354,
+        "DATA",
+    )
+    if data_checked.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match data_checked {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "DATA refused"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    push(s.transcript, "C: [message data redacted]")
+    let stuffed = smtp_dot_stuff(built)
+    let body_sent = smtp_write_raw(s, stuffed + ".\r\n")
+    if body_sent.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match body_sent {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "message send failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let done_res = smtp_read_reply(s)
+    if done_res.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match done_res {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "DATA completion reply failed"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let done = done_res.unwrap_or(SmtpReply { code: 0, lines: [] })
+    let done_checked = smtp_expect(s, done, 250, 250, "DATA end")
+    if done_checked.is_err() {
+        return Result::Err(
+            smtp_fail_stream(
+                s,
+                match done_checked {
+                    Result::Ok(_) => smtp_err("protocol", 0, false, "message refused"),
+                    Result::Err(e) => e,
+                },
+            ),
+        )
+    }
+    let quit_cmd = smtp_command(s, "QUIT", "QUIT")
+    if quit_cmd.is_ok() {
+        let ignored_quit = smtp_read_reply(s)
+    }
+    smtp_close_stream(s)
+    return Result::Ok(
+        SmtpResult {
+            transport: "smtp",
+            accepted: [msg.to],
+            reply: smtp_reply_text(done),
+            transcript: smtp_transcript_text(s.transcript),
+            message: built,
+        },
+    )
+}
+
+fn smtp_transcript_text(lines: List<String>) -> String {
+    var out = ""
+    var i = 0
+    while i < len(lines) {
+        if i > 0 {
+            out = out + "\n"
+        }
+        out = out + lines[i]
+        i = i + 1
+    }
+    return out
+}
+
+fn smtp_file_send(
+    config: SmtpConfig,
+    built: String,
+    msg: SmtpMessage,
+) -> Result<SmtpResult, SmtpError> {
+    let path = trim(config.file_path)
+    if len(path) == 0 {
+        return Result::Err(smtp_err("config", 0, false, "file transport needs file_path"))
+    }
+    let block = "--- velith smtp file message ---\n" + built + "\n"
+    var existing = ""
+    if io::file_exists(path) {
+        let read = io::read_file(path)
+        if read.is_err() {
+            let message = match read {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return Result::Err(smtp_err("io", 0, false, "cannot read mail file: " + message))
+        }
+        existing = read.unwrap_or("")
+    }
+    let written = io::write_file(path, existing + block)
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(smtp_err("io", 0, false, "cannot write mail file: " + message))
+    }
+    return Result::Ok(
+        SmtpResult {
+            transport: "file",
+            accepted: [msg.to],
+            reply: "file",
+            transcript: "file:" + path,
+            message: built,
+        },
+    )
+}
+
+/// Send a message: file transport appends to file_path, anything else speaks
+/// SMTP. Header injection is refused before any network connection starts.
+fn smtp_send(config: SmtpConfig, msg: SmtpMessage) -> Result<SmtpResult, SmtpError> {
+    // Envelope addresses are checked too because they go into SMTP commands.
+    let checked_from = smtp_address_value(msg.from, "From")?
+    let checked_to = smtp_address_value(msg.to, "To")?
+    let built_res = smtp_build_message(msg)
+    if built_res.is_err() {
+        return Result::Err(
+            match built_res {
+                Result::Ok(_) => smtp_err("protocol", 0, false, "message build failed"),
+                Result::Err(e) => e,
+            },
+        )
+    }
+    let built = built_res.unwrap_or("")
+    let clean_msg = SmtpMessage {
+        from: checked_from,
+        to: checked_to,
+        subject: msg.subject,
+        text: msg.text,
+        message_id: msg.message_id,
+        date: msg.date,
+    }
+    if lower(trim(config.transport)) == "file" {
+        return smtp_file_send(config, built, clean_msg)
+    }
+    return smtp_connect_network(config, built, clean_msg)
+}

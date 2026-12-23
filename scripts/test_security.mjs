@@ -135,7 +135,7 @@ function formBody(csrf, fields) {
 
 async function signupUser(base, username, password, ip) {
   const form = await getForm(base, "/signup", ip);
-  const body = formBody(form.csrf, { username, password });
+  const body = formBody(form.csrf, { username, email: username.replace(/[^a-z0-9_.-]/gi, "x").slice(0, 40) + "@example.com", password });
   const res = await postRaw(base, "/signup", body, ip, form.cookie);
   return { res, html: await res.text(), form };
 }
@@ -397,7 +397,7 @@ try {
     );
     servers.push(server);
     const base = `http://127.0.0.1:${port}`;
-    const paths = ["/", "/login", "/signup", "/app.css", "/app.js", "/favicon.ico", "/health", "/healthz", "/nope", "/admin"];
+    const paths = ["/", "/login", "/signup", "/forgot", "/reset", "/verify-email", "/app.css", "/app.js", "/favicon.ico", "/health", "/healthz", "/nope", "/admin"];
     const statuses = {};
     for (const p of paths) {
       const res = await fetch(base + p, { redirect: "manual", headers: { "x-forwarded-for": "198.51.100.140" } });
@@ -415,7 +415,8 @@ try {
         check(!/\son[a-z]+\s*=/i.test(body), "chat page has no inline event handler attributes");
       }
     }
-    check(statuses["/"] === 200 && statuses["/login"] === 200 && statuses["/signup"] === 200, "plain pages return 200");
+    check(statuses["/"] === 200 && statuses["/login"] === 200 && statuses["/signup"] === 200 && statuses["/forgot"] === 200, "plain pages return 200");
+    check(statuses["/reset"] === 400 && statuses["/verify-email"] === 400, "token pages without a token return 400 with security headers");
     check(statuses["/app.css"] === 200 && statuses["/app.js"] === 200 && statuses["/favicon.ico"] === 204, "static routes return expected status");
     check(statuses["/health"] === 200 && statuses["/healthz"] === 200, "health routes return 200");
     check(statuses["/nope"] === 404, "unknown path returns 404 with security headers");
@@ -666,7 +667,7 @@ try {
 
     const users = JSON.parse(readFileSync(path.join(data, "users.json"), "utf8"));
     const findUser = (name) => users.users.find((u) => u.username === name);
-    check(users.version === 4, "users.json is version 4");
+    check(users.version === 5, "users.json is version 5");
     check(findUser("admincli").role === "admin" && findUser("adminfile").role === "admin", "CLI and JSON file admins get role admin");
     check(findUser("secondcli").role === "admin", "repeatable --admin flag gives admin role");
     check(findUser("bob").role === "user" && findUser("bob").banned === false, "normal account has role user and banned false");

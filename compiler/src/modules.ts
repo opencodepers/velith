@@ -31,7 +31,7 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 // Standard library modules live at the repository root in stdlib/.
 // They get stable internal prefixes so the checker can recognize tensor ops.
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
-const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "ws", "auth", "argon2", "totp", "qr"]);
+const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "ws", "auth", "argon2", "totp", "qr", "smtp"]);
 
 export interface PackageInfo {
   /** Package name from its own velith.toml. */

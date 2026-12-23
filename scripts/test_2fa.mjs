@@ -16,12 +16,12 @@
 // Run from the repository root: npm --prefix compiler run test:2fa
 
 import { spawn, spawnSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createDecipheriv, createHmac } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
@@ -174,10 +174,10 @@ try {
 
   // ---- Alice signs up and logs in ----
   let f = await getForm(base, "/signup", ipA);
-  let r = await postRaw(base, "/signup", formBody(f.csrf, { username: "alice", password: "correct horse battery" }), ipA, f.cookie);
+  let r = await postRaw(base, "/signup", formBody(f.csrf, { username: "alice", email: "alice@example.com", password: "correct horse battery" }), ipA, f.cookie);
   check(r.status === 200, "signup accepted");
   f = await getForm(base, "/login", ipA);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", password: "correct horse battery" }), ipA, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", email: "alice@example.com", password: "correct horse battery" }), ipA, f.cookie);
   check(r.status === 303 && r.headers.get("location") === "/", "password login without 2FA logs in directly");
   const session = cookieNamed(r.headers.getSetCookie(), "velith_session");
   check(session.startsWith("velith_session="), "login sets session cookie");
@@ -192,6 +192,24 @@ try {
   check(!!secMatch, "enrol page shows the base32 secret");
   const secret = secMatch ? secMatch[1] : "";
   check(secret.length === 32, "TOTP secret is 160 bits (32 base32 chars)");
+  const keyPath = path.join(dir, "totp.key");
+  check(existsSync(keyPath) && (statSync(keyPath).mode & 0o777) === 0o600, "TOTP key file exists with mode 600");
+  const keyHex = readFileSync(keyPath, "utf8").trim();
+  check(/^[0-9a-f]{64}$/.test(keyHex), "TOTP key file holds 32 random bytes");
+  const pendingUsers = JSON.parse(readFileSync(path.join(dir, "users.json"), "utf8"));
+  const alicePending = pendingUsers.users.find((u) => u.username === "alice");
+  check(alicePending.totp_pending.startsWith("enc:v1:") && alicePending.totp_pending !== secret, "pending TOTP secret is encrypted in users.json");
+  check(!JSON.stringify(pendingUsers).includes(secret), "users.json does not contain the pending plaintext secret");
+  function decryptSecret(hex, blob, aad) {
+    const raw = Buffer.from(blob.slice(7), "base64");
+    const nonce = raw.subarray(0, 12);
+    const tag = raw.subarray(raw.length - 16);
+    const ct = raw.subarray(12, raw.length - 16);
+    const d = createDecipheriv("aes-256-gcm", Buffer.from(hex, "hex"), nonce);
+    d.setAAD(Buffer.from(aad));
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(ct), d.final()]).toString("utf8");
+  }
   const csrfEnrol = f.csrf;
   const qrRes = await fetch(base + "/account/2fa/qr.svg", { headers: { "x-forwarded-for": ipA, cookie: session } });
   const qrSvg = await qrRes.text();
@@ -219,9 +237,19 @@ try {
   const users = JSON.parse(readFileSync(path.join(dir, "users.json"), "utf8"));
   const alice = users.users.find((u) => u.username === "alice");
   check(!!alice && /^\$argon2id\$v=19\$m=65536,t=3,p=1\$/.test(alice.hash), "users.json stores an Argon2id password record");
-  check(alice.totp_enabled === true && alice.totp_secret === secret && alice.totp_pending === "", "users.json stores enabled TOTP state and clears pending secret");
+  check(alice.totp_enabled === true && alice.totp_secret.startsWith("enc:v1:") && alice.totp_secret !== secret && alice.totp_pending === "", "users.json stores enabled TOTP state encrypted (not plaintext) and clears pending secret");
+  check(!JSON.stringify(users).includes(secret), "users.json does not contain the plaintext TOTP secret");
   check(Array.isArray(alice.recovery_hashes) && alice.recovery_hashes.length === 10 && alice.recovery_hashes.every((h) => /^[0-9a-f]{64}$/.test(h)), "users.json stores 10 recovery hashes only");
   check(!JSON.stringify(users).includes(codes[0]) && alice.recovery_hashes.every((h) => h !== codes[0]), "users.json does not store plaintext recovery codes");
+  check(decryptSecret(keyHex, alice.totp_secret, "alice") === secret, "AES-256-GCM decrypt with key file and account AAD recovers the secret");
+  let wrongAad = false;
+  try {
+    decryptSecret(keyHex, alice.totp_secret, "bob");
+  } catch {
+    wrongAad = true;
+  }
+  check(wrongAad, "AES-256-GCM AAD binds the secret to the account name");
+  check(!server.getStdout().includes(keyHex), "logs never contain the TOTP key");
   await waitFor(() => server.getStdout().includes("chat: 2fa enabled user=alice recovery_codes=10"), "2fa enabled log");
   check(server.getStdout().includes("chat: 2fa enrolment started user=alice") && server.getStdout().includes("chat: 2fa confirm rejected user=alice"), "enrolment and rejected confirm are logged");
   const enabledPage = await getForm(base, "/account/2fa", ipA, session);
@@ -229,7 +257,7 @@ try {
 
   // ---- Two-step login ----
   f = await getForm(base, "/login", ipA);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", password: "correct horse battery" }), ipA, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", email: "alice@example.com", password: "correct horse battery" }), ipA, f.cookie);
   const step2Html = await r.text();
   check(r.status === 200 && step2Html.includes('action="/login/2fa"'), "password login with 2FA returns the code step, not a session");
   const pendingSet = r.headers.getSetCookie();
@@ -262,7 +290,7 @@ try {
 
   // Replay: code2 has already been used for this account.
   f = await getForm(base, "/login", ipA);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", password: "correct horse battery" }), ipA, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", email: "alice@example.com", password: "correct horse battery" }), ipA, f.cookie);
   const pend2Html = await r.text();
   const pend2 = cookieNamed(r.headers.getSetCookie(), "velith_2fa");
   const csrf3 = pend2Html.match(/name="csrf_token" value="([^"]+)"/)[1];
@@ -276,7 +304,7 @@ try {
   check(usersAfterRecovery.users.find((u) => u.username === "alice").recovery_hashes.length === 9, "used recovery code is consumed on the server");
   // Reuse the same recovery code.
   f = await getForm(base, "/login", ipA);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", password: "correct horse battery" }), ipA, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", email: "alice@example.com", password: "correct horse battery" }), ipA, f.cookie);
   const pend3Html = await r.text();
   const pend3 = cookieNamed(r.headers.getSetCookie(), "velith_2fa");
   const csrf4 = pend3Html.match(/name="csrf_token" value="([^"]+)"/)[1];
@@ -305,15 +333,15 @@ try {
   check(aliceOff.totp_enabled === false && aliceOff.totp_secret === "" && aliceOff.totp_pending === "" && aliceOff.totp_last_step === -1 && aliceOff.recovery_hashes.length === 0, "disable clears TOTP secret, step and recovery hashes");
   // Password login is one step again and clears the username failure counter.
   f = await getForm(base, "/login", ipA);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", password: "correct horse battery" }), ipA, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "alice", email: "alice@example.com", password: "correct horse battery" }), ipA, f.cookie);
   check(r.status === 303, "after disable, password login is one step again");
 
   // ---- Shared strict attempt limit on the code step (Bob) ----
   const ip = ipB;
   f = await getForm(base, "/signup", ip);
-  await postRaw(base, "/signup", formBody(f.csrf, { username: "bob", password: "bob password 123" }), ip, f.cookie);
+  await postRaw(base, "/signup", formBody(f.csrf, { username: "bob", email: "bob@example.com", password: "bob password 123" }), ip, f.cookie);
   f = await getForm(base, "/login", ip);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "bob", password: "bob password 123" }), ip, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "bob", email: "bob@example.com", password: "bob password 123" }), ip, f.cookie);
   const bobSession = cookieNamed(r.headers.getSetCookie(), "velith_session");
   f = await getForm(base, "/account/2fa", ip, bobSession);
   const bobSecret = f.html.match(/Secret: <code>([A-Z2-7]+)<\/code>/)[1];
@@ -321,7 +349,7 @@ try {
   r = await postRaw(base, "/account/2fa", formBody(f.csrf, { code: bobCode }), ip, bobSession);
   check(r.status === 200, "bob enrols 2FA");
   f = await getForm(base, "/login", ip);
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "bob", password: "bob password 123" }), ip, f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "bob", email: "bob@example.com", password: "bob password 123" }), ip, f.cookie);
   const bobStepHtml = await r.text();
   const bobPending = cookieNamed(r.headers.getSetCookie(), "velith_2fa");
   const bobCsrf = bobStepHtml.match(/name="csrf_token" value="([^"]+)"/)[1];
@@ -341,7 +369,7 @@ try {
   await waitFor(() => server.getStdout().includes("chat: login 2fa locked user=bob"), "2fa locked log");
   // Shared login lock now blocks a fresh password login for the locked username, even from another IP.
   f = await getForm(base, "/login", "198.51.100.57");
-  r = await postRaw(base, "/login", formBody(f.csrf, { username: "bob", password: "bob password 123" }), "198.51.100.57", f.cookie);
+  r = await postRaw(base, "/login", formBody(f.csrf, { username: "bob", email: "bob@example.com", password: "bob password 123" }), "198.51.100.57", f.cookie);
   check(r.status === 429 && /^\d+$/.test(r.headers.get("retry-after") || ""), "password login for the locked user/ip gets 429 from the shared login lock");
   await waitFor(() => server.getStdout().includes("chat: login locked ip="), "shared login locked log");
 
@@ -352,7 +380,28 @@ try {
   check(!logs.includes("correct horse battery") && !logs.includes("bob password 123"), "logs do not contain passwords");
   check(!/2fa.*(token|cookie)=/i.test(logs), "logs do not contain pending cookie tokens");
 
-  console.log(`2fa: ${checks} checks; enrol, two-step login, replay refusal, single-use recovery, two-proof disable, shared lockout and clear logs verified`);
+  // ---- Migration: plaintext legacy secret in users.json is encrypted on load ----
+  await killHard(server);
+  const legacy = JSON.parse(readFileSync(path.join(dir, "users.json"), "utf8"));
+  const bobRow = legacy.users.find((u) => u.username === "bob");
+  bobRow.totp_secret = bobSecret;
+  bobRow.totp_pending = "";
+  writeFileSync(path.join(dir, "users.json"), JSON.stringify(legacy, null, 2) + "\n");
+  unlinkSync(keyPath);
+  server = await startChat(exe, ["--port", String(port), "--data", dir], port);
+  await waitFor(() => existsSync(keyPath), "second totp key file");
+  const keyHex2 = readFileSync(keyPath, "utf8").trim();
+  check(keyHex2 !== keyHex && /^[0-9a-f]{64}$/.test(keyHex2), "deleted key file is regenerated on first run");
+  check((statSync(keyPath).mode & 0o777) === 0o600, "regenerated key file is mode 600");
+  await waitFor(() => server.getStdout().includes("migrated 1 plaintext TOTP secret(s) to encrypted form"), "migration log");
+  const migrated = JSON.parse(readFileSync(path.join(dir, "users.json"), "utf8"));
+  const bobMigrated = migrated.users.find((u) => u.username === "bob");
+  check(bobMigrated.totp_secret.startsWith("enc:v1:") && bobMigrated.totp_secret !== bobSecret, "plaintext TOTP secret is encrypted on load");
+  check(!JSON.stringify(migrated).includes(bobSecret), "users.json no longer contains the plaintext secret after migration");
+  check(decryptSecret(keyHex2, bobMigrated.totp_secret, "bob") === bobSecret, "migrated secret decrypts with the new key file and account AAD");
+  check(!server.getStdout().includes(keyHex2) && !server.getStdout().includes(bobSecret), "migration logs contain neither key nor secret");
+
+  console.log(`2fa: ${checks} checks; enrol, two-step login, replay refusal, single-use recovery, two-proof disable, shared lockout, clear logs, AES-256-GCM at rest and plaintext migration verified`);
 } finally {
   if (server) await killHard(server);
   rmSync(dir, { recursive: true, force: true });

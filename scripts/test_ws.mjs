@@ -341,7 +341,7 @@ async function signupCookie(port, username, password = "correct-horse-1") {
     method: "POST",
     redirect: "manual",
     headers: { "content-type": "application/x-www-form-urlencoded", cookie: signup.cookie },
-    body: `csrf_token=${encodeURIComponent(signup.csrf)}&username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+    body: `csrf_token=${encodeURIComponent(signup.csrf)}&username=${encodeURIComponent(username)}&email=${encodeURIComponent(username + "@example.com")}&password=${encodeURIComponent(password)}`,
   });
   if (created.status !== 200) throw new Error(`signup ${username} failed with ${created.status}: ${await created.text()}`);
   const login = await formWithCsrf(port, "/login");

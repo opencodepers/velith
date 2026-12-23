@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebSockets · Velith</title>
-  <meta name="description" content="WebSockets in Velith v0.49.0: an RFC 6455 handshake and frame library in std/ws, an upgrade path on the std/http server for ws:// and wss://, a synchronous client with full certificate checks, browser WebSocket APIs in the Wasm web runtime, and a real two-tab chat app.">
+  <meta name="description" content="WebSockets in Velith v0.50.0: an RFC 6455 handshake and frame library in std/ws, an upgrade path on the std/http server for ws:// and wss://, a synchronous client with full certificate checks, browser WebSocket APIs in the Wasm web runtime, and a real two-tab chat app.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -67,14 +67,14 @@
     </aside>
 
     <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / WebSockets · v0.49.0</p>
+      <p class="kicker">Docs / WebSockets · v0.50.0</p>
       <h1 class="display">Both sides, <em>live.</em></h1>
       <p class="lead">A WebSocket is one long-lived TCP connection that starts as an HTTP/1.1 upgrade (<code>101 Switching Protocols</code>) and then carries small framed messages in both directions without a new request each time. Velith now has RFC 6455 in the language: <code>std/ws</code> does the handshake and frames, <code>std/http</code> upgrades sockets on its existing poll-loop server for <code>ws://</code> and <code>wss://</code>, <code>ws::connect</code> is a synchronous client with full certificate checking, and the Wasm web runtime has real browser WebSocket APIs. The proof is a two-tab chat written in Velith.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ws.vel">stdlib/ws.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">demos/chat.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ws.mjs">scripts/test_ws.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/21-websockets.md">spec chapter 21</a></p>
 
       <section class="tool-card" id="overview" aria-labelledby="overview-title">
         <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.49.0</span>
+          <span class="label" id="overview-title">What works in v0.50.0</span>
           <span class="meta">RFC 6455 · server + client + browser</span>
         </div>
         <ul class="app-notes">

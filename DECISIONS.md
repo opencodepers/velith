@@ -3180,3 +3180,92 @@ Date: 2026-12-22. Status: accepted.
   and blocks to the free list. Linear memory does not shrink; tests prove a
   flat page count.
 
+## D-0076: Native std/smtp with implicit TLS, STARTTLS and a file transport
+
+Date: 2026-12-22. Status: accepted.
+
+- `stdlib/smtp.vel` is a native-only SMTP submission client on the existing
+  `std/tls_client` (shipped CA bundle, full certificate chain and hostname
+  checks). Implicit TLS wraps the socket before the greeting; STARTTLS upgrades
+  the existing socket via the new `tls_client_upgrade(fd, opts)`. Plaintext
+  delivery is refused unless `allow_insecure` is explicitly set.
+- The client reads the greeting, sends EHLO and parses capabilities, runs
+  STARTTLS when configured, authenticates with AUTH PLAIN (and LOGIN when
+  offered), then MAIL FROM/RCPT TO/DATA/QUIT. Replies are parsed as multiline
+  SMTP codes; dot-stuffing and CRLF are enforced; reads and writes obey
+  `timeout_ms`. `SmtpError { kind, code, transient, message }` separates
+  connect/timeout, TLS, auth, rejected recipient, protocol and 4xx transient
+  versus 5xx permanent failures.
+- `smtp::message` builds From/To/Subject/Date/Message-ID/MIME-Version and
+  Content-Type text/plain; charset=utf-8 with CRLF and rejects `\r`/`\n` in
+  header values (header injection is an error). The file transport appends
+  the raw message to `file_path` between separators for tests and development.
+- Wasm fails with E0401 naming the native-only SMTP call. The chat server
+  selects file or SMTP by config (`--mail-transport`,
+  `--mail-file`, `--smtp-*`, `VELITH_*`), with file as the default.
+  `io::chmod_file(path, mode)` is added as a native builtin for mode-600 key
+  files.
+
+Reason: real verification and reset mail needs a real TLS client, and tests
+must run without a mail account.
+
+## D-0077: Email verification, password reset and change email in the chat server
+
+Date: 2026-12-22. Status: accepted.
+
+- `users.json` v5 adds `email`, `email_verified` and `pending_email`; emails
+  are validated and stored lowercased and are never shown to other users.
+  Signup requires an email; new accounts start unverified but can log in and
+  see a verify state plus resend and change-email forms.
+- Verification and reset tokens are 32 random bytes base64url, stored only as
+  SHA-256 hex digests in the single-process in-memory `ChatState.email_tokens`
+  list (`EmailToken { token_hash, kind, username, email, expires_at }`),
+  compared in constant time and consumed on success. Issuing a new token of a
+  kind revokes the previous one. Verification tokens last 24 hours and bind
+  account and target email; reset tokens last 60 minutes.
+- `GET /verify-email?token=…` only renders a confirm page with the token and a
+  CSRF-protected POST; the POST consumes the token and marks verified, so a
+  mail scanner cannot consume it. `POST /account/email` stores a pending new
+  address, clears verification (invalidating the old verification) and mails
+  only the new address; the new address takes effect only after confirming
+  that link. `POST /account/email/resend` issues a fresh link.
+- `GET/POST /forgot` always returns the same generic 200 answer for known and
+  unknown usernames and uses shared `ratelimit.json` limits (5/15 min per IP
+  and per username); resend is 5/15 min per IP and 3/15 min per user; change
+  email is 5/15 min per IP. Reset requires the signup password rules and
+  Argon2id, revokes all sessions of the account and creates a fresh guest
+  session with a new CSRF token. Logs use masked addresses
+  (`a***@example.com`) and never contain tokens, passwords or mail bodies.
+- Honest limits: no bounce handling, no DKIM/SPF setup beyond a note, no queue
+  or retry daemon, and the token store is lost on restart and not shared
+  across processes.
+
+Reason: the account story needs a real email loop while keeping enumeration,
+CSRF, scanner and session risks under control.
+
+## D-0078: TOTP secrets encrypted at rest with a separate mode-600 key file
+
+Date: 2026-12-22. Status: accepted.
+
+- TOTP secrets are stored as `enc:v1:<base64(nonce(12) || ciphertext ||
+  tag(16))>` using AES-256-GCM, a fresh random nonce per value and the account
+  name bytes as AAD. Both enabled and pending secrets use this format; QR
+  display, confirm, disable and login decrypt in memory only.
+- The 32-byte key is generated on first run from the runtime CSPRNG into
+  `<data>/totp.key` (override `--totp-key` / `VELITH_TOTP_KEY`), stored as 64
+  hex chars plus newline with mode 600 via `io::chmod_file`, and never logged.
+  Startup logs only the key path and that TOTP secrets are encrypted at rest.
+- On load, `migrate_totp_secrets` encrypts any plaintext `totp_secret` or
+  `totp_pending` in legacy `users.json` files, saves atomically and logs the
+  count without secrets. Tests cover decryption with the key and AAD,
+  wrong-AAD refusal, mode 600, and migration after restart with a regenerated
+  key.
+- Docs state how to back up the key with `users.json` and how to rotate it
+  (decrypt with old key and AAD, re-encrypt with new key, write mode 600), and
+  state honestly that losing the key locks out 2FA for enabled accounts
+  (recovery codes still work where held; no admin reset yet). The key sits on
+  the same server, so stealing both files exposes TOTP secrets.
+
+Reason: a stolen `users.json` alone must not reveal TOTP secrets, while local
+backup and rotation must stay understandable without a KMS.
+

@@ -2378,6 +2378,15 @@ static bool vel_io_try_rename_file(const char* from, const char* to, const char*
     return true;
 }
 
+static bool vel_io_try_chmod_file(const char* path, int64_t mode, const char** err) {
+    if (chmod(path, (mode_t)(mode & 07777)) != 0) {
+        *err = vel_str_concat("io::chmod_file: ", strerror(errno));
+        return false;
+    }
+    *err = NULL;
+    return true;
+}
+
 static bool vel_io_try_lock_file(const char* path, int64_t timeout_ms, int64_t* out_fd, const char** err) {
     int fd = open(path, O_RDWR | O_CREAT, 0644);
     if (fd < 0) {
