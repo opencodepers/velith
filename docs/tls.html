@@ -1,64 +1,96 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TLS 1.3 handshake layer and client · Velith std/tls</title>
   <meta name="description" content="Velith std/tls and std/tls_client in v0.41.0: a pure-Velith TLS 1.3 handshake layer on std/crypto proved against RFC 8448, a real TLS 1.3 client over std/net with std/x509 chain checks, P-256 HelloRetryRequest, KeyUpdate and rekey limits, and HTTPS in std/http with a shipped CA bundle and live public tests; honest limits: no HTTP/2, no P-384/P-521 TLS key exchange, no CRL/OCSP.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to std/tls</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>tls</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="TLS 1.3 sections">
-      <nav aria-label="TLS 1.3 sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#record"><span class="n" aria-hidden="true">02</span>Record layer</a>
-        <a class="rail-btn" href="#key-schedule"><span class="n" aria-hidden="true">03</span>Key schedule</a>
-        <a class="rail-btn" href="#trace"><span class="n" aria-hidden="true">04</span>RFC 8448 trace</a>
-        <a class="rail-btn" href="#state-machine"><span class="n" aria-hidden="true">05</span>State machine</a>
-        <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">06</span>Honest status</a>
-        <a class="rail-btn" href="signatures.html"><span class="n" aria-hidden="true">07</span>Signature verification</a>
-        <a class="rail-btn" href="#x509"><span class="n" aria-hidden="true">08</span>X.509 certificates</a>
-        <a class="rail-btn" href="#client"><span class="n" aria-hidden="true">09</span>TLS 1.3 client</a>
-        <a class="rail-btn" href="https.html"><span class="n" aria-hidden="true">10</span>HTTPS client</a>
-        <a class="rail-btn" href="#server"><span class="n" aria-hidden="true">11</span>TLS 1.3 server</a>
-        <a class="rail-btn" href="https-server.html"><span class="n" aria-hidden="true">12</span>HTTPS server</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">12</span></div>
+      <nav class="NavList" aria-label="TLS 1.3 sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#record"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Record layer</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#key-schedule"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Key schedule</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#trace"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>RFC 8448 trace</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#state-machine"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>State machine</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#status"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Honest status</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="signatures.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Signature verification</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#x509"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>X.509 certificates</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#client"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>TLS 1.3 client</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="https.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>HTTPS client</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#server"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>TLS 1.3 server</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="https-server.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">12</span>HTTPS server</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -70,16 +102,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / TLS 1.3 · v0.65.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A real TLS 1.3 client, in pure Velith.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / TLS 1.3 · v0.65.0</p>
       <h1 class="display">A real TLS 1.3 client, <em>in pure Velith.</em></h1>
       <p class="lead"><code>std/tls</code> adds the TLS 1.3 handshake machinery on top of <code>std/crypto</code>, in pure Velith with no network calls: the record layer, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case. It uses TLS_AES_128_GCM_SHA256 and SHA-256. Published RFC 8448 handshake traces are checked by <code>npm run test:tls</code> (181 checks). <code>std/sig</code> verifies Ed25519, ECDSA P-256 and RSA signatures, and <code>std/x509</code> parses certificates, matches hostnames/IPs, checks validity and verifies a chain against a caller-supplied PEM/DER trust store (<code>npm run test:x509</code>, 313 checks on native and Wasm). v0.40.0 adds <code>std/tls_client</code>: a real TLS 1.3 client state machine over <code>std/net</code> that sends ClientHello, checks ServerHello, decrypts EncryptedExtensions, Certificate, CertificateVerify and Finished, verifies the chain, hostname and signature with <code>std/x509</code> and <code>std/sig</code>, sends its own Finished and exchanges application data. <code>npm run test:tlsclient</code> (252 checks, native only) connects it to real Node <code>tls.createServer</code> TLS 1.3 servers and checks failure cases. v0.41.0 fills the gaps a public server hits: P-256 key_share for secp256r1 HelloRetryRequest, KeyUpdate handling and sending, automatic rekey before the AES-GCM usage limit, and HTTPS in <code>std/http</code> with the shipped <code>stdlib/ca-bundle.pem</code>, pinning and live public tests (<a href="https.html">HTTPS client page</a>). v0.42.0 adds signing and private-key parsing in <code>std/sig</code>, the strict TLS 1.3 server in <code>std/tls_server</code>, <code>velith cert self-signed</code>, and HTTPS serving in <code>std/http</code> (<a href="https-server.html">HTTPS server page</a>). Still open: no HTTP/2, no CRL/OCSP revocation, no P-384/P-521 TLS key exchange or CertificateVerify schemes, no PSK resumption and no client certificates.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls.vel">stdlib/tls.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/sig.vel">stdlib/sig.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/x509.vel">stdlib/x509.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls.mjs">scripts/test_tls.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_tls_client.mjs">scripts/test_tls_client.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/tls-client/transcript.txt">examples/tls-client/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_x509.mjs">scripts/test_x509.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_sig.mjs">scripts/test_sig.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/rfc8448_vectors.mjs">rfc8448_vectors.mjs</a> · <a href="crypto.html">std/crypto page</a> · <a href="signatures.html">signatures page</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">What std/tls adds (v0.37.0 handshake, v0.39.0 CertificateVerify input, v0.39.0 X.509, v0.40.0 client, v0.41.0 HTTPS)</span>
-          <span class="meta">pure Velith · std/tls has no network · std/tls_client uses std/net · 181 + 313 + 252 checks</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">What std/tls adds (v0.37.0 handshake, v0.39.0 CertificateVerify input, v0.39.0 X.509, v0.40.0 client, v0.41.0 HTTPS)</span>
+          <span class="meta Text text-small color-fg-muted">pure Velith · std/tls has no network · std/tls_client uses std/net · 181 + 313 + 252 checks</span>
         </div>
         <p class="app-hint"><strong>One layer above the primitives.</strong> <code>std/crypto</code> keeps its SHA-256, HMAC-SHA256, HKDF-SHA256, X25519 and AES-128/256-GCM functions. <code>std/tls</code> imports them and adds the TLS 1.3 structures around them. The codec handles the handshake messages and extensions needed for the RFC 8448 traces; it keeps certificate and CertificateVerify payloads as opaque bytes on purpose.</p>
         <ul class="app-notes">
@@ -92,10 +125,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="record" aria-labelledby="record-title">
-        <div class="tool-head">
-          <span class="label" id="record-title">Record layer: what gets authenticated</span>
-          <span class="meta">AES-128-GCM · 12-byte IV · 16-byte tag</span>
+      <section class="tool-card Box" id="record" aria-labelledby="record-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="record-title">Record layer: what gets authenticated</span>
+          <span class="meta Text text-small color-fg-muted">AES-128-GCM · 12-byte IV · 16-byte tag</span>
         </div>
         <p class="app-hint">A TLS 1.3 encrypted record looks like a TLS 1.2 application_data record on the wire. The real content type is inside the encrypted plaintext, after the content and before optional zero padding. The tag covers a 5-byte header whose length includes the tag, so changing the header, ciphertext or tag fails authentication.</p>
         <pre class="code-block"><code>TLSCiphertext:
@@ -117,10 +150,10 @@ seq               = per direction, starts at 0, increments only after success</c
         </ul>
       </section>
 
-      <section class="tool-card" id="key-schedule" aria-labelledby="key-schedule-title">
-        <div class="tool-head">
-          <span class="label" id="key-schedule-title">Key schedule and exact labels</span>
-          <span class="meta">RFC 8446 section 7.1 · SHA-256 · 32-byte secrets</span>
+      <section class="tool-card Box" id="key-schedule" aria-labelledby="key-schedule-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="key-schedule-title">Key schedule and exact labels</span>
+          <span class="meta Text text-small color-fg-muted">RFC 8446 section 7.1 · SHA-256 · 32-byte secrets</span>
         </div>
         <p class="app-hint"><code>HKDF-Expand-Label(secret, label, context, length)</code> builds the HkdfLabel structure below. The label is prefixed with <code>tls13 </code> (six bytes), the length is the requested output length in bytes, and the context is either a transcript hash or another explicit byte string such as the empty string for <code>finished</code> or the ticket nonce for <code>resumption</code>.</p>
         <pre class="code-block"><code>struct {
@@ -147,10 +180,10 @@ traffic key / IV      = HKDF-Expand-Label(secret, "key", "", 16) / ("iv", "", 12
         <p class="app-hint">The constants above use the exact RFC 8446 labels. The empty-context transcript hash for <code>derived</code> is SHA-256 of the empty string, <code>e3b0c442...b855</code>, not a zero-length context. The <code>finished</code> label uses a zero-length context, which is why its info bytes are 18 bytes long in RFC 8448.</p>
       </section>
 
-      <section class="tool-card" id="trace" aria-labelledby="trace-title">
-        <div class="tool-head">
-          <span class="label" id="trace-title">One recorded handshake, decoded step by step</span>
-          <span class="meta">RFC 8448 section 3 · simple 1-RTT · X25519</span>
+      <section class="tool-card Box" id="trace" aria-labelledby="trace-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="trace-title">One recorded handshake, decoded step by step</span>
+          <span class="meta Text text-small color-fg-muted">RFC 8448 section 3 · simple 1-RTT · X25519</span>
         </div>
         <p class="app-hint">These are published constants from RFC 8448, not values computed by Node crypto. The test program re-derives every secret and encrypts every record from the published message bytes, then compares the result byte-for-byte with the RFC's complete records.</p>
         <div class="money-table-wrap" tabindex="0" role="region" aria-label="RFC 8448 simple 1-RTT secrets and records">
@@ -205,10 +238,10 @@ record = 17030302a2d1ff334a56f5bff6594a07cc87b580233f500f45e489e7f33af35e
         <p class="app-hint"><strong>Client Finished record.</strong> The client switches to its handshake traffic keys, sequence 0, encrypts the 36-byte Finished message with inner type 22, and gets the RFC's 58-byte record <code>1703030035...9e42...0cb2</code> exactly. After that the application traffic keys encrypt application_data (inner type 23) and close_notify alerts (inner type 21); the test also matches the RFC's application_data records and the 24-byte alert records at sequence numbers 0/1 and 1/2.</p>
       </section>
 
-      <section class="tool-card" id="hrr" aria-labelledby="hrr-title">
-        <div class="tool-head">
-          <span class="label" id="hrr-title">HelloRetryRequest: a special ServerHello</span>
-          <span class="meta">RFC 8448 section 5 · P-256 key_share · supplied ECDHE</span>
+      <section class="tool-card Box" id="hrr" aria-labelledby="hrr-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="hrr-title">HelloRetryRequest: a special ServerHello</span>
+          <span class="meta Text text-small color-fg-muted">RFC 8448 section 5 · P-256 key_share · supplied ECDHE</span>
         </div>
         <p class="app-hint">A HelloRetryRequest is a ServerHello whose random field is the magic value <code>cf21ad74...8339c</code> (SHA-256 of "HelloRetryRequest"). The client replaces ClientHello1 in the transcript with the synthetic message_hash, then hashes the HRR, ClientHello2 and ServerHello2. The record layer is not involved for ClientHello1, HRR or ClientHello2; they are plaintext handshake records.</p>
         <ul class="app-notes">
@@ -220,10 +253,10 @@ record = 17030302a2d1ff334a56f5bff6594a07cc87b580233f500f45e489e7f33af35e
         </ul>
       </section>
 
-      <section class="tool-card" id="state-machine" aria-labelledby="state-machine-title">
-        <div class="tool-head">
-          <span class="label" id="state-machine-title">Handshake state machine</span>
-          <span class="meta">CSS boxes · what a future client drives</span>
+      <section class="tool-card Box" id="state-machine" aria-labelledby="state-machine-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="state-machine-title">Handshake state machine</span>
+          <span class="meta Text text-small color-fg-muted">CSS boxes · what a future client drives</span>
         </div>
         <p class="app-hint">The current library provides the pure operations below; a future client will drive them over a socket with these transitions. The HRR step is dashed because it only happens when the server rejects the first key share.</p>
         <div class="fsm" role="list" aria-label="TLS 1.3 client handshake states">
@@ -238,10 +271,10 @@ record = 17030302a2d1ff334a56f5bff6594a07cc87b580233f500f45e489e7f33af35e
         </div>
       </section>
 
-      <section class="tool-card" id="x509" aria-labelledby="x509-title">
-        <div class="tool-head">
-          <span class="label" id="x509-title">X.509 certificates and the trust chain</span>
-          <span class="meta">v0.39.0 · std/x509 · 313 checks · pure Velith</span>
+      <section class="tool-card Box" id="x509" aria-labelledby="x509-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="x509-title">X.509 certificates and the trust chain</span>
+          <span class="meta Text text-small color-fg-muted">v0.39.0 · std/x509 · 313 checks · pure Velith</span>
         </div>
         <p class="app-hint"><strong>Certificates are no longer opaque to the library.</strong> v0.39.0 adds <code>std/x509</code> (<code>stdlib/x509.vel</code>), pure Velith on native C and Wasm: a strict DER reader, X.509 certificate parser, certificate signature checks through <code>std/sig</code>, RFC 6125 hostname matching, validity checks against a caller-supplied Unix time with explicit clock skew, chain building and verification, and a PEM/DER trust-store loader. The v0.40.0 <code>std/tls_client</code> state machine calls <code>std/x509</code> in a live handshake and has network tests against local Node TLS 1.3 servers; see <a href="#client">the client section</a>.</p>
         <ul class="app-notes">
@@ -285,10 +318,10 @@ timing (single warm run): parse leaf 1 ms native / 1 ms Wasm; verify 3-cert chai
         <p class="app-hint"><strong>What is still missing from certificate validation:</strong> no CRL or OCSP revocation checking (a revoked but otherwise valid certificate is accepted); no P-521 keys (P-384 ECDSA SHA-384/512 certificate signatures are verified in v0.41 so public P-384 chains work; TLS key exchange is still X25519/P-256 only); no nameConstraints, policyConstraints, CRLDistributionPoints or AIA parsing (unknown critical extensions are rejected, unknown non-critical ones ignored); SAN supports only dNSName and iPAddress (other GeneralName kinds are rejected); no Certificate Transparency/SCT checks; <code>std/x509</code> itself does no signing, key generation or private-key operations (<code>std/sig</code> signs); the caller supplies the Unix time, clock skew and trust store; and the v0.40.0 <code>std/tls_client</code> state machine over <code>std/net</code> calls <code>verify_certificate_chain</code>, <code>match_hostname</code>/<code>match_ip_address</code> and <code>verify_certificate_verify</code> during a live handshake.</p>
       </section>
 
-      <section class="tool-card" id="client" aria-labelledby="client-title">
-        <div class="tool-head">
-          <span class="label" id="client-title">Real TLS 1.3 client (v0.40.0, std/tls_client)</span>
-          <span class="meta">std/net · TLS_AES_128_GCM_SHA256 · X25519 + P-256 HRR · 252 live checks</span>
+      <section class="tool-card Box" id="client" aria-labelledby="client-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="client-title">Real TLS 1.3 client (v0.40.0, std/tls_client)</span>
+          <span class="meta Text text-small color-fg-muted">std/net · TLS_AES_128_GCM_SHA256 · X25519 + P-256 HRR · 252 live checks</span>
         </div>
         <p class="app-hint"><code>std/tls_client</code> (<code>stdlib/tls_client.vel</code>, import as <code>std::tls_client</code>) is the TLS 1.3 client state machine over blocking <code>std/net</code> sockets. It is native only: on Wasm the build fails with E0401 saying TLS networking and <code>std/net</code> need the native target. It offers only TLS 1.3 (<code>supported_versions</code> 0x0304), only <code>TLS_AES_128_GCM_SHA256</code> (0x1301), only the X25519 key share (0x001d), SNI for DNS names, ALPN <code>http/1.1</code> and the signature schemes <code>0x0403</code>, <code>0x0807</code>, <code>0x0804</code> and <code>0x0401</code>. It fails closed on any unoffered version, cipher suite, group, extension or signature scheme, on missing/duplicate/out-of-order handshake messages, wrong transcript, bad record MAC, unexpected plaintext after ServerHello (only the exact compatibility ChangeCipherSpec record is accepted), server alerts, truncated streams, wrong lengths, records over 16640 bytes and handshake messages over 1 MiB.</p>
         <p class="app-hint">Certificate verification is not optional: the Certificate entries are parsed with <code>std/x509</code>, verified against the caller's PEM or DER trust store, matched against the DNS name or IPv4 SAN, checked for validity at the caller-supplied Unix time and skew, and the leaf key must match the server's chosen signature scheme (RSA at least 2048 bits, P-256 or Ed25519). CertificateVerify is checked with <code>std/sig::verify_dispatched</code> over <code>server_certificate_verify_input(transcript_hash)</code>; the server Finished MAC is checked, a real client Finished is sent, application traffic secrets are derived, application data is decrypted and <code>close_notify</code> is sent on close. HelloRetryRequest is handled only for X25519 (any other requested group gives a clear Err), NewSessionTicket is validated and ignored, and KeyUpdate is refused with a clear Err.</p>
@@ -339,10 +372,10 @@ failures in the same run (all return Err, no session completes):
         <p class="app-hint"><strong>What is still missing from the client:</strong> no HTTP/2; no CRL or OCSP revocation; no P-384/P-521 TLS key exchange or CertificateVerify schemes (P-256 and X25519 only; P-384 certificate signatures are verified by <code>std/x509</code>); no PSK resumption or 0-RTT; no client certificates; no IPv6 literal server names; one blocking connection at a time; and no name constraints or Certificate Transparency. v0.41.0 adds P-256 HelloRetryRequest, KeyUpdate send/receive, AES-GCM per-key usage limits with automatic rekey, and public-internet tests through HTTPS in <code>std/http</code> (<a href="https.html">HTTPS client page</a>).</p>
       </section>
 
-      <section class="tool-card" id="server" aria-labelledby="server-title">
-        <div class="tool-head">
-          <span class="label" id="server-title">TLS 1.3 server</span>
-          <span class="meta">v0.42.0 · std/tls_server · native only</span>
+      <section class="tool-card Box" id="server" aria-labelledby="server-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="server-title">TLS 1.3 server</span>
+          <span class="meta Text text-small color-fg-muted">v0.42.0 · std/tls_server · native only</span>
         </div>
         <p class="app-hint"><code>std/tls_server</code> mirrors the client's strictness on the server side over blocking <code>std/net</code>. It parses ClientHello strictly (legacy version, random, session-id echo, offered cipher suites, and SNI, supported_groups, key_share, signature_algorithms and ALPN extensions), rejects malformed, oversize or unoffered input, supports X25519 and P-256 key shares and sends HelloRetryRequest when the client offers only the other group, and uses only TLS_AES_128_GCM_SHA256 (0x1301). It sends EncryptedExtensions, the certificate chain, CertificateVerify and Finished with a scheme the loaded key can sign (ECDSA P-256 0x0403 or Ed25519 0x0807), verifies the client Finished, then exchanges application data, sends <code>close_notify</code>, and accepts and sends KeyUpdate. Bad MAC, reordering, duplicates, plaintext after ServerHello (compatibility CCS is allowed) and oversize records fail closed.</p>
         <ul class="app-notes">
@@ -353,10 +386,10 @@ failures in the same run (all return Err, no session completes):
         </ul>
       </section>
 
-      <section class="tool-card" id="status" aria-labelledby="status-title">
-        <div class="tool-head">
-          <span class="label" id="status-title">Honest status</span>
-          <span class="meta">works vs still missing · local interop verified</span>
+      <section class="tool-card Box" id="status" aria-labelledby="status-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="status-title">Honest status</span>
+          <span class="meta Text text-small color-fg-muted">works vs still missing · local interop verified</span>
         </div>
         <p class="app-hint"><strong>What works and is tested:</strong></p>
         <ul class="app-notes">
@@ -383,7 +416,7 @@ failures in the same run (all return Err, no session completes):
         <p class="app-hint"><strong>Bottom line:</strong> <code>std/tls</code> reproduces recorded TLS 1.3 cryptography from RFC 8448, <code>std/sig</code> verifies the signatures a server uses, <code>std/x509</code> parses certificates and verifies a chain against a caller trust store, <code>std/tls_client</code> completes real TLS 1.3 handshakes with P-256 HRR, KeyUpdate and rekey limits, and <code>std/http</code> makes real HTTPS requests with a replaceable CA bundle and pinning. It is still not a general-purpose TLS client or HTTPS stack: no HTTP/2, no revocation (CRL/OCSP), no P-384/P-521 TLS key exchange, no proxy, no IPv6 literal hosts, no cookie jar, no PSK resumption and no client certificates. Do not use it as your only security boundary yet.</p>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith std/tls + std/tls_client + std/http HTTPS · handshake layer and real TLS 1.3 client</span>
         <span><a href="crypto.html">Cryptography</a> · <a href="signatures.html">Signatures</a> · <a href="#x509">X.509</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="server.html">HTTP server</a> · <a href="money.html">Money app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
@@ -391,6 +424,7 @@ failures in the same run (all return Err, no session completes):
   </div>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();

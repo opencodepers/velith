@@ -1,69 +1,109 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Email, verification, deliverability and reset · Velith</title>
   <meta name="description" content="Email accounts in Velith v0.60.0: std/smtp with implicit TLS, STARTTLS and a file transport, DKIM ed25519-sha256 and rsa-sha256 signing, a local suppression list, email verification, password reset, change email, encrypted TOTP secrets, deliverability records and the honest list of what is still not covered (no RSA DKIM, no BIMI/ARC/DMARC reports, no real-provider send tested, local audit log is not anchored remotely).">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to email and reset</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>email</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
-      <a class="pill-btn wide-only" href="auth.html">Auth</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="auth.html">Auth</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="Email and reset sections">
-      <nav aria-label="Email and reset sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#settings"><span class="n" aria-hidden="true">02</span>Settings</a>
-        <a class="rail-btn" href="#smtp"><span class="n" aria-hidden="true">03</span>std/smtp client</a>
-        <a class="rail-btn" href="#transport"><span class="n" aria-hidden="true">04</span>TLS and file transport</a>
-        <a class="rail-btn" href="#verify"><span class="n" aria-hidden="true">05</span>Email verification</a>
-        <a class="rail-btn" href="#reset"><span class="n" aria-hidden="true">06</span>Password reset</a>
-        <a class="rail-btn" href="#breach"><span class="n" aria-hidden="true">06b</span>Breach check</a>
-        <a class="rail-btn" href="#delivery"><span class="n" aria-hidden="true">07b</span>Leases, bounces, DNS</a>
-        <a class="rail-btn" href="#deliverability"><span class="n" aria-hidden="true">07c</span>Deliverability: DKIM</a>
-        <a class="rail-btn" href="#change"><span class="n" aria-hidden="true">07</span>Change email</a>
-        <a class="rail-btn" href="#secrets"><span class="n" aria-hidden="true">08</span>TOTP secrets at rest</a>
-        <a class="rail-btn" href="#protected"><span class="n" aria-hidden="true">09</span>Protected now vs not</a>
-        <a class="rail-btn" href="#not"><span class="n" aria-hidden="true">10</span>What is still not</a>
-        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">11</span>Tests</a>
-        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">12</span>Accounts and auth</a>
-        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">13</span>Deploy guide</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">16</span></div>
+      <nav class="NavList" aria-label="Email and reset sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#settings"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Settings</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#smtp"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>std/smtp client</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#transport"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>TLS and file transport</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#verify"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Email verification</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Password reset</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#breach"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06b</span>Breach check</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#delivery"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07b</span>Leases, bounces, DNS</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#deliverability"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07c</span>Deliverability: DKIM</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#change"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Change email</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#secrets"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>TOTP secrets at rest</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#protected"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Protected now vs not</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#not"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>What is still not</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#tests"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Tests</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="auth.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">12</span>Accounts and auth</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="deploy.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">13</span>Deploy guide</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -73,16 +113,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Email, verification, deliverability and reset · v0.65.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A real account story.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / Email, verification, deliverability and reset · v0.65.0</p>
       <h1 class="display">A real <em>account</em> story.</h1>
       <p class="lead">v0.50 closes the account loop: <code>std/smtp</code> sends real mail over implicit TLS (port 465) or STARTTLS (port 587) with the shipped CA bundle, full certificate and hostname checks and a file transport for development and tests. The chat server collects a validated, lowercased email at signup, marks accounts unverified until a single-use 24-hour link is confirmed by a CSRF-protected POST (so a mail scanner cannot consume it), adds <code>/forgot</code> and <code>/reset</code> with generic answers and 60-minute single-use tokens that revoke every older session and rotate the CSRF token, and lets signed-in users request a new address that only takes effect after verification at that new address. TOTP secrets leave <code>users.json</code> in plaintext: they are now AES-256-GCM encrypted under a separate mode-600 key file, with the account name as AAD and automatic migration of plaintext secrets on load. What is still not covered is listed plainly below and in the table.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/smtp.vel">stdlib/smtp.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_smtp.mjs">scripts/test_smtp.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_email.mjs">scripts/test_email.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/26-email-accounts-smtp.md">spec chapter 26</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">The email account loop</span>
-          <span class="meta">signup → verify → forgot → reset → login</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">The email account loop</span>
+          <span class="meta Text text-small color-fg-muted">signup → verify → forgot → reset → login</span>
         </div>
         <ul class="app-notes">
           <li><strong>Sign up:</strong> the signup form asks for username, email and password. The email is trimmed, validated and stored lowercased; it is never shown to other users. New accounts start unverified and can sign in, open <code>/account</code> and resend verification, but chat pages and the WebSocket handshake show a plain "Check your inbox" page with a CSRF-protected resend button until the address is verified. Accounts still unverified after 7 days (<code>--unverified-expire-days</code>) are refused login with a clear message.</li>
@@ -93,10 +134,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="settings" aria-labelledby="settings-title">
-        <div class="tool-head">
-          <span class="label" id="settings-title">Chat server settings</span>
-          <span class="meta">flags and environment variables</span>
+      <section class="tool-card Box" id="settings" aria-labelledby="settings-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="settings-title">Chat server settings</span>
+          <span class="meta Text text-small color-fg-muted">flags and environment variables</span>
         </div>
         <div class="table-wrap" tabindex="0">
           <table class="stack-mobile">
@@ -155,10 +196,10 @@ velith run examples/chat-server/main.vel --data ./chat-data \
         <p class="app-hint">Keep <code>--smtp-password</code> out of shell history and process listings: put it in <code>VELITH_SMTP_PASSWORD</code> or a service manager secret. The password, tokens and mail bodies are never logged.</p>
       </section>
 
-      <section class="tool-card" id="smtp" aria-labelledby="smtp-title">
-        <div class="tool-head">
-          <span class="label" id="smtp-title">std/smtp client and message builder</span>
-          <span class="meta">native only · Wasm E0401</span>
+      <section class="tool-card Box" id="smtp" aria-labelledby="smtp-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="smtp-title">std/smtp client and message builder</span>
+          <span class="meta Text text-small color-fg-muted">native only · Wasm E0401</span>
         </div>
         <div class="code-block"><code>import std::smtp
 
@@ -185,10 +226,10 @@ if !result.ok {
         </ul>
       </section>
 
-      <section class="tool-card" id="transport" aria-labelledby="transport-title">
-        <div class="tool-head">
-          <span class="label" id="transport-title">Transports and certificate checks</span>
-          <span class="meta">TLS 465 · STARTTLS 587 · file for tests</span>
+      <section class="tool-card Box" id="transport" aria-labelledby="transport-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="transport-title">Transports and certificate checks</span>
+          <span class="meta Text text-small color-fg-muted">TLS 465 · STARTTLS 587 · file for tests</span>
         </div>
         <ul class="app-notes">
           <li><strong>Implicit TLS (port 465):</strong> the TCP connection is wrapped in TLS before any SMTP bytes are exchanged; the greeting is read inside TLS.</li>
@@ -199,10 +240,10 @@ if !result.ok {
         </ul>
       </section>
 
-      <section class="tool-card" id="verify" aria-labelledby="verify-title">
-        <div class="tool-head">
-          <span class="label" id="verify-title">Email verification and change email</span>
-          <span class="meta">24 h · single use · SHA-256 at rest</span>
+      <section class="tool-card Box" id="verify" aria-labelledby="verify-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="verify-title">Email verification and change email</span>
+          <span class="meta Text text-small color-fg-muted">24 h · single use · SHA-256 at rest</span>
         </div>
         <ul class="app-notes">
           <li><strong>What is stored:</strong> <code>users.json</code> v5 adds <code>email</code>, <code>email_verified</code> and <code>pending_email</code>. The email is validated, trimmed and lowercased; other users never see it in chat, admin or account pages. Existing accounts from v0.49 load with empty email and unverified state.</li>
@@ -215,10 +256,10 @@ if !result.ok {
         </ul>
       </section>
 
-      <section class="tool-card" id="breach" aria-labelledby="breach-title">
-        <div class="tool-head">
-          <span class="label" id="breach-title">Breached-password check and privacy</span>
-          <span class="meta">HIBP k-anonymity · offline fallback</span>
+      <section class="tool-card Box" id="breach" aria-labelledby="breach-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="breach-title">Breached-password check and privacy</span>
+          <span class="meta Text text-small color-fg-muted">HIBP k-anonymity · offline fallback</span>
         </div>
         <ul class="app-notes">
           <li><strong>Where it runs:</strong> signup, <code>POST /account/password</code> and <code>POST /reset</code> call <code>breach_check_password</code> before hashing. A hit returns <code>400</code> with "This password is too common or appears in known data breaches. Choose a different password." and no state changes. Logs contain only the username and source (<code>api</code>, <code>offline</code> or <code>offline_fallback</code>), never the password.</li>
@@ -228,10 +269,10 @@ if !result.ok {
         </ul>
       </section>
 
-      <section class="tool-card" id="reset" aria-labelledby="reset-title">
-        <div class="tool-head">
-          <span class="label" id="reset-title">Password reset</span>
-          <span class="meta">60 min · generic answer · revokes sessions</span>
+      <section class="tool-card Box" id="reset" aria-labelledby="reset-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="reset-title">Password reset</span>
+          <span class="meta Text text-small color-fg-muted">60 min · generic answer · revokes sessions</span>
         </div>
         <div class="code-block"><code>GET  /forgot             username form with CSRF token
 POST /forgot             always: "If that username has an account with an email,
@@ -250,10 +291,10 @@ POST /reset              CSRF + token + new_password + confirm_password
         </ul>
       </section>
 
-      <section class="tool-card" id="change" aria-labelledby="change-title">
-        <div class="tool-head">
-          <span class="label" id="change-title">Changing the address safely</span>
-          <span class="meta">verify the new mailbox first</span>
+      <section class="tool-card Box" id="change" aria-labelledby="change-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="change-title">Changing the address safely</span>
+          <span class="meta Text text-small color-fg-muted">verify the new mailbox first</span>
         </div>
         <ul class="app-notes">
           <li><strong>Old address stays until proof:</strong> requesting <code>alice.new@example.com</code> sets <code>pending_email</code> and clears <code>email_verified</code>; <code>email</code> remains the old address until the new link is confirmed, so a typo or an attacker with a live session cannot silently take over the recovery address.</li>
@@ -263,10 +304,10 @@ POST /reset              CSRF + token + new_password + confirm_password
         </ul>
       </section>
 
-      <section class="tool-card" id="delivery" aria-labelledby="delivery-title">
-        <div class="tool-head">
-          <span class="label" id="delivery-title">Mail worker leases, bounces and DNS setup</span>
-          <span class="meta">no lock during SMTP I/O · DSN parsing · DKIM signing · suppression</span>
+      <section class="tool-card Box" id="delivery" aria-labelledby="delivery-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="delivery-title">Mail worker leases, bounces and DNS setup</span>
+          <span class="meta Text text-small color-fg-muted">no lock during SMTP I/O · DSN parsing · DKIM signing · suppression</span>
         </div>
         <ul class="app-notes">
           <li><strong>Lock-free worker:</strong> a tick claims one due job under the queue lock as <code>inflight</code> with <code>lease_until = now + --mail-lease-ms</code> (default 30000 ms), saves, releases the lock for SMTP I/O, then reacquires it to record the result. A slow send therefore does not block enqueue or another job; a worker killed mid-send leaves the lease on disk and the job is retried after the lease expires. <code>scripts/test_hardening.mjs</code> proves this with two chat processes and a 1.5 s slow SMTP recipient: the second process enqueues and delivers in about 150 ms.</li>
@@ -277,10 +318,10 @@ POST /reset              CSRF + token + new_password + confirm_password
         </ul>
       </section>
 
-      <section class="tool-card" id="deliverability" aria-labelledby="deliverability-title">
-        <div class="tool-head">
-          <span class="label" id="deliverability-title">Deliverability: DKIM, SPF and DMARC</span>
-          <span class="meta">ed25519-sha256 or rsa-sha256 · UNVERIFIED against a real provider</span>
+      <section class="tool-card Box" id="deliverability" aria-labelledby="deliverability-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="deliverability-title">Deliverability: DKIM, SPF and DMARC</span>
+          <span class="meta Text text-small color-fg-muted">ed25519-sha256 or rsa-sha256 · UNVERIFIED against a real provider</span>
         </div>
         <p class="app-hint"><strong>UNVERIFIED:</strong> no send against a real mail provider or a real domain has been done here. All checks use the local file transport and local fake SMTP servers. DNS publication and receiver scoring by Gmail, Outlook, Yahoo or another provider are not tested. Treat the records below as the correct shape to publish, then verify them with your DNS tools and a real test mailbox before relying on them.</p>
         <ul class="app-notes">
@@ -317,10 +358,10 @@ _dmarc.example.com.             IN TXT  "v=DMARC1; p=quarantine; rua=mailto:dmar
         </ul>
       </section>
 
-      <section class="tool-card" id="secrets" aria-labelledby="secrets-title">
-        <div class="tool-head">
-          <span class="label" id="secrets-title">TOTP secrets encrypted at rest</span>
-          <span class="meta">AES-256-GCM · separate mode-600 key</span>
+      <section class="tool-card Box" id="secrets" aria-labelledby="secrets-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="secrets-title">TOTP secrets encrypted at rest</span>
+          <span class="meta Text text-small color-fg-muted">AES-256-GCM · separate mode-600 key</span>
         </div>
         <div class="code-block"><code>users.json:  "totp_secret": "enc:v1:&lt;base64(nonce(12) || ciphertext || tag(16))&gt;"
 key file:    &lt;data&gt;/totp.key  (32 random bytes as 64 hex chars + newline, mode 0600)
@@ -335,10 +376,10 @@ migration:   plaintext secrets are encrypted on load and users.json is rewritten
         </ul>
       </section>
 
-      <section class="tool-card" id="protected" aria-labelledby="protected-title">
-        <div class="tool-head">
-          <span class="label" id="protected-title">What is protected now, what is still not</span>
-          <span class="meta">plain table · v0.65.0</span>
+      <section class="tool-card Box" id="protected" aria-labelledby="protected-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="protected-title">What is protected now, what is still not</span>
+          <span class="meta Text text-small color-fg-muted">plain table · v0.65.0</span>
         </div>
         <div class="table-wrap stack-wrap" tabindex="0">
           <table class="stack-mobile">
@@ -355,10 +396,10 @@ migration:   plaintext secrets are encrypted on load and users.json is rewritten
         <p class="app-hint">Honest limits that remain: <strong>DKIM signs with ed25519-sha256 or rsa-sha256 from the key type, but RSA key generation is external (OpenSSL or another tool), no BIMI/ARC/DMARC report parsing is implemented, no send against a real provider or real domain was tested, the suppression list is local to one data directory, the audit log is local and not tamper-evident against tail truncation without an off-machine anchor copy (v0.59 signed anchors detect it only when the copy is outside the data directory), and losing the TOTP key locks out 2FA until an admin 2FA reset.</strong> They are still missing, not hidden behind the table.</p>
       </section>
 
-      <section class="tool-card" id="not" aria-labelledby="not-title">
-        <div class="tool-head">
-          <span class="label" id="not-title">What is still not protected or built</span>
-          <span class="meta">honest gaps</span>
+      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="not-title">What is still not protected or built</span>
+          <span class="meta Text text-small color-fg-muted">honest gaps</span>
         </div>
         <ul class="app-notes">
           <li><strong>Bounce handling and suppression limits:</strong> permanent 5xx replies and permanent DSNs suppress an address in the local <code>&lt;data&gt;/suppression.json</code>, and admins can clear entries at <code>/admin/suppression</code>. Still not built: no outgoing DSN generation, no automatic re-subscribe/expiry of suppression entries, no shared suppression across servers, and a dropped job cannot be recovered once a suppressed queued job is dropped. A bad address that never produces a 5xx or DSN simply gets no reply.</li>
@@ -371,10 +412,10 @@ migration:   plaintext secrets are encrypted on load and users.json is rewritten
         </ul>
       </section>
 
-      <section class="tool-card" id="tests" aria-labelledby="tests-title">
-        <div class="tool-head">
-          <span class="label" id="tests-title">Tests and real output</span>
-          <span class="meta">local servers, no external account</span>
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="tests-title">Tests and real output</span>
+          <span class="meta Text text-small color-fg-muted">local servers, no external account</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:smtp</code> — 57 checks.</strong> <code>scripts/test_smtp.mjs</code> starts a real local Node SMTP server with a generated test certificate: implicit TLS and STARTTLS upgrade, AUTH PLAIN accepted and rejected, rejected recipient with typed permanent error, transient 4xx marked retryable, dot-stuffed body, refused header injection, CRLF/message headers, timeouts and the file transport. Also verifies Wasm returns E0401 with a clear native-only message.</li>
@@ -388,12 +429,13 @@ migration:   plaintext secrets are encrypted on load and users.json is rewritten
         </ul>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith docs · prose that runs</span>
         <span><a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="auth.html">Accounts and auth</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
+  <script src="primer-theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

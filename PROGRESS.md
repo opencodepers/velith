@@ -1960,6 +1960,19 @@ version labels on every page.
 4. Phase 3 remaining: optional cycle collector for Wasm reference cycles and
    a C implementation of the `web` API; optional desktop targets after that.
 
+## Documentation site v0.66.0 (compiler v0.65.0 unchanged)
+
+- [x] Primer rebuild of the public site (D-0123, D-0124): vendored
+  `@primer/primitives` 11.10.1, `@primer/css` 22.3.5,
+  `@primer/view-components` 0.54.0 and `@primer/octicons` 19.44.0 under
+  `docs/vendor/` with licences, exact-version README and a rebuild script;
+  Primer tokens and component classes on all 48 pages; fixed NavList rail;
+  light/dark switch; 390 px no-overflow; `docs/design-system.html` rebuilt as
+  a Primer showcase; `scripts/check_site.mjs` demands Primer and keeps
+  4,000+ checks; `scripts/check_demos.mjs` stays green (1235 assertions);
+  spec chapter 39 + mirror. Release v0.66.0 is docs-only because the
+  compiler test suite pins the package version to 0.65.0.
+
 ## Open questions
 
 None.

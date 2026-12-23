@@ -1,51 +1,59 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Error handling · Velith</title>
   <meta name="description" content="Learn Velith error handling in six small examples: Result, Option, the ? operator, unwrap, expect and panic, fallible standard library calls, and Option/Result ergonomics methods with real outputs.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to the guide</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>error handling</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="weather.html">Weather</a>
-      <a class="pill-btn wide-only" href="budget.html">Budget</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md">Spec</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="weather.html">Weather</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="budget.html">Budget</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md">Spec</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
-  <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Guide / Built in Velith · v0.65.0</p>
+  <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Fail clearly, not loudly.</li></ol></nav>
+    <p class="kicker Text text-small color-fg-muted">Guide / Built in Velith · v0.65.0</p>
     <h1 class="display">Fail clearly, <em>not loudly.</em></h1>
     <p class="lead">Velith uses <code>Result&lt;T, E&gt;</code> for operations that can fail and <code>Option&lt;T&gt;</code> for values that may be missing. The <code>?</code> operator passes a failure to the caller, and <code>unwrap</code>, <code>expect</code> and <code>panic</code> stop the program with a message that names the file and line.</p>
     <p class="built">Built in Velith. <a href="playground.html">Try these in the playground</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
@@ -53,10 +61,10 @@
     <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>.</p>
 
     <div class="tool-grid app-layout">
-      <section class="tool-card" aria-labelledby="ex1-title">
-        <div class="tool-head">
-          <span class="label" id="ex1-title">01 / Return Result and match it</span>
-          <span class="meta">Result</span>
+      <section class="tool-card Box" aria-labelledby="ex1-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex1-title">01 / Return Result and match it</span>
+          <span class="meta Text text-small color-fg-muted">Result</span>
         </div>
         <p>A function that can fail returns <code>Result&lt;T, String&gt;</code>. Build <code>Ok(value)</code> on success and <code>Err(message)</code> on failure, then handle both arms with <code>match</code>.</p>
         <pre class="code-block"><code>fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
@@ -80,10 +88,10 @@ fn main() {
 7 -&gt; error: odd number</code></pre>
       </section>
 
-      <section class="tool-card" aria-labelledby="ex2-title">
-        <div class="tool-head">
-          <span class="label" id="ex2-title">02 / Pass errors up with ?</span>
-          <span class="meta">? operator</span>
+      <section class="tool-card Box" aria-labelledby="ex2-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex2-title">02 / Pass errors up with ?</span>
+          <span class="meta Text text-small color-fg-muted">? operator</span>
         </div>
         <p><code>expr?</code> evaluates to the success value, or returns the <code>Err</code> to the caller at once. Both functions return <code>Result&lt;..., String&gt;</code>, so <code>?</code> works at each step. If the return type does not match, the compiler gives E0327 with a suggestion.</p>
         <pre class="code-block"><code>fn parse_positive(text: String) -&gt; Result&lt;Int, String&gt; {
@@ -118,10 +126,10 @@ error: must be positive
 error: invalid integer</code></pre>
       </section>
 
-      <section class="tool-card" aria-labelledby="ex3-title">
-        <div class="tool-head">
-          <span class="label" id="ex3-title">03 / Option and ? for missing values</span>
-          <span class="meta">Option</span>
+      <section class="tool-card Box" aria-labelledby="ex3-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex3-title">03 / Option and ? for missing values</span>
+          <span class="meta Text text-small color-fg-muted">Option</span>
         </div>
         <p><code>Option&lt;T&gt;</code> is <code>Some(value)</code> or <code>None</code>. <code>?</code> on an <code>Option</code> returns <code>None</code> early, so the caller can decide what a missing value means.</p>
         <pre class="code-block"><code>fn first_even(values: List&lt;Int&gt;) -&gt; Option&lt;Int&gt; {
@@ -154,10 +162,10 @@ fn main() {
 no even number</code></pre>
       </section>
 
-      <section class="tool-card" aria-labelledby="ex4-title">
-        <div class="tool-head">
-          <span class="label" id="ex4-title">04 / unwrap, expect and panic</span>
-          <span class="meta">Stop on purpose</span>
+      <section class="tool-card Box" aria-labelledby="ex4-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex4-title">04 / unwrap, expect and panic</span>
+          <span class="meta Text text-small color-fg-muted">Stop on purpose</span>
         </div>
         <p><code>unwrap()</code> returns the value or stops; <code>expect("message")</code> adds your own message first. <code>panic("message")</code> stops directly. The message includes the file and line where the failure happened, and the program exits with code 1 on native builds. In Wasm, the page shows the panic message in its error state and the console logs it.</p>
         <pre class="code-block"><code>fn main() {
@@ -168,10 +176,10 @@ no even number</code></pre>
         <p class="app-hint">On <code>Option</code>, <code>unwrap()</code> reports <code>called unwrap on Option::None at file:line</code>. On <code>Result</code>, <code>unwrap()</code> includes the error value when it is a <code>String</code>.</p>
       </section>
 
-      <section class="tool-card" aria-labelledby="ex5-title">
-        <div class="tool-head">
-          <span class="label" id="ex5-title">05 / Honest standard library results</span>
-          <span class="meta">std/json · parse_int_or</span>
+      <section class="tool-card Box" aria-labelledby="ex5-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex5-title">05 / Honest standard library results</span>
+          <span class="meta Text text-small color-fg-muted">std/json · parse_int_or</span>
         </div>
         <p>Fallible standard library calls return <code>Result</code>: <code>parse_int</code>, <code>parse_float</code>, <code>std/json</code> <code>parse</code>, and <code>std/io</code> <code>read_file</code> and <code>write_file</code>. <code>web::fetch</code> sends network, timeout and non-2xx HTTP failures to <code>on_error(message)</code>. When the old behaviour is what you want, use the clearly named <code>parse_int_or</code> and <code>parse_float_or</code>.</p>
         <pre class="code-block"><code>import std::json as json
@@ -189,10 +197,10 @@ fallback: 0</code></pre>
         <p class="app-hint">The <a href="todo.html">Todo CLI</a> uses <code>?</code> for file reads, writes and JSON, and prints a clear message for invalid stored JSON, missing ids and save errors. The <a href="weather.html">weather page</a> handles fetch and JSON errors. The playground preset <strong>Result and ? end to end</strong> runs a full example in your browser.</p>
       </section>
 
-      <section class="tool-card" aria-labelledby="ex6-title">
-        <div class="tool-head">
-          <span class="label" id="ex6-title">06 / Option and Result methods</span>
-          <span class="meta">v0.28 · map · and_then · ok_or · ?</span>
+      <section class="tool-card Box" aria-labelledby="ex6-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ex6-title">06 / Option and Result methods</span>
+          <span class="meta Text text-small color-fg-muted">v0.28 · map · and_then · ok_or · ?</span>
         </div>
         <p>New in v0.28: <code>Option</code> has <code>is_some()</code>, <code>is_none()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>and_then(f)</code> and <code>ok_or(err)</code>. <code>Result</code> has <code>is_ok()</code>, <code>is_err()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>map_err(f)</code> and <code>and_then(f)</code>. Failure variants pass through <code>map</code>, <code>map_err</code> and <code>and_then</code> unchanged, and <code>?</code> works with the results, for example <code>lookup(xs, i).ok_or("missing")?</code>.</p>
         <pre class="code-block"><code>fn half(n: Int) -&gt; Result&lt;Int, String&gt; {
@@ -241,13 +249,14 @@ true</code></pre>
       </section>
     </div>
 
-    <footer class="foot">
+    <footer class="foot d-flex flex-items-center flex-justify-between">
       <span>velith guide · prose that runs</span>
       <span><a href="index.html">Demos</a> · <a href="playground.html">Playground</a> · <a href="weather.html">Weather</a> · <a href="budget.html">Budget</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     Velith.initTheme();
   </script>

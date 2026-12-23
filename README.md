@@ -365,8 +365,11 @@ More pages use the same design system:
 
 The demo sources are in [`demos/`](demos/) and the site is in [`docs/`](docs/).
 The design reference is [`docs/design-system.html`](docs/design-system.html):
-the tokens, type faces, mark, components, motion and scrollbar rules that
-the site follows.
+the site is built on GitHub Primer with vendored `@primer/primitives`
+11.10.1, `@primer/css` 22.3.5, `@primer/view-components` 0.54.0 and
+`@primer/octicons` 19.44.0 under `docs/vendor/` (site release v0.66.0; the
+compiler release stays v0.65.0). Tokens, components, light/dark themes and
+scrollbar rules are documented in `docs/spec/39-primer.md`.
 See [demos/README.md](demos/README.md) to build and run it yourself.
 
 ## Goals
@@ -1463,9 +1466,12 @@ tasks app, budget app and playground are separate pages in the same style,
 linked from the top bar; the rail uses the same design system. The eleventh
 panel trains XOR with Wasm tensor autodiff and plays loss and predictions
 live. The budget page uses the same rail treatment for category filters.
-- Design system in `docs/design-system.html`: tokens, type, mark, components,
-motion, scrollbar rules and voice. The demo site uses those tokens as the
-only source of colour, type, spacing, radius and motion.
+- Design system in `docs/design-system.html`: a Primer showcase with live
+  Box, Button, Label, Counter, Timeline, NavList/ActionList, Breadcrumb,
+  Subhead, Flash, Blankslate, Table, layout and octicon examples, the exact
+  vendored Primer versions and the Primer tokens used by every page. The
+  site release v0.66.0 rebuilds all 48 pages on Primer (spec chapter 39);
+  the compiler package version stays v0.65.0.
 
 Known limits: generic functions cannot be used as values (E0326); imports
 are whole-file only with no `pub` visibility; closures capture by value and
@@ -1530,6 +1536,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 ## Documentation
 
 - [Design system](docs/design-system.html)
+- [Primer site rebuild (spec 39, v0.66.0)](docs/spec/39-primer.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)

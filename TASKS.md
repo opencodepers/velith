@@ -296,3 +296,5 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Release v0.53.0
 - [x] Release v0.51.0
 - [x] Release v0.50.0
+- [x] v0.66.0 Primer site rebuild (docs-only, D-0123/D-0124): vendored Primer packages under docs/vendor/, Primer tokens and components on all 48 pages, NavList rail, light/dark themes, 390 px overflow sweep, check_site demands Primer with 4,000+ checks, check_demos 1235 green, design-system Primer page, spec 39 + mirror, docs lines, release assets v0.66.0.
+- [x] Release v0.66.0 (documentation site; compiler remains v0.65.0)
