@@ -1,0 +1,320 @@
+// orbit: a 3D wireframe cube and 96-point surface cloud drawn every frame by
+// Velith Wasm (v0.66). The pointer turns the object; the state, rotation
+// math, projection, depth colouring and frame-time readout are all Velith.
+// Projected coordinates live in preallocated lists and are written in place
+// with list element assignment.
+import web
+import std::math as math
+
+fn project(
+    x: Float,
+    y: Float,
+    z: Float,
+    yaw: Float,
+    pitch: Float,
+    cx: Float,
+    cy0: Float,
+    scale: Float,
+) -> tuple<Float, Float, Float> {
+    let x1 = x * math::cos(yaw) + z * math::sin(yaw)
+    let z1 = -x * math::sin(yaw) + z * math::cos(yaw)
+    let y2 = y * math::cos(pitch) - z1 * math::sin(pitch)
+    let z2 = y * math::sin(pitch) + z1 * math::cos(pitch)
+    let persp = 4.2 / (z2 + 5.6)
+    return (cx + x1 * scale * persp, cy0 + y2 * scale * persp, z2)
+}
+
+fn push_cloud_point(
+    px: List<Float>,
+    py: List<Float>,
+    pz: List<Float>,
+    face: Int,
+    u: Float,
+    v: Float,
+) {
+    if face == 0 {
+        push(px, -1.0)
+        push(py, u)
+        push(pz, v)
+    } else if face == 1 {
+        push(px, 1.0)
+        push(py, u)
+        push(pz, v)
+    } else if face == 2 {
+        push(px, u)
+        push(py, -1.0)
+        push(pz, v)
+    } else if face == 3 {
+        push(px, u)
+        push(py, 1.0)
+        push(pz, v)
+    } else if face == 4 {
+        push(px, u)
+        push(py, v)
+        push(pz, -1.0)
+    } else {
+        push(px, u)
+        push(py, v)
+        push(pz, 1.0)
+    }
+}
+
+fn build_cloud(px: List<Float>, py: List<Float>, pz: List<Float>) {
+    var face = 0
+    while face < 6 {
+        var iu = 0
+        while iu < 4 {
+            var iv = 0
+            while iv < 4 {
+                let u = -0.75 + float(iu) * 0.5
+                let v = -0.75 + float(iv) * 0.5
+                push_cloud_point(px, py, pz, face, u, v)
+                iv = iv + 1
+            }
+            iu = iu + 1
+        }
+        face = face + 1
+    }
+}
+
+fn draw_edges(
+    c: Node,
+    sx: List<Float>,
+    sy: List<Float>,
+    sz: List<Float>,
+    edges: List<Int>,
+    back: Bool,
+) {
+    var k = 0
+    while k < 12 {
+        let a = edges[k * 2]
+        let b = edges[k * 2 + 1]
+        let depth = (sz[a] + sz[b]) * 0.5
+        let is_back = depth < 0.0
+        if is_back == back {
+            if back {
+                web::set_line_width(c, 1.0)
+                web::line(c, sx[a], sy[a], sx[b], sy[b], web::rgba(255, 120, 70, 105))
+            } else {
+                web::set_line_width(c, 1.7)
+                web::line(c, sx[a], sy[a], sx[b], sy[b], web::rgba(242, 239, 231, 225))
+            }
+        }
+        k = k + 1
+    }
+}
+
+fn draw_frame(
+    c: Node,
+    cells: List<Float>,
+    vx: List<Float>,
+    vy: List<Float>,
+    vz: List<Float>,
+    sx: List<Float>,
+    sy: List<Float>,
+    sz: List<Float>,
+    edges: List<Int>,
+    px: List<Float>,
+    py: List<Float>,
+    pz: List<Float>,
+    qx: List<Float>,
+    qy: List<Float>,
+    qz: List<Float>,
+) {
+    let w = cells[0]
+    let h = cells[1]
+    let yaw = cells[7]
+    let pitch = cells[8]
+    let cx = w * 0.5
+    let cy0 = h * 0.5
+    var side = w
+    if h < w {
+        side = h
+    }
+    let scale = side * 0.31
+    web::clear_canvas(c, "#08080A")
+    web::set_radial_gradient(c, cx, cy0, 0.0, cx, cy0, w * 0.62, "#17120F", "#08080A")
+    web::fill_rect_current(c, 0.0, 0.0, w, h)
+    // A faint orbit ring behind the object gives the rotation a fixed guide.
+    web::set_alpha(c, 0.5)
+    web::set_line_width(c, 1.0)
+    web::stroke_circle(c, cx, cy0, math::min(w, h) * 0.43, web::rgba(242, 239, 231, 34))
+    web::stroke_arc(c, cx, cy0, math::min(w, h) * 0.43, -0.6, 0.5, web::rgba(255, 75, 31, 120))
+    web::set_alpha(c, 1.0)
+    var i = 0
+    while i < 8 {
+        let (x, y, z) = project(vx[i], vy[i], vz[i], yaw, pitch, cx, cy0, scale)
+        sx[i] = x
+        sy[i] = y
+        sz[i] = z
+        i = i + 1
+    }
+    var j = 0
+    while j < 96 {
+        let (x, y, z) = project(px[j], py[j], pz[j], yaw, pitch, cx, cy0, scale)
+        qx[j] = x
+        qy[j] = y
+        qz[j] = z
+        j = j + 1
+    }
+    // Back edges first, then the point cloud, then the front edges and corners.
+    draw_edges(c, sx, sy, sz, edges, true)
+    var p = 0
+    while p < 96 {
+        let z = qz[p]
+        let a = 40 + int((z + 1.8) * 34.0)
+        let r = 0.7 + (z + 1.8) * 0.32
+        if z >= 0.0 {
+            web::fill_circle(c, qx[p], qy[p], r, web::rgba(255, 120, 70, a + 50))
+        } else {
+            web::fill_circle(c, qx[p], qy[p], r, web::rgba(242, 239, 231, a))
+        }
+        p = p + 1
+    }
+    draw_edges(c, sx, sy, sz, edges, false)
+    var v = 0
+    while v < 8 {
+        if sz[v] >= 0.0 {
+            web::fill_circle(c, sx[v], sy[v], 2.6, "#FF4B1F")
+            web::fill_circle(c, sx[v], sy[v], 1.1, "#F2EFE7")
+        } else {
+            web::fill_circle(c, sx[v], sy[v], 2.0, "#7A2A16")
+        }
+        v = v + 1
+    }
+    web::text_align(c, "left")
+    web::text(
+        c,
+        "WIREFRAME CUBE / 96-POINT CLOUD / VELITH WASM",
+        16.0,
+        26.0,
+        9.0,
+        "IBM Plex Mono, monospace",
+        web::rgba(242, 239, 231, 125),
+    )
+}
+
+fn update_stats(cells: List<Float>, delta: Int) {
+    if cells[10] == 1.0 {
+        return
+    }
+    if delta > 0 {
+        if cells[11] <= 0.0 {
+            cells[11] = float(delta)
+        } else {
+            cells[11] = cells[11] * 0.88 + float(delta) * 0.12
+        }
+    }
+    let count = web::frame_count
+    if count - int(float(count) / 6.0) * 6 == 0 {
+        let ms = cells[11]
+        let fps = 1000.0 / ms
+        web::set_text(web::by_id("orbit-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
+        web::set_text(web::by_id("orbit-fps"), from_float(math::round(fps)))
+        web::set_text(web::by_id("orbit-angle"), from_int(int(cells[7] * 180.0 / 3.14159265)) + "°")
+    }
+}
+
+fn main() {
+    let c = web::canvas("orbit-canvas")
+    let w0 = float(web::canvas_css_width(c))
+    let h0 = float(web::canvas_css_height(c))
+    // cells: 0 width, 1 height, 2 pointer x, 3 pointer y, 4 pointer active,
+    // 5 target yaw, 6 target pitch, 7 yaw, 8 pitch, 9 clock ms, 10 paused, 11 frame ms.
+    let cells: List<Float> = [w0, h0, 0.0, 0.0, 0.0, 0.55, -0.35, 0.55, -0.35, 0.0, 0.0, 0.0]
+    let vx: List<Float> = [-1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0]
+    let vy: List<Float> = [-1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
+    let vz: List<Float> = [-1.0, -1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 1.0]
+    let edges: List<Int> = [0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7]
+    let sx: List<Float> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let sy: List<Float> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let sz: List<Float> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let px: List<Float> = []
+    let py: List<Float> = []
+    let pz: List<Float> = []
+    build_cloud(px, py, pz)
+    let qx: List<Float> = []
+    let qy: List<Float> = []
+    let qz: List<Float> = []
+    var k = 0
+    while k < 96 {
+        push(qx, 0.0)
+        push(qy, 0.0)
+        push(qz, 0.0)
+        k = k + 1
+    }
+    fn resize_if_needed() {
+        let cw = float(web::canvas_css_width(c))
+        let ch = float(web::canvas_css_height(c))
+        if cw > 1.0 && ch > 1.0 && (cw != cells[0] || ch != cells[1]) {
+            cells[0] = cw
+            cells[1] = ch
+            web::canvas_resize(c, int(cw), int(ch))
+        }
+    }
+    fn on_frame(delta: Int) {
+        resize_if_needed()
+        if cells[10] == 0.0 {
+            var dt = float(delta) / 16.6667
+            if dt > 3.0 {
+                dt = 3.0
+            }
+            if dt < 0.0 {
+                dt = 0.0
+            }
+            cells[9] = cells[9] + float(delta)
+            if cells[4] == 1.0 {
+                cells[7] = cells[7] + (cells[5] - cells[7]) * 0.18
+                cells[8] = cells[8] + (cells[6] - cells[8]) * 0.18
+            } else {
+                cells[5] = cells[5] + dt * 0.00045
+                cells[6] = math::sin(cells[9] * 0.00035) * 0.32
+                cells[7] = cells[7] + (cells[5] - cells[7]) * 0.08
+                cells[8] = cells[8] + (cells[6] - cells[8]) * 0.08
+            }
+        }
+        draw_frame(c, cells, vx, vy, vz, sx, sy, sz, edges, px, py, pz, qx, qy, qz)
+        update_stats(cells, delta)
+    }
+    fn on_move(target: Node) {
+        let mw = cells[0]
+        let mh = cells[1]
+        let mx = float(web::canvas_pointer_x(c))
+        let my = float(web::canvas_pointer_y(c))
+        cells[2] = mx
+        cells[3] = my
+        cells[4] = 1.0
+        cells[5] = (mx / mw - 0.5) * 3.4
+        cells[6] = (my / mh - 0.5) * 2.2
+    }
+    fn on_down(target: Node) {
+        on_move(target)
+    }
+    fn on_leave(target: Node) {
+        cells[4] = 0.0
+    }
+    fn on_pause(target: Node) {
+        if cells[10] == 0.0 {
+            cells[10] = 1.0
+            web::set_text(web::by_id("orbit-pause"), "Resume")
+            web::set_attr(web::by_id("orbit-pause"), "aria-pressed", "true")
+        } else {
+            cells[10] = 0.0
+            web::set_text(web::by_id("orbit-pause"), "Pause")
+            web::set_attr(web::by_id("orbit-pause"), "aria-pressed", "false")
+        }
+    }
+    fn on_reset(target: Node) {
+        cells[4] = 0.0
+        cells[5] = 0.55
+        cells[6] = -0.35
+        cells[7] = 0.55
+        cells[8] = -0.35
+    }
+    web::on(c, "pointermove", on_move)
+    web::on(c, "pointerdown", on_down)
+    web::on(c, "pointerleave", on_leave)
+    web::on(web::by_id("orbit-pause"), "click", on_pause)
+    web::on(web::by_id("orbit-reset"), "click", on_reset)
+    web::animation_start(c, on_frame)
+}

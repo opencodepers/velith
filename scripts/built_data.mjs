@@ -278,13 +278,26 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Flow field",
       kind: "Graphics demo",
       description:
-        "A live particle flow field drawn every frame on a 2D canvas by Velith Wasm: 156 particles, three field modes, pointer attraction, pause and reset.",
+        "A live particle flow field drawn every frame on a 2D canvas by Velith Wasm: 156 particles, three field modes, pointer attraction, pause and reset. v0.66 updates the preallocated particle lists in place with list element assignment.",
       sources: ["demos/flow.vel"],
       compilations: [wasmArtifact("flow")],
-      features: ["web::canvas 2D", "requestAnimationFrame loop", "web::on pointer & click closures", "std::math", "DPR-aware resize", "measured frame time"],
+      features: ["web::canvas 2D", "requestAnimationFrame loop", "web::on pointer & click closures", "std::math", "list element assignment", "DPR-aware resize", "measured frame time"],
       live: { href: "flow.html", label: "Open the flow field" },
       proves:
         "Velith can draw and animate in the browser without writing JavaScript: canvas context calls, a requestAnimationFrame frame loop with delta time, pointer interaction and a measured frame-time readout all run from compiled Wasm.",
+    },
+    {
+      id: "orbit",
+      name: "Orbit wireframe",
+      kind: "Graphics demo",
+      description:
+        "A 3D wireframe cube and 96-point surface cloud that turns with the pointer, drawn every frame on a 2D canvas by Velith Wasm with preallocated projection lists and list element assignment.",
+      sources: ["demos/orbit.vel"],
+      compilations: [wasmArtifact("orbit")],
+      features: ["web::canvas 2D", "requestAnimationFrame loop", "3D projection in Velith", "list element assignment", "web::on pointer & click closures", "std::math"],
+      live: { href: "orbit.html", label: "Open the orbit wireframe" },
+      proves:
+        "Velith can hold 3D geometry and projected coordinates in flat lists, update them in place with bounds-checked element assignment and draw an interactive pointer-driven scene without WebGL or JavaScript geometry code.",
     },
     {
       id: "wordfreq",

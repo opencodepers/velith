@@ -926,8 +926,14 @@ class Checker {
           this.checkFieldAssign(target, s.value);
           return;
         }
+        if (target.kind === "index") {
+          const elemType = this.checkIndex(target);
+          const vt = this.checkExpr(s.value, elemType);
+          this.unify(elemType, vt, s.value.pos, `a list element has type \`${typeToString(elemType)}\``);
+          return;
+        }
         if (target.kind !== "ident") {
-          throw err("E0306", "this assignment target is not supported", s.pos, 1, "assign to a variable or to a field of a variable");
+          throw err("E0306", "this assignment target is not supported", s.pos, 1, "assign to a variable, a field of a variable, or a list element");
         }
         let b = this.lookup(target.name);
         if (!b) {

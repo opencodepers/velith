@@ -389,6 +389,11 @@
         if (typeof console !== "undefined" && console.error) console.error(text);
         throw new Error(text);
       },
+      list_oob: function (index, length) {
+        var text = "runtime error: list index " + String(index) + " is out of range (length " + String(length) + ")";
+        if (typeof console !== "undefined" && console.error) console.error(text);
+        throw new Error(text);
+      },
       str_split: function (ptr, sepPtr) {
         var s = readString(ptr);
         var sep = readString(sepPtr);

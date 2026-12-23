@@ -777,6 +777,51 @@ export class Parser {
       const value = this.parseExpr();
       return { kind: "assign", target, value, pos: this.posOf(t) };
     }
+    // List element assignment: IDENT "[" expr "]" "=" expr, with nested indexes.
+    if (t.kind === "ident" && this.peek(1).kind === "[") {
+      let depth = 0;
+      let j = 1;
+      let closed = false;
+      for (;;) {
+        const k = this.peek(j).kind;
+        if (k === "eof") break;
+        if (k === "[") depth++;
+        else if (k === "]") {
+          depth--;
+          if (depth === 0) {
+            closed = true;
+            if (this.peek(j + 1).kind === "[") {
+              j += 1;
+              continue;
+            }
+            break;
+          }
+        }
+        j++;
+      }
+      if (closed && this.peek(j + 1).kind === "=") {
+        let target: Expr = { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
+        this.advance();
+        while (this.check("[")) {
+          this.advance();
+          const saved = this.noStructLit;
+          this.noStructLit = false;
+          let index: Expr;
+          try {
+            this.skipNewlines();
+            index = this.parseExpr();
+            this.skipNewlines();
+          } finally {
+            this.noStructLit = saved;
+          }
+          this.expect("]", "`]` to close the index");
+          target = { kind: "index", base: target, index, pos: target.pos };
+        }
+        this.expect("=", "`=` after the list index");
+        const value = this.parseExpr();
+        return { kind: "assign", target, value, pos: this.posOf(t) };
+      }
+    }
     if (t.kind === "ident" && this.peek(1).kind === "." && this.peek(2).kind === "ident" && this.peek(3).kind === "=") {
       const base: Expr = { kind: "ident", name: t.text, pos: this.posOf(t), endCol: t.endCol };
       this.advance();

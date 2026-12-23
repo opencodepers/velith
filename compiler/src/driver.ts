@@ -12,7 +12,7 @@ import { buildIr } from "./ir_builder.ts";
 import type { IrModule } from "./ir.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 
-export const VERSION = "0.65.0";
+export const VERSION = "0.66.0";
 
 export interface CompileOptions extends CheckOptions {
   /** Project context from velith.toml: path dependencies and module folders. */
@@ -333,6 +333,9 @@ export function instantiateWasm(
     panic: ((ptr: number): void => {
       const msg = ptr ? readString(ptr) : "";
       throw new WebAssembly.RuntimeError(`panic: ${msg}`);
+    }) as never,
+    list_oob: ((index: bigint, length: bigint): void => {
+      throw new WebAssembly.RuntimeError(`runtime error: list index ${index.toString()} is out of range (length ${length.toString()})`);
     }) as never,
     assert_fail: ((ptr: number, line: bigint): void => {
       const msg = ptr ? readString(ptr) : "";

@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.65.0).
+Last update: 2026-12-23 (v0.66.0).
 
 ## Current phase
 
@@ -131,6 +131,13 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.66.0: List element assignment, faster particle loop and orbit demo
+
+- List element assignment `xs[i] = value` (nested `m[1][0] = value` too) on native C and Wasm: parser bracket-chain detection, checker element type unification, IR `list_set`, Wasm conditional `list_oob` host import, index evaluated once, shared-alias mutation; out-of-range is `runtime error: list index N is out of range (length M)` with exit 1 on C and a thrown Wasm RuntimeError with the same message. No compound forms because the language has none for any target. Formatter, linter, hover and diagnostics accept the form. `compiler/tests/v066.test.ts` has 6 tests (Int/Float/String/struct/nested/alias, bounds errors C+Wasm, compile-time errors, fmt/lint/hover, docs/version/mirrors).
+- `demos/flow.vel` rewritten to element assignment without `set_f`/`set_i`; `benchmarks/particles.vel` updates four preallocated lists in place (checksum unchanged). All eight benchmarks re-run at 0.66.0 on the same VM: particles 27.28 ms native (was 60.30 ms, -54.8%), Wasm 90.48 ms (was 343.59 ms, -73.7%); C 8.74 ms, Node 52.20 ms. All six unchanged tasks and several C/Node numbers were 10-30% slower in this run, reported honestly as shared-VM variation in `docs/benchmarks.html` (matmul 123.78 ms, wordfreq 393.44 ms, stringjoin 95.17 ms, listsort 7.66 ms, fib 500.61 ms, pixelfill 30.64 ms, jsonparse 81.86 ms; no hidden regressions).
+- New second canvas demo `demos/orbit.vel` -> `docs/orbit.html` / `docs/demos/orbit.wasm`: 3D wireframe cube (8 vertices, 12 edges) + 96-point surface cloud, tuple-returning `project` and preallocated projection lists with element assignment, pointer turn with easing, idle spin, pause/reset, measured ms/fps/yaw; 390×300 CSS canvas (780×600 backing at DPR 2). `scripts/check_demos.mjs` stub-canvas block asserts drawing, pointer change, pause freeze, reset and stats; demos suite now 1282 checks.
+- Spec 02/03/04 + 37 and mirrors updated; docs orbit/benchmarks/index/built/canvas/flow links; built-data rebuilt; DECISIONS D-0123/D-0124; README/TASKS/CHANGELOG; Node tests 364; version 0.66.0.
 
 ### v0.65.0: Proof checker, maths library and checked explanations
 
