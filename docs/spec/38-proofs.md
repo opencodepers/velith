@@ -1,0 +1,262 @@
+# 38. Proofs in Velith (v0.65.0)
+
+Status: **Implemented** in v0.65.0 (D-0121, D-0122). Tests:
+`compiler/tests/v065.test.ts` (6 Node tests; Node test count 358).
+A proof is carried by a normal `.vel` file, checked by a kernel written in
+Velith, and re-checked in one command with `velith prove`. Explanations are
+generated and checked for drift with `velith explain`.
+
+## 38.1 What a proof looks like
+
+A proof is a top-level `proof` block in the same `.vel` file as the function
+it is about:
+
+```vel
+// Sum the integers from 1 to n (0 when n <= 0).
+fn sum_to(n: Int) -> Int { ... }
+
+// Every natural number n is at most n + b.
+proof leq_n_add about sum_to {
+    theorem forall hn1: Nat. forall hb: Nat. leq(hn1, add(hn1, hb)) == true
+    step base: forall hb: Nat. leq(0, add(0, hb)) == true by intro {
+        given hb: Nat
+        step body: leq(0, add(0, hb)) == true by reduce
+    }
+    step step: forall hn1: Nat. (forall hb: Nat. leq(hn1, add(hn1, hb)) == true) -> (forall hb: Nat. leq(succ(hn1), add(succ(hn1), hb)) == true) by intro {
+        given hn1: Nat
+        assume ih: forall hb: Nat. leq(hn1, add(hn1, hb)) == true
+        step inner: forall hb: Nat. leq(succ(hn1), add(succ(hn1), hb)) == true by intro {
+            given hb: Nat
+            step ihb: leq(hn1, add(hn1, hb)) == true by forall_elim using ih with hb
+            step body: leq(succ(hn1), add(succ(hn1), hb)) == true by hyp using ihb
+        }
+    }
+    step main: forall hn1: Nat. forall hb: Nat. leq(hn1, add(hn1, hb)) == true by nat_induction using base, step
+}
+```
+
+`proof NAME about FN { ... }` names the theorem and the function it concerns.
+`theorem FORMULA` is the statement to prove. The remaining items are proof
+steps and block items:
+
+- `step NAME: FORMULA by RULE`
+- `step NAME: FORMULA by RULE using FACT, ...` (facts are earlier steps,
+  assumptions in scope, or earlier checked theorem names in the project)
+- `step NAME: FORMULA by RULE using FACT with TERM` (witness for
+  `forall_elim`, `exists_intro`, `exists_elim`, `nat_induction`,
+  `list_induction`)
+- `step NAME: FORMULA by intro { given x: TYPE; assume h: FORMULA; ... }`
+  (block rules)
+- `given NAME: TYPE` and `assume NAME: FORMULA` appear only inside a block.
+
+`proof`, `about`, `theorem`, `step`, `given`, `assume`, `by`, `using`, `with`
+and `intro` are contextual identifiers, not new lexer keywords. Proof blocks
+parse into the AST (`ProofDecl`, `ProofBlockItem`, `ProofFormula`,
+`ProofTerm`, `ProofType`), are printed by `velith fmt`, skipped by `velith
+lint` where appropriate, and are understood by the LSP. Type checking of the
+surrounding program is unchanged; proof formulas are checked by the proof
+kernel, not by the expression type checker.
+
+## 38.2 Formula and term grammar
+
+The typed universe of the kernel is natural numbers and lists of naturals:
+
+- Types: `Nat`, `List<Nat>`.
+- Terms: variable names, decimal natural literals, `succ(t)`, `cons(t, ts)`,
+  `nil`, `true`, `false`, and calls `fn(arg, ...)` over the kernel's fixed
+  definitions and the spec function names.
+- Formulas: `t1 == t2`, `A && B`, `A -> B`, `forall x: TYPE. A`,
+  `exists x: TYPE. A`.
+
+Formulas are serialized to s-expressions for the kernel. Matching uses the
+binder names written in the source; there is no alpha-renaming. The maths
+library therefore uses distinct binder names in lemmas and proofs.
+
+The spec functions in `stdlib/mathproof.vel` use Velith `Int` and
+`List<Int>` with non-negative values. The proof universe is `Nat` and
+`List<Nat>`; the runtime bridge feeds only non-negative inputs. Negative
+`Int` values and machine overflow are **not** covered by proofs.
+
+## 38.3 Kernel and rules
+
+The kernel is `stdlib/proof.vel`, a normal Velith library (~2220 formatted
+lines, one file) compiled by the Velith compiler to WebAssembly and run by
+`velith prove`. It contains no tactics engine, search, or automation. It
+parses one JSON certificate and checks each step with exactly one named rule:
+
+| Rule | What it checks |
+| --- | --- |
+| `refl` | `t == t` after reduction of both sides |
+| `reduce`, `unfold` | equality whose two sides reduce to the same term by the kernel's fixed definitions |
+| `sym` | reverses a cited equality |
+| `trans` | chains two cited equalities |
+| `subst` | replaces one occurrence of one side of a cited equality in a reflexive marker formula and yields the target |
+| `hyp` | restates a cited fact with a formula that matches after reduction |
+| `and_intro`, `and_left`, `and_right` | conjunction introduction and projection |
+| `imp_elim` | applies a cited implication to a cited antecedent |
+| `forall_elim` | instantiates a cited `forall` with a witness term; rejects capture |
+| `exists_intro` | proves an existential from its body and a witness |
+| `exists_elim` | eliminates a cited existential through a cited `forall` implication; witness must not occur in the conclusion |
+| `nat_induction` | combines a base case and a step case `forall n. P(n) -> P(succ(n))` into `forall n. P(n)` |
+| `list_induction` | combines a `nil` base and a `cons` step case into `forall xs. P(xs)` |
+| `intro` | introduces the block's `given` variables and `assume` facts, then checks the block's target |
+
+Every step's conclusion is checked by construction: if it does not follow
+from the cited facts under the rule, the kernel rejects it. There are no
+admitted holes, no `sorry`, and no axioms beyond the trusted base below.
+
+### Error codes
+
+| Code | Meaning |
+| --- | --- |
+| `P001` | certificate or parse problem, unreadable path |
+| `P002` | unknown fact used in `using` |
+| `P003` | type error in a term or formula |
+| `P004` | rule mismatch, failed equality, or unknown rule |
+| `P005` | induction base or missing facts / wrong fact count |
+| `P006` | induction step or induction hypothesis mismatch |
+| `P007` | malformed step, duplicate or missing names |
+| `P008` | unproved lemma used as proved, or proof dependency cycle |
+| `P010` | proof target function missing in the file |
+| `P011` | missing explanation file |
+| `P012` | explanation claim drift (names the drifted claim) |
+
+Errors carry file, line, theorem, step, message and the expected fact or
+shape. The command exits 1 on the first failing theorem and still reports the
+theorems already checked in `--json` output.
+
+## 38.4 Trusted base and axioms
+
+The trusted base is:
+
+1. `stdlib/proof.vel` and its fixed reduction definitions for `succ`, `cons`,
+   `add`, `mul`, `len`, `append`, `reverse`, `sum`, `sum_pos`, `map_inc`,
+   `map_inc2`, `sum_to` and `leq`.
+2. The Velith compiler and Wasm runtime used to compile and execute the
+   kernel.
+3. The TypeScript loader in `compiler/src/proof.ts` that parses source proof
+   blocks, builds the certificate, rejects a missing `about` function (P010),
+   duplicate theorem names (P007) and dependency cycles (P008) before the
+   kernel runs.
+
+There are no other axioms. The kernel's rules are the proof rules; the
+reduction table is the trusted definition of the spec functions. The kernel
+is not formally verified: its own correctness is trusted, and the compiler
+that compiles it is trusted. The formatted kernel is larger than the
+"few hundred lines" goal (2220 lines), so its size is reported honestly as
+part of the trusted base.
+
+## 38.5 The maths library
+
+`stdlib/mathproof.vel` defines real Velith spec functions (`append`,
+`reverse`, `sum`, `sum_pos`, `map_inc`, `map_inc2`, `add`, `mul`, `leq`) and
+16 kernel-checked theorems:
+
+- `append_nil`, `append_cons`, `append_assoc`, `len_append`
+- `reverse_append`, `reverse_reverse`, `len_reverse`
+- `add_zero_right`, `add_succ_right`, `add_comm`, `add_assoc`
+- `map_len`, `map_fusion`
+- `exists_add_one`
+- `sum_pos_ge_len`: `forall xs: List<Nat>. exists k: Nat. sum_pos(xs) == add(len(xs), k)`.
+  The naive `sum >= len` is false for `[0]`; `sum_pos` adds 1 per element.
+- `mul_distrib`: `a * (b + c) == a*b + a*c`
+
+`demos/mathx.vel` adds `leq_n_add` and `sum_to_ge_n` for the demo loop
+`sum_to` (2 theorems, 13 steps). Together `velith prove` checks **18
+theorems, 180 steps**. No lemma without a checked proof can be used: an
+unproved or later theorem is rejected with P008.
+
+Not proved in v0.65: a `sort` ordered/same-elements theorem (no `sort`
+spec lemma exists), and anything outside the Nat/List<Nat> universe.
+
+## 38.6 Commands
+
+```sh
+velith prove [--json] [--quiet] FILE_OR_DIR ...
+velith explain FILE_OR_DIR ...
+velith explain --check FILE_OR_DIR ...
+npm run prove
+npm run explain
+npm run test:proof
+```
+
+`velith prove` checks every theorem in the given files or directories in
+source order, prints each theorem with step count and time, and prints the
+summary `checked N theorem(s), M step(s); checker X ms, kernel compile Y ms`.
+It exits 0 only when all theorems check. `--json` emits
+`{ "ok": true, "kernel": "stdlib/proof.vel", "kernelLines": ..., "theorems": [...] }`
+or `{ "ok": false, "code": ..., ... }`. `--quiet` prints nothing on success.
+
+For the combined maths library and demo, a representative run reports
+18 theorems, 180 steps, about 90–130 ms checker time after 75–100 ms kernel
+compile (timings vary per run). `stdlib/proof.vel` is compiled to Wasm once
+per process and reused for all theorems.
+
+## 38.7 `velith explain` and anti-staleness
+
+`velith explain FILE` generates `FILE.explain.txt` (replacing `.vel` with
+`.explain.txt`) from the source: the description comment above each function,
+the SHA-256 of each function's exact source slice, and every checked theorem
+with its promise formula, step count, each step's rule, cited facts and
+formula. The plain text is followed by machine-readable `Claim` lines.
+
+`velith explain --check FILE` re-derives the expected claims from the current
+source and kernel and compares them with the committed text. Any edit to the
+function code, its description, the proof, or a claim line makes the check
+fail with `P012` naming the drifted claim (for example `code sum_to`,
+`description sum_to`, `proof leq_n_add`, or `step leq_n_add/base>body`).
+Generated files are committed next to the source:
+`stdlib/mathproof.explain.txt` (227 claims, 16 theorems) and
+`demos/mathx.explain.txt` (21 claims, 2 theorems).
+
+## 38.8 Runtime bridge (testing, not proof)
+
+The proof talks about the kernel's definitions of the spec functions, and
+compiled code may drift from those definitions. `compiler/tests/v065.test.ts`
+compiles `stdlib/mathproof.vel` functions to **C (native)** and **Wasm** and
+runs a deterministic randomized test over 200 generated lists of
+non-negative numbers (lengths 0–8, values 0–5). For each input both back ends
+compare the compiled functions with independent reference loops for:
+
+- `reverse`: length preserved and `reverse(reverse(xs)) == xs`
+- `append`: same result as a reference concatenation and length is the sum
+- `map_inc`: same result as a reference map and length preserved
+- `map_inc(map_inc(xs)) == map_inc2(xs)` (map fusion)
+- `sum` and `sum_pos`: equals reference loops; `sum_pos(xs) >= len(xs)` and
+  `sum_pos(xs) == sum(xs) + len(xs)`
+- `add`, `mul`, `leq`: commutativity, distribution, and `leq(a, a + b)`
+
+Both back ends must print `bridge ok` and `0` failures. This bridge is
+**testing, not proof**: it catches drift on those random inputs on those two
+back ends, not for all inputs, and it does not verify the compiler, runtime,
+or machine arithmetic.
+
+## 38.9 What this does not prove
+
+- No compiler correctness: the kernel is compiled by the same compiler that
+  compiles user programs. Nothing proves that C/Wasm output matches source
+  semantics.
+- No integer overflow or memory safety proof: `Nat` is mathematical; `Int`
+  is a machine integer with wrapping overflow. No theorem covers overflow,
+  allocation, bounds or aliasing.
+- No concurrency reasoning: no threads, races, atomics or async.
+- No sorting theorem (see 38.5).
+- No negative `Int` coverage: proofs are over `Nat` and `List<Nat>`.
+- The runtime bridge is testing, not proof.
+- Proof blocks are checked but do not alter code generation; the C/Wasm
+  back ends ignore them.
+
+## 38.10 Tests and gates
+
+`compiler/tests/v065.test.ts` covers: 18 theorems / 180 steps check; human,
+JSON and quiet prove output; six negative cases (false statement P004,
+missing induction case P005, bad induction hypothesis P006, unavailable fact
+P002, unproved lemma P008, dependency cycle P008) with exit 1 and messages;
+explain generation and P012 drift for both edited claims and edited source;
+the C and Wasm runtime bridge; LSP diagnostics and proof-step hover.
+`scripts/doc_counts.mjs` `EXPECTED_NODE_TESTS` moves 352 -> 358.
+Gates: `npx tsc --noEmit`, `npm run fmt:check`, `npm run lint`,
+`node scripts/check_site.mjs`, `node scripts/check_demos.mjs`, `npm test`,
+plus `npm run prove` and `npm run explain`. CI workflow changes remain
+blocked on token workflow scope; the same checks are run locally as npm/
+script commands and CI does not run them yet.

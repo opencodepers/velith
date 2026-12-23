@@ -30,6 +30,7 @@ import { tokenize, type Token } from "./lexer.ts";
 import { loadProgram, type ModuleLoadOptions } from "./modules.ts";
 import { parseProgram } from "./parser.ts";
 import { resolveFully, typeToString, type Type } from "./types.ts";
+import { proofHoverAt } from "./proof.ts";
 import { WEB_FUNCTIONS, webOpFromCanonical, type WebSpec } from "./web.ts";
 
 export const CompletionKind = {
@@ -555,6 +556,7 @@ export class ProjectAnalysis {
         }
         continue;
       }
+      if (item.kind !== "enum") continue;
       const name = item.name.name;
       const target = this.itemTarget(item.name, name.length);
       if (target) {
@@ -619,7 +621,7 @@ export class ProjectAnalysis {
         for (const f of item.fields) this.walkType(f.type);
       } else if (item.kind === "enum") {
         for (const v of item.variants) for (const ft of v.fields) this.walkType(ft);
-      } else {
+      } else if (item.kind === "fn") {
         this.walkFnDecl(item, true);
       }
     }
@@ -1755,8 +1757,10 @@ export function hoverAt(
   position: AnalysisPosition,
   analysis: ProjectAnalysis | null,
 ): AnalysisHover | null {
-  if (!analysis) return null;
   const offset = positionToOffset(source, position);
+  const proofHover = proofHoverAt(source, offset);
+  if (proofHover) return { contents: proofHover };
+  if (!analysis) return null;
   const occ = analysis.occurrenceAt(offset);
   if (!occ) return null;
   return analysis.occurrenceToHover(occ);

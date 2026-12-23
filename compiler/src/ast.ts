@@ -20,7 +20,7 @@ export interface TypeExpr extends Node {
   fnReturn?: TypeExpr | null;
 }
 
-export type Item = FnDecl | StructDecl | EnumDecl;
+export type Item = FnDecl | StructDecl | EnumDecl | ProofDecl;
 
 export interface Program {
   imports: ImportDecl[];
@@ -69,6 +69,57 @@ export interface FnDecl extends Node {
   /** True when the function has a `#[test]` attribute. */
   test?: boolean;
 }
+
+
+// ---- Proof declarations (v0.65) ----
+export type ProofType = "Nat" | "List<Nat>";
+
+export interface ProofDecl extends Node {
+  kind: "proof";
+  name: Ident;
+  about: Ident;
+  goal: ProofFormula;
+  steps: ProofBlockItem[];
+  closeOffset?: number;
+}
+
+export type ProofBlockItem = ProofGiven | ProofAssume | ProofStep;
+
+export interface ProofGiven extends Node {
+  kind: "proof_given";
+  name: Ident;
+  typeName: ProofType;
+}
+
+export interface ProofAssume extends Node {
+  kind: "proof_assume";
+  name: Ident;
+  formula: ProofFormula;
+}
+
+export interface ProofStep extends Node {
+  kind: "proof_step";
+  name: Ident;
+  formula: ProofFormula;
+  rule: Ident;
+  uses: Ident[];
+  witness: ProofTerm | null;
+  block: ProofBlockItem[] | null;
+}
+
+export type ProofFormula =
+  | { kind: "eq"; left: ProofTerm; right: ProofTerm; pos: Pos }
+  | { kind: "and"; left: ProofFormula; right: ProofFormula; pos: Pos }
+  | { kind: "imp"; left: ProofFormula; right: ProofFormula; pos: Pos }
+  | { kind: "forall"; name: Ident; typeName: ProofType; body: ProofFormula; pos: Pos }
+  | { kind: "exists"; name: Ident; typeName: ProofType; body: ProofFormula; pos: Pos };
+
+export type ProofTerm =
+  | { kind: "var"; name: string; pos: Pos }
+  | { kind: "nat"; value: number; pos: Pos }
+  | { kind: "bool"; value: boolean; pos: Pos }
+  | { kind: "nil"; pos: Pos }
+  | { kind: "app"; fn: string; args: ProofTerm[]; pos: Pos };
 
 export interface Param extends Node {
   name: Ident;

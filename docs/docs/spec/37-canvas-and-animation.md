@@ -1,4 +1,4 @@
-# Canvas and animation (v0.64.0)
+# Canvas and animation (v0.64.0; current release v0.65.0)
 
 Status: implemented for Wasm builds in the built-in `web` module. D-0119, D-0120.
 

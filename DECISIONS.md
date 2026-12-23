@@ -4353,3 +4353,55 @@ because the sources are unchanged.
 Reason: the owner requires Velith itself to be the graphics/animation story
 and the benchmarks to be current, reproducible and honest about both Wasm and
 regressions.
+## D-0121: Proof kernel written in Velith (v0.65.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `stdlib/proof.vel`,
+`stdlib/mathproof.vel`, `compiler/src/proof.ts`, `compiler/src/parser.ts`,
+`compiler/src/formatter.ts`, `compiler/src/lsp.ts` and
+`compiler/tests/v065.test.ts`.
+
+Decision: the trusted checker is one Velith file compiled to Wasm by the
+same compiler and run by `velith prove`. Terms and formulas are serialized
+to s-expressions so the kernel has generic structural operations rather
+than generated typed AST code: equality with substitution, conjunction,
+implication, forall/exists, nat induction, list induction and `intro` apply
+one named rule per step. Formula matching uses source binder names (no
+alpha-renaming); library lemmas use distinct binder names. The kernel's
+fixed reduction definitions cover `succ`, `cons`, `add`, `mul`, `len`,
+`append`, `reverse`, `sum`, `sum_pos`, `map_inc`, `map_inc2`, `sum_to` and
+`leq`. Proof syntax is contextual in `.vel` files so `proof` is not a lexer
+keyword and existing imports such as `import std::proof` still work. The
+TypeScript loader checks missing `about` functions (P010), duplicate names
+(P007) and dependency cycles (P008) before the kernel. The proof universe
+is `Nat` and `List<Nat>`; spec functions use non-negative `Int`, stated
+honestly. No `sort` theorem is proved in v0.65. The formatted kernel is
+2220 lines, larger than the "few hundred lines" target; this size is part
+of the trusted base and is reported in docs. No holes, `sorry` or extra
+axioms. Limits: no compiler correctness, no overflow or memory-safety
+proof, no concurrency reasoning; the C/Wasm bridge is testing, not proof.
+
+Reason: the owner requires machine-checked claims carried by Velith
+programs, checked in one command, with a readable trusted base and honest
+limits.
+
+## D-0122: `velith explain` generates text with checked claims (v0.65.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `compiler/src/proof.ts`,
+`compiler/src/cli.ts`, `stdlib/mathproof.explain.txt`,
+`demos/mathx.explain.txt` and `compiler/tests/v065.test.ts`.
+
+Decision: `velith explain FILE` writes `FILE.explain.txt` next to the
+source from the function description comment, the SHA-256 of the exact
+function source slice, and every kernel-checked theorem (promise formula,
+step count, each step's rule, cited facts and formula). The plain text is
+followed by machine-readable `Claim` lines. `velith explain --check FILE`
+re-derives the expected claims from the current source and kernel and
+rejects any difference with P012, naming the drifted claim (for example
+`code sum_to`, `description sum_to`, `proof leq_n_add`, or a step entry).
+Generated files are committed next to the source: `stdlib/mathproof.explain.txt`
+(227 claims, 16 theorems) and `demos/mathx.explain.txt` (21 claims, 2
+theorems). Tests edit a claim and edit the function source and require both
+to fail P012 naming the right claim.
+
+Reason: the owner's concern is stale or invented documentation; a claim
+text that is re-checked against code and kernel cannot rot silently.

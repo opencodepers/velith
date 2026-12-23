@@ -16,6 +16,14 @@ import type {
   MatchArm,
   Param,
   Pattern,
+  ProofAssume,
+  ProofBlockItem,
+  ProofDecl,
+  ProofFormula,
+  ProofGiven,
+  ProofStep,
+  ProofTerm,
+  ProofType,
   Program,
   Stmt,
   StructDecl,
@@ -147,6 +155,9 @@ export class Parser {
       } else if (t.kind === "enum") {
         if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
         items.push(this.parseEnum());
+      } else if (t.kind === "ident" && t.text === "proof") {
+        if (isTest) throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
+        items.push(this.parseProof());
       } else if (isTest) {
         throw err("E0202", "`#[test]` can only mark a function", attrPos ?? this.posOf(t), 4, "put `#[test]` above a top-level `fn`");
       } else if (t.kind === "import") {
@@ -154,9 +165,9 @@ export class Parser {
       } else if (t.kind === "as") {
         throw err("E0203", "`as` is only used in `import name as alias`", this.posOf(t), t.text.length);
       } else if (RESERVED_FUTURE.includes(t.kind)) {
-        throw err("E0203", `\`${t.text}\` declarations are planned and not supported yet`, this.posOf(t), t.text.length, "in v0.6 a file contains only `fn`, `struct` and `enum` declarations");
+        throw err("E0203", `\`${t.text}\` declarations are planned and not supported yet`, this.posOf(t), t.text.length, "a file contains only `fn`, `struct`, `enum` and `proof` declarations");
       } else {
-        throw err("E0203", "only `fn`, `struct` and `enum` declarations are allowed at the top level", this.posOf(t), Math.max(1, t.text.length), "move statements into `fn main() { ... }`");
+        throw err("E0203", "only `fn`, `struct`, `enum` and `proof` declarations are allowed at the top level", this.posOf(t), Math.max(1, t.text.length), "move statements into `fn main() { ... }`");
       }
       if (!this.check("eof") && !this.check("newline") && !this.check(";")) {
         const bad = this.peek();
@@ -165,6 +176,280 @@ export class Parser {
       this.skipSeparators();
     }
     return { imports, items };
+  }
+
+
+  // ---- proof declarations (v0.65) ----
+
+  private proofSkip(): void {
+    while (this.check("newline") || this.check(";")) this.advance();
+  }
+
+  private proofWord(word: string): boolean {
+    const t = this.peek();
+    return t.kind === "ident" && t.text === word;
+  }
+
+  private expectProofWord(word: string): Token {
+    this.proofSkip();
+    const t = this.peek();
+    if (t.kind === "ident" && t.text === word) return this.advance();
+    throw err("E0201", `expected \`${word}\` in proof, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+  }
+
+  private expectProofIdent(what: string): Ident {
+    this.proofSkip();
+    const t = this.peek();
+    if (t.kind === "ident") {
+      this.advance();
+      return { name: t.text, pos: this.posOf(t), endCol: t.endCol };
+    }
+    throw err("E0201", `expected ${what}, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+  }
+
+  private parseProofType(): ProofType {
+    this.proofSkip();
+    const t = this.peek();
+    if (t.kind === "ident" && t.text === "Nat") {
+      this.advance();
+      return "Nat";
+    }
+    if (t.kind === "ident" && t.text === "List") {
+      this.advance();
+      this.proofSkip();
+      this.expect("<", "`<` after `List`");
+      this.proofSkip();
+      const elem = this.expectIdent("`Nat` inside `List<Nat>`");
+      if (elem.name !== "Nat") {
+        throw err("E0201", `the proof universe only has Nat and List<Nat>, found List<${elem.name}>`, elem.pos, elem.name.length);
+      }
+      this.proofSkip();
+      this.expect(">", "`>` to close `List<Nat>`");
+      return "List<Nat>";
+    }
+    throw err("E0201", `expected a proof type (Nat or List<Nat>), found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+  }
+
+  private parseProof(): ProofDecl {
+    this.proofSkip();
+    const kw = this.peek();
+    if (!(kw.kind === "ident" && kw.text === "proof")) {
+      throw err("E0201", "expected `proof`", this.posOf(kw), Math.max(1, kw.text.length));
+    }
+    this.advance();
+    const name = this.expectProofIdent("a theorem name after `proof`");
+    this.expectProofWord("about");
+    const about = this.expectProofIdent("the function name after `about`");
+    this.proofSkip();
+    this.expect("{", "`{` to open the proof");
+    this.proofSkip();
+    this.expectProofWord("theorem");
+    const goal = this.parseProofFormula();
+    const steps = this.parseProofBlockItems();
+    this.proofSkip();
+    const close = this.expect("}", "`}` to close the proof");
+    return { kind: "proof", name, about, goal, steps, pos: this.posOf(kw), endCol: kw.endCol, closeOffset: close.offset };
+  }
+
+  private parseProofBlockItems(): ProofBlockItem[] {
+    const items: ProofBlockItem[] = [];
+    for (;;) {
+      this.proofSkip();
+      if (this.check("}") || this.check("eof")) break;
+      const t = this.peek();
+      if (t.kind === "ident" && t.text === "given") {
+        this.advance();
+        const name = this.expectProofIdent("a variable name after `given`");
+        this.proofSkip();
+        this.expect(":", "`:` after the variable name");
+        const typeName = this.parseProofType();
+        items.push({ kind: "proof_given", name, typeName, pos: this.posOf(t), endCol: t.endCol });
+      } else if (t.kind === "ident" && t.text === "assume") {
+        this.advance();
+        const name = this.expectProofIdent("a fact name after `assume`");
+        this.proofSkip();
+        this.expect(":", "`:` after the fact name");
+        const formula = this.parseProofFormula();
+        const assume: ProofAssume = { kind: "proof_assume", name, formula, pos: this.posOf(t), endCol: t.endCol };
+        items.push(assume);
+      } else if (t.kind === "ident" && t.text === "step") {
+        this.advance();
+        const sname = this.expectProofIdent("a step name after `step`");
+        this.proofSkip();
+        this.expect(":", "`:` after the step name");
+        const formula = this.parseProofFormula();
+        this.expectProofWord("by");
+        const rule = this.expectProofIdent("a rule name after `by`");
+        const uses: Ident[] = [];
+        let witness: ProofTerm | null = null;
+        let block: ProofBlockItem[] | null = null;
+        let closeOffset: number | undefined = undefined;
+        if (this.proofWord("using")) {
+          this.advance();
+          this.proofSkip();
+          uses.push(this.expectProofIdent("a fact name after `using`"));
+          for (;;) {
+            const save = this.i;
+            this.proofSkip();
+            if (this.check(",")) {
+              this.advance();
+              uses.push(this.expectProofIdent("a fact name after `,`"));
+            } else {
+              this.i = save;
+              break;
+            }
+          }
+        }
+        if (this.proofWord("with")) {
+          this.advance();
+          witness = this.parseProofTerm();
+        }
+        if (this.check("{")) {
+          this.advance();
+          block = this.parseProofBlockItems();
+          this.proofSkip();
+          closeOffset = this.expect("}", "`}` to close the proof block").offset;
+        }
+        const step: ProofStep = { kind: "proof_step", name: sname, formula, rule, uses, witness, block, pos: this.posOf(t), endCol: t.endCol, endOffset: closeOffset };
+        items.push(step);
+      } else {
+        throw err("E0201", `expected \`step\`, \`given\` or \`assume\` in a proof, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
+      }
+      if (!this.check("}") && !this.check("newline") && !this.check(";") && !this.check("eof")) {
+        const bad = this.peek();
+        throw err("E0202", `expected a newline after the proof item, found ${describe(bad.kind, bad.text)}`, this.posOf(bad), Math.max(1, bad.text.length));
+      }
+    }
+    return items;
+  }
+
+  private parseProofFormula(): ProofFormula {
+    this.proofSkip();
+    const t = this.peek();
+    if (t.kind === "ident" && (t.text === "forall" || t.text === "exists")) {
+      this.advance();
+      const name = this.expectProofIdent(`a variable name after \`${t.text}\``);
+      this.proofSkip();
+      this.expect(":", "`:` after the bound variable");
+      const typeName = this.parseProofType();
+      this.proofSkip();
+      this.expect(".", "`.` after the bound variable type");
+      const body = this.parseProofFormula();
+      return { kind: t.text === "forall" ? "forall" : "exists", name, typeName, body, pos: this.posOf(t) };
+    }
+    const left = this.parseProofAnd();
+    const save = this.i;
+    this.proofSkip();
+    if (this.check("->")) {
+      this.advance();
+      const right = this.parseProofFormula();
+      return { kind: "imp", left, right, pos: left.pos };
+    }
+    this.i = save;
+    return left;
+  }
+
+  private parseProofAnd(): ProofFormula {
+    const left = this.parseProofAtom();
+    for (;;) {
+      const save = this.i;
+      this.proofSkip();
+      if (this.check("&&")) {
+        this.advance();
+        const right = this.parseProofAtom();
+        this.i = this.i;
+        // Build left-associative conjunction.
+        const out: ProofFormula = { kind: "and", left, right, pos: left.pos };
+        // Continue with the conjunction as the new left.
+        return this.parseProofAndTail(out);
+      }
+      this.i = save;
+      return left;
+    }
+  }
+
+  private parseProofAndTail(left: ProofFormula): ProofFormula {
+    for (;;) {
+      const save = this.i;
+      this.proofSkip();
+      if (this.check("&&")) {
+        this.advance();
+        const right = this.parseProofAtom();
+        left = { kind: "and", left, right, pos: left.pos };
+        continue;
+      }
+      this.i = save;
+      return left;
+    }
+  }
+
+  private parseProofAtom(): ProofFormula {
+    this.proofSkip();
+    const t = this.peek();
+    if (this.check("(")) {
+      this.advance();
+      const inner = this.parseProofFormula();
+      this.proofSkip();
+      this.expect(")", "`)` to close the formula");
+      return inner;
+    }
+    const left = this.parseProofTerm();
+    this.proofSkip();
+    this.expect("==", "`==` in a proof formula");
+    const right = this.parseProofTerm();
+    return { kind: "eq", left, right, pos: t ? this.posOf(t) : left.pos };
+  }
+
+  private parseProofTerm(): ProofTerm {
+    this.proofSkip();
+    const t = this.peek();
+    if (t.kind === "(") {
+      this.advance();
+      const inner = this.parseProofTerm();
+      this.proofSkip();
+      this.expect(")", "`)` to close the term");
+      return inner;
+    }
+    if (t.kind === "int") {
+      this.advance();
+      const value = Number(t.text.replace(/_/g, ""));
+      if (!Number.isSafeInteger(value) || value < 0) {
+        throw err("E0201", `proof numerals must be non-negative natural numbers, found ${t.text}`, this.posOf(t), t.text.length);
+      }
+      return { kind: "nat", value, pos: this.posOf(t) };
+    }
+    if (t.kind === "true" || t.kind === "false") {
+      this.advance();
+      return { kind: "bool", value: t.kind === "true", pos: this.posOf(t) };
+    }
+    if (t.kind === "ident" && t.text === "nil") {
+      this.advance();
+      return { kind: "nil", pos: this.posOf(t) };
+    }
+    if (t.kind === "ident") {
+      this.advance();
+      if (this.check("(")) {
+        this.advance();
+        const args: ProofTerm[] = [];
+        this.proofSkip();
+        if (!this.check(")")) {
+          for (;;) {
+            args.push(this.parseProofTerm());
+            this.proofSkip();
+            if (this.check(",")) {
+              this.advance();
+              continue;
+            }
+            break;
+          }
+        }
+        this.expect(")", "`)` to close the proof function call");
+        return { kind: "app", fn: t.text, args, pos: this.posOf(t) };
+      }
+      if (t.text === "zero") return { kind: "nat", value: 0, pos: this.posOf(t) };
+      return { kind: "var", name: t.text, pos: this.posOf(t) };
+    }
+    throw err("E0201", `expected a proof term, found ${describe(t.kind, t.text)}`, this.posOf(t), Math.max(1, t.text.length));
   }
 
   private parseImport(): import("./ast.ts").ImportDecl {

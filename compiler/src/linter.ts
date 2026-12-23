@@ -120,7 +120,7 @@ class LintWalker {
     for (const item of program.items) {
       if (item.kind === "struct") this.visitStruct(item);
       else if (item.kind === "enum") this.visitEnum(item);
-      else this.visitFn(item, false);
+      else if (item.kind === "fn") this.visitFn(item, false);
     }
     for (const imp of this.imports) {
       if (!imp.used) {

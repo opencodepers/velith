@@ -7,6 +7,51 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-23
+
+A proof kernel written in Velith, proof blocks in normal `.vel` files,
+a maths library with checked lemmas, `velith prove`, anti-staleness
+`velith explain`, a runtime bridge on C and Wasm, and honest limits.
+Existing v0.64 behavior is unchanged.
+
+### Added
+
+- **Proof kernel in Velith:** `stdlib/proof.vel` compiled to Wasm and run
+  by `velith prove`; equality/reduction/substitution, conjunction,
+  implication, forall/exists, nat induction, list induction and `intro`;
+  error codes P001-P012; no holes or `sorry`.
+- **Proof syntax in `.vel` files:** `proof NAME about FN { theorem ... step ... }`
+  with contextual `given`, `assume`, `by`, `using`, `with`, `intro`; parser,
+  AST, `velith fmt`, `velith lint`, LSP diagnostics and proof-step hover.
+- **Maths library:** `stdlib/mathproof.vel` real spec functions + 16
+  kernel-checked theorems (167 steps); `demos/mathx.vel` 2 theorems
+  (13 steps) for `sum_to`. Combined 18 theorems, 180 steps.
+- **`velith prove`:** human, `--json` and `--quiet` output; exit 0 only
+  when all check; six negative tests (P004, P005, P006, P002, P008 cycle,
+  P008 unproved lemma) fail with step, reason and expected fact.
+- **`velith explain`:** generates next-to-source plain-text explanations
+  and `Claim` lines; `--check` fails P012 naming the drifted claim;
+  committed `stdlib/mathproof.explain.txt` (227 claims) and
+  `demos/mathx.explain.txt` (21 claims).
+- **Runtime bridge:** `compiler/tests/v065.test.ts` tests compiled spec
+  functions on C and Wasm over 200 random non-negative lists against
+  reference loops (testing, not proof). LSP proof diagnostics and hover.
+- **Docs:** `docs/proofs.html` rail page (worked example, real checker
+  output, kernel and trusted base, what this does not prove), spec
+  chapter 38 + mirror, DECISIONS D-0121/D-0122, npm scripts `prove`,
+  `explain`, `test:proof`, Node tests 358, rebuilt `docs/built-data.js`,
+  version 0.65.0.
+
+### Limits
+
+- No compiler correctness proof; no integer overflow or memory safety
+  proof; no concurrency reasoning; no sort theorem; proof universe is
+  `Nat` and `List<Nat>` (spec functions use non-negative `Int`); runtime
+  bridge is testing, not proof; kernel is 2220 formatted lines, larger
+  than the "few hundred lines" target.
+- CI workflow changes remain blocked on token workflow scope; local npm
+  and script gates run the same checks and CI does not run them yet.
+
 ## [0.64.0] - 2026-12-23
 
 Canvas drawing, a requestAnimationFrame frame loop and graphics benchmarks.

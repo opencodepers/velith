@@ -21,6 +21,7 @@ import { compileSource, VERSION } from "./driver.ts";
 import { documentSymbolsFor, prepareRenameAt, referencesAt, renameAt, signatureHelpAt } from "./editor_intel.ts";
 import { formatSource } from "./formatter.ts";
 import { codeActionsFor, inlayHintsFor, workspaceSymbolsFor } from "./editor_more.ts";
+import { ProofError, proveSourceText } from "./proof.ts";
 
 export interface LspPosition {
   line: number;
@@ -382,7 +383,24 @@ export class VelithLspServer {
     const lineCount = doc.text.split("\n").length - 1;
     try {
       compileSource(path, doc.text, { allowNoMain: true, modules: { overrides: this.overrides() } });
-      this.publish(uri, doc.version, []);
+      const diags: LspDiagnostic[] = [];
+      try {
+        proveSourceText(path, doc.text);
+      } catch (pe) {
+        if (pe instanceof ProofError) {
+          const startLine = Math.max(0, pe.line - 1);
+          const startChar = Math.max(0, pe.col - 1);
+          diags.push({
+            range: { start: { line: startLine, character: startChar }, end: { line: startLine, character: startChar + 1 } },
+            severity: 1,
+            code: pe.code,
+            source: "velith",
+            message: `proof${pe.theorem ? " " + pe.theorem : ""}${pe.step ? " step " + pe.step : ""}: ${pe.message}${pe.expected ? " (expected " + pe.expected + ")" : ""}`,
+            data: { help: pe.expected || null, file: pe.file || path },
+          });
+        }
+      }
+      this.publish(uri, doc.version, diags);
     } catch (e) {
       if (e instanceof CompileError) {
         const d = e.diag;

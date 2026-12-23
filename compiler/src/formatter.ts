@@ -32,6 +32,7 @@ import type {
   StructDecl,
   TypeExpr,
   VariantDecl,
+  ProofDecl, ProofBlockItem, ProofFormula, ProofTerm,
 } from "./ast.ts";
 import { parseProgram } from "./parser.ts";
 
@@ -416,7 +417,61 @@ class Formatter {
   private printItem(item: Item, level: number): void {
     if (item.kind === "fn") this.printFn(item, level);
     else if (item.kind === "struct") this.printStruct(item, level);
-    else this.printEnum(item, level);
+    else if (item.kind === "enum") this.printEnum(item, level);
+    else this.printProof(item, level);
+  }
+
+  private proofTerm(t: ProofTerm): string {
+    if (t.kind === "var") return t.name;
+    if (t.kind === "nat") return String(t.value);
+    if (t.kind === "bool") return t.value ? "true" : "false";
+    if (t.kind === "nil") return "nil";
+    return `${t.fn}(${t.args.map((a) => this.proofTerm(a)).join(", ")})`;
+  }
+
+  private proofFormula(f: ProofFormula, outerPrec = 0): string {
+    if (f.kind === "eq") return `${this.proofTerm(f.left)} == ${this.proofTerm(f.right)}`;
+    if (f.kind === "and") {
+      const text = `${this.proofFormula(f.left, 2)} && ${this.proofFormula(f.right, 2)}`;
+      return outerPrec > 2 ? `(${text})` : text;
+    }
+    if (f.kind === "imp") {
+      const text = `${this.proofFormula(f.left, 3)} -> ${this.proofFormula(f.right, 1)}`;
+      return outerPrec > 1 ? `(${text})` : text;
+    }
+    const text = `${f.kind} ${f.name.name}: ${f.typeName}. ${this.proofFormula(f.body, 0)}`;
+    return outerPrec > 0 ? `(${text})` : text;
+  }
+
+  private printProof(pd: ProofDecl, level: number): void {
+    this.out.push(`${indent(level)}proof ${pd.name.name} about ${pd.about.name} {`);
+    this.out.push(`${indent(level + 1)}theorem ${this.proofFormula(pd.goal)}`);
+    this.printProofItems(pd.steps, level + 1);
+    this.flushCommentsBefore(pd.closeOffset ?? Infinity, level + 1);
+    this.out.push(`${indent(level)}}`);
+  }
+
+  private printProofItems(items: ProofBlockItem[], level: number): void {
+    for (const item of items) {
+      this.flushCommentsBefore(item.pos.offset, level);
+      if (item.kind === "proof_given") {
+        this.out.push(`${indent(level)}given ${item.name.name}: ${item.typeName}`);
+      } else if (item.kind === "proof_assume") {
+        this.out.push(`${indent(level)}assume ${item.name.name}: ${this.proofFormula(item.formula)}`);
+      } else {
+        let line = `${indent(level)}step ${item.name.name}: ${this.proofFormula(item.formula)} by ${item.rule.name}`;
+        if (item.uses.length > 0) line += ` using ${item.uses.map((u) => u.name).join(", ")}`;
+        if (item.witness) line += ` with ${this.proofTerm(item.witness)}`;
+        if (item.block) {
+          this.out.push(line + " {");
+          this.printProofItems(item.block, level + 1);
+          this.flushCommentsBefore(item.endOffset ?? Infinity, level + 1);
+          this.out.push(`${indent(level)}}`);
+        } else {
+          this.out.push(line);
+        }
+      }
+    }
   }
 
   private printStruct(st: StructDecl, level: number): void {

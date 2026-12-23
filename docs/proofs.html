@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proofs · Velith</title>
+  <meta name="description" content="Velith proofs in v0.65.0: a small kernel written in Velith, proof syntax in .vel files, velith prove and velith explain, the maths library, real checker output and an honest list of what this does not prove.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the docs</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>proofs</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="demos/mathx.vel">Math demo source</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only" href="index.html">Demos</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Proof docs sections">
+      <nav aria-label="Sections">
+        <a class="rail-btn" href="#source" aria-current="true"><span class="n" aria-hidden="true">01</span>Proof in source</a>
+        <a class="rail-btn" href="#worked"><span class="n" aria-hidden="true">02</span>Worked example</a>
+        <a class="rail-btn" href="#output"><span class="n" aria-hidden="true">03</span>Checker output</a>
+        <a class="rail-btn" href="#kernel"><span class="n" aria-hidden="true">04</span>Kernel and base</a>
+        <a class="rail-btn" href="#explain"><span class="n" aria-hidden="true">05</span>Explain</a>
+        <a class="rail-btn" href="#limits"><span class="n" aria-hidden="true">06</span>Not proved</a>
+      </nav>
+      <div class="rail-foot">
+        <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a><br>
+        Everything here is checked by <code>stdlib/proof.vel</code>, written in Velith.<br>
+        <a href="playground.html">Playground</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Proofs · v0.65.0</p>
+      <h1 class="display">Claims, <em>checked.</em></h1>
+      <p class="lead">Velith v0.65 lets a program carry machine-checked claims next to the functions they are about. A small proof kernel written in Velith checks every step, <code>velith prove</code> checks every theorem in one command, and <code>velith explain</code> writes a plain-text explanation and re-checks every claim in it against the code and the kernel.</p>
+      <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/stdlib/proof.vel">stdlib/proof.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mathproof.vel">stdlib/mathproof.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">demos/mathx.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/proof.ts">compiler/src/proof.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/38-proofs.md">spec chapter 38</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card" id="source" aria-labelledby="source-title">
+          <div class="tool-head">
+            <span class="label" id="source-title">A proof in normal .vel source</span>
+            <span class="meta">same file as the function</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Theorem next to the code:</b> a <code>proof name about fn { ... }</code> block lives in the same <code>.vel</code> file as the function it names. The <code>theorem</code> line is the statement; <code>step</code> lines are named proof steps. <code>proof</code> and the step words are contextual, so they do not break identifiers or <code>import std::proof</code>.</li>
+            <li><b>One rule per step:</b> each step names one kernel rule (<code>refl</code>, <code>reduce</code>, <code>unfold</code>, <code>sym</code>, <code>trans</code>, <code>subst</code>, <code>hyp</code>, <code>and_intro</code>, <code>and_left</code>, <code>and_right</code>, <code>imp_elim</code>, <code>forall_elim</code>, <code>exists_intro</code>, <code>exists_elim</code>, <code>nat_induction</code>, <code>list_induction</code>, <code>intro</code>) and lists the facts it cites with <code>using</code> (and a witness with <code>with</code> where the rule needs one).</li>
+            <li><b>Blocks:</b> <code>by intro { given x: Nat; assume h: ...; step ... }</code> introduces a variable or assumption and then proves the target below it. <code>nat_induction using base, step</code> and <code>list_induction using base, step</code> are ordinary steps with two named cases.</li>
+            <li><b>Language tools:</b> proof files parse and typecheck with the rest of Velith, format with <code>velith fmt</code>, lint with <code>velith lint</code>, and the LSP publishes proof errors as diagnostics (with file, line, step and expected fact) and shows the rule, formula and cited facts on hover over a step. The command line reports the same errors.</li>
+            <li><b>Spec functions are real code:</b> the maths library defines <code>append</code>, <code>reverse</code>, <code>sum</code>, <code>sum_pos</code>, <code>map_inc</code>, <code>map_inc2</code>, <code>add</code>, <code>mul</code> and <code>leq</code> as normal Velith functions. The kernel proves statements about them by their kernel definitions, and the runtime bridge compiles the same functions to C and Wasm and tests them on random inputs.</li>
+          </ul>
+        </section>
+
+        <aside class="tool-card" aria-labelledby="syntax-title">
+          <div class="tool-head">
+            <span class="label" id="syntax-title">Formula shapes</span>
+            <span class="meta">Nat and List&lt;Nat&gt; universe</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Terms:</b> variables, natural literals (<code>0</code>, <code>succ(...)</code>), <code>true</code>/<code>false</code>, <code>nil</code>, <code>cons(x, xs)</code>, and function calls such as <code>add(a, b)</code>, <code>len(xs)</code>, <code>append(xs, ys)</code>.</li>
+            <li><b>Formulas:</b> <code>t1 == t2</code>, <code>A &amp;&amp; B</code>, <code>A -&gt; B</code>, <code>forall x: Nat. A</code>, <code>exists x: Nat. A</code>. Types are <code>Nat</code> and <code>List&lt;Nat&gt;</code>.</li>
+            <li><b>Universe honesty:</b> the spec functions take <code>List&lt;Int&gt;</code> and <code>Int</code>; the proof universe is natural numbers and lists of natural numbers, and the runtime bridge only feeds non-negative values. The proofs do not cover negative <code>Int</code> values or overflow.</li>
+          </ul>
+        </aside>
+      </div>
+
+      <section class="tool-card" id="worked" aria-labelledby="worked-title">
+        <div class="tool-head">
+          <span class="label" id="worked-title">Complete worked example: demos/mathx.vel</span>
+          <span class="meta">the whole file, formatted by velith fmt</span>
+        </div>
+        <pre class="code-block"><code>// Sum the integers from 1 to n (0 when n &lt;= 0).
+fn sum_to(n: Int) -&gt; Int {
+    var total = 0
+    var i = 1
+    while i &lt;= n {
+        total = total + i
+        i = i + 1
+    }
+    return total
+}
+
+// Every natural number n is at most n + b.
+proof leq_n_add about sum_to {
+    theorem forall hn1: Nat. forall hb: Nat. leq(hn1, add(hn1, hb)) == true
+    step base: forall hb: Nat. leq(0, add(0, hb)) == true by intro {
+        given hb: Nat
+        step body: leq(0, add(0, hb)) == true by reduce
+    }
+    step step: forall hn1: Nat. (forall hb: Nat. leq(hn1, add(hn1, hb)) == true) -&gt; (forall hb: Nat. leq(succ(hn1), add(succ(hn1), hb)) == true) by intro {
+        given hn1: Nat
+        assume ih: forall hb: Nat. leq(hn1, add(hn1, hb)) == true
+        step inner: forall hb: Nat. leq(succ(hn1), add(succ(hn1), hb)) == true by intro {
+            given hb: Nat
+            step ihb: leq(hn1, add(hn1, hb)) == true by forall_elim using ih with hb
+            step body: leq(succ(hn1), add(succ(hn1), hb)) == true by hyp using ihb
+        }
+    }
+    step main: forall hn1: Nat. forall hb: Nat. leq(hn1, add(hn1, hb)) == true by nat_induction using base, step
+}
+
+// sum_to(n) is at least n for every natural number n.
+proof sum_to_ge_n about sum_to {
+    theorem forall n: Nat. leq(n, sum_to(n)) == true
+    step base: leq(0, sum_to(0)) == true by reduce
+    step step: forall n: Nat. leq(n, sum_to(n)) == true -&gt; leq(succ(n), sum_to(succ(n))) == true by intro {
+        given n: Nat
+        assume ih: leq(n, sum_to(n)) == true
+        step l1: forall hb: Nat. leq(n, add(n, hb)) == true by forall_elim using leq_n_add with n
+        step l2: leq(n, add(n, sum_to(n))) == true by forall_elim using l1 with sum_to(n)
+        step body: leq(succ(n), sum_to(succ(n))) == true by hyp using l2
+    }
+    step main: forall n: Nat. leq(n, sum_to(n)) == true by nat_induction using base, step
+}
+
+fn main() {
+    print(&quot;Math helpers for the ledger demo.&quot;)
+}</code></pre>
+        <p class="app-hint">The function <code>sum_to</code> is the real loop that adds 1..n. The two proofs are about it: <code>leq_n_add</code> proves that every natural <code>n</code> is at most <code>n + b</code>, and <code>sum_to_ge_n</code> proves <code>sum_to(n) &gt;= n</code> by induction using that lemma. <code>reduce</code> unfolds the kernel's fixed definitions of <code>sum_to</code>, <code>add</code> and <code>leq</code>; <code>hyp</code>, <code>forall_elim</code>, <code>intro</code> and <code>nat_induction</code> carry the rest.</p>
+      </section>
+
+      <section class="tool-card" id="output" aria-labelledby="output-title">
+        <div class="tool-head">
+          <span class="label" id="output-title">Real checker output</span>
+          <span class="meta">node src/cli.ts prove ../stdlib/mathproof.vel ../demos/mathx.vel</span>
+        </div>
+        <pre class="code-block"><code>../stdlib/mathproof.vel:92: append_nil about append - 5 steps, 6.125 ms
+../stdlib/mathproof.vel:105: append_cons about append - 2 steps, 1.845 ms
+../stdlib/mathproof.vel:115: append_assoc about append - 9 steps, 8.145 ms
+../stdlib/mathproof.vel:138: len_append about append - 8 steps, 4.974 ms
+../stdlib/mathproof.vel:158: reverse_append about reverse - 13 steps, 7.731 ms
+../stdlib/mathproof.vel:183: reverse_reverse about reverse - 7 steps, 3.166 ms
+../stdlib/mathproof.vel:198: add_zero_right about add - 5 steps, 2.342 ms
+../stdlib/mathproof.vel:210: add_succ_right about add - 8 steps, 4.006 ms
+../stdlib/mathproof.vel:229: add_comm about add - 13 steps, 5.310 ms
+../stdlib/mathproof.vel:253: add_assoc about add - 9 steps, 5.585 ms
+../stdlib/mathproof.vel:275: len_reverse about reverse - 11 steps, 4.643 ms
+../stdlib/mathproof.vel:294: map_len about map_inc - 5 steps, 2.786 ms
+../stdlib/mathproof.vel:307: map_fusion about map_inc - 5 steps, 2.980 ms
+../stdlib/mathproof.vel:320: exists_add_one about add - 3 steps, 2.718 ms
+../stdlib/mathproof.vel:329: sum_pos_ge_len about sum_pos - 29 steps, 10.713 ms
+../stdlib/mathproof.vel:369: mul_distrib about mul - 35 steps, 14.821 ms
+../demos/mathx.vel:13: leq_n_add about sum_to - 7 steps, 3.786 ms
+../demos/mathx.vel:32: sum_to_ge_n about sum_to - 6 steps, 3.741 ms
+checked 18 theorem(s), 180 step(s); checker 95.4 ms, kernel compile 73.0 ms</code></pre>
+        <p class="app-hint">The checker reports each theorem with its file line, function it is about, step count and time. It exits 0 only when every theorem checks, and exits 1 with the failing file, line, step, code and expected fact otherwise. <code>--json</code> emits the same result for machines and <code>--quiet</code> prints nothing on success. Negative tests cover a false statement (P004), a missing induction case (P005), a bad induction hypothesis (P006), an unavailable fact (P002), an unproved lemma used as proved (P008) and a dependency loop (P008).</p>
+        <pre class="code-block"><code>../demos/mathx.vel:13: leq_n_add about sum_to - 7 steps, 9.479 ms
+../demos/mathx.vel:32: sum_to_ge_n about sum_to - 6 steps, 3.045 ms
+checked 2 theorem(s), 13 step(s); checker 12.5 ms, kernel compile 70.2 ms</code></pre>
+        <p class="app-hint">Single-file run for the demo above. The combined run checked <b>18 theorems, 180 proof steps</b> (16 theorems and 167 steps in <code>stdlib/mathproof.vel</code>, 2 theorems and 13 steps in <code>demos/mathx.vel</code>). Timings are from that one run on the build machine and vary a little per run; the checker itself is the compiled kernel.</p>
+      </section>
+
+      <section class="tool-card" id="kernel" aria-labelledby="kernel-title">
+        <div class="tool-head">
+          <span class="label" id="kernel-title">The kernel and the trusted base</span>
+          <span class="meta">stdlib/proof.vel · 2220 lines (formatted)</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>One file, written in Velith:</b> <code>stdlib/proof.vel</code> is a normal Velith library compiled by the same compiler to WebAssembly and run by <code>velith prove</code>. It has no tactics engine, no search and no automation: it parses one JSON certificate and applies one named rule per step, or rejects the step.</li>
+          <li><b>What is trusted:</b> (1) <code>stdlib/proof.vel</code> and its reduction table for <code>succ</code>/<code>cons</code>/<code>add</code>/<code>mul</code>/<code>len</code>/<code>append</code>/<code>reverse</code>/<code>sum</code>/<code>sum_pos</code>/<code>map_inc</code>/<code>map_inc2</code>/<code>sum_to</code>/<code>leq</code>; (2) the Velith compiler and Wasm runtime that compile and run the kernel; (3) the small TypeScript loader in <code>compiler/src/proof.ts</code> that turns source proof blocks into the certificate and checks syntax, missing functions (P010), duplicate names (P007) and dependency cycles (P008) before the kernel runs.</li>
+          <li><b>Axioms:</b> there are no admitted holes, no <code>sorry</code> and no extra axioms. Every accepted claim is derived from the kernel's rules and its fixed definitions. The kernel's rules are equality (<code>refl</code>, <code>reduce</code>, <code>unfold</code>, <code>sym</code>, <code>trans</code>, <code>subst</code>), conjunction and implication, universal and existential quantifiers, natural-number induction and list induction, each applied by name.</li>
+          <li><b>No alpha-renaming:</b> formula matching uses the binder names written in the source. The maths library uses distinct binder names in its lemmas; a proof that renames a bound variable is rejected with a clear error rather than silently accepted.</li>
+          <li><b>Largest kernel limit, said plainly:</b> the formatted kernel is 2220 lines, larger than the "few hundred lines" target because the rules and error reporting are written out explicitly in Velith. It is still one readable file with no generated code, but its size is part of the trusted base.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="explain" aria-labelledby="explain-title">
+        <div class="tool-head">
+          <span class="label" id="explain-title">velith explain: text that cannot rot</span>
+          <span class="meta">checked claims, not hand-written docs</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>Generated from source:</b> <code>velith explain file.vel</code> reads the function's source slice and its description comment, reads every theorem checked by the kernel, and writes <code>file.explain.txt</code> next to the source. Committed examples: <code>stdlib/mathproof.explain.txt</code> (16 theorems, 227 claims) and <code>demos/mathx.explain.txt</code> (2 theorems, 21 claims).</li>
+          <li><b>Every claim re-checked:</b> <code>velith explain --check file.vel</code> regenerates the expected claims and compares them with the text on disk: the SHA-256 of each function's exact source slice, its description comment, each theorem's <code>about</code> function, promise formula, step count, and every step's rule, cited facts and formula. If the function changes or the text is edited, the command exits 1 with <code>P012</code> and names the drifted claim, for example <code>code sum_to</code> or <code>proof leq_n_add</code>.</li>
+          <li><b>Two-way drift test:</b> the v0.65 test suite edits a claim in the explanation and changes the function source, and asserts that both fail with P012 naming the right claim.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="limits" aria-labelledby="limits-title">
+        <div class="tool-head">
+          <span class="label" id="limits-title">What this does not prove</span>
+          <span class="meta">honest limits</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>No compiler correctness.</b> The proof kernel is itself a Velith program compiled by the Velith compiler. Nothing here proves that the compiler emits correct C or Wasm, that the runtime implements strings/lists/ints correctly, or that a compiled function behaves like its definition on every execution. The bridge is testing, not proof.</li>
+          <li><b>No integer overflow or memory safety proof.</b> The proof universe uses mathematical naturals <code>Nat</code> and lists of naturals. Velith <code>Int</code> is a fixed-width machine integer with wrapping overflow; the spec functions take <code>List&lt;Int&gt;</code> and <code>Int</code>. No theorem here says that the compiled <code>Int</code> operations do not overflow, and none reasons about memory allocation, bounds checks or aliasing.</li>
+          <li><b>No concurrency reasoning.</b> There are no rules for threads, data races, atomics, async or interleaving. The proofs are about single pure function definitions.</li>
+          <li><b>No sorting theorem.</b> A sorted-output and same-elements theorem about <code>sort</code> is not in v0.65. The library proves append, reverse, length, sum, map, add, mul and leq statements listed below; do not read the presence of the proof checker as a proof of <code>sort</code>.</li>
+          <li><b>Not every example claim is proved.</b> Proved in <code>stdlib/mathproof.vel</code>: <code>append_nil</code>, <code>append_cons</code>, <code>append_assoc</code>, <code>len_append</code>, <code>reverse_append</code>, <code>reverse_reverse</code>, <code>add_zero_right</code>, <code>add_succ_right</code>, <code>add_comm</code>, <code>add_assoc</code>, <code>len_reverse</code>, <code>map_len</code>, <code>map_fusion</code>, <code>exists_add_one</code>, <code>sum_pos_ge_len</code>, <code>mul_distrib</code>. For <code>sum_pos_ge_len</code> the statement is "there exists k with <code>sum_pos(xs) == len(xs) + k</code>" for <code>List&lt;Nat&gt;</code>; the naive "sum &gt;= length" is false for <code>[0]</code>, which is why the library proves the positive-element version. <code>demos/mathx.vel</code> proves <code>leq_n_add</code> and <code>sum_to_ge_n</code>.</li>
+          <li><b>Runtime bridge is testing.</b> <code>compiler/tests/v065.test.ts</code> compiles the spec functions to C and Wasm, runs a 200-list randomized test of reverse length, double reverse, append, append length, map, map fusion, sum, <code>sum_pos</code>, add, multiplication distribution and <code>leq</code> against independent reference loops, and checks both back ends print <code>bridge ok</code> with zero failures. That catches drift on those inputs on both back ends; it is not a proof of the compiled code.</li>
+          <li><b>Proof files are not executable code:</b> the checker reads proof blocks from the parsed source; <code>velith fmt</code>, <code>velith lint</code> and the LSP understand them, but the C/Wasm code generator does not use proof blocks to alter a program.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith proofs · prose that checks</span>
+        <span><a href="proofs.html">Proofs docs</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script>
+    (function () { Velith.initTheme(); })();
+  </script>
+</body>
+</html>

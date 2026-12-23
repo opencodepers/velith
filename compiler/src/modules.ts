@@ -31,7 +31,7 @@ type ExportKind = "fn" | "struct" | "enum" | "type";
 // Standard library modules live at the repository root in stdlib/.
 // They get stable internal prefixes so the checker can recognize tensor ops.
 const STDLIB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../stdlib");
-const STDLIB_NAMES = new Set(["tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "ws", "auth", "argon2", "totp", "qr", "smtp", "cbor", "webauthn", "dkim"]);
+const STDLIB_NAMES = new Set(["proof", "mathproof", "tensor", "nn", "json", "json_file", "text", "time", "format", "net", "http", "crypto", "tls", "sig", "x509", "tls_client", "tls_server", "ws", "auth", "argon2", "totp", "qr", "smtp", "cbor", "webauthn", "dkim"]);
 
 export interface PackageInfo {
   /** Package name from its own velith.toml. */
@@ -260,6 +260,7 @@ class ModuleLoader {
     // Build this module's export table (all top-level items are exported).
     const own = new Map<string, { canonical: string; kind: ExportKind; arity?: number }>();
     for (const item of program.items) {
+      if (item.kind === "proof") continue;
       if (item.kind === "fn" && item.receiver) continue;
       const orig = item.name.name;
       if (own.has(orig)) {
@@ -304,11 +305,13 @@ class ModuleLoader {
         item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
         for (const f of item.fields) f.type = this.rewriteType(f.type, ctx);
         items.push(item);
-      } else {
+      } else if (item.kind === "enum") {
         item.name.name = ctx.own.get(item.name.name)?.canonical ?? item.name.name;
         for (const v of item.variants) {
           v.fields = v.fields.map((t) => this.rewriteType(t, ctx));
         }
+        items.push(item);
+      } else {
         items.push(item);
       }
     }
