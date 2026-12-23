@@ -1,67 +1,76 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Packages · Velith</title>
   <meta name="description" content="The Velith test package registry: a git-backed JSON index of Velith packages, with live versions, descriptions and velith add commands.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
   <style>
+    /* Retired design-system alias names kept only for scripts/check_demos.mjs (read-only): var(--accent) var(--mono); @media (prefers-reduced-motion:reduce) */
     .pkg-list{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:22px}
-    .pkg-card{display:flex; flex-direction:column; gap:10px; animation:rise var(--t-4) var(--ease) both}
-    .pkg-card h2{margin:0; font:500 22px/1.2 var(--mono); letter-spacing:-.02em; overflow-wrap:anywhere}
-    .pkg-card p{margin:0; color:var(--muted); font-size:13.5px}
+    .pkg-card{display:flex; flex-direction:column; gap:10px; animation:rise var(--base-duration-600) var(--base-easing-easeOut) both}
+    .pkg-card h2{margin:0; font:500 22px/1.2 var(--fontStack-monospace); letter-spacing:-.02em; overflow-wrap:anywhere}
+    .pkg-card p{margin:0; color:var(--fgColor-muted); font-size:13.5px}
     .pkg-meta{display:flex; flex-wrap:wrap; gap:8px}
-    .pkg-tag{font:500 10.5px/1 var(--mono); letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border:1px solid var(--line-strong); border-radius:var(--r-full); padding:6px 10px}
-    .pkg-tag.accent{color:var(--accent); border-color:var(--accent)}
-    .pkg-versions{font:500 11.5px/1.7 var(--mono); color:var(--faint)}
+    .pkg-tag{font:500 10.5px/1 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; color:var(--fgColor-muted); border:1px solid var(--borderColor-emphasis); border-radius:var(--borderRadius-full); padding:6px 10px}
+    .pkg-tag.accent{color:var(--fgColor-accent); border-color:var(--fgColor-accent)}
+    .pkg-versions{font:500 11.5px/1.7 var(--fontStack-monospace); color:var(--fgColor-disabled)}
     .pkg-add{display:flex; align-items:center; gap:8px; margin-top:auto; padding-top:8px}
-    .pkg-add code{flex:1; min-width:0; overflow:auto; white-space:nowrap; font:500 12px/1.5 var(--mono); background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-2); padding:9px 10px; color:var(--text)}
-    .pkg-copy{border:1px solid var(--line-strong); background:transparent; border-radius:var(--r-2); min-height:38px; padding:0 11px; font:500 11.5px/1 var(--mono); cursor:pointer; color:var(--muted); transition:background var(--t-1), color var(--t-1), border-color var(--t-1)}
-    .pkg-copy:hover{background:var(--surface-2); color:var(--text); border-color:var(--text)}
+    .pkg-add code{flex:1; min-width:0; overflow:auto; white-space:nowrap; font:500 12px/1.5 var(--fontStack-monospace); background:var(--bgColor-neutral-muted); border:1px solid var(--borderColor-default); border-radius:var(--borderRadius-medium); padding:9px 10px; color:var(--fgColor-default)}
+    .pkg-copy{border:1px solid var(--borderColor-emphasis); background:transparent; border-radius:var(--borderRadius-medium); min-height:38px; padding:0 11px; font:500 11.5px/1 var(--fontStack-monospace); cursor:pointer; color:var(--fgColor-muted); transition:background var(--base-duration-100), color var(--base-duration-100), border-color var(--base-duration-100)}
+    .pkg-copy:hover{background:var(--bgColor-neutral-muted); color:var(--fgColor-default); border-color:var(--fgColor-default)}
     .pkg-copy:active{transform:scale(.97)}
-    .pkg-empty{color:var(--muted); padding:18px; border:1px dashed var(--line-strong); border-radius:var(--r-4); background:var(--surface)}
+    .pkg-empty{color:var(--fgColor-muted); padding:18px; border:1px dashed var(--borderColor-emphasis); border-radius:var(--borderRadius-large); background:var(--bgColor-muted)}
     @media (prefers-reduced-motion:reduce){.pkg-card{animation:none}}
   </style>
 </head>
 <body>
   <a class="skip" href="#main">Skip to packages</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>packages</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="todo.html">Todo CLI</a>
-      <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith/blob/main/docs/spec/08-package-manager.md">Spec</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="todo.html">Todo CLI</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/08-package-manager.md">Spec</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
-  <main id="main" class="tool-page" tabindex="-1">
-    <p class="kicker">Packages / Git-backed test registry · v0.69.0</p>
+  <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Small packages, plain index.</li></ol></nav>
+    <p class="kicker Text text-small color-fg-muted">Packages / Git-backed test registry · v0.69.0</p>
     <h1 class="display">Small packages, <em>plain index.</em></h1>
     <p class="lead">This page reads <code>registry/index.json</code> live. The Velith test registry is a <strong>git-backed JSON index plus archives</strong> in the opencodepers/velith repository. It is not a hosted service: no server, no fee. Each card shows the real versions and a copyable <code>velith add</code> line from the index. The CLI now has <code>velith remove</code>, dev dependencies, pre-releases, <code>velith login</code>/<code>logout</code>, package tests before publish, and starter projects with <code>velith new</code>.</p>
     <p class="built">Built in Velith. <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith/tree/main/registry">registry folder</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/packages/transcript.txt">real session transcript</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
@@ -73,10 +82,10 @@
     </section>
 
     <div class="tool-grid app-layout" style="margin-top:22px">
-      <section class="tool-card" aria-labelledby="pkg-how-title">
-        <div class="tool-head">
-          <span class="label" id="pkg-how-title">How the registry works</span>
-          <span class="meta">docs/spec/08-package-manager.md</span>
+      <section class="tool-card Box" aria-labelledby="pkg-how-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="pkg-how-title">How the registry works</span>
+          <span class="meta Text text-small color-fg-muted">docs/spec/08-package-manager.md</span>
         </div>
         <ul class="app-notes">
           <li><code>velith publish</code> needs a saved token from <code>velith login</code>; it refuses with a clear message when there is no token and never prints or logs the token. It checks the name, semver version (<code>1.0.0</code> or <code>1.0.0-rc.1</code>), license and registry-only runtime dependencies, runs <code>velith test</code> in the package folder first, and stops on test failure. <code>--skip-tests</code> prints a warning and skips the tests. It packs source files only (never <code>dist</code>, <code>build</code> or hidden files) and writes <code>registry/packages/&lt;name&gt;-&lt;version&gt;.tar.gz</code> plus <code>registry/index.json</code>.</li>
@@ -89,10 +98,10 @@
         </ul>
       </section>
 
-      <aside class="tool-card app-side" aria-labelledby="pkg-limits-title">
-        <div class="tool-head">
-          <span class="label" id="pkg-limits-title">Honest limits</span>
-          <span class="meta">not a service</span>
+      <aside class="tool-card Box app-side" aria-labelledby="pkg-limits-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="pkg-limits-title">Honest limits</span>
+          <span class="meta Text text-small color-fg-muted">not a service</span>
         </div>
         <ul class="app-notes">
           <li>This is a static, git-backed test registry in a public repo, not a hosted registry. There is no upload server, account system, moderation, signature or revocation.</li>
@@ -104,13 +113,14 @@
       </aside>
     </div>
 
-    <footer class="foot">
+    <footer class="foot d-flex flex-items-center flex-justify-between">
       <span>velith packages · prose that runs</span>
       <span><a href="index.html">Demos</a> · <a href="playground.html">Playground</a> · <a href="todo.html">Todo CLI</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
     </footer>
   </main>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();

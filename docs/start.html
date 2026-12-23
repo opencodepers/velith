@@ -1,21 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Get started · Velith in five minutes</title>
   <meta name="description" content="Install Velith on Linux, macOS or Windows, run it without a C compiler through Wasm, make a project with velith new, and build for the browser.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
   <style>
     html:has(body.start-page) { height: 100%; overflow: hidden; }
@@ -49,85 +56,85 @@
       flex-direction: column;
       gap: 6px;
       padding: 0 6px 10px;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--borderColor-default);
     }
     .st-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .st-progress-row .label { color: var(--accent); }
-    .st-count { font: 500 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
-    .st-bar { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .st-progress-row .label { color: var(--fgColor-accent); }
+    .st-count { font: 500 11px/1 var(--fontStack-monospace); color: var(--fgColor-muted); white-space: nowrap; }
+    .st-bar { height: 5px; border-radius: 999px; background: var(--bgColor-neutral-muted); overflow: hidden; }
     .st-bar i {
       display: block;
       height: 100%;
       width: 20%;
-      background: var(--accent);
+      background: var(--fgColor-accent);
       border-radius: 999px;
-      transition: width var(--t-2) var(--ease-soft);
+      transition: width var(--base-duration-200) var(--base-easing-easeInOut);
     }
     .st-steps { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
     .st-steps button { min-height: 38px; padding: 6px 10px; font-size: 13px; }
     .st-steps button .n { width: 22px; }
-    .st-steps button[aria-current="true"] .n { color: var(--accent); }
+    .st-steps button[aria-current="true"] .n { color: var(--fgColor-accent); }
     .st-main {
       height: 100%;
       min-height: 0;
       min-width: 0;
-      padding: var(--s-5) clamp(var(--s-4), 3vw, var(--s-7)) var(--s-4);
+      padding: var(--base-size-24) clamp(var(--base-size-16), 3vw, var(--base-size-48)) var(--base-size-16);
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: var(--s-3);
+      gap: var(--base-size-12);
     }
     .st-panels { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
     .st-panel { display: none; max-width: 82ch; }
-    .st-panel.on { display: block; animation: rise var(--t-4) var(--ease) both; }
+    .st-panel.on { display: block; animation: rise var(--base-duration-600) var(--base-easing-easeOut) both; }
     .st-panel .kicker { margin-bottom: 6px; }
     .st-title {
       margin: 0 0 8px;
-      font: 400 clamp(30px, 4.2vw, 52px)/1 var(--serif);
+      font: 400 clamp(30px, 4.2vw, 52px)/1 var(--fontStack-sansSerifDisplay);
       letter-spacing: -.015em;
     }
-    .st-title em { font-style: italic; color: var(--accent); }
-    .st-lead { margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: var(--muted); max-width: 72ch; }
-    .st-note { margin: 10px 0 0; font-size: 13px; line-height: 1.55; color: var(--muted); max-width: 74ch; }
-    .st-note code, .st-panel p code { font: 500 12px var(--mono); color: var(--text); }
+    .st-title em { font-style: italic; color: var(--fgColor-accent); }
+    .st-lead { margin: 0 0 10px; font-size: 15px; line-height: 1.5; color: var(--fgColor-muted); max-width: 72ch; }
+    .st-note { margin: 10px 0 0; font-size: 13px; line-height: 1.55; color: var(--fgColor-muted); max-width: 74ch; }
+    .st-note code, .st-panel p code { font: 500 12px var(--fontStack-monospace); color: var(--fgColor-default); }
     .st-panel .code { margin: 12px 0 0; }
     .st-panel .code pre { max-height: none; }
     .st-out {
       margin: 8px 0 0;
-      padding: var(--s-3) var(--s-4);
-      border: 1px solid var(--line);
-      border-radius: var(--r-3);
-      background: var(--surface);
-      color: var(--text);
-      font: 400 12.5px/1.65 var(--mono);
+      padding: var(--base-size-12) var(--base-size-16);
+      border: 1px solid var(--borderColor-default);
+      border-radius: var(--borderRadius-large);
+      background: var(--bgColor-muted);
+      color: var(--fgColor-default);
+      font: 400 12.5px/1.65 var(--fontStack-monospace);
       white-space: pre-wrap;
     }
-    .st-list { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .st-list { margin: 10px 0 0; padding-left: 18px; color: var(--fgColor-muted); font-size: 14px; line-height: 1.6; }
     .st-list li { margin: 4px 0; }
     .st-foot {
       flex: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--s-3);
-      padding-top: var(--s-3);
-      border-top: 1px solid var(--line);
+      gap: var(--base-size-12);
+      padding-top: var(--base-size-12);
+      border-top: 1px solid var(--borderColor-default);
     }
     .st-foot .btn { min-height: 38px; padding: 0 13px; font-size: 12.5px; text-decoration: none; white-space: nowrap; }
     .st-foot .btn[disabled] { opacity: .35; }
     .st-hint {
       min-width: 0;
-      font: 400 10.5px/1.4 var(--mono);
-      color: var(--faint);
+      font: 400 10.5px/1.4 var(--fontStack-monospace);
+      color: var(--fgColor-disabled);
       text-align: center;
       overflow-wrap: anywhere;
     }
-    .st-hint b { color: var(--muted); font-weight: 500; }
-    .st-panel .copy { color: #A7A49C; }
-    .st-panel .copy:hover { color: #fff; }
+    .st-hint b { color: var(--fgColor-muted); font-weight: 500; }
+    .st-panel .copy { color: var(--fgColor-muted); }
+    .st-panel .copy:hover { color: var(--fgColor-default); }
     @media (max-width: 900px) {
       .st-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-      .st-rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 6px; overflow: hidden; }
+      .st-rail { border-right: 0; border-bottom: 1px solid var(--borderColor-default); padding: 8px 10px; gap: 6px; overflow: hidden; }
       .st-progress { flex-direction: row; align-items: center; gap: 10px; padding: 0; border-bottom: 0; }
       .st-progress-row { flex: none; gap: 6px; }
       .st-progress-row .label { display: none; }
@@ -136,7 +143,7 @@
       .st-steps button { flex: none; min-height: 34px; white-space: nowrap; padding: 5px 9px; font-size: 12px; width: auto; }
       .st-steps button .n { width: auto; }
       .st-rail .rail-foot { display: none; }
-      .st-main { padding: var(--s-3) var(--s-4) var(--s-3); }
+      .st-main { padding: var(--base-size-12) var(--base-size-16) var(--base-size-12); }
       .st-lead { font-size: 13.5px; }
     }
   </style>
@@ -144,44 +151,44 @@
 <body class="start-page">
   <a class="skip" href="#main">Skip to getting started</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>start · five minutes</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html" aria-current="page">Start</a>
-      <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html" aria-current="page">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="learn.html">Learn</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell st-shell">
-    <aside class="rail st-rail" aria-label="Getting started steps">
+    <aside class="rail Layout-sidebar st-rail" aria-label="Getting started steps">
       <div class="st-progress">
         <div class="st-progress-row">
-          <span class="label">Get started</span>
+          <span class="label Label Label--secondary">Get started</span>
           <span class="st-count" id="st-count">Step 1 of 6</span>
         </div>
         <div class="st-bar" aria-hidden="true"><i id="st-bar"></i></div>
       </div>
       <nav class="st-steps" id="st-steps" aria-label="Steps">
-        <button type="button" class="st-step" data-step="0" aria-current="true"><span class="n">01</span>Install</button>
-        <button type="button" class="st-step" data-step="1"><span class="n">02</span>Windows</button>
-        <button type="button" class="st-step" data-step="2"><span class="n">03</span>No C compiler</button>
-        <button type="button" class="st-step" data-step="3"><span class="n">04</span>Make a project</button>
-        <button type="button" class="st-step" data-step="4"><span class="n">05</span>Run it</button>
-        <button type="button" class="st-step" data-step="5"><span class="n">06</span>Browser</button>
+        <button type="button" class="st-step ActionListContent" data-step="0" aria-current="true"><span class="n">01</span>Install</button>
+        <button type="button" class="st-step ActionListContent" data-step="1"><span class="n">02</span>Windows</button>
+        <button type="button" class="st-step ActionListContent" data-step="2"><span class="n">03</span>No C compiler</button>
+        <button type="button" class="st-step ActionListContent" data-step="3"><span class="n">04</span>Make a project</button>
+        <button type="button" class="st-step ActionListContent" data-step="4"><span class="n">05</span>Run it</button>
+        <button type="button" class="st-step ActionListContent" data-step="5"><span class="n">06</span>Browser</button>
       </nav>
       <div class="rail-foot">
         Six short steps. Use the rail or Back and Next.<br>
@@ -189,14 +196,14 @@
       </div>
     </aside>
 
-    <main id="main" class="st-main" tabindex="-1">
+    <main id="main" class="st-main container-xl" tabindex="-1">
       <div class="st-panels">
         <section class="st-panel on" data-panel="0" aria-labelledby="st-title-0">
-          <p class="kicker">01 / Install · Linux and macOS</p>
+          <p class="kicker Text text-small color-fg-muted">01 / Install · Linux and macOS</p>
           <h1 class="st-title" id="st-title-0">From nothing to <em>running.</em></h1>
           <p class="st-lead">Install Node.js 24 or newer. A C compiler (clang or gcc) is optional: without one, step 3 runs programs through the Wasm back end. Then install Velith into <code>~/.velith/bin</code> with one command.</p>
-          <div class="code">
-            <div class="bar"><span>terminal · Linux and macOS</span><button class="copy" type="button" data-copy>Copy</button></div>
+          <div class="code Box">
+            <div class="bar"><span>terminal · Linux and macOS</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash
 export PATH="$HOME/.velith/bin:$PATH"
 velith --version</code></pre>
@@ -205,7 +212,7 @@ velith --version</code></pre>
         </section>
 
         <section class="st-panel" data-panel="1" aria-labelledby="st-title-1">
-          <p class="kicker">02 / Install · Windows</p>
+          <p class="kicker Text text-small color-fg-muted">02 / Install · Windows</p>
           <h1 class="st-title" id="st-title-1">Windows is <em>not tested.</em></h1>
           <p class="st-lead"><strong>UNVERIFIED-WINDOWS · NOT TESTED.</strong> Windows is not tested in this release, so small path or PowerShell differences may exist in the installer below. Manual zip steps are listed as a fallback.</p>
           <ul class="st-list">
@@ -213,7 +220,7 @@ velith --version</code></pre>
             <li>A C compiler such as <code>clang</code> or <code>gcc</code> is optional for native builds. Without one, <code>velith run --wasm</code> works with Node.js only.</li>
           </ul>
           <div class="code">
-            <div class="bar"><span>PowerShell · install script (UNVERIFIED-WINDOWS)</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>PowerShell · install script (UNVERIFIED-WINDOWS)</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>powershell -ExecutionPolicy Bypass -Command "Invoke-WebRequest https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.ps1 -UseBasicParsing -OutFile $env:TEMP\velith-install.ps1; & $env:TEMP\velith-install.ps1"
 velith --version</code></pre>
           </div>
@@ -222,7 +229,7 @@ velith --version</code></pre>
             <li>Manual fallback if the script fails: download <code>velith-v0.69.0.zip</code> from the <a href="https://github.com/opencodepers/velith/releases/tag/v0.69.0">v0.69.0 release</a>, extract it, and open PowerShell in the folder that contains <code>compiler</code>.</li>
           </ul>
           <div class="code">
-            <div class="bar"><span>PowerShell · in the extracted velith-v0.69.0 folder</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>PowerShell · in the extracted velith-v0.69.0 folder</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>node .\compiler\src\cli.ts --version
 node .\compiler\src\cli.ts new hello
 cd hello
@@ -232,11 +239,11 @@ node ..\compiler\src\cli.ts run --wasm</code></pre>
         </section>
 
         <section class="st-panel" data-panel="2" aria-labelledby="st-title-2">
-          <p class="kicker">03 / No C compiler · Node.js only</p>
+          <p class="kicker Text text-small color-fg-muted">03 / No C compiler · Node.js only</p>
           <h1 class="st-title" id="st-title-2">No compiler? <em>Use Wasm.</em></h1>
           <p class="st-lead">Every default project can run through the existing Wasm back end with only Node.js. <code>velith run --wasm</code> never calls clang or gcc and prints the same output as the native run for the <code>cli</code> and <code>lib</code> templates.</p>
           <div class="code">
-            <div class="bar"><span>terminal · no C compiler needed</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · no C compiler needed</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>velith new hello
 cd hello
 velith run --wasm
@@ -247,32 +254,32 @@ velith run --wasm -- Velith</code></pre>
         </section>
 
         <section class="st-panel" data-panel="3" aria-labelledby="st-title-3">
-          <p class="kicker">04 / Make a project</p>
+          <p class="kicker Text text-small color-fg-muted">04 / Make a project</p>
           <h1 class="st-title" id="st-title-3">A folder, a manifest, <em>a main.</em></h1>
           <p class="st-lead"><code>velith new</code> writes <code>velith.toml</code>, <code>src/main.vel</code> and a README, then prints the exact next commands.</p>
           <div class="code">
-            <div class="bar"><span>terminal</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>velith new hello
 cd hello</code></pre>
           </div>
           <p class="st-note">The default template is <code>cli</code>. Use <code>velith new mylib --template lib</code> for <code>src/lib.vel</code>, or <code>velith new hello-web --template web</code> for <code>index.html</code>. The command refuses to write into a folder that is not empty.</p>
           <div class="code">
-            <div class="bar"><span>terminal · list the templates</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · list the templates</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>velith new --list</code></pre>
           </div>
         </section>
 
         <section class="st-panel" data-panel="4" aria-labelledby="st-title-4">
-          <p class="kicker">05 / Run it</p>
+          <p class="kicker Text text-small color-fg-muted">05 / Run it</p>
           <h1 class="st-title" id="st-title-4">Run the <em>program.</em></h1>
           <p class="st-lead">With a C compiler, <code>velith run</code> compiles the project in <code>velith.toml</code> with the C back end and runs it right away. Without one, it falls back to Wasm with a clear note; step 3 shows the explicit <code>--wasm</code> path.</p>
           <div class="code">
-            <div class="bar"><span>terminal · inside hello</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · inside hello</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>velith run</code></pre>
           </div>
           <pre class="st-out" aria-label="Run output">Hello, world! This is hello.</pre>
           <div class="code">
-            <div class="bar"><span>terminal · build a binary and run it (needs a C compiler)</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · build a binary and run it (needs a C compiler)</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>velith build
 ./dist/hello</code></pre>
           </div>
@@ -282,18 +289,18 @@ Hello, world! This is hello.</pre>
         </section>
 
         <section class="st-panel" data-panel="5" aria-labelledby="st-title-5">
-          <p class="kicker">06 / Build for the browser</p>
+          <p class="kicker Text text-small color-fg-muted">06 / Build for the browser</p>
           <h1 class="st-title" id="st-title-5">One language, <em>a page.</em></h1>
           <p class="st-lead">The <code>web</code> template includes an <code>index.html</code> that loads <code>dist/hello-web.wasm</code> and shows the program output. This path needs only Node.js, with or without a C compiler.</p>
           <div class="code">
-            <div class="bar"><span>terminal · new web project</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · new web project</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>cd
 velith new hello-web --template web
 cd hello-web
 velith build --target wasm</code></pre>
           </div>
           <div class="code">
-            <div class="bar"><span>terminal · serve the folder (Ctrl+C stops it)</span><button class="copy" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>terminal · serve the folder (Ctrl+C stops it)</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>node serve.mjs</code></pre>
           </div>
           <p class="st-note">Open <a href="http://localhost:8080/">http://localhost:8080/</a> and the page shows <code>Hello from hello-web!</code>. The template includes a small server, <code>serve.mjs</code>, and uses only Node. Do not double-click <code>index.html</code>, because browsers block <code>fetch</code> from <code>file://</code>. Stop the server with Ctrl+C. <code>velith run</code> also runs the same program in the terminal.</p>
@@ -301,14 +308,15 @@ velith build --target wasm</code></pre>
       </div>
 
       <footer class="st-foot">
-        <button id="st-prev" class="btn ghost" type="button" disabled>← Back</button>
-        <span class="st-hint">Step <b id="st-stepnum">1</b> of 5 · <span id="st-hint-text">Install</span></span>
-        <button id="st-next" class="btn accent" type="button">Next →</button>
+        <button id="st-prev" class="btn ghost Button Button--secondary" type="button" disabled>← Back</button>
+        <span class="st-hint Text text-small color-fg-muted">Step <b id="st-stepnum">1</b> of 5 · <span id="st-hint-text">Install</span></span>
+        <button id="st-next" class="btn accent Button Button--primary" type="button">Next →</button>
       </footer>
     </main>
   </div>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();

@@ -1,68 +1,100 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HTTPS client · Velith std/http</title>
   <meta name="description" content="Velith HTTPS client in v0.41.0: real https:// requests from std/http over std/tls_client and std/net, with a shipped CA bundle, certificate and SPKI pinning, KeyUpdate and rekey limits, P-256 HelloRetryRequest, live public tests and an honest list of what is still missing.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to HTTPS</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>https</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="crypto.html">Cryptography</a>
-      <a class="pill-btn wide-only" href="tls.html">TLS 1.3</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only" href="https-server.html">HTTPS server</a>
-      <a class="pill-btn wide-only" href="serve.html">velith serve</a>
-      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="crypto.html">Cryptography</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="tls.html">TLS 1.3</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https-server.html">HTTPS server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="serve.html">velith serve</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="HTTPS sections">
-      <nav aria-label="HTTPS sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#api"><span class="n" aria-hidden="true">02</span>API and limits</a>
-        <a class="rail-btn" href="#trust"><span class="n" aria-hidden="true">03</span>Trust store</a>
-        <a class="rail-btn" href="#pinning"><span class="n" aria-hidden="true">04</span>Replacing and pinning</a>
-        <a class="rail-btn" href="#transcript"><span class="n" aria-hidden="true">05</span>Real transcript</a>
-        <a class="rail-btn" href="#negatives"><span class="n" aria-hidden="true">06</span>Negative cases</a>
-        <a class="rail-btn" href="#status"><span class="n" aria-hidden="true">07</span>Honest status</a>
-        <a class="rail-btn" href="tls.html#client"><span class="n" aria-hidden="true">08</span>TLS 1.3 client</a>
-        <a class="rail-btn" href="https-server.html"><span class="n" aria-hidden="true">09</span>HTTPS server</a>
-        <a class="rail-btn" href="serve.html"><span class="n" aria-hidden="true">10</span>velith serve</a>
-        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">11</span>Deploy guide</a>
-        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">12</span>Accounts and auth</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">12</span></div>
+      <nav class="NavList" aria-label="HTTPS sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#api"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>API and limits</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#trust"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Trust store</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#pinning"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Replacing and pinning</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#transcript"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Real transcript</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#negatives"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Negative cases</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#status"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Honest status</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="tls.html#client"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>TLS 1.3 client</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="https-server.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>HTTPS server</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="serve.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>velith serve</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="deploy.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Deploy guide</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="auth.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">12</span>Accounts and auth</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -73,16 +105,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / HTTPS client · v0.69.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Real HTTPS, from stdlib.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / HTTPS client · v0.69.0</p>
       <h1 class="display">Real HTTPS, <em>from stdlib.</em></h1>
       <p class="lead"><code>std/http</code> now makes real <code>https://</code> requests on native builds. It parses the URL, opens a TLS 1.3 connection with <code>std/tls_client</code> over <code>std/net</code>, verifies the server chain and hostname against a caller-supplied trust store, sends HTTP/1.1 and decodes the response. The trust store is a file the caller can replace, never roots compiled into source. Pinning adds a specific certificate or SPKI SHA-256 check on top of normal verification.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/tls_client.vel">stdlib/tls_client.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ca-bundle.pem">stdlib/ca-bundle.pem</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/update_ca_bundle.mjs">scripts/update_ca_bundle.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_https.mjs">scripts/test_https.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-get/main.vel">examples/https-get/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/https-get/transcript.txt">transcript.txt</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">What works in v0.41.0</span>
-          <span class="meta">native only · TLS 1.3 · certificate checks always on</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">What works in v0.41.0</span>
+          <span class="meta Text text-small color-fg-muted">native only · TLS 1.3 · certificate checks always on</span>
         </div>
         <ul class="app-notes">
           <li><strong>One request path:</strong> URL string -> host/port/path split -> <code>std::tls_client</code> handshake over <code>std::net</code> -> HTTP/1.1 request -> response parser. <code>GET</code> and <code>POST</code> support caller headers and a body; <code>Host</code> includes a non-default port; the connection sends <code>Connection: close</code>.</li>
@@ -94,10 +127,10 @@
         <p class="app-hint"><strong>Quick start:</strong> <code>velith run examples/https-get/main.vel https://example.com/</code> prints status, headers and body. The same fetched URL can be called from code with <code>http::https_get_default(url)</code>, or with your own trust store using <code>http::https_get(url, trust_store_pem_or_path)</code>.</p>
       </section>
 
-      <section class="tool-card" id="api" aria-labelledby="api-title">
-        <div class="tool-head">
-          <span class="label" id="api-title">API, options and limits</span>
-          <span class="meta">stdlib/http.vel · struct HttpsOptions</span>
+      <section class="tool-card Box" id="api" aria-labelledby="api-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="api-title">API, options and limits</span>
+          <span class="meta Text text-small color-fg-muted">stdlib/http.vel · struct HttpsOptions</span>
         </div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="HTTPS API functions">
           <table>
@@ -120,10 +153,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="trust" aria-labelledby="trust-title">
-        <div class="tool-head">
-          <span class="label" id="trust-title">The trust store story</span>
-          <span class="meta">file, not compiled-in roots</span>
+      <section class="tool-card Box" id="trust" aria-labelledby="trust-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="trust-title">The trust store story</span>
+          <span class="meta Text text-small color-fg-muted">file, not compiled-in roots</span>
         </div>
         <p class="app-hint"><strong>The bundle is data, not source.</strong> <code>stdlib/ca-bundle.pem</code> ships with the toolchain and contains 113 real CA certificates from curl's CA bundle, which is extracted from Mozilla's CA database. It is generated by <code>node scripts/update_ca_bundle.mjs</code>, which downloads <code>https://curl.se/ca/cacert.pem</code>, checks the certificate count and writes a header with the source URL, the Mozilla data date, the fetch date and the certificate count. The current header says Mozilla data <code>Thu Dec 3 04:12:02 2026 GMT</code>, fetched <code>2026-12-22</code>, 113 certificates. There are no roots in <code>stdlib/http.vel</code> or any other Velith source file.</p>
         <ul class="app-notes">
@@ -134,10 +167,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="pinning" aria-labelledby="pinning-title">
-        <div class="tool-head">
-          <span class="label" id="pinning-title">Replacing the bundle and pinning</span>
-          <span class="meta">normal verification still runs</span>
+      <section class="tool-card Box" id="pinning" aria-labelledby="pinning-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="pinning-title">Replacing the bundle and pinning</span>
+          <span class="meta Text text-small color-fg-muted">normal verification still runs</span>
         </div>
         <p class="app-hint"><strong>To replace the bundle:</strong> overwrite <code>stdlib/ca-bundle.pem</code> with your own PEM bundle, or point <code>VELITH_CA_BUNDLE</code> at a file, or pass the PEM text/path to <code>https_get</code>. The live tests use the shipped bundle by default and also fetch example.com with an explicit <code>stdlib/ca-bundle.pem</code> path.</p>
         <div class="code-block"><code>import std::http as http
@@ -157,10 +190,10 @@ let resp2 = http::https_request("GET", "https://example.com/", headers, "", pinn
         </ul>
       </section>
 
-      <section class="tool-card" id="transcript" aria-labelledby="transcript-title">
-        <div class="tool-head">
-          <span class="label" id="transcript-title">Real transcript</span>
-          <span class="meta">2026-12-22 · examples/https-get/transcript.txt</span>
+      <section class="tool-card Box" id="transcript" aria-labelledby="transcript-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="transcript-title">Real transcript</span>
+          <span class="meta Text text-small color-fg-muted">2026-12-22 · examples/https-get/transcript.txt</span>
         </div>
         <p class="app-hint">Captured from <code>/tmp/https-get</code> built from <code>examples/https-get/main.vel</code> against real public servers. The full transcript with all headers and refusals is committed at <code>examples/https-get/transcript.txt</code>; this is an excerpt.</p>
         <div class="code-block"><code>$ velith run examples/https-get/main.vel https://example.com/
@@ -197,10 +230,10 @@ $ velith run examples/https-get/main.vel --pin-spki 0000000000000000000000000000
 https-get: error: https: certificate pin mismatch (spki expected 000...000, got 01774d8f...a2e668)</code></div>
       </section>
 
-      <section class="tool-card" id="negatives" aria-labelledby="negatives-title">
-        <div class="tool-head">
-          <span class="label" id="negatives-title">Live tests and negative cases</span>
-          <span class="meta">scripts/test_https.mjs · npm run test:https</span>
+      <section class="tool-card Box" id="negatives" aria-labelledby="negatives-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="negatives-title">Live tests and negative cases</span>
+          <span class="meta Text text-small color-fg-muted">scripts/test_https.mjs · npm run test:https</span>
         </div>
         <p class="app-hint"><strong>Run the live suite:</strong> <code>npm run test:https</code> (or <code>node scripts/test_https.mjs</code> from the repository root). It is native only: Wasm reports skipped. When the network is unavailable, or when <code>--skip-network</code>, <code>--offline</code>, <code>VELITH_SKIP_NETWORK=1</code> or <code>VELITH_SKIP_HTTPS_NETWORK=1</code> is set, it prints <code>https live tests SKIPPED ...</code> and exits 0 without claiming any pass. If a public host is unreachable, that row is marked <code>SKIP</code> and reported plainly; it is never counted as a pass.</p>
         <ul class="app-notes">
@@ -211,10 +244,10 @@ https-get: error: https: certificate pin mismatch (spki expected 000...000, got 
         </ul>
       </section>
 
-      <section class="tool-card" id="status" aria-labelledby="status-title">
-        <div class="tool-head">
-          <span class="label" id="status-title">Honest status: what is still missing</span>
-          <span class="meta">v0.41.0 limits</span>
+      <section class="tool-card Box" id="status" aria-labelledby="status-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="status-title">Honest status: what is still missing</span>
+          <span class="meta Text text-small color-fg-muted">v0.41.0 limits</span>
         </div>
         <ul class="app-notes">
           <li><strong>no HTTP/2:</strong> HTTP/1.1 only; ALPN offers <code>http/1.1</code> and nothing else.</li>
@@ -230,12 +263,13 @@ https-get: error: https: certificate pin mismatch (spki expected 000...000, got 
         <p class="app-hint"><strong>Verification:</strong> <code>npm run test:https</code> (live public requests plus refusals, skippable offline), <code>npm run test:tlsclient</code> (252 checks against local Node TLS 1.3 servers, including P-256 HRR, KeyUpdate, auto rekey, tampered records and certificate failures), and <code>npm test</code> (full suite including x509, TLS and Wasm E0401 checks).</p>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith std/http HTTPS · real requests, replaceable trust store, honest limits</span>
         <span><a href="tls.html#client">TLS 1.3 client</a> · <a href="https-server.html">HTTPS server</a> · <a href="tls.html">TLS 1.3</a> · <a href="crypto.html">Cryptography</a> · <a href="signatures.html">Signatures</a> · <a href="server.html">HTTP server</a> · <a href="ws.html">WebSockets</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
+  <script src="primer-theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

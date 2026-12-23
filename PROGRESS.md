@@ -2,7 +2,7 @@
 
 Last update: 2026-12-23 (v0.69.0).
 
-v0.69.0 adds a real-browser WebGL proof harness (`tools/webgl-check.mjs`, `npm run check:webgl`) that checks real pixels, measured frame times, real context loss/restore and a VAO bench in headless Chromium on SwiftShader, and widens the WebGL API: WebGL 2-first context with WebGL 1 fallback, 32-bit indices with honest failure, VAOs, shader/program deletion and live object count, an extra render target attachment, framebuffer pixel readback and image-file texture loading. Limits: software rendering only (hardware GPU speed unmeasured), extra attachment not an active draw buffer, one-pixel RGB readback, async image loads, GLSL ES 1.00 shaders. Spec chapter 39 records the API and limits; DECISIONS D-0129 and D-0130 record the choices.
+v0.69.0 adds a real-browser WebGL proof harness (`tools/webgl-check.mjs`, `npm run check:webgl`) that checks real pixels, measured frame times, real context loss/restore and a VAO bench in headless Chromium on SwiftShader, and widens the WebGL API: WebGL 2-first context with WebGL 1 fallback, 32-bit indices with honest failure, VAOs, shader/program deletion and live object count, an extra render target attachment, framebuffer pixel readback and image-file texture loading. Limits: software rendering only (hardware GPU speed unmeasured), extra attachment not an active draw buffer, one-pixel RGB readback, async image loads, GLSL ES 1.00 shaders. Spec chapter 39 records the API and limits; DECISIONS D-0131 and D-0132 record the choices.
 
 ## Current phase
 
@@ -1986,6 +1986,21 @@ version labels on every page.
    selective imports.
 4. Phase 3 remaining: optional cycle collector for Wasm reference cycles and
    a C implementation of the `web` API; optional desktop targets after that.
+
+## Documentation site v0.68.1 (compiler v0.68.0 unchanged)
+
+- [x] Primer rebuild of the public site (D-0129, D-0130): vendored
+  `@primer/primitives` 11.10.1, `@primer/css` 22.3.5,
+  `@primer/view-components` 0.54.0 and `@primer/octicons` 19.44.0 under
+  `docs/vendor/` with licences, exact-version README and a rebuild script;
+  Primer tokens and component classes on all 51 pages, including the new
+  orbit, gl and glfield demos from the language releases; fixed NavList rail;
+  light/dark switch; 390 px no-overflow; `docs/design-system.html` rebuilt as
+  a Primer showcase; `scripts/check_site.mjs` demands Primer and keeps
+  4,000+ checks; `scripts/check_demos.mjs` stays green (1449 assertions);
+  spec chapter 40 + mirror. Release v0.68.1 is a docs-only patch on top of
+  v0.68.0, which the compiler test suite pins; the v0.66.0, v0.67.0 and
+  v0.68.0 tags belong to the language and WebGL releases.
 
 ## Open questions
 

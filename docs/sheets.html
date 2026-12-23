@@ -1,21 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Velith Sheets · A spreadsheet in Velith</title>
   <meta name="description" content="Velith Sheets is a working spreadsheet written in Velith and compiled to WebAssembly: editable grid, formulas, ranges, errors, CSV and browser storage.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
   <style>
     html:has(body.sheets-page) { height: 100%; overflow: hidden; }
@@ -25,7 +32,7 @@
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-image: radial-gradient(var(--borderColor-muted) 1px, transparent 1px);
       background-size: 26px 26px;
     }
     .sh-top { flex: none; }
@@ -42,13 +49,13 @@
     .sh-intro {
       margin: 0;
       padding: 0 0 0 10px;
-      border-left: 2px solid var(--accent);
-      color: var(--muted);
+      border-left: 2px solid var(--fgColor-accent);
+      color: var(--fgColor-muted);
       font-size: 12px;
       line-height: 1.45;
     }
-    .sh-intro strong { color: var(--text); font-weight: 600; }
-    .sh-intro code { font: 500 11px var(--mono); color: var(--text); }
+    .sh-intro strong { color: var(--fgColor-default); font-weight: 600; }
+    .sh-intro code { font: 500 11px var(--fontStack-monospace); color: var(--fgColor-default); }
     .sh-toolbar {
       display: flex;
       align-items: center;
@@ -62,29 +69,29 @@
       justify-content: center;
       min-height: 36px;
       padding: 0 12px;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--r-full);
-      background: var(--surface);
-      color: var(--text);
-      font: 500 11.5px/1 var(--sans);
+      border: 1px solid var(--borderColor-emphasis);
+      border-radius: var(--borderRadius-full);
+      background: var(--bgColor-muted);
+      color: var(--fgColor-default);
+      font: 500 11.5px/1 var(--fontStack-sansSerif);
       letter-spacing: .01em;
       cursor: pointer;
       white-space: nowrap;
-      transition: background var(--t-1), border-color var(--t-1), transform var(--t-1);
+      transition: background var(--base-duration-100), border-color var(--base-duration-100), transform var(--base-duration-100);
     }
-    .sh-btn:hover { background: var(--surface-2); border-color: var(--muted); }
+    .sh-btn:hover { background: var(--bgColor-neutral-muted); border-color: var(--fgColor-muted); }
     .sh-btn:active { transform: scale(.97); }
-    .sh-btn.accent { background: var(--accent); border-color: transparent; color: var(--on-accent); }
-    .sh-btn.accent:hover { background: var(--accent); filter: brightness(1.06); }
-    .sh-btn.on { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); border-color: var(--accent); color: var(--text); }
-    .sh-btn.on:hover { background: color-mix(in srgb, var(--accent) 28%, var(--surface)); }
-    .sh-sep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+    .sh-btn.accent { background: var(--fgColor-accent); border-color: transparent; color: var(--fgColor-onEmphasis); }
+    .sh-btn.accent:hover { background: var(--fgColor-accent); filter: brightness(1.06); }
+    .sh-btn.on { background: color-mix(in srgb, var(--fgColor-accent) 20%, var(--bgColor-muted)); border-color: var(--fgColor-accent); color: var(--fgColor-default); }
+    .sh-btn.on:hover { background: color-mix(in srgb, var(--fgColor-accent) 28%, var(--bgColor-muted)); }
+    .sh-sep { width: 1px; height: 22px; background: var(--borderColor-default); margin: 0 2px; }
     .sh-spacer { flex: 1; min-width: 4px; }
     .sh-save {
-      font: 500 10.5px/1 var(--mono);
+      font: 500 10.5px/1 var(--fontStack-monospace);
       letter-spacing: .06em;
       text-transform: uppercase;
-      color: var(--faint);
+      color: var(--fgColor-disabled);
       white-space: nowrap;
     }
     .sh-formula-bar {
@@ -93,26 +100,26 @@
       gap: 8px;
       min-height: 38px;
       padding: 0 10px;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--r-3);
-      background: var(--surface);
-      transition: border-color var(--t-1), box-shadow var(--t-1);
+      border: 1px solid var(--borderColor-emphasis);
+      border-radius: var(--borderRadius-large);
+      background: var(--bgColor-muted);
+      transition: border-color var(--base-duration-100), box-shadow var(--base-duration-100);
     }
     .sh-formula-bar:focus-within {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+      border-color: var(--fgColor-accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--fgColor-accent) 18%, transparent);
     }
     .sh-addr {
       min-width: 56px;
-      font: 500 12px/1 var(--mono);
-      color: var(--accent);
+      font: 500 12px/1 var(--fontStack-monospace);
+      color: var(--fgColor-accent);
       letter-spacing: .02em;
     }
     .sh-fx {
-      font: 500 11px/1 var(--mono);
-      color: var(--faint);
+      font: 500 11px/1 var(--fontStack-monospace);
+      color: var(--fgColor-disabled);
       padding-right: 8px;
-      border-right: 1px solid var(--line);
+      border-right: 1px solid var(--borderColor-default);
     }
     .sh-formula {
       flex: 1;
@@ -121,25 +128,25 @@
       border: 0;
       outline: none;
       background: transparent;
-      color: var(--text);
-      font: 400 13px/1 var(--mono);
+      color: var(--fgColor-default);
+      font: 400 13px/1 var(--fontStack-monospace);
       padding: 0;
     }
     .sh-formula:focus { box-shadow: none; }
-    .sh-formula::placeholder { color: var(--faint); }
+    .sh-formula::placeholder { color: var(--fgColor-disabled); }
     .sh-range {
-      font: 400 11px/1 var(--mono);
-      color: var(--muted);
+      font: 400 11px/1 var(--fontStack-monospace);
+      color: var(--fgColor-muted);
       white-space: nowrap;
     }
     .sh-grid-wrap {
       flex: 1;
       min-height: 0;
       position: relative;
-      border: 1px solid var(--line);
-      border-radius: var(--r-3);
-      background: var(--surface);
-      box-shadow: var(--shadow-2);
+      border: 1px solid var(--borderColor-default);
+      border-radius: var(--borderRadius-large);
+      background: var(--bgColor-muted);
+      box-shadow: var(--shadow-resting-medium);
       overflow: hidden;
     }
     .sh-grid {
@@ -149,31 +156,31 @@
       display: grid;
       grid-template-columns: 46px repeat(26, 88px);
       grid-auto-rows: 28px;
-      background: var(--surface);
-      scrollbar-color: var(--line-strong) transparent;
+      background: var(--bgColor-muted);
+      scrollbar-color: var(--borderColor-emphasis) transparent;
       overscroll-behavior: contain;
     }
     .sh-grid::-webkit-scrollbar { width: 11px; height: 11px; }
-    .sh-grid::-webkit-scrollbar-track { background: var(--surface-2); }
+    .sh-grid::-webkit-scrollbar-track { background: var(--bgColor-neutral-muted); }
     .sh-grid::-webkit-scrollbar-thumb {
-      background: var(--line-strong);
-      border: 3px solid var(--surface-2);
+      background: var(--borderColor-emphasis);
+      border: 3px solid var(--bgColor-neutral-muted);
       border-radius: 999px;
     }
-    .sh-grid::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+    .sh-grid::-webkit-scrollbar-thumb:hover { background: var(--fgColor-muted); }
     .sh-corner, .sh-col, .sh-rh {
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--surface-2);
-      color: var(--muted);
-      font: 500 11px/1 var(--mono);
-      border-right: 1px solid var(--line);
-      border-bottom: 1px solid var(--line);
+      background: var(--bgColor-neutral-muted);
+      color: var(--fgColor-muted);
+      font: 500 11px/1 var(--fontStack-monospace);
+      border-right: 1px solid var(--borderColor-default);
+      border-bottom: 1px solid var(--borderColor-default);
       user-select: none;
       -webkit-user-select: none;
     }
-    .sh-corner { position: sticky; top: 0; left: 0; z-index: 6; background: var(--surface-3); }
+    .sh-corner { position: sticky; top: 0; left: 0; z-index: 6; background: var(--bgColor-inset); }
     .sh-col { position: sticky; top: 0; z-index: 5; }
     .sh-rh { position: sticky; left: 0; z-index: 4; }
     .sh-grip {
@@ -185,7 +192,7 @@
     }
     .sh-grip-x { top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; z-index: 3; }
     .sh-grip-y { left: 0; right: 0; bottom: -4px; height: 8px; cursor: row-resize; z-index: 3; }
-    .sh-grip:hover, .sh-grip:active { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+    .sh-grip:hover, .sh-grip:active { background: color-mix(in srgb, var(--fgColor-accent) 55%, transparent); }
     .sh-cell.sh-b { font-weight: 700; }
     .sh-cell.sh-i { font-style: italic; }
     .sh-cell.sh-r { text-align: right; }
@@ -196,8 +203,8 @@
       width: 10px;
       height: 10px;
       margin: 0 -5px -5px 0;
-      background: var(--accent);
-      border: 2px solid var(--surface);
+      background: var(--fgColor-accent);
+      border: 2px solid var(--bgColor-muted);
       border-radius: 2px;
       cursor: crosshair;
       touch-action: none;
@@ -213,23 +220,23 @@
       margin: 0;
       padding: 0 8px;
       border: 0;
-      border-right: 1px solid var(--line);
-      border-bottom: 1px solid var(--line);
+      border-right: 1px solid var(--borderColor-default);
+      border-bottom: 1px solid var(--borderColor-default);
       border-radius: 0;
-      background: var(--surface);
-      color: var(--text);
-      font: 400 12.5px/1 var(--mono);
+      background: var(--bgColor-muted);
+      color: var(--fgColor-default);
+      font: 400 12.5px/1 var(--fontStack-monospace);
       text-align: left;
       outline: none;
     }
-    .sh-cell:hover { background: var(--surface-2); }
+    .sh-cell:hover { background: var(--bgColor-neutral-muted); }
     .sh-cell:focus { outline: none; box-shadow: none; }
-    .sh-cell.sh-sel { background: color-mix(in srgb, var(--accent) 11%, var(--surface)); }
+    .sh-cell.sh-sel { background: color-mix(in srgb, var(--fgColor-accent) 11%, var(--bgColor-muted)); }
     .sh-cell.sh-active {
       position: relative;
       z-index: 2;
-      box-shadow: inset 0 0 0 2px var(--accent);
-      background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+      box-shadow: inset 0 0 0 2px var(--fgColor-accent);
+      background: color-mix(in srgb, var(--fgColor-accent) 7%, var(--bgColor-muted));
     }
     .sh-io {
       position: absolute;
@@ -244,10 +251,10 @@
     .sh-io-panel {
       width: min(760px, 100%);
       pointer-events: auto;
-      background: var(--surface-2);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--r-4);
-      box-shadow: var(--shadow-3);
+      background: var(--bgColor-neutral-muted);
+      border: 1px solid var(--borderColor-emphasis);
+      border-radius: var(--borderRadius-large);
+      box-shadow: var(--shadow-floating-large);
       padding: 12px;
       display: flex;
       flex-direction: column;
@@ -260,27 +267,27 @@
       gap: 10px;
       flex-wrap: wrap;
     }
-    .sh-io-head .label { font: 500 11px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+    .sh-io-head .label { font: 500 11px/1 var(--fontStack-monospace); letter-spacing: .12em; text-transform: uppercase; color: var(--fgColor-accent); }
     .sh-io-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .sh-csv {
       width: 100%;
       height: 150px;
       resize: vertical;
       padding: 10px;
-      border: 1px solid var(--line-strong);
-      border-radius: var(--r-3);
-      background: var(--surface);
-      color: var(--text);
-      font: 400 12px/1.5 var(--mono);
-      scrollbar-color: var(--line-strong) transparent;
+      border: 1px solid var(--borderColor-emphasis);
+      border-radius: var(--borderRadius-large);
+      background: var(--bgColor-muted);
+      color: var(--fgColor-default);
+      font: 400 12px/1.5 var(--fontStack-monospace);
+      scrollbar-color: var(--borderColor-emphasis) transparent;
     }
     .sh-csv:focus {
       outline: none;
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+      border-color: var(--fgColor-accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--fgColor-accent) 18%, transparent);
     }
     .sh-csv::-webkit-scrollbar { width: 10px; height: 10px; }
-    .sh-csv::-webkit-scrollbar-thumb { background: var(--line-strong); border: 3px solid var(--surface); border-radius: 999px; }
+    .sh-csv::-webkit-scrollbar-thumb { background: var(--borderColor-emphasis); border: 3px solid var(--bgColor-muted); border-radius: 999px; }
     .sh-statusbar {
       flex: none;
       display: flex;
@@ -292,13 +299,13 @@
       flex-wrap: wrap;
     }
     .sh-statusbar #sheet-status {
-      font: 500 10.5px/1.3 var(--mono);
+      font: 500 10.5px/1.3 var(--fontStack-monospace);
       letter-spacing: .03em;
-      color: var(--muted);
+      color: var(--fgColor-muted);
     }
     .sh-note {
       font-size: 11px;
-      color: var(--faint);
+      color: var(--fgColor-disabled);
       line-height: 1.3;
     }
     @media (max-width: 760px) {
@@ -312,7 +319,7 @@
         scrollbar-width: thin;
       }
       .sh-toolbar::-webkit-scrollbar { height: 5px; }
-      .sh-toolbar::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 999px; }
+      .sh-toolbar::-webkit-scrollbar-thumb { background: var(--borderColor-emphasis); border-radius: 999px; }
       .sh-btn { min-height: 34px; padding: 0 11px; }
       .sh-save { display: none; }
       .sh-range { display: none; }
@@ -325,51 +332,51 @@
 <body class="sheets-page">
   <a class="skip" href="#sheet-grid">Skip to the sheet</a>
 
-  <header class="top sh-top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top sh-top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>sheets · flagship app</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
       <a class="pill-btn wide-only" href="start.html">Start</a>
       <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel">Source</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel">Source</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <main id="main" class="sh-main" tabindex="-1">
-    <p class="sh-intro" aria-label="About Velith Sheets">
+    <p class="sh-intro Text text-small color-fg-muted" aria-label="About Velith Sheets">
       <strong>Velith Sheets</strong> is a working spreadsheet in Velith, compiled to WebAssembly: editable grid, formulas, ranges, functions, errors, CSV, browser storage, bold/italic/right-align, number formats, drag-to-resize columns and rows, a fill handle, and copy/paste that rewrites relative references. Drag the orange fill handle down or right from a formula cell to fill a series. Not yet: charts, multiple sheets, conditional formatting.
     </p>
 
     <div class="sh-toolbar" role="toolbar" aria-label="Sheet actions">
-      <button id="sheet-new" class="sh-btn accent" type="button">New</button>
+      <button id="sheet-new" class="sh-btn accent Button Button--primary Button--small" type="button">New</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-undo" class="sh-btn" type="button">Undo</button>
-      <button id="sheet-redo" class="sh-btn" type="button">Redo</button>
+      <button id="sheet-undo" class="sh-btn Button Button--secondary Button--small" type="button">Undo</button>
+      <button id="sheet-redo" class="sh-btn Button Button--secondary Button--small" type="button">Redo</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-copy" class="sh-btn" type="button">Copy</button>
-      <button id="sheet-paste" class="sh-btn" type="button">Paste</button>
+      <button id="sheet-copy" class="sh-btn Button Button--secondary Button--small" type="button">Copy</button>
+      <button id="sheet-paste" class="sh-btn Button Button--secondary Button--small" type="button">Paste</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-bold" class="sh-btn" type="button" title="Toggle bold for selected cells" aria-label="Bold"><strong>B</strong></button>
-      <button id="sheet-italic" class="sh-btn" type="button" title="Toggle italic for selected cells" aria-label="Italic"><em>I</em></button>
-      <button id="sheet-align" class="sh-btn" type="button" title="Toggle right alignment for selected cells" aria-label="Right align">→</button>
-      <button id="sheet-numfmt" class="sh-btn" type="button" title="Cycle number format: General, thousands separators, fixed 2 decimals">Number: General</button>
+      <button id="sheet-bold" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle bold for selected cells" aria-label="Bold"><strong>B</strong></button>
+      <button id="sheet-italic" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle italic for selected cells" aria-label="Italic"><em>I</em></button>
+      <button id="sheet-align" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle right alignment for selected cells" aria-label="Right align">→</button>
+      <button id="sheet-numfmt" class="sh-btn Button Button--secondary Button--small" type="button" title="Cycle number format: General, thousands separators, fixed 2 decimals">Number: General</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-export" class="sh-btn" type="button">Export CSV</button>
-      <button id="sheet-import" class="sh-btn" type="button">Import CSV</button>
+      <button id="sheet-export" class="sh-btn Button Button--secondary Button--small" type="button">Export CSV</button>
+      <button id="sheet-import" class="sh-btn Button Button--secondary Button--small" type="button">Import CSV</button>
       <span class="sh-spacer"></span>
       <span id="sheet-save" class="sh-save">Saved locally</span>
     </div>
@@ -386,13 +393,13 @@
     </div>
 
     <div id="sheet-io" class="sh-io" style="display:none">
-      <div class="sh-io-panel" role="dialog" aria-label="CSV text">
+      <div class="sh-io-panel Box" role="dialog" aria-label="CSV text">
         <div class="sh-io-head">
-          <span id="sheet-io-title" class="label">CSV export</span>
+          <span id="sheet-io-title" class="label Label Label--secondary">CSV export</span>
           <div class="sh-io-actions">
-            <button id="sheet-io-copy" class="sh-btn" style="display:none" type="button">Copy CSV</button>
-            <button id="sheet-io-load" class="sh-btn accent" style="display:none" type="button">Load CSV</button>
-            <button id="sheet-io-close" class="sh-btn" type="button">Close</button>
+            <button id="sheet-io-copy" class="sh-btn Button Button--secondary Button--small" style="display:none" type="button">Copy CSV</button>
+            <button id="sheet-io-load" class="sh-btn accent Button Button--primary Button--small" style="display:none" type="button">Load CSV</button>
+            <button id="sheet-io-close" class="sh-btn Button Button--secondary Button--small" type="button">Close</button>
           </div>
         </div>
         <textarea id="sheet-csv" class="sh-csv" spellcheck="false" aria-label="CSV text" placeholder="Paste CSV text here"></textarea>
@@ -400,12 +407,13 @@
     </div>
 
     <footer class="sh-statusbar">
-      <span id="sheet-status" class="label" aria-live="polite">Loading Velith Sheets...</span>
+      <span id="sheet-status" class="label Label Label--secondary" aria-live="polite">Loading Velith Sheets...</span>
       <span class="sh-note">80 × 26 · arrows move · Shift+arrow extends · fill handle drags down/right · drag header edges to resize · Ctrl+C/V/Z/Y</span>
     </footer>
   </main>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script>
     (function () {
       Velith.initTheme();

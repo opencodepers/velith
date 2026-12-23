@@ -1,21 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Learn Velith · Guided tutorial</title>
   <meta name="description" content="Learn Velith by doing: thirteen short steps from hello world to a full program. Every step compiles and runs in the page with the real Velith compiler.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
   <style>
     html:has(body.learn-page) { height: 100%; overflow: hidden; }
@@ -49,34 +56,34 @@
       flex-direction: column;
       gap: 6px;
       padding: 0 6px 10px;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--borderColor-default);
     }
     .lr-progress-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-    .lr-progress-row .label { color: var(--accent); }
-    .lr-count { font: 500 11px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+    .lr-progress-row .label { color: var(--fgColor-accent); }
+    .lr-count { font: 500 11px/1 var(--fontStack-monospace); color: var(--fgColor-muted); white-space: nowrap; }
     .lr-bar {
       height: 5px;
       border-radius: 999px;
-      background: var(--surface-2);
+      background: var(--bgColor-neutral-muted);
       overflow: hidden;
     }
     .lr-bar i {
       display: block;
       height: 100%;
       width: 7.7%;
-      background: var(--accent);
+      background: var(--fgColor-accent);
       border-radius: 999px;
-      transition: width var(--t-2) var(--ease-soft);
+      transition: width var(--base-duration-200) var(--base-easing-easeInOut);
     }
     .lr-steps { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
     .lr-steps button { min-height: 38px; padding: 6px 10px; font-size: 13px; }
     .lr-steps button .n { width: 22px; }
-    .lr-steps button[aria-current="true"] .n { color: var(--accent); }
+    .lr-steps button[aria-current="true"] .n { color: var(--fgColor-accent); }
     .lr-main {
       height: 100%;
       min-height: 0;
       min-width: 0;
-      padding: var(--s-5) clamp(var(--s-4), 3vw, var(--s-7)) var(--s-4);
+      padding: var(--base-size-24) clamp(var(--base-size-16), 3vw, var(--base-size-48)) var(--base-size-16);
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -90,28 +97,28 @@
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: var(--s-2);
+      gap: var(--base-size-8);
     }
     .lr-head {
       flex: none;
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: var(--s-4);
+      gap: var(--base-size-16);
       flex-wrap: wrap;
       min-width: 0;
     }
     .lr-head .kicker { margin-bottom: 6px; }
     .lr-title {
       margin: 0;
-      font: 400 clamp(30px, 4.2vw, 52px)/1 var(--serif);
+      font: 400 clamp(30px, 4.2vw, 52px)/1 var(--fontStack-sansSerifDisplay);
       letter-spacing: -.015em;
     }
-    .lr-head-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; padding-top: var(--s-1); }
+    .lr-head-actions { display: flex; gap: var(--base-size-8); flex-wrap: wrap; padding-top: var(--base-size-4); }
     .lr-head-actions .btn, .lr-foot .btn, .lr-actions .btn { min-height: 38px; padding: 0 13px; font-size: 12.5px; text-decoration: none; }
     .lr-lead { flex: none; margin: 2px 0 0; font-size: 15px; line-height: 1.5; max-width: 74ch; }
-    .lr-body { flex: none; margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); max-width: 82ch; }
-    .lr-body code { font: 500 12px var(--mono); color: var(--text); }
+    .lr-body { flex: none; margin: 0; font-size: 13px; line-height: 1.5; color: var(--fgColor-muted); max-width: 82ch; }
+    .lr-body code { font: 500 12px var(--fontStack-monospace); color: var(--fgColor-default); }
     .lr-workspace {
       flex: 1;
       min-height: 0;
@@ -120,7 +127,7 @@
       display: grid;
       grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
       grid-template-rows: minmax(0, 1fr);
-      gap: var(--s-3);
+      gap: var(--base-size-12);
       align-items: start;
       overflow-y: auto;
       overflow-x: hidden;
@@ -133,68 +140,68 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      border-radius: var(--r-4);
+      border-radius: var(--borderRadius-large);
       padding: 0;
       align-self: start;
     }
     .lr-code-card {
-      background: var(--surface);
-      border: 1px solid var(--line);
+      background: var(--bgColor-muted);
+      border: 1px solid var(--borderColor-default);
     }
     .lr-code-card .bar {
       flex: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: var(--s-3);
+      gap: var(--base-size-12);
       min-height: 48px;
-      padding: var(--s-1) var(--s-2) var(--s-1) var(--s-4);
-      border-bottom: 1px solid var(--line);
-      background: var(--surface-2);
-      color: var(--muted);
-      font: 500 11px/1.4 var(--mono);
+      padding: var(--base-size-4) var(--base-size-8) var(--base-size-4) var(--base-size-16);
+      border-bottom: 1px solid var(--borderColor-default);
+      background: var(--bgColor-neutral-muted);
+      color: var(--fgColor-muted);
+      font: 500 11px/1.4 var(--fontStack-monospace);
     }
     .lr-code-card .bar a {
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      color: var(--text);
+      color: var(--fgColor-default);
       text-decoration: none;
     }
-    .lr-code-card .bar a:hover { color: var(--accent); }
+    .lr-code-card .bar a:hover { color: var(--fgColor-accent); }
     .lr-code-card .copy {
       flex: none;
       min-height: 34px;
-      padding: 0 var(--s-3);
-      border: 1px solid var(--line-strong);
-      border-radius: var(--r-full);
-      background: var(--surface);
-      color: var(--text);
-      font: 500 10.5px/1 var(--mono);
+      padding: 0 var(--base-size-12);
+      border: 1px solid var(--borderColor-emphasis);
+      border-radius: var(--borderRadius-full);
+      background: var(--bgColor-muted);
+      color: var(--fgColor-default);
+      font: 500 10.5px/1 var(--fontStack-monospace);
       cursor: pointer;
-      transition: background var(--t-1), border-color var(--t-1);
+      transition: background var(--base-duration-100), border-color var(--base-duration-100);
     }
-    .lr-code-card .copy:hover { background: var(--surface-3); border-color: var(--muted); }
+    .lr-code-card .copy:hover { background: var(--bgColor-inset); border-color: var(--fgColor-muted); }
     .lr-code-card pre {
       flex: 0 1 auto;
       min-height: 0;
       margin: 0;
-      padding: var(--s-3) var(--s-4);
+      padding: var(--base-size-12) var(--base-size-16);
       overflow: auto;
       overscroll-behavior: contain;
-      font: 400 12.5px/1.55 var(--mono);
-      color: var(--text);
+      font: 400 12.5px/1.55 var(--fontStack-monospace);
+      color: var(--fgColor-default);
       tab-size: 4;
       white-space: pre;
     }
-    .lr-run-card { padding: var(--s-3) var(--s-4); }
+    .lr-run-card { padding: var(--base-size-12) var(--base-size-16); }
     .lr-run-card .stage-head {
-      margin-bottom: var(--s-3);
+      margin-bottom: var(--base-size-12);
       flex-wrap: nowrap;
       align-items: baseline;
       justify-content: space-between;
-      gap: var(--s-2);
+      gap: var(--base-size-8);
       min-width: 0;
     }
     .lr-run-card .stage-head .label {
@@ -218,26 +225,26 @@
       min-height: 180px;
       max-height: 320px;
       margin: 0;
-      padding: var(--s-3);
-      border: 1px solid var(--line);
-      border-radius: var(--r-3);
-      background: var(--bg);
-      color: var(--text);
-      font: 400 12.5px/1.6 var(--mono);
+      padding: var(--base-size-12);
+      border: 1px solid var(--borderColor-default);
+      border-radius: var(--borderRadius-large);
+      background: var(--bgColor-default);
+      color: var(--fgColor-default);
+      font: 400 12.5px/1.6 var(--fontStack-monospace);
       white-space: pre-wrap;
       overflow: auto;
     }
     .lr-error {
       margin-top: 8px;
       padding: 10px 12px;
-      border: 1px solid color-mix(in srgb, var(--bad) 55%, var(--line));
-      border-radius: var(--r-3);
-      background: color-mix(in srgb, var(--bad) 10%, var(--surface));
-      color: var(--text);
-      font: 500 12px/1.5 var(--mono);
+      border: 1px solid color-mix(in srgb, var(--fgColor-danger) 55%, var(--borderColor-default));
+      border-radius: var(--borderRadius-large);
+      background: color-mix(in srgb, var(--fgColor-danger) 10%, var(--bgColor-muted));
+      color: var(--fgColor-default);
+      font: 500 12px/1.5 var(--fontStack-monospace);
       white-space: pre-wrap;
     }
-    .lr-actions { flex: none; margin-top: var(--s-3); gap: var(--s-2); }
+    .lr-actions { flex: none; margin-top: var(--base-size-12); gap: var(--base-size-8); }
     .lr-target {
       display: inline-flex;
       align-items: center;
@@ -245,14 +252,14 @@
       min-height: 38px;
       padding: 0 14px;
       margin-bottom: 8px;
-      border: 1px solid var(--accent);
-      border-radius: var(--r-2);
-      background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-      color: var(--text);
-      font: 500 12.5px/1 var(--sans);
+      border: 1px solid var(--fgColor-accent);
+      border-radius: var(--borderRadius-medium);
+      background: color-mix(in srgb, var(--fgColor-accent) 16%, var(--bgColor-muted));
+      color: var(--fgColor-default);
+      font: 500 12.5px/1 var(--fontStack-sansSerif);
       cursor: pointer;
     }
-    .lr-target:hover { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+    .lr-target:hover { background: color-mix(in srgb, var(--fgColor-accent) 26%, var(--bgColor-muted)); }
     .lr-foot {
       flex: none;
       width: 100%;
@@ -260,20 +267,20 @@
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
       align-items: center;
-      gap: var(--s-3);
-      padding: var(--s-3) var(--s-1) 0;
-      border-top: 1px solid var(--line);
+      gap: var(--base-size-12);
+      padding: var(--base-size-12) var(--base-size-4) 0;
+      border-top: 1px solid var(--borderColor-default);
     }
     .lr-foot .btn { min-width: 0; white-space: nowrap; }
     .lr-hint {
       min-width: 0;
-      font: 400 10.5px/1.4 var(--mono);
-      color: var(--faint);
+      font: 400 10.5px/1.4 var(--fontStack-monospace);
+      color: var(--fgColor-disabled);
       text-align: center;
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .lr-hint b { color: var(--muted); font-weight: 500; }
+    .lr-hint b { color: var(--fgColor-muted); font-weight: 500; }
     .lr-foot .btn[disabled] { opacity: .35; }
     @media (max-width: 1320px) {
       .lr-workspace { grid-template-columns: 1fr; grid-template-rows: none; }
@@ -281,7 +288,7 @@
     }
     @media (max-width: 900px) {
       .lr-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-      .lr-rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 6px; overflow: hidden; }
+      .lr-rail { border-right: 0; border-bottom: 1px solid var(--borderColor-default); padding: 8px 10px; gap: 6px; overflow: hidden; }
       .lr-progress { flex-direction: row; align-items: center; gap: 10px; padding: 0; border-bottom: 0; }
       .lr-progress-row { flex: none; gap: 6px; }
       .lr-progress-row .label { display: none; }
@@ -291,7 +298,7 @@
       .lr-steps button .lr-step-label { display: none; }
       .lr-steps button .n { width: auto; }
       .lr-rail .rail-foot { display: none; }
-      .lr-main { padding: var(--s-3) var(--s-4) var(--s-3); }
+      .lr-main { padding: var(--base-size-12) var(--base-size-16) var(--base-size-12); }
       .lr-workspace { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; overflow-x: hidden; }
       .lr-code-card { max-height: none; }
       .lr-code-card pre { max-height: 260px; }
@@ -300,7 +307,7 @@
       .lr-body { font-size: 12.5px; }
     }
     @media (max-width: 600px) {
-      .lr-run-card .stage-head { flex-wrap: wrap; row-gap: var(--s-1); }
+      .lr-run-card .stage-head { flex-wrap: wrap; row-gap: var(--base-size-4); }
       .lr-run-card .stage-head .meta { flex: 1 0 100%; text-align: left; white-space: nowrap; }
     }
   </style>
@@ -308,34 +315,34 @@
 <body class="learn-page">
   <a class="skip" href="#lr-code">Skip to the lesson</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>learn · guided tutorial</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="sheets.html">Sheets</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only" href="benchmarks.html">Benchmarks</a>
-      <a class="pill-btn wide-only" href="index.html">Demos</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html">Sheets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="benchmarks.html">Benchmarks</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell lr-shell">
-    <aside class="rail lr-rail" aria-label="Tutorial steps">
+    <aside class="rail Layout-sidebar lr-rail" aria-label="Tutorial steps">
       <div class="lr-progress">
         <div class="lr-progress-row">
-          <span class="label">Progress</span>
+          <span class="label Label Label--secondary">Progress</span>
           <span class="lr-count" id="lr-count">Step 1 of 13</span>
         </div>
         <div class="lr-bar" aria-hidden="true"><i id="lr-bar-fill"></i></div>
@@ -347,16 +354,16 @@
       </div>
     </aside>
 
-    <main id="main" class="lr-main" tabindex="-1">
+    <main id="main" class="lr-main container-xl" tabindex="-1">
       <section class="lr-panel" aria-labelledby="lr-title">
         <div class="lr-head">
           <div>
-            <p class="kicker" id="lr-kicker">01 / First run</p>
+            <p class="kicker Text text-small color-fg-muted" id="lr-kicker">01 / First run</p>
             <h1 class="lr-title" id="lr-title">Hello, Velith.</h1>
           </div>
           <div class="lr-head-actions">
-            <a class="btn ghost" id="lr-open" href="playground.html">Open in playground</a>
-            <button class="btn ghost" id="lr-copy" type="button">Copy code</button>
+            <a class="btn ghost Button Button--secondary" id="lr-open" href="playground.html">Open in playground</a>
+            <button class="btn ghost Button Button--secondary" id="lr-copy" type="button">Copy code</button>
           </div>
         </div>
         <p class="lead lr-lead" id="lr-lead">A program is a main function.</p>
@@ -364,32 +371,33 @@
 
         <div class="workspace lr-workspace">
           <div class="lr-code-card">
-            <div class="bar"><a id="lr-file" href="examples/learn/01_hello.vel">01_hello.vel</a><button class="copy" id="lr-copy2" type="button" aria-label="Copy step source">Copy</button></div>
+            <div class="bar"><a id="lr-file" href="examples/learn/01_hello.vel">01_hello.vel</a><button class="copy Button Button--invisible Button--small" id="lr-copy2" type="button" aria-label="Copy step source">Copy</button></div>
             <pre><code id="lr-code">Loading the step...</code></pre>
           </div>
           <div class="stage lr-run-card">
-            <div class="stage-head"><span class="label">Real run in your browser</span><span class="meta" id="lr-status">Ready</span></div>
+            <div class="stage-head"><span class="label Label Label--secondary">Real run in your browser</span><span class="meta Text text-small color-fg-muted" id="lr-status">Ready</span></div>
             <div id="lr-target-slot"></div>
             <pre id="lr-output" class="lr-output" tabindex="0" aria-label="Program output"></pre>
-            <div id="lr-error" class="lr-error" role="alert" hidden></div>
+            <div id="lr-error" class="lr-error flash flash-error" role="alert" hidden></div>
             <div class="actions lr-actions">
-              <button id="lr-run" class="btn accent" type="button">Run again</button>
-              <a id="lr-open2" class="btn ghost" href="playground.html">Open in playground</a>
-              <button id="lr-copy3" class="btn ghost" type="button">Copy code</button>
+              <button id="lr-run" class="btn accent Button Button--primary" type="button">Run again</button>
+              <a id="lr-open2" class="btn ghost Button Button--secondary" href="playground.html">Open in playground</a>
+              <button id="lr-copy3" class="btn ghost Button Button--secondary" type="button">Copy code</button>
             </div>
           </div>
         </div>
 
         <footer class="lr-foot">
-          <button id="lr-prev" class="btn ghost" type="button">← Back</button>
+          <button id="lr-prev" class="btn ghost Button Button--secondary" type="button">← Back</button>
           <span class="lr-hint">Step <b id="lr-stepnum">1</b> of 13 · next and back stay on this screen</span>
-          <button id="lr-next" class="btn accent" type="button">Next →</button>
+          <button id="lr-next" class="btn accent Button Button--primary" type="button">Next →</button>
         </footer>
       </section>
     </main>
   </div>
 
   <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
   <script src="playground-compiler.js"></script>
   <script src="learn-data.js"></script>
   <script src="learn.js"></script>

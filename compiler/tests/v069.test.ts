@@ -129,7 +129,7 @@ test("v0.69 spec chapter 39 and mirror document the new API, harness and honest 
   const spec = read("docs/spec/39-webgl.md");
   assert.equal(spec, read("docs/docs/spec/39-webgl.md"), "spec 39 mirror matches");
   for (const needle of [
-    "v0.69.0", "D-0129", "D-0130", "gl_api_level", "gl_has_uint_indices", "gl_upload_indices32",
+    "v0.69.0", "D-0131", "D-0132", "gl_api_level", "gl_has_uint_indices", "gl_upload_indices32",
     "gl_vertex_array", "gl_bind_vertex_array", "gl_delete_vertex_array", "gl_delete_shader",
     "gl_delete_program", "gl_object_count", "gl_framebuffer_extra", "gl_read_pixel",
     "gl_texture_image_file", "gl_texture_file_state", "tools/webgl-check.mjs", "SwiftShader",
@@ -153,7 +153,7 @@ test("v0.69 docs, built data, decisions and changelog mention the harness and th
   assert.ok(changelog.includes("hardware GPU speed is unmeasured"), "CHANGELOG states the GPU limit");
   assert.ok(changelog.includes("tools/webgl-check.mjs"), "CHANGELOG names the harness");
   const decisions = read("DECISIONS.md");
-  assert.ok(decisions.includes("D-0129") && decisions.includes("D-0130"), "DECISIONS has D-0129/D-0130");
+  assert.ok(decisions.includes("D-0129") && decisions.includes("D-0130"), "DECISIONS has D-0131/D-0132");
   assert.ok(read("PROGRESS.md").includes("tools/webgl-check.mjs"), "PROGRESS mentions the harness");
   assert.ok(read("TASKS.md").includes("Release v0.69.0"), "TASKS marks the release");
   assert.ok(existsSync(new URL("../../tools/webgl-check.mjs", import.meta.url)));

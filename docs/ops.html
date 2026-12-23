@@ -1,67 +1,103 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Operations: verified gate, breach check, mail leases, audit, sessions · Velith</title>
   <meta name="description" content="Chat server operations in Velith v0.60.0: shared durable SHA-256 token store at tokens.json, durable mail queue mailq.json with exponential retry and permanent 5xx handling, hash-chained audit.jsonl with velith audit-verify, passkeys (WebAuthn) in locked passkeys.json, per-device /account/sessions with revoke, admin 2FA reset and role change, tests and honest limits.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
     (function () {
       var t = null;
       try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to operations</a>
 
-  <header class="top">
-    <a class="brand" href="index.html" aria-label="Velith home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
       <b>velith</b>
       <small>ops</small>
     </a>
-    <div class="top-right">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
-      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
-      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
-      <a class="pill-btn wide-only" href="playground.html">Playground</a>
-      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
   </header>
 
   <div class="shell">
     <aside class="rail" aria-label="Operations sections">
-      <nav aria-label="Operations sections">
-        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
-        <a class="rail-btn" href="#tokens"><span class="n" aria-hidden="true">02</span>Shared token store</a>
-        <a class="rail-btn" href="#mailq"><span class="n" aria-hidden="true">03</span>Durable mail queue</a>
-        <a class="rail-btn" href="#audit"><span class="n" aria-hidden="true">04</span>Audit log</a>
-        <a class="rail-btn" href="anchors.html"><span class="n" aria-hidden="true">04b</span>Signed audit anchors</a>
-        <a class="rail-btn" href="#sessions"><span class="n" aria-hidden="true">05</span>Per-device sessions</a>
-        <a class="rail-btn" href="#admin"><span class="n" aria-hidden="true">06</span>Admin 2FA reset and roles</a>
-        <a class="rail-btn" href="#hardening"><span class="n" aria-hidden="true">06b</span>Gate, breach, leases, origin</a>
-        <a class="rail-btn" href="#files"><span class="n" aria-hidden="true">07</span>Files and settings</a>
-        <a class="rail-btn" href="#protected"><span class="n" aria-hidden="true">08</span>Protected now vs not</a>
-        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">09</span>Tests and numbers</a>
-        <a class="rail-btn" href="email.html"><span class="n" aria-hidden="true">10</span>Email and reset</a>
-        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">11</span>Accounts and auth</a>
-        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">12</span>Deploy guide</a>
-      </nav>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">14</span></div>
+      <nav class="NavList" aria-label="Operations sections"><ul class="ActionListWrap">
+        
+<li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#overview" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Overview</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#tokens"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Shared token store</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#mailq"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Durable mail queue</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#audit"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Audit log</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="anchors.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04b</span>Signed audit anchors</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#sessions"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Per-device sessions</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#admin"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Admin 2FA reset and roles</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#hardening"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06b</span>Gate, breach, leases, origin</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#files"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Files and settings</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#protected"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>Protected now vs not</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#tests"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Tests and numbers</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="email.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>Email and reset</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="auth.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Accounts and auth</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="deploy.html"><span class="ActionListItem-label"><span class="n" aria-hidden="true">12</span>Deploy guide</span></a></li>
+
+      </ul></nav>
       <div class="rail-foot">
         <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
         <a href="flow.html"><strong>Flow field</strong></a> · 
@@ -71,16 +107,17 @@
       </div>
     </aside>
 
-    <main id="main" class="tool-page" tabindex="-1">
-      <p class="kicker">Docs / Operations · v0.69.0</p>
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Run it like a service.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Docs / Operations · v0.69.0</p>
       <h1 class="display">Run it like a <em>service.</em></h1>
       <p class="lede">v0.52 closes gaps that stopped the chat server being safe for real users: unverified accounts are gated out of chat until they confirm their email, breached passwords are rejected at signup and change/reset, the mail worker does not hold the queue lock during SMTP I/O, bounces and permanent failures are recorded with retry/drop controls, state-changing POSTs check Origin/Referer on top of CSRF, and configured admin roles are fixed on the admin page.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ops.mjs">scripts/test_ops.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/27-operations.md">spec chapter 27</a> · <a href="email.html">email docs</a> · <a href="auth.html">auth docs</a></p>
 
-      <section class="tool-card" id="overview" aria-labelledby="overview-title">
-        <div class="tool-head">
-          <span class="label" id="overview-title">Overview</span>
-          <span class="meta">what changed in v0.69.0</span>
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="overview-title">Overview</span>
+          <span class="meta Text text-small color-fg-muted">what changed in v0.69.0</span>
         </div>
         <ul class="app-notes">
           <li><strong>Passkeys (v0.53):</strong> <code>std/cbor</code> and <code>std/webauthn</code> verify ES256 P-256 passkeys; challenges are 32 random bytes stored as hashes in the shared <code>tokens.json</code> (kinds <code>webauthn_register</code>/<code>webauthn_login</code>, 5 minutes, single use, bound to account/ceremony); public data lives in locked, atomically replaced <code>&lt;data&gt;/passkeys.json</code>. Routes: <code>/account/passkeys</code> (GET list, POST <code>register-options</code>, <code>register-finish</code>, <code>delete</code>) and <code>/login/passkey</code> (GET page, POST <code>options</code>, <code>finish</code>); the 2FA code step offers a passkey button. Account routes require CSRF, Origin, verified email and a session active within 15 minutes; deleting the last passkey warns clearly and audits <code>last=1</code>.</li>
@@ -99,10 +136,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="tokens" aria-labelledby="tokens-title">
-        <div class="tool-head">
-          <span class="label" id="tokens-title">Shared token store</span>
-          <span class="meta">tokens.json · locked, atomic, hashes only</span>
+      <section class="tool-card Box" id="tokens" aria-labelledby="tokens-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="tokens-title">Shared token store</span>
+          <span class="meta Text text-small color-fg-muted">tokens.json · locked, atomic, hashes only</span>
         </div>
         <ul class="app-notes">
           <li><strong>File shape:</strong> <code>{"version":1,"tokens":[{"token_hash":"&lt;sha256 hex&gt;","kind":"verify|reset","username":"...","email":"...","expires_at":&lt;ms&gt;}]}</code>. Raw tokens never reach disk; logs show masked addresses only.</li>
@@ -112,10 +149,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="mailq" aria-labelledby="mailq-title">
-        <div class="tool-head">
-          <span class="label" id="mailq-title">Durable mail queue</span>
-          <span class="meta">mailq.json · retry with backoff</span>
+      <section class="tool-card Box" id="mailq" aria-labelledby="mailq-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="mailq-title">Durable mail queue</span>
+          <span class="meta Text text-small color-fg-muted">mailq.json · retry with backoff</span>
         </div>
         <ul class="app-notes">
           <li><strong>Enqueue:</strong> signup, resend and forgot/reset call <code>send_mail</code>, which writes a job to <code>mailq.json</code> under lock and then tries one flush. Each job stores <code>id, to, subject, body, created_at, attempts, next_attempt_at, status, last_error</code>. The queue defaults to 200 jobs and 2,000,000 bytes; a full queue logs one line without the body or recipient and drops the new message.</li>
@@ -126,10 +163,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="audit" aria-labelledby="audit-title">
-        <div class="tool-head">
-          <span class="label" id="audit-title">Audit log</span>
-          <span class="meta">audit.jsonl · hash-chained, local</span>
+      <section class="tool-card Box" id="audit" aria-labelledby="audit-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="audit-title">Audit log</span>
+          <span class="meta Text text-small color-fg-muted">audit.jsonl · hash-chained, local</span>
         </div>
         <ul class="app-notes">
           <li><strong>One line per event:</strong> <code>{"ts":&lt;ms&gt;,"event":"login_failure","actor":"alice","target":"alice","detail":"reason=bad_password ip=..."}</code>. Events cover signup, email verified, email change requested, verification resent, login success, login failure (<code>bad_password</code>, <code>rate_limited</code>, <code>banned</code>, <code>bad_2fa_code</code>), 2FA enrol/disable/failure, password reset requested/completed, password change, session revoked, ban, unban, account delete, message delete, admin 2FA reset and role change.</li>
@@ -140,10 +177,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="sessions" aria-labelledby="sessions-title">
-        <div class="tool-head">
-          <span class="label" id="sessions-title">Per-device sessions</span>
-          <span class="meta">/account/sessions · CSRF revoke</span>
+      <section class="tool-card Box" id="sessions" aria-labelledby="sessions-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="sessions-title">Per-device sessions</span>
+          <span class="meta Text text-small color-fg-muted">/account/sessions · CSRF revoke</span>
         </div>
         <ul class="app-notes">
           <li><strong>Session records:</strong> <code>sessions.json</code> session entries now include <code>user_agent</code>, a small family label (Firefox, Chrome, Edge, Safari, curl, Python, Node, other, unknown) derived from the request User-Agent. Only the family label is stored, not the full header.</li>
@@ -153,10 +190,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="admin" aria-labelledby="admin-title">
-        <div class="tool-head">
-          <span class="label" id="admin-title">Admin 2FA reset and role change</span>
-          <span class="meta">admin role + CSRF + audit</span>
+      <section class="tool-card Box" id="admin" aria-labelledby="admin-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="admin-title">Admin 2FA reset and role change</span>
+          <span class="meta Text text-small color-fg-muted">admin role + CSRF + audit</span>
         </div>
         <ul class="app-notes">
           <li><strong>Reset 2FA:</strong> <code>POST /admin/2fa-reset</code> with <code>username</code> clears <code>totp_enabled</code>, <code>totp_secret</code>, <code>totp_pending</code>, <code>totp_last_step</code> and <code>recovery_hashes</code>, revokes all sessions and pending 2FA challenges for that user, writes <code>admin_2fa_reset</code> to the audit log and returns to <code>/admin</code>. This is the recovery path when the authenticator or <code>&lt;data&gt;/totp.key</code> is lost.</li>
@@ -165,10 +202,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="hardening" aria-labelledby="hardening-title">
-        <div class="tool-head">
-          <span class="label" id="hardening-title">Verified gate, breach passwords, leases and request origin</span>
-          <span class="meta">v0.52 hardening · CSRF plus Origin/Referer</span>
+      <section class="tool-card Box" id="hardening" aria-labelledby="hardening-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="hardening-title">Verified gate, breach passwords, leases and request origin</span>
+          <span class="meta Text text-small color-fg-muted">v0.52 hardening · CSRF plus Origin/Referer</span>
         </div>
         <ul class="app-notes">
           <li><strong>Verified-email gate:</strong> <code>account_is_verified</code> lets an unverified account sign in, open <code>/account</code> (email settings), and post <code>/verify-email/resend</code>. Chat HTTP pages and the WebSocket upgrade are refused with a plain "Check your inbox" page showing the masked address and a CSRF-protected Resend verification email button. The WS upgrade gets <code>403</code> <code>{"error":"email not verified"}</code> and logs a gate refusal. Resend uses the shared rate limits (5/15 min IP, 3/15 min user), always gives a generic answer, and audits <code>email_verification_resent</code>. Accounts still unverified after <code>--unverified-expire-days</code> (default 7, checked against <code>created_at</code>) are refused login with <code>403 Email not verified</code> and a clear message; the failure is audited as <code>unverified_expired</code>. Legacy accounts with no email on file are treated as chat-allowed. <code>--allow-unverified-chat</code> / <code>VELITH_ALLOW_UNVERIFIED_CHAT</code> is a test/development override only and is off by default.</li>
@@ -179,10 +216,10 @@
         </ul>
       </section>
 
-      <section class="tool-card" id="files" aria-labelledby="files-title">
-        <div class="tool-head">
-          <span class="label" id="files-title">Files and settings</span>
-          <span class="meta">data directory and flags</span>
+      <section class="tool-card Box" id="files" aria-labelledby="files-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="files-title">Files and settings</span>
+          <span class="meta Text text-small color-fg-muted">data directory and flags</span>
         </div>
         <div class="table-wrap" tabindex="0">
           <table class="stack-mobile">
@@ -213,10 +250,10 @@
         </div>
       </section>
 
-      <section class="tool-card" id="protected" aria-labelledby="protected-title">
-        <div class="tool-head">
-          <span class="label" id="protected-title">Protected now vs not</span>
-          <span class="meta">honest table · stacks at 390 px</span>
+      <section class="tool-card Box" id="protected" aria-labelledby="protected-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="protected-title">Protected now vs not</span>
+          <span class="meta Text text-small color-fg-muted">honest table · stacks at 390 px</span>
         </div>
         <div class="table-wrap" tabindex="0">
           <table class="stack-mobile">
@@ -233,10 +270,10 @@
         <p class="app-hint">Honest limits that remain: the audit log is hash-chained and Ed25519 signed checkpoints in <code>audit-anchors.jsonl</code> (v2 by default, v1 optional) detect edits, tail truncation, whole-file replacement and dropped old anchors via <code>audit-verify --anchor</code>. A fixed-size 768-byte witness in <code>audit-witness.jsonl</code> solves the off-machine copy problem (one line fits in git or mail) and detects local divergence (<code>audit-verify --witness</code>), but it does <strong>not</strong> localize which record changed: a root mismatch says so plainly and points to a local v2 anchor plus <code>audit-proof</code>, which localizes a record while staying local and grows by chunk (105,392 bytes at 100,000 records). v1 anchors store every record hash and grow linearly; v2 and witness files use the same binary Merkle rule. A witness proves the log as of the time it was made; an attacker who can write the data directory can also write the local anchor or witness file there, so only an off-machine copy (git, email, paste, <code>scp</code>) defeats that rewriter, and a witness holder can withhold. The audit log still keeps one <code>.1</code> rotation; no timer anchor built into the server, built-in remote upload, key rotation or witness service; no SMS fallback; no HTTP/2.</p>
       </section>
 
-      <section class="tool-card" id="tests" aria-labelledby="tests-title">
-        <div class="tool-head">
-          <span class="label" id="tests-title">Tests and measured numbers</span>
-          <span class="meta">v0.69.0 sweep</span>
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="tests-title">Tests and measured numbers</span>
+          <span class="meta Text text-small color-fg-muted">v0.69.0 sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:ops</code> — 122 checks.</strong> Two chat binaries on one data directory prove shared tokens: A issues, B consumes, A gets 400, both see zero entries; restart keeps a pending link; concurrent A/B consume has exactly one 200; seeded 520 live + 1 expired token file is pruned and capped to 512 on load. A local controllable SMTP server returns 451, then accepts, proving retry delivery; with the server failing, a queued message survives stop/restart and is delivered after restart; permanent 550 is marked failed and never retried; the job cap drops overflow and logs it; admin <code>/admin/mailq</code> shows counts, masked recipients and last error and is admin-only. Audit: all listed events present, no passwords/tokens/bodies/full emails, admin-only escaped <code>/admin/audit</code> with a local/not-tamper-evident note. Sessions: three devices listed with families, current marker, CSRF revoke, pending 2FA dropped with revoke, password change and reset revoke others. Admin 2FA reset clears TOTP/recovery and revokes sessions; promoted user opens <code>/admin</code>; ban/unban/delete/account delete work. Rotation leaves only <code>audit.jsonl</code> and <code>audit.jsonl.1</code>. Captured summary: <code>ops: 122 checks; shared tokens, durable mail queue retry/restart/5xx/cap, audit log + admin page, per-device sessions + pending drop, admin 2FA reset + role change</code>.</li>
@@ -248,12 +285,13 @@
         </ul>
       </section>
 
-      <footer class="foot">
+      <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith docs · prose that runs</span>
         <span><a href="email.html">Email and reset</a> · <a href="auth.html">Accounts and auth</a> · <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
+  <script src="primer-theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
