@@ -44,6 +44,11 @@ struct Route {
     handler: fn(Request) -> Response,
 }
 
+struct Tick {
+    interval_ms: Int,
+    handler: fn() -> Unit,
+}
+
 struct Server {
     host: String,
     port: Int,
@@ -54,6 +59,7 @@ struct Server {
     ws_cap_bytes: List<Int>,
     ws_allow_origins: List<String>,
     extra_headers: Map<String, String>,
+    ticks: List<Tick>,
 }
 
 struct HttpsServer {
@@ -68,6 +74,7 @@ struct HttpsServer {
     ws_cap_bytes: List<Int>,
     ws_allow_origins: List<String>,
     extra_headers: Map<String, String>,
+    ticks: List<Tick>,
 }
 
 struct ClientResponse {
@@ -1715,6 +1722,7 @@ fn server(host: String, port: Int) -> Server {
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
+        ticks: [],
     }
 }
 
@@ -1734,11 +1742,21 @@ fn server_once(host: String, port: Int) -> Server {
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
+        ticks: [],
     }
 }
 
 fn (s: Server) route(method: String, path: String, handler: fn(Request) -> Response) {
     push(s.routes, Route { method: upper(method), path: path, handler: handler })
+}
+
+/// Run handler at most once every interval_ms while serve() is running.
+fn (s: Server) on_tick(interval_ms: Int, handler: fn() -> Unit) {
+    var ms = interval_ms
+    if ms < 10 {
+        ms = 10
+    }
+    push(s.ticks, Tick { interval_ms: ms, handler: handler })
 }
 
 fn (s: Server) ws(path: String, handler: fn(WsConn) -> Unit) {
@@ -2071,6 +2089,12 @@ fn (s: Server) serve() -> Result<Bool, String> {
     var buffers: List<String> = []
     var seen: List<Int> = []
     let hub = ws_hub_new(s.ws_cap_frames[0], s.ws_cap_bytes[0])
+    var tick_seen: List<Int> = []
+    var tinit = 0
+    while tinit < len(s.ticks) {
+        push(tick_seen, 0)
+        tinit = tinit + 1
+    }
     while true {
         if net::interrupted {
             print("http server shutting down on signal")
@@ -2087,6 +2111,14 @@ fn (s: Server) serve() -> Result<Bool, String> {
             } else {
                 i = i + 1
             }
+        }
+        var ti = 0
+        while ti < len(s.ticks) {
+            if now - tick_seen[ti] >= s.ticks[ti].interval_ms {
+                http_set_int(tick_seen, ti, now)
+                s.ticks[ti].handler()
+            }
+            ti = ti + 1
         }
         ws_service(s.ws_routes, hub, "http")
         var wait_ms = poll_wait
@@ -3627,6 +3659,7 @@ fn https_server(host: String, port: Int, cert_path: String, key_path: String) ->
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
+        ticks: [],
     }
 }
 
@@ -3648,11 +3681,21 @@ fn https_server_once(host: String, port: Int, cert_path: String, key_path: Strin
         ws_cap_bytes: [ws_queue_cap_bytes()],
         ws_allow_origins: allow_origins,
         extra_headers: Map::new(),
+        ticks: [],
     }
 }
 
 fn (s: HttpsServer) route(method: String, path: String, handler: fn(Request) -> Response) {
     push(s.routes, Route { method: upper(method), path: path, handler: handler })
+}
+
+/// Run handler at most once every interval_ms while serve() is running.
+fn (s: HttpsServer) on_tick(interval_ms: Int, handler: fn() -> Unit) {
+    var ms = interval_ms
+    if ms < 10 {
+        ms = 10
+    }
+    push(s.ticks, Tick { interval_ms: ms, handler: handler })
 }
 
 fn (s: HttpsServer) ws(path: String, handler: fn(WsConn) -> Unit) {
@@ -3936,6 +3979,12 @@ fn (s: HttpsServer) serve() -> Result<Bool, String> {
     var buffers: List<String> = []
     var seen: List<Int> = []
     let hub = ws_hub_new(s.ws_cap_frames[0], s.ws_cap_bytes[0])
+    var tick_seen: List<Int> = []
+    var tinit = 0
+    while tinit < len(s.ticks) {
+        push(tick_seen, 0)
+        tinit = tinit + 1
+    }
     while true {
         if net::interrupted {
             print("https server shutting down on signal")
@@ -3952,6 +4001,14 @@ fn (s: HttpsServer) serve() -> Result<Bool, String> {
             } else {
                 i = i + 1
             }
+        }
+        var ti = 0
+        while ti < len(s.ticks) {
+            if now - tick_seen[ti] >= s.ticks[ti].interval_ms {
+                http_set_int(tick_seen, ti, now)
+                s.ticks[ti].handler()
+            }
+            ti = ti + 1
         }
         ws_service(s.ws_routes, hub, "https")
         var wait_ms = poll_wait

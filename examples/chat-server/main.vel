@@ -124,6 +124,34 @@ struct EmailToken {
     expires_at: Int,
 }
 
+struct MailJob {
+    id: String,
+    to: String,
+    subject: String,
+    body: String,
+    created_at: Int,
+    attempts: Int,
+    next_attempt_at: Int,
+    status: String,
+    last_error: String,
+}
+
+struct SessionInfo {
+    id: String,
+    created_at: Int,
+    last_seen: Int,
+    user_agent: String,
+    current: Bool,
+}
+
+struct AuditEvent {
+    ts: Int,
+    event: String,
+    actor: String,
+    target: String,
+    detail: String,
+}
+
 struct ChatState {
     history: List<ChatMessage>,
     members: List<Member>,
@@ -151,6 +179,15 @@ struct ChatState {
     mail: List<smtp::SmtpConfig>,
     base_url: List<String>,
     email_tokens: List<EmailToken>,
+    tokens_path: List<String>,
+    mailq_path: List<String>,
+    audit_path: List<String>,
+    mail_retry_base_ms: List<Int>,
+    mail_max_attempts: List<Int>,
+    mail_max_jobs: List<Int>,
+    mail_max_bytes: List<Int>,
+    audit_max_bytes: List<Int>,
+    mail_tick_ms: List<Int>,
 }
 
 fn list_has_string(items: List<String>, value: String) -> Bool {
@@ -1113,6 +1150,7 @@ fn load_accounts(state: ChatState) {
                                 expires_at: expires,
                                 pending_user: "",
                                 pending_expires: 0,
+                                user_agent: "",
                             },
                         )
                     }
@@ -1606,7 +1644,12 @@ fn sessions_json(store: auth::SessionStore) -> String {
         let with_seen = json::set(with_created, "last_seen", json::integer(s.last_seen))
         let with_expires = json::set(with_seen, "expires_at", json::integer(s.expires_at))
         let with_pending = json::set(with_expires, "pending_user", json::string(s.pending_user))
-        let full = json::set(with_pending, "pending_expires", json::integer(s.pending_expires))
+        let with_pending_exp = json::set(
+            with_pending,
+            "pending_expires",
+            json::integer(s.pending_expires),
+        )
+        let full = json::set(with_pending_exp, "user_agent", json::string(s.user_agent))
         arr = json::array_push(arr, full)
         i = i + 1
     }
@@ -1678,6 +1721,7 @@ fn read_sessions_unlocked(state: ChatState) -> Result<auth::SessionStore, String
         let expires = json_int_field(rows[i], "expires_at")
         let pending_user = json_string_field(rows[i], "pending_user")
         let pending_expires = json_int_field(rows[i], "pending_expires")
+        let user_agent = json_string_field(rows[i], "user_agent")
         if len(id) > 0 && len(csrf) > 0 {
             push(
                 store.entries,
@@ -1690,6 +1734,7 @@ fn read_sessions_unlocked(state: ChatState) -> Result<auth::SessionStore, String
                     expires_at: expires,
                     pending_user: pending_user,
                     pending_expires: pending_expires,
+                    user_agent: user_agent,
                 },
             )
         }
@@ -1798,12 +1843,21 @@ fn store_create_session(
     username: String,
     guest: Bool,
 ) -> Result<SessionCreated, String> {
+    return store_create_session_ua(state, username, guest, "")
+}
+
+fn store_create_session_ua(
+    state: ChatState,
+    username: String,
+    guest: Bool,
+    user_agent: String,
+) -> Result<SessionCreated, String> {
     if !state.persist {
         let now = time::now_ms
         let created = if guest {
-            auth::create_guest_session(state.sessions, now)
+            auth::create_session_ua(state.sessions, "", now, user_agent)
         } else {
-            auth::create_session(state.sessions, username, now)
+            auth::create_session_ua(state.sessions, username, now, user_agent)
         }
         let token = created?
         let csrf = auth::session_csrf(state.sessions, token, now)
@@ -1822,9 +1876,9 @@ fn store_create_session(
     let store = read.unwrap_or(auth::default_session_store)
     let now = time::now_ms
     let created = if guest {
-        auth::create_guest_session(store, now)
+        auth::create_session_ua(store, "", now, user_agent)
     } else {
-        auth::create_session(store, username, now)
+        auth::create_session_ua(store, username, now, user_agent)
     }
     if created.is_err() {
         let error = match created {
@@ -1898,6 +1952,7 @@ fn store_mark_pending(
                 expires_at: s.expires_at,
                 pending_user: username,
                 pending_expires: now + ttl_ms,
+                user_agent: s.user_agent,
             },
         )
         return Result::Ok(true)
@@ -1932,6 +1987,7 @@ fn store_mark_pending(
             expires_at: s.expires_at,
             pending_user: username,
             pending_expires: now + ttl_ms,
+            user_agent: s.user_agent,
         },
     )
     let saved = save_sessions_unlocked(state, store)
@@ -2032,9 +2088,18 @@ fn store_rotate_session(
     old_token: String,
     username: String,
 ) -> Result<SessionCreated, String> {
+    return store_rotate_session_ua(state, old_token, username, "")
+}
+
+fn store_rotate_session_ua(
+    state: ChatState,
+    old_token: String,
+    username: String,
+    user_agent: String,
+) -> Result<SessionCreated, String> {
     if !state.persist {
         let now = time::now_ms
-        let token = auth::rotate_session(state.sessions, old_token, username, now)?
+        let token = auth::rotate_session_ua(state.sessions, old_token, username, now, user_agent)?
         let csrf = auth::session_csrf(state.sessions, token, now)
         return Result::Ok(SessionCreated { token: token, csrf: csrf })
     }
@@ -2050,7 +2115,7 @@ fn store_rotate_session(
     }
     let store = read.unwrap_or(auth::default_session_store)
     let now = time::now_ms
-    let created = auth::rotate_session(store, old_token, username, now)
+    let created = auth::rotate_session_ua(store, old_token, username, now, user_agent)
     if created.is_err() {
         let error = match created {
             Result::Ok(_) => "",
@@ -2122,7 +2187,8 @@ fn store_collect_user_session_ids(state: ChatState, username: String) -> List<St
     if !state.persist {
         var i = 0
         while i < len(state.sessions.entries) {
-            if state.sessions.entries[i].username == username {
+            if state.sessions.entries[i].username == username ||
+                state.sessions.entries[i].pending_user == username {
                 push(ids, state.sessions.entries[i].id)
             }
             i = i + 1
@@ -2152,7 +2218,7 @@ fn store_collect_user_session_ids(state: ChatState, username: String) -> List<St
     let store = read.unwrap_or(auth::default_session_store)
     var i = 0
     while i < len(store.entries) {
-        if store.entries[i].username == username {
+        if store.entries[i].username == username || store.entries[i].pending_user == username {
             push(ids, store.entries[i].id)
         }
         i = i + 1
@@ -2169,7 +2235,7 @@ fn store_destroy_user_sessions(state: ChatState, username: String, keep_token: S
         let keep_id = if len(keep_token) > 0 { auth::session_id(keep_token) } else { "" }
         var i = 0
         while i < len(state.sessions.entries) {
-            if state.sessions.entries[i].username == username &&
+            if (state.sessions.entries[i].username == username || state.sessions.entries[i].pending_user == username) &&
                 state.sessions.entries[i].id != keep_id {
                 remove_at(state.sessions.entries, i)
                 removed = removed + 1
@@ -2204,7 +2270,8 @@ fn store_destroy_user_sessions(state: ChatState, username: String, keep_token: S
     var removed = 0
     var i = 0
     while i < len(store.entries) {
-        if store.entries[i].username == username && store.entries[i].id != keep_id {
+        if (store.entries[i].username == username || store.entries[i].pending_user == username) &&
+            store.entries[i].id != keep_id {
             remove_at(store.entries, i)
             removed = removed + 1
         } else {
@@ -2255,6 +2322,153 @@ fn store_session_count(state: ChatState) -> Int {
     let count = len(store.entries)
     io::unlock_file(fd)
     return count
+}
+
+fn ua_family(request: http::Request) -> String {
+    let raw = lower(request.header("user-agent"))
+    if len(raw) == 0 {
+        return "unknown"
+    }
+    if contains(raw, "firefox") {
+        return "Firefox"
+    }
+    if contains(raw, "edg/") {
+        return "Edge"
+    }
+    if contains(raw, "chrome") || contains(raw, "chromium") {
+        return "Chrome"
+    }
+    if contains(raw, "safari") {
+        return "Safari"
+    }
+    if contains(raw, "curl") {
+        return "curl"
+    }
+    if contains(raw, "python") {
+        return "Python"
+    }
+    if contains(raw, "node") || contains(raw, "undici") {
+        return "Node"
+    }
+    return "other"
+}
+
+fn store_list_user_sessions(
+    state: ChatState,
+    username: String,
+    current_token: String,
+) -> List<SessionInfo> {
+    var out: List<SessionInfo> = []
+    let current_id = if len(current_token) > 0 { auth::session_id(current_token) } else { "" }
+    if !state.persist {
+        let now = time::now_ms
+        var i = 0
+        while i < len(state.sessions.entries) {
+            let e = state.sessions.entries[i]
+            if e.username == username && e.expires_at > now {
+                push(
+                    out,
+                    SessionInfo {
+                        id: e.id,
+                        created_at: e.created_at,
+                        last_seen: e.last_seen,
+                        user_agent: e.user_agent,
+                        current: e.id == current_id,
+                    },
+                )
+            }
+            i = i + 1
+        }
+        return out
+    }
+    let locked = sessions_lock(state)
+    if locked.is_err() {
+        return out
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        io::unlock_file(fd)
+        return out
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    let now = time::now_ms
+    var i = 0
+    while i < len(store.entries) {
+        let e = store.entries[i]
+        if e.username == username && e.expires_at > now {
+            push(
+                out,
+                SessionInfo {
+                    id: e.id,
+                    created_at: e.created_at,
+                    last_seen: e.last_seen,
+                    user_agent: e.user_agent,
+                    current: e.id == current_id,
+                },
+            )
+        }
+        i = i + 1
+    }
+    io::unlock_file(fd)
+    return out
+}
+
+/// Revoke one session owned by username. Also drops any pending 2FA challenge
+/// session for that account. Returns the number of session records removed.
+fn store_revoke_user_session(
+    state: ChatState,
+    username: String,
+    session_id: String,
+) -> Result<Int, String> {
+    var removed = 0
+    if !state.persist {
+        var i = 0
+        while i < len(state.sessions.entries) {
+            let e = state.sessions.entries[i]
+            if e.username == username && e.id == session_id || e.pending_user == username {
+                remove_at(state.sessions.entries, i)
+                removed = removed + 1
+            } else {
+                i = i + 1
+            }
+        }
+        return Result::Ok(removed)
+    }
+    let fd = sessions_lock(state)?
+    let read = read_sessions_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    let store = read.unwrap_or(auth::default_session_store)
+    var i = 0
+    while i < len(store.entries) {
+        let e = store.entries[i]
+        if e.username == username && e.id == session_id || e.pending_user == username {
+            remove_at(store.entries, i)
+            removed = removed + 1
+        } else {
+            i = i + 1
+        }
+    }
+    if removed > 0 {
+        let saved = save_sessions_unlocked(state, store)
+        if saved.is_err() {
+            let error = match saved {
+                Result::Ok(_) => "",
+                Result::Err(e) => e,
+            }
+            io::unlock_file(fd)
+            return Result::Err(error)
+        }
+    }
+    io::unlock_file(fd)
+    return Result::Ok(removed)
 }
 
 fn init_sessions(state: ChatState) {
@@ -2644,6 +2858,22 @@ fn admin_accounts_html(state: ChatState, csrf: String) -> String {
                 html_escape(account.username) +
                 "\"><button type=\"submit\" class=\"danger\">Ban</button></form>"
         }
+        row = row + "<form class=\"inline\" method=\"post\" action=\"/admin/2fa-reset\">" +
+            http::csrf_field("csrf_token", csrf) +
+            "<input type=\"hidden\" name=\"username\" value=\"" +
+            html_escape(account.username) +
+            "\"><button type=\"submit\">Reset 2FA</button></form>"
+        let next_role = if account.role == "admin" { "user" } else { "admin" }
+        let next_label = if account.role == "admin" { "Make user" } else { "Make admin" }
+        row = row + "<form class=\"inline\" method=\"post\" action=\"/admin/role\">" +
+            http::csrf_field("csrf_token", csrf) +
+            "<input type=\"hidden\" name=\"username\" value=\"" +
+            html_escape(account.username) +
+            "\"><input type=\"hidden\" name=\"role\" value=\"" +
+            next_role +
+            "\"><button type=\"submit\">" +
+            next_label +
+            "</button></form>"
         out = out + row + "</li>"
         i = i + 1
     }
@@ -2828,6 +3058,7 @@ fn admin_ban_post(request: http::Request, state: ChatState) -> http::Response {
         "chat: admin ban target=" + target + " by=" + view.username + " sessions_removed=" +
             from_int(removed),
     )
+    audit_write(state, "ban", view.username, target, "sessions_removed=" + from_int(removed))
     return redirect_response("/admin", "")
 }
 
@@ -2914,6 +3145,7 @@ fn admin_unban_post(request: http::Request, state: ChatState) -> http::Response 
         )
     }
     print("chat: admin unban target=" + target + " by=" + view.username)
+    audit_write(state, "unban", view.username, target, "by_admin=true")
     return redirect_response("/admin", "")
 }
 
@@ -2966,9 +3198,310 @@ fn admin_delete_message_post(request: http::Request, state: ChatState) -> http::
     if idx < 0 {
         return admin_response(state, view.username, view.csrf, 404, "No such message.")
     }
+    let removed_msg = state.history[idx]
     remove_at(state.history, idx)
     save_state(state)
     print("chat: admin delete message id=" + from_int(message_id) + " by=" + view.username)
+    audit_write(
+        state,
+        "message_delete",
+        view.username,
+        "message:" + from_int(message_id),
+        "room=" + removed_msg.room + " from=" + removed_msg.from,
+    )
+    return redirect_response("/admin", "")
+}
+
+fn admin_sub_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>@@TITLE@@ · Velith Chat admin</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>@@TITLE@@</h1>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/admin\">Admin</a> · <a href=\"/account\">Account</a> · <a href=\"/\">Back to chat</a></p>\n @@BODY@@\n</div>\n</body>\n</html>\n"
+}
+
+fn admin_sub_response(title: String, admin: String, body: String, status: Int) -> http::Response {
+    var page = admin_sub_template()
+    page = replace(page, "@@TITLE@@", html_escape(title))
+    page = replace(page, "@@ADMIN@@", html_escape(admin))
+    page = replace(page, "@@BODY@@", body)
+    return http::with_header(
+        http::response(status, page),
+        "content-type",
+        "text/html; charset=utf-8",
+    )
+}
+
+fn admin_audit_get(request: http::Request, state: ChatState) -> http::Response {
+    let checked = require_admin(request, state, "audit log")
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let events = audit_tail(state, 100)
+    var body = "<p class=\"note\">Last 100 events from the local audit file audit.jsonl. This file is local and can be edited by whoever has the file, so it is not tamper-evident. Passwords, tokens and message bodies are not written here.</p>\n<ul class=\"admin-list\">"
+    var i = 0
+    while i < len(events) {
+        let e = events[i]
+        body = body + "<li class=\"admin-item\"><code>" + from_int(e.ts) + "</code> · <b>" +
+            html_escape(e.event) +
+            "</b> · actor=" +
+            html_escape(e.actor) +
+            " · target=" +
+            html_escape(e.target) +
+            " · " +
+            html_escape(e.detail) +
+            "</li>"
+        i = i + 1
+    }
+    body = body + "</ul>\n<p>Showing " + from_int(len(events)) + " events.</p>"
+    return admin_sub_response("Audit log", view.username, body, 200)
+}
+
+fn admin_mailq_get(request: http::Request, state: ChatState) -> http::Response {
+    let checked = require_admin(request, state, "mail queue")
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let jobs = mailq_view(state)
+    var pending = 0
+    var failed = 0
+    var delivered = 0
+    var i = 0
+    while i < len(jobs) {
+        if jobs[i].status == "failed" {
+            failed = failed + 1
+        } else {
+            pending = pending + 1
+        }
+        i = i + 1
+    }
+    var body = "<p class=\"note\">Local outgoing mail queue mailq.json. Recipients are masked. The queue is a local file and is not tamper-evident.</p>\n<p>pending=" +
+        from_int(pending) +
+        " · failed=" +
+        from_int(failed) +
+        " · total=" +
+        from_int(len(jobs)) +
+        "</p>\n<ul class=\"admin-list\">"
+    i = 0
+    while i < len(jobs) {
+        let j = jobs[i]
+        body = body + "<li class=\"admin-item\"><b>" + html_escape(j.status) + "</b> · to=" +
+            html_escape(mask_email(j.to)) +
+            " · subject=" +
+            html_escape(j.subject) +
+            " · attempts=" +
+            from_int(j.attempts) +
+            " · next_attempt_at=" +
+            from_int(j.next_attempt_at) +
+            " · last_error=" +
+            html_escape(j.last_error) +
+            "</li>"
+        i = i + 1
+    }
+    body = body + "</ul>"
+    return admin_sub_response("Mail queue", view.username, body, 200)
+}
+
+fn admin_2fa_reset_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "admin 2fa reset")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let checked = require_admin(request, state, "2fa reset")
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let csrf = require_csrf(request, state, form, "admin 2fa reset")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("username") != 1 {
+        return admin_response(state, view.username, view.csrf, 400, "Reset 2FA needs one username.")
+    }
+    let target = lower(trim(form.first("username")))
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: admin 2fa reset failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, target)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return admin_response(state, view.username, view.csrf, 404, "No such account.")
+    }
+    let old = account_copy(state.accounts[idx])
+    let had_2fa = old.totp_enabled || len(old.totp_pending) > 0
+    remove_at(state.accounts, idx)
+    insert(state.accounts, idx, account_with_disabled(old))
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: admin 2fa reset save failed target=" + target)
+        return message_response(
+            500,
+            "Reset failed",
+            "The server could not save the account change.",
+        )
+    }
+    let revoked = store_destroy_user_sessions(state, target, "")
+    let had_text = if had_2fa { "true" } else { "false" }
+    audit_write(
+        state,
+        "admin_2fa_reset",
+        view.username,
+        target,
+        "had_2fa=" + had_text + " sessions_removed=" + from_int(revoked),
+    )
+    print(
+        "chat: admin 2fa reset target=" + target + " by=" + view.username + " sessions_removed=" +
+            from_int(revoked),
+    )
+    return redirect_response("/admin", "")
+}
+
+fn admin_role_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "admin role")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let checked = require_admin(request, state, "role change")
+    if checked.is_err() {
+        return match checked {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let view = match checked {
+        Result::Ok(value) => value,
+        Result::Err(_) => SessionView { username: "", csrf: "" },
+    }
+    let csrf = require_csrf(request, state, form, "admin role change")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    if form.count("username") != 1 || form.count("role") != 1 {
+        return admin_response(
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Role change needs username and role.",
+        )
+    }
+    let target = lower(trim(form.first("username")))
+    let new_role = lower(trim(form.first("role")))
+    if new_role != "admin" && new_role != "user" {
+        return admin_response(state, view.username, view.csrf, 400, "Role must be admin or user.")
+    }
+    if target == view.username {
+        return admin_response(
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "You cannot change your own role.",
+        )
+    }
+    if list_has_string(state.admins, target) {
+        return admin_response(
+            state,
+            view.username,
+            view.csrf,
+            400,
+            "Accounts listed with --admin cannot change role here.",
+        )
+    }
+    let locked = lock_users(state)
+    if locked.is_err() {
+        print("chat: admin role change failed: account store lock")
+        return message_response(503, "Busy", "The account store is busy. Try again shortly.")
+    }
+    let fd = locked.unwrap_or(-1)
+    let ignored = refresh_accounts(state)
+    let idx = account_index(state, target)
+    if idx < 0 {
+        io::unlock_file(fd)
+        return admin_response(state, view.username, view.csrf, 404, "No such account.")
+    }
+    let old = account_copy(state.accounts[idx])
+    let old_role = old.role
+    var updated = account_copy(old)
+    remove_at(state.accounts, idx)
+    insert(
+        state.accounts,
+        idx,
+        Account {
+            username: old.username,
+            email: old.email,
+            email_verified: old.email_verified,
+            pending_email: old.pending_email,
+            stored_hash: old.stored_hash,
+            created_at: old.created_at,
+            role: new_role,
+            banned: old.banned,
+            last_seen: old.last_seen,
+            totp_enabled: old.totp_enabled,
+            totp_secret: old.totp_secret,
+            totp_pending: old.totp_pending,
+            totp_last_step: old.totp_last_step,
+            recovery_hashes: old.recovery_hashes,
+        },
+    )
+    let saved = write_accounts(state)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: admin role change save failed target=" + target)
+        return message_response(
+            500,
+            "Role change failed",
+            "The server could not save the account change.",
+        )
+    }
+    audit_write(state, "role_change", view.username, target, "from=" + old_role + " to=" + new_role)
+    print(
+        "chat: admin role change target=" + target + " from=" + old_role + " to=" + new_role +
+            " by=" +
+            view.username,
+    )
     return redirect_response("/admin", "")
 }
 
@@ -3018,7 +3551,7 @@ fn account_page(state: ChatState, account: String, csrf: String, message: String
     page = replace(
         page,
         "<p>Rooms:",
-        "<p><a href=\"/account/2fa\">Two-factor authentication</a></p><p>Rooms:",
+        "<p><a href=\"/account/2fa\">Two-factor authentication</a> · <a href=\"/account/sessions\">Sessions</a></p><p>Rooms:",
     )
     page = replace(page, "@@ROOMS@@", account_rooms_html(state, account))
     page = replace(page, "@@RECENT@@", account_recent_html(state, account))
@@ -3175,18 +3708,344 @@ fn base_url_for(state: ChatState, request: http::Request) -> String {
     return scheme + "://" + host
 }
 
-fn send_mail(state: ChatState, to: String, subject: String, body: String) -> Bool {
-    let cfg = state.mail[0]
-    let msg = smtp::SmtpMessage {
-        from: cfg.from,
-        to: to,
-        subject: subject,
-        text: body,
-        message_id: "",
-        date: "",
+// ---- audit log (<data>/audit.jsonl, append-only JSONL, local file) ----
+fn audit_lock(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.audit_path[0] + ".lock", 2000)
+}
+
+/// Append one audit event. The log is a local file; it is not tamper-evident.
+fn audit_write(state: ChatState, event: String, actor: String, target: String, detail: String) {
+    let now = time::now_ms
+    let obj = json::object
+    let with_ts = json::set(obj, "ts", json::integer(now))
+    let with_event = json::set(with_ts, "event", json::string(event))
+    let with_actor = json::set(with_event, "actor", json::string(actor))
+    let with_target = json::set(with_actor, "target", json::string(target))
+    let full = json::set(with_target, "detail", json::string(detail))
+    let line = json::serialize(full)
+    let locked = audit_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: audit lock failed: " + error)
+        return
     }
-    let sent = smtp::smtp_send(cfg, msg)
-    if sent.is_err() {
+    let fd = locked.unwrap_or(-1)
+    let path = state.audit_path[0]
+    if io::file_exists(path) {
+        let read = io::read_file(path)
+        if read.is_ok() {
+            let text = read.unwrap_or("")
+            if len(text) >= state.audit_max_bytes[0] {
+                if io::file_exists(path + ".1") {
+                    io::remove_file(path + ".1")
+                }
+                let moved = io::rename_file(path, path + ".1")
+                if moved.is_err() {
+                    print("chat: audit rotate failed")
+                }
+            }
+        }
+    }
+    io::append_file(path, line + "\n")
+    io::unlock_file(fd)
+}
+
+fn audit_tail(state: ChatState, limit: Int) -> List<AuditEvent> {
+    var out: List<AuditEvent> = []
+    let path = state.audit_path[0]
+    if !io::file_exists(path) {
+        return out
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        return out
+    }
+    let text = read.unwrap_or("")
+    let lines = split(text, "\n")
+    var start = 0
+    if len(lines) > limit {
+        start = len(lines) - limit
+    }
+    var i = start
+    while i < len(lines) {
+        let line = trim(lines[i])
+        if len(line) > 0 {
+            let parsed = json::parse_text(line)
+            if parsed.is_ok() {
+                let value = parsed.unwrap_or(json::null_value)
+                push(
+                    out,
+                    AuditEvent {
+                        ts: json_int_field(value, "ts"),
+                        event: json_string_field(value, "event"),
+                        actor: json_string_field(value, "actor"),
+                        target: json_string_field(value, "target"),
+                        detail: json_string_field(value, "detail"),
+                    },
+                )
+            } else {
+                push(
+                    out,
+                    AuditEvent { ts: 0, event: "unreadable", actor: "-", target: "-", detail: line },
+                )
+            }
+        }
+        i = i + 1
+    }
+    return out
+}
+
+// ---- durable outgoing mail queue (<data>/mailq.json, locked) ----
+fn mailq_lock(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.mailq_path[0] + ".lock", 2000)
+}
+
+fn mailq_json(jobs: List<MailJob>) -> String {
+    var arr = json::array
+    var i = 0
+    while i < len(jobs) {
+        let j = jobs[i]
+        let item = json::set(json::object, "id", json::string(j.id))
+        let with_to = json::set(item, "to", json::string(j.to))
+        let with_subject = json::set(with_to, "subject", json::string(j.subject))
+        let with_body = json::set(with_subject, "body", json::string(j.body))
+        let with_created = json::set(with_body, "created_at", json::integer(j.created_at))
+        let with_attempts = json::set(with_created, "attempts", json::integer(j.attempts))
+        let with_next = json::set(
+            with_attempts,
+            "next_attempt_at",
+            json::integer(j.next_attempt_at),
+        )
+        let with_status = json::set(with_next, "status", json::string(j.status))
+        let full = json::set(with_status, "last_error", json::string(j.last_error))
+        arr = json::array_push(arr, full)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(1))
+    let full_doc = json::set(doc, "jobs", arr)
+    return json::serialize(full_doc) + "\n"
+}
+
+fn mailq_save_unlocked(state: ChatState, jobs: List<MailJob>) -> Result<Bool, String> {
+    io::make_dir(state.data_dir)
+    let path = state.mailq_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, mailq_json(jobs))
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    return Result::Ok(true)
+}
+
+fn mailq_load_unlocked(state: ChatState) -> Result<List<MailJob>, String> {
+    let path = state.mailq_path[0]
+    if !io::file_exists(path) {
+        return Result::Ok([])
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    let parsed = json::parse_text(read.unwrap_or(""))
+    if parsed.is_err() {
+        return Result::Err("mailq.json is not valid JSON")
+    }
+    let value = parsed.unwrap_or(json::null_value)
+    let rows = json_items(value, "jobs")
+    var out: List<MailJob> = []
+    var i = 0
+    while i < len(rows) {
+        let id = json_string_field(rows[i], "id")
+        if len(id) > 0 {
+            let status = json_string_field(rows[i], "status")
+            var st = status
+            if len(st) == 0 {
+                st = "pending"
+            }
+            push(
+                out,
+                MailJob {
+                    id: id,
+                    to: json_string_field(rows[i], "to"),
+                    subject: json_string_field(rows[i], "subject"),
+                    body: json_string_field(rows[i], "body"),
+                    created_at: json_int_field(rows[i], "created_at"),
+                    attempts: json_int_field(rows[i], "attempts"),
+                    next_attempt_at: json_int_field(rows[i], "next_attempt_at"),
+                    status: st,
+                    last_error: json_string_field(rows[i], "last_error"),
+                },
+            )
+        }
+        i = i + 1
+    }
+    return Result::Ok(out)
+}
+
+fn mailq_total_bytes(jobs: List<MailJob>) -> Int {
+    var total = 0
+    var i = 0
+    while i < len(jobs) {
+        total = total + len(jobs[i].to) + len(jobs[i].subject) + len(jobs[i].body)
+        i = i + 1
+    }
+    return total
+}
+
+fn mail_backoff_delay(base_ms: Int, attempts: Int) -> Int {
+    var mult = 1
+    var k = 1
+    while k < attempts {
+        mult = mult * 5
+        k = k + 1
+    }
+    return base_ms * mult
+}
+
+fn mailq_enqueue(state: ChatState, to: String, subject: String, body: String) -> Bool {
+    let locked = mailq_lock(state)
+    if locked.is_err() {
+        let error = match locked {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        print("chat: mail queue lock failed: " + error)
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = mailq_load_unlocked(state)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        print("chat: mail queue read failed: " + error)
+        return false
+    }
+    var jobs = read.unwrap_or([])
+    let now = time::now_ms
+    if len(jobs) >= state.mail_max_jobs[0] ||
+        mailq_total_bytes(jobs) + len(to) + len(subject) + len(body) > state.mail_max_bytes[0] {
+        io::unlock_file(fd)
+        print("chat: mail queue full, dropping message subject=" + subject)
+        return false
+    }
+    let generated = auth::generate_token
+    let job_id = match generated {
+        Result::Ok(v) => slice(v, 0, 16),
+        Result::Err(_) => from_int(now),
+    }
+    push(
+        jobs,
+        MailJob {
+            id: job_id,
+            to: to,
+            subject: subject,
+            body: body,
+            created_at: now,
+            attempts: 0,
+            next_attempt_at: now,
+            status: "pending",
+            last_error: "",
+        },
+    )
+    let saved = mailq_save_unlocked(state, jobs)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat: mail queue save failed")
+        return false
+    }
+    print("chat: mail queued id=" + job_id + " to=" + mask_email(to) + " subject=" + subject)
+    return true
+}
+
+fn mailq_flush(state: ChatState) -> Bool {
+    let locked = mailq_lock(state)
+    if locked.is_err() {
+        return false
+    }
+    let fd = locked.unwrap_or(-1)
+    let read = mailq_load_unlocked(state)
+    if read.is_err() {
+        io::unlock_file(fd)
+        return false
+    }
+    var jobs = read.unwrap_or([])
+    let now = time::now_ms
+    let cfg = state.mail[0]
+    let max_attempts = state.mail_max_attempts[0]
+    var changed = false
+    var i = 0
+    while i < len(jobs) {
+        let job = jobs[i]
+        if job.status == "failed" || job.next_attempt_at > now {
+            i = i + 1
+            continue
+        }
+        if job.attempts >= max_attempts {
+            remove_at(jobs, i)
+            insert(
+                jobs,
+                i,
+                MailJob {
+                    id: job.id,
+                    to: job.to,
+                    subject: job.subject,
+                    body: job.body,
+                    created_at: job.created_at,
+                    attempts: job.attempts,
+                    next_attempt_at: 0,
+                    status: "failed",
+                    last_error: job.last_error,
+                },
+            )
+            print("chat: mail queue capped attempts id=" + job.id + " to=" + mask_email(job.to))
+            changed = true
+            i = i + 1
+            continue
+        }
+        let msg = smtp::SmtpMessage {
+            from: cfg.from,
+            to: job.to,
+            subject: job.subject,
+            text: job.body,
+            message_id: "",
+            date: "",
+        }
+        let sent = smtp::smtp_send(cfg, msg)
+        if sent.is_ok() {
+            remove_at(jobs, i)
+            changed = true
+            print(
+                "chat: mail queue delivered to " + mask_email(job.to) + " attempts=" +
+                    from_int(job.attempts + 1) +
+                    " subject=" +
+                    job.subject,
+            )
+            continue
+        }
         let e = match sent {
             Result::Ok(_) => smtp::SmtpError {
                 kind: "unknown",
@@ -3196,36 +4055,326 @@ fn send_mail(state: ChatState, to: String, subject: String, body: String) -> Boo
             },
             Result::Err(err) => err,
         }
-        print("chat: mail send failed to " + mask_email(to) + ": " + smtp::smtp_error_text(e))
-        return false
+        let attempts = job.attempts + 1
+        let error_text = smtp::smtp_error_text(e)
+        var short_error = error_text
+        if len(short_error) > 200 {
+            short_error = slice(short_error, 0, 200)
+        }
+        let permanently_failed = !e.transient || attempts >= max_attempts
+        var status = "pending"
+        var next_at = now + mail_backoff_delay(state.mail_retry_base_ms[0], attempts)
+        var log_line = "chat: mail queue failed to " + mask_email(job.to) + " attempts=" +
+            from_int(attempts) +
+            " error=" +
+            short_error
+        if permanently_failed {
+            status = "failed"
+            next_at = 0
+            log_line = "chat: mail queue permanently failed to " + mask_email(job.to) + " attempts=" +
+                from_int(attempts) +
+                " error=" +
+                short_error
+        } else {
+            let seconds = (mail_backoff_delay(state.mail_retry_base_ms[0], attempts) + 999) / 1000
+            log_line = log_line + " retry_in=" + from_int(seconds) + "s"
+        }
+        print(log_line)
+        remove_at(jobs, i)
+        insert(
+            jobs,
+            i,
+            MailJob {
+                id: job.id,
+                to: job.to,
+                subject: job.subject,
+                body: job.body,
+                created_at: job.created_at,
+                attempts: attempts,
+                next_attempt_at: next_at,
+                status: status,
+                last_error: short_error,
+            },
+        )
+        changed = true
+        i = i + 1
     }
-    print(
-        "chat: mail sent to " + mask_email(to) + " transport=" + cfg.transport + " subject=" +
-            subject,
-    )
+    if changed {
+        let saved = mailq_save_unlocked(state, jobs)
+        if saved.is_err() {
+            print("chat: mail queue save failed")
+            io::unlock_file(fd)
+            return false
+        }
+    }
+    io::unlock_file(fd)
     return true
 }
 
-fn token_prune(state: ChatState, now: Int) {
-    var i = 0
-    while i < len(state.email_tokens) {
-        if state.email_tokens[i].expires_at <= now {
-            remove_at(state.email_tokens, i)
-        } else {
-            i = i + 1
-        }
+fn mailq_view(state: ChatState) -> List<MailJob> {
+    let locked = mailq_lock(state)
+    if locked.is_err() {
+        return []
     }
+    let fd = locked.unwrap_or(-1)
+    let read = mailq_load_unlocked(state)
+    io::unlock_file(fd)
+    if read.is_err() {
+        return []
+    }
+    return read.unwrap_or([])
+}
+
+fn send_mail(state: ChatState, to: String, subject: String, body: String) -> Bool {
+    let queued = mailq_enqueue(state, to, subject, body)
+    if queued {
+        let ignored = mailq_flush(state)
+    }
+    return queued
+}
+
+// ---- shared durable email token store (<data>/tokens.json, hashes only) ----
+fn tokens_lock(state: ChatState) -> Result<Int, String> {
+    io::make_dir(state.data_dir)
+    return io::lock_file(state.tokens_path[0] + ".lock", 2000)
+}
+
+fn tokens_json(tokens: List<EmailToken>) -> String {
+    var arr = json::array
+    var i = 0
+    while i < len(tokens) {
+        let t = tokens[i]
+        let item = json::set(json::object, "token_hash", json::string(t.token_hash))
+        let with_kind = json::set(item, "kind", json::string(t.kind))
+        let with_user = json::set(with_kind, "username", json::string(t.username))
+        let with_email = json::set(with_user, "email", json::string(t.email))
+        let full = json::set(with_email, "expires_at", json::integer(t.expires_at))
+        arr = json::array_push(arr, full)
+        i = i + 1
+    }
+    let doc = json::set(json::object, "version", json::integer(1))
+    let full_doc = json::set(doc, "tokens", arr)
+    return json::serialize(full_doc) + "\n"
+}
+
+fn tokens_save_unlocked(state: ChatState, tokens: List<EmailToken>) -> Result<Bool, String> {
+    io::make_dir(state.data_dir)
+    let path = state.tokens_path[0]
+    let tmp_path = path + ".tmp"
+    let written = io::write_file(tmp_path, tokens_json(tokens))
+    if written.is_err() {
+        let message = match written {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    let moved = io::rename_file(tmp_path, path)
+    if moved.is_err() {
+        let message = match moved {
+            Result::Ok(_) => "",
+            Result::Err(error) => error,
+        }
+        return Result::Err(message)
+    }
+    return Result::Ok(true)
+}
+
+fn tokens_load_unlocked(state: ChatState, now: Int) -> Result<List<EmailToken>, String> {
+    let path = state.tokens_path[0]
+    if !io::file_exists(path) {
+        return Result::Ok([])
+    }
+    let read = io::read_file(path)
+    if read.is_err() {
+        let error = match read {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    let parsed = json::parse_text(read.unwrap_or(""))
+    if parsed.is_err() {
+        return Result::Err("tokens.json is not valid JSON")
+    }
+    let value = parsed.unwrap_or(json::null_value)
+    let rows = json_items(value, "tokens")
+    var out: List<EmailToken> = []
+    var i = 0
+    while i < len(rows) {
+        let token_hash_value = json_string_field(rows[i], "token_hash")
+        let kind = json_string_field(rows[i], "kind")
+        let expires = json_int_field(rows[i], "expires_at")
+        if len(token_hash_value) > 0 && len(kind) > 0 && expires > now {
+            push(
+                out,
+                EmailToken {
+                    token_hash: token_hash_value,
+                    kind: kind,
+                    username: json_string_field(rows[i], "username"),
+                    email: json_string_field(rows[i], "email"),
+                    expires_at: expires,
+                },
+            )
+        }
+        i = i + 1
+    }
+    while len(out) > 512 {
+        var oldest = 0
+        var j = 1
+        while j < len(out) {
+            if out[j].expires_at < out[oldest].expires_at {
+                oldest = j
+            }
+            j = j + 1
+        }
+        remove_at(out, oldest)
+    }
+    return Result::Ok(out)
+}
+
+fn token_empty() -> EmailToken {
+    return EmailToken { token_hash: "", kind: "", username: "", email: "", expires_at: 0 }
+}
+
+fn init_tokens(state: ChatState) {
+    let locked = tokens_lock(state)
+    if locked.is_err() {
+        print("chat server: token store lock failed")
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = tokens_load_unlocked(state, time::now_ms)
+    if loaded.is_err() {
+        io::unlock_file(fd)
+        print("chat server: token store load failed (starting empty)")
+        let ignored = tokens_save_unlocked(state, [])
+        return
+    }
+    let tokens = loaded.unwrap_or([])
+    let saved = tokens_save_unlocked(state, tokens)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        print("chat server: token store save failed")
+    }
+    print("chat server: token store loaded " + from_int(len(tokens)) + " pending links")
+}
+
+fn token_find(state: ChatState, raw: String, kind: String, now: Int) -> EmailToken {
+    if len(raw) < 32 || len(raw) > 128 {
+        return token_empty()
+    }
+    let digest = c::sha256_hex(raw)
+    let hash_bytes = c::bytes_from_string(digest)
+    let locked = tokens_lock(state)
+    if locked.is_err() {
+        return token_empty()
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = tokens_load_unlocked(state, now)
+    io::unlock_file(fd)
+    if loaded.is_err() {
+        return token_empty()
+    }
+    let tokens = loaded.unwrap_or([])
+    var i = 0
+    while i < len(tokens) {
+        let t = tokens[i]
+        if t.kind == kind && t.expires_at > now {
+            if c::constant_time_eq(c::bytes_from_string(t.token_hash), hash_bytes) {
+                return t
+            }
+        }
+        i = i + 1
+    }
+    return token_empty()
+}
+
+/// Consume a single-use token under the store lock. Exactly one process can
+/// receive Ok(token); every other caller gets Err. Prunes expired entries and
+/// saves atomically before returning.
+fn token_consume(
+    state: ChatState,
+    raw: String,
+    kind: String,
+    now: Int,
+) -> Result<EmailToken, String> {
+    if len(raw) < 32 || len(raw) > 128 {
+        return Result::Err("invalid token")
+    }
+    let digest = c::sha256_hex(raw)
+    let hash_bytes = c::bytes_from_string(digest)
+    let fd = tokens_lock(state)?
+    let loaded = tokens_load_unlocked(state, now)
+    if loaded.is_err() {
+        let error = match loaded {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    var tokens = loaded.unwrap_or([])
+    var found = -1
+    var i = 0
+    while i < len(tokens) {
+        let t = tokens[i]
+        if t.kind == kind && t.expires_at > now {
+            if c::constant_time_eq(c::bytes_from_string(t.token_hash), hash_bytes) {
+                found = i
+                i = len(tokens)
+                continue
+            }
+        }
+        i = i + 1
+    }
+    if found < 0 {
+        io::unlock_file(fd)
+        return Result::Err("token invalid or already used")
+    }
+    let tok = tokens[found]
+    remove_at(tokens, found)
+    let saved = tokens_save_unlocked(state, tokens)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        let error = match saved {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        return Result::Err(error)
+    }
+    return Result::Ok(tok)
 }
 
 fn token_revoke(state: ChatState, kind: String, username: String) {
+    let locked = tokens_lock(state)
+    if locked.is_err() {
+        return
+    }
+    let fd = locked.unwrap_or(-1)
+    let loaded = tokens_load_unlocked(state, time::now_ms)
+    if loaded.is_err() {
+        io::unlock_file(fd)
+        return
+    }
+    var tokens = loaded.unwrap_or([])
+    var changed = false
     var i = 0
-    while i < len(state.email_tokens) {
-        if state.email_tokens[i].kind == kind && state.email_tokens[i].username == username {
-            remove_at(state.email_tokens, i)
+    while i < len(tokens) {
+        if tokens[i].kind == kind && tokens[i].username == username {
+            remove_at(tokens, i)
+            changed = true
         } else {
             i = i + 1
         }
     }
+    if changed {
+        let saved = tokens_save_unlocked(state, tokens)
+        if saved.is_err() {
+            print("chat: token store save failed")
+        }
+    }
+    io::unlock_file(fd)
 }
 
 fn token_issue(
@@ -3236,12 +4385,40 @@ fn token_issue(
     ttl_ms: Int,
     now: Int,
 ) -> Result<String, String> {
-    token_prune(state, now)
-    token_revoke(state, kind, username)
     let raw = auth::generate_token?
     let token_digest = c::sha256_hex(raw)
+    let fd = tokens_lock(state)?
+    let loaded = tokens_load_unlocked(state, now)
+    if loaded.is_err() {
+        let error = match loaded {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
+        }
+        io::unlock_file(fd)
+        return Result::Err(error)
+    }
+    var tokens = loaded.unwrap_or([])
+    var i = 0
+    while i < len(tokens) {
+        if tokens[i].kind == kind && tokens[i].username == username {
+            remove_at(tokens, i)
+        } else {
+            i = i + 1
+        }
+    }
+    while len(tokens) >= 512 {
+        var oldest = 0
+        var j = 1
+        while j < len(tokens) {
+            if tokens[j].expires_at < tokens[oldest].expires_at {
+                oldest = j
+            }
+            j = j + 1
+        }
+        remove_at(tokens, oldest)
+    }
     push(
-        state.email_tokens,
+        tokens,
         EmailToken {
             token_hash: token_digest,
             kind: kind,
@@ -3250,26 +4427,16 @@ fn token_issue(
             expires_at: now + ttl_ms,
         },
     )
-    return Result::Ok(raw)
-}
-
-fn token_lookup(state: ChatState, raw: String, kind: String, now: Int) -> Int {
-    if len(raw) < 32 || len(raw) > 128 {
-        return -1
-    }
-    let token_digest = c::sha256_hex(raw)
-    let hash_bytes = c::bytes_from_string(token_digest)
-    var i = 0
-    while i < len(state.email_tokens) {
-        let t = state.email_tokens[i]
-        if t.kind == kind && t.expires_at > now {
-            if c::constant_time_eq(c::bytes_from_string(t.token_hash), hash_bytes) {
-                return i
-            }
+    let saved = tokens_save_unlocked(state, tokens)
+    io::unlock_file(fd)
+    if saved.is_err() {
+        let error = match saved {
+            Result::Ok(_) => "",
+            Result::Err(e) => e,
         }
-        i = i + 1
+        return Result::Err(error)
     }
-    return -1
+    return Result::Ok(raw)
 }
 
 fn account_with_email(a: Account, email: String, verified: Bool, pending: String) -> Account {
@@ -3552,6 +4719,15 @@ fn signup_post(request: http::Request, state: ChatState) -> http::Response {
     }
     io::unlock_file(fd)
     if !exists {
+        audit_write(
+            state,
+            "signup",
+            username,
+            username,
+            "email=" + mask_email(email) + " pending_verification",
+        )
+    }
+    if !exists {
         let issued = token_issue(state, "verify", username, email, 86400000, time::now_ms)
         if issued.is_ok() {
             let vtoken = issued.unwrap_or("")
@@ -3672,6 +4848,14 @@ fn forgot_post(request: http::Request, state: ChatState) -> http::Response {
     } else {
         print("chat: password reset requested for unknown username")
     }
+    let known_text = if found { "true" } else { "false" }
+    audit_write(
+        state,
+        "password_reset_requested",
+        "anonymous",
+        username,
+        "known=" + known_text + " ip=" + short_ip(client_ip(request)),
+    )
     return message_response(
         200,
         "Check your email",
@@ -3681,8 +4865,8 @@ fn forgot_post(request: http::Request, state: ChatState) -> http::Response {
 
 fn reset_get(request: http::Request, state: ChatState) -> http::Response {
     let token = query_param(request.query, "token")
-    let idx = token_lookup(state, token, "reset", time::now_ms)
-    if idx < 0 {
+    let tok = token_find(state, token, "reset", time::now_ms)
+    if len(tok.token_hash) == 0 {
         return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
     }
     return form_ctx_response(request, state, reset_page(token, ""), 200)
@@ -3711,11 +4895,10 @@ fn reset_post(request: http::Request, state: ChatState) -> http::Response {
         return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
     }
     let token = trim(form.first("token"))
-    let idx = token_lookup(state, token, "reset", time::now_ms)
-    if idx < 0 {
+    let found_tok = token_find(state, token, "reset", time::now_ms)
+    if len(found_tok.token_hash) == 0 {
         return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
     }
-    let tok = state.email_tokens[idx]
     if form.count("new_password") != 1 || form.count("confirm_password") != 1 {
         return form_ctx_response(
             request,
@@ -3747,6 +4930,11 @@ fn reset_post(request: http::Request, state: ChatState) -> http::Response {
         print("chat: reset hash failed")
         return message_response(500, "Reset failed", "The server could not hash the new password.")
     }
+    let consumed = token_consume(state, token, "reset", time::now_ms)
+    if consumed.is_err() {
+        return message_response(400, "Reset link invalid", "This reset link is invalid or expired.")
+    }
+    let tok = consumed.unwrap_or(token_empty())
     let locked = lock_users(state)
     if locked.is_err() {
         print("chat: reset failed: account store lock")
@@ -3786,6 +4974,13 @@ fn reset_post(request: http::Request, state: ChatState) -> http::Response {
         "chat: password reset completed user=" + tok.username + " sessions_revoked=" +
             from_int(revoked),
     )
+    audit_write(
+        state,
+        "password_reset_completed",
+        tok.username,
+        tok.username,
+        "sessions_revoked=" + from_int(revoked),
+    )
     let inner = "<p class=\"msg\">Your password is updated. Every old session is logged out and this form has a new security token.</p>\n <div class=\"links\"><a href=\"/login\">Log in with the new password</a><a href=\"/\">Back to chat</a></div>"
     let page = email_shell("Password reset", inner)
     let resp = http::with_header(
@@ -3801,15 +4996,14 @@ fn reset_post(request: http::Request, state: ChatState) -> http::Response {
 
 fn verify_email_get(request: http::Request, state: ChatState) -> http::Response {
     let token = query_param(request.query, "token")
-    let idx = token_lookup(state, token, "verify", time::now_ms)
-    if idx < 0 {
+    let tok = token_find(state, token, "verify", time::now_ms)
+    if len(tok.token_hash) == 0 {
         return message_response(
             400,
             "Verification link invalid",
             "This verification link is invalid or expired.",
         )
     }
-    let tok = state.email_tokens[idx]
     let page = verification_confirm_page(token, mask_email(tok.email))
     return form_ctx_response(request, state, page, 200)
 }
@@ -3841,15 +5035,15 @@ fn verify_email_post(request: http::Request, state: ChatState) -> http::Response
         )
     }
     let token = trim(form.first("token"))
-    let idx = token_lookup(state, token, "verify", time::now_ms)
-    if idx < 0 {
+    let consumed = token_consume(state, token, "verify", time::now_ms)
+    if consumed.is_err() {
         return message_response(
             400,
             "Verification link invalid",
             "This verification link is invalid or expired.",
         )
     }
-    let tok = state.email_tokens[idx]
+    let tok = consumed.unwrap_or(token_empty())
     let locked = lock_users(state)
     if locked.is_err() {
         print("chat: verify email failed: account store lock")
@@ -3903,6 +5097,13 @@ fn verify_email_post(request: http::Request, state: ChatState) -> http::Response
     }
     token_revoke(state, "verify", tok.username)
     print("chat: email verified user=" + tok.username + " address=" + mask_email(new_email))
+    audit_write(
+        state,
+        "email_verified",
+        tok.username,
+        tok.username,
+        "address=" + mask_email(new_email),
+    )
     return message_response(
         200,
         "Email verified",
@@ -4007,6 +5208,13 @@ fn account_email_post(request: http::Request, state: ChatState) -> http::Respons
         print("chat: change email save failed user=" + view.username)
         return message_response(500, "Email not changed", "The server could not save the account.")
     }
+    audit_write(
+        state,
+        "email_change_requested",
+        view.username,
+        view.username,
+        "address=" + mask_email(new_email),
+    )
     let issued = token_issue(state, "verify", view.username, new_email, 86400000, time::now_ms)
     if issued.is_ok() {
         let token = issued.unwrap_or("")
@@ -4134,6 +5342,13 @@ fn account_email_resend_post(request: http::Request, state: ChatState) -> http::
             "Add an email address first.",
         )
     }
+    audit_write(
+        state,
+        "email_verification_resent",
+        view.username,
+        view.username,
+        "address=" + mask_email(target),
+    )
     let issued = token_issue(state, "verify", view.username, target, 86400000, time::now_ms)
     if issued.is_ok() {
         let token = issued.unwrap_or("")
@@ -4194,6 +5409,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
     if !attempt_limit.allowed {
         let seconds = (attempt_limit.retry_after_ms + 999) / 1000
         print("chat: login rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        audit_write(state, "login_failure", username, username, "reason=rate_limited ip=" + ip)
         let resp = message_response(
             429,
             "Too many attempts",
@@ -4210,6 +5426,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
     if !checked.allowed {
         let seconds = (checked.retry_after_ms + 999) / 1000
         print("chat: login locked ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        audit_write(state, "login_failure", username, username, "reason=rate_limited ip=" + ip)
         let resp = message_response(
             429,
             "Too many attempts",
@@ -4298,6 +5515,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
     io::unlock_file(fd)
     if password_ok && idx >= 0 && state.accounts[idx].banned {
         print("chat: login refused: banned user=" + username + " ip=" + ip)
+        audit_write(state, "login_failure", username, username, "reason=banned ip=" + ip)
         return message_response(403, "Account banned", "This account is banned.")
     }
     if !password_ok {
@@ -4309,6 +5527,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         if !failed.allowed {
             let seconds = (failed.retry_after_ms + 999) / 1000
             print("chat: login locked ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+            audit_write(state, "login_failure", username, username, "reason=rate_limited ip=" + ip)
             let resp = message_response(
                 429,
                 "Too many attempts",
@@ -4317,6 +5536,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
             return http::with_header(resp, "retry-after", from_int(seconds))
         }
         print("chat: login failed ip=" + ip + " failures_left=" + from_int(failed.failures_left))
+        audit_write(state, "login_failure", username, username, "reason=bad_password ip=" + ip)
         return form_page(request, state, login_template(), "Wrong username or password.", 401)
     }
     if idx >= 0 && state.accounts[idx].totp_enabled {
@@ -4386,7 +5606,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         io::unlock_file(marked_fd)
     }
     let old_token = request.cookie("velith_session")
-    let rotated = store_rotate_session(state, old_token, username)
+    let rotated = store_rotate_session_ua(state, old_token, username, ua_family(request))
     if rotated.is_err() {
         let error = match rotated {
             Result::Ok(_) => "",
@@ -4404,6 +5624,7 @@ fn login_post(request: http::Request, state: ChatState) -> http::Response {
         Result::Err(_) => SessionCreated { token: "", csrf: "" },
     }
     print("chat: login ok user=" + username)
+    audit_write(state, "login_success", username, username, "ip=" + ip + " 2fa=off")
     return redirect_response(
         "/",
         session_cookie_header(state, request, created.token, session_max_age()),
@@ -4691,6 +5912,13 @@ fn account_2fa_confirm_post(request: http::Request, state: ChatState) -> http::R
     if !ok {
         io::unlock_file(fd)
         print("chat: 2fa confirm rejected user=" + view.username)
+        audit_write(
+            state,
+            "2fa_failed",
+            view.username,
+            view.username,
+            "scope=enrol reason=bad_code",
+        )
         return html_custom_response(
             twofa_enroll_page(
                 view.username,
@@ -4735,6 +5963,7 @@ fn account_2fa_confirm_post(request: http::Request, state: ChatState) -> http::R
         )
     }
     print("chat: 2fa enabled user=" + view.username + " recovery_codes=10")
+    audit_write(state, "2fa_enrolled", view.username, view.username, "recovery_codes=10")
     return html_custom_response(
         twofa_recovery_page(
             view.username,
@@ -4881,6 +6110,13 @@ fn account_2fa_disable_post(request: http::Request, state: ChatState) -> http::R
     if len(mode) == 0 {
         io::unlock_file(fd)
         print("chat: 2fa disable rejected user=" + view.username)
+        audit_write(
+            state,
+            "2fa_failed",
+            view.username,
+            view.username,
+            "scope=disable reason=bad_credentials",
+        )
         return account_response(
             request,
             state,
@@ -4903,6 +6139,7 @@ fn account_2fa_disable_post(request: http::Request, state: ChatState) -> http::R
         )
     }
     print("chat: 2fa disabled user=" + view.username + " mode=" + mode)
+    audit_write(state, "2fa_disabled", view.username, view.username, "mode=" + mode)
     return account_response(
         request,
         state,
@@ -4971,6 +6208,7 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
     if !attempt_limit.allowed {
         let seconds = (attempt_limit.retry_after_ms + 999) / 1000
         print("chat: login 2fa rate limited ip=" + ip + " retry_after=" + from_int(seconds) + "s")
+        audit_write(state, "login_failure", username, username, "reason=rate_limited ip=" + ip)
         var resp = message_response(
             429,
             "Too many attempts",
@@ -4988,6 +6226,7 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
     if !checked.allowed {
         let seconds = (checked.retry_after_ms + 999) / 1000
         let ignored = store_destroy_session(state, token)
+        audit_write(state, "login_failure", username, username, "reason=rate_limited ip=" + ip)
         print(
             "chat: login 2fa locked user=" + username + " ip=" + ip + " retry_after=" +
                 from_int(seconds) +
@@ -5020,6 +6259,7 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
         io::unlock_file(fd)
         let ignored_tok = store_destroy_session(state, token)
         print("chat: login 2fa refused: banned user=" + username + " ip=" + ip)
+        audit_write(state, "login_failure", username, username, "reason=banned ip=" + ip)
         let resp = message_response(403, "Account banned", "This account is banned.")
         return clear_pending_cookie(state, request, resp)
     }
@@ -5072,6 +6312,7 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
                     from_int(seconds) +
                     "s",
             )
+            audit_write(state, "login_failure", username, username, "reason=rate_limited ip=" + ip)
             var resp = message_response(
                 429,
                 "Too many attempts",
@@ -5084,6 +6325,8 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
             "chat: login 2fa failed user=" + username + " ip=" + ip + " failures_left=" +
                 from_int(failed.failures_left),
         )
+        audit_write(state, "login_failure", username, username, "reason=bad_2fa_code ip=" + ip)
+        audit_write(state, "2fa_failed", username, username, "scope=login reason=bad_code ip=" + ip)
         return pending_page(
             state,
             request,
@@ -5112,7 +6355,7 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
         )
     }
     let ignored_tok = store_destroy_session(state, token)
-    let created_res = store_create_session(state, username, false)
+    let created_res = store_create_session_ua(state, username, false, ua_family(request))
     if created_res.is_err() {
         let error = match created_res {
             Result::Ok(_) => "",
@@ -5132,6 +6375,7 @@ fn login_2fa_post(request: http::Request, state: ChatState) -> http::Response {
     rate_login_success(state, username)
     print("chat: login 2fa ok user=" + username + " mode=" + mode + " ip=" + ip)
     print("chat: login ok user=" + username)
+    audit_write(state, "login_success", username, username, "ip=" + ip + " 2fa=" + mode)
     var resp = http::with_header(http::response(303, ""), "location", "/")
     resp = http::with_cookie(
         resp,
@@ -5166,9 +6410,123 @@ fn logout_post(request: http::Request, state: ChatState) -> http::Response {
         let removed = store_destroy_session(state, token)
         if removed {
             print("chat: logout user=" + view.username)
+            if len(view.username) > 0 {
+                audit_write(state, "session_revoked", view.username, view.username, "scope=this")
+            }
         }
     }
     return redirect_response("/", session_cookie_header(state, request, "", 0))
+}
+
+fn account_sessions_template() -> String {
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Sessions · Velith Chat</title>\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat</div>\n <h1>Sessions: @@USERNAME@@</h1>\n <p>Signed-in sessions for this account in sessions.json. Device is the user agent family. Revoke ends that session and any pending two-factor challenge for this account.</p>\n <ul class=\"admin-list\">@@SESSIONS@@</ul>\n <section>\n  <h2>Log out everywhere</h2>\n  <p>Ends every session for this account, including this one.</p>\n  <form method=\"post\" action=\"/account/logout-all\">\n   @@CSRF@@\n   <button type=\"submit\" class=\"ghost\">Log out everywhere</button>\n  </form>\n </section>\n <div class=\"links\"><a href=\"/account\">Back to account</a><a href=\"/\">Back to chat</a></div>\n</div>\n</body>\n</html>\n"
+}
+
+fn account_sessions_html(
+    state: ChatState,
+    username: String,
+    csrf: String,
+    current_token: String,
+) -> String {
+    let sessions = store_list_user_sessions(state, username, current_token)
+    var out = ""
+    var i = 0
+    while i < len(sessions) {
+        let item = sessions[i]
+        let device = if len(item.user_agent) > 0 { item.user_agent } else { "unknown" }
+        let current_text = if item.current { " · <b>this session</b>" } else { "" }
+        out = out + "<li class=\"admin-item\">created=" + from_int(item.created_at) +
+            " · last_seen=" +
+            from_int(item.last_seen) +
+            " · device=" +
+            html_escape(device) +
+            current_text +
+            "<form class=\"inline\" method=\"post\" action=\"/account/sessions/revoke\">" +
+            http::csrf_field("csrf_token", csrf) +
+            "<input type=\"hidden\" name=\"session_id\" value=\"" +
+            html_escape(item.id) +
+            "\"><button type=\"submit\" class=\"danger\">Revoke</button></form></li>"
+        i = i + 1
+    }
+    if len(out) == 0 {
+        return "<li class=\"admin-item\">No active sessions.</li>"
+    }
+    return out
+}
+
+fn account_sessions_get(request: http::Request, state: ChatState) -> http::Response {
+    let view = current_session(request, state)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    let token = request.cookie("velith_session")
+    var page = account_sessions_template()
+    page = replace(page, "@@USERNAME@@", html_escape(view.username))
+    page = replace(page, "@@CSRF@@", http::csrf_field("csrf_token", view.csrf))
+    page = replace(
+        page,
+        "@@SESSIONS@@",
+        account_sessions_html(state, view.username, view.csrf, token),
+    )
+    return http::with_header(http::response(200, page), "content-type", "text/html; charset=utf-8")
+}
+
+fn account_sessions_revoke_post(request: http::Request, state: ChatState) -> http::Response {
+    let parsed = form_or_error(request, state, 4096, "revoke session")
+    if parsed.is_err() {
+        return match parsed {
+            Result::Ok(_) => http::response(400, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let form = match parsed {
+        Result::Ok(value) => value,
+        Result::Err(_) => http::Form { fields: [] },
+    }
+    let csrf = require_csrf(request, state, form, "revoke session")
+    if csrf.is_err() {
+        return match csrf {
+            Result::Ok(_) => http::response(403, ""),
+            Result::Err(resp) => resp,
+        }
+    }
+    let token = request.cookie("velith_session")
+    let view = store_peek(state, token)
+    if len(view.username) == 0 {
+        return redirect_response("/login", "")
+    }
+    if form.count("session_id") != 1 {
+        return message_response(400, "Revoke session", "A session id is needed.")
+    }
+    let session_id = trim(form.first("session_id"))
+    let removed = store_revoke_user_session(state, view.username, session_id)
+    if removed.is_err() {
+        return message_response(503, "Busy", "The session store is busy. Try again shortly.")
+    }
+    let count = removed.unwrap_or(0)
+    if count <= 0 {
+        return message_response(
+            404,
+            "No such session",
+            "That session is not active for this account.",
+        )
+    }
+    let short_id = if len(session_id) > 12 { slice(session_id, 0, 12) } else { session_id }
+    print(
+        "chat: session revoked user=" + view.username + " session=" + short_id + " records_removed=" +
+            from_int(count),
+    )
+    audit_write(
+        state,
+        "session_revoked",
+        view.username,
+        view.username,
+        "scope=device session=" + short_id + " records_removed=" + from_int(count),
+    )
+    if session_id == auth::session_id(token) {
+        return redirect_response("/login", session_cookie_header(state, request, "", 0))
+    }
+    return redirect_response("/account/sessions", "")
 }
 
 fn account_get(request: http::Request, state: ChatState) -> http::Response {
@@ -5319,6 +6677,13 @@ fn account_password_post(request: http::Request, state: ChatState) -> http::Resp
     }
     let revoked = store_destroy_user_sessions(state, account, token)
     print("chat: password changed user=" + account + " other_sessions_revoked=" + from_int(revoked))
+    audit_write(
+        state,
+        "password_change",
+        account,
+        account,
+        "other_sessions_revoked=" + from_int(revoked),
+    )
     return account_response(
         request,
         state,
@@ -5359,6 +6724,13 @@ fn account_logout_all_post(request: http::Request, state: ChatState) -> http::Re
     }
     print(
         "chat: logout everywhere user=" + view.username + " sessions_removed=" + from_int(removed),
+    )
+    audit_write(
+        state,
+        "session_revoked",
+        view.username,
+        view.username,
+        "scope=all sessions_removed=" + from_int(removed),
     )
     return redirect_response("/", session_cookie_header(state, request, "", 0))
 }
@@ -5478,6 +6850,14 @@ fn account_delete_post(request: http::Request, state: ChatState) -> http::Respon
     print(
         "chat: account deleted user=" + account + " sessions_removed=" + from_int(removed_sessions) +
             " messages_removed=" +
+            from_int(removed_messages),
+    )
+    audit_write(
+        state,
+        "account_delete",
+        account,
+        account,
+        "sessions_removed=" + from_int(removed_sessions) + " messages_removed=" +
             from_int(removed_messages),
     )
     return redirect_response("/", session_cookie_header(state, request, "", 0))
@@ -6142,6 +7522,25 @@ fn configured_totp_key_path(data_dir: String) -> String {
     return path
 }
 
+fn configured_int_flag(flag: String, env_name: String, fallback: Int) -> Int {
+    var raw = trim(arg_value(flag))
+    if len(raw) == 0 {
+        raw = trim(io::env(env_name))
+    }
+    if len(raw) == 0 {
+        return fallback
+    }
+    let parsed = parse_int(raw)
+    if parsed.is_err() {
+        return fallback
+    }
+    let value = parsed.unwrap_or(fallback)
+    if value < 1 {
+        return fallback
+    }
+    return value
+}
+
 fn main() {
     let data_dir = configured_data_dir()
     let port = configured_port()
@@ -6182,16 +7581,51 @@ fn main() {
         mail: [mail_config],
         base_url: [base_url],
         email_tokens: [],
+        tokens_path: [data_dir + "/tokens.json"],
+        mailq_path: [data_dir + "/mailq.json"],
+        audit_path: [data_dir + "/audit.jsonl"],
+        mail_retry_base_ms: [
+            configured_int_flag("--mail-retry-base-ms", "VELITH_MAIL_RETRY_BASE_MS", 60000),
+        ],
+        mail_max_attempts: [
+            configured_int_flag("--mail-max-attempts", "VELITH_MAIL_MAX_ATTEMPTS", 5),
+        ],
+        mail_max_jobs: [configured_int_flag("--mail-max-jobs", "VELITH_MAIL_MAX_JOBS", 200)],
+        mail_max_bytes: [configured_int_flag("--mail-max-bytes", "VELITH_MAIL_MAX_BYTES", 2000000)],
+        audit_max_bytes: [
+            configured_int_flag("--audit-max-bytes", "VELITH_AUDIT_MAX_BYTES", 1048576),
+        ],
+        mail_tick_ms: [configured_int_flag("--mail-tick-ms", "VELITH_MAIL_TICK_MS", 1000)],
     }
     load_state(state)
     load_accounts(state)
     migrate_totp_secrets(state)
     init_sessions(state)
+    init_tokens(state)
+    let queued_jobs = mailq_view(state)
+    var queued_pending = 0
+    var queued_failed = 0
+    var qj = 0
+    while qj < len(queued_jobs) {
+        if queued_jobs[qj].status == "failed" {
+            queued_failed = queued_failed + 1
+        } else {
+            queued_pending = queued_pending + 1
+        }
+        qj = qj + 1
+    }
+    print(
+        "chat server: mail queue pending=" + from_int(queued_pending) + " failed=" +
+            from_int(queued_failed),
+    )
     print(
         "chat server: mail transport=" + state.mail[0].transport + " totp secrets encrypted at rest",
     )
     fn on_socket(conn: http::WsConn) {
         chat_dispatch(conn, state)
+    }
+    fn mail_tick() {
+        let ignored = mailq_flush(state)
     }
     fn index(request: http::Request) -> http::Response {
         return finish_http(state, request, index_response(request, state))
@@ -6213,6 +7647,12 @@ fn main() {
     }
     fn account_page_get(request: http::Request) -> http::Response {
         return finish_http(state, request, account_get(request, state))
+    }
+    fn account_sessions_page_get(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_sessions_get(request, state))
+    }
+    fn account_sessions_revoke_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, account_sessions_revoke_post(request, state))
     }
     fn account_password_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, account_password_post(request, state))
@@ -6277,6 +7717,18 @@ fn main() {
     fn admin_delete_message_submit(request: http::Request) -> http::Response {
         return finish_http(state, request, admin_delete_message_post(request, state))
     }
+    fn admin_audit_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_audit_get(request, state))
+    }
+    fn admin_mailq_page(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_mailq_get(request, state))
+    }
+    fn admin_2fa_reset_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_2fa_reset_post(request, state))
+    }
+    fn admin_role_submit(request: http::Request) -> http::Response {
+        return finish_http(state, request, admin_role_post(request, state))
+    }
     fn app_css_page(request: http::Request) -> http::Response {
         let css = http::with_header(
             http::response(200, app_css()),
@@ -6336,10 +7788,16 @@ fn main() {
         s.route("POST", "/account/2fa/disable", account_2fa_disable_submit)
         s.route("GET", "/login/2fa", login_2fa_page)
         s.route("POST", "/login/2fa", login_2fa_submit)
+        s.route("GET", "/account/sessions", account_sessions_page_get)
+        s.route("POST", "/account/sessions/revoke", account_sessions_revoke_submit)
         s.route("GET", "/admin", admin_page_get)
         s.route("POST", "/admin/ban", admin_ban_submit)
         s.route("POST", "/admin/unban", admin_unban_submit)
         s.route("POST", "/admin/messages/delete", admin_delete_message_submit)
+        s.route("GET", "/admin/audit", admin_audit_page)
+        s.route("GET", "/admin/mailq", admin_mailq_page)
+        s.route("POST", "/admin/2fa-reset", admin_2fa_reset_submit)
+        s.route("POST", "/admin/role", admin_role_submit)
         s.route("GET", "/app.css", app_css_page)
         s.route("GET", "/app.js", app_js_page)
         s.route("GET", "/favicon.ico", favicon_page)
@@ -6347,6 +7805,7 @@ fn main() {
         s.route("GET", "/healthz", healthz)
         s.route("*", "*", fallback)
         s.ws("/ws", on_socket)
+        s.on_tick(state.mail_tick_ms[0], mail_tick)
         print(
             "chat server listening on https://127.0.0.1:" + from_int(port) +
                 " (wss endpoint /ws, cert=" +
@@ -6389,10 +7848,16 @@ fn main() {
     s.route("POST", "/account/2fa/disable", account_2fa_disable_submit)
     s.route("GET", "/login/2fa", login_2fa_page)
     s.route("POST", "/login/2fa", login_2fa_submit)
+    s.route("GET", "/account/sessions", account_sessions_page_get)
+    s.route("POST", "/account/sessions/revoke", account_sessions_revoke_submit)
     s.route("GET", "/admin", admin_page_get)
     s.route("POST", "/admin/ban", admin_ban_submit)
     s.route("POST", "/admin/unban", admin_unban_submit)
     s.route("POST", "/admin/messages/delete", admin_delete_message_submit)
+    s.route("GET", "/admin/audit", admin_audit_page)
+    s.route("GET", "/admin/mailq", admin_mailq_page)
+    s.route("POST", "/admin/2fa-reset", admin_2fa_reset_submit)
+    s.route("POST", "/admin/role", admin_role_submit)
     s.route("GET", "/app.css", app_css_page)
     s.route("GET", "/app.js", app_js_page)
     s.route("GET", "/favicon.ico", favicon_page)
@@ -6400,6 +7865,7 @@ fn main() {
     s.route("GET", "/healthz", healthz)
     s.route("*", "*", fallback)
     s.ws("/ws", on_socket)
+    s.on_tick(state.mail_tick_ms[0], mail_tick)
     print(
         "chat server listening on http://127.0.0.1:" + from_int(port) + " (ws endpoint /ws, data=" +
             data_dir +
@@ -6450,7 +7916,7 @@ fn twofa_recovery_template() -> String {
 }
 
 fn admin_template() -> String {
-    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no audit trail yet, no role editing, no password reset and no email verification. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
+    return "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Admin · Velith Chat</title>\n<link rel=\"stylesheet\" href=\"/app.css\">\n</head>\n<body class=\"center\">\n<div class=\"card wide\">\n <div class=\"brand\">velith chat · admin</div>\n <h1>Admin</h1>\n <p class=\"msg-line\" id=\"msg\">@@MESSAGE@@</p>\n <p>Signed in as <b>@@ADMIN@@</b>. <a href=\"/\">Back to chat</a> · <a href=\"/account\">Account</a> · <a href=\"/admin/audit\">Audit log</a> · <a href=\"/admin/mailq\">Mail queue</a></p>\n <p class=\"note\">This page is only for accounts with the admin role. It says plainly what it can and cannot do.</p>\n <section>\n  <h2>What this page can and cannot do</h2>\n  <ul>\n   <li><b>Can:</b> ban or unban a username, revoke all sessions of a banned user, delete one message from room history, reset a user's two-factor authentication, change a user's role, and list accounts with role, created time and last seen.</li>\n   <li><b>Cannot:</b> there is no appeal flow, no password reset and no email verification. The audit log and mail queue are local files that whoever owns the server files can edit, so they are not tamper-evident. Two-factor authentication is available from the account page.</li>\n   <li><b>Ban effect:</b> a banned user cannot log in or open a WebSocket as that account; existing sessions are revoked. Unban lets the user log in again.</li>\n   <li><b>Delete message:</b> removes the message from live history and from chat-state.json. It cannot be undone.</li>\n  </ul>\n </section>\n <section>\n  <h2>Accounts</h2>\n  <ul class=\"admin-list\">@@ACCOUNTS@@</ul>\n </section>\n <section>\n  <h2>Recent messages</h2>\n  <div class=\"admin-list\">@@MESSAGES@@</div>\n </section>\n</div>\n</body>\n</html>\n"
 }
 
 fn message_template() -> String {

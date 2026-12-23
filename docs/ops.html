@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operations: tokens, mail queue, audit, sessions · Velith</title>
+  <meta name="description" content="Chat server operations in Velith v0.51.0: shared durable SHA-256 token store at tokens.json, durable mail queue mailq.json with exponential retry and permanent 5xx handling, append-only local audit.jsonl with rotation and /admin/audit, per-device /account/sessions with revoke, admin 2FA reset and role change, tests and honest limits.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to operations</a>
+
+  <header class="top">
+    <a class="brand" href="index.html" aria-label="Velith home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>ops</small>
+    </a>
+    <div class="top-right">
+      <a class="pill-btn wide-only" href="start.html">Start</a>
+      <a class="pill-btn wide-only" href="deploy.html">Deploy</a>
+      <a class="pill-btn wide-only" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only" href="chat.html">Chat app</a>
+      <a class="pill-btn wide-only" href="ws.html">WebSockets</a>
+      <a class="pill-btn wide-only" href="playground.html">Playground</a>
+      <button class="pill-btn" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <span class="dot" aria-hidden="true"></span><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Operations sections">
+      <nav aria-label="Operations sections">
+        <a class="rail-btn" href="#overview" aria-current="true"><span class="n" aria-hidden="true">01</span>Overview</a>
+        <a class="rail-btn" href="#tokens"><span class="n" aria-hidden="true">02</span>Shared token store</a>
+        <a class="rail-btn" href="#mailq"><span class="n" aria-hidden="true">03</span>Durable mail queue</a>
+        <a class="rail-btn" href="#audit"><span class="n" aria-hidden="true">04</span>Audit log</a>
+        <a class="rail-btn" href="#sessions"><span class="n" aria-hidden="true">05</span>Per-device sessions</a>
+        <a class="rail-btn" href="#admin"><span class="n" aria-hidden="true">06</span>Admin 2FA reset and roles</a>
+        <a class="rail-btn" href="#files"><span class="n" aria-hidden="true">07</span>Files and settings</a>
+        <a class="rail-btn" href="#protected"><span class="n" aria-hidden="true">08</span>Protected now vs not</a>
+        <a class="rail-btn" href="#tests"><span class="n" aria-hidden="true">09</span>Tests and numbers</a>
+        <a class="rail-btn" href="email.html"><span class="n" aria-hidden="true">10</span>Email and reset</a>
+        <a class="rail-btn" href="auth.html"><span class="n" aria-hidden="true">11</span>Accounts and auth</a>
+        <a class="rail-btn" href="deploy.html"><span class="n" aria-hidden="true">12</span>Deploy guide</a>
+      </nav>
+      <div class="rail-foot">
+        <code>std/http</code> <code>on_tick</code> worker hook, <code>std/io</code> locks and atomic rename, <code>std/smtp</code> typed transient/permanent errors, and the chat server's <code>tokens.json</code>, <code>mailq.json</code>, <code>audit.jsonl</code> and <code>sessions.json</code> files.<br>
+        Every data file is local and owned by the server process user. The audit log can be edited by whoever has the file, so it is not tamper-evident.<br>
+        <a href="email.html">Email and reset</a> · <a href="auth.html">Accounts and auth</a> · <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page" tabindex="-1">
+      <p class="kicker">Docs / Operations · v0.51.0</p>
+      <h1 class="display">Run it like a <em>service.</em></h1>
+      <p class="lede">v0.51 closes the remaining single-process gaps in the chat server: email tokens live in a shared file, outgoing mail survives a dead provider, security events are written to a local audit log, users can see and revoke their own devices, and an admin can reset a lost authenticator.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ops.mjs">scripts/test_ops.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/27-operations.md">spec chapter 27</a> · <a href="email.html">email docs</a> · <a href="auth.html">auth docs</a></p>
+
+      <section class="tool-card" id="overview" aria-labelledby="overview-title">
+        <div class="tool-head">
+          <span class="label" id="overview-title">Overview</span>
+          <span class="meta">what changed in v0.51.0</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Shared token store:</strong> verification and reset tokens are stored only as SHA-256 hashes in <code>&lt;data&gt;/tokens.json</code>, locked with <code>io::lock_file</code> and written with tmp + rename. Two processes see the same tokens; consuming a single-use token happens under the lock, so exactly one wins. Restarts keep pending links valid until expiry.</li>
+          <li><strong>Durable mail queue:</strong> signup, verification resend and password reset enqueue to <code>&lt;data&gt;/mailq.json</code>. A tick hook in the HTTP and HTTPS serve loops flushes due messages. Transient 4xx and connection errors back off exponentially (1 m, 5 m, 25 m, … by default; capped attempts); permanent 5xx replies are marked <code>failed</code> and never retried. A jobs and bytes cap keeps a broken provider from filling the disk. Logs never contain bodies or tokens.</li>
+          <li><strong>Audit log:</strong> append-only <code>&lt;data&gt;/audit.jsonl</code> with one JSON line per security event: signup, email verified, login success/failure with reason class, 2FA enrol/disable/failure, password reset requested/completed, password change, session revoked, ban, unban, account delete, message delete, admin 2FA reset and role change. It rotates to one <code>.1</code> file at a size limit and is shown (escaped, last 100) on admin-only <code>/admin/audit</code>.</li>
+          <li><strong>Per-device sessions:</strong> <code>/account/sessions</code> lists created time, last seen, user-agent family and whether the row is this session. Each row has a CSRF-protected revoke button; revoking also drops pending 2FA challenges for that account. "Log out everywhere" remains on the account page.</li>
+          <li><strong>Admin 2FA reset and role change:</strong> POST <code>/admin/2fa-reset</code> with a username clears TOTP enrolment and recovery codes and revokes that user's sessions. POST <code>/admin/role</code> changes a regular account between <code>user</code> and <code>admin</code>; accounts named with <code>--admin</code>/<code>--admin-file</code> stay fixed. Both require the admin role and CSRF, and both are audited.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="tokens" aria-labelledby="tokens-title">
+        <div class="tool-head">
+          <span class="label" id="tokens-title">Shared token store</span>
+          <span class="meta">tokens.json · locked, atomic, hashes only</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>File shape:</strong> <code>{"version":1,"tokens":[{"token_hash":"&lt;sha256 hex&gt;","kind":"verify|reset","username":"...","email":"...","expires_at":&lt;ms&gt;}]}</code>. Raw tokens never reach disk; logs show masked addresses only.</li>
+          <li><strong>Locking and durability:</strong> every issue, lookup, consume and revoke takes <code>tokens.json.lock</code> with a 2-second timeout, reads under the lock, prunes expired entries, caps the list at 512 (keeping those that expire last), and writes <code>tokens.json.tmp</code> then renames it over <code>tokens.json</code>.</li>
+          <li><strong>Single-use proof:</strong> <code>token_consume</code> finds the digest, removes it and saves before returning. A second process or a concurrent request gets <code>400</code>. Tests run two chat binaries on one data directory: A issues, B consumes, A gets 400, both read zero entries; a concurrent A/B POST has exactly one 200; a restart keeps the link valid until used.</li>
+          <li><strong>Honest limit:</strong> the lock serialises token operations, not the whole account flow. A reset link consumed just before an account save fails is gone; request a new link.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="mailq" aria-labelledby="mailq-title">
+        <div class="tool-head">
+          <span class="label" id="mailq-title">Durable mail queue</span>
+          <span class="meta">mailq.json · retry with backoff</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Enqueue:</strong> signup, resend and forgot/reset call <code>send_mail</code>, which writes a job to <code>mailq.json</code> under lock and then tries one flush. Each job stores <code>id, to, subject, body, created_at, attempts, next_attempt_at, status, last_error</code>. The queue defaults to 200 jobs and 2,000,000 bytes; a full queue logs one line without the body or recipient and drops the new message.</li>
+          <li><strong>Worker:</strong> <code>http::Server.on_tick(interval_ms, handler)</code> and the HTTPS server run a function from the existing poll loop. The chat server registers <code>mail_tick</code> (default every 1000 ms, <code>--mail-tick-ms</code>). A failed attempt logs only a masked recipient, attempt count and error category.</li>
+          <li><strong>Backoff:</strong> transient errors (SMTP 4xx and connection/read timeouts) reschedule after base × 5^(attempt−1): with the default 60,000 ms base that is 1 m, 5 m, 25 m, 125 m, then the fifth failure marks the job <code>failed</code>. <code>--mail-retry-base-ms</code> overrides the base for tests. Permanent replies (5xx) are marked <code>failed</code> immediately and skipped on later ticks.</li>
+          <li><strong>Restart:</strong> jobs live in <code>mailq.json</code> and are retried after a restart; <code>--mail-max-attempts</code>, <code>--mail-max-jobs</code> and <code>--mail-max-bytes</code> tune the limits. Messages are removed from the queue after delivery.</li>
+          <li><strong>Inspection:</strong> admin-only <code>/admin/mailq</code> shows pending/failed counts and each job with a masked recipient, subject (escaped), attempts, <code>next_attempt_at</code> and <code>last_error</code>. The queue file itself contains the message body because it must be sent later; protect the data directory.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="audit" aria-labelledby="audit-title">
+        <div class="tool-head">
+          <span class="label" id="audit-title">Audit log</span>
+          <span class="meta">audit.jsonl · local, not tamper-evident</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>One line per event:</strong> <code>{"ts":&lt;ms&gt;,"event":"login_failure","actor":"alice","target":"alice","detail":"reason=bad_password ip=..."}</code>. Events cover signup, email verified, email change requested, verification resent, login success, login failure (<code>bad_password</code>, <code>rate_limited</code>, <code>banned</code>, <code>bad_2fa_code</code>), 2FA enrol/disable/failure, password reset requested/completed, password change, session revoked, ban, unban, account delete, message delete, admin 2FA reset and role change.</li>
+          <li><strong>No secrets:</strong> passwords, raw tokens, message bodies, TOTP secrets and recovery codes are never written to the audit file. Email addresses in details are masked (<code>a***@example.com</code>); actor and target are usernames or admin usernames.</li>
+          <li><strong>Rotation:</strong> writes take <code>audit.jsonl.lock</code> and append. When the file reaches <code>--audit-max-bytes</code> (default 1,048,576), it is renamed to <code>audit.jsonl.1</code> (replacing any older <code>.1</code>) and a new file starts. There is never a <code>.2</code>.</li>
+          <li><strong>Admin page:</strong> <code>/admin/audit</code> requires an admin session, renders the last 100 events with every field escaped, and says plainly that the log is local and editable by whoever has the file, so it is not tamper-evident. It is not stored inside <code>users.json</code>.</li>
+          <li><strong>Honest limit:</strong> a local append-only JSONL file is a record, not a proof. The server owner, root, or anyone who can write the data directory can edit or delete lines. Ship logs to a separate host if you need stronger evidence.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="sessions" aria-labelledby="sessions-title">
+        <div class="tool-head">
+          <span class="label" id="sessions-title">Per-device sessions</span>
+          <span class="meta">/account/sessions · CSRF revoke</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Session records:</strong> <code>sessions.json</code> session entries now include <code>user_agent</code>, a small family label (Firefox, Chrome, Edge, Safari, curl, Python, Node, other, unknown) derived from the request User-Agent. Only the family label is stored, not the full header.</li>
+          <li><strong>Listing:</strong> signed-in users open <code>/account/sessions</code> (also linked from <code>/account</code>) and see each active session's created time, last seen time, device family and a <strong>this session</strong> marker.</li>
+          <li><strong>Revoke:</strong> each row posts <code>session_id</code> (the stored SHA-256 session hash) and the session CSRF token to <code>/account/sessions/revoke</code>. The server removes that session only when it belongs to the signed-in account, also removes pending 2FA challenge sessions for that account, writes <code>session_revoked</code> to the audit log and logs a short id. Revoking the current session clears its cookie and redirects to <code>/login</code>; a missing or wrong CSRF token gets 403.</li>
+          <li><strong>Log out everywhere:</strong> the existing <code>POST /account/logout-all</code> remains and now also drops pending 2FA challenges; it is audited too.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="admin" aria-labelledby="admin-title">
+        <div class="tool-head">
+          <span class="label" id="admin-title">Admin 2FA reset and role change</span>
+          <span class="meta">admin role + CSRF + audit</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong>Reset 2FA:</strong> <code>POST /admin/2fa-reset</code> with <code>username</code> clears <code>totp_enabled</code>, <code>totp_secret</code>, <code>totp_pending</code>, <code>totp_last_step</code> and <code>recovery_hashes</code>, revokes all sessions and pending 2FA challenges for that user, writes <code>admin_2fa_reset</code> to the audit log and returns to <code>/admin</code>. This is the recovery path when the authenticator or <code>&lt;data&gt;/totp.key</code> is lost.</li>
+          <li><strong>Role change:</strong> <code>POST /admin/role</code> with <code>username</code> and <code>role=admin|user</code> updates a regular account's role and writes <code>role_change</code> with old and new role. You cannot change your own role from this form, and accounts listed with <code>--admin</code>/<code>--admin-file</code> stay fixed so the operator's CLI list cannot be bypassed.</li>
+          <li><strong>Checks:</strong> both routes require an admin session and the session CSRF token; non-admins and missing CSRF get 403. Both buttons are on <code>/admin</code> next to each account.</li>
+        </ul>
+      </section>
+
+      <section class="tool-card" id="files" aria-labelledby="files-title">
+        <div class="tool-head">
+          <span class="label" id="files-title">Files and settings</span>
+          <span class="meta">data directory and flags</span>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>File / setting</th><th>Purpose</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/tokens.json</code></td><td data-label="Purpose">Shared verification and reset tokens</td><td data-label="Notes">Locked, atomic, SHA-256 hashes only, pruned and capped at 512 on load</td></tr>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/mailq.json</code></td><td data-label="Purpose">Durable outgoing mail queue</td><td data-label="Notes">Locked, atomic, stores bodies for delivery; default cap 200 jobs / 2,000,000 bytes</td></tr>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/audit.jsonl</code> + <code>.1</code></td><td data-label="Purpose">Local security event log</td><td data-label="Notes">Append-only JSONL under lock; one <code>.1</code> file; local and editable, not tamper-evident</td></tr>
+              <tr><td data-label="File / setting"><code>&lt;data&gt;/sessions.json</code></td><td data-label="Purpose">Sessions and pending 2FA challenges</td><td data-label="Notes">Adds <code>user_agent</code> family labels; per-device revoke drops pending challenges</td></tr>
+              <tr><td data-label="File / setting"><code>--mail-retry-base-ms</code> / <code>VELITH_MAIL_RETRY_BASE_MS</code></td><td data-label="Purpose">Base retry delay</td><td data-label="Notes">Default 60000; backoff 1 m, 5 m, 25 m, 125 m</td></tr>
+              <tr><td data-label="File / setting"><code>--mail-max-attempts</code> / <code>VELITH_MAIL_MAX_ATTEMPTS</code></td><td data-label="Purpose">Attempt cap before a transient job becomes failed</td><td data-label="Notes">Default 5</td></tr>
+              <tr><td data-label="File / setting"><code>--mail-max-jobs</code>, <code>--mail-max-bytes</code></td><td data-label="Purpose">Queue size caps</td><td data-label="Notes">Default 200 jobs and 2,000,000 bytes</td></tr>
+              <tr><td data-label="File / setting"><code>--mail-tick-ms</code> / <code>VELITH_MAIL_TICK_MS</code></td><td data-label="Purpose">Queue worker tick interval</td><td data-label="Notes">Default 1000 ms in the serve loop</td></tr>
+              <tr><td data-label="File / setting"><code>--audit-max-bytes</code> / <code>VELITH_AUDIT_MAX_BYTES</code></td><td data-label="Purpose">Audit rotation size</td><td data-label="Notes">Default 1048576 bytes; rotates to <code>audit.jsonl.1</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="tool-card" id="protected" aria-labelledby="protected-title">
+        <div class="tool-head">
+          <span class="label" id="protected-title">Protected now vs not</span>
+          <span class="meta">honest table · stacks at 390 px</span>
+        </div>
+        <div class="table-wrap" tabindex="0">
+          <table class="stack-mobile">
+            <thead><tr><th>Area</th><th>Protected now (v0.51.0)</th><th>Still not</th></tr></thead>
+            <tbody>
+              <tr><td data-label="Area"><strong>Shared tokens</strong></td><td data-label="Protected now (v0.51.0)">Verification and reset tokens shared by every process on the same data directory through locked, atomic <code>tokens.json</code>; SHA-256 hashes only; expired entries pruned and store capped on load; single use under lock gives exactly one winner; links survive a restart until expiry; masked logs.</td><td data-label="Still not">Anyone who controls the mailbox can reset the password; no token cleanup daemon beyond load/writes; no per-account session bound to reset tokens beyond the account and email checks.</td></tr>
+              <tr><td data-label="Area"><strong>Mail delivery</strong></td><td data-label="Protected now (v0.51.0)">Durable locked <code>mailq.json</code> with exponential retry for transient 4xx and connection errors, permanent 5xx marked failed and not retried, capped attempts and size caps, retry across restart from the serve-loop tick, masked error logs, admin-only <code>/admin/mailq</code> inspection with masked recipients.</td><td data-label="Still not">No bounce handling or incoming mail; no DKIM/SPF/DMARC setup; no queue sharding/priority; one failed attempt holds the queue lock during SMTP I/O; queue file stores bodies, so protect the data directory; a dropped message over the cap is not retried.</td></tr>
+              <tr><td data-label="Area"><strong>Audit trail</strong></td><td data-label="Protected now (v0.51.0)">Append-only <code>audit.jsonl</code> with timestamp, event, actor, target and short detail for signup, verification, login success/failure reason, 2FA, password reset/change, session revoke, ban, unban, account delete, message delete, admin 2FA reset and role change; no passwords, tokens, TOTP secrets or message bodies; single <code>.1</code> rotation; escaped admin-only <code>/admin/audit</code>.</td><td data-label="Still not">The log is local and can be edited by whoever has the file, so it is <strong>not tamper-evident</strong>; no remote shipping, signing, alerting or retention policy; log lines are best effort if the disk is full.</td></tr>
+              <tr><td data-label="Area"><strong>Sessions and admin</strong></td><td data-label="Protected now (v0.51.0)">Per-device <code>/account/sessions</code> with created, last seen, UA family and this-session marker; CSRF-protected revoke removes that account's session and pending 2FA challenges; logout everywhere; admin-only CSRF-protected <code>/admin/2fa-reset</code> clears TOTP and recovery codes and revokes sessions; admin role change for regular accounts.</td><td data-label="Still not">No passkeys/WebAuthn, no remember-device option, no session naming or location/geolocation; UA family is a rough hint and can be spoofed; configured <code>--admin</code> accounts cannot be demoted from the web page; no appeal flow or bulk moderation.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="app-hint">Honest limits that remain: the audit log is local and not tamper-evident; the mail queue is a single local file and the queue lock is held during SMTP I/O; configured admins stay fixed; and losing the TOTP key is recoverable only through an admin 2FA reset.</p>
+      </section>
+
+      <section class="tool-card" id="tests" aria-labelledby="tests-title">
+        <div class="tool-head">
+          <span class="label" id="tests-title">Tests and measured numbers</span>
+          <span class="meta">v0.51.0 sweep</span>
+        </div>
+        <ul class="app-notes">
+          <li><strong><code>npm --prefix compiler run test:ops</code> — 122 checks.</strong> Two chat binaries on one data directory prove shared tokens: A issues, B consumes, A gets 400, both see zero entries; restart keeps a pending link; concurrent A/B consume has exactly one 200; seeded 520 live + 1 expired token file is pruned and capped to 512 on load. A local controllable SMTP server returns 451, then accepts, proving retry delivery; with the server failing, a queued message survives stop/restart and is delivered after restart; permanent 550 is marked failed and never retried; the job cap drops overflow and logs it; admin <code>/admin/mailq</code> shows counts, masked recipients and last error and is admin-only. Audit: all listed events present, no passwords/tokens/bodies/full emails, admin-only escaped <code>/admin/audit</code> with a local/not-tamper-evident note. Sessions: three devices listed with families, current marker, CSRF revoke, pending 2FA dropped with revoke, password change and reset revoke others. Admin 2FA reset clears TOTP/recovery and revokes sessions; promoted user opens <code>/admin</code>; ban/unban/delete/account delete work. Rotation leaves only <code>audit.jsonl</code> and <code>audit.jsonl.1</code>. Captured summary: <code>ops: 122 checks; shared tokens, durable mail queue retry/restart/5xx/cap, audit log + admin page, per-device sessions + pending drop, admin 2FA reset + role change</code>.</li>
+          <li><strong>Existing suites:</strong> <code>test:email</code> 83 checks, <code>test:2fa</code> 74 checks, <code>test:auth</code> 205 checks, <code>test:security</code> 271 checks, <code>test:persist</code> 42 checks, <code>test:ws</code> 51 checks. TypeScript suite, <code>check_site</code>, <code>check_demos</code>, formatter, linter and <code>tsc</code> run for the release; final numbers are in CHANGELOG and PROGRESS.</li>
+          <li><strong>Table checks:</strong> this page's two <code>stack-mobile</code> tables label every cell and were checked at 390 px with <code>scrollWidth === clientWidth</code>; cards stack instead of squeezing columns.</li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        <span>velith docs · prose that runs</span>
+        <span><a href="email.html">Email and reset</a> · <a href="auth.html">Accounts and auth</a> · <a href="deploy.html">Deploy guide</a> · <a href="chat.html">Chat app</a> · <a href="ws.html">WebSockets</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

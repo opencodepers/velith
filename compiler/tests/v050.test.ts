@@ -68,7 +68,8 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     "email_tokens",
     "token_digest",
     "token_issue",
-    "token_lookup",
+    "token_find",
+    "token_consume",
     "mask_email",
     "send_mail",
     "smtp::smtp_send",
@@ -91,7 +92,7 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     "chat: password reset requested for unknown username",
     "chat: password reset completed user=",
     "chat: email change verification sent to ",
-    "chat: mail send failed to ",
+    "chat: mail queue permanently failed to ",
     "chat: migrated ",
     "forgot-ip:",
     "forgot-user:",
@@ -135,17 +136,18 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     "losing the TOTP key locks out 2FA",
     "no bounce handling",
     "DKIM or SPF advice beyond",
-    "No queue or retry daemon",
-    "Single-process",
+    "not tamper-evident",
+    "tokens.json",
+    "mailq.json",
     "stack-mobile",
     'data-label="Area"',
-    'data-label="Protected now (v0.50.0)"',
+    'data-label="Protected now (v0.51.0)"',
     'data-label="Still not"',
     "57 checks",
     "83 checks",
     "74 checks",
     "spec chapter 26",
-    "v0.50.0",
+    "v0.51.0",
   ]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
@@ -159,17 +161,17 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
   }
   const authPage = read("docs/auth.html");
   for (const needle of [
-    'data-label="Protected now (v0.50.0)"',
+    'data-label="Protected now (v0.51.0)"',
     "no bounce handling",
     "no DKIM/SPF advice beyond a note",
-    "no queue or retry daemon",
+    "not tamper-evident",
     "single-process",
     "losing the TOTP key locks out 2FA",
     "email verification",
     "encrypted at rest",
     "spec chapter 26",
     "email.html",
-    "v0.50.0",
+    "v0.51.0",
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
@@ -206,8 +208,8 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
     "losing the key",
     "No bounce handling",
     "No DKIM or SPF advice beyond a note",
-    "No queue or retry daemon",
-    "Single-process token store",
+    "Queue and shared token store (updated in v0.51.0)",
+    "see chapter 27",
     "57",
     "83",
     "74",
@@ -221,16 +223,16 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
 
   // Tests and release wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.50.0");
+  assert.equal(pkg.version, "0.51.0");
   assert.equal(pkg.scripts["test:smtp"], "node ../scripts/test_smtp.mjs");
   assert.equal(pkg.scripts["test:email"], "node ../scripts/test_email.mjs");
   for (const s of ["test_smtp.mjs", "test_email.mjs", "test_2fa.mjs"]) {
     assert.ok(pkg.scripts.test.includes(s), `npm test includes ${s}`);
   }
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.50.0"'), "driver VERSION is 0.50.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.50.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.50.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.50.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.51.0"'), "driver VERSION is 0.51.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.51.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.51.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.51.0"));
   for (const script of ["scripts/test_smtp.mjs", "scripts/test_email.mjs"]) {
     const text = read(script);
     for (const needle of ["signup", "verify", "reset"]) {
@@ -244,16 +246,16 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
   }
 
   // History and docs snapshots.
-  assert.ok(read("CHANGELOG.md").includes("## [0.50.0] - 2026-12-22"), "CHANGELOG has 0.50.0");
+  assert.ok(read("CHANGELOG.md").includes("## [0.50.0] - 2026-12-22"), "CHANGELOG has 0.51.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.49.0] - 2026-12-22"), "CHANGELOG keeps 0.49.0");
-  assert.ok(read("README.md").includes("v0.50.0"), "README is v0.50.0");
+  assert.ok(read("README.md").includes("v0.51.0"), "README is v0.51.0");
   assert.ok(read("TASKS.md").includes("v0.50.0 Email accounts, std/smtp and encrypted TOTP secrets"), "TASKS records v0.50 work");
-  assert.ok(read("TASKS.md").includes("Release v0.50.0"), "TASKS records Release v0.50.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-22 (v0.50.0)"), "PROGRESS is v0.50.0");
+  assert.ok(read("TASKS.md").includes("Release v0.51.0"), "TASKS records Release v0.51.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.51.0)"), "PROGRESS is v0.51.0");
   assert.ok(read("PROGRESS.md").includes("v0.50.0: Email accounts, std/smtp and encrypted TOTP secrets"), "PROGRESS records v0.50 work");
   for (const d of ["D-0076", "D-0077", "D-0078"]) {
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
-  assert.ok(read("docs/built-data.js").includes("0.50.0"), "built-data version is 0.50.0");
-  assert.ok(read("docs/start.html").includes("v0.50.0"), "start page is v0.50.0");
+  assert.ok(read("docs/built-data.js").includes("0.51.0"), "built-data version is 0.51.0");
+  assert.ok(read("docs/start.html").includes("v0.51.0"), "start page is v0.51.0");
 });

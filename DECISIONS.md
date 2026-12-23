@@ -3269,3 +3269,97 @@ Date: 2026-12-22. Status: accepted.
 Reason: a stolen `users.json` alone must not reveal TOTP secrets, while local
 backup and rotation must stay understandable without a KMS.
 
+## D-0079: Shared durable email token store in tokens.json
+
+Date: 2026-12-23. Status: accepted.
+
+- Verification and reset tokens move from `ChatState.email_tokens` (process
+  memory) to `<data>/tokens.json`, locked with `io::lock_file` and written
+  atomically tmp + rename like users, sessions and rate limits. Only SHA-256
+  hex digests are stored; expired entries are pruned on load/writes and the
+  store is capped at 512 entries (keeping those that expire last).
+- `token_issue` and `token_revoke` operate under the lock. `token_find` is the
+  non-consuming lookup for GET pages and validation. `token_consume` removes
+  the token and saves under one held lock, so two processes or concurrent
+  requests cannot both win; the loser gets 400 and no account change.
+- Startup `init_tokens` prunes and rewrites the file and logs only the count.
+  Pending links survive restart until expiry. Two-process tests prove issue in
+  A, consume in B, 400 in A, both seeing it gone, concurrent single win, and
+  seeded prune/cap.
+
+Reason: links that vanish on restart or work in only one of two processes are
+not safe for a real service; hashes-only in a locked local file keeps the
+existing threat model without adding a database.
+
+## D-0080: Durable outgoing mail queue and serve-loop tick hook
+
+Date: 2026-12-23. Status: accepted.
+
+- `<data>/mailq.json` stores outgoing jobs under `mailq.json.lock` with atomic
+  tmp + rename; fields `id, to, subject, body, created_at, attempts,
+  next_attempt_at, status, last_error`. Signup, resend, forgot/reset and email
+  change enqueue and try one flush. Defaults cap the queue at 200 jobs and
+  2,000,000 bytes; overflow is dropped and logged without body, recipient or
+  token.
+- `http::Server` and `http::HttpsServer` gain `on_tick(interval_ms, handler)`
+  called from the existing poll loop with per-tick last-run state. The chat
+  server registers `mail_tick` (default 1000 ms) to flush due jobs; no thread
+  or new dependency is added.
+- Transient errors (SMTP 4xx and connection/read timeouts) reschedule with
+  base × 5^(attempt-1) using `--mail-retry-base-ms` default 60000 (1 m, 5 m,
+  25 m, 125 m), capped at `--mail-max-attempts` default 5 where the job becomes
+  `failed`. Permanent 5xx and other non-transient errors are marked `failed`
+  immediately and skipped. Logs contain masked recipients, subjects, attempts
+  and error text only, never bodies or tokens. Admin-only `/admin/mailq` shows
+  counts and per-job masked recipient, escaped subject, attempts,
+  next_attempt_at and last_error.
+
+Reason: a brief provider outage must not lose signup or reset mail, and a
+broken provider must not fill the disk or flood logs.
+
+## D-0081: Local append-only audit log and admin audit page
+
+Date: 2026-12-23. Status: accepted.
+
+- `<data>/audit.jsonl` gets one JSON line per security event with `ts, event,
+  actor, target, detail`; writes lock `audit.jsonl.lock` and append. When the
+  file reaches `--audit-max-bytes` (default 1,048,576) it rotates to a single
+  `audit.jsonl.1` (older `.1` is replaced); no `.2`.
+- Events cover signup, email verified, email change requested, verification
+  resent, login success, login failure reason classes (`bad_password`,
+  `rate_limited`, `banned`, `bad_2fa_code`), 2FA enrol/disable/failure,
+  password reset requested/completed, password change, session revoked, ban,
+  unban, account delete, message delete, admin 2FA reset and role change.
+  Passwords, raw tokens, TOTP secrets, recovery codes and message bodies are
+  never written; emails in details are masked.
+- Admin-only `/admin/audit` renders the last 100 events with every field
+  escaped and states plainly that the log is local, editable by whoever has
+  the file, and not tamper-evident. It is kept out of `users.json`.
+
+Reason: operators need a readable record of security events, while the docs
+must not oversell a local file as proof against its owner.
+
+## D-0082: Per-device sessions, admin 2FA reset and role change
+
+Date: 2026-12-23. Status: accepted.
+
+- `auth::Session` and `sessions.json` add `user_agent`, storing only a short
+  family label from the request User-Agent. `/account/sessions` lists active
+  sessions for the signed-in account with created, last_seen, family and a
+  this-session marker; each row posts CSRF plus the stored hashed session id
+  to `/account/sessions/revoke`. Revoking removes only that account's session,
+  also drops pending 2FA guest challenges for the account, audits
+  `session_revoked`, and clears the cookie when the current session is
+  revoked. Logout everywhere and password change/reset also include pending
+  challenges.
+- `POST /admin/2fa-reset` (admin + CSRF) clears TOTP enrolment and recovery
+  codes, saves users.json, revokes that user's sessions and pending 2FA
+  challenges, audits `admin_2fa_reset`. `POST /admin/role` (admin + CSRF)
+  switches regular accounts between user and admin, refuses self-changes and
+  accounts listed via `--admin`/`--admin-file`, and audits `role_change`.
+  Both actions have buttons on `/admin`.
+
+Reason: users need to kick out a lost device, and a lost authenticator or
+totp.key must not lock an account out permanently; all such changes need an
+audit record.
+

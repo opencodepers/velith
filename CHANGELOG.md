@@ -7,6 +7,62 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-23
+
+Operations release for the chat server: shared durable tokens, a durable mail
+queue with retry, a local audit log with an admin page, per-device sessions,
+and admin 2FA reset and role change.
+
+### Added
+
+- Shared token store `<data>/tokens.json` guarded by `io::lock_file` with
+  atomic tmp + rename; SHA-256 hashes only; expired entries pruned and the
+  store capped at 512 on load/writes; `token_find` for lookups and
+  `token_consume` removing and saving under one lock so exactly one process
+  wins a single-use token; pending links survive restart until expiry.
+- Durable outgoing mail queue `<data>/mailq.json` with enqueue on signup,
+  resend, forgot/reset and email change; `http::Server`/`HttpsServer`
+  `on_tick(interval_ms, handler)` worker hook called from the existing poll
+  loop; exponential backoff for transient 4xx/connection errors (base 60 s:
+  1 m, 5 m, 25 m, 125 m; capped attempts), permanent 5xx marked failed and
+  never retried, queue job/byte caps, masked logs without bodies or tokens,
+  and admin-only `/admin/mailq` with counts and last error per message.
+- Append-only local audit log `<data>/audit.jsonl` (locked append, single
+  `.1` rotation at `--audit-max-bytes`) for signup, email verified, email
+  change requested, verification resent, login success, login failure with
+  reason class, 2FA enrol/disable/failure, password reset requested/completed,
+  password change, session revoked, ban, unban, account delete, message
+  delete, admin 2FA reset and role change; no passwords, raw tokens, TOTP
+  secrets, recovery codes or message bodies; admin-only escaped
+  `/admin/audit` showing the last 100 events and stating plainly that the log
+  is local, editable by the file owner, and not tamper-evident.
+- Per-device sessions: `auth::Session`/`sessions.json` add a `user_agent`
+  family label; `/account/sessions` lists created, last seen, device family
+  and this-session marker; CSRF-protected `/account/sessions/revoke` removes
+  the account's session and drops pending 2FA challenges; revoking the current
+  session clears its cookie; audited.
+- Admin `POST /admin/2fa-reset` (admin + CSRF) clears TOTP enrolment and
+  recovery codes, revokes the target's sessions and pending 2FA challenges and
+  is audited; `POST /admin/role` changes regular accounts between user and
+  admin (configured `--admin` accounts stay fixed), audited as `role_change`.
+- New `scripts/test_ops.mjs` (113 checks): two-process token issue/consume/
+  reuse/restart/concurrent winner/prune+cap; local flaky SMTP server proving
+  451 retry, restart delivery, permanent 550 failed and not retried, job cap
+  drop and admin mailq masking; audit events, no secrets, escaped admin page,
+  rotation to one `.1` file; session listing/revoke/pending 2FA drop; admin
+  2FA reset, role change, ban/unban/message delete/account delete.
+- New `docs/ops.html` rail page with two `stack-mobile` tables; `docs/auth.html`
+  and `docs/email.html` updated; spec chapter 27
+  (`docs/spec/27-operations.md` + mirror), spec READMEs, DECISIONS
+  D-0079..D-0082, PROGRESS, TASKS, README; `compiler/tests/v051.test.ts`.
+
+### Changed
+
+- `sessions.json` session entries now include `user_agent`; legacy rows
+  default to empty. `mailq.json` and `audit.jsonl` are new data files and are
+  not stored in `users.json`.
+- `npm test` runs `scripts/test_ops.mjs`; version 0.51.0.
+
 ## [0.50.0] - 2026-12-22
 
 ### Added

@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-22 (v0.50.0).
+Last update: 2026-12-23 (v0.51.0).
 
 ## Current phase
 
@@ -131,6 +131,42 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.51.0: Operations: shared tokens, mail queue, audit, sessions and admin reset
+
+- **Shared token store.** `ChatState.email_tokens` memory is replaced by
+  locked atomic `<data>/tokens.json` storing SHA-256 digests only, pruned on
+  load and capped at 512; `token_consume` removes and saves under one lock so
+  exactly one process wins; restarts keep links valid until expiry. Two-process
+  test covers issue/consume/reuse, restart, concurrent single win and seed
+  prune/cap.
+- **Mail queue and tick hook.** `http::Server`/`HttpsServer` gain
+  `on_tick(interval_ms, handler)` called from the existing poll loop. Signup,
+  resend, reset and email-change mail is enqueued in locked atomic
+  `<data>/mailq.json`; transient 4xx/connection errors back off 1 m, 5 m, 25 m,
+  125 m with capped attempts, permanent 5xx is marked failed and not retried,
+  jobs/bytes are capped, retry survives restart, logs never contain bodies or
+  tokens, and admin `/admin/mailq` shows counts and masked recipients.
+- **Audit log.** Append-only `<data>/audit.jsonl` (locked append, single `.1`
+  rotation at `--audit-max-bytes`) records signup, email verified, login
+  success/failure reason classes, 2FA enrol/disable/failure, password reset
+  requested/completed, password change, session revoked, ban, unban, account
+  delete, message delete, admin 2FA reset and role change. No passwords, raw
+  tokens, TOTP secrets or message bodies; emails masked. Admin-only escaped
+  `/admin/audit` shows the last 100 events and says plainly the log is local
+  and not tamper-evident.
+- **Sessions and admin.** `sessions.json` adds a UA family label;
+  `/account/sessions` lists created, last seen, family and this-session marker
+  with CSRF revoke that removes only the account's session and drops pending
+  2FA challenges; `/admin/2fa-reset` and `/admin/role` require admin + CSRF,
+  revoke or update as appropriate and are audited.
+- **Tests and docs.** `scripts/test_ops.mjs` (122 checks) with two chat
+  binaries, a local flaky SMTP server and real chat pages; `docs/ops.html`
+  rail page with two stack-mobile tables; `docs/auth.html` and
+  `docs/email.html` updated; spec chapter 27 + mirror, spec READMEs, DECISIONS
+  D-0079..D-0082, README, CHANGELOG, TASKS; version 0.51.0. Honest limits:
+  audit log local/editable and not tamper-evident; queue is one file with the
+  lock held during SMTP I/O and stores bodies; configured admins stay fixed.
 
 ### v0.50.0: Email accounts, std/smtp and encrypted TOTP secrets
 
