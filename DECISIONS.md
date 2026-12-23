@@ -3668,3 +3668,89 @@ Date: 2026-12-23. Status: accepted.
 Reason: admins need to recover an address after a mistaken bounce, and users
 need the exact records to publish without mistaking a local test for provider
 acceptance.
+
+
+## D-0099: RSA signing in std/sig with external key generation
+
+Date: 2026-12-23. Status: accepted.
+
+- `std/sig` adds `rsa_sign_pkcs1_v1_5` (SHA-256, SHA-384, SHA-512 digest info
+  prefixes), `rsa_sign_pss` and `rsa_sign_pss_salt` (SHA-256, salt 32), and
+  RSA `sign_dispatched` schemes. They use the existing Montgomery `mont_pow`.
+- Default PSS salt is deterministic (SHA-256 of a domain separator, `d`, `n`
+  and the message) because there is no native CSPRNG inside Wasm. Verification
+  accepts any valid 32-byte salt; this is a documented limit, not a claim of
+  randomized PSS.
+- Private keys parse from PKCS#8 and PKCS#1 `RSAPRIVATEKEY`; `p*q == n` and
+  the round trip `2^(d*e) mod n == 2` are checked. Keys under 2048 bits and
+  mismatched moduli are refused.
+- RSA key generation is deliberately not implemented in Velith. Keys come
+  from OpenSSL or another tool; `velith cert --key rsa` uses Node crypto for a
+  local certificate key only.
+
+Reason: RSA signing is the last primitive blocking RSA support in DKIM and
+certificates; reusing the verified Montgomery code keeps one arithmetic path,
+and refusing to add RSA key generation avoids claiming a keygen quality level
+the project cannot test.
+
+## D-0100: RSA DKIM key-type selection and verifier support
+
+Date: 2026-12-23. Status: accepted.
+
+- `dkim_key_from_pem` accepts Ed25519 or RSA keys. Signing chooses
+  `a=rsa-sha256` for RSA and `a=ed25519-sha256` otherwise (Ed25519 remains the
+  default and `velith dkim-key` still emits Ed25519 only). RSA signs the
+  canonical signing input with RSASSA-PKCS1-v1_5 SHA-256.
+- `dkim_verify_message` accepts `ed25519-sha256` and `rsa-sha256`; for RSA it
+  base64-decodes the `p=` value as SubjectPublicKeyInfo DER (modulus at least
+  2048 bits) and calls `sig::rsa_pkcs1_verify_sha256`.
+- `docs/email.html` Deliverability states RSA DKIM is supported, RSA key
+  generation is external and no real provider was tested. Honest limits
+  remain: no DNS lookups or SPF/DMARC checking, no BIMI, no ARC, no DMARC
+  report parsing.
+
+Reason: publishing an RSA key is what most receivers and DNS setups already
+have; selecting the algorithm from the key type avoids a new flag and keeps
+existing Ed25519 configs unchanged.
+
+## D-0101: RSA certificates and TLS server RSA-PSS CertificateVerify
+
+Date: 2026-12-23. Status: accepted.
+
+- `velith cert` accepts `--type rsa` and treats `--key rsa` (also `p256` or
+  `ed25519`) as a type alias when no `--type` is given. It generates a
+  2048-bit RSA key with exponent 65537 and signs the certificate with
+  sha256WithRSAEncryption.
+- `std/tls_server` accepts an RSA leaf, checks the private key against the
+  leaf SPKI (`n` and `e`), and signs CertificateVerify with RSA-PSS SHA-256
+  (0x0804). RSA PKCS#1 TLS schemes and client certificates remain
+  unsupported.
+- A real Velith HTTPS server with an RSA certificate is connected to and
+  accepted by a Node TLS 1.3 client; `scripts/test_tls_server.mjs` checks the
+  scheme and HTTP 200.
+
+Reason: RSA certificates are common with existing tooling and proxies; PSS
+SHA-256 is the RFC 8446-required RSA signature scheme for TLS 1.3 and avoids
+PKCS#1 v1.5 in the handshake.
+
+## D-0102: Stale-docs forbidden-phrase guard and honest current limits
+
+Date: 2026-12-23. Status: accepted.
+
+- `scripts/check_site.mjs` scans live `docs/*.html` and spec markdown in
+  `docs/spec` and `docs/docs/spec` for a short exact forbidden-phrase list:
+  the old SMTP-lock claim, the old no-DKIM-signing and no-suppression-list
+  claims, "no passkeys" (allowed only when the same line describes the Wasm
+  target), and "audit log is not tamper-evident" (allowed only when the same
+  line states the truncation caveat). Failures report the page and phrase.
+- Docs and spec pages were swept for claims made false by v0.52.0, v0.53.0,
+  v0.54.0 and v0.55.0 and rewritten to state the current limit instead of
+  deleting the sentence: queue lock released during SMTP I/O; local
+  suppression list exists; DKIM signs with Ed25519 or RSA; passkeys exist;
+  audit log is hash-chained against edits but not truncation; email-change
+  warning to the old address exists; RSA signing/certs exist with external
+  key generation.
+
+Reason: fixed limitations came back as stale claims on the live site; an
+exact phrase guard catches the same sentence returning without blocking
+normal prose.

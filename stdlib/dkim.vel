@@ -1,15 +1,18 @@
 // Velith standard library: DKIM signing and verification (v0.54).
 //
-// Pure Velith on C and Wasm. Supports only ed25519-sha256 (RFC 8463) with
-// relaxed/relaxed canonicalization (RFC 6376 section 3.4) and the simple
+// Pure Velith on C and Wasm. Signs with ed25519-sha256 (RFC 8463) or
+// rsa-sha256 (RFC 6376) selected from the private key type, and verifies both.
+// Canonicalization is relaxed/relaxed (RFC 6376 section 3.4) with the simple
 // header set from, to, subject, date, message-id and (when present)
-// content-type. It does not do DNS lookups, RSA, ARC, or attestation.
+// content-type. It does not do DNS lookups, ARC, or attestation.
 //
 // Signing input follows RFC 6376 section 3.7: each signed header canonicalized
 // and ending in CRLF, then the DKIM-Signature header with the b= value removed,
 // canonicalized, without a trailing CRLF. The SHA-256 digest of that input is
-// signed with the Ed25519 private seed (RFC 8463 section 3). The body hash is
-// base64(SHA-256(canonical body)); a relaxed empty body hashes the empty string.
+// signed with the Ed25519 private seed (RFC 8463 section 3), or the same input
+// bytes are signed with RSASSA-PKCS1-v1_5 SHA-256 for RSA keys. The body hash
+// is base64(SHA-256(canonical body)); a relaxed empty body hashes the empty
+// string.
 import std::crypto as c
 import std::sig as sig
 
@@ -21,7 +24,8 @@ struct DkimMessage {
 struct DkimKey {
     domain: String,
     selector: String,
-    seed: List<Int>,
+    kind: String,
+    key: sig::PrivateKey,
     public_key: List<Int>,
 }
 
@@ -245,8 +249,8 @@ fn dkim_join_headers(names: List<String>) -> String {
     return out
 }
 
-/// Parse a PKCS#8 Ed25519 key. Other key types (P-256, RSA) and bad PEM are
-/// rejected with clear errors; the private key is never logged.
+/// Parse a PKCS#8/PKCS#1 Ed25519 or RSA private key. Other key types (P-256)
+/// and bad PEM are rejected with clear errors; the private key is never logged.
 fn dkim_key_from_pem(pem: String) -> Result<DkimKey, String> {
     let parsed = sig::parse_private_key_pem(pem)
     if parsed.is_err() {
@@ -254,19 +258,21 @@ fn dkim_key_from_pem(pem: String) -> Result<DkimKey, String> {
             Result::Ok(_) => "",
             Result::Err(error) => error,
         }
-        return Result::Err("dkim: key file is not an Ed25519 private key: " + message)
+        return Result::Err("dkim: key file is not an Ed25519 or RSA private key: " + message)
     }
-    let key = parsed.unwrap_or(sig::PrivateKey { kind: "", bytes: [], public_key: [] })
-    if key.kind != "ed25519" {
+    let key = parsed.unwrap_or(
+        sig::PrivateKey { kind: "", bytes: [], public_key: [], rsa_n: [], rsa_e: [], rsa_d: [] },
+    )
+    if key.kind != "ed25519" && key.kind != "rsa" {
         return Result::Err(
-            "dkim: key file must hold an Ed25519 PKCS#8 private key, got " + key.kind,
+            "dkim: key file must hold an Ed25519 or RSA PKCS#8 private key, got " + key.kind,
         )
     }
-    if len(key.bytes) != 32 {
+    if key.kind == "ed25519" && len(key.bytes) != 32 {
         return Result::Err("dkim: Ed25519 private seed must be 32 bytes")
     }
     return Result::Ok(
-        DkimKey { domain: "", selector: "", seed: key.bytes, public_key: key.public_key },
+        DkimKey { domain: "", selector: "", kind: key.kind, key: key, public_key: key.public_key },
     )
 }
 
@@ -302,8 +308,10 @@ fn dkim_valid_name(text: String) -> Bool {
 }
 
 /// Sign a raw RFC 5322 message built by std/smtp. Returns the message with a
-/// DKIM-Signature header prepended. Refuses an empty domain/selector, invalid
-/// key material or a key that is not Ed25519.
+/// DKIM-Signature header prepended. Chooses a=ed25519-sha256 for Ed25519 keys
+/// (the default when a key file is Ed25519) or a=rsa-sha256 for RSA keys.
+/// Refuses an empty domain/selector, invalid key material or a key that is
+/// neither Ed25519 nor RSA.
 fn dkim_sign_message(
     message: String,
     domain: String,
@@ -328,7 +336,22 @@ fn dkim_sign_message(
         }
         return Result::Err(message_err)
     }
-    let key = key_res.unwrap_or(DkimKey { domain: "", selector: "", seed: [], public_key: [] })
+    let key = key_res.unwrap_or(
+        DkimKey {
+            domain: "",
+            selector: "",
+            kind: "",
+            key: sig::PrivateKey {
+                kind: "",
+                bytes: [],
+                public_key: [],
+                rsa_n: [],
+                rsa_e: [],
+                rsa_d: [],
+            },
+            public_key: [],
+        },
+    )
     let normalized = dkim_normalize_crlf(message)
     let parsed = dkim_split_message(normalized)
     let fields = parsed.headers
@@ -350,7 +373,11 @@ fn dkim_sign_message(
         }
         i = i + 1
     }
-    let base_value = "DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=" + clean_domain +
+    var alg = "ed25519-sha256"
+    if key.kind == "rsa" {
+        alg = "rsa-sha256"
+    }
+    let base_value = "DKIM-Signature: v=1; a=" + alg + "; c=relaxed/relaxed; d=" + clean_domain +
         "; s=" +
         clean_selector +
         "; h=" +
@@ -359,8 +386,14 @@ fn dkim_sign_message(
         bh +
         "; b="
     data = data + dkim_canon_header(base_value)
-    let digest = c::sha256(c::bytes_from_string(data))
-    let signed = sig::ed25519_sign(key.seed, digest)
+    let signed_bytes = c::bytes_from_string(data)
+    var signed: Result<List<Int>, String> = Result::Err("")
+    if key.kind == "rsa" {
+        signed = sig::rsa_sign_pkcs1_v1_5(key.key, signed_bytes, "sha256")
+    } else {
+        let digest = c::sha256(signed_bytes)
+        signed = sig::ed25519_sign(key.key.bytes, digest)
+    }
     if signed.is_err() {
         let message_err = match signed {
             Result::Ok(_) => "",
@@ -501,13 +534,19 @@ fn dkim_blank_b(field: String) -> String {
     return prefix
 }
 
+fn dkim_valid_rsa_key(parts: sig::RsaPublicParts) -> Bool {
+    return len(parts.n) >= 256 && len(parts.e) > 0
+}
+
 fn dkim_fail(reason: String, domain: String, selector: String) -> DkimVerifyResult {
     return DkimVerifyResult { ok: false, reason: reason, domain: domain, selector: selector }
 }
 
-/// Verify a raw message with a base64 Ed25519 public key (the 32-byte p= value
-/// from the DNS TXT record). Returns pass/fail and a readable reason. This is
-/// a pure function used by tests; the chat server does not expose a route.
+/// Verify a raw message with a base64 public key from the DNS TXT record:
+/// the bare 32-byte Ed25519 key for ed25519-sha256 (RFC 8463 p=), or the
+/// SubjectPublicKeyInfo DER for rsa-sha256 (RFC 6376 p=). Returns pass/fail
+/// and a readable reason. This is a pure function used by tests; the chat
+/// server does not expose a route.
 fn dkim_verify_message(message: String, public_key_b64: String) -> DkimVerifyResult {
     let parsed = dkim_split_message(message)
     let fields = parsed.headers
@@ -521,9 +560,9 @@ fn dkim_verify_message(message: String, public_key_b64: String) -> DkimVerifyRes
     if !tags.ok {
         return dkim_fail("bad_signature_header: DKIM-Signature is not a tag list", tags.d, tags.s)
     }
-    if tags.a != "ed25519-sha256" {
+    if tags.a != "ed25519-sha256" && tags.a != "rsa-sha256" {
         return dkim_fail(
-            "unsupported_algorithm: only ed25519-sha256 is supported, got " + tags.a,
+            "unsupported_algorithm: only ed25519-sha256 and rsa-sha256 are supported, got " + tags.a,
             tags.d,
             tags.s,
         )
@@ -550,7 +589,7 @@ fn dkim_verify_message(message: String, public_key_b64: String) -> DkimVerifyRes
         return dkim_fail("bad_key: public key is not valid base64", tags.d, tags.s)
     }
     let pubkey = pub_res.unwrap_or([])
-    if len(pubkey) != 32 {
+    if tags.a == "ed25519-sha256" && len(pubkey) != 32 {
         return dkim_fail("bad_key: Ed25519 public key must be 32 bytes", tags.d, tags.s)
     }
     let sig_res = c::base64_decode(dkim_strip_wsp(tags.b))
@@ -558,7 +597,7 @@ fn dkim_verify_message(message: String, public_key_b64: String) -> DkimVerifyRes
         return dkim_fail("bad_signature: signature is not valid base64", tags.d, tags.s)
     }
     let signature = sig_res.unwrap_or([])
-    if len(signature) != 64 {
+    if tags.a == "ed25519-sha256" && len(signature) != 64 {
         return dkim_fail("bad_signature: Ed25519 signature must be 64 bytes", tags.d, tags.s)
     }
     let h_parts = split(tags.h, ":")
@@ -577,8 +616,27 @@ fn dkim_verify_message(message: String, public_key_b64: String) -> DkimVerifyRes
         i = i + 1
     }
     data = data + dkim_canon_header(dkim_blank_b(fields[dkim_index]))
-    let digest = c::sha256(c::bytes_from_string(data))
-    let verified = sig::ed25519_verify(pubkey, digest, signature)
+    let signed_bytes = c::bytes_from_string(data)
+    var verified: Result<Bool, String> = Result::Ok(false)
+    if tags.a == "rsa-sha256" {
+        let parsed_pub = sig::rsa_public_key_from_spki_der(pubkey)
+        if parsed_pub.is_err() {
+            let key_err = match parsed_pub {
+                Result::Ok(_) => "",
+                Result::Err(error) => error,
+            }
+            return dkim_fail("bad_key: " + key_err, tags.d, tags.s)
+        }
+        let rsa_pub = parsed_pub.unwrap_or(sig::RsaPublicParts { n: [], e: [] })
+        if !dkim_valid_rsa_key(rsa_pub) {
+            return dkim_fail("bad_key: RSA public key is invalid", tags.d, tags.s)
+        }
+        let rsa_sig = sig::rsa_pkcs1_verify_sha256(rsa_pub.n, rsa_pub.e, signed_bytes, signature)
+        verified = rsa_sig
+    } else {
+        let digest = c::sha256(signed_bytes)
+        verified = sig::ed25519_verify(pubkey, digest, signature)
+    }
     if verified.is_err() {
         let message_err = match verified {
             Result::Ok(_) => "",

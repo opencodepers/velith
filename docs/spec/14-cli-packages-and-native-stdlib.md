@@ -6,7 +6,7 @@ This chapter covers `velith.toml` projects, `velith new` starter templates,
 `velith init`, project-mode
 `build`/`run`/`check`, local path dependencies, `std/io`, `std/json`,
 `std/json_file` (v0.23), `std/net` and `std/http` (v0.33, poll loop in v0.34),
-`std/crypto` (v0.35, TLS primitives in v0.36, SHA-512 in v0.38, SHA-384 in v0.39), `std/tls` (v0.37 TLS 1.3 handshake layer, v0.38 CertificateVerify input), `std/sig` (v0.38 signature verification, v0.39 RSA PKCS#1 SHA-384/512), `std/x509` (v0.39 DER, X.509 parsing, hostname/validity checks, chain verification and trust store), the `from_codepoint` built-in and the `examples/todo/`
+`std/crypto` (v0.35, TLS primitives in v0.36, SHA-512 in v0.38, SHA-384 in v0.39), `std/tls` (v0.37 TLS 1.3 handshake layer, v0.38 CertificateVerify input), `std/sig` (v0.38 signature verification, v0.39 RSA PKCS#1 SHA-384/512, v0.42 Ed25519/P-256 signing, v0.55 RSA signing), `std/x509` (v0.39 DER, X.509 parsing, hostname/validity checks, chain verification and trust store), the `from_codepoint` built-in and the `examples/todo/`
 CLI app. The registry,
 lockfile, package commands and dev dependencies are implemented in
 [08-package-manager.md](08-package-manager.md).
@@ -250,9 +250,12 @@ secure memory zeroing. `std/http` cannot do HTTPS.
 
 `import std::sig` loads `stdlib/sig.vel` with default alias `sig`. It imports
 `std::crypto` and has no native built-ins, network or time calls, so all
-functions run on C and Wasm. It is verification only (no signing), with
-little-endian base-2^16 big integers and Montgomery multiplication for odd
-moduli; correctness first, not constant-time, not for private-key operations.
+functions run on C and Wasm. It verifies and signs (Ed25519/P-256 since
+v0.42, RSA PKCS#1 v1.5 and PSS since v0.55), with little-endian base-2^16 big
+integers and Montgomery multiplication for odd moduli; correctness first, not
+constant-time, not side-channel hardened for private-key operations. RSA key
+generation is external (OpenSSL or another tool); keys under 2048 bits and
+mismatched moduli are refused.
 
 - Ed25519: `ed25519_verify(public_key, message, signature)` (RFC 8032
   5.1.7). Well-formed wrong signatures return `Ok(false)`; malformed lengths,
@@ -774,10 +777,12 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   and hand-built X.509 DER, not openssl. Not a CA, not ACME, not wildcard
   issuance.
 - `std/sig` signing/private keys: Ed25519 (RFC 8032), deterministic ECDSA
-  P-256 (RFC 6979, SHA-256), PKCS#8/SEC1 private-key parsing for Ed25519 and
-  EC P-256, clear errors for unknown curves/lengths/encrypted/RSA keys,
-  `private_key_matches_public`. RSA PKCS#1 v1.5 SHA-256 signing is not
-  implemented; RSA keys are refused.
+  P-256 (RFC 6979, SHA-256), RSA PKCS#1 v1.5 SHA-256/384/512 and RSA-PSS
+  SHA-256 salt 32 since v0.55, PKCS#8/SEC1/PKCS#1 private-key parsing for
+  Ed25519, EC P-256 and RSA, clear errors for unknown curves/lengths/encrypted
+  keys, keys under 2048 bits and mismatched RSA moduli,
+  `private_key_matches_public`. RSA key generation is external (OpenSSL or
+  another tool).
 - `std/tls_server` is native only: strict TLS 1.3 server over blocking
   `std/net` with ClientHello validation, X25519/P-256 key shares and
   HelloRetryRequest, suite 0x1301 only, offered/signable schemes only
@@ -794,8 +799,9 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   native-only call.
 - Tests: `scripts/test_tls_server.mjs` (`npm run test:httpsserver`, native
   only, in `npm test`, offline-safe, skips when Node TLS is unavailable)
-  passes 66 checks with real Node `tls.connect` clients against real Velith
-  TLS servers: P-256 and Ed25519 certs, SNI/ALPN, 200 over TLS, KeyUpdate,
+  passes 77 checks with real Node `tls.connect` clients against real Velith
+  TLS servers: P-256, Ed25519 and RSA (v0.55, RSA-PSS SHA-256 0x0804) certs,
+  SNI/ALPN, 200 over TLS, KeyUpdate,
   131072-byte body, 40000-byte POST echo, raw HRR, and forced failures
   (untrusted cert, wrong hostname, expired cert, key/cert mismatch, tampered
   Finished, unsupported ALPN, renegotiation injection, bad files), plus plain
@@ -809,8 +815,8 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   `docs/https-server.html` gives the exact three commands, per-OS local trust
   steps and what it is NOT (not public hosting, no ACME/Let's Encrypt, no
   client certs, no HTTP/2, no session resumption, no OCSP stapling, no
-  wildcard issuance, no RSA signing; self-signed means other machines do not
-  trust it). Certificate issuance is specified in
+  wildcard issuance; RSA certificates are supported since v0.55 with external
+  key generation; self-signed means other machines do not trust it). Certificate issuance is specified in
   [19-issuing-certificates.md](19-issuing-certificates.md).
 
 

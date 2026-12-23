@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.54.0).
+Last update: 2026-12-23 (v0.55.0).
 
 ## Current phase
 
@@ -132,6 +132,41 @@ version labels on every page.
 
 ## Done
 
+### v0.55.0: RSA signing, RSA DKIM/certificates and stale-docs guard
+
+- **RSA signing in std/sig.** `rsa_sign_pkcs1_v1_5` (SHA-256/384/512 digest
+  info prefixes) and `rsa_sign_pss` (SHA-256, salt 32, deterministic default
+  salt from key and message), wrappers, and `sign_dispatched` RSA schemes use
+  the existing Montgomery exponentiation. PEM parsing accepts PKCS#8 and
+  PKCS#1 `RSAPRIVATEKEY`, validates `p*q == n` and the RSA round trip, and
+  refuses keys under 2048 bits or with a mismatched modulus. RSA key
+  generation is not in Velith: use OpenSSL or another tool, or
+  `velith cert --key rsa` for a local certificate key.
+- **RSA DKIM.** `std/dkim` picks `a=rsa-sha256` when the configured key is
+  RSA and keeps `ed25519-sha256` as the default; the pure-Velith verifier
+  accepts rsa-sha256 with an SPKI DER `p=`. Deliverability docs say RSA is
+  supported, key generation is external and no real provider was tested.
+- **RSA certificates and TLS.** `velith cert --key rsa` (alias) or
+  `--type rsa` creates a 2048-bit RSA certificate and mode-600 key;
+  `std/tls_server` accepts it, checks the key against the leaf SPKI and signs
+  RSA-PSS SHA-256 CertificateVerify (0x0804). A real Node TLS 1.3 client
+  accepts the cert and gets a 200 over TLS.
+- **Stale docs fixed and guarded.** `ops.html`, `email.html`, `auth.html`,
+  `signatures.html`, `tls.html`, `crypto.html`, `https-server.html` and spec
+  chapters 19/24/25/26/27/28/30 were corrected to current limits. `check_site`
+  fails with page and phrase on a short exact forbidden-phrase list (the old
+  SMTP-lock and DKIM/suppression/passkey/audit-log absence claims; passkeys
+  and audit wording allowed only with the Wasm or truncation context).
+- **Tests and numbers.** `scripts/test_rsasign.mjs` 79 checks wired into
+  `npm test` and `test:rsasign`; `scripts/test_dkim.mjs` 140 checks;
+  `scripts/test_email.mjs` 92 checks; `scripts/test_tls_server.mjs` 77
+  checks; `scripts/test_sig.mjs` 321 checks; `check_site` 3060 checks; spec
+  chapter 31 + mirror; DECISIONS D-0099..D-0102; `compiler/tests/v055.test.ts`.
+  Honest limits: pure-Velith RSA is not side-channel hardened, PSS salt is
+  deterministic, RSA key generation is external, no real-provider send was
+  tested, audit chain has no remote anchor, no SMS recovery, single-process
+  chat, no HTTP/2.
+
 ### v0.54.0: DKIM signing, verifier, suppression and deliverability
 
 - **DKIM (ed25519-sha256).** Pure-Velith `std/dkim` signs outgoing chat mail
@@ -154,7 +189,7 @@ version labels on every page.
   no send against a real provider or real domain was tested.
 - Tests: `scripts/test_dkim.mjs` (124 checks) in `npm test`,
   `scripts/test_email.mjs` (89 checks), `compiler/tests/v054.test.ts`; spec
-  chapter 30 + mirror; DECISIONS D-0094..D-0098. Limits: no RSA DKIM, no
+  chapter 30 + mirror; DECISIONS D-0094..D-0098. Limits at v0.54: no RSA DKIM (superseded in v0.55: RSA DKIM is supported), no
   BIMI, no ARC, no DMARC report parsing, suppression local to one data
   directory, audit chain has no remote anchor.
 

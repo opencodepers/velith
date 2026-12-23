@@ -54,7 +54,7 @@ Usage:
   velith publish [--skip-tests]                   Run package tests, pack and publish to the registry
   velith search <term>                            Search the registry index
   velith info <name>                              Show registry package details
-  velith cert [self-signed] [--type p256|ed25519] Write a self-signed localhost cert and key
+  velith cert [self-signed] [--type p256|ed25519|rsa] Write a self-signed localhost cert and key (--key rsa is accepted as a type alias)
                 [--host <name>]... [--out <dir>] [--cert <path>] [--key <path>]
                 [--days <n>] [--force]             SANs: localhost, 127.0.0.1, ::1, --host
   velith --version                                Print the version
@@ -705,9 +705,16 @@ function runCert(opts: Options): number {
   if (opts.paths.length > 1 || (opts.paths.length === 1 && opts.paths[0] !== "self-signed")) {
     return fail(err("E0405", "`velith cert` takes only the optional word `self-signed`", pos(), 4, "for example `velith cert self-signed`"), null);
   }
-  const rawType = (opts.certType ?? "p256").toLowerCase();
-  if (rawType !== "p256" && rawType !== "ed25519") {
-    return fail(err("E0405", `unknown certificate key type \`${opts.certType}\``, pos(), 6, "use `p256` or `ed25519`"), null);
+  // Accept `--key rsa` (and p256/ed25519) as a key-type alias when no --type
+  // was given; otherwise --key stays the output key path.
+  let typeText = opts.certType;
+  if (typeText === undefined && (opts.keyPath === "rsa" || opts.keyPath === "p256" || opts.keyPath === "ed25519")) {
+    typeText = opts.keyPath;
+    opts.keyPath = undefined;
+  }
+  const rawType = (typeText ?? "p256").toLowerCase();
+  if (rawType !== "p256" && rawType !== "ed25519" && rawType !== "rsa") {
+    return fail(err("E0405", `unknown certificate key type \`${typeText}\``, pos(), 6, "use `p256`, `ed25519` or `rsa`"), null);
   }
   const keyType = rawType as CertKeyType;
   const days = opts.days ?? 30;

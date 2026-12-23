@@ -70,8 +70,9 @@ const ecPkcs8Pem = ecPair.privateKey.export({ type: "pkcs8", format: "pem" }).to
 const ecSec1Pem = ecPair.privateKey.export({ type: "sec1", format: "pem" }).toString();
 const ecRawPub = ecPair.publicKey.export({ type: "spki", format: "der" }).subarray(-65).toString("hex");
 const rsaPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const rsaPkcs8Der = rsaPair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
-const rsaPkcs1Pem = rsaPair.privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+const rsa1024Pair = generateKeyPairSync("rsa", { modulusLength: 1024 });
+const rsaPkcs8Der = rsa1024Pair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
+const rsaPkcs1Pem = rsa1024Pair.privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 const p384Pair = generateKeyPairSync("ec", { namedCurve: "secp384r1" });
 const p384Pkcs8Der = p384Pair.privateKey.export({ type: "pkcs8", format: "der" }).toString("hex");
 const edSeed1 = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
@@ -439,7 +440,7 @@ try {
     sign_p256_deterministic: "true",
     sign_p256_bad_scalar: "err:sig: P-256 private key scalar out of range",
     sign_p256_bad_digest: "err:sig: ECDSA digest must be 32 bytes (SHA-256)",
-    sign_rsa_err: "err:sig: RSA signing (scheme 2052) is not implemented in v0.42.0; use an Ed25519 or P-256 key",
+    sign_rsa_err: "err:sig: RSA-PSS scheme needs an RSA private key",
     sign_wrong_key_err: "err:sig: ecdsa_secp256r1_sha256 scheme needs a P-256 private key",
     sign_bad_scheme_err: "err:sig: unsupported signature scheme 1029",
     pk_ed_pkcs8_der: `ed25519:${edRawPub}`,
@@ -451,11 +452,11 @@ try {
     pk_ec_sign_verify: "true",
     pk_matches_own: "true",
     pk_matches_wrong: "false",
-    pk_rsa_pkcs8_err: "err:sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
-    pk_rsa_pkcs1_err: "err:sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
+    pk_rsa_pkcs8_err: "err:sig: RSA modulus must be at least 2048 bits",
+    pk_rsa_pkcs1_err: "err:sig: RSA modulus must be at least 2048 bits",
     pk_unknown_curve_err: "err:sig: unsupported EC curve (only prime256v1 / P-256 is supported)",
     pk_encrypted_err: "err:sig: encrypted private keys are not supported; provide an unencrypted PKCS#8 or EC key",
-    pk_no_block_err: "err:sig: no PEM private key block found (expected PRIVATE KEY or EC PRIVATE KEY)",
+    pk_no_block_err: "err:sig: no PEM private key block found (expected PRIVATE KEY, RSA PRIVATE KEY or EC PRIVATE KEY)",
     pk_truncated_err: "err:sig: private key is too short",
     pk_pkcs8_roundtrip: `p256:${ecRawPub}`,
   });

@@ -73,7 +73,7 @@ failure handling, Origin/Referer checks on POSTs, and fixed admin role UI.
   offline list is deliberately small; when the API is unreachable a rare
   breached password can pass.
 
-## Mail worker without the lock held during SMTP I/O
+## Mail worker without holding the queue lock during SMTP I/O
 
 - **Job schema:** `mailq.json` jobs add `lease_until: Int` and `smtp_code:
   Int`. A job can be `pending`, `inflight` or `failed`.
@@ -189,5 +189,5 @@ matching/absent-with-CSRF allowed. Existing suites keep their checks
 - Origin/Referer checks are defense in depth; a same-origin XSS bug can still
   read the CSRF token. Non-browser clients without either header are allowed
   with a valid token.
-- The audit log remains local and not tamper-evident. Configured `--admin`
+- The audit log remains local; a hash chain catches edits, but it is not tamper-evident against truncation of the tail. Configured `--admin`
   accounts are fixed by design. DKIM/SPF/DMARC are provider/DNS setup.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Email verification, password reset and change-email flow tests (v0.50).
+// Email verification, password reset, change-email and RSA DKIM mail tests (v0.55).
 // Runs the chat server with the file mail transport (no real mail account):
 // signup -> verify -> change email -> forgot -> reset -> login, plus
 // enumeration, CSRF, single-use tokens, shared rate limits, masked logs and
@@ -11,7 +11,8 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants as cryptoConstants, createHash, createPublicKey, generateKeyPairSync, verify as cryptoVerify } from "node:crypto";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 
@@ -368,7 +369,88 @@ try {
   check(allChunks.length >= 5 && allChunks.every((c) => c.includes("DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=example.com; s=velith;")), "every outgoing mail message in the cycle is DKIM signed");
   check(!readFileSync(path.join(dataDir, "audit.jsonl"), "utf8").includes("dkim_sign_failed"), "no DKIM failure audit entry in the normal cycle");
 
-  const summary = "email: " + checks + " checks; cycle signup 200 -> verify GET 200 -> verify POST 200 -> change email 200 -> forgot 200 -> reset GET 200 -> reset POST 200 -> login 303 with file transport; enumeration, CSRF, single-use tokens, rate limits, masked logs and mode-600 key verified";
+  // ---- RSA DKIM key in the mail suite: a=rsa-sha256 selected from key type ----
+  await killHard(server);
+  server = null;
+  const rsaDir = path.join(dir, "rsa");
+  const rsaMail = path.join(rsaDir, "mail.log");
+  const rsaPort = await freePort();
+  const rsaPair = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const rsaKey = path.join(dir, "rsa-dkim.pem");
+  writeFileSync(rsaKey, rsaPair.privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+  server = await startChat(
+    exe,
+    [
+      "--port", String(rsaPort), "--data", rsaDir, "--mail-transport", "file",
+      "--mail-file", rsaMail, "--base-url", "http://127.0.0.1:" + rsaPort, "--smtp-from", "no-reply@example.com",
+      "--allow-unverified-chat", "--dkim-key", rsaKey, "--dkim-domain", "example.com", "--dkim-selector", "velith",
+    ],
+    rsaPort,
+  );
+  const rsaBase = "http://127.0.0.1:" + rsaPort;
+  const rf = await getForm(rsaBase, "/signup", "198.51.100.140");
+  const rr = await postRaw(rsaBase, "/signup", formBody(rf.csrf, { username: "rsauser", email: "rsauser@example.com", password: "rsa mail pass 123" }), "198.51.100.140", rf.cookie);
+  check(rr.status === 200, "RSA mail signup accepted");
+  await waitFor(() => existsSync(rsaMail) && readFileSync(rsaMail, "utf8").includes("To: rsauser@example.com\r\n"), "RSA verification mail written");
+  const rsaMsg = readFileSync(rsaMail, "utf8").split("--- velith smtp file message ---").find((c) => c.includes("To: rsauser@example.com")) || "";
+  check(rsaMsg.includes("DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=velith; h=from:to:subject:date:message-id:content-type; bh="), "RSA DKIM key signs outgoing verification mail with a=rsa-sha256");
+  // Independent Node check of the RSA DKIM signature (relaxed/relaxed, simple header set).
+  const canonH = (field) => {
+    const colon = field.indexOf(":");
+    const name = field.slice(0, colon).trim().toLowerCase();
+    let out = "";
+    let pending = false;
+    for (const ch of field.slice(colon + 1)) {
+      if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+        if (ch === " " || ch === "\t") pending = true;
+      } else {
+        if (pending && out.length > 0) out += " ";
+        pending = false;
+        out += ch;
+      }
+    }
+    return name + ":" + out;
+  };
+  const canonB = (body) => {
+    const out = body.replace(/\r\n/g, "\n").replace(/\n/g, "\r\n").split("\r\n").map((l) => l.replace(/[ \t]+$/g, "").replace(/[ \t]+/g, " "));
+    while (out.length > 0 && out[out.length - 1] === "") out.pop();
+    return out.length === 0 ? "" : out.join("\r\n") + "\r\n";
+  };
+  const rsaClean = rsaMsg.replace(/^\n/, "");
+  const hp = rsaClean.indexOf("\r\n\r\n");
+  const hdrText = rsaClean.slice(0, hp);
+  const bodyText = rsaClean.slice(hp + 4);
+  const fields = [];
+  for (const line of hdrText.split("\r\n")) {
+    if (line.startsWith(" ") || line.startsWith("\t")) fields[fields.length - 1] += "\r\n" + line;
+    else fields.push(line);
+  }
+  const dk = fields.find((f) => f.toLowerCase().startsWith("dkim-signature:"));
+  const tags = {};
+  for (const part of dk.slice(dk.indexOf(":") + 1).split(";")) {
+    const eq = part.indexOf("=");
+    if (eq > 0) tags[part.slice(0, eq).trim().toLowerCase()] = part.slice(eq + 1).trim();
+  }
+  const bh = createHash("sha256").update(canonB(bodyText), "binary").digest("base64");
+  const used = new Set();
+  let signedData = "";
+  for (const want of tags.h.split(":")) {
+    for (let i = fields.length - 1; i >= 0; i--) {
+      if (used.has(i)) continue;
+      if (fields[i].slice(0, fields[i].indexOf(":")).trim().toLowerCase() === want) {
+        used.add(i);
+        signedData += canonH(fields[i]) + "\r\n";
+        break;
+      }
+    }
+  }
+  signedData += canonH(dk.slice(0, dk.lastIndexOf("b=") + 2));
+  const rsaOk = bh === tags.bh && cryptoVerify("sha256", Buffer.from(signedData, "binary"), { key: rsaPair.publicKey, padding: cryptoConstants.RSA_PKCS1_PADDING }, Buffer.from(tags.b, "base64"));
+  check(rsaOk === true, "independent Node crypto.verify accepts the RSA DKIM signature on verification mail");
+  await killHard(server);
+  server = null;
+
+  const summary = "email: " + checks + " checks; cycle signup 200 -> verify GET 200 -> verify POST 200 -> change email 200 -> forgot 200 -> reset GET 200 -> reset POST 200 -> login 303 with file transport; enumeration, CSRF, single-use tokens, rate limits, masked logs, mode-600 key and RSA DKIM mail verified";
   console.log(summary);
 } finally {
   if (server) await killHard(server);

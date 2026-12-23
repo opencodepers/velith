@@ -1,17 +1,21 @@
 # 30. DKIM signing, verifier and suppression list (v0.54.0)
 
-Status: implemented in v0.54.0. Decisions: D-0094, D-0095, D-0096, D-0097,
-D-0098. Code: `stdlib/dkim.vel`, `stdlib/smtp.vel`,
+Status: implemented in v0.54.0; RSA DKIM (`a=rsa-sha256`) added in v0.55.0
+(see chapter 31). Decisions: D-0094, D-0095, D-0096, D-0097, D-0098,
+D-0099, D-0100. Code: `stdlib/dkim.vel`, `stdlib/smtp.vel`,
 `examples/chat-server/main.vel`, `compiler/src/dkim_key.ts`,
 `compiler/src/cli.ts`, `scripts/test_dkim.mjs`.
 
 ## 30.1 DKIM signing (RFC 6376, RFC 8463)
 
 `stdlib/dkim.vel` is a pure-Velith module (native and Wasm; it imports only
-`std::crypto` and `std::sig`) that implements ed25519-sha256 DKIM with
-relaxed/relaxed canonicalization. RSA DKIM is not implemented. The only
-algorithm emitted or accepted is `a=ed25519-sha256`; selector and domain are
-validated DNS-like names.
+`std::crypto` and `std::sig`) that implements DKIM with relaxed/relaxed
+canonicalization. It signs with `a=ed25519-sha256` when the configured key is
+Ed25519 (the default) and with `a=rsa-sha256` when the configured key is RSA
+(v0.55); the verifier accepts both. Selector and domain are validated
+DNS-like names. Ed25519 keys come from `velith dkim-key`; RSA keys are
+generated externally with OpenSSL or another tool and loaded from PKCS#8 or
+PKCS#1 PEM.
 
 `dkim_sign_message(message, key_pem, domain, selector)` builds the signed
 message. `stdlib/smtp.vel` exposes `smtp_send_dkim(config, message, key_pem,
@@ -23,6 +27,7 @@ The signature header is one line prepended to the message:
 
 ```
 DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=<domain>; s=<selector>; h=from:to:subject:date:message-id; bh=<body hash>; b=<signature>
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=<domain>; s=<selector>; h=from:to:subject:date:message-id; bh=<body hash>; b=<signature>
 ```
 
 - Signed headers are always `from`, `to`, `subject`, `date`, `message-id`;
@@ -42,7 +47,10 @@ DKIM-Signature: v=1; a=ed25519-sha256; c=relaxed/relaxed; d=<domain>; s=<selecto
   followed by CRLF, then the canonical DKIM-Signature header with the `b=`
   value emptied and no trailing CRLF. The Ed25519 signature is
   `sig::ed25519_sign(seed, SHA-256(signing_input))`, so the verifier checks
-  the digest with `sig::ed25519_verify`. `b=` is the last tag.
+  the digest with `sig::ed25519_verify`. For RSA keys the same signing input
+  bytes are signed with `sig::rsa_sign_pkcs1_v1_5(key, input, "sha256")`
+  (RSASSA-PKCS1-v1_5 SHA-256, 256 bytes for a 2048-bit key). `b=` is the last
+  tag.
 
 ## 30.2 `velith dkim-key`
 
@@ -83,7 +91,9 @@ key path, mail is sent unsigned as before.
 `DkimVerifyResult { ok, reason, domain, selector }`. It is used only by the
 tests and is not exposed as a mail route. It reports `no_signature` for an
 unsigned message, `bad_format` for malformed tags or key material,
-`unsupported_algorithm` for anything other than ed25519-sha256, and
+`unsupported_algorithm` for anything other than ed25519-sha256 and rsa-sha256,
+`bad_key` when the `p=` base64 or RSA SubjectPublicKeyInfo DER is malformed,
+`bad_key` for a wrong-length Ed25519 key, and
 `bad_signature` with a reason when the body hash or Ed25519 signature does not
 verify. It accepts the bare 32-byte public key form printed by `dkim-key`.
 
@@ -130,7 +140,9 @@ removes only that local entry so the next send can try again.
 ## 30.7 Deliverability documentation
 
 `docs/email.html` has a Deliverability section that states what DKIM signs,
-gives exact DNS records to publish for DKIM (`v=DKIM1; k=ed25519; p=...`),
+gives exact DNS records to publish for DKIM (`v=DKIM1; k=ed25519; p=...` and
+for RSA `v=DKIM1; k=rsa; p=<base64 of SubjectPublicKeyInfo DER>` generated
+with OpenSSL or another tool),
 SPF (`v=spf1 include:... -all`) and DMARC (`_dmarc.example.com` at `p=none`
 then `p=quarantine`), the `velith dkim-key` command, and what receivers do
 when records are missing or fail. It carries an explicit UNVERIFIED note: no
@@ -139,14 +151,16 @@ local file transport and fake SMTP servers.
 
 ## 30.8 Tests and honest limits
 
-`scripts/test_dkim.mjs` (`npm run test:dkim`) has 124 checks and is part of
-`npm test`; `scripts/test_email.mjs` adds DKIM signed-cycle checks (89 checks
-total). `compiler/tests/v054.test.ts` checks source, docs, spec, decisions,
-changelog and wiring.
+`scripts/test_dkim.mjs` (`npm run test:dkim`) has 140 checks (including RSA
+signing/verification and wrong-key negatives) and is part of `npm test`;
+`scripts/test_email.mjs` adds Ed25519 and RSA DKIM signed-cycle checks (92
+checks total); `scripts/test_rsasign.mjs` covers the RSA primitives in
+chapter 31. `compiler/tests/v054.test.ts` and `v055.test.ts` check source,
+docs, spec, decisions, changelog and wiring.
 
-Limits that remain: no RSA DKIM (needs RSA signing, not implemented); no BIMI;
-no ARC; no DMARC aggregate or forensic report parsing; no DNS lookups or
-records published by Velith; the suppression list is local to one data
-directory and is not shared across servers; the audit hash chain is local and
-has no remote anchor, so tail truncation by the file owner is still possible.
-No real-provider or real-domain send has been tested (UNVERIFIED).
+Limits that remain: RSA DKIM key generation is external (no `velith dkim-key`
+for RSA); no BIMI; no ARC; no DMARC aggregate or forensic report parsing; no
+DNS lookups or records published by Velith; the suppression list is local to one data
+directory and is not shared across servers; the audit hash chain is
+local and has no remote anchor, so tail truncation by the file owner is still
+possible. No real-provider or real-domain send has been tested (UNVERIFIED).

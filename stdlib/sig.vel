@@ -7,7 +7,8 @@
 //   - ECDSA over P-256 (secp256r1) with SHA-256, DER or fixed r||s signatures
 //   - P-256 ECDH key agreement and public-key derivation
 //   - RSA-PSS with SHA-256 (MGF1-SHA-256, salt length 32)
-//   - RSASSA-PKCS1-v1_5 with SHA-256
+//   - RSASSA-PKCS1-v1_5 with SHA-256, SHA-384 and SHA-512
+//   - RSA-PSS and PKCS#1 v1.5 signing with RSA private keys (v0.55)
 //   - TLS 1.3 SignatureScheme dispatch for the five schemes in v0.38
 //
 // Big integers are little-endian lists of 16-bit limbs. Modular multiplication
@@ -215,6 +216,33 @@ fn bi_sub(a: List<Int>, b: List<Int>) -> List<Int> {
             borrow = 0
         }
         push(out, d)
+        i = i + 1
+    }
+    return bi_trim(out)
+}
+
+fn bi_mul(a: List<Int>, b: List<Int>) -> List<Int> {
+    let la = bi_eff_len(a)
+    let lb = bi_eff_len(b)
+    var out = sig_zero_list(la + lb + 2)
+    var i = 0
+    while i < la {
+        let ai = bi_limb(a, i)
+        var carry = 0
+        var j = 0
+        while j < lb {
+            let cur = bi_limb(out, i + j) + ai * bi_limb(b, j) + carry
+            sig_set_at(out, i + j, cur % 65536)
+            carry = cur / 65536
+            j = j + 1
+        }
+        var k = i + lb
+        while carry > 0 && k < len(out) {
+            let cur2 = bi_limb(out, k) + carry
+            sig_set_at(out, k, cur2 % 65536)
+            carry = cur2 / 65536
+            k = k + 1
+        }
         i = i + 1
     }
     return bi_trim(out)
@@ -1973,16 +2001,164 @@ fn verify_dispatched(
     return Result::Err("sig: unsupported TLS signature scheme")
 }
 
-// ---- Signing and private keys (v0.42) ----
-// Ed25519 (RFC 8032) and deterministic ECDSA P-256 (RFC 6979, SHA-256).
-// RSA PKCS#1/PSS signing is NOT implemented in v0.42; RSA private keys are
-// refused with a clear Err. Private keys are parsed from PKCS#8 or SEC1
-// ("EC PRIVATE KEY") PEM/DER. These operations are not constant-time and
-// must not be used where timing side channels matter.
+// ---- Signing and private keys (v0.42, RSA signing in v0.55) ----
+// Ed25519 (RFC 8032), deterministic ECDSA P-256 (RFC 6979, SHA-256) and RSA
+// signing (PKCS#1 v1.5 SHA-256/384/512, PSS SHA-256 salt 32). Private keys are
+// parsed from PKCS#8 or SEC1 ("EC PRIVATE KEY") or PKCS#1 ("RSA PRIVATE KEY")
+// PEM/DER. RSA keys below 2048 bits are refused, and a key whose modulus does
+// not match its private components is refused. These operations are not
+// constant-time and must not be used where timing side channels matter.
 struct PrivateKey {
     kind: String,
     bytes: List<Int>,
     public_key: List<Int>,
+    rsa_n: List<Int>,
+    rsa_e: List<Int>,
+    rsa_d: List<Int>,
+}
+
+/// RSA PKCS#1 v1.5 signature with SHA-256, SHA-384 or SHA-512. The hash_name
+/// is "sha256", "sha384" or "sha512". Refuses non-RSA keys, keys under 2048
+/// bits and a modulus/exponent mismatch.
+fn rsa_sign_pkcs1_v1_5(
+    key: PrivateKey,
+    message: List<Int>,
+    hash_name: String,
+) -> Result<List<Int>, String> {
+    if key.kind != "rsa" {
+        return Result::Err("sig: RSA signing needs an RSA private key")
+    }
+    let ctx = rsa_ctx_new(key.rsa_n, key.rsa_e, 2048)?
+    let name = lower(trim(hash_name))
+    var digest: List<Int> = []
+    var prefix: List<Int> = []
+    if name == "sha256" {
+        digest = c::sha256(message)
+        prefix = rsa_pkcs1_digest_info_sha256()
+    } else if name == "sha384" {
+        digest = c::sha384(message)
+        prefix = rsa_pkcs1_digest_info_sha384()
+    } else if name == "sha512" {
+        digest = c::sha512(message)
+        prefix = rsa_pkcs1_digest_info_sha512()
+    } else {
+        return Result::Err(
+            "sig: unsupported RSA PKCS#1 hash `" + hash_name + "` (use sha256, sha384 or sha512)",
+        )
+    }
+    let t_len = len(prefix) + len(digest)
+    if ctx.k < t_len + 11 {
+        return Result::Err("sig: RSA modulus too small for PKCS#1 v1.5 " + name)
+    }
+    var em: List<Int> = [0, 1]
+    var ps_len = ctx.k - t_len - 3
+    var i = 0
+    while i < ps_len {
+        push(em, 255)
+        i = i + 1
+    }
+    push(em, 0)
+    sig_append_bytes(em, prefix)
+    sig_append_bytes(em, digest)
+    let m = bi_from_bytes_be(em)
+    if bi_cmp(m, ctx.n) >= 0 {
+        return Result::Err("sig: RSA encoded message is out of range for this modulus")
+    }
+    let sm = mont_to(ctx.mon, m)
+    let sr = mont_pow(ctx.mon, sm, bi_from_bytes_be(key.rsa_d))
+    let sig = mont_from(ctx.mon, sr)
+    return Result::Ok(bi_to_bytes_be(sig, ctx.k))
+}
+
+fn rsa_sign_pkcs1_v1_5_sha256(key: PrivateKey, message: List<Int>) -> Result<List<Int>, String> {
+    return rsa_sign_pkcs1_v1_5(key, message, "sha256")
+}
+
+fn rsa_sign_pkcs1_v1_5_sha384(key: PrivateKey, message: List<Int>) -> Result<List<Int>, String> {
+    return rsa_sign_pkcs1_v1_5(key, message, "sha384")
+}
+
+fn rsa_sign_pkcs1_v1_5_sha512(key: PrivateKey, message: List<Int>) -> Result<List<Int>, String> {
+    return rsa_sign_pkcs1_v1_5(key, message, "sha512")
+}
+
+/// RSA-PSS signature with SHA-256, MGF1-SHA-256 and an explicit 32-byte salt.
+fn rsa_sign_pss_salt(
+    key: PrivateKey,
+    message: List<Int>,
+    salt: List<Int>,
+) -> Result<List<Int>, String> {
+    if key.kind != "rsa" {
+        return Result::Err("sig: RSA-PSS signing needs an RSA private key")
+    }
+    if len(salt) != 32 {
+        return Result::Err("sig: RSA-PSS salt must be 32 bytes (SHA-256 digest length)")
+    }
+    let ctx = rsa_ctx_new(key.rsa_n, key.rsa_e, 2048)?
+    let em_bits = ctx.bits - 1
+    let em_len = (em_bits + 7) / 8
+    if em_len < 32 + 32 + 2 {
+        return Result::Err("sig: RSA modulus too small for RSA-PSS SHA-256")
+    }
+    let m_hash = c::sha256(message)
+    var h_input: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0]
+    sig_append_bytes(h_input, m_hash)
+    sig_append_bytes(h_input, salt)
+    let h = c::sha256(h_input)
+    let db_len = em_len - 32 - 1
+    let ps_len = db_len - 32 - 1
+    var db: List<Int> = []
+    var i = 0
+    while i < ps_len {
+        push(db, 0)
+        i = i + 1
+    }
+    push(db, 1)
+    sig_append_bytes(db, salt)
+    let db_mask = mgf1_sha256(h, db_len)
+    var masked: List<Int> = []
+    i = 0
+    while i < db_len {
+        push(masked, c::byte_xor(db[i], db_mask[i]))
+        i = i + 1
+    }
+    let unused = 8 * em_len - em_bits
+    if unused > 0 {
+        sig_set_at(masked, 0, masked[0] % sig_bit_pow2(8 - unused))
+    }
+    var em: List<Int> = []
+    let skip = ctx.k - em_len
+    i = 0
+    while i < skip {
+        push(em, 0)
+        i = i + 1
+    }
+    sig_append_bytes(em, masked)
+    sig_append_bytes(em, h)
+    push(em, 188)
+    let m = bi_from_bytes_be(em)
+    if bi_cmp(m, ctx.n) >= 0 {
+        return Result::Err("sig: RSA-PSS encoded message is out of range for this modulus")
+    }
+    let sm = mont_to(ctx.mon, m)
+    let sr = mont_pow(ctx.mon, sm, bi_from_bytes_be(key.rsa_d))
+    let sig = mont_from(ctx.mon, sr)
+    return Result::Ok(bi_to_bytes_be(sig, ctx.k))
+}
+
+/// RSA-PSS signature with SHA-256 and salt length 32. The salt is derived
+/// deterministically from SHA-256(private key bytes || message) so signing
+/// works on both native and Wasm without a native random source.
+fn rsa_sign_pss(key: PrivateKey, message: List<Int>) -> Result<List<Int>, String> {
+    if key.kind != "rsa" {
+        return Result::Err("sig: RSA-PSS signing needs an RSA private key")
+    }
+    var seed: List<Int> = c::bytes_from_string("velith-rsa-pss-sha256-salt")
+    sig_append_bytes(seed, key.rsa_d)
+    sig_append_bytes(seed, key.rsa_n)
+    sig_append_bytes(seed, message)
+    let salt = c::sha256(seed)
+    return rsa_sign_pss_salt(key, message, salt)
 }
 
 fn sig_bytes_eq(a: List<Int>, b: List<Int>) -> Bool {
@@ -2246,10 +2422,10 @@ fn ecdsa_p256_sign_digest(private_key: List<Int>, digest: List<Int>) -> Result<L
     return ecdsa_p256_der_from_rs(rs)
 }
 
-/// Sign with a parsed private key using one of the supported TLS 1.3 schemes:
-/// 0x0807 (ed25519) or 0x0403 (ecdsa_secp256r1_sha256). The RSA schemes
-/// 0x0804/0x0809/0x0401 return a clear Err because RSA signing is not
-/// implemented in v0.42.
+/// Sign with a parsed private key using a supported TLS 1.3 scheme:
+/// 0x0807 (ed25519), 0x0403 (ecdsa_secp256r1_sha256) or 0x0804/0x0809
+/// (RSA-PSS SHA-256 with salt 32). RSA PKCS#1 SHA-256/384 is also mapped
+/// (0x0401/0x0501) for tools that need it.
 fn sign_dispatched(scheme: Int, key: PrivateKey, message: List<Int>) -> Result<List<Int>, String> {
     if scheme == 2055 {
         if key.kind != "ed25519" {
@@ -2263,11 +2439,23 @@ fn sign_dispatched(scheme: Int, key: PrivateKey, message: List<Int>) -> Result<L
         }
         return ecdsa_p256_sign_sha256(key.bytes, message)
     }
-    if scheme == 2052 || scheme == 1025 || scheme == 2049 {
-        return Result::Err(
-            "sig: RSA signing (scheme " + from_int(scheme) +
-                ") is not implemented in v0.42.0; use an Ed25519 or P-256 key",
-        )
+    if scheme == 2052 || scheme == 2057 {
+        if key.kind != "rsa" {
+            return Result::Err("sig: RSA-PSS scheme needs an RSA private key")
+        }
+        return rsa_sign_pss(key, message)
+    }
+    if scheme == 1025 {
+        if key.kind != "rsa" {
+            return Result::Err("sig: RSA PKCS#1 scheme needs an RSA private key")
+        }
+        return rsa_sign_pkcs1_v1_5(key, message, "sha256")
+    }
+    if scheme == 2049 {
+        if key.kind != "rsa" {
+            return Result::Err("sig: RSA PKCS#1 scheme needs an RSA private key")
+        }
+        return rsa_sign_pkcs1_v1_5(key, message, "sha384")
     }
     return Result::Err("sig: unsupported signature scheme " + from_int(scheme))
 }
@@ -2446,7 +2634,16 @@ fn sig_make_ed25519_key(seed: List<Int>) -> Result<PrivateKey, String> {
         i = i + 1
     }
     let pubkey = ed25519_public_from_private(bytes)?
-    return Result::Ok(PrivateKey { kind: "ed25519", bytes: bytes, public_key: pubkey })
+    return Result::Ok(
+        PrivateKey {
+            kind: "ed25519",
+            bytes: bytes,
+            public_key: pubkey,
+            rsa_n: [],
+            rsa_e: [],
+            rsa_d: [],
+        },
+    )
 }
 
 fn sig_make_p256_key(scalar: List<Int>, what: String) -> Result<PrivateKey, String> {
@@ -2456,7 +2653,9 @@ fn sig_make_p256_key(scalar: List<Int>, what: String) -> Result<PrivateKey, Stri
         Result::Ok(value) => value,
         Result::Err(message) => Result::Err("sig: " + message)?,
     }
-    return Result::Ok(PrivateKey { kind: "p256", bytes: checked, public_key: pk })
+    return Result::Ok(
+        PrivateKey { kind: "p256", bytes: checked, public_key: pk, rsa_n: [], rsa_e: [], rsa_d: [] },
+    )
 }
 
 // SEC1 ECPrivateKey: SEQUENCE { INTEGER 1, OCTET STRING privateKey,
@@ -2519,9 +2718,138 @@ fn sig_parse_sec1_p256(der: List<Int>, what: String) -> Result<PrivateKey, Strin
     return sig_make_p256_key(padded, what)
 }
 
-/// Parse a private key from DER: PKCS#8 (Ed25519 or EC P-256) or a SEC1
-/// ECPrivateKey ("EC PRIVATE KEY") for P-256. RSA private keys and unknown
-/// curves/algorithms are rejected with clear Errs.
+struct RsaPublicParts {
+    n: List<Int>,
+    e: List<Int>,
+}
+
+fn sig_der_positive_big(data: List<Int>, t: SigDerTlv, what: String) -> Result<List<Int>, String> {
+    let _ok = sig_der_expect(t, 0, false, 2, what)?
+    let body = sig_der_content(data, t)
+    if len(body) == 0 || body[0] % 256 >= 128 {
+        return Result::Err("sig: " + what + " must be a positive DER INTEGER")
+    }
+    var out: List<Int> = []
+    var i = 0
+    var started = false
+    while i < len(body) {
+        let b = body[i] % 256
+        if !started && b == 0 {
+            i = i + 1
+        } else {
+            started = true
+            push(out, b)
+            i = i + 1
+        }
+    }
+    if len(out) == 0 {
+        return Result::Err("sig: " + what + " must not be zero")
+    }
+    return Result::Ok(out)
+}
+
+/// Parse a DER RSAPublicKey (SEQUENCE { modulus, publicExponent }).
+fn rsa_parse_public_der(der: List<Int>, what: String) -> Result<RsaPublicParts, String> {
+    let outer = sig_der_tlv(der, 0)?
+    if outer.end != len(der) {
+        return Result::Err("sig: trailing bytes after " + what)
+    }
+    let _ok = sig_der_expect(outer, 0, true, 16, what + " SEQUENCE")?
+    let kids = sig_der_children(der, outer)?
+    if len(kids) != 2 {
+        return Result::Err("sig: " + what + " must hold modulus and exponent")
+    }
+    let n = sig_der_positive_big(der, kids[0], what + " modulus")?
+    let e = sig_der_positive_big(der, kids[1], what + " exponent")?
+    let _ctx = rsa_ctx_new(n, e, 2048)?
+    return Result::Ok(RsaPublicParts { n: n, e: e })
+}
+
+/// Parse an RSA SubjectPublicKeyInfo DER (the p= value in RSA DKIM DNS
+/// records and X.509 RSA public keys). Accepts the rsaEncryption OID with
+/// optional NULL parameters and rejects other algorithms or trailing bytes.
+fn rsa_public_key_from_spki_der(spki: List<Int>) -> Result<RsaPublicParts, String> {
+    let outer = sig_der_tlv(spki, 0)?
+    if outer.end != len(spki) {
+        return Result::Err("sig: trailing bytes after RSA SubjectPublicKeyInfo")
+    }
+    let _ok = sig_der_expect(outer, 0, true, 16, "RSA SubjectPublicKeyInfo SEQUENCE")?
+    let kids = sig_der_children(spki, outer)?
+    if len(kids) != 2 {
+        return Result::Err("sig: RSA SubjectPublicKeyInfo must hold algorithm and key")
+    }
+    let _alg_ok = sig_der_expect(kids[0], 0, true, 16, "RSA algorithm identifier")?
+    let alg_kids = sig_der_children(spki, kids[0])?
+    if len(alg_kids) < 1 || len(alg_kids) > 2 {
+        return Result::Err("sig: RSA algorithm identifier is malformed")
+    }
+    let is_rsa = sig_der_oid_is(spki, alg_kids[0], sig_oid_rsa())?
+    if !is_rsa {
+        return Result::Err("sig: public key is not an RSA SubjectPublicKeyInfo")
+    }
+    if len(alg_kids) == 2 {
+        let _null_ok = sig_der_expect(alg_kids[1], 0, false, 5, "RSA NULL parameters")?
+        if alg_kids[1].end - alg_kids[1].value_start != 0 {
+            return Result::Err("sig: RSA algorithm parameters must be NULL")
+        }
+    }
+    let _bit_ok = sig_der_expect(kids[1], 0, false, 3, "RSA public key BIT STRING")?
+    let bits = sig_der_content(spki, kids[1])
+    if len(bits) < 2 || bits[0] % 256 != 0 {
+        return Result::Err("sig: RSA public key BIT STRING is malformed")
+    }
+    let key_der = slice(bits, 1, len(bits))
+    return rsa_parse_public_der(key_der, "RSA public key")
+}
+
+/// Parse a PKCS#1 RSAPrivateKey DER and check that the modulus matches p*q
+/// and that the exponents form a consistent key pair.
+fn sig_parse_rsa_pkcs1_der(der: List<Int>, what: String) -> Result<PrivateKey, String> {
+    let outer = sig_der_tlv(der, 0)?
+    if outer.end != len(der) {
+        return Result::Err("sig: trailing bytes after " + what + " RSA private key")
+    }
+    let _ok = sig_der_expect(outer, 0, true, 16, what + " RSA private key SEQUENCE")?
+    let kids = sig_der_children(der, outer)?
+    if len(kids) != 9 {
+        return Result::Err("sig: " + what + " RSA private key must have 9 fields")
+    }
+    let version = sig_der_positive_int(der, kids[0], what + " RSA version")?
+    if version != 0 {
+        return Result::Err("sig: only two-prime RSA private keys (version 0) are supported")
+    }
+    let n = sig_der_positive_big(der, kids[1], what + " RSA modulus")?
+    let e = sig_der_positive_big(der, kids[2], what + " RSA public exponent")?
+    let d = sig_der_positive_big(der, kids[3], what + " RSA private exponent")?
+    let p = sig_der_positive_big(der, kids[4], what + " RSA prime1")?
+    let q = sig_der_positive_big(der, kids[5], what + " RSA prime2")?
+    let dp = sig_der_positive_big(der, kids[6], what + " RSA exponent1")?
+    let dq = sig_der_positive_big(der, kids[7], what + " RSA exponent2")?
+    let qi = sig_der_positive_big(der, kids[8], what + " RSA coefficient")?
+    if len(dp) == 0 || len(dq) == 0 || len(qi) == 0 {
+        return Result::Err("sig: RSA private key CRT fields must not be empty")
+    }
+    let ctx = rsa_ctx_new(n, e, 2048)?
+    let pq = bi_mul(bi_from_bytes_be(p), bi_from_bytes_be(q))
+    if bi_cmp(pq, ctx.n) != 0 {
+        return Result::Err("sig: RSA private key modulus does not match p*q")
+    }
+    // Check that d and e are inverses for a fixed base. A wrong modulus or
+    // exponent pair fails this check with overwhelming probability.
+    let base = bi_from_int(2)
+    let s = mont_from(ctx.mon, mont_pow(ctx.mon, mont_to(ctx.mon, base), bi_from_bytes_be(d)))
+    let back = mont_from(ctx.mon, mont_pow(ctx.mon, mont_to(ctx.mon, s), bi_from_bytes_be(e)))
+    if bi_cmp(back, base) != 0 {
+        return Result::Err("sig: RSA private key modulus does not match its exponents")
+    }
+    return Result::Ok(
+        PrivateKey { kind: "rsa", bytes: [], public_key: [], rsa_n: n, rsa_e: e, rsa_d: d },
+    )
+}
+
+/// Parse a private key from DER: PKCS#8 (Ed25519, EC P-256 or RSA), PKCS#1
+/// RSAPrivateKey, or a SEC1 ECPrivateKey ("EC PRIVATE KEY") for P-256.
+/// Unknown curves/algorithms are rejected with clear Errs.
 fn parse_private_key_der(der: List<Int>) -> Result<PrivateKey, String> {
     if len(der) == 0 {
         return Result::Err("sig: private key DER is empty")
@@ -2573,14 +2901,21 @@ fn parse_private_key_der(der: List<Int>) -> Result<PrivateKey, String> {
     }
     let is_rsa = sig_der_oid_is(der, alg_kids[0], sig_oid_rsa())?
     if is_rsa {
-        return Result::Err(
-            "sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
-        )
+        if len(alg_kids) > 2 {
+            return Result::Err("sig: RSA PKCS#8 algorithm identifier is malformed")
+        }
+        if len(alg_kids) == 2 {
+            let _null_ok = sig_der_expect(alg_kids[1], 0, false, 5, "RSA NULL parameters")?
+            if alg_kids[1].end - alg_kids[1].value_start != 0 {
+                return Result::Err("sig: RSA PKCS#8 parameters must be NULL")
+            }
+        }
+        return sig_parse_rsa_pkcs1_der(inner, "PKCS#8")
     }
     let is_ec = sig_der_oid_is(der, alg_kids[0], sig_oid_ec_public())?
     if !is_ec {
         return Result::Err(
-            "sig: unsupported PKCS#8 key algorithm (only Ed25519 and EC P-256 are supported)",
+            "sig: unsupported PKCS#8 key algorithm (only Ed25519, EC P-256 and RSA are supported)",
         )
     }
     if len(alg_kids) != 2 {
@@ -2593,7 +2928,12 @@ fn parse_private_key_der(der: List<Int>) -> Result<PrivateKey, String> {
     return sig_parse_sec1_p256(inner, "PKCS#8")
 }
 
-fn sig_pem_private_block(pem: String) -> Result<List<Int>, String> {
+struct SigPemBlock {
+    label: String,
+    der: List<Int>,
+}
+
+fn sig_pem_private_block(pem: String) -> Result<SigPemBlock, String> {
     let lines = split(replace(pem, "\r\n", "\n"), "\n")
     var label = ""
     var begin = -1
@@ -2611,12 +2951,7 @@ fn sig_pem_private_block(pem: String) -> Result<List<Int>, String> {
                     "sig: encrypted private keys are not supported; provide an unencrypted PKCS#8 or EC key",
                 )
             }
-            if label == "RSA PRIVATE KEY" {
-                return Result::Err(
-                    "sig: RSA private keys and signing are not supported in v0.42.0 (use Ed25519 or P-256)",
-                )
-            }
-            if label != "PRIVATE KEY" && label != "EC PRIVATE KEY" {
+            if label != "PRIVATE KEY" && label != "EC PRIVATE KEY" && label != "RSA PRIVATE KEY" {
                 return Result::Err("sig: unsupported PEM block `" + label + "` for a private key")
             }
             begin = i
@@ -2631,7 +2966,7 @@ fn sig_pem_private_block(pem: String) -> Result<List<Int>, String> {
     }
     if begin < 0 {
         return Result::Err(
-            "sig: no PEM private key block found (expected PRIVATE KEY or EC PRIVATE KEY)",
+            "sig: no PEM private key block found (expected PRIVATE KEY, RSA PRIVATE KEY or EC PRIVATE KEY)",
         )
     }
     if finish < 0 {
@@ -2646,14 +2981,18 @@ fn sig_pem_private_block(pem: String) -> Result<List<Int>, String> {
     if len(body) == 0 {
         return Result::Err("sig: empty PEM private key block")
     }
-    return c::base64_decode(body)
+    let der = c::base64_decode(body)?
+    return Result::Ok(SigPemBlock { label: label, der: der })
 }
 
-/// Parse a private key from PEM text (PKCS#8 or SEC1 "EC PRIVATE KEY").
-/// Encrypted keys, RSA keys and unknown curves are rejected with clear Errs.
+/// Parse a private key from PEM text (PKCS#8, PKCS#1 "RSA PRIVATE KEY" or
+/// SEC1 "EC PRIVATE KEY"). Encrypted keys and unknown curves are rejected.
 fn parse_private_key_pem(pem: String) -> Result<PrivateKey, String> {
-    let der = sig_pem_private_block(pem)?
-    return parse_private_key_der(der)
+    let block = sig_pem_private_block(pem)?
+    if block.label == "RSA PRIVATE KEY" {
+        return sig_parse_rsa_pkcs1_der(block.der, "PKCS#1")
+    }
+    return parse_private_key_der(block.der)
 }
 
 /// Convert a private key to PKCS#8 PEM (used by tests and tooling). Ed25519
@@ -2709,6 +3048,12 @@ fn private_key_to_pkcs8_pem(key: PrivateKey) -> Result<String, String> {
 /// Check that a private key matches a certificate public key by deriving the
 /// public key from the private key and comparing the bytes.
 fn private_key_matches_public(key: PrivateKey, expected_public: List<Int>) -> Result<Bool, String> {
+    if key.kind == "rsa" {
+        let parsed = rsa_parse_public_der(expected_public, "expected RSA public key")?
+        return Result::Ok(
+            c::constant_time_eq(key.rsa_n, parsed.n) && c::constant_time_eq(key.rsa_e, parsed.e),
+        )
+    }
     var derived: List<Int> = []
     if key.kind == "ed25519" {
         derived = ed25519_public_from_private(key.bytes)?

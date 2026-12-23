@@ -169,15 +169,18 @@ session, moderation, Argon2id and 2FA rules from chapters 23–25 stay in force.
   with exponential backoff (permanent 5xx failed and not retried; queue caps);
   verification and reset tokens live in locked `<data>/tokens.json` as SHA-256
   hashes, shared by processes, pruned/capped and consumed under lock so exactly
-  one request wins. The queue lock is held during SMTP I/O and the queue/file
-  transport store bodies or raw links; see chapter 27.
+  one request wins. Since v0.52 the queue worker claims one job under an
+  inflight lease so SMTP I/O does not hold the queue lock; the queue and
+  file transport still store bodies or raw links; see chapter 27.
 - **Mailbox trust:** anyone who controls the mailbox can confirm an address
-  or reset the password and take over the account. There is no notification
-  to the old address; sessions can be listed and revoked at
+  or reset the password and take over the account. Since v0.53 a warning mail
+  goes to the old address when a signed-in user requests an email change (it
+  names the new address and has no token; a compromised mailbox can still
+  confirm or reset); sessions can be listed and revoked at
   `/account/sessions`, and an admin can reset 2FA (chapter 27).
-- **Remaining account limits:** no phone/SMS fallback, no passkeys/WebAuthn,
+- **Remaining account limits:** no phone/SMS fallback, passkeys/WebAuthn were added later in v0.53 (chapter 29),
   no breach-password check, no appeal flow, and the local audit log is
-  editable by the file owner and not tamper-evident; a stolen session cookie works until logout or expiry.
+  hash-chained since v0.53 so edits break the chain and `velith audit-verify` reports them, but still a local file that is not tamper-evident against truncation of the tail; a stolen session cookie works until logout or expiry.
 - **TOTP key co-location:** the key file sits on the same server as
   `users.json`; stealing both exposes TOTP secrets. A stolen `users.json`
   alone no longer does.

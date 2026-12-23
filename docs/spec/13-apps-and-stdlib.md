@@ -275,8 +275,10 @@ HTTPS.
 
 ### Signature verification (`std::sig`, v0.38, D-0062)
 
-`std/sig` (`stdlib/sig.vel`) is pure Velith on C and Wasm, verification only,
-with no network and no private-key operations. Big integers are little-endian
+`std/sig` (`stdlib/sig.vel`) is pure Velith on C and Wasm, verification and
+signing (Ed25519/P-256 since v0.42, RSA since v0.55), with no network. RSA
+key generation is not in Velith: use OpenSSL or another tool (only
+`velith cert --key rsa` generates a local certificate key through Node). Big integers are little-endian
 base-2^16 limbs with Montgomery multiplication for odd moduli (correctness
 first; not constant-time).
 
@@ -611,13 +613,16 @@ resumption/0-RTT and no client certificates.
 
 ## HTTPS server and signing (v0.42.0, D-0066)
 
-`stdlib/sig.vel` adds signing and private keys: Ed25519 sign (RFC 8032),
-deterministic ECDSA P-256 sign (RFC 6979, SHA-256), PEM/DER private-key
-parsing for Ed25519 PKCS#8 and EC P-256 PKCS#8/SEC1, `private_key_to_pkcs8_pem`,
+`stdlib/sig.vel` adds signing and private keys (v0.42, RSA v0.55): Ed25519
+sign (RFC 8032), deterministic ECDSA P-256 sign (RFC 6979, SHA-256), RSA
+PKCS#1 v1.5 SHA-256/384/512 and RSA-PSS SHA-256 salt 32 signing, PEM/DER
+private-key parsing for Ed25519 PKCS#8, EC P-256 PKCS#8/SEC1 and RSA
+PKCS#8/PKCS#1 `RSA PRIVATE KEY`, `private_key_to_pkcs8_pem`,
 `private_key_matches_public`, and clear errors for unknown curves, lengths,
-encrypted keys and RSA keys. RSA PKCS#1 v1.5 SHA-256 signing is not
-implemented; `sign_dispatched` returns clear Errs for RSA schemes and
-`std/tls_server` never picks a scheme the loaded key cannot sign.
+encrypted keys, RSA keys under 2048 bits and mismatched RSA moduli. RSA key
+generation is external (OpenSSL or another tool); `sign_dispatched` signs RSA
+schemes 2052/2057/1025/2049, and `std/tls_server` never picks a scheme the
+loaded key cannot sign.
 
 `stdlib/tls_server.vel` is a native-only, pure Velith TLS 1.3 server over
 blocking `std/net` mirroring `std/tls_client` strictness: strict ClientHello
@@ -648,15 +653,17 @@ Ed25519 certificates, SNI/ALPN probes, 200 over TLS, KeyUpdate with rotated
 keys, 131072-byte body, 40000-byte POST echo, raw HelloRetryRequest, forced
 failures (untrusted cert, wrong hostname, expired cert, key/cert mismatch,
 tampered Finished, unsupported ALPN, renegotiation injection, bad files),
-plain HTTP unchanged and Wasm E0401; 66 checks. `examples/https-server/`
+plain HTTP unchanged and Wasm E0401; 77 checks including an RSA certificate
+(0x0804 CertificateVerify). `examples/https-server/`
 contains `main.vel`, generated cert/key and real `transcript.txt` recorded on
 2026-12-22 (curl -v over TLS 1.3 with subject/fingerprint/200/body, a Node
 client second request, and a different-CA curl refusal). `docs/https-server.html`
 documents the three commands, per-OS local trust and the NOT list. Limits:
 self-signed localhost only, not public hosting, no ACME/Let's Encrypt, no
 client certificates, no HTTP/2, no session resumption, no OCSP stapling, no
-wildcard issuance, no RSA signing; other machines do not trust the
-certificate unless it is added to their trust store. Certificate issuance is
+wildcard issuance; RSA certificates are supported since v0.55 with external
+key generation; other machines do not trust the certificate unless it is
+added to their trust store. Certificate issuance is
 specified in [19-issuing-certificates.md](19-issuing-certificates.md).
 
 

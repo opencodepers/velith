@@ -53,13 +53,16 @@ uses Node crypto plus hand-built X.509 DER; it does not shell out to openssl.
 ## Key and certificate checks
 
 `std/tls_server` loads the certificate and parses the private key through
-`std::sig` (Ed25519 PKCS#8, EC P-256 PKCS#8/SEC1) before any handshake. It
+`std::sig` (Ed25519 PKCS#8, EC P-256 PKCS#8/SEC1, or RSA PKCS#8/PKCS#1 since
+v0.55) before any handshake. It
 derives the public key from the private key and compares it with the
 certificate SPKI; a mismatch fails at startup with a clear error. Unknown
-curves, unknown key lengths, encrypted keys and RSA private keys are refused
-with clear errors. RSA PKCS#1 v1.5 SHA-256 signing is not implemented in
-v0.42.0, and the server never selects a signature scheme the loaded key cannot
-sign.
+curves, unknown key lengths, encrypted keys and unsupported key types are
+refused with clear errors. Since v0.55 RSA 2048 certificates are supported
+(`velith cert --key rsa` or `--type rsa`) and the server signs CertificateVerify
+with RSA-PSS SHA-256 (0x0804); it never selects a signature scheme the loaded
+key cannot sign. RSA key generation for arbitrary keys stays outside Velith
+(use OpenSSL or another tool).
 
 ## Trust
 
@@ -79,7 +82,7 @@ for its SANs; it is not a general-purpose CA.
 - No client certificates, no wildcard issuance, no OCSP stapling and no CRL.
 - No HTTP/2, no session resumption/PSK tickets and no Certificate
   Transparency.
-- RSA signing is not implemented in v0.42.0.
+- RSA signing exists since v0.55 for certificate authentication (`velith cert --key rsa`); RSA key generation for arbitrary keys is external (OpenSSL or another tool). There is no client-certificate signing path.
 
 ## Verification
 

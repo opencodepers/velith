@@ -176,13 +176,13 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
 
   // Package, version and tests wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.54.0");
+  assert.equal(pkg.version, "0.55.0");
   assert.equal(pkg.scripts["test:passkeys"], "node ../scripts/test_passkeys.mjs");
   assert.ok(pkg.scripts.test.includes("test_passkeys.mjs"), "npm test includes test_passkeys.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.54.0"'), "driver VERSION is 0.54.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.54.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.54.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.54.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.55.0"'), "driver VERSION is 0.55.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.55.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.55.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.55.0"));
   const testScript = read("scripts/test_passkeys.mjs");
   for (const needle of [
     "class SoftwareAuthenticator",
@@ -216,7 +216,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   // Docs: auth passkey + audit section, ops chain note, honest labels, table labels.
   const authPage = read("docs/auth.html");
   for (const needle of [
-    "v0.54.0",
+    "v0.55.0",
     'id="passkeys"',
     "Passkeys (WebAuthn)",
     "std::webauthn",
@@ -238,7 +238,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   }
   const ops = read("docs/ops.html");
   for (const needle of [
-    "v0.54.0",
+    "v0.55.0",
     "hash-chained",
     "prev",
     "velith audit-verify",
@@ -297,10 +297,10 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   assert.ok(changelog.includes("## [0.53.0] - 2026-12-23"), "CHANGELOG has 0.53.0");
   assert.ok(changelog.includes("## [0.52.0] - 2026-12-23"), "CHANGELOG keeps 0.52.0");
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.54.0"), "README is v0.54.0");
+  assert.ok(readme.includes("v0.55.0"), "README is v0.55.0");
   assert.ok(readme.includes("Passkeys, audit hash chain and email-change warning (v0.53.0)"), "README lists v0.53.0 work");
-  assert.ok(read("TASKS.md").includes("Release v0.54.0"), "TASKS records Release v0.54.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.54.0)"), "PROGRESS is v0.54.0");
-  assert.ok(read("docs/built-data.js").includes("0.54.0"), "built-data version is 0.54.0");
-  assert.ok(read("docs/start.html").includes("v0.54.0"), "start page is v0.54.0");
+  assert.ok(read("TASKS.md").includes("Release v0.55.0"), "TASKS records Release v0.55.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.55.0)"), "PROGRESS is v0.55.0");
+  assert.ok(read("docs/built-data.js").includes("0.55.0"), "built-data version is 0.55.0");
+  assert.ok(read("docs/start.html").includes("v0.55.0"), "start page is v0.55.0");
 });
