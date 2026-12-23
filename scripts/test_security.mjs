@@ -690,7 +690,7 @@ try {
     const adminPage0 = await getForm(base, "/admin", "198.51.100.200", adminCookie);
     check(adminPage0.status === 200, "admin GET /admin is 200");
     check(adminPage0.html.includes("no appeal flow"), "admin page says there is no appeal flow");
-    check(adminPage0.html.includes("no audit trail yet"), "admin page says there is no audit trail yet");
+    check(adminPage0.html.includes("not tamper-evident"), "admin page says the audit log is not tamper-evident");
     check(!adminPage0.html.includes("@@"), "admin page has no unreplaced placeholders");
     check(adminPage0.csrf.length > 0, "admin page forms carry a CSRF token");
     check(adminPage0.html.includes("role=admin") && adminPage0.html.includes("role=user"), "admin page lists account roles");

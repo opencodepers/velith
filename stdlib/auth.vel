@@ -219,6 +219,7 @@ struct Session {
     expires_at: Int,
     pending_user: String,
     pending_expires: Int,
+    user_agent: String,
 }
 
 /// A fresh 256-bit base64url token (43 characters) from OS random bytes.
@@ -306,6 +307,17 @@ fn cleanup_sessions(store: SessionStore, now_ms: Int) -> Int {
 /// (43 characters). Only its SHA-256 hash is kept in the store. The oldest
 /// session is evicted if the store is at max_entries (1000).
 fn create_session(store: SessionStore, username: String, now_ms: Int) -> Result<String, String> {
+    return create_session_ua(store, username, now_ms, "")
+}
+
+/// Create a session and record a short user-agent family label for the
+/// per-device session list.
+fn create_session_ua(
+    store: SessionStore,
+    username: String,
+    now_ms: Int,
+    user_agent: String,
+) -> Result<String, String> {
     let token = generate_token()?
     let csrf = generate_csrf_token()?
     let id = session_id(token)
@@ -332,6 +344,7 @@ fn create_session(store: SessionStore, username: String, now_ms: Int) -> Result<
             expires_at: now_ms + store.absolute_ms[0],
             pending_user: "",
             pending_expires: 0,
+            user_agent: user_agent,
         },
     )
     return Result::Ok(token)
@@ -373,6 +386,7 @@ fn lookup_session_index(store: SessionStore, token: String, now_ms: Int) -> Int 
                     expires_at: session.expires_at,
                     pending_user: session.pending_user,
                     pending_expires: session.pending_expires,
+                    user_agent: session.user_agent,
                 },
             )
             return i
@@ -411,10 +425,20 @@ fn rotate_session(
     username: String,
     now_ms: Int,
 ) -> Result<String, String> {
+    return rotate_session_ua(store, old_token, username, now_ms, "")
+}
+
+fn rotate_session_ua(
+    store: SessionStore,
+    old_token: String,
+    username: String,
+    now_ms: Int,
+    user_agent: String,
+) -> Result<String, String> {
     if len(old_token) > 0 {
         let ignored = destroy_session(store, old_token)
     }
-    return create_session(store, username, now_ms)
+    return create_session_ua(store, username, now_ms, user_agent)
 }
 
 /// Remove one session by raw token. Returns true when a session was removed.

@@ -164,18 +164,20 @@ session, moderation, Argon2id and 2FA rules from chapters 23–25 stay in force.
   DNS. Configure SPF, DKIM and DMARC at your DNS and mail provider; otherwise
   receivers may reject or spam-folder verification and reset links. `std/smtp`
   is a submission client, not an MTA.
-- **No queue or retry daemon:** sending is synchronous in the request handler.
-  A transient 4xx is logged as a failed send and returned as a typed
-  transient error; there is no persistent outbox or background retry.
-- **Single-process token store:** verification and reset tokens live in
-  process memory. Restart drops pending tokens (links stop working; request a
-  new one) and two processes on one data directory do not share tokens.
+- **Queue and shared token store (updated in v0.51.0):** outgoing mail is now
+  persisted in locked `<data>/mailq.json` and retried from the serve-loop tick
+  with exponential backoff (permanent 5xx failed and not retried; queue caps);
+  verification and reset tokens live in locked `<data>/tokens.json` as SHA-256
+  hashes, shared by processes, pruned/capped and consumed under lock so exactly
+  one request wins. The queue lock is held during SMTP I/O and the queue/file
+  transport store bodies or raw links; see chapter 27.
 - **Mailbox trust:** anyone who controls the mailbox can confirm an address
   or reset the password and take over the account. There is no notification
-  to the old address, no session listing after reset, and no admin reset.
+  to the old address; sessions can be listed and revoked at
+  `/account/sessions`, and an admin can reset 2FA (chapter 27).
 - **Remaining account limits:** no phone/SMS fallback, no passkeys/WebAuthn,
-  no breach-password check, no admin 2FA reset, no appeal flow or audit trail
-  beyond log lines; a stolen session cookie works until logout or expiry.
+  no breach-password check, no appeal flow, and the local audit log is
+  editable by the file owner and not tamper-evident; a stolen session cookie works until logout or expiry.
 - **TOTP key co-location:** the key file sits on the same server as
   `users.json`; stealing both exposes TOTP secrets. A stolen `users.json`
   alone no longer does.
