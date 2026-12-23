@@ -1,6 +1,6 @@
 # Progress
 
-Last update: 2026-12-23 (v0.67.0).
+Last update: 2026-12-23 (v0.68.0).
 
 ## Current phase
 
@@ -131,6 +131,15 @@ forwards editor features; real two-file LSP tests; and generated or checked
 version labels on every page.
 
 ## Done
+
+### v0.68.0: WebGL textures, instancing, framebuffer post effect and field demo
+
+- `web::gl_*` scene API: textures (`gl_texture`, `gl_bind_texture`, `gl_texture_rgba`, `gl_texture_solid`, `gl_texture_image`, `gl_texture_filter`, `gl_texture_wrap`, `gl_texture_mipmaps`, `gl_texture_unit`), `gl_uniform_float`/`gl_uniform_int`, `gl_viewport`, framebuffer (`gl_framebuffer` with depth renderbuffer, `gl_bind_framebuffer`, `gl_delete_framebuffer`), disposal (`gl_delete_buffer`, `gl_delete_texture`), instancing (`gl_instancing_path`, `gl_vertex_attrib_divisor`, `gl_draw_indexed_instanced` with extension path and draw-loop fallback), and context loss/restore (`gl_is_context_lost`, host listeners clear tables and re-read the extension; the page rebuilds).
+- `stdlib/mat4.vel`: `mat4_translate`, `mat4_scale`, `mat4_transpose`, `mat4_inverse` (Gauss-Jordan with pivoting, identity on singular input), `mat4_normal`; unit-tested on C and Wasm.
+- `demos/glfield.vel` -> `docs/glfield.html` / `docs/demos/glfield.wasm`: 5,000 instanced lit cubes drift over a textured 64×64 ground, scene rendered into a 320×240 framebuffer texture with depth renderbuffer and finished with a vignette/colour-grade post pass; pointer drag orbit, idle auto-rotate, Pause/Reset, HUD ms/fps/`5000 inst`/instancing path, context-loss skip and restore rebuild; fallback path draws the same 5,000 cubes with per-instance `u_offset` and indexed draws; 390 px stage with existing rail/tokens, no external library.
+- Tests: `compiler/tests/v068.test.ts` (new matrix values on C and Wasm, GL import/host surface, docs/spec/version); `check_demos` stub WebGL block for textures/mipmaps/framebuffer/instancing/context loss plus no-extension fallback probe and 1x1 solid/disposal checks.
+- Docs/spec: chapter 39 + README mirrors updated, docs page `glfield.html` (demo + new API notes), links from index/built/gl, CSS `#glfield-canvas`, rebuilt `docs/built-data.js`, DECISIONS D-0127/D-0128, README/TASKS/CHANGELOG, version 0.68.0, Node tests 370.
+- Open: real browser GPU rendering, real fps, real context-loss events and 390 px visual check are not verified in this environment; stub checks use a fake clock.
 
 ### v0.67.0: WebGL module, mat4 helpers and lit cube demo
 
@@ -1976,18 +1985,20 @@ version labels on every page.
 4. Phase 3 remaining: optional cycle collector for Wasm reference cycles and
    a C implementation of the `web` API; optional desktop targets after that.
 
-## Documentation site v0.66.0 (compiler v0.65.0 unchanged)
+## Documentation site v0.68.1 (compiler v0.68.0 unchanged)
 
-- [x] Primer rebuild of the public site (D-0123, D-0124): vendored
+- [x] Primer rebuild of the public site (D-0129, D-0130): vendored
   `@primer/primitives` 11.10.1, `@primer/css` 22.3.5,
   `@primer/view-components` 0.54.0 and `@primer/octicons` 19.44.0 under
   `docs/vendor/` with licences, exact-version README and a rebuild script;
-  Primer tokens and component classes on all 48 pages; fixed NavList rail;
+  Primer tokens and component classes on all 51 pages, including the new
+  orbit, gl and glfield demos from the language releases; fixed NavList rail;
   light/dark switch; 390 px no-overflow; `docs/design-system.html` rebuilt as
   a Primer showcase; `scripts/check_site.mjs` demands Primer and keeps
-  4,000+ checks; `scripts/check_demos.mjs` stays green (1235 assertions);
-  spec chapter 39 + mirror. Release v0.66.0 is docs-only because the
-  compiler test suite pins the package version to 0.65.0.
+  4,000+ checks; `scripts/check_demos.mjs` stays green (1449 assertions);
+  spec chapter 40 + mirror. Release v0.68.1 is a docs-only patch on top of
+  v0.68.0, which the compiler test suite pins; the v0.66.0, v0.67.0 and
+  v0.68.0 tags belong to the language and WebGL releases.
 
 ## Open questions
 

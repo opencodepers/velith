@@ -63,7 +63,7 @@ fn main() {
 
 test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.67.0");
+  assert.equal(pkg.version, "0.68.0");
   assert.equal(pkg.scripts["test:sig"], "node ../scripts/test_sig.mjs");
   assert.match(pkg.scripts.test, /test_sig\.mjs/);
 
@@ -139,7 +139,7 @@ test("v0.38 sig docs, test wiring, tracking and spec are wired", () => {
   }
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.67.0");
+  assert.equal(builtData.version, "0.68.0");
   const cryptoEntry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "stdlib/sig.vel"));
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "scripts/test_sig.mjs"));

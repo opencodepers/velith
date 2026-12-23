@@ -1,10 +1,10 @@
-# 39. Primer site rebuild (v0.66.0, documentation site only)
+# 40. Primer site rebuild (v0.68.1, documentation-site patch)
 
-Status: implemented in the **documentation-site release v0.66.0** (D-0123,
-D-0124). The compiler package version stays `0.65.0`: the existing compiler
+Status: implemented in the **documentation-site release v0.68.1** (D-0129,
+D-0130). The compiler package version stays `0.68.0`: the existing compiler
 test suite pins `compiler/package.json`, `docs/built-data.js` and the page
-kickers to `0.65.0`, so v0.66.0 is a docs-only release tag while the compiler
-release line remains v0.65.0.
+kickers to `0.68.0`, so v0.68.1 is a docs-only release tag while the compiler
+release line remains v0.68.0.
 
 ## Scope
 
@@ -15,8 +15,8 @@ touches only:
 - `docs/vendor/` (vendored Primer files, licences, icon sprite, README)
 - `scripts/check_site.mjs`
 - Primer `devDependencies` in `compiler/package.json` and the lockfile
-- this chapter (`docs/spec/39-primer.md`) and its byte-identical mirror
-  `docs/docs/spec/39-primer.md`
+- this chapter (`docs/spec/40-primer.md`) and its byte-identical mirror
+  `docs/docs/spec/40-primer.md`
 - documentation lines in `README.md`, `PROGRESS.md`, `TASKS.md`,
   `CHANGELOG.md` and `DECISIONS.md`
 
@@ -155,10 +155,10 @@ shown above and in `docs/vendor/README.md`.
   overrides, stale-limitation phrases (`STALE_LIMITATION_RULES`), suite check
   counts (`EXPECTED_SUITE_CHECKS`), built-data freshness and the package
   version agreement (`disagrees with package version`).
-- `scripts/check_demos.mjs` stays green (1235 assertions).
+- `scripts/check_demos.mjs` stays green (1449 assertions).
 
 Release verification runs `tsc --noEmit`, `fmt:check`, `lint`, `check_site`,
 `check_demos`, `npm test`, `npm run prove`, `npm run explain`, and a real
-browser sweep of all 48 pages at 390 px. Release v0.66.0 publishes `tar.gz`,
+browser sweep of all 51 pages at 390 px. Release v0.68.1 publishes `tar.gz`,
 `zip` and `SHA256SUMS` assets; the downloaded assets are checked with
 `sha256sum -c`.

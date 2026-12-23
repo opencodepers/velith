@@ -207,7 +207,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.66.0";
+const SITE_RELEASE = "0.68.1";
 function stripCssComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, "");
 }
@@ -264,7 +264,7 @@ ok(css.includes("--accent: var(--fgColor-accent)"), "docs/style.css", "legacy --
 ok(/@media \(prefers-reduced-motion:reduce\)/.test(css), "docs/style.css", "reduced-motion guard missing");
 ok(/\*::-webkit-scrollbar\{/.test(css) && /scrollbar-color:/.test(css), "docs/style.css", "custom scrollbars are not applied everywhere");
 
-// Primer theme bridge and loader identity (v0.66.0).
+// Primer theme bridge and loader identity (v0.68.1).
 const themeBridge = fs.readFileSync(path.join(docs, "primer-theme.js"), "utf8");
 ok(themeBridge.includes("data-color-mode") && themeBridge.includes("MutationObserver") && themeBridge.includes("velith-theme") && themeBridge.includes("themeBtn"), "docs/primer-theme.js", "theme bridge does not sync Primer theme attributes and the theme button");
 ok(fs.readFileSync(path.join(docs, "velith.js"), "utf8") === fs.readFileSync(path.join("demos", "velith.js"), "utf8"), "docs/velith.js", "docs/velith.js must stay byte-identical to demos/velith.js");
@@ -950,20 +950,21 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// Site release v0.66.0 is a docs-only release; compiler version remains 0.65.0.
-ok(SITE_RELEASE === "0.66.0", "scripts/check_site.mjs", "site release constant is not 0.66.0");
-for (const rel of ["docs/design-system.html", "docs/spec/39-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+// Site release v0.68.1 is a docs-only patch; compiler version remains 0.68.0.
+ok(SITE_RELEASE === "0.68.1", "scripts/check_site.mjs", "site release constant is not 0.68.1");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.68.0", "compiler/package.json", "compiler version must stay 0.68.0 for the docs-only site patch");
+for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
-  ok(text.includes("v0.66.0") || text.includes("0.66.0"), rel, "release notes, spec or docs do not mention site release 0.66.0");
+  ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs do not mention site release 0.68.1");
 }
-for (const rel of ["docs/spec/39-primer.md", "docs/vendor/README.md"]) {
+for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {
   ok(fs.existsSync(rel), rel, "Primer spec or vendor README is missing");
 }
-const spec39 = fs.readFileSync("docs/spec/39-primer.md", "utf8");
-const mirror39 = fs.readFileSync("docs/docs/spec/39-primer.md", "utf8");
-ok(spec39 === mirror39, "docs/docs/spec/39-primer.md", "39-primer.md mirror is not byte-identical");
-for (const needle of ["@primer/primitives", "@primer/css", "@primer/view-components", "@primer/octicons", "11.10.1", "22.3.5", "0.54.0", "19.44.0", "docs/vendor/", "v0.66.0", "check_site.mjs", "390"]) {
-  ok(spec39.includes(needle), "docs/spec/39-primer.md", "Primer spec is missing " + needle);
+const spec40 = fs.readFileSync("docs/spec/40-primer.md", "utf8");
+const mirror40 = fs.readFileSync("docs/docs/spec/40-primer.md", "utf8");
+ok(spec40 === mirror40, "docs/docs/spec/40-primer.md", "40-primer.md mirror is not byte-identical");
+for (const needle of ["@primer/primitives", "@primer/css", "@primer/view-components", "@primer/octicons", "11.10.1", "22.3.5", "0.54.0", "19.44.0", "docs/vendor/", "v0.68.1", "check_site.mjs", "390", "51 pages"]) {
+  ok(spec40.includes(needle), "docs/spec/40-primer.md", "Primer spec is missing " + needle);
 }
 
 if (failures.length) {

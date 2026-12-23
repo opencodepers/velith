@@ -2493,5 +2493,274 @@ fn main() {
   checks++;
 }
 
+// WebGL instanced field (v0.68): drive docs/demos/glfield.wasm against a stub
+// WebGL 1 context with ANGLE_instanced_arrays, textures, mipmaps, framebuffer
+// and context loss/restore. Real GPU output, fps and real context loss are
+// browser-only checks.
+{
+  const ops = [];
+  let extPresent = true;
+  const makeGl = () => {
+    let seq = 0;
+    const ext = {
+      vertexAttribDivisorANGLE(loc, d) { ops.push(["vertexAttribDivisorANGLE", loc, d]); },
+      drawElementsInstancedANGLE(mode, count, type, off, instances) { ops.push(["drawElementsInstancedANGLE", mode, count, type, off, instances]); },
+    };
+    return {
+      createShader(kind) { const sh = { kind, source: "" }; ops.push(["createShader", kind]); return sh; },
+      shaderSource(shader, src) { shader.source = String(src); ops.push(["shaderSource", shader.kind, String(src).includes("gl_Position") ? "vertex" : "fragment"]); },
+      compileShader() { ops.push(["compileShader"]); },
+      getShaderParameter(shader) { return !shader.source.includes("bad shader"); },
+      getShaderInfoLog() { return "ERROR: bad shader"; },
+      deleteShader() { ops.push(["deleteShader"]); },
+      createProgram() { const p = { shaders: [] }; ops.push(["createProgram"]); return p; },
+      attachShader(program, shader) { program.shaders.push(shader); ops.push(["attachShader"]); },
+      linkProgram() { ops.push(["linkProgram"]); },
+      getProgramParameter() { return true; },
+      getProgramInfoLog() { return "ERROR: bad link"; },
+      deleteProgram() {},
+      useProgram() { ops.push(["useProgram"]); },
+      getAttribLocation(program, name) { return name === "a_normal" ? 1 : name === "a_inst" ? 2 : name === "a_uv" ? 1 : 0; },
+      getUniformLocation(program, name) { return name; },
+      createBuffer() { ops.push(["createBuffer"]); return { kind: "buffer", id: ++seq }; },
+      bindBuffer(target, buffer) { ops.push(["bindBuffer", target]); },
+      bufferData(target, data, usage) { ops.push(["bufferData", target, data.length, usage]); },
+      enableVertexAttribArray(loc) { ops.push(["enableVertexAttribArray", loc]); },
+      vertexAttribPointer(loc, size, type, norm, stride, off) { ops.push(["vertexAttribPointer", loc, size, type, stride, off]); },
+      uniformMatrix4fv(loc, transpose, data) { ops.push(["uniformMatrix4fv", loc, Array.from(data)]); },
+      uniform3f(loc, x, y, z) { ops.push(["uniform3f", loc, x, y, z]); },
+      uniform1f(loc, value) { ops.push(["uniform1f", loc, value]); },
+      uniform1i(loc, value) { ops.push(["uniform1i", loc, value]); },
+      drawElements(mode, count, type, off) { ops.push(["drawElements", mode, count, type, off]); },
+      drawArrays(mode, first, count) { ops.push(["drawArrays", mode, first, count]); },
+      viewport(x, y, w, h) { ops.push(["viewport", x, y, w, h]); },
+      clearColor(r, g, b, a) { ops.push(["clearColor", r, g, b, a]); },
+      clear(mask) { ops.push(["clear", mask]); },
+      enable(cap) { ops.push(["enable", cap]); },
+      disable(cap) { ops.push(["disable", cap]); },
+      depthFunc(f) { ops.push(["depthFunc", f]); },
+      polygonOffset(f, u) { ops.push(["polygonOffset", f, u]); },
+      getExtension(name) { ops.push(["getExtension", name]); return name === "ANGLE_instanced_arrays" && extPresent ? ext : null; },
+      activeTexture(unit) { ops.push(["activeTexture", unit]); },
+      createTexture() { ops.push(["createTexture"]); return { kind: "texture", id: ++seq }; },
+      bindTexture(target, tex) { ops.push(["bindTexture", target, tex ? tex.id : 0]); },
+      pixelStorei(pname, value) { ops.push(["pixelStorei", pname, value]); },
+      texImage2D(target, level, ifmt, w, h, border, format, type, data) { ops.push(["texImage2D", target, level, ifmt, w, h, border, format, type, data ? data.length : 0, data ? Array.from(data.slice(0, 4)) : null]); },
+      texParameteri(target, pname, param) { ops.push(["texParameteri", target, pname, param]); },
+      generateMipmap(target) { ops.push(["generateMipmap", target]); },
+      createFramebuffer() { ops.push(["createFramebuffer"]); return { kind: "framebuffer", id: ++seq }; },
+      bindFramebuffer(target, fb) { ops.push(["bindFramebuffer", target, fb ? fb.id : 0]); },
+      framebufferTexture2D(target, attachment, textarget, tex, level) { ops.push(["framebufferTexture2D", target, attachment, textarget, tex ? tex.id : 0, level]); },
+      createRenderbuffer() { ops.push(["createRenderbuffer"]); return { kind: "renderbuffer", id: ++seq }; },
+      bindRenderbuffer(target, rb) { ops.push(["bindRenderbuffer", target, rb ? rb.id : 0]); },
+      renderbufferStorage(target, fmt, w, h) { ops.push(["renderbufferStorage", target, fmt, w, h]); },
+      framebufferRenderbuffer(target, attachment, rbtarget, rb) { ops.push(["framebufferRenderbuffer", target, attachment, rbtarget, rb ? rb.id : 0]); },
+      checkFramebufferStatus(target) { ops.push(["checkFramebufferStatus", target]); return 36053; },
+      deleteFramebuffer(fb) { ops.push(["deleteFramebuffer"]); },
+      deleteRenderbuffer(rb) { ops.push(["deleteRenderbuffer"]); },
+      deleteTexture(tex) { ops.push(["deleteTexture"]); },
+      deleteBuffer(buf) { ops.push(["deleteBuffer"]); },
+    };
+  };
+  const makeEl = (id) => ({
+    id, listeners: {}, attrs: {}, textContent: "", style: {}, width: 0, height: 0, clientWidth: 0, clientHeight: 0,
+    addEventListener(e, f) { (this.listeners[e] ||= []).push(f); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? ""; },
+    dispatch(type, ev = {}) { for (const f of this.listeners[type] || []) f(ev); },
+    focus() {}, select() {}, setPointerCapture() {},
+  });
+  const canvas = makeEl("glfield-canvas");
+  canvas.clientWidth = 390; canvas.clientHeight = 300;
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: canvas.clientWidth, height: canvas.clientHeight });
+  let gl = null;
+  canvas.getContext = (type) => {
+    if (type === "webgl" || type === "experimental-webgl") return (gl ||= makeGl());
+    return null;
+  };
+  const dom = { "glfield-canvas": canvas };
+  for (const id of ["gf-status", "gf-ms", "gf-fps", "gf-count", "gf-path", "gf-pause", "gf-reset"]) dom[id] = makeEl(id);
+  const doc = { getElementById(id) { return dom[id] || null; }, createElement(tag) { return makeEl(tag); } };
+  let rafSeq = 0; const rafs = new Map();
+  const opts = {
+    document: doc, devicePixelRatio: 2,
+    requestAnimationFrame(fn) { const id = ++rafSeq; rafs.set(id, fn); return id; },
+    cancelAnimationFrame(id) { rafs.delete(id); }, now() { return 1000; },
+  };
+  const program = Velith.instantiate(readFileSync(join(root, "docs", "demos", "glfield.wasm")), null, opts);
+  program.run("main");
+  const setupOps = ops.splice(0, ops.length);
+  assert.ok(dom["gf-status"].textContent.includes("WebGL field ready: 5000 instances via ANGLE_instanced_arrays"), "glfield setup reports 5000 instances and the extension path");
+  checks++;
+  assert.ok(dom["gf-status"].textContent.includes("post effect on (FBO 320x240)"), "glfield setup reports the framebuffer post effect");
+  checks++;
+  check(canvas.width, 780, "glfield canvas backing width fits 390 CSS px at DPR 2");
+  check(canvas.height, 600, "glfield canvas backing height fits 300 CSS px at DPR 2");
+  check(rafs.size, 1, "glfield starts one requestAnimationFrame loop");
+  check(dom["gf-count"].textContent, "5000 inst", "glfield readout starts at the drawn instance count");
+  check(dom["gf-path"].textContent, "ANGLE_instanced_arrays", "glfield readout shows the instancing path");
+  assert.ok(setupOps.some((o) => o[0] === "getExtension" && o[1] === "ANGLE_instanced_arrays"), "glfield asks for ANGLE_instanced_arrays");
+  checks++;
+  assert.equal(setupOps.filter((o) => o[0] === "createProgram").length, 3, "glfield compiles three programs (cube, ground, post)");
+  checks++;
+  assert.ok(setupOps.filter((o) => o[0] === "bufferData" && o[1] === 34962 && o[2] === 144).length === 1, "glfield uploads 24 cube vertices (144 floats)");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "bufferData" && o[1] === 34963 && o[2] === 36), "glfield uploads 36 cube indices");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "bufferData" && o[1] === 34962 && o[2] === 30), "glfield uploads the 6-vertex textured ground quad (30 floats)");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "bufferData" && o[1] === 34962 && o[2] === 15000), "glfield uploads 5,000 instance offsets (15000 floats)");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "bufferData" && o[1] === 34962 && o[2] === 24), "glfield uploads the 6-vertex full-screen post quad (24 floats)");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "texImage2D" && o[4] === 64 && o[5] === 64 && o[9] === 16384 && JSON.stringify(o[10]) === "[106,59,44,255]"), "glfield uploads 64x64 RGBA ground pixels from packed ints");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "texParameteri" && o[2] === 10241 && o[3] === 9987) && setupOps.some((o) => o[0] === "texParameteri" && o[2] === 10240 && o[3] === 9729), "glfield sets linear mipmap filtering on the ground texture");
+  checks++;
+  assert.equal(setupOps.filter((o) => o[0] === "texParameteri" && o[2] === 10242 && o[3] === 10497).length, 1, "glfield sets repeat wrap on the ground texture");
+  checks++;
+  assert.equal(setupOps.filter((o) => o[0] === "texParameteri" && o[2] === 10242 && o[3] === 33071).length, 1, "glfield sets clamp wrap on the target texture");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "generateMipmap" && o[1] === 3553), "glfield generates ground mipmaps");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "texImage2D" && o[4] === 320 && o[5] === 240 && o[9] === 0), "glfield allocates a 320x240 render texture with no pixel data");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "framebufferTexture2D" && o[2] === 36064), "glfield attaches the colour texture to the framebuffer");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "renderbufferStorage" && o[2] === 33189 && o[3] === 320 && o[4] === 240) && setupOps.some((o) => o[0] === "framebufferRenderbuffer" && o[2] === 36096), "glfield attaches a 320x240 depth renderbuffer");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "checkFramebufferStatus"), "glfield checks framebuffer completeness");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "bindFramebuffer" && o[2] === 0), "glfield leaves the default framebuffer bound after setup");
+  checks++;
+  // Frames with the extension path.
+  const step = (ts) => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(ts); } };
+  const take = () => ops.splice(0, ops.length);
+  step(1000); const f1 = take();
+  step(1016); const f2 = take();
+  assert.ok(f1.some((o) => o[0] === "bindFramebuffer" && o[2] !== 0) && f1.some((o) => o[0] === "viewport" && o[1] === 0 && o[3] === 320 && o[4] === 240), "glfield renders the scene into the 320x240 framebuffer");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "drawArrays" && o[1] === 4 && o[2] === 0 && o[3] === 6), "glfield draws the textured ground quad");
+  checks++;
+  const instCall = f1.find((o) => o[0] === "drawElementsInstancedANGLE");
+  assert.ok(instCall && instCall[1] === 4 && instCall[2] === 36 && instCall[3] === 5123 && instCall[4] === 0 && instCall[5] === 5000, "glfield draws 36 indexed triangles for 5,000 instances in one extension call");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "vertexAttribDivisorANGLE" && o[1] === 2 && o[2] === 1), "glfield sets divisor 1 on the a_inst attribute (location 2)");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "uniform1f" && o[1] === "u_time") && f1.some((o) => o[0] === "uniform3f" && o[1] === "u_offset" && o[2] === 0 && o[3] === 0 && o[4] === 0), "glfield sets u_time and zero u_offset on the extension path");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "uniform1i" && o[1] === "u_tex" && o[2] === 0) && f1.some((o) => o[0] === "uniform1i" && o[1] === "u_scene" && o[2] === 0), "glfield binds the ground and scene samplers to texture unit 0");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "enable" && o[1] === 2929) && f1.some((o) => o[0] === "disable" && o[1] === 2929), "glfield enables depth for the scene and disables it for the post quad");
+  checks++;
+  assert.equal(f1.filter((o) => o[0] === "drawArrays" && o[1] === 4 && o[3] === 6).length, 2, "glfield draws ground and post quad as two 6-vertex arrays");
+  checks++;
+  assert.ok(f1.some((o) => o[0] === "viewport" && o[3] === 780 && o[4] === 600) && f1.some((o) => o[0] === "bindFramebuffer" && o[2] === 0), "glfield switches back to the default framebuffer at canvas size for the post pass");
+  checks++;
+  assert.ok(JSON.stringify(f1) !== JSON.stringify(f2), "glfield frames change with idle auto-rotate and drift");
+  checks++;
+  canvas.dispatch("pointerdown", { clientX: 200, clientY: 150 });
+  canvas.dispatch("pointermove", { clientX: 360, clientY: 230 });
+  step(1033); const f3 = take();
+  assert.ok(JSON.stringify(f2) !== JSON.stringify(f3), "pointer drag orbits the camera");
+  checks++;
+  canvas.dispatch("pointerup", { clientX: 360, clientY: 230 });
+  dom["gf-pause"].dispatch("click", { target: dom["gf-pause"] });
+  check(dom["gf-pause"].textContent, "Resume", "glfield pause button toggles its label");
+  check(dom["gf-pause"].attrs["aria-pressed"], "true", "glfield pause button exposes aria-pressed");
+  step(1050); const p1 = take();
+  step(1066); const p2 = take();
+  assert.equal(JSON.stringify(p1), JSON.stringify(p2), "paused glfield frames keep the same draw calls and uniforms");
+  checks++;
+  dom["gf-reset"].dispatch("click", { target: dom["gf-reset"] });
+  dom["gf-pause"].dispatch("click", { target: dom["gf-pause"] });
+  for (let k = 0; k < 5; k++) { step(1083 + k * 17); take(); }
+  assert.match(dom["gf-ms"].textContent, /^\d+(\.\d)? ms$/, "glfield writes measured frame time to the page");
+  checks++;
+  assert.match(dom["gf-fps"].textContent, /^\d+$/, "glfield writes measured frames per second to the page");
+  checks++;
+  assert.equal(dom["gf-count"].textContent, "5000 inst", "glfield readout count matches the 5000 submitted instances");
+  checks++;
+  assert.equal(dom["gf-path"].textContent, "ANGLE_instanced_arrays", "glfield readout names the extension path");
+  checks++;
+  // Context lost: host prevents default and clears handles; Velith skips draws.
+  let prevented = false;
+  canvas.dispatch("webglcontextlost", { preventDefault() { prevented = true; } });
+  assert.equal(prevented, true, "glfield preventDefaults webglcontextlost");
+  checks++;
+  assert.ok(dom["gf-status"].textContent.includes("context lost"), "glfield status reports the lost context");
+  checks++;
+  take();
+  step(1200); const lostFrame = take();
+  assert.equal(lostFrame.length, 0, "glfield performs no WebGL calls while the context is lost");
+  checks++;
+  // Context restored: host clears state, Velith rebuilds all programs and textures.
+  canvas.dispatch("webglcontextrestored", {});
+  const restoredOps = take();
+  assert.ok(dom["gf-status"].textContent.includes("restored") && dom["gf-status"].textContent.includes("scene rebuilt"), "glfield status reports the rebuilt scene after restore");
+  checks++;
+  assert.equal(restoredOps.filter((o) => o[0] === "createProgram").length, 3, "glfield recreates three programs after restore");
+  checks++;
+  assert.ok(restoredOps.some((o) => o[0] === "getExtension" && o[1] === "ANGLE_instanced_arrays") && restoredOps.some((o) => o[0] === "texImage2D" && o[4] === 64), "glfield reacquires instancing and re-uploads textures after restore");
+  checks++;
+  step(1233); const afterRestore = take();
+  assert.ok(afterRestore.some((o) => o[0] === "drawElementsInstancedANGLE" && o[5] === 5000), "glfield draws the 5000 instances again after restore");
+  checks++;
+  // Fallback probe: no extension -> gl_instancing_path 0 and drawElements loop;
+  // 1x1 solid texture, texture/framebuffer creation and disposal calls.
+  extPresent = false;
+  const probeHtml = 'import web\nfn main() {\n    let c = web::by_id("probe-inst")\n    let g = web::gl_context(c)\n    print(str(web::gl_instancing_path(g)))\n    let b = web::gl_buffer(g)\n    web::gl_upload_indices(g, b, [0, 1, 2])\n    web::gl_draw_indexed_instanced(g, b, 3, 4)\n    web::gl_delete_buffer(g, b)\n    let t = web::gl_texture(g)\n    web::gl_texture_solid(g, t, 1.0, 0.5, 0.0, 1.0)\n    web::gl_delete_texture(g, t)\n    let rt = web::gl_texture(g)\n    web::gl_texture_image(g, rt, 8, 8)\n    let fb = web::gl_framebuffer(g, rt)\n    print(str(fb > 0))\n    web::gl_delete_framebuffer(g, fb)\n    web::gl_delete_texture(g, rt)\n}\n';
+  const probeCanvas = makeEl("probe-inst");
+  probeCanvas.getContext = (type) => (type === "webgl" || type === "experimental-webgl" ? makeGl() : null);
+  const probeDoc = { getElementById(id) { return id === "probe-inst" ? probeCanvas : null; }, createElement(tag) { return makeEl(tag); } };
+  const probeBytes = buildWasm("glfield_probe.vel", probeHtml);
+  const probeOut = [];
+  const probe = Velith.instantiate(probeBytes, (line) => probeOut.push(line), { document: probeDoc, devicePixelRatio: 1 });
+  take();
+  probe.run("main");
+  const probeOps = take();
+  check(probeOut.join("|"), "0|true", "gl_instancing_path reports the fallback and the framebuffer probe succeeds");
+  assert.equal(probeOps.filter((o) => o[0] === "drawElements" && o[1] === 4 && o[2] === 3).length, 4, "gl_draw_indexed_instanced falls back to one drawElements call per instance");
+  checks++;
+  assert.ok(!probeOps.some((o) => o[0] === "drawElementsInstancedANGLE"), "fallback path never calls drawElementsInstancedANGLE");
+  checks++;
+  assert.ok(probeOps.some((o) => o[0] === "texImage2D" && o[4] === 1 && o[5] === 1 && JSON.stringify(o[10]) === "[255,128,0,255]"), "gl_texture_solid uploads a 1x1 RGBA colour");
+  checks++;
+  assert.ok(probeOps.some((o) => o[0] === "deleteBuffer") && probeOps.some((o) => o[0] === "deleteTexture") && probeOps.some((o) => o[0] === "deleteFramebuffer") && probeOps.some((o) => o[0] === "deleteRenderbuffer"), "disposal calls reach WebGL for buffers, textures and framebuffers");
+  checks++;
+  extPresent = true;
+  // Page, source and CSS checks.
+  const gfHtml = readFileSync(join(root, "docs", "glfield.html"), "utf8");
+  for (const needle of [
+    "glfield.wasm", "demos/glfield.vel", "glfield-canvas", "gf-ms", "gf-fps", "gf-count", "gf-path",
+    "gf-pause", "gf-reset", "What runs where", "What only a real browser can check", "WebGL",
+    "ANGLE_instanced_arrays", "fallback draw loop", "texture", "framebuffer", "context loss", "post effect",
+    "390", "std::mat4", "mat4_inverse", "mat4_normal", "style.css", 'class="rail"', 'href="gl.html"',
+  ]) {
+    assert.ok(gfHtml.includes(needle), `glfield.html contains ${needle}`);
+    checks++;
+  }
+  assert.ok(!gfHtml.includes('href="glfield.html"'), "glfield.html does not link itself from the rail");
+  checks++;
+  const gfSource = readFileSync(join(root, "demos", "glfield.vel"), "utf8");
+  for (const needle of [
+    "web::gl_texture_rgba", "web::gl_texture_filter", "web::gl_texture_wrap", "web::gl_texture_mipmaps",
+    "web::gl_framebuffer", "web::gl_bind_framebuffer", "web::gl_viewport", "web::gl_instancing_path",
+    "web::gl_vertex_attrib_divisor", "web::gl_draw_indexed_instanced", "web::gl_draw_indexed",
+    "web::gl_is_context_lost", "webglcontextlost", "webglcontextrestored", "5000",
+    "web::gl_uniform_float", "web::gl_texture_unit", "web::gl_delete_texture",
+  ]) {
+    assert.ok(gfSource.includes(needle), `glfield.vel uses ${needle}`);
+    checks++;
+  }
+  const gfCss = readFileSync(join(root, "docs", "style.css"), "utf8");
+  assert.ok(gfCss.includes("#glfield-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px)"), "glfield CSS keeps the stage treatment and fluid width");
+  checks++;
+  assert.ok(readFileSync(join(root, "docs", "index.html"), "utf8").includes('href="glfield.html"'), "index rail links glfield.html");
+  checks++;
+  assert.ok(readFileSync(join(root, "README.md"), "utf8").includes("glfield.html"), "README links the WebGL field demo");
+  checks++;
+}
+
 assert.equal(checks, EXPECTED_SUITE_CHECKS.demos, `demo check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS.demos}`);
 console.log(`demo checks passed (${checks} assertions).`);

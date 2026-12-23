@@ -4532,3 +4532,128 @@ Reason: users should not have to write matrix maths or JavaScript geometry
 code to get a 3D object on screen, and a stub plus C/Wasm matrix tests give
 honest automated coverage without claiming GPU or frame-rate measurements
 that need a real browser.
+
+## D-0127: Textures, instancing, framebuffer and context-loss API shape (v0.68.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `compiler/src/web.ts`,
+`demos/velith.js`, `docs/velith.js`, `scripts/check_demos.mjs`,
+`docs/spec/39-webgl.md` and its mirror.
+
+Decision: extend `web::gl_*` with function-based handles rather than new
+types. Textures are RGBA8 only: `gl_texture_rgba` takes packed `0xRRGGBBAA`
+`List<Int>` values (the same packing as `web::blit_pixels`), `gl_texture_solid`
+takes 0..1 components for a 1x1 colour, `gl_texture_image` allocates an empty
+target, and `gl_texture_filter`/`gl_texture_wrap` take small integer mode
+codes (filter 0..5, wrap 0..2) mapped to WebGL enums by the host.
+`gl_texture_unit` sets a sampler uniform, and `gl_uniform_float`/`gl_uniform_int`
+fill the missing scalar uniforms. Render targets use `gl_framebuffer(ctx, tex)`:
+the host attaches the colour texture and a matching `DEPTH_COMPONENT16`
+renderbuffer from the texture's recorded width/height, checks completeness
+and returns 0 on failure after deleting the objects; `gl_bind_framebuffer`,
+`gl_viewport` and `gl_delete_framebuffer` complete the cycle. Instancing is
+through `ANGLE_instanced_arrays`: `gl_instancing_path(ctx)` returns 1 or 0,
+`gl_vertex_attrib_divisor` sets a divisor only when the extension exists, and
+`gl_draw_indexed_instanced` uses `drawElementsInstancedANGLE` or loops
+`drawElements` once per instance. Context loss is handled by host listeners
+on `webglcontextlost`/`webglcontextrestored` (preventDefault, clear object and
+uniform tables, re-read the extension) plus `gl_is_context_lost`; the host
+does not recreate resources, the Velith page must rebuild on restore.
+Disposal is `gl_delete_buffer`, `gl_delete_texture` and
+`gl_delete_framebuffer`.
+
+Reason: these are the smallest calls a real scene needs (textured ground,
+many objects, a post effect, freeing memory, surviving context loss) and
+each maps directly to WebGL 1. A page can tell which instancing path it got,
+so the readout can be honest and the fallback can use a uniform path.
+
+Honest limits: RGBA8 textures only, one render target, Uint16 indices,
+WebGL 1 only, no delete for shaders/programs, fallback cannot vary divisor
+attributes by itself, and real GPU output, fps and context-loss events are
+browser-only.
+
+## D-0128: Matrix helper additions, glfield demo and browser-only limits (v0.68.0)
+
+Date: 2026-12-23. Status: accepted. Implemented in `stdlib/mat4.vel`,
+`demos/glfield.vel`, `docs/glfield.html`, `docs/style.css`,
+`docs/built-data.js`, `scripts/built_data.mjs`, `scripts/check_demos.mjs`,
+`scripts/doc_counts.mjs` and `compiler/tests/v068.test.ts`.
+
+Decision: add `mat4_translate`, `mat4_scale`, `mat4_transpose`,
+`mat4_inverse` (Gauss-Jordan with row pivoting; singular matrices return the
+identity) and `mat4_normal` (inverse transpose with the translation cleared
+and bottom row 0,0,0,1) to the pure-Velith `stdlib/mat4.vel`. Test each on C
+and Wasm against hard-coded values: translation, scale, transpose, inverses of
+translation and scale, a translate*rotate*scale product with its inverse,
+normal matrices for scale and rotated non-uniform scale, and singular
+fallback.
+
+Build `demos/glfield.vel` as a 390×300 CSS stage (780×600 backing at DPR 2):
+5,000 deterministic instance offsets, cube geometry (24 vertices, 36
+indices), 18×18 ground quad with a 64×64 RGBA checker/grid texture (mipmaps,
+repeat wrap, linear-mipmap-linear), ground shader, cube shader with drift and
+spin from `u_time`, a 320×240 framebuffer target with depth renderbuffer, and
+a full-screen post pass (vignette and colour grade). The cube shader takes
+`a_inst` plus a `u_offset` uniform: the extension path sets divisor 1 and one
+instanced draw with 5,000 instances; the fallback path loops 5,000 times with
+`u_offset` and `gl_draw_indexed`, so the same scene draws the same count.
+Pointer drag orbits, idle frames auto-rotate yaw, Pause/Reset work like the
+other demos, and the HUD shows smoothed ms, fps, `5000 inst` and the actual
+path (`ANGLE_instanced_arrays` or `fallback draw loop`). On context loss the
+page shows status and skips draws; on restore it runs the same setup function
+to rebuild programs, buffers, textures, framebuffer and attribute locations.
+`check_demos` drives `glfield.wasm` against a stub WebGL context with and
+without the extension and checks frames, readout, context loss/restore, the
+fallback draw loop, 1x1 solid texture bytes and disposal; the docs and spec
+state plainly that GPU output, real fps and context-loss behaviour can only
+be checked in a real browser.
+
+## D-0129: The public site is rebuilt on vendored Primer (v0.68.1)
+
+Date: 2026-12-23. Status: accepted. Implemented under `docs/`,
+`docs/vendor/`, `scripts/check_site.mjs`, Primer devDependencies in
+`compiler/package.json`, spec chapter 40 and docs lines.
+
+Decision: the site uses real GitHub Primer packages pinned exactly and
+vendored under `docs/vendor/`: `@primer/primitives` 11.10.1 for light/dark
+tokens, `@primer/css` 22.3.5 for base/utilities/layout, the official
+`@primer/view-components` 0.54.0 for component CSS removed from
+`@primer/css` 22, and `@primer/octicons` 19.44.0 with one local sprite. All
+51 pages, including the orbit, gl and glfield demos that arrived from the
+language releases, load them as static files, use Primer functional tokens
+with `data-color-mode`, and use Primer component classes (Box, Button, Label,
+Counter, Timeline, NavList/ActionList, Breadcrumb, Subhead, Heading/Text
+utilities, Flash, Blankslate, Table, layout, octicons). The fixed rail is a
+NavList, the theme switch persists under `velith-theme`, and no runtime CDN
+or page-load build step is used. `docs/velith.js` stays byte-identical to
+`demos/velith.js`; `docs/primer-theme.js` mirrors `data-theme` into Primer
+`data-color-mode` attributes and gives static pages a working switch.
+`check_site.mjs` demands Primer and rejects old active palette tokens/raw
+hex, while `check_demos.mjs` stays green (1449 assertions). `made.html` stays
+a runtime mount point generated by `demos/made.vel`, which is outside this
+task's scope.
+
+Reason: Primer gives one maintained, accessible design system with real
+light/dark tokens and components, while local vendoring keeps GitHub Pages
+static and offline-safe.
+
+## D-0130: Documentation-site release v0.68.1 while compiler stays v0.68.0
+
+Date: 2026-12-23. Status: accepted. Implemented in release docs, spec 40,
+`docs/design-system.html` and `docs/built-data.js`.
+
+Decision: v0.68.1 is a documentation-site patch release on top of v0.68.0.
+The compiler package stays at `0.68.0` because the existing compiler test
+suite pins `compiler/package.json`, `docs/built-data.js` and page kickers to
+`0.68.0`; changing those would require touching compiler tests and files
+outside this task's site-only scope. The planned v0.66.0 site tag could not be
+used because the language and WebGL releases took v0.66.0, v0.67.0 and
+v0.68.0 on `main` while this work was in progress; a patch on the latest
+release avoids moving or replacing any existing tag or release asset.
+`docs/built-data.js` keeps version `0.68.0` from `compiler/package.json`, and
+all release notes say plainly what v0.68.1 is. `scripts/check_site.mjs` keeps
+the 4,000+ checks, Primer demands and stale-phrase/count guards, and release
+assets are `tar.gz`, `zip` and `SHA256SUMS` verified with `sha256sum -c`.
+
+Reason: ship the Primer site rebuild as its own tag without breaking the
+existing compiler tests, the v0.66.0-v0.68.0 language releases, or any
+published release assets.

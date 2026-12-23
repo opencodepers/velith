@@ -770,3 +770,10 @@ a:not([class]):hover{color:var(--fgColor-accent)}
   #gl-canvas{height:300px}
   .gl-hud{left:8px; bottom:8px; padding:5px 8px; font-size:9px; gap:4px 8px}
 }
+
+/* WebGL instanced field demo page (v0.68): Primer-token stage and HUD. */
+#glfield-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:var(--bgColor-default); touch-action:none; cursor:grab}
+#glfield-canvas:active{cursor:grabbing}
+@media (max-width:520px){
+  #glfield-canvas{height:300px}
+}

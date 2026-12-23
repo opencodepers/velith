@@ -71,5 +71,5 @@ and element wrappers. The site maps them as follows:
 | Layout and utilities | `.Layout`, `.Layout-main`, `.Layout-sidebar`, `.container-xl`, `.d-flex`, `.flex-items-center`, `.flex-justify-between` |
 | Octicons | `.octicon` SVG elements referencing `octicons/octicons-sprite.svg#<name>` |
 
-See `docs/spec/39-primer.md` for the full rebuild rules and `docs/style.css`
+See `docs/spec/40-primer.md` for the full rebuild rules and `docs/style.css`
 for the thin layout layer that uses only Primer tokens.
