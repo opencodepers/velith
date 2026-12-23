@@ -32,7 +32,7 @@ fn main() {
 }
 `;
 
-test("v0.68 mat4 translate, scale, transpose, inverse and normal helpers match known values on C and Wasm", () => {
+test("v0.69 mat4 translate, scale, transpose, inverse and normal helpers match known values on C and Wasm", () => {
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const expected: number[][] = [
     // translate(2, 3, -4)
@@ -80,7 +80,7 @@ test("v0.68 mat4 translate, scale, transpose, inverse and normal helpers match k
   }
 });
 
-test("v0.68 web::gl_* scene API compiles to Wasm imports and the host implements every call", () => {
+test("v0.69 web::gl_* scene API compiles to Wasm imports and the host implements every call", () => {
   const names = [
     "gl_texture", "gl_bind_texture", "gl_texture_rgba", "gl_texture_solid", "gl_texture_image",
     "gl_texture_mipmaps", "gl_texture_filter", "gl_texture_wrap", "gl_texture_unit", "gl_uniform_int",
@@ -150,8 +150,8 @@ fn main() {
   assert.equal(loader, read("docs/velith.js"), "docs/velith.js is a copy of demos/velith.js");
 });
 
-test("v0.68 WebGL field demo, mat4 additions, version and spec mirrors are consistent", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.68.0");
+test("v0.69 WebGL field demo, mat4 additions, version and spec mirrors are consistent", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.69.0");
   for (const path of ["demos/glfield.vel", "docs/glfield.html", "docs/demos/glfield.wasm", "docs/demos/glfield.vel", "stdlib/mat4.vel"]) {
     assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), `${path} exists`);
   }
@@ -165,7 +165,7 @@ test("v0.68 WebGL field demo, mat4 additions, version and spec mirrors are consi
   }
   const spec = read("docs/spec/39-webgl.md");
   for (const needle of [
-    "v0.68", "gl_texture", "gl_texture_rgba", "gl_texture_solid", "gl_texture_filter", "gl_texture_wrap",
+    "v0.69", "gl_texture", "gl_texture_rgba", "gl_texture_solid", "gl_texture_filter", "gl_texture_wrap",
     "gl_texture_mipmaps", "gl_framebuffer", "gl_bind_framebuffer", "gl_instancing_path",
     "gl_vertex_attrib_divisor", "gl_draw_indexed_instanced", "gl_delete_buffer", "gl_delete_texture",
     "gl_is_context_lost", "mat4_inverse", "mat4_transpose", "mat4_normal", "mat4_translate", "mat4_scale",
@@ -182,6 +182,6 @@ test("v0.68 WebGL field demo, mat4 additions, version and spec mirrors are consi
   }
   assert.ok(read("README.md").includes("glfield.html"), "README links glfield.html");
   assert.ok(read("PROGRESS.md").includes("glfield"), "PROGRESS mentions glfield");
-  assert.ok(read("CHANGELOG.md").includes("## [0.68.0] - 2026-12-23"), "CHANGELOG has 0.68.0");
+  assert.ok(read("CHANGELOG.md").includes("## [0.69.0] - 2026-12-23"), "CHANGELOG has 0.69.0");
   assert.ok(read("DECISIONS.md").includes("D-0127") && read("DECISIONS.md").includes("D-0128"), "DECISIONS has D-0127/D-0128");
 });

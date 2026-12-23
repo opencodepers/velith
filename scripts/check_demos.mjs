@@ -2493,18 +2493,25 @@ fn main() {
   checks++;
 }
 
-// WebGL instanced field (v0.68): drive docs/demos/glfield.wasm against a stub
+// WebGL instanced field (v0.69): drive docs/demos/glfield.wasm against a stub
 // WebGL 1 context with ANGLE_instanced_arrays, textures, mipmaps, framebuffer
 // and context loss/restore. Real GPU output, fps and real context loss are
 // browser-only checks.
 {
   const ops = [];
   let extPresent = true;
+  let vaoPresent = true;
+  let uintPresent = true;
   const makeGl = () => {
     let seq = 0;
     const ext = {
       vertexAttribDivisorANGLE(loc, d) { ops.push(["vertexAttribDivisorANGLE", loc, d]); },
       drawElementsInstancedANGLE(mode, count, type, off, instances) { ops.push(["drawElementsInstancedANGLE", mode, count, type, off, instances]); },
+    };
+    const vaoExt = {
+      createVertexArrayOES() { const v = { kind: "vao", id: ++seq }; ops.push(["createVertexArrayOES", v.id]); return v; },
+      bindVertexArrayOES(v) { ops.push(["bindVertexArrayOES", v ? v.id : 0]); },
+      deleteVertexArrayOES(v) { ops.push(["deleteVertexArrayOES", v ? v.id : 0]); },
     };
     return {
       createShader(kind) { const sh = { kind, source: "" }; ops.push(["createShader", kind]); return sh; },
@@ -2518,7 +2525,7 @@ fn main() {
       linkProgram() { ops.push(["linkProgram"]); },
       getProgramParameter() { return true; },
       getProgramInfoLog() { return "ERROR: bad link"; },
-      deleteProgram() {},
+      deleteProgram(p) { ops.push(["deleteProgram"]); },
       useProgram() { ops.push(["useProgram"]); },
       getAttribLocation(program, name) { return name === "a_normal" ? 1 : name === "a_inst" ? 2 : name === "a_uv" ? 1 : 0; },
       getUniformLocation(program, name) { return name; },
@@ -2540,12 +2547,12 @@ fn main() {
       disable(cap) { ops.push(["disable", cap]); },
       depthFunc(f) { ops.push(["depthFunc", f]); },
       polygonOffset(f, u) { ops.push(["polygonOffset", f, u]); },
-      getExtension(name) { ops.push(["getExtension", name]); return name === "ANGLE_instanced_arrays" && extPresent ? ext : null; },
+      getExtension(name) { ops.push(["getExtension", name]); if (name === "ANGLE_instanced_arrays") return extPresent ? ext : null; if (name === "OES_vertex_array_object") return vaoPresent ? vaoExt : null; if (name === "OES_element_index_uint") return uintPresent ? {} : null; return null; },
       activeTexture(unit) { ops.push(["activeTexture", unit]); },
       createTexture() { ops.push(["createTexture"]); return { kind: "texture", id: ++seq }; },
       bindTexture(target, tex) { ops.push(["bindTexture", target, tex ? tex.id : 0]); },
       pixelStorei(pname, value) { ops.push(["pixelStorei", pname, value]); },
-      texImage2D(target, level, ifmt, w, h, border, format, type, data) { ops.push(["texImage2D", target, level, ifmt, w, h, border, format, type, data ? data.length : 0, data ? Array.from(data.slice(0, 4)) : null]); },
+      texImage2D(target, level, ifmt, a, b, c, d, e, f) { if (arguments.length === 6) { ops.push(["texImage2DImage", target, level, ifmt, c && c.width, c && c.height]); } else { ops.push(["texImage2D", target, level, ifmt, a, b, c, d, e, f ? f.length : 0, f ? Array.from(f.slice(0, 4)) : null]); } },
       texParameteri(target, pname, param) { ops.push(["texParameteri", target, pname, param]); },
       generateMipmap(target) { ops.push(["generateMipmap", target]); },
       createFramebuffer() { ops.push(["createFramebuffer"]); return { kind: "framebuffer", id: ++seq }; },
@@ -2556,6 +2563,7 @@ fn main() {
       renderbufferStorage(target, fmt, w, h) { ops.push(["renderbufferStorage", target, fmt, w, h]); },
       framebufferRenderbuffer(target, attachment, rbtarget, rb) { ops.push(["framebufferRenderbuffer", target, attachment, rbtarget, rb ? rb.id : 0]); },
       checkFramebufferStatus(target) { ops.push(["checkFramebufferStatus", target]); return 36053; },
+      readPixels(x, y, w, h, format, type, px) { ops.push(["readPixels", x, y, w, h, format, type]); if (px) { px[0] = 128; px[1] = 64; px[2] = 32; px[3] = 255; } },
       deleteFramebuffer(fb) { ops.push(["deleteFramebuffer"]); },
       deleteRenderbuffer(rb) { ops.push(["deleteRenderbuffer"]); },
       deleteTexture(tex) { ops.push(["deleteTexture"]); },
@@ -2579,18 +2587,22 @@ fn main() {
     return null;
   };
   const dom = { "glfield-canvas": canvas };
-  for (const id of ["gf-status", "gf-ms", "gf-fps", "gf-count", "gf-path", "gf-pause", "gf-reset"]) dom[id] = makeEl(id);
+  for (const id of ["gf-status", "gf-ms", "gf-fps", "gf-count", "gf-path", "gf-objects", "gf-tex", "gf-pixel", "gf-vao-stats", "gf-pause", "gf-reset", "gf-bench"]) dom[id] = makeEl(id);
   const doc = { getElementById(id) { return dom[id] || null; }, createElement(tag) { return makeEl(tag); } };
   let rafSeq = 0; const rafs = new Map();
+  class FakeImage {
+    constructor() { this.width = 64; this.height = 64; }
+    set src(url) { ops.push(["imageSrc", String(url)]); if (this.onload) this.onload(); }
+  }
   const opts = {
-    document: doc, devicePixelRatio: 2,
+    document: doc, devicePixelRatio: 2, Image: FakeImage,
     requestAnimationFrame(fn) { const id = ++rafSeq; rafs.set(id, fn); return id; },
     cancelAnimationFrame(id) { rafs.delete(id); }, now() { return 1000; },
   };
   const program = Velith.instantiate(readFileSync(join(root, "docs", "demos", "glfield.wasm")), null, opts);
   program.run("main");
   const setupOps = ops.splice(0, ops.length);
-  assert.ok(dom["gf-status"].textContent.includes("WebGL field ready: 5000 instances via ANGLE_instanced_arrays"), "glfield setup reports 5000 instances and the extension path");
+  assert.ok(dom["gf-status"].textContent.includes("WebGL field ready: 5000 instances via ANGLE_instanced_arrays + VAO + Uint32"), "glfield setup reports 5000 instances and the extension path");
   checks++;
   assert.ok(dom["gf-status"].textContent.includes("post effect on (FBO 320x240)"), "glfield setup reports the framebuffer post effect");
   checks++;
@@ -2598,8 +2610,14 @@ fn main() {
   check(canvas.height, 600, "glfield canvas backing height fits 300 CSS px at DPR 2");
   check(rafs.size, 1, "glfield starts one requestAnimationFrame loop");
   check(dom["gf-count"].textContent, "5000 inst", "glfield readout starts at the drawn instance count");
-  check(dom["gf-path"].textContent, "ANGLE_instanced_arrays", "glfield readout shows the instancing path");
+  check(dom["gf-path"].textContent, "ANGLE_instanced_arrays + VAO + Uint32", "glfield readout shows the instancing path");
   assert.ok(setupOps.some((o) => o[0] === "getExtension" && o[1] === "ANGLE_instanced_arrays"), "glfield asks for ANGLE_instanced_arrays");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "getExtension" && o[1] === "OES_vertex_array_object") && setupOps.some((o) => o[0] === "getExtension" && o[1] === "OES_element_index_uint"), "glfield asks for VAO and 32-bit index extensions on WebGL 1");
+  checks++;
+  assert.ok(setupOps.some((o) => o[0] === "createVertexArrayOES") && setupOps.some((o) => o[0] === "bindVertexArrayOES") && setupOps.some((o) => o[0] === "vertexAttribDivisorANGLE" && o[1] === 2 && o[2] === 1), "glfield creates and binds VAOs and captures the instance divisor once at setup");
+  checks++;
+  assert.ok(setupOps.filter((o) => o[0] === "deleteShader").length === 6 && setupOps.some((o) => o[0] === "imageSrc" && o[1] === "assets/glfield-ground.png") && setupOps.some((o) => o[0] === "texImage2DImage" && o[4] === 64 && o[5] === 64), "glfield deletes six shaders and loads the ground image file");
   checks++;
   assert.equal(setupOps.filter((o) => o[0] === "createProgram").length, 3, "glfield compiles three programs (cube, ground, post)");
   checks++;
@@ -2619,7 +2637,7 @@ fn main() {
   checks++;
   assert.equal(setupOps.filter((o) => o[0] === "texParameteri" && o[2] === 10242 && o[3] === 10497).length, 1, "glfield sets repeat wrap on the ground texture");
   checks++;
-  assert.equal(setupOps.filter((o) => o[0] === "texParameteri" && o[2] === 10242 && o[3] === 33071).length, 1, "glfield sets clamp wrap on the target texture");
+  assert.equal(setupOps.filter((o) => o[0] === "texParameteri" && o[2] === 10242 && o[3] === 33071).length, 2, "glfield sets clamp wrap on the target and extra textures");
   checks++;
   assert.ok(setupOps.some((o) => o[0] === "generateMipmap" && o[1] === 3553), "glfield generates ground mipmaps");
   checks++;
@@ -2643,9 +2661,9 @@ fn main() {
   assert.ok(f1.some((o) => o[0] === "drawArrays" && o[1] === 4 && o[2] === 0 && o[3] === 6), "glfield draws the textured ground quad");
   checks++;
   const instCall = f1.find((o) => o[0] === "drawElementsInstancedANGLE");
-  assert.ok(instCall && instCall[1] === 4 && instCall[2] === 36 && instCall[3] === 5123 && instCall[4] === 0 && instCall[5] === 5000, "glfield draws 36 indexed triangles for 5,000 instances in one extension call");
+  assert.ok(instCall && instCall[1] === 4 && instCall[2] === 36 && instCall[3] === 5125 && instCall[4] === 0 && instCall[5] === 5000, "glfield draws 36 Uint32 indexed triangles for 5,000 instances in one extension call");
   checks++;
-  assert.ok(f1.some((o) => o[0] === "vertexAttribDivisorANGLE" && o[1] === 2 && o[2] === 1), "glfield sets divisor 1 on the a_inst attribute (location 2)");
+  assert.ok(f1.some((o) => o[0] === "bindVertexArrayOES" && o[1] !== 0) && !f1.some((o) => o[0] === "vertexAttribPointer"), "glfield binds VAOs in frames instead of re-specifying attributes");
   checks++;
   assert.ok(f1.some((o) => o[0] === "uniform1f" && o[1] === "u_time") && f1.some((o) => o[0] === "uniform3f" && o[1] === "u_offset" && o[2] === 0 && o[3] === 0 && o[4] === 0), "glfield sets u_time and zero u_offset on the extension path");
   checks++;
@@ -2681,7 +2699,17 @@ fn main() {
   checks++;
   assert.equal(dom["gf-count"].textContent, "5000 inst", "glfield readout count matches the 5000 submitted instances");
   checks++;
-  assert.equal(dom["gf-path"].textContent, "ANGLE_instanced_arrays", "glfield readout names the extension path");
+  assert.equal(dom["gf-path"].textContent, "ANGLE_instanced_arrays + VAO + Uint32", "glfield readout names the extension path");
+  checks++;
+  assert.ok(/^\d+ objects$/.test(dom["gf-objects"].textContent) && parseInt(dom["gf-objects"].textContent, 10) > 0, "glfield reports the live GL object count");
+  checks++;
+  assert.equal(dom["gf-tex"].textContent, "image file", "glfield reports the image-file ground texture after it loads");
+  checks++;
+  assert.ok(/^\d+$/.test(dom["gf-pixel"].textContent) && dom["gf-pixel"].textContent === "8405024", "glfield reports the pixel read back from the framebuffer (128,64,32 packed RGB)");
+  checks++;
+  dom["gf-bench"].dispatch("click", { target: dom["gf-bench"] });
+  for (let k = 0; k < 45; k++) { step(k * 17 + 1); take(); }
+  assert.ok(/VAO bench, 400 draws\/frame: off \d+(\.\d+)? ms, on \d+(\.\d+)? ms\./.test(dom["gf-vao-stats"].textContent), `glfield VAO bench measures real frame deltas in the stub clock (saw ${dom["gf-vao-stats"].textContent})`);
   checks++;
   // Context lost: host prevents default and clears handles; Velith skips draws.
   let prevented = false;
@@ -2704,7 +2732,7 @@ fn main() {
   assert.ok(restoredOps.some((o) => o[0] === "getExtension" && o[1] === "ANGLE_instanced_arrays") && restoredOps.some((o) => o[0] === "texImage2D" && o[4] === 64), "glfield reacquires instancing and re-uploads textures after restore");
   checks++;
   step(1233); const afterRestore = take();
-  assert.ok(afterRestore.some((o) => o[0] === "drawElementsInstancedANGLE" && o[5] === 5000), "glfield draws the 5000 instances again after restore");
+  assert.ok(afterRestore.some((o) => o[0] === "drawElementsInstancedANGLE" && o[3] === 5125 && o[5] === 5000), "glfield draws the 5000 instances again after restore");
   checks++;
   // Fallback probe: no extension -> gl_instancing_path 0 and drawElements loop;
   // 1x1 solid texture, texture/framebuffer creation and disposal calls.
@@ -2749,6 +2777,10 @@ fn main() {
     "web::gl_vertex_attrib_divisor", "web::gl_draw_indexed_instanced", "web::gl_draw_indexed",
     "web::gl_is_context_lost", "webglcontextlost", "webglcontextrestored", "5000",
     "web::gl_uniform_float", "web::gl_texture_unit", "web::gl_delete_texture",
+    "web::gl_api_level", "web::gl_has_uint_indices", "web::gl_upload_indices32",
+    "web::gl_vertex_array", "web::gl_bind_vertex_array", "web::gl_delete_shader",
+    "web::gl_object_count", "web::gl_framebuffer_extra", "web::gl_read_pixel",
+    "web::gl_texture_image_file", "web::gl_texture_file_state", "gf-bench", "gf-vao-stats",
   ]) {
     assert.ok(gfSource.includes(needle), `glfield.vel uses ${needle}`);
     checks++;

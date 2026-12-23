@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebGL instanced field · Velith</title>
-  <meta name="description" content="A field of 5,000 lit instanced cubes drifting over a textured ground, rendered to a framebuffer texture and finished with a post effect by Velith through WebGL: textures, ANGLE_instanced_arrays with a fallback draw loop, render-to-texture and context-loss rebuild.">
+  <meta name="description" content="A field of 5,000 lit instanced cubes drifting over a textured ground, rendered to a framebuffer texture and finished with a post effect by Velith through WebGL: WebGL 2 first with a WebGL 1 fallback, 32-bit indices, vertex array objects with a measured before/after bench, image-file texture, extra render target attachment, pixel readback, object count, disposal and context-loss rebuild.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
@@ -55,6 +55,7 @@
       <nav class="NavList" aria-label="WebGL field demo controls"><ul class="ActionListWrap">
         <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-pause" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
         <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Reset</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-bench"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>VAO bench</span></button></li>
       </ul></nav>
       <div class="rail-foot">
         Drag on the scene to orbit. Release to let it auto-rotate.<br>
@@ -65,16 +66,16 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">WebGL instanced field.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.68</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.69</p>
       <h1 class="display">A field of <em>5,000 cubes.</em></h1>
-      <p class="lead">This page runs <code>glfield.wasm</code>. Velith builds 5,000 instance offsets, the cube and ground geometry, a 64×64 RGBA texture, the perspective and orbit matrices with <code>std::mat4</code>, draws lit cubes over a textured ground, renders the scene into a 320×240 framebuffer texture, then draws a full-screen post pass. Pointer drag orbits the field; Pause and Reset sit on the rail.</p>
+      <p class="lead">This page runs <code>glfield.wasm</code>. Velith builds 5,000 instance offsets, the cube and ground geometry, a 64×64 RGBA texture loaded from <code>assets/glfield-ground.png</code>, the perspective and orbit matrices with <code>std::mat4</code>, draws lit cubes over a textured ground with VAOs and 32-bit indices on the WebGL 2 path, renders the scene into a 320×240 framebuffer texture with an extra colour attachment and reads one pixel back, then draws a full-screen post pass. Pointer drag orbits the field; Pause, Reset and VAO bench sit on the rail.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/glfield.vel">glfield.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mat4.vel">stdlib/mat4.vel</a> · <a href="gl.html">WebGL lit cube</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
         <section class="tool-card Box" aria-labelledby="gf-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="gf-title">Instanced cubes over a textured ground, with post effect</span>
-            <span class="meta Text text-small color-fg-muted">WebGL 1 · 5,000 instances · Wasm</span>
+            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm</span>
           </div>
           <div class="gl-stage">
             <canvas id="glfield-canvas" aria-label="A field of 5,000 lit instanced cubes drifting over a textured ground, drawn by Velith through WebGL with a post effect"></canvas>
@@ -83,9 +84,13 @@
               <span><b id="gf-fps">-- fps</b></span>
               <span><b id="gf-count">5000 inst</b></span>
               <span><b id="gf-path">--</b></span>
+              <span><b id="gf-objects">--</b></span>
+              <span>tex <b id="gf-tex">--</b></span>
+              <span>pixel <b id="gf-pixel">--</b></span>
             </div>
           </div>
           <p id="gf-status" class="label app-meta" aria-live="polite">Loading glfield.wasm...</p>
+          <p id="gf-vao-stats" class="label app-meta" aria-live="polite">VAO bench not run yet. Select VAO bench to measure 400 draws per frame with and without vertex array objects.</p>
           <p class="app-hint">The readout shows the same 5,000 instances that the draw call submits: one <code>drawElementsInstancedANGLE</code> call with 5,000 instances when the extension is present, or 5,000 indexed draw calls through <code>u_offset</code> when it is missing. The ground is a 64×64 RGBA texture with repeat wrap and mipmaps. The post pass samples the framebuffer texture for a vignette and colour grade. A lost WebGL context is caught and the scene is rebuilt on restore.</p>
         </section>
 
@@ -96,21 +101,21 @@
           </div>
           <ul class="app-notes">
             <li><b>Velith computes:</b> 5,000 instance offsets, the 24-vertex/36-index cube, the ground and full-screen quads, the 64×64 RGBA ground pixels, cube/ground/post shaders, orbit and projection matrices, draw calls, pointer drag, pause/reset and the ms/fps/count/path readout.</li>
-            <li><b>Browser provides:</b> the WebGL 1 context, GPU shader compilation and linking, textures and mipmaps, the framebuffer, instancing extension calls, buffer storage, pointer events and DOM text.</li>
-            <li><b>Instancing path:</b> <code>web::gl_instancing_path(ctx)</code> returns <code>1</code> for ANGLE_instanced_arrays and <code>0</code> for the fallback draw loop. The page shows the path it got, and the count it shows is the count it draws.</li>
+            <li><b>Browser provides:</b> the WebGL 2 (or WebGL 1 fallback) context, GPU shader compilation and linking, textures and mipmaps, the framebuffer, native instancing or extension calls, VAOs, buffer storage, pointer events and DOM text.</li>
+            <li><b>Instancing path:</b> <code>web::gl_instancing_path(ctx)</code> returns <code>1</code> for WebGL 2 native instancing or ANGLE_instanced_arrays and <code>0</code> for the fallback draw loop; <code>gl_api_level(ctx)</code> reports 2 or 1. The page shows the path it got, and the count it shows is the count it draws.</li>
             <li><b>Render to texture:</b> <code>gl_texture_image</code>, <code>gl_framebuffer</code> and <code>gl_viewport</code> make a 320×240 colour texture with a depth renderbuffer; the post shader samples it as a texture.</li>
             <li><b>Context loss:</b> <code>gl_context</code> registers <code>webglcontextlost</code> (with <code>preventDefault</code>) and <code>webglcontextrestored</code> handlers. While lost, draws are skipped; on restore, Velith rebuilds all programs, buffers, textures and the framebuffer.</li>
-            <li><b>Disposal:</b> <code>gl_delete_buffer</code>, <code>gl_delete_texture</code> and <code>gl_delete_framebuffer</code> free handles when a page no longer needs them.</li>
+            <li><b>Disposal:</b> <code>gl_delete_buffer</code>, <code>gl_delete_texture</code>, <code>gl_delete_framebuffer</code>, <code>gl_delete_shader</code>, <code>gl_delete_program</code> and <code>gl_delete_vertex_array</code> free handles when a page no longer needs them; <code>gl_object_count</code> reports the live host handle count.</li>
             <li><b>No external library:</b> no three.js, no gl-matrix, no build step. <code>stdlib/mat4.vel</code> is pure Velith; the page keeps the existing rail and tokens and fits 390 px.</li>
           </ul>
-          <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels and lighting, the visible texture, framebuffer and post effect, real instancing speed, real frame rate, pointer orbit on a real device, responsive layout at 390 px, and actual <code>webglcontextlost</code>/<code>webglcontextrestored</code> events from a GPU reset. Automated checks drive <code>glfield.wasm</code> against a stub WebGL context and a fake clock; their ms/fps numbers come from the test clock. This page is the live test.</p>
+          <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels and lighting, the visible texture, framebuffer and post effect, real instancing speed, real frame rate, pointer orbit on a real device, responsive layout at 390 px, and actual <code>webglcontextlost</code>/<code>webglcontextrestored</code> events from a GPU reset. Automated checks drive <code>glfield.wasm</code> against a stub WebGL context and a fake clock; their ms/fps numbers come from the test clock. This page is the live test. <code>tools/webgl-check.mjs</code> (v0.69) loads it in headless Chromium on SwiftShader software WebGL, samples the real canvas pixels, fires a real context loss/restore and runs the VAO bench button; its report is software-rendering evidence on one machine, not hardware GPU speed.</p>
         </aside>
       </div>
 
       <section class="tool-card Box gl-code" aria-labelledby="gf-api-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="gf-api-title">New in web::gl_* (v0.68)</span>
-          <span class="meta Text text-small color-fg-muted">textures · instancing · framebuffer · context loss</span>
+          <span class="label Label Label--secondary" id="gf-api-title">WebGL API in v0.69</span>
+          <span class="meta Text text-small color-fg-muted">WebGL 2 · Uint32 · VAO · readback · image file</span>
         </div>
         <ul class="app-notes">
           <li><b>Textures:</b> <code>gl_texture(ctx)</code>, <code>gl_bind_texture(ctx, unit, tex)</code>, <code>gl_texture_rgba(ctx, tex, w, h, pixels)</code> (packed <code>0xRRGGBBAA</code> ints), <code>gl_texture_solid(ctx, tex, r, g, b, a)</code> (1×1), <code>gl_texture_image(ctx, tex, w, h)</code>, <code>gl_texture_filter(ctx, tex, min, mag)</code> (0–5, e.g. 5 = linear mipmap linear), <code>gl_texture_wrap(ctx, tex, s, t)</code> (0 repeat, 1 clamp, 2 mirrored), <code>gl_texture_mipmaps(ctx, tex)</code>, <code>gl_texture_unit(ctx, prog, name, unit)</code> and <code>gl_uniform_int</code>.</li>
@@ -120,6 +125,11 @@
           <li><b>Context loss:</b> <code>gl_is_context_lost(ctx) -&gt; Bool</code>; the host catches context loss and restore, clears object tables, re-reads the instancing extension and lets the Velith page rebuild.</li>
           <li><b>Other uniforms:</b> <code>gl_uniform_float(ctx, prog, name, value)</code> and <code>gl_uniform_int(ctx, prog, name, value)</code>.</li>
           <li><b>Matrix helpers:</b> <code>mat4_inverse</code>, <code>mat4_transpose</code>, <code>mat4_normal</code>, <code>mat4_translate</code>, <code>mat4_scale</code> join the existing <code>stdlib/mat4.vel</code> helpers.</li>
+          <li><b>WebGL 2 and 32-bit indices (v0.69):</b> <code>gl_context</code> tries <code>webgl2</code> first and falls back to WebGL 1; <code>gl_api_level(ctx) -&gt; Int</code> reports 2 or 1. <code>gl_has_uint_indices(ctx) -&gt; Bool</code> and <code>gl_upload_indices32(ctx, ibo, values) -&gt; Bool</code> use core WebGL 2 or <code>OES_element_index_uint</code>; without the extension the upload returns false and the demo falls back to 16-bit indices and says so in the path readout.</li>
+          <li><b>Vertex array objects (v0.69):</b> <code>gl_vertex_array(ctx)</code>, <code>gl_bind_vertex_array(ctx, vao)</code> and <code>gl_delete_vertex_array(ctx, vao)</code> use core VAOs on WebGL 2 or <code>OES_vertex_array_object</code> on WebGL 1. The scene binds a VAO for the ground, cube, post and bench pass instead of re-specifying attributes each frame. Select <b>VAO bench</b> on the rail: it measures 400 separate draws per frame with attributes re-specified (VAO off) and with one bound VAO (VAO on), 16 frames each, and writes the real measured averages to the line below the status.</li>
+          <li><b>Disposal and object count (v0.69):</b> <code>gl_delete_shader(ctx, shader)</code>, <code>gl_delete_program(ctx, program)</code> and <code>gl_object_count(ctx) -&gt; Int</code>. Program shaders are deleted after every link; the HUD shows the live host handle count.</li>
+          <li><b>Render target attachment and readback (v0.69):</b> <code>gl_framebuffer_extra(ctx, fb, tex) -&gt; Bool</code> attaches one extra colour texture at <code>COLOR_ATTACHMENT1</code> on WebGL 2 (not an active draw buffer; returns false on WebGL 1); <code>gl_read_pixel(ctx, x, y) -&gt; Int</code> reads one framebuffer pixel back as packed 24-bit RGB, shown in the HUD as <code>pixel</code>.</li>
+          <li><b>Image-file texture (v0.69):</b> <code>gl_texture_image_file(ctx, tex, url) -&gt; Bool</code> loads <code>assets/glfield-ground.png</code> through an <code>Image</code> and uploads it on load; <code>gl_texture_file_state(ctx, tex) -&gt; Int</code> reports 0 loading, 1 uploaded, -1 failed. The procedural packed-int 64×64 texture stays as the fallback while the file loads.</li>
         </ul>
         <pre class="code-block"><code>let path = web::gl_instancing_path(ctx)
 if path == 1 {
@@ -139,7 +149,7 @@ web::gl_use_program(ctx, post)
 web::gl_bind_texture(ctx, 0, target_tex)
 web::gl_texture_unit(ctx, post, "u_scene", 0)
 web::gl_draw_triangles(ctx, 0, 6)</code></pre>
-        <p class="app-hint">GPU output, real fps and real context-loss events can only be checked in a real browser. The automated suite checks the stub call sequence, texture bytes, framebuffer setup, both instancing paths, the fallback draw loop, context-loss skip and restore rebuild, and the matrix helpers on C and Wasm. Spec chapter 39 documents the API and limits.</p>
+        <p class="app-hint">GPU output, real pixels, real context-loss events and real frame times are checked by <code>tools/webgl-check.mjs</code> in headless Chromium with SwiftShader (software rendering); hardware GPU speed is still unmeasured. The automated suite checks the stub call sequence, texture bytes and image upload, framebuffer and pixel readback, VAO bindings, Uint32 index type, shader deletion, object count, object count after restore, both instancing paths, fallback draw loop, context-loss skip and restore rebuild. Spec chapter 39 documents the API and limits.</p>
       </section>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">

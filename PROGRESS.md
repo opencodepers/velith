@@ -1,6 +1,8 @@
 # Progress
 
-Last update: 2026-12-23 (v0.68.0).
+Last update: 2026-12-23 (v0.69.0).
+
+v0.69.0 adds a real-browser WebGL proof harness (`tools/webgl-check.mjs`, `npm run check:webgl`) that checks real pixels, measured frame times, real context loss/restore and a VAO bench in headless Chromium on SwiftShader, and widens the WebGL API: WebGL 2-first context with WebGL 1 fallback, 32-bit indices with honest failure, VAOs, shader/program deletion and live object count, an extra render target attachment, framebuffer pixel readback and image-file texture loading. Limits: software rendering only (hardware GPU speed unmeasured), extra attachment not an active draw buffer, one-pixel RGB readback, async image loads, GLSL ES 1.00 shaders. Spec chapter 39 records the API and limits; DECISIONS D-0131 and D-0132 record the choices.
 
 ## Current phase
 
@@ -132,13 +134,13 @@ version labels on every page.
 
 ## Done
 
-### v0.68.0: WebGL textures, instancing, framebuffer post effect and field demo
+### v0.69.0: WebGL textures, instancing, framebuffer post effect and field demo
 
 - `web::gl_*` scene API: textures (`gl_texture`, `gl_bind_texture`, `gl_texture_rgba`, `gl_texture_solid`, `gl_texture_image`, `gl_texture_filter`, `gl_texture_wrap`, `gl_texture_mipmaps`, `gl_texture_unit`), `gl_uniform_float`/`gl_uniform_int`, `gl_viewport`, framebuffer (`gl_framebuffer` with depth renderbuffer, `gl_bind_framebuffer`, `gl_delete_framebuffer`), disposal (`gl_delete_buffer`, `gl_delete_texture`), instancing (`gl_instancing_path`, `gl_vertex_attrib_divisor`, `gl_draw_indexed_instanced` with extension path and draw-loop fallback), and context loss/restore (`gl_is_context_lost`, host listeners clear tables and re-read the extension; the page rebuilds).
 - `stdlib/mat4.vel`: `mat4_translate`, `mat4_scale`, `mat4_transpose`, `mat4_inverse` (Gauss-Jordan with pivoting, identity on singular input), `mat4_normal`; unit-tested on C and Wasm.
 - `demos/glfield.vel` -> `docs/glfield.html` / `docs/demos/glfield.wasm`: 5,000 instanced lit cubes drift over a textured 64×64 ground, scene rendered into a 320×240 framebuffer texture with depth renderbuffer and finished with a vignette/colour-grade post pass; pointer drag orbit, idle auto-rotate, Pause/Reset, HUD ms/fps/`5000 inst`/instancing path, context-loss skip and restore rebuild; fallback path draws the same 5,000 cubes with per-instance `u_offset` and indexed draws; 390 px stage with existing rail/tokens, no external library.
 - Tests: `compiler/tests/v068.test.ts` (new matrix values on C and Wasm, GL import/host surface, docs/spec/version); `check_demos` stub WebGL block for textures/mipmaps/framebuffer/instancing/context loss plus no-extension fallback probe and 1x1 solid/disposal checks.
-- Docs/spec: chapter 39 + README mirrors updated, docs page `glfield.html` (demo + new API notes), links from index/built/gl, CSS `#glfield-canvas`, rebuilt `docs/built-data.js`, DECISIONS D-0127/D-0128, README/TASKS/CHANGELOG, version 0.68.0, Node tests 370.
+- Docs/spec: chapter 39 + README mirrors updated, docs page `glfield.html` (demo + new API notes), links from index/built/gl, CSS `#glfield-canvas`, rebuilt `docs/built-data.js`, DECISIONS D-0127/D-0128, README/TASKS/CHANGELOG, version 0.69.0, Node tests 370.
 - Open: real browser GPU rendering, real fps, real context-loss events and 390 px visual check are not verified in this environment; stub checks use a fake clock.
 
 ### v0.67.0: WebGL module, mat4 helpers and lit cube demo
