@@ -129,8 +129,8 @@ the certificate is added there.
   `%2e%2e`, encoded slash, NUL, backslash, stacked encodings) plus an escaping
   symlink, the 5 s idle timeout closing a socket, SIGINT closing an open
   connection, and `--wasm` E0401.
-- Existing `npm run test:http` (97 assertions for `server_once`) and
-  `npm run test:httpsserver` (66 checks) still pass. The HTTPS keep-alive path
+- Existing `npm run test:http` (99 assertions for `server_once`) and
+  `npm run test:httpsserver` (77 checks) still pass. The HTTPS keep-alive path
   was also checked with a real TLS 1.3 curl session reusing one connection for
   two requests and with SIGINT shutting the server down.
 - `examples/serve-site/` contains `index.html`, `style.css`, `app.js`,

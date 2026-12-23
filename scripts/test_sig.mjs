@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // Signature verification test suite (v0.38). Pure-Velith std/sig on native and
 // Wasm: SHA-512/HMAC-SHA512 in std/crypto, Ed25519 (RFC 8032), P-256 ECDH
 // (RFC 5903), P-256 ECDSA (RFC 6979 and NIST CAVP), RSA-PSS/PKCS#1 v1.5
@@ -557,4 +558,5 @@ if (failures.length > 0) {
   for (const f of failures.slice(0, 25)) console.error("  - " + f);
   process.exit(1);
 }
+if (checks !== EXPECTED_SUITE_CHECKS["sig"]) { console.error(`sig: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["sig"]}`); process.exit(1); }
 console.log(`sig tests passed: ${checks} checks (SHA-512, HMAC-SHA512, Ed25519, P-256 ECDH/ECDSA, RSA-PSS/PKCS1, RFC 8448 CertificateVerify, dispatch, negative tests; native and Wasm)`);

@@ -215,7 +215,7 @@ Behaviour:
 `npm test`) uses real files, real keys and real server/CLI processes, no mocks.
 It keeps all 88 v0.59 checks and adds v0.60 coverage. Summary line:
 
-`anchor tests passed: 178 checks (exit codes ok=0, local_invalid=1, no_anchor=2, truncated=3, diverged=4, signature=5, malformed=6)`
+`anchor tests passed: 354 checks (exit codes ok=0, local_invalid=1, no_anchor=2, truncated=3, diverged=4, signature=5, malformed=6)`
 
 Covered in v0.60 additions:
 
@@ -241,4 +241,5 @@ tamper-evident against tail truncation without an anchor or off-machine copy.
 - **Size is bounded per chunk, not constant or 2 KB at 100,000 records.** With `chunk_size=64` the measured 100,000-record anchor is 105,392 bytes; larger allowed chunk sizes reduce the number of chunk roots at the cost of coarser divergence reporting. No anchor rotation/compaction is implemented.
 - The audit log keeps only one `.1` rotation; older history dropped at rotation cannot be recovered by an anchor.
 - The signing key is a local PEM file. No key rotation command, revocation list or hardware key support. A stolen private key can forge anchors.
-- No built-in remote shipping, witness service, multi-host anchor sharing or timer-based anchoring. Operators add cron/git/`scp` etc. themselves. Anchoring is off by default (`--audit-anchor-every 0`).
+- No built-in remote shipping, external witness service, multi-host anchor sharing or timer-based anchoring. Operators add cron/git/`scp` etc. themselves. Anchoring is off by default (`--audit-anchor-every 0`).
+- v0.61.0 adds a separate fixed-size signed **audit witness** for off-machine copy; see chapter 36. A witness cannot localize the changed record; keep a local v2 anchor plus `audit-proof` for that. The v2 anchor grows by chunk, v1 stores every record hash, and the witness is fixed at 768 bytes.

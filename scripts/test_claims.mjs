@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // v0.57 rendered-page claim guard: renders every chat-server page (public,
 // account, 2FA setup and enrolled, passkeys, admin, audit, mailq, suppression)
 // from a real process and fails when a banned stale phrase appears, naming the
@@ -255,6 +256,7 @@ try {
   }
   check(docBad.length === 0, "docs banned phrases: " + docBad.join("; "));
   console.log(`docs files checked: ${docFiles}; banned phrases absent`);
+  if (checks !== EXPECTED_SUITE_CHECKS["claims"]) { console.error(`claims: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["claims"]}`); process.exit(1); }
   console.log(`claims tests passed: ${checks} checks (${rendered.length} rendered pages, ${BANNED.length} banned phrases)`);
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));

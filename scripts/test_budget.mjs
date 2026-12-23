@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // v0.57 log rotation and chat-gc tests: two real processes append concurrently
 // through three or more rotations with no lost or duplicate seq, restart
 // replays across rotations, a delete stays in force across a rotation boundary,
@@ -782,4 +783,5 @@ try {
   rmSync(rootDir, { recursive: true, force: true });
 } catch {}
 if (process.exitCode) process.exit(process.exitCode);
+if (checks !== EXPECTED_SUITE_CHECKS["budget"]) { console.error(`budget: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["budget"]}`); process.exit(1); }
 console.log(`budget tests passed: ${checks} checks (${budgetSummary})`);

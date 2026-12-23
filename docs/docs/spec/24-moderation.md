@@ -154,7 +154,7 @@ HTTP responses carry the security headers.
 
 ## Tests
 
-- `npm --prefix compiler run test:security` (252 checks):
+- `npm --prefix compiler run test:security` (271 checks):
   - exact CSP and companion headers on plain and HTTPS `/`, `/login`,
     `/signup`, `/app.css`, `/app.js`, `/favicon.ico`, `/health`, `/healthz`,
     `/admin` (403) and unknown path (404); no HSTS on plain, `max-age=300` on

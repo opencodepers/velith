@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // End-to-end WebSocket tests (v0.44): starts real `velith run examples/chat-server/main.vel`
 // processes, then tests the chat with Node 24's global WebSocket, raw frames for the
 // protocol rules, idle timeout, client handshake failures, and wss with a generated cert.
@@ -918,6 +919,7 @@ try {
   check(tlsHz.status === 200 && tlsHzJson.status === "ok", "HTTPS /healthz returns JSON status ok");
   check(typeof tlsHzJson.connections === "number" && tlsHzJson.persisted === true, "HTTPS /healthz reports connections and persistence");
 
+  if (checks !== EXPECTED_SUITE_CHECKS["ws"]) { console.error(`ws: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["ws"]}`); process.exit(1); }
   console.log(`websocket tests passed: ${checks} checks`);
 } finally {
   for (const server of servers) await stopServer(server);

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // X.509 certificate test suite (v0.39). Pure-Velith std/x509 and std/sig on
 // native and Wasm: strict DER reader, certificate parsing, real public DER
 // roots, RSA PKCS#1 SHA-256/384/512, ECDSA P-256 SHA-256, Ed25519, RFC 6125
@@ -571,4 +572,5 @@ if (failures.length > 0) {
   for (const f of failures.slice(0, 40)) console.error("  - " + f);
   process.exit(1);
 }
+if (checks !== EXPECTED_SUITE_CHECKS["x509"]) { console.error(`x509: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["x509"]}`); process.exit(1); }
 console.log(`x509 tests passed: ${checks} checks (strict DER, X.509 parse, RSA SHA-256/384/512, ECDSA P-256, Ed25519, hostname/IP matching, validity/skew, chain/trust store, real roots and all negative cases; native and Wasm)`);

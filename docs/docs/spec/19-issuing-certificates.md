@@ -86,7 +86,7 @@ for its SANs; it is not a general-purpose CA.
 
 ## Verification
 
-`scripts/test_tls_server.mjs` (`npm run test:httpsserver`, 66 checks) invokes
+`scripts/test_tls_server.mjs` (`npm run test:httpsserver`, 77 checks) invokes
 `velith cert` to create P-256 and Ed25519 certificates and runs real Velith TLS
 servers behind real Node `tls.connect` clients. `examples/https-server/`
 contains the example program, the committed generated certificate/key and the

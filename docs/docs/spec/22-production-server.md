@@ -46,7 +46,7 @@ server:
 
 ### Measured slow-client test
 
-`scripts/test_ws.mjs` (`npm run test:ws`, 48 checks in v0.45 and 51 checks in
+`scripts/test_ws.mjs` (`npm run test:ws`, 51 checks since v0.45 and
 v0.46) starts a real server with
 `ws_queue_cap(256, 1048576)`, connects three raw clients, pauses one client's
 socket (`sock.pause()`), and broadcasts 128 KiB messages until the slow
@@ -125,7 +125,7 @@ with `403` before any `101` (browser `error`, close `1006`).
 
 ### Measured restart test
 
-`scripts/test_persist.mjs` (`npm run test:persist`, in `npm test`, 26 checks in
+`scripts/test_persist.mjs` (`npm run test:persist`, in `npm test`, 43 checks in
 v0.45 and 39 checks in v0.46) compiles the chat server once, starts it with
 `--data`, signs up an account, joins a room and writes rooms, names and
 messages, sends 205 messages in a room to prove the 200 cap, checks
@@ -211,7 +211,7 @@ binary:
   `http://127.0.0.1:8787/`. `docs/auth.html` is the rail page with what is
   protected and what is not.
 
-Measured in `scripts/test_auth.mjs` (203 checks): default password hash
+Measured in `scripts/test_auth.mjs` (205 checks): default password hash
 167 ms; timing for a 1-byte and 200-byte wrong password 36 ms vs 35 ms; 200
 of 200 guessed tokens rejected; signup with `<script>alert(1)</script>`
 rejected by the charset, and a seeded legacy `<script>` username plus a
@@ -225,7 +225,7 @@ to guest with a log, login/logout POSTs got `403`, and after release login
 worked again; restart with 4 accounts and 19 sessions loaded in 5 ms
 (kill-to-verified 79 ms); HTTP lockout `401,401,401,401,429` with
 `Retry-After: 900`; a seeded 1000-iteration record rehashed to 210000 on login
-in 149 ms. `test:persist` has 42 checks, `test:ws` 51 and `test:http` 99
+in 149 ms. `test:persist` has 43 checks, `test:ws` 51 and `test:http` 99
 assertions (including `escape_html` and `csrf_field`). Full rules and honest
 limits are in chapter 23.
 

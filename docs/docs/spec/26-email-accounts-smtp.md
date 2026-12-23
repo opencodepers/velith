@@ -194,7 +194,7 @@ session, moderation, Argon2id and 2FA rules from chapters 23–25 stay in force.
   and permanent 5xx errors, timeout, file transport and Wasm E0401. Summary:
   `smtp: 57 checks; STARTTLS, implicit TLS, auth, dot-stuffing, header
   injection, typed transient/permanent errors and file transport verified`.
-- `scripts/test_email.mjs` (`test:email`) — **83 checks**: real chat server
+- `scripts/test_email.mjs` (`test:email`) — **92 checks**: real chat server
   with file transport covering signup 200, lowercased email and users.json v5,
   verification GET 200 (not consumed) and POST 200 (CSRF required, single
   use), change email pending and verified at the new address, old verification

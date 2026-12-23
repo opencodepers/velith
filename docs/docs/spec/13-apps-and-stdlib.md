@@ -319,7 +319,7 @@ first; not constant-time).
   (outer and inner algorithm OIDs must match).
 
 Proof: `scripts/test_sig.mjs` (`npm run test:sig`, also in `npm test`) checks
-249 assertions on native and Wasm (124 outputs each), including the RFC 8448
+321 assertions on native and Wasm (124 outputs each), including the RFC 8448
 section 3 CertificateVerify signature against the public key in the RFC
 certificate bytes (scheme 0x0804; test-only min_bits 1024). `docs/signatures.html`
 shows worked examples, TLS code points, measured timings and honest status.
@@ -427,7 +427,7 @@ groups and KeyUpdate return clear Errs. API: `tls_client_send`,
 `write_all_bytes(fd, bytes)` so NUL bytes survive TLS records. On Wasm, TLS
 networking gives E0401 saying TLS networking and `std/net` need the native
 target. Proof: `scripts/test_tls_client.mjs` (`npm run test:tlsclient`, also in
-`npm test`, native only, skips cleanly in Wasm-only runs) checks 152 assertions
+`npm test`, native only, skips cleanly in Wasm-only runs) checks 252 assertions
 against real Node `tls.createServer` TLS 1.3 servers with RSA-PSS, ECDSA
 P-256 and Ed25519 certificates, IPv4 SAN, DER trust store and required
 failures; real transcript in `examples/tls-client/transcript.txt`. Limits: no
@@ -735,7 +735,7 @@ native-only call. Wasm pages use `web::ws_open`, `ws_send_text`,
 loader map and closures are dropped on close. `examples/chat-server/main.vel`
 serves the UI and `/ws` with rooms, names, last-200 history, notices, ping,
 queue cap and optional TLS; `demos/chat.vel` is `docs/chat.html`. Tests:
-`scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 31 checks) with real
+`scripts/test_ws.mjs` (`npm run test:ws`, in `npm test`, 51 checks) with real
 `velith run examples/chat-server/main.vel` processes, Node WebSocket clients,
 raw frames and a generated-cert `wss://` server; `compiler/tests/v044.test.ts`;
 `docs/ws.html`. Limits: no permessage-deflate/extensions, no HTTP/2 or

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 // Accounts, sessions, cookies and forms tests (v0.46).
 //   1. std/auth probe: PBKDF2 vectors, wrong password, tampered record, unknown
 //      formats, rehash flag, timing sanity, session expiry/sliding/token
@@ -1240,6 +1241,7 @@ try {
   check(!legacyHome.includes("<script>alert(1)</script>"), "legacy script-tag username never appears raw on the chat page");
   console.log(`rehash-on-login: legacy PBKDF2 record login took ${rehashMs} ms and stored hash now starts with $argon2id$v=19$m=65536,t=3,p=1$; legacy <script> username rendered escaped`);
 
+  if (checks !== EXPECTED_SUITE_CHECKS["auth"]) { console.error(`auth: check count ${checks} does not match scripts/doc_counts.mjs=${EXPECTED_SUITE_CHECKS["auth"]}`); process.exit(1); }
   console.log(`auth tests passed: ${checks} checks`);
 } finally {
   for (const server of servers) await killHard(server);
