@@ -2,7 +2,7 @@
 // Test scripts assert their final check count against this table, and
 // scripts/check_site.mjs rejects any rendered page that names a stale count.
 export const EXPECTED_SUITE_CHECKS = Object.freeze({
-  anchor: 354,
+  anchor: 358,
   argon2: 32,
   totp: 39,
   "2fa": 74,
@@ -29,6 +29,7 @@ export const EXPECTED_SUITE_CHECKS = Object.freeze({
   auth: 205,
   security: 271,
   http: 99,
+  lsp: 148,
 });
 
-export const EXPECTED_NODE_TESTS = 349;
+export const EXPECTED_NODE_TESTS = 350;

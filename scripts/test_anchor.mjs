@@ -250,8 +250,15 @@ try {
   // ---- 1. chain OK vs anchor equal, key from env, --out and --print ----
   const base = path.join(work, "base");
   const baseInfo = makeAudit(base, 5);
+  const defaultDir = path.join(work, "default-format");
+  makeAudit(defaultDir, 5);
+  const defaultRun = anchorCmd(["--data", defaultDir, "--key", keyPath, "--print"]);
+  check(defaultRun.status === 0, "plain audit-anchor default creates an anchor: " + defaultRun.stderr);
+  const defaultAnchor = JSON.parse(defaultRun.stdout.trim());
+  check(defaultAnchor.version === 2 && defaultAnchor.chunk_size === 64 && Array.isArray(defaultAnchor.chunks) && /^[0-9a-f]{64}$/.test(defaultAnchor.root), "plain audit-anchor defaults to version 2 with chunk_size 64, chunks and root");
+  check(!Object.prototype.hasOwnProperty.call(defaultAnchor, "hashes") && !defaultRun.stdout.includes('"hashes"'), "plain audit-anchor default v2 line has no hashes field");
   const copyPath = path.join(work, "anchor-copy.jsonl");
-  const envRun = spawnSync(process.execPath, [cli, "audit-anchor", "--data", base, "--out", copyPath, "--print"], {
+  const envRun = spawnSync(process.execPath, [cli, "audit-anchor", "--data", base, "--format", "v1", "--out", copyPath, "--print"], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, VELITH_AUDIT_ANCHOR_KEY: keyPath },
@@ -260,6 +267,7 @@ try {
   check(!envRun.stdout.includes("PRIVATE KEY") && !envRun.stdout.includes("BEGIN"), "audit-anchor never prints private key bytes");
   const printed = JSON.parse(envRun.stdout.trim());
   check(printed.version === 1 && printed.seq === 1 && printed.count === 5 && printed.head === baseInfo.head, "printed anchor has sequence, record count, head hash and chain id");
+  check(Array.isArray(printed.hashes) && printed.hashes.length === 5, "--format v1 still writes the hashes array");
   check(typeof printed.chain_id === "string" && printed.chain_id.length === 64, "anchor carries a 64-hex chain id");
   check(typeof printed.time === "number" && printed.time > 0, "anchor carries timestamp");
   check(typeof printed.sig === "string" && printed.sig.length === 128, "anchor carries a 64-byte Ed25519 signature");
@@ -564,7 +572,7 @@ try {
   // ---- 18. mixed v1 + v2 ledger chains and verifies ----
   const mixedDir = path.join(work, "mixed-ledger");
   makeAudit(mixedDir, 140);
-  const m1 = anchorCmd(["--data", mixedDir, "--key", keyPath, "--print"]);
+  const m1 = anchorCmd(["--data", mixedDir, "--key", keyPath, "--format", "v1", "--print"]);
   check(m1.status === 0, "mixed ledger v1 first anchor: " + m1.stderr);
   const m1a = JSON.parse(m1.stdout.trim());
   appendAudit(mixedDir, 141);

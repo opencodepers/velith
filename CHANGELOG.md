@@ -7,6 +7,82 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-23
+
+Editor intelligence in the language server and VS Code extension, CLI audit
+anchor default v2 and the language-server suite in the shared count source.
+Existing v0.61 behavior and v1 anchor verification are unchanged.
+
+### Added
+
+- **Rename and prepareRename.** `textDocument/prepareRename` returns a range
+  and placeholder for locals, parameters, functions, nested functions, structs,
+  enums, enum variants, struct methods and imported symbols, or `null` for
+  built-ins, `std/` members, keywords and unknown text.
+  `textDocument/rename` returns a `WorkspaceEdit` with `changes` keyed by file
+  URI and updates declarations, calls, method call sites, enum variant paths,
+  struct literals, field access `.field` when the field is the target, type
+  annotations and imports across the module graph (primary graph plus sibling
+  `.vel` files/open overrides importing the root, skipping `stdlib/` and
+  builtins). Invalid identifiers and same-scope collisions return a clean
+  JSON-RPC error; unrelated files are untouched.
+- **References.** `textDocument/references` returns uses across the module
+  graph and includes the declaration only when `context.includeDeclaration` is
+  true.
+- **Signature help.** `textDocument/signatureHelp` returns signature label,
+  parameter labels and active parameter from the caret position, with nested
+  calls, strings and `{...}` interpolation not advancing it; works for
+  functions, struct methods, imported functions, built-ins with arguments and
+  `std/` members; returns `null` outside a call.
+- **Document symbols.** `textDocument/documentSymbol` returns a hierarchical
+  outline: structs with fields, enums with variants, functions, struct methods,
+  `#[test]` functions and top-level declarations, with LSP kinds and full-line
+  ranges. Velith has no top-level `const` syntax, so no top-level constants
+  are listed.
+- **VS Code extension.** `editors/vscode/extension.js` registers
+  RenameProvider with prepare support, ReferenceProvider,
+  SignatureHelpProvider with trigger characters `(` and `,`, and
+  DocumentSymbolProvider; the client advertises the matching server
+  capabilities. The server side is tested end to end; interactive VS Code UI
+  actions were not run here.
+- **Editor engine.** New `compiler/src/editor_intel.ts` holds the rename,
+  references, signature-help and document-symbol logic on compiler AST,
+  module and checker facts, including unsaved buffers and open-buffer module
+  overrides; broken files return clean empty/partial/null results.
+
+### Changed
+
+- **CLI `audit-anchor` default is v2.** Plain `velith audit-anchor` now writes
+  `version: 2` with `chunk_size` 64, `chunks` and `root` and no `hashes`; pass
+  `--format v1` to opt into the old linear format with `hashes`. v1 parsing,
+  verification, exit codes and mixed v1/v2 ledgers are unchanged. CLI help and
+  `docs/anchors.html`, `docs/deploy.html`, `docs/ops.html` and spec 35 match.
+- **Shared LSP count.** `scripts/doc_counts.mjs` registers `lsp: 148` and
+  `anchor: 358`; `scripts/test_lsp.mjs` asserts its final assertion count
+  against it, so `scripts/check_site.mjs` covers `docs/editors.html` and spec
+  07.
+
+### Tests and docs
+
+- `scripts/test_lsp.mjs` now runs **148 assertions** (all 75 existing
+  assertions retained; the unknown-method check sends `textDocument/codeAction`).
+  New checks run against real temporary two-file projects with an `import`:
+  exact rename edits by file and range, prepareRename on renameable and
+  non-renameable targets, invalid and colliding new names refused, references
+  with and without declaration, cross-file references and renames, signature
+  help at parameters 0/1/2 and outside a call, nested document symbols, unsaved
+  buffers and a broken file answered without crashing.
+- `scripts/test_anchor.mjs` now runs **358 checks** (all 354 previous checks
+  retained), adding a plain default v2 shape check (no `hashes`) and a
+  `--format v1` hashes check.
+- `compiler/tests/v062.test.ts` added; Node test count is 350.
+- `docs/editors.html` updated with real examples for each new action, 148
+  assertions and the honest still-open list (no code actions or quick fixes,
+  no workspace symbol search, no semantic tokens, no call hierarchy, no inlay
+  hints, no snippets in completion, no incremental sync). Spec chapter 07 and
+  its mirror, spec 10, spec README, README, PROGRESS, TASKS and DECISIONS
+  D-0115/D-0116 updated; `docs/built-data.js` rebuilt. Version 0.62.0.
+
 ## [0.61.0] - 2026-12-23
 
 Fixed-size signed off-machine audit witness, witness inclusion proofs, server

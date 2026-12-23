@@ -4,12 +4,13 @@
 // Run from the repository root: node scripts/test_lsp.mjs
 
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
+import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cli = path.join(root, "compiler", "src", "cli.ts");
@@ -156,6 +157,17 @@ try {
   check(init.capabilities && init.capabilities.completionProvider && Array.isArray(init.capabilities.completionProvider.triggerCharacters), "initialize advertises completion");
   check(init.capabilities && init.capabilities.hoverProvider === true, "initialize advertises hover");
   check(init.capabilities && init.capabilities.definitionProvider === true, "initialize advertises definition");
+  check(init.capabilities && init.capabilities.renameProvider && init.capabilities.renameProvider.prepareProvider === true, "initialize advertises rename with prepare support");
+  check(init.capabilities && init.capabilities.referencesProvider === true, "initialize advertises references");
+  check(
+    init.capabilities &&
+      init.capabilities.signatureHelpProvider &&
+      Array.isArray(init.capabilities.signatureHelpProvider.triggerCharacters) &&
+      init.capabilities.signatureHelpProvider.triggerCharacters.includes("(") &&
+      init.capabilities.signatureHelpProvider.triggerCharacters.includes(","),
+    "initialize advertises signature help with ( and , triggers",
+  );
+  check(init.capabilities && init.capabilities.documentSymbolProvider === true, "initialize advertises document symbols");
   notify("initialized", {});
 
   // 2. didOpen with a known type error publishes a real compiler diagnostic.
@@ -229,10 +241,10 @@ try {
     "didClose clears diagnostics",
   );
 
-  // 6. Unknown methods are cleanly declined (rename is not implemented yet).
+  // 6. Unknown methods are cleanly declined.
   let hoverError = null;
   try {
-    await request("textDocument/rename", { textDocument: { uri: badUri }, position: { line: 0, character: 0 }, newName: "x" });
+    await request("textDocument/codeAction", { textDocument: { uri: badUri }, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, context: { diagnostics: [] } });
   } catch (e) {
     hoverError = e;
   }
@@ -283,6 +295,7 @@ try {
     "enum Kind {",
     "    Small,",
     "    Big,",
+    "    Pair(Int, Int),",
     "}",
     "",
     "// Adds both coordinates.",
@@ -293,6 +306,37 @@ try {
     "// Doubles a number.",
     "fn double(n: Int) -> Int {",
     "    return n * 2",
+    "}",
+    "",
+    "fn mix(a: Int, b: String, c: Float) -> String {",
+    "    return b",
+    "}",
+    "",
+    "fn pair3(a: Int, b: Int, c: Int) -> Int {",
+    "    return a + b + c",
+    "}",
+    "",
+    "fn collision() -> Int {",
+    "    let a = 1",
+    "    let b = 2",
+    "    return a + b",
+    "}",
+    "",
+    "fn with_nested(n: Int) -> Int {",
+    "    fn helper(x: Int) -> Int {",
+    "        return x + 1",
+    "    }",
+    "    return helper(n)",
+    "}",
+    "",
+    "fn (p: Point) shift(dx: Int, dy: Int) -> Point {",
+    "    return Point { x: p.x + dx, y: p.y + dy }",
+    "}",
+    "",
+    "#[test]",
+    "fn point_test() {",
+    "    let p = Point { x: 1, y: 2 }",
+    "    assert(p.total() == 3)",
     "}",
     "",
   ].join("\n");
@@ -475,6 +519,258 @@ try {
   const aliveAfterCut = await request("textDocument/completion", { textDocument: { uri: probeUri }, position: { line: 1, character: 10 } });
   check(aliveAfterCut === null || Array.isArray(aliveAfterCut), "server still answers after cut-off string and comment files");
 
+  // 8d. Editor intelligence: rename, references, signature help, document symbols.
+  const offsetPos = (text, off) => {
+    const before = text.slice(0, off);
+    const line = before.split("\n").length - 1;
+    return { line, character: off - (before.lastIndexOf("\n") + 1) };
+  };
+  const posAfter = (text, needle, delta = 0, occurrence = 0) => {
+    let idx = -1;
+    let from = 0;
+    for (let i = 0; i <= occurrence; i++) {
+      idx = text.indexOf(needle, from);
+      if (idx < 0) throw new Error(`needle not found: ${needle}`);
+      from = idx + 1;
+    }
+    return offsetPos(text, idx + needle.length + delta);
+  };
+  const posAtNeedle = (text, needle, delta = 0, occurrence = 0) => {
+    let idx = -1;
+    let from = 0;
+    for (let i = 0; i <= occurrence; i++) {
+      idx = text.indexOf(needle, from);
+      if (idx < 0) throw new Error(`needle not found: ${needle}`);
+      from = idx + 1;
+    }
+    return offsetPos(text, idx + delta);
+  };
+  const requestError = async (method, params) => {
+    try {
+      await request(method, params);
+      return null;
+    } catch (e) {
+      return e;
+    }
+  };
+  const rangeEq = (a, b) => a.start.line === b.start.line && a.start.character === b.start.character && a.end.line === b.end.line && a.end.character === b.end.character;
+
+  const sigPath = path.join(projectDir, "sig.vel");
+  const variantPath = path.join(projectDir, "variant.vel");
+  const sigText = [
+    "import util",
+    "import std::io",
+    "",
+    "fn main() {",
+    "    let p = util::Point { x: 1, y: 2 }",
+    "    let q = p.shift(4, 5)",
+    '    let a = util::mix(1, "two, three", 3.0)',
+    '    let b = util::mix(util::pair3(1, 2, 3), "x{util::double(2)}, y", 4.0)',
+    '    let c = io::read_file("file.txt")',
+    "    print(a)",
+    "    print(q.x)",
+    "}",
+    "",
+  ].join("\n");
+  const variantText = [
+    "import util",
+    "",
+    "fn main() {",
+    "    let k = util::Kind::Small",
+    "    let m = match k {",
+    "        util::Kind::Small => 1,",
+    "        util::Kind::Big => 2,",
+    "        util::Kind::Pair(a, b) => a + b,",
+    "    }",
+    "    print(m)",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(sigPath, sigText);
+  writeFileSync(variantPath, variantText);
+  const sigUri = pathToFileURL(sigPath).toString();
+  const variantUri = pathToFileURL(variantPath).toString();
+  notify("textDocument/didOpen", { textDocument: { uri: sigUri, languageId: "velith", version: 1, text: sigText } });
+  const sigDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(sigDiag.params.uri === sigUri && sigDiag.params.diagnostics.length === 0, "temp sig.vel opens with no diagnostics" + (sigDiag.params.diagnostics[0] ? `: ${sigDiag.params.diagnostics[0].message}` : ""));
+  notify("textDocument/didOpen", { textDocument: { uri: variantUri, languageId: "velith", version: 1, text: variantText } });
+  const variantDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(variantDiag.params.uri === variantUri && variantDiag.params.diagnostics.length === 0, "temp variant.vel opens with no diagnostics" + (variantDiag.params.diagnostics[0] ? `: ${variantDiag.params.diagnostics[0].message}` : ""));
+
+  // prepareRename: renameable symbols and non-renameable text.
+  const prepFn = await request("textDocument/prepareRename", { textDocument: { uri: appUri }, position: posOn("double", 0, 2) });
+  check(prepFn && prepFn.placeholder === "double" && prepFn.range.start.line === 6 && prepFn.range.start.character === appLines[6].indexOf("double") && prepFn.range.end.character === appLines[6].indexOf("double") + 6, "prepareRename on imported function returns its exact range and placeholder");
+  const prepLocal = await request("textDocument/prepareRename", { textDocument: { uri: appUri }, position: posOn("p.total") });
+  check(prepLocal && prepLocal.placeholder === "p", "prepareRename on a local variable works");
+  const prepMethod = await request("textDocument/prepareRename", { textDocument: { uri: appUri }, position: posOn("total", 0, 1) });
+  check(prepMethod && prepMethod.placeholder === "total", "prepareRename on a struct method works");
+  const prepPrint = await request("textDocument/prepareRename", { textDocument: { uri: sigUri }, position: posAtNeedle(sigText, "print(a)", 1) });
+  check(prepPrint === null, "prepareRename on built-in print returns null");
+  const prepKeyword = await request("textDocument/prepareRename", { textDocument: { uri: utilUri }, position: posAtNeedle(utilText, "fn double", 0) });
+  check(prepKeyword === null, "prepareRename on keyword returns null");
+  const prepStd = await request("textDocument/prepareRename", { textDocument: { uri: sigUri }, position: posAtNeedle(sigText, "io::read_file", 4) });
+  check(prepStd === null, "prepareRename on std/ stdlib member returns null");
+  const prepUnknown = await request("textDocument/prepareRename", { textDocument: { uri: utilUri }, position: posAtNeedle(utilText, "// A point", 5) });
+  check(prepUnknown === null, "prepareRename on comment text returns null");
+
+  // Invalid identifiers and colliding names are refused with clean errors.
+  const invalidErr = await requestError("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("double", 0, 2), newName: "1bad" });
+  check(invalidErr && invalidErr.code === -32602 && /invalid identifier/.test(invalidErr.message), "rename refuses invalid identifier with -32602");
+  const keywordErr = await requestError("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("double", 0, 2), newName: "fn" });
+  check(keywordErr && keywordErr.code === -32602 && /invalid identifier/.test(keywordErr.message), "rename refuses keyword new name");
+  const collideErr = await requestError("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("double", 0, 2), newName: "mix" });
+  check(collideErr && collideErr.code === -32602 && /already exists in the same scope/.test(collideErr.message), "rename refuses existing top-level declaration collision");
+  const localCollideErr = await requestError("textDocument/rename", { textDocument: { uri: utilUri }, position: posAtNeedle(utilText, "let a = 1", 4), newName: "b" });
+  check(localCollideErr && localCollideErr.code === -32602 && /already exists in the same scope/.test(localCollideErr.message), "rename refuses local declaration collision in the same scope");
+
+  // Rename imported function: exact edits in util.vel and app.vel.
+  const renameDouble = await request("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("double", 0, 2), newName: "triple" });
+  check(renameDouble && renameDouble.changes && Object.keys(renameDouble.changes).length === 2, "rename function produces edits in exactly two files");
+  const editUtilFile = renameDouble.changes[utilUri];
+  const editAppFile = renameDouble.changes[appUri];
+  const doubleDeclRange = { start: { line: doubleLine, character: utilLines[doubleLine].indexOf("double") }, end: { line: doubleLine, character: utilLines[doubleLine].indexOf("double") + 6 } };
+  const appDoubleLine = appLines.findIndex((line) => line.includes("util::double"));
+  const appDoubleChar = appLines[appDoubleLine].indexOf("double");
+  const appDoubleRange = { start: { line: appDoubleLine, character: appDoubleChar }, end: { line: appDoubleLine, character: appDoubleChar + 6 } };
+  check(Array.isArray(editUtilFile) && editUtilFile.length === 1 && editUtilFile[0].newText === "triple" && rangeEq(editUtilFile[0].range, doubleDeclRange), "rename function has exact declaration range in util.vel");
+  check(Array.isArray(editAppFile) && editAppFile.length === 1 && editAppFile[0].newText === "triple" && rangeEq(editAppFile[0].range, appDoubleRange), "rename function has exact qualified call range in app.vel");
+
+  // References with and without declaration, across files.
+  const refsWith = await request("textDocument/references", { textDocument: { uri: appUri }, position: posOn("double", 0, 2), context: { includeDeclaration: true } });
+  const refsWithout = await request("textDocument/references", { textDocument: { uri: appUri }, position: posOn("double", 0, 2), context: { includeDeclaration: false } });
+  check(Array.isArray(refsWith) && refsWith.length === 2 && refsWith.some((l) => l.uri === utilUri && rangeEq(l.range, doubleDeclRange)) && refsWith.some((l) => l.uri === appUri && rangeEq(l.range, appDoubleRange)), "references with includeDeclaration include declaration and cross-file use");
+  check(Array.isArray(refsWithout) && refsWithout.length === 1 && refsWithout[0].uri === appUri && rangeEq(refsWithout[0].range, appDoubleRange), "references without includeDeclaration omit the declaration");
+  const refsUtil = await request("textDocument/references", { textDocument: { uri: utilUri }, position: offsetPos(utilText, utilText.indexOf("fn double") + 3), context: { includeDeclaration: false } });
+  check(Array.isArray(refsUtil) && refsUtil.length === 1 && refsUtil[0].uri === appUri, "references from the declaration find the cross-file use only");
+
+  // Rename a struct type across annotations, struct literals and modules.
+  const renamePoint = await request("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("Point", 0, 2), newName: "Spot" });
+  check(renamePoint && renamePoint.changes && renamePoint.changes[appUri] && renamePoint.changes[utilUri], "rename struct edits app.vel and util.vel");
+  const appPointLine = appLines.findIndex((line) => line.includes("util::Point"));
+  const pointAppEdit = renamePoint.changes[appUri][0];
+  check(renamePoint.changes[appUri].length === 1 && pointAppEdit.newText === "Spot" && rangeEq(pointAppEdit.range, { start: { line: appPointLine, character: appLines[appPointLine].indexOf("Point") }, end: { line: appPointLine, character: appLines[appPointLine].indexOf("Point") + 5 } }), "rename struct edits only the Point segment of util::Point");
+  const pointDeclLine = utilLines.findIndex((line) => line.startsWith("struct Point"));
+  check(renamePoint.changes[utilUri].some((e) => rangeEq(e.range, { start: { line: pointDeclLine, character: 7 }, end: { line: pointDeclLine, character: 12 } })), "rename struct includes declaration edit");
+  check(renamePoint.changes[utilUri].filter((e) => e.newText === "Spot").length >= 5, "rename struct edits method receiver, return types and struct literals");
+
+  // Rename a struct method at declaration and all call sites including #[test].
+  const renameTotal = await request("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("total", 0, 1), newName: "sum" });
+  check(renameTotal && renameTotal.changes && renameTotal.changes[appUri] && renameTotal.changes[utilUri], "rename method edits app.vel and util.vel");
+  const totalDeclLine = utilLines.findIndex((line) => line.startsWith("fn (p: Point) total"));
+  const totalChar = utilLines[totalDeclLine].indexOf("total");
+  check(renameTotal.changes[utilUri].some((e) => rangeEq(e.range, { start: { line: totalDeclLine, character: totalChar }, end: { line: totalDeclLine, character: totalChar + 5 } })), "rename method includes declaration edit");
+  const totalTestLine = utilLines.findIndex((line) => line.includes("p.total() == 3"));
+  check(renameTotal.changes[utilUri].some((e) => e.range.start.line === totalTestLine && e.range.start.character === utilLines[totalTestLine].indexOf("total")), "rename method includes call site inside #[test] function");
+  const appTotalLine = appLines.findIndex((line) => line.includes("p.total()"));
+  const appTotalChar = appLines[appTotalLine].indexOf("total");
+  check(renameTotal.changes[appUri].length === 1 && rangeEq(renameTotal.changes[appUri][0].range, { start: { line: appTotalLine, character: appTotalChar }, end: { line: appTotalLine, character: appTotalChar + 5 } }), "rename method edits app method call range");
+
+  // Rename a field at declaration, field access and struct literal.
+  const renameField = await request("textDocument/rename", { textDocument: { uri: appUri }, position: posOn("x: 2", 0, 0), newName: "px" });
+  check(renameField && renameField.changes && renameField.changes[appUri] && renameField.changes[utilUri], "rename field edits app.vel and util.vel");
+  const appFieldLine = appLines.findIndex((line) => line.includes("x: 2"));
+  const appFieldChar = appLines[appFieldLine].indexOf("x: 2");
+  check(renameField.changes[appUri].length === 1 && rangeEq(renameField.changes[appUri][0].range, { start: { line: appFieldLine, character: appFieldChar }, end: { line: appFieldLine, character: appFieldChar + 1 } }), "rename field edits struct literal field range");
+  const fieldDeclLine = utilLines.findIndex((line) => line.trim().startsWith("x: Int"));
+  const fieldDeclChar = utilLines[fieldDeclLine].indexOf("x");
+  check(renameField.changes[utilUri].some((e) => rangeEq(e.range, { start: { line: fieldDeclLine, character: fieldDeclChar }, end: { line: fieldDeclLine, character: fieldDeclChar + 1 } })), "rename field includes declaration edit");
+  check(renameField.changes[utilUri].some((e) => utilLines[e.range.start.line].includes("return p.x + p.y") && e.range.start.character === utilLines[e.range.start.line].indexOf("p.x") + 2), "rename field edits field access p.x");
+
+  // Rename enum variant and enum in expression and match pattern paths across modules.
+  const prepVariant = await request("textDocument/prepareRename", { textDocument: { uri: variantUri }, position: posAtNeedle(variantText, "util::Kind::Small", 13) });
+  check(prepVariant && prepVariant.placeholder === "Small", "prepareRename on imported enum variant path works");
+  const renameVariant = await request("textDocument/rename", { textDocument: { uri: variantUri }, position: posAtNeedle(variantText, "util::Kind::Small", 13), newName: "Tiny" });
+  check(renameVariant && renameVariant.changes && renameVariant.changes[variantUri] && renameVariant.changes[utilUri], "rename enum variant edits variant.vel and util.vel");
+  check(renameVariant.changes[variantUri].length === 2 && renameVariant.changes[variantUri].every((e) => e.newText === "Tiny"), "rename enum variant edits expression and match pattern uses");
+  const smallDeclLine = utilLines.findIndex((line) => line.trim() === "Small,");
+  const smallChar = utilLines[smallDeclLine].indexOf("Small");
+  check(renameVariant.changes[utilUri].some((e) => rangeEq(e.range, { start: { line: smallDeclLine, character: smallChar }, end: { line: smallDeclLine, character: smallChar + 5 } })), "rename enum variant includes declaration edit");
+  const enumLine = utilLines.findIndex((line) => line.startsWith("enum Kind"));
+  const renameKind = await request("textDocument/rename", { textDocument: { uri: variantUri }, position: posAtNeedle(variantText, "util::Kind::Small", 6), newName: "Sort" });
+  check(renameKind && renameKind.changes && renameKind.changes[variantUri] && renameKind.changes[utilUri], "rename enum edits enum paths and declaration");
+  check(renameKind.changes[variantUri].length === 4 && renameKind.changes[utilUri].some((e) => e.range.start.line === enumLine && e.range.start.character === utilLines[enumLine].indexOf("Kind")), "rename enum edits util::Kind paths and declaration");
+
+  // Rename nested function and local variable.
+  const renameHelper = await request("textDocument/rename", { textDocument: { uri: utilUri }, position: posAtNeedle(utilText, "fn helper", 3), newName: "bump" });
+  check(renameHelper && renameHelper.changes && Object.keys(renameHelper.changes).length === 1 && renameHelper.changes[utilUri].length === 2, "rename nested function edits declaration and call in one file");
+  check(renameHelper.changes[utilUri].every((e) => e.newText === "bump"), "rename nested function uses the new name in both edits");
+  const renameLocal = await request("textDocument/rename", { textDocument: { uri: utilUri }, position: posAtNeedle(utilText, "let a = 1", 4), newName: "alpha" });
+  check(renameLocal && renameLocal.changes && renameLocal.changes[utilUri] && renameLocal.changes[utilUri].length === 2 && renameLocal.changes[utilUri].every((e) => e.newText === "alpha"), "rename local variable edits declaration and use");
+
+  // Signature help: parameters 0, 1 and 2; commas in strings, interpolation and nested calls do not advance it.
+  const sig0 = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "util::mix(", 0) });
+  check(sig0 && sig0.signatures && sig0.signatures.length === 1 && sig0.signatures[0].label === "fn mix(a: Int, b: String, c: Float) -> String", "signature help for imported function shows label and types");
+  check(sig0 && sig0.activeParameter === 0 && sig0.signatures[0].parameters.length === 3 && sig0.signatures[0].parameters[0].label === "a: Int" && sig0.signatures[0].parameters[1].label === "b: String" && sig0.signatures[0].parameters[2].label === "c: Float", "signature help at parameter 0 has three parameter labels in order");
+  const sig1 = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, 'util::mix(1, "', 0) });
+  check(sig1 && sig1.activeParameter === 1, "signature help at parameter 1 after first comma");
+  const sig2 = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, '"two, three", ', 0) });
+  check(sig2 && sig2.activeParameter === 2, "signature help at parameter 2 ignores comma inside string");
+  const sigNested = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "util::pair3(1, 2, 3), ", 0) });
+  check(sigNested && !sigNested.signatures[0].label.includes("pair3") && sigNested.activeParameter === 1, "signature help after nested call comma stays at outer parameter 1");
+  const sigInner = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "util::pair3(1, 2, 3)", -1) });
+  check(sigInner && sigInner.signatures[0].label.includes("pair3") && sigInner.activeParameter === 2, "signature help inside nested call reports the nested function parameter 2");
+  const sigInterp = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, '"x{util::double(2)}, y", ', 0) });
+  check(sigInterp && sigInterp.activeParameter === 2 && sigInterp.signatures[0].label.includes("mix"), "signature help after interpolation string stays at outer parameter 2");
+  const sigMethod0 = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "p.shift(", 0) });
+  const sigMethod1 = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "p.shift(4, ", 0) });
+  check(sigMethod0 && sigMethod0.activeParameter === 0 && sigMethod0.signatures[0].label.includes("fn (p: Point) shift(dx: Int, dy: Int) -> Point") && sigMethod0.signatures[0].parameters[0].label === "dx: Int", "signature help on struct method parameter 0");
+  check(sigMethod1 && sigMethod1.activeParameter === 1 && sigMethod1.signatures[0].parameters[1].label === "dy: Int", "signature help on struct method parameter 1");
+  const sigBuiltin = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "print(", 0) });
+  check(sigBuiltin && sigBuiltin.signatures[0].label.includes("fn print(") && sigBuiltin.activeParameter === 0, "signature help for built-in with arguments");
+  const sigStd = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: posAfter(sigText, "io::read_file(", 0) });
+  check(sigStd && sigStd.signatures[0].label.includes("io::read_file") && sigStd.signatures[0].parameters[0].label === "arg1: String", "signature help for std/ member");
+  const sigOutside = await request("textDocument/signatureHelp", { textDocument: { uri: sigUri }, position: { line: 3, character: 4 } });
+  check(sigOutside === null, "signature help outside a call returns null");
+
+  // Document symbols: hierarchical struct fields, enum variants, functions, methods and #[test].
+  const docSyms = await request("textDocument/documentSymbol", { textDocument: { uri: utilUri } });
+  check(Array.isArray(docSyms), "documentSymbol returns an array");
+  const pointSym = docSyms.find((s) => s.name === "Point");
+  const kindSym = docSyms.find((s) => s.name === "Kind");
+  const doubleSym = docSyms.find((s) => s.name === "double");
+  const totalSym = docSyms.find((s) => s.name === "total");
+  const testSym = docSyms.find((s) => s.name === "point_test");
+  check(pointSym && pointSym.kind === 23 && Array.isArray(pointSym.children) && pointSym.children.map((c) => c.name).join(",") === "x,y", "documentSymbol lists struct Point with field children x and y");
+  check(pointSym && pointSym.children.every((c) => c.kind === 8) && pointSym.range.start.character === 0 && pointSym.range.end.line > pointSym.range.start.line, "struct fields have Field kind and full-line ranges");
+  check(kindSym && kindSym.kind === 10 && Array.isArray(kindSym.children) && kindSym.children.map((c) => c.name).join(",") === "Small,Big,Pair", "documentSymbol lists enum Kind with nested variants including field variant");
+  check(kindSym && kindSym.children.every((c) => c.kind === 22) && kindSym.children.find((c) => c.name === "Pair").detail === "(Int, Int)", "enum variants have EnumMember kind and signature detail");
+  check(doubleSym && doubleSym.kind === 12 && totalSym && totalSym.kind === 6, "documentSymbol gives Function kind to functions and Method kind to struct methods");
+  check(testSym && testSym.kind === 12 && /\[test\]/.test(testSym.detail || ""), "documentSymbol lists #[test] function with test detail");
+  check(doubleSym && doubleSym.range.start.character === 0 && doubleSym.range.end.line > doubleSym.range.start.line && doubleSym.selectionRange.start.character === utilLines[doubleLine].indexOf("double"), "documentSymbol function has full-line range and exact selection range");
+
+  // Unsaved buffers: edits in an open util buffer drive app completion and rename without disk writes.
+  const utilTextUnsaved = utilText + "\nfn unsaved_extra(u: Int) -> Int {\n    return u\n}\n";
+  notify("textDocument/didChange", { textDocument: { uri: utilUri, version: 2 }, contentChanges: [{ text: utilTextUnsaved }] });
+  const utilUnsavedDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(utilUnsavedDiag.params.uri === utilUri && utilUnsavedDiag.params.diagnostics.length === 0, "unsaved util buffer publishes no diagnostics");
+  const appTextUnsaved = appText.replace("    print(n)\n}", "    print(n)\n    let u = util::unsaved_extra(9)\n    print(u)\n}");
+  notify("textDocument/didChange", { textDocument: { uri: appUri, version: 2 }, contentChanges: [{ text: appTextUnsaved }] });
+  const appUnsavedDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(appUnsavedDiag.params.uri === appUri && appUnsavedDiag.params.diagnostics.length === 0, "app buffer uses unsaved util function with no diagnostics");
+  const symsUnsaved = await request("textDocument/documentSymbol", { textDocument: { uri: utilUri } });
+  check(Array.isArray(symsUnsaved) && symsUnsaved.some((s) => s.name === "unsaved_extra" && s.kind === 12), "documentSymbol reflects unsaved buffer content");
+  const sigUnsaved = await request("textDocument/signatureHelp", { textDocument: { uri: appUri }, position: posAfter(appTextUnsaved, "util::unsaved_extra(", 0) });
+  check(sigUnsaved && sigUnsaved.signatures[0].label === "fn unsaved_extra(u: Int) -> Int", "signature help uses unsaved imported function");
+  const unsavedUsePos = offsetPos(appTextUnsaved, appTextUnsaved.indexOf("unsaved_extra") + 2);
+  const renameUnsaved = await request("textDocument/rename", { textDocument: { uri: appUri }, position: unsavedUsePos, newName: "unsaved_ok" });
+  check(renameUnsaved && renameUnsaved.changes && renameUnsaved.changes[appUri] && renameUnsaved.changes[utilUri], "rename works on unsaved cross-file function");
+  check(readFileSync(utilPath, "utf8").includes("fn unsaved_extra") === false && readFileSync(appPath, "utf8").includes("unsaved_extra") === false, "unsaved rename did not write files to disk");
+
+  // Broken file: all four new requests return clean empty/null results and never crash or hang.
+  const brokenEditorUri = "file:///tmp/velith_lsp_editor_broken.vel";
+  const brokenEditorText = "fn main() {\n    let x = \n}\n";
+  notify("textDocument/didOpen", { textDocument: { uri: brokenEditorUri, languageId: "velith", version: 1, text: brokenEditorText } });
+  const brokenEditorDiag = await waitNotification("textDocument/publishDiagnostics");
+  check(brokenEditorDiag.params.uri === brokenEditorUri && brokenEditorDiag.params.diagnostics.length === 1, "broken editor file publishes one syntax diagnostic");
+  const brokenPrep = await request("textDocument/prepareRename", { textDocument: { uri: brokenEditorUri }, position: { line: 0, character: 4 } });
+  const brokenRename = await request("textDocument/rename", { textDocument: { uri: brokenEditorUri }, position: { line: 0, character: 4 }, newName: "other" });
+  const brokenRefs = await request("textDocument/references", { textDocument: { uri: brokenEditorUri }, position: { line: 0, character: 4 }, context: { includeDeclaration: true } });
+  const brokenSig = await request("textDocument/signatureHelp", { textDocument: { uri: brokenEditorUri }, position: { line: 1, character: 8 } });
+  const brokenSyms = await request("textDocument/documentSymbol", { textDocument: { uri: brokenEditorUri } });
+  check(brokenPrep === null && brokenRename === null && Array.isArray(brokenRefs) && brokenRefs.length === 0 && brokenSig === null && Array.isArray(brokenSyms) && brokenSyms.length === 0, "broken file gives null/empty results for all four editor requests");
+  const aliveEditor = await request("textDocument/documentSymbol", { textDocument: { uri: utilUri } });
+  check(Array.isArray(aliveEditor) && aliveEditor.some((s) => s.name === "unsaved_extra"), "server still answers after a broken file");
+
   try {
     rmSync(projectDir, { recursive: true, force: true });
   } catch {
@@ -488,6 +784,7 @@ try {
   const code = await waitExit();
   check(code === 0, `server exits with code 0 after shutdown (got ${code})${stderr ? `: ${stderr}` : ""}`);
 
+  assert.equal(checks, EXPECTED_SUITE_CHECKS.lsp, `lsp assertion count matches scripts/doc_counts.mjs (${checks} vs ${EXPECTED_SUITE_CHECKS.lsp})`);
   console.log(`lsp test passed: ${checks} assertions.`);
 } catch (e) {
   try {

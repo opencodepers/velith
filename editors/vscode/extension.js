@@ -1,6 +1,7 @@
-// Velith VS Code extension runtime (v0.31).
+// Velith VS Code extension runtime (v0.62).
 // Starts `velith lsp` over stdio with no npm dependencies, shares its
-// diagnostics, and forwards completion, hover, definition and formatting.
+// diagnostics, and forwards completion, hover, definition, formatting,
+// rename, references, signature help and document symbols.
 
 "use strict";
 
@@ -282,6 +283,10 @@ async function startClient() {
           hover: { contentFormat: ["markdown"] },
           definition: {},
           formatting: {},
+          rename: { prepareSupport: true },
+          references: {},
+          signatureHelp: { signatureInformation: { documentationFormat: ["markdown"] } },
+          documentSymbol: { hierarchicalDocumentSymbolSupport: true },
         },
       },
     });
@@ -390,7 +395,119 @@ function registerProviders(context) {
     },
   });
 
-  context.subscriptions.push(completion, hover, definition, formatting);
+  const rename = vscode.languages.registerRenameProvider("velith", {
+    async prepareRename(document, position) {
+      const c = client;
+      if (!c || !c.ready) return undefined;
+      try {
+        const result = await c.request("textDocument/prepareRename", {
+          textDocument: { uri: document.uri.toString() },
+          position: lspPosition(position),
+        });
+        if (!result || !result.range) return undefined;
+        return { range: toRange(result.range), placeholder: result.placeholder };
+      } catch {
+        return undefined;
+      }
+    },
+    async provideRenameEdits(document, position, newName) {
+      const c = client;
+      if (!c || !c.ready) return undefined;
+      const result = await c.request("textDocument/rename", {
+        textDocument: { uri: document.uri.toString() },
+        position: lspPosition(position),
+        newName,
+      });
+      const edit = new vscode.WorkspaceEdit();
+      if (!result || !result.changes) return edit;
+      for (const [uri, edits] of Object.entries(result.changes)) {
+        for (const e of edits) {
+          edit.replace(vscode.Uri.parse(uri), toRange(e.range), e.newText);
+        }
+      }
+      return edit;
+    },
+  });
+
+  const references = vscode.languages.registerReferenceProvider("velith", {
+    async provideReferences(document, position, context) {
+      const c = client;
+      if (!c || !c.ready) return undefined;
+      try {
+        const result = await c.request("textDocument/references", {
+          textDocument: { uri: document.uri.toString() },
+          position: lspPosition(position),
+          context: { includeDeclaration: Boolean(context && context.includeDeclaration) },
+        });
+        if (!Array.isArray(result)) return undefined;
+        return result.map((loc) => new vscode.Location(vscode.Uri.parse(loc.uri), toRange(loc.range)));
+      } catch {
+        return undefined;
+      }
+    },
+  });
+
+  const signatureHelp = vscode.languages.registerSignatureHelpProvider(
+    "velith",
+    {
+      async provideSignatureHelp(document, position) {
+        const c = client;
+        if (!c || !c.ready) return undefined;
+        try {
+          const result = await c.request("textDocument/signatureHelp", {
+            textDocument: { uri: document.uri.toString() },
+            position: lspPosition(position),
+          });
+          if (!result || !Array.isArray(result.signatures) || result.signatures.length === 0) return undefined;
+          const help = new vscode.SignatureHelp();
+          help.signatures = result.signatures.map((sig) => {
+            const info = new vscode.SignatureInformation(sig.label || "");
+            info.parameters = (Array.isArray(sig.parameters) ? sig.parameters : []).map(
+              (p) => new vscode.ParameterInformation(typeof p.label === "string" ? p.label : String(p.label)),
+            );
+            return info;
+          });
+          help.activeSignature = typeof result.activeSignature === "number" ? result.activeSignature : 0;
+          help.activeParameter = typeof result.activeParameter === "number" ? result.activeParameter : 0;
+          return help;
+        } catch {
+          return undefined;
+        }
+      },
+    },
+    "(",
+    ",",
+  );
+
+  function toDocumentSymbol(sym) {
+    const out = new vscode.DocumentSymbol(
+      String(sym.name || ""),
+      typeof sym.detail === "string" ? sym.detail : "",
+      typeof sym.kind === "number" ? sym.kind : vscode.SymbolKind.Text,
+      toRange(sym.range),
+      toRange(sym.selectionRange || sym.range),
+    );
+    out.children = (Array.isArray(sym.children) ? sym.children : []).map(toDocumentSymbol);
+    return out;
+  }
+
+  const documentSymbols = vscode.languages.registerDocumentSymbolProvider("velith", {
+    async provideDocumentSymbols(document) {
+      const c = client;
+      if (!c || !c.ready) return undefined;
+      try {
+        const result = await c.request("textDocument/documentSymbol", {
+          textDocument: { uri: document.uri.toString() },
+        });
+        if (!Array.isArray(result)) return undefined;
+        return result.map(toDocumentSymbol);
+      } catch {
+        return undefined;
+      }
+    },
+  });
+
+  context.subscriptions.push(completion, hover, definition, formatting, rename, references, signatureHelp, documentSymbols);
 }
 
 function activate(context) {
