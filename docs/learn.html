@@ -302,13 +302,13 @@
       .lr-workspace { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; overflow-x: hidden; }
       .lr-code-card { max-height: none; }
       .lr-code-card pre { max-height: 260px; }
-      .lr-output { min-height: 140px; max-height: 260px; }
+      .lr-output { min-height: 112px; max-height: 240px; }
       .lr-head-actions { display: none; }
       .lr-body { font-size: 12.5px; }
     }
     @media (max-width: 600px) {
       .lr-run-card .stage-head { flex-wrap: wrap; row-gap: var(--base-size-4); }
-      .lr-run-card .stage-head .meta { flex: 1 0 100%; text-align: left; white-space: nowrap; }
+      .lr-run-card .stage-head .meta { flex: 1 0 100%; text-align: left; white-space: nowrap; font-size: 8px; letter-spacing: -.01em; }
     }
   </style>
 </head>
@@ -375,7 +375,7 @@
             <pre><code id="lr-code">Loading the step...</code></pre>
           </div>
           <div class="stage lr-run-card">
-            <div class="stage-head"><span class="label Label Label--secondary">Real run in your browser</span><span class="meta Text text-small color-fg-muted" id="lr-status">Ready</span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" title="Compiled and run in your browser">Real run</span><span class="meta Text text-small color-fg-muted" id="lr-status">Ready</span></div>
             <div id="lr-target-slot"></div>
             <pre id="lr-output" class="lr-output" tabindex="0" aria-label="Program output"></pre>
             <div id="lr-error" class="lr-error flash flash-error" role="alert" hidden></div>

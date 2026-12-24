@@ -1,67 +1,437 @@
 <!doctype html>
-<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Velith demos · Prose that runs</title>
-  <meta name="description" content="Velith Sheets, a working spreadsheet in Velith compiled to WebAssembly, a guided Learn tutorial, honest benchmarks, eleven small Velith programs running in this page, and a documented TLS 1.3 client and X.509 stack.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
-  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
-  <script>
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
-      var mode = t === "light" ? "light" : "dark";
-      var el = document.documentElement;
-      el.setAttribute("data-theme", mode);
-      el.setAttribute("data-color-mode", mode);
-      el.setAttribute("data-dark-theme", "dark");
-      el.setAttribute("data-light-theme", "light");
-      el.style.colorScheme = mode;
-    })();
-  </script>
-  <link rel="stylesheet" href="vendor/primer-primitives.css">
-  <link rel="stylesheet" href="vendor/primer.css">
-  <link rel="stylesheet" href="vendor/primer-view-components.css">
-  <link rel="stylesheet" href="style.css">
+  <title>Velith — Beyond the Syntax</title>
+  <meta name="description" content="Velith is an open-source programming language for apps, websites, AI training and heavy maths. One codebase compiles to native C and WebAssembly, with a proof kernel, real browser demos and a live compiler playground.">
+  <meta name="theme-color" content="#08090B">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2308090B'/%3E%3Cpath d='M5.6 5h6.6L16 15.6 19.8 5h6.6L19.6 26h-7.2z' fill='%23F1F3F7'/%3E%3C/svg%3E">
+  <link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="home.css">
+  <script>document.documentElement.classList.add("js");</script>
+  <script defer src="vendor/lenis.min.js"></script>
+  <script defer src="home-data.js"></script>
+  <script defer src="velith.js"></script>
+  <script defer src="home-core.js"></script>
+  <script defer src="home-pg.js"></script>
+  <script type="module" src="home-hero.js"></script>
 </head>
-<body>
-  <a class="skip" href="#main">Skip to the demo</a>
+<body class="home-chrome">
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="scroll-line" aria-hidden="true"><i id="scrollBar"></i></div>
+  <div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+  <div class="cursor-ring" id="cursorRing" aria-hidden="true"><span id="cursorLabel"></span></div>
 
-  <header class="top Header" role="banner">
-    <a class="brand Header-link" href="#calculator" aria-label="Velith demos home">
-      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
-        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
-      </svg>
-      <b>velith</b>
-      <small>demos</small>
+  <header class="site-head" id="siteHead" role="banner">
+    <a class="logo" href="#top" aria-label="Velith home">
+      <svg class="logo-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 3h4.7L12 12.2 16.8 3h4.7L14 21h-4z" fill="#F1F3F7"/><path d="M18 18.5h5" stroke="#B9BEC8" stroke-width="1.4"/></svg>
+      Velith <span>/ v0.78</span>
     </a>
-    <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html">Sheets</a>
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="benchmarks.html">Benchmarks</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="design-system.html">Design system</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith">GitHub</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
-        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
-      </button>
-    </div>
+    <nav class="nav-desktop" aria-label="Primary">
+      <a href="#language" data-nav="language">Language</a>
+      <a href="#philosophy" data-nav="philosophy">Features</a>
+      <a href="#ecosystem" data-nav="ecosystem">Ecosystem</a>
+      <a href="start.html">Documentation</a>
+      <a href="https://github.com/opencodepers/velith" target="_blank" rel="noopener">GitHub</a>
+      <a class="nav-cta" href="#playground">Run Velith <span aria-hidden="true">↗</span></a>
+    </nav>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileMenu">Menu</button>
   </header>
 
-  <div class="shell">
-    <aside class="rail" aria-label="Demo list">
-      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">11</span></div>
-      <a class="rail-feature Box" href="sheets.html" aria-label="Open Velith Sheets, the flagship spreadsheet app">
-        <span class="rf-kicker">Featured app</span>
-        <span class="rf-title">Velith Sheets</span>
-        <span class="rf-sub">The flagship app: formulas, formatting, fill handle, resizable rows &amp; columns, CSV &rarr;</span>
-      </a>
-      <nav class="NavList" aria-label="Demos"><ul class="ActionListWrap">
+  <div class="mobile-menu" id="mobileMenu" aria-hidden="true">
+    <div class="mm-top">
+      <span class="logo" aria-hidden="true">Velith <span>/ v0.78</span></span>
+      <button class="mm-close" id="menuClose" type="button">Close ×</button>
+    </div>
+    <nav class="mm-nav" aria-label="Mobile">
+      <a href="#language"><span>Language</span><small>03</small></a>
+      <a href="#philosophy"><span>Features</span><small>02</small></a>
+      <a href="#ecosystem"><span>Ecosystem</span><small>05</small></a>
+      <a href="start.html"><span>Documentation</span><small>↗</small></a>
+      <a href="https://github.com/opencodepers/velith" target="_blank" rel="noopener"><span>GitHub</span><small>↗</small></a>
+      <a href="#playground"><span>Playground</span><small>06</small></a>
+    </nav>
+    <p class="mm-foot">The language of what's next.<br>Open source · MIT License · v0.78.0</p>
+  </div>
+
+  <main id="main" tabindex="-1">
+    <!-- 01 HERO -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-stage" aria-hidden="true">
+        <img class="hero-poster" id="heroPoster" src="assets/hero-sculpture.webp" alt="" width="1600" height="1000" decoding="async">
+        <canvas id="hero-canvas" tabindex="-1"></canvas>
+      </div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <p class="hero-meta"><span>Open source programming language</span><span class="rm">v0.78.0 · Native C + WebAssembly</span></p>
+
+      <div class="hero-inner">
+        <div class="hero-grid">
+          <h1 id="hero-title" aria-label="Velith."><span class="hero-rise"><span style="--d:.08s">Velith<span class="dot">.</span></span></span></h1>
+          <div class="hero-side">
+            <p class="hero-tag"><span class="hero-rise"><span style="--d:.2s">Beyond the</span></span><span class="hero-rise"><span class="line2" style="--d:.3s">Syntax.</span></span></p>
+            <p class="hero-deck hero-rise" style="overflow:hidden"><span style="display:block;animation:riseUp 1.15s cubic-bezier(.16,1,.3,1) .42s forwards;transform:translateY(112%)">A programming language built to explore what's possible.</span></p>
+            <div class="hero-actions">
+              <a class="btn btn-solid" href="#philosophy" data-cursor="Explore">Explore Velith <span class="ar" aria-hidden="true">↓</span></a>
+              <a class="btn btn-ghost" href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" data-cursor="Open">View on GitHub <span class="ar" aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+        </div>
+        <div class="hero-foot">
+          <span>Native C · WebAssembly · Proofs</span>
+          <span class="hf-mid">Made by the Velith project</span>
+          <a class="scroll-hint" href="#philosophy" aria-label="Scroll to the next section"><span class="track" aria-hidden="true"></span>Scroll to explore</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 PHILOSOPHY -->
+    <section class="section" id="philosophy" aria-labelledby="phil-title">
+      <div class="wrap">
+        <div class="phil-head">
+          <div>
+            <p class="sec-label rv"><b>02</b> / Philosophy</p>
+            <h2 class="mega rv" id="phil-title" style="--d:60ms">Built for <span class="metal">what comes</span> <span class="out">next.</span></h2>
+          </div>
+          <div class="rv" style="--d:140ms">
+            <p class="lede">Velith is a fast, readable and safe language for apps, websites, AI training and heavy maths. It compiles to native code and WebAssembly from one codebase — and publishes the working, including the gaps.</p>
+            <div class="phil-facts">
+              <div class="phil-fact"><b>2</b><span>Back ends: native C + Wasm</span></div>
+              <div class="phil-fact"><b>49</b><span>Machine-checked theorems</span></div>
+              <div class="phil-fact"><b>34</b><span>Real builds catalogued</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="principles">
+          <article class="principle rv">
+            <span class="p-num">01</span>
+            <h3 class="p-name">Performance</h3>
+            <div class="p-body">
+              <p>Velith compiles through one typed intermediate representation to native C and to WebAssembly. Published benchmarks compare it with <code>gcc -O2</code> C and Node.js on eight programs, and name every gap.</p>
+              <div class="p-tags"><span>Native C via clang or gcc</span><span>WebAssembly for Node and browsers</span><span>One typed IR</span></div>
+            </div>
+          </article>
+          <article class="principle rv" style="--d:80ms">
+            <span class="p-num">02</span>
+            <h3 class="p-name">Expressiveness</h3>
+            <div class="p-body">
+              <p>Algebraic enums with <code>match</code>, generics, struct methods, closures, tuples and destructuring. <code>Result</code>, <code>Option</code> and the <code>?</code> operator make failure part of the type, not an afterthought.</p>
+              <div class="p-tags"><span>Enums with payloads</span><span>Pattern matching</span><span>Errors as values</span></div>
+            </div>
+          </article>
+          <article class="principle rv" style="--d:160ms">
+            <span class="p-num">03</span>
+            <h3 class="p-name">Versatility</h3>
+            <div class="p-body">
+              <p>Build browser apps with the DOM and WebGL, HTTP and WebSocket servers with TLS, cryptography, tensor autodiff, or machine-checked proofs — with the same language and standard library.</p>
+              <div class="p-tags"><span>DOM &amp; WebGL</span><span>HTTP, TLS, WebSockets</span><span>Tensors &amp; proofs</span></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 THE LANGUAGE -->
+    <section class="section" id="language" aria-labelledby="lang-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <p class="sec-label rv"><b>03</b> / The language</p>
+            <h2 class="mega rv" id="lang-title" style="--d:60ms">A new way to <span class="metal">think</span> about code.</h2>
+          </div>
+          <span class="sec-index" aria-hidden="true">Read · write · run</span>
+        </div>
+
+        <div class="lang-grid">
+          <div class="lang-intro rv">
+            <p class="lede">Velith reads like prose and checks like a compiler should. These files are real repository examples — pick one, copy it, or run the same source in the playground below.</p>
+            <div class="lang-notes">
+              <div class="lang-note">
+                <span class="ln">01</span>
+                <div><h3>Types that infer</h3><p>Local types are inferred while structs, generics and function types stay explicit where it helps. Methods use the same <code>fn (p: Point) len()</code> form.</p></div>
+              </div>
+              <div class="lang-note">
+                <span class="ln">02</span>
+                <div><h3>Failure is a value</h3><p><code>Result&lt;T, E&gt;</code> and <code>Option&lt;T&gt;</code> are built-in generic enums. <code>?</code> propagates errors, <code>match</code> handles every case, and <code>parse_int</code> returns a <code>Result</code> instead of guessing.</p></div>
+              </div>
+              <div class="lang-note">
+                <span class="ln">03</span>
+                <div><h3>Patterns that read</h3><p>Enums carry payloads and <code>match</code> destructures them. Lists, maps and sets work with tuples, closures and user structs with <code>hash</code> and <code>eq</code>.</p></div>
+              </div>
+              <div class="lang-note">
+                <span class="ln">04</span>
+                <div><h3>Modules without ceremony</h3><p>Import sibling files or the standard library with <code>import std::json as json</code>. The same module rules apply in the CLI and in the browser playground.</p></div>
+              </div>
+            </div>
+            <p class="lang-src">
+              <a href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" target="_blank" rel="noopener">catalog.vel ↗</a>
+              <a href="https://github.com/opencodepers/velith/blob/main/examples/playground/errors.vel" target="_blank" rel="noopener">errors.vel ↗</a>
+              <a href="https://github.com/opencodepers/velith/blob/main/examples/playground/collections.vel" target="_blank" rel="noopener">collections.vel ↗</a>
+              <a href="https://github.com/opencodepers/velith/tree/main/examples" target="_blank" rel="noopener">All examples ↗</a>
+            </p>
+          </div>
+
+          <div class="code-win rv" id="codeWin" role="tabpanel" aria-labelledby="tab-catalog" style="--d:120ms">
+            <div class="code-tabs" role="tablist" aria-label="Real Velith source files">
+              <button class="code-tab" role="tab" type="button" id="tab-catalog" aria-selected="true" aria-controls="codeWin" data-code-tab="catalog">Data &amp; match</button>
+              <button class="code-tab" role="tab" type="button" id="tab-errors" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="errors">Errors that compose</button>
+              <button class="code-tab" role="tab" type="button" id="tab-collections" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="collections">Collections &amp; closures</button>
+              <button class="code-tab" role="tab" type="button" id="tab-json" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="json">JSON</button>
+            </div>
+            <div class="code-bar">
+              <span class="file" id="codeFile">examples/catalog.vel</span>
+              <span class="code-actions">
+                <button class="mini-btn" id="codeCopy" type="button" data-cursor="Copy">Copy</button>
+                <button class="mini-btn run" id="codeRun" type="button" data-cursor="Run">Run in playground ↘</button>
+                <a class="mini-btn" id="codeSource" href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" target="_blank" rel="noopener">Source ↗</a>
+              </span>
+            </div>
+            <div class="code-scroll" id="codeScroll" tabindex="0" role="region" aria-label="Velith source code" data-lenis-prevent>
+              <ol class="code-lines" id="codeLines"></ol>
+            </div>
+            <noscript><p style="padding:16px;color:#B9BEC8;font:12px/1.7 monospace">Enable JavaScript to highlight the code, or open <a href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" style="color:#F1F3F7">examples/catalog.vel</a> on GitHub.</p></noscript>
+            <p class="sr-only" id="codeAnnounce" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 ARCHITECTURE -->
+    <section class="section" id="architecture" aria-labelledby="arch-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <p class="sec-label rv"><b>04</b> / Architecture</p>
+            <h2 class="mega rv" id="arch-title" style="--d:60ms">Engineered from the <span class="out">inside out.</span></h2>
+          </div>
+          <span class="sec-index" aria-hidden="true">Select a layer</span>
+        </div>
+        <p class="lede rv" style="max-width:62ch;margin:-22px 0 40px">One small compiler pipeline, two independent back ends and a proof kernel that checks the maths the runtime depends on. Select a layer to see what is implemented and where it lives in the repository.</p>
+
+        <div class="arch-grid">
+          <div class="arch-figure rv">
+            <svg class="arch-svg" viewBox="0 0 720 290" role="img" aria-label="Velith architecture diagram: source flows through parser, type system and typed IR to the C and Wasm back ends, then into the runtime; the proof kernel checks theorems.">
+              <g class="node" data-node="source"><rect x="8" y="24" width="100" height="56"/><text x="20" y="47">Source</text><text class="sub" x="20" y="63">.vel files</text></g>
+              <g class="node" data-node="parser"><rect x="134" y="24" width="128" height="56"/><text x="146" y="47">Parser</text><text class="sub" x="146" y="63">lexer → AST</text></g>
+              <g class="node" data-node="types"><rect x="288" y="24" width="114" height="56"/><text x="300" y="47">Types</text><text class="sub" x="300" y="63">resolved IR</text></g>
+              <g class="node" data-node="ir"><rect x="428" y="24" width="98" height="56"/><text x="440" y="47">Typed IR</text><text class="sub" x="440" y="63">one input</text></g>
+              <g class="node" data-node="c"><rect x="552" y="24" width="156" height="56"/><text x="564" y="47">C back end</text><text class="sub" x="564" y="63">clang / gcc</text></g>
+              <g class="node" data-node="proof"><rect x="8" y="142" width="160" height="56"/><text x="20" y="165">Proof kernel</text><text class="sub" x="20" y="181">stdlib/proof.vel</text></g>
+              <g class="node" data-node="runtime"><rect x="286" y="142" width="156" height="56"/><text x="298" y="165">Runtime</text><text class="sub" x="298" y="181">refcount + GC</text></g>
+              <g class="node" data-node="wasm"><rect x="552" y="142" width="156" height="56"/><text x="564" y="165">Wasm back end</text><text class="sub" x="564" y="181">Node · browser</text></g>
+              <path class="flow" data-flow="a-source" d="M108 52 L134 52"/>
+              <path class="flow" data-flow="a-parse" d="M262 52 L288 52"/>
+              <path class="flow" data-flow="a-types" d="M402 52 L428 52"/>
+              <path class="flow" data-flow="a-ir-c" d="M526 52 L552 52"/>
+              <path class="flow" data-flow="a-ir-wasm" d="M477 80 C 477 132, 604 106, 622 142"/>
+              <path class="flow" data-flow="a-c-runtime" d="M552 66 C 512 102, 474 120, 442 162"/>
+              <path class="flow" data-flow="a-wasm-runtime" d="M552 170 L442 170"/>
+              <path class="flow flow-dash" data-flow="a-proof" d="M88 142 C 88 94, 304 138, 326 82"/>
+              <circle cx="108" cy="52" r="2" fill="#292D34"/><circle cx="262" cy="52" r="2" fill="#292D34"/><circle cx="402" cy="52" r="2" fill="#292D34"/><circle cx="526" cy="52" r="2" fill="#292D34"/>
+            </svg>
+            <div class="arch-tabs" role="group" aria-label="Architecture layers">
+              <button class="arch-tab" type="button" data-arch="compiler" aria-pressed="true"><span class="atn">01</span>Compiler</button>
+              <button class="arch-tab" type="button" data-arch="types" aria-pressed="false"><span class="atn">02</span>Type system</button>
+              <button class="arch-tab" type="button" data-arch="c" aria-pressed="false"><span class="atn">03</span>C back end</button>
+              <button class="arch-tab" type="button" data-arch="wasm" aria-pressed="false"><span class="atn">04</span>WebAssembly</button>
+              <button class="arch-tab" type="button" data-arch="memory" aria-pressed="false"><span class="atn">05</span>Runtime &amp; memory</button>
+              <button class="arch-tab" type="button" data-arch="proof" aria-pressed="false"><span class="atn">06</span>Proof kernel</button>
+            </div>
+          </div>
+
+          <div class="arch-detail" id="archDetail" aria-live="polite">
+            <div class="arch-panel" data-panel="compiler">
+              <p class="ad-kicker">Compiler pipeline</p>
+              <h3>Source in, typed IR out.</h3>
+              <p>A hand-written TypeScript compiler: the lexer turns text into tokens with line and column, the parser builds an AST, and the type checker resolves every expression. Both back ends read only the typed IR, never the AST.</p>
+              <ul>
+                <li>compiler/src: lexer.ts, parser.ts, checker.ts, ir.ts</li>
+                <li>Independent C and Wasm back ends share one IR</li>
+                <li>CLI: velith run, build, fmt, lint, test, new, cert</li>
+                <li>Language server: diagnostics, rename, references, symbols, quick fixes, inlay hints</li>
+              </ul>
+              <div class="arch-links"><a class="mini-btn" href="https://github.com/opencodepers/velith/tree/main/compiler/src" target="_blank" rel="noopener">compiler/src ↗</a><a class="mini-btn" href="spec/07-toolchain.md">Toolchain spec</a></div>
+            </div>
+            <div class="arch-panel" data-panel="types" hidden>
+              <p class="ad-kicker">Static type system</p>
+              <h3>Checked before anything runs.</h3>
+              <p>Types are inferred where they are obvious and written where they matter. Every expression has a resolved type before code generation, so both back ends enforce the same rules.</p>
+              <ul>
+                <li>Generic functions, structs with methods, closures and function values</li>
+                <li>Enums with payloads and exhaustive match</li>
+                <li>Built-in Result&lt;T, E&gt; and Option&lt;T&gt; with the ? operator</li>
+                <li>Tuples, destructuring, List, Map and Set with user hash / eq keys</li>
+              </ul>
+              <div class="arch-links"><a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md" target="_blank" rel="noopener">Type spec on GitHub ↗</a><a class="mini-btn" href="spec/03-types.md">Type spec</a></div>
+            </div>
+            <div class="arch-panel" data-panel="c" hidden>
+              <p class="ad-kicker">Native compilation target</p>
+              <h3>C that a real compiler accepts.</h3>
+              <p>The C back end emits C and hands it to <code>clang</code> or <code>gcc</code> for a native binary. A supporting C runtime handles strings, collections, closures and reference counting.</p>
+              <ul>
+                <li>Native binaries on Linux and macOS (clang or gcc)</li>
+                <li>Reference-counted strings, lists, maps, sets, closures and payloads</li>
+                <li>Trial-deletion cycle collector at block and program exit</li>
+                <li>Leak harness: 1,000,000 iterations peak at 432 bytes, end at 0 live bytes</li>
+              </ul>
+              <div class="arch-links"><a class="mini-btn" href="spec/18-native-memory.md">Memory spec</a><a class="mini-btn" href="benchmarks.html">Benchmarks</a></div>
+            </div>
+            <div class="arch-panel" data-panel="wasm" hidden>
+              <p class="ad-kicker">WebAssembly target</p>
+              <h3>The same code, in the browser.</h3>
+              <p>The Wasm back end emits WebAssembly for Node.js and the browser. <code>velith run --wasm</code> needs only Node.js. In the page, the built-in <code>web</code> module reaches the DOM, canvas, WebGL, WebSockets, fetch and storage.</p>
+              <ul>
+                <li>velith run --wasm works with Node.js only</li>
+                <li>demos/velith.js instantiates modules and runs the browser demos</li>
+                <li>Playground compiles Velith to Wasm in this tab</li>
+                <li>Live demos: studio, tide, motion, anim, glfield and Sheets</li>
+              </ul>
+              <div class="arch-links"><a class="mini-btn" href="playground.html">Full playground ↗</a><a class="mini-btn" href="spec/10-web-and-playground.md">Web spec</a></div>
+            </div>
+            <div class="arch-panel" data-panel="memory" hidden>
+              <p class="ad-kicker">Runtime and memory</p>
+              <h3>Memory that ends where it should.</h3>
+              <p>Native values use reference counting with a trial-deletion cycle collector for cycles that cross closures, lists, maps and structs. On Wasm, memory is freed by reference counting, and the cycle collector is proven flat over thousands of cycles.</p>
+              <ul>
+                <li>1,000,000-iteration native stress: peak 432 bytes, 0 live bytes at exit</li>
+                <li>Wasm GC flat over thousands of cycles</li>
+                <li>List element assignment xs[i] = value with bounds checks</li>
+                <li>Proven-safe bounds checks are eliminated where possible</li>
+              </ul>
+              <div class="arch-links"><a class="mini-btn" href="spec/04-memory.md">Memory model</a><a class="mini-btn" href="spec/18-native-memory.md">Native memory spec</a></div>
+            </div>
+            <div class="arch-panel" data-panel="proof" hidden>
+              <p class="ad-kicker">Proof kernel</p>
+              <h3>Theorems a machine checks.</h3>
+              <p><code>stdlib/proof.vel</code> is a small proof kernel written in Velith. It checks theorems about the integer and fixed-point functions the animation runtime depends on — clock monotonicity, spring ends, latch behaviour and scalar bounds.</p>
+              <ul>
+                <li>49 theorems, 394 steps across maths and animation proofs</li>
+                <li>Animation proofs: 31 theorems, 214 steps (stdlib/animproof.vel)</li>
+                <li>Kernel: 2,347 lines in stdlib/proof.vel</li>
+                <li>Run it: node compiler/src/cli.ts prove stdlib/mathproof.vel stdlib/animproof.vel</li>
+              </ul>
+              <div class="arch-links"><a class="mini-btn" href="proofs.html">Live proof atlas</a><a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/stdlib/proof.vel" target="_blank" rel="noopener">proof.vel ↗</a></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 ECOSYSTEM -->
+    <section class="section" id="ecosystem" aria-labelledby="eco-title">
+      <div class="wrap">
+        <div class="eco-grid">
+          <div class="eco-intro rv">
+            <p class="sec-label"><b>05</b> / Ecosystem</p>
+            <h2 class="mega" id="eco-title">More than <span class="metal">a language.</span></h2>
+            <p class="lede">A compiler is only the start. Velith ships the package manager, toolchain, editor support, standard library and live browser demos that turn a language into something you can build with.</p>
+            <figure class="eco-still">
+              <img src="assets/showcase-studio.webp" alt="Live screenshot of the Velith Animation studio page: a dark WebGL scene of glowing shards with camera and shard controls." width="1440" height="900" loading="lazy" decoding="async">
+              <figcaption><b>Live WebGL</b><span>studio.wasm · built in Velith</span></figcaption>
+            </figure>
+          </div>
+
+          <div class="eco-rows rv" style="--d:100ms">
+            <a class="eco-row" href="packages.html" data-cursor="Open">
+              <span class="eco-n">01</span>
+              <h3>Package manager</h3>
+              <div><p>Manifests in <code>velith.toml</code>, exact lockfiles in <code>velith.lock</code>, path, git and registry dependencies, plus add, install, update, publish, search and info. The registry is a git-backed JSON index with two real packages: velith-text and velith-stats.</p><div class="eco-tags"><span>velith.lock</span><span>Semver</span><span>Git-backed registry</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+            <a class="eco-row" href="start.html" data-cursor="Open">
+              <span class="eco-n">02</span>
+              <h3>Toolchain</h3>
+              <div><p>Format, lint and test with <code>#[test]</code>. Scaffold projects with <code>velith new</code> (cli, lib and web templates), build and run native or Wasm, and issue local TLS certificates with <code>velith cert</code>.</p><div class="eco-tags"><span>fmt</span><span>lint</span><span>test</span><span>new</span><span>run --wasm</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+            <a class="eco-row" href="editors.html" data-cursor="Open">
+              <span class="eco-n">03</span>
+              <h3>Editor intelligence</h3>
+              <div><p>A language server for editors: diagnostics, rename, references, signature help, document symbols, workspace symbols, quick fixes and inlay hints. A VS Code extension ships in <code>editors/vscode</code>.</p><div class="eco-tags"><span>LSP</span><span>VS Code</span><span>Quick fixes</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+            <a class="eco-row" href="spec/07-toolchain.md" data-cursor="Spec">
+              <span class="eco-n">04</span>
+              <h3>Native + WebAssembly</h3>
+              <div><p>One codebase, two back ends. Compile to native C through clang or gcc, or to WebAssembly for Node and the browser. <code>velith run --wasm</code> works with Node.js only.</p><div class="eco-tags"><span>C back end</span><span>Wasm back end</span><span>Browser DOM &amp; WebGL</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+            <a class="eco-row" href="learn.html" data-cursor="Learn">
+              <span class="eco-n">05</span>
+              <h3>Standard library</h3>
+              <div><p>Pure Velith modules for JSON, text, math, time, tensors and neural networks, timelines and clips, HTTP, WebSockets, crypto, TLS, X.509, signatures and a proof kernel — on native and Wasm where the platform allows.</p><div class="eco-tags"><span>std::json</span><span>std::http</span><span>std::tls</span><span>std::tensor</span><span>std::timeline</span><span>std::proof</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+            <a class="eco-row" href="#playground" data-cursor="Run">
+              <span class="eco-n">06</span>
+              <h3>The browser lab</h3>
+              <div><p>Real Velith programs compiled to Wasm and running in the page: an animation studio, Ember tide, Spiral motion, timeline animation, a WebGL field, Velith Sheets and the full compiler playground below.</p><div class="eco-tags"><span>Live WebGL</span><span>Wasm</span><span>No server</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+            <a class="eco-row" href="built.html" data-cursor="Browse">
+              <span class="eco-n">07</span>
+              <h3>Built in the open</h3>
+              <div><p>Thirty-four real apps, demos, tools and libraries are catalogued with source paths, compiled sizes and live links. MIT licensed, developed in public on GitHub.</p><div class="eco-tags"><span>34 entries</span><span>MIT license</span><span>GitHub</span></div></div>
+              <span class="eco-go" aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 PLAYGROUND -->
+    <section class="section" id="playground" aria-labelledby="pg-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <p class="sec-label rv"><b>06</b> / Interactive playground</p>
+            <h2 class="mega rv" id="pg-title" style="--d:60ms">Experience the <span class="metal">language.</span></h2>
+          </div>
+          <span class="sec-index" aria-hidden="true">Real compiler · Runs here</span>
+        </div>
+        <p class="lede rv" style="max-width:62ch;margin:-22px 0 0">This is the real Velith compiler, bundled for this page. Pick a repository example, edit the source and press Run. It compiles to WebAssembly in this tab and runs the result here. Nothing is sent to a server.</p>
+
+        <div class="pg-shell rv" id="pgShell" style="--d:80ms">
+          <div class="pg-main">
+            <div class="pg-top">
+              <label for="pgExample">Example</label>
+              <select class="pg-select" id="pgExample" aria-label="Example program"></select>
+              <span class="pg-file" id="pgFile">examples/hello.vel</span>
+              <button class="pg-run" id="pgRun" type="button" disabled data-cursor="Run"><span aria-hidden="true">▸</span> Run</button>
+            </div>
+            <div class="pg-editor">
+              <pre class="pg-gutter" id="pgGutter" aria-hidden="true">1</pre>
+              <div class="pg-edit-wrap">
+                <pre class="pg-pre" id="pgPre" aria-hidden="true"></pre>
+                <textarea class="pg-code" id="pgCode" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Velith source code editor"></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="pg-term">
+            <div class="pg-term-head">
+              <span>Output</span>
+              <span class="pg-state" id="pgState" data-state="idle"><i aria-hidden="true"></i><span id="pgStateTxt">Loading compiler</span></span>
+            </div>
+            <pre class="pg-out" id="pgOut" tabindex="0" role="log" aria-label="Program output" data-lenis-prevent></pre>
+            <div class="pg-foot"><span id="pgFootStatus">Compiler loads as you reach this section.</span><span>Ctrl / ⌘ + Enter runs</span></div>
+          </div>
+        </div>
+        <div class="pg-links rv">
+          <a href="playground.html">Open the full multi-file playground ↗</a>
+          <span>Examples: examples/hello.vel, examples/catalog.vel, examples/playground/errors.vel, collections.vel, json.vel</span>
+        </div>
+
+        <details class="lab-annex" id="lab">
+          <summary>
+            <span><span class="lt">06.B / The Lab · eleven small Wasm programs</span><b>Small things, compiled.</b></span>
+            <span class="plus" aria-hidden="true">+</span>
+          </summary>
+<div class="lab-shell">
+<aside class="rail lab-rail" aria-label="Demo list">
+          <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Contents</span><span class="Counter CounterLabel">11</span></div>
+          <nav class="NavList" aria-label="Demos"><ul class="ActionListWrap">
         
 <li class="ActionListItem ActionListItem--navActive"><button type="button" class="rail-btn ActionListContent" data-demo="calculator" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Calculator</span></button></li>
 
@@ -96,26 +466,16 @@
 <li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="train"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Train XOR</span></button></li>
 
       </ul></nav>
-      <div class="rail-foot">
-        <a href="proofs.html"><strong>Proofs docs</strong></a> · <a href="canvas.html"><strong>Canvas docs</strong></a> · 
-        <a href="flow.html"><strong>Flow field</strong></a> · 
-        <a href="orbit.html"><strong>Orbit wireframe</strong></a> · <a href="gl.html"><strong>WebGL lit cube</strong></a> · <a href="glfield.html"><strong>WebGL instanced field</strong></a> · <a href="anim.html"><strong>Timeline animation</strong></a> · <a href="motion.html"><strong>Spiral motion</strong></a> · <a href="tide.html"><strong>Ember tide</strong></a> · <a href="studio.html"><strong>Animation studio</strong></a> · <a href="studio-gallery.html"><strong>Studio gallery</strong></a> · 
-        Press <kbd>1</kbd> to <kbd>9</kbd> or click a demo to switch.<br>
-        <a href="sheets.html"><strong>Velith Sheets</strong></a> · <a href="learn.html">Learn</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="app.html">Tasks app</a> · <a href="budget.html">Budget app</a> · <a href="money.html">Money app</a> · <a href="weather.html">Weather</a> · <a href="todo.html">Todo CLI</a> · <a href="server.html">HTTP server</a> · <a href="ws.html">WebSockets</a> · <a href="chat.html">Chat app</a> · <a href="crypto.html">Cryptography</a> · <a href="tls.html">TLS 1.3</a> · <a href="tls.html#client">TLS 1.3 client</a> · <a href="tls.html#x509">X.509</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="serve.html">velith serve</a> · <a href="ws.html">WebSockets</a> · <a href="chat.html">Chat app</a> · <a href="deploy.html">Deploy guide</a> · <a href="auth.html">Accounts and auth</a> · <a href="signatures.html">Signatures</a> · <a href="errors.html">Error handling</a> · <a href="language-v019.html">Language v0.19</a> · <a href="wordfreq.html">Word frequency</a> · <a href="json.html">JSON in the browser</a> · <a href="playground.html">Playground</a><br>
-        <a href="packages.html">Packages</a> · <a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
-      </div>
-    </aside>
-
-    <main id="main" class="Layout-main container-xl" tabindex="-1">
-
-      <!-- 01 CALCULATOR -->
+          <div class="rail-foot">Press <kbd>1</kbd> to <kbd>9</kbd> to switch. Every program is compiled from <code>demos/&lt;name&gt;.vel</code>.</div>
+        </aside>
+<div class="lab-panels">
+<!-- 01 CALCULATOR -->
       <section class="panel on" id="panel-calculator" data-demo="calculator" data-wasm="demos/calculator.wasm" data-source="demos/calculator.vel" aria-labelledby="title-calculator">
         <p class="kicker Text text-small color-fg-muted">01 / Run in your browser</p>
-        <h1 class="display" id="title-calculator">Small things, <em>compiled.</em></h1>
-        <p class="lead">Eleven small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers, or open the flagship app.</p>
-        <p class="flagship"><a href="sheets.html"><span class="fl-kicker">Start here · Featured app</span><strong>Velith Sheets</strong> &mdash; the flagship spreadsheet written in Velith and compiled to WebAssembly: formulas, ranges, bold/italic/right-align, number formats, a fill handle that rewrites relative references, drag-to-resize rows and columns, copy/paste rewriting, CSV and browser storage. <span class="fl-go">Open Velith Sheets &rarr;</span></a></p>
-        <p class="flagship"><a href="studio.html"><span class="fl-kicker">New · Live workbench</span><strong>Animation studio</strong> &mdash; three real Velith scenes (sunset crystal, cold night rain, warm ember ring) switchable without a reload, a fixed-step 1/60 s clock, spring cascade, two camera path keys, colour and glow knobs, up to 2,400 point-sprite shards, a live proof-state line, a generated proof block, copy/open-in-playground buttons, a real 8 s 30 fps WebM loop recorder at full canvas resolution, a real 320 px 12.5 fps GIF export in the page and a share pack gallery of committed WebM and GIF clips. <span class="fl-go">Open the animation studio &rarr;</span></a> <a href="studio-gallery.html">Open the studio gallery &rarr;</a></p>
-        <p class="flagship"><a href="learn.html"><span class="fl-kicker">New · Guided path</span><strong>Learn Velith</strong> &mdash; thirteen short steps that compile and run in the page, from hello world to a full program. <span class="fl-go">Start the tutorial &rarr;</span></a> <a href="benchmarks.html" style="margin-top:8px"><span class="fl-kicker">Measured</span><strong>Benchmarks</strong> &mdash; Velith native vs gcc -O2 C vs Node.js on one machine, with the gaps shown plainly. <span class="fl-go">See the numbers &rarr;</span></a></p>
+        <h2 class="display" id="title-calculator">Small things, <em>compiled.</em></h2>
+        <p class="lead">Eleven small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers, then open the index for the rest.</p>
+
+
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/calculator.vel">calculator.vel source</a> · <a href="calculator.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -159,13 +519,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 02 INTEREST -->
       <section class="panel" id="panel-interest" data-demo="interest" data-wasm="demos/interest.wasm" data-source="demos/interest.vel" aria-labelledby="title-interest">
         <p class="kicker Text text-small color-fg-muted">02 / Money</p>
-        <h1 class="display" id="title-interest">Let money <em>grow.</em></h1>
+        <h2 class="display" id="title-interest">Let money <em>grow.</em></h2>
         <p class="lead">Compound interest turns a starting amount into a final amount, one year at a time.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/interest.vel">interest.vel source</a> · <a href="interest.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -206,13 +565,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 03 ROCK PAPER SCISSORS -->
       <section class="panel" id="panel-rps" data-demo="rps" data-wasm="demos/rps.wasm" data-source="demos/rps.vel" aria-labelledby="title-rps">
         <p class="kicker Text text-small color-fg-muted">03 / Chance</p>
-        <h1 class="display" id="title-rps">Rock, paper, <em>scissors.</em></h1>
+        <h2 class="display" id="title-rps">Rock, paper, <em>scissors.</em></h2>
         <p class="lead">Pick a move. The computer's move comes from the clock and one rule in the program.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/rps.vel">rps.vel source</a> · <a href="rps.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -247,13 +605,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 04 GUESS -->
       <section class="panel" id="panel-guess" data-demo="guess" data-wasm="demos/guess.wasm" data-source="demos/guess.vel" aria-labelledby="title-guess">
         <p class="kicker Text text-small color-fg-muted">04 / Search</p>
-        <h1 class="display" id="title-guess">Find the <em>secret.</em></h1>
+        <h2 class="display" id="title-guess">Find the <em>secret.</em></h2>
         <p class="lead">Guess a number from 1 to 100. The program says higher, lower or right.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/guess.vel">guess.vel source</a> · <a href="guess.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -284,13 +641,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 05 TEXT -->
       <section class="panel" id="panel-text" data-demo="text" data-wasm="demos/text.wasm" data-source="demos/text.vel" aria-labelledby="title-text">
         <p class="kicker Text text-small color-fg-muted">05 / Strings</p>
-        <h1 class="display" id="title-text">Type. Count. <em>Shout.</em></h1>
+        <h2 class="display" id="title-text">Type. Count. <em>Shout.</em></h2>
         <p class="lead">A real String goes into Wasm and comes back with its byte length and a new voice.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/text.vel">text.vel source</a> · <a href="text.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -321,13 +677,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 06 COLLATZ -->
       <section class="panel" id="panel-collatz" data-demo="collatz" data-wasm="demos/collatz.wasm" data-source="demos/collatz.vel" aria-labelledby="title-collatz">
         <p class="kicker Text text-small color-fg-muted">06 / Maths</p>
-        <h1 class="display" id="title-collatz">Count the <em>steps.</em></h1>
+        <h2 class="display" id="title-collatz">Count the <em>steps.</em></h2>
         <p class="lead">The Collatz rule halves even numbers and triples odd ones until a number reaches 1. Wasm does the work.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/collatz.vel">collatz.vel source</a> · <a href="collatz.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -358,14 +713,13 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
 
       <!-- 07 STATS -->
       <section class="panel" id="panel-stats" data-demo="stats" data-wasm="demos/stats.wasm" data-source="demos/stats.vel" aria-labelledby="title-stats">
         <p class="kicker Text text-small color-fg-muted">07 / Lists</p>
-        <h1 class="display" id="title-stats">Lists that <em>grow.</em></h1>
+        <h2 class="display" id="title-stats">Lists that <em>grow.</em></h2>
         <p class="lead">A list of squares is built, pushed to, returned from a function and read with for in Wasm memory.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/stats.vel">stats.vel source</a> · <a href="stats.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -396,13 +750,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 08 SHAPES -->
       <section class="panel" id="panel-shapes" data-demo="shapes" data-wasm="demos/shapes.wasm" data-source="demos/shapes.vel" aria-labelledby="title-shapes">
         <p class="kicker Text text-small color-fg-muted">08 / Structs and enums</p>
-        <h1 class="display" id="title-shapes">Match the <em>shape.</em></h1>
+        <h2 class="display" id="title-shapes">Match the <em>shape.</em></h2>
         <p class="lead">A struct holds width and height. An enum holds one shape. Match picks the branch and binds its values.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/shapes.vel">shapes.vel source</a> · <a href="shapes.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -441,13 +794,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 09 ALLOC -->
       <section class="panel" id="panel-alloc" data-demo="alloc" data-wasm="demos/alloc.wasm" data-source="demos/alloc.vel" aria-labelledby="title-alloc">
         <p class="kicker Text text-small color-fg-muted">09 / Memory</p>
-        <h1 class="display" id="title-alloc">Allocate, <em>free, reuse.</em></h1>
+        <h2 class="display" id="title-alloc">Allocate, <em>free, reuse.</em></h2>
         <p class="lead">The loop makes a string and a list each time. The Wasm heap frees them at scope end and reuses the blocks, so memory stays flat.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/alloc.vel">alloc.vel source</a> · <a href="alloc.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -478,13 +830,12 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
       <!-- 10 LEDGER -->
       <section class="panel" id="panel-ledger" data-demo="ledger" data-wasm="demos/ledger.wasm" data-source="demos/ledger.vel" aria-labelledby="title-ledger">
         <p class="kicker Text text-small color-fg-muted">10 / Multi-file program</p>
-        <h1 class="display" id="title-ledger">Many files, <em>one ledger.</em></h1>
+        <h2 class="display" id="title-ledger">Many files, <em>one ledger.</em></h2>
         <p class="lead">This demo imports <a href="demos/format.vel">format.vel</a> and <a href="demos/mathx.vel">mathx.vel</a>, then uses nested functions, an <code>if</code> expression and string interpolation.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/ledger.vel">ledger.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/format.vel">format.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">mathx.vel</a> · <a href="ledger.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -515,14 +866,13 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
 
 
       <!-- 11 TRAIN -->
       <section class="panel" id="panel-train" data-demo="train" data-wasm="demos/train.wasm" data-source="demos/train.vel" aria-labelledby="title-train">
         <p class="kicker Text text-small color-fg-muted">11 / Tensor training</p>
-        <h1 class="display" id="title-train">Learn XOR, <em>live.</em></h1>
+        <h2 class="display" id="title-train">Learn XOR, <em>live.</em></h2>
         <p class="lead">This demo imports <code>tensor</code> and <code>nn</code> from the standard library. A 2-4-1 network trains with reverse-mode autodiff and SGD in Wasm, then the checkpoints play back as loss falls.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/train.vel">train.vel source</a> · <a href="train.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
@@ -559,15 +909,272 @@
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
-        <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="design-system.html">Design system</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
       </section>
+</div>
+</div>
 
-    </main>
-  </div>
+        </details>
+      </div>
+    </section>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="velith.js"></script>
-  <script src="primer-theme.js"></script>
-  <script>Velith.boot();</script>
+    <!-- 07 SHOWCASE -->
+    <section class="section" id="showcase" aria-labelledby="show-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <p class="sec-label rv"><b>07</b> / Showcase</p>
+            <h2 class="mega rv" id="show-title" style="--d:60ms">Built with <span class="metal">Velith.</span></h2>
+          </div>
+          <span class="sec-index" aria-hidden="true">Real apps · Real source</span>
+        </div>
+
+        <div class="show-list">
+          <article class="show-lead rv">
+            <figure class="show-fig">
+              <img src="assets/showcase-sheets.webp" alt="Velith Sheets running in the browser: a dark spreadsheet grid with formula bar, toolbar and cell values." width="1440" height="900" loading="lazy" decoding="async">
+              <figcaption><b>Live WebAssembly app</b><span>sheets.html · no server</span></figcaption>
+            </figure>
+            <div class="show-meta">
+              <p class="kicker">01 / Web app</p>
+              <h3>Velith Sheets</h3>
+              <p>A spreadsheet with a formula parser, ranges, formatting, resizable rows and columns, undo and CSV export, stored in browser storage. The UI and the formula engine are two Velith files compiled to Wasm.</p>
+              <div class="show-stats">
+                <div class="show-stat"><b>3,200</b><span>Source lines</span></div>
+                <div class="show-stat"><b>2 files</b><span>UI + engine</span></div>
+                <div class="show-stat"><b>Wasm</b><span>Runs in the page</span></div>
+              </div>
+              <div class="show-links">
+                <a class="btn btn-solid" href="sheets.html" data-cursor="Open">Open Velith Sheets <span class="ar" aria-hidden="true">↗</span></a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel" target="_blank" rel="noopener">sheets.vel ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/sheets_engine.vel" target="_blank" rel="noopener">sheets_engine.vel ↗</a>
+              </div>
+            </div>
+          </article>
+
+          <div class="show-pair">
+            <article class="show-card rv">
+              <figure class="show-fig">
+                <img src="assets/showcase-studio.webp" alt="Animation studio page: three scene choices, a live WebGL preview of glowing shards, camera keys, colour and glow controls, and a recorded clips gallery." width="1440" height="900" loading="lazy" decoding="async">
+                <figcaption><b>Live WebGL</b><span>studio.wasm</span></figcaption>
+              </figure>
+              <p class="kicker">02 / Graphics workbench</p>
+              <h3>Animation studio</h3>
+              <p>Three real Velith scenes share one fixed-step clock: up to 2,400 point-sprite shards, Bezier camera keys, colour and glow knobs, plus 8 s WebM recording and in-page GIF export.</p>
+              <div class="show-stats">
+                <div class="show-stat"><b>4,967</b><span>Source lines</span></div>
+                <div class="show-stat"><b>6 files</b><span>Velith + stdlib</span></div>
+                <div class="show-stat"><b>WebGL</b><span>Built in Velith</span></div>
+              </div>
+              <div class="show-links">
+                <a class="mini-btn" href="studio.html" data-cursor="Open">Open studio ↗</a>
+                <a class="mini-btn" href="studio-gallery.html" data-cursor="Browse">Recorded clips ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel" target="_blank" rel="noopener">Source ↗</a>
+              </div>
+            </article>
+
+            <article class="show-card rv" style="--d:100ms">
+              <figure class="show-fig">
+                <img src="assets/showcase-tide.webp" alt="Ember tide page: a live WebGL field of glowing lantern shards rising over a dark sea with a beacon." width="1440" height="900" loading="lazy" decoding="async">
+                <figcaption><b>Live WebGL</b><span>tide.wasm</span></figcaption>
+              </figure>
+              <p class="kicker">03 / Graphics demo</p>
+              <h3>Ember tide</h3>
+              <p>Up to 1,800 glowing point-sprite lanterns rise on a spring cascade while the camera follows a curved orbit. Its radius comes from the fixed-point sampler proved in <code>std::timeline</code>.</p>
+              <div class="show-stats">
+                <div class="show-stat"><b>3,147</b><span>Source lines</span></div>
+                <div class="show-stat"><b>4 files</b><span>Velith + stdlib</span></div>
+                <div class="show-stat"><b>Proofs</b><span>Fixed-point bounds</span></div>
+              </div>
+              <div class="show-links">
+                <a class="mini-btn" href="tide.html" data-cursor="Open">Open tide ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel" target="_blank" rel="noopener">Source ↗</a>
+              </div>
+            </article>
+          </div>
+
+          <article class="show-lead rv">
+            <figure class="show-fig">
+              <img src="assets/chat-two-tabs.png" alt="Velith chat app open in two browser tabs with accounts and rooms, built with Velith on the server and a Wasm guest client." width="1440" height="900" loading="lazy" decoding="async">
+              <figcaption><b>Native server + Wasm guest</b><span>chat.html · local server</span></figcaption>
+            </figure>
+            <div class="show-meta">
+              <p class="kicker">04 / Native server + web client</p>
+              <h3>Chat app + server</h3>
+              <p>An account-backed chat with rooms, persisted history and WebSockets. The server runs natively; the docs page is a real Wasm guest client that states honestly when it cannot reach a server on GitHub Pages.</p>
+              <div class="show-stats">
+                <div class="show-stat"><b>19,836</b><span>Source lines</span></div>
+                <div class="show-stat"><b>5 files</b><span>Server + client + stdlib</span></div>
+                <div class="show-stat"><b>HTTP + WS</b><span>TLS · auth</span></div>
+              </div>
+              <div class="show-links">
+                <a class="mini-btn" href="chat.html" data-cursor="Open">Open guest client ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel" target="_blank" rel="noopener">Server source ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel" target="_blank" rel="noopener">Client source ↗</a>
+              </div>
+              <p class="show-note">To run the full server locally: <code>velith run examples/chat-server/main.vel</code>, then open <code>http://127.0.0.1:8787/</code>.</p>
+            </div>
+          </article>
+        </div>
+
+        <div class="show-foot rv">
+          <p>Thirty-four real builds, each with source paths, compiled sizes and live links.</p>
+          <a class="btn btn-ghost" href="built.html" data-cursor="Browse">Explore Built with Velith <span class="ar" aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 GET STARTED -->
+    <section class="section" id="start" aria-labelledby="start-title">
+      <div class="wrap">
+        <div class="sec-head">
+          <div>
+            <p class="sec-label rv"><b>08</b> / Get started</p>
+            <h2 class="mega rv" id="start-title" style="--d:60ms">Your next project <span class="metal">starts here.</span></h2>
+          </div>
+          <span class="sec-index" aria-hidden="true">Install · create · run</span>
+        </div>
+
+        <div class="start-grid">
+          <div class="steps rv">
+            <div class="step">
+              <span class="step-n">01</span>
+              <div>
+                <h3>Install</h3>
+                <p>The installer downloads the v0.78.0 release archive and prints the PATH line. The toolchain needs Node.js 24 or newer; a C compiler such as <code>clang</code> or <code>gcc</code> is optional for native builds.</p>
+                <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <div class="cmd"><code>velith --version</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <p class="cmd-out">→ velith 0.76.0</p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-n">02</span>
+              <div>
+                <h3>Create and run</h3>
+                <p><code>velith new</code> writes <code>velith.toml</code>, <code>src/main.vel</code> and a README, then prints the next commands. Parameters after <code>--</code> reach the program.</p>
+                <div class="cmd"><code>velith new hello</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <div class="cmd"><code>cd hello</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <div class="cmd"><code>velith run</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <p class="cmd-out">Hello, world! This is hello.</p>
+                <p>No C compiler? <code>velith run --wasm</code> runs the same project with Node.js only. Use <code>--template web</code> for a browser project, or <code>--template lib</code> for a library.</p>
+              </div>
+            </div>
+            <div class="step">
+              <span class="step-n">03</span>
+              <div>
+                <h3>Go further</h3>
+                <p>Follow the five-minute start guide, learn the language in thirteen guided steps that compile and run in the page, or read how error handling, packages and the editor extension work.</p>
+                <div class="start-links">
+                  <a href="start.html">Start guide</a><a href="learn.html">Learn in 13 steps</a><a href="errors.html">Error handling</a><a href="packages.html">Packages</a><a href="editors.html">Editors</a><a href="benchmarks.html">Benchmarks</a><a href="https://github.com/opencodepers/velith/tree/main/examples" target="_blank" rel="noopener">Examples ↗</a>
+                </div>
+                <p style="margin-top:14px">Velith is MIT licensed and developed in the open. Read <a href="https://github.com/opencodepers/velith/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">CONTRIBUTING.md</a>, run the compiler suite with <code>node --test "tests/*.test.ts"</code> inside <code>compiler/</code>, then open a pull request.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="program-card rv" style="--d:100ms">
+            <div class="code-bar">
+              <span class="file">examples/hello.vel</span>
+              <span class="code-actions"><button class="mini-btn" id="startCopy" type="button" data-cursor="Copy">Copy</button><button class="mini-btn run" id="startRun" type="button" data-cursor="Run">Run in playground ↘</button></span>
+            </div>
+            <div class="code-scroll" tabindex="0" role="region" aria-label="The first Velith program" data-lenis-prevent>
+              <ol class="code-lines" id="startCode"></ol>
+            </div>
+            <div class="program-cap"><span>The first Velith program</span><a href="https://github.com/opencodepers/velith/blob/main/examples/hello.vel" target="_blank" rel="noopener" style="color:var(--titanium);text-decoration:none">examples/hello.vel ↗</a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 09 FINAL CTA -->
+    <section class="cta" id="next" aria-labelledby="cta-title">
+      <div class="wrap">
+        <p class="sec-label rv"><b>09</b> / The next chapter</p>
+        <h2 class="rv" id="cta-title" style="--d:60ms">The next chapter is <span class="metal">yours to write.</span></h2>
+        <p class="rv" style="--d:130ms">Explore the language. Build something extraordinary.</p>
+        <div class="cta-actions rv" style="--d:200ms">
+          <a class="btn btn-solid" href="start.html" data-cursor="Start">Get Started <span class="ar" aria-hidden="true">↗</span></a>
+          <a class="btn btn-ghost" href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" data-cursor="Open">Explore GitHub <span class="ar" aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot" role="contentinfo">
+    <div class="wrap">
+      <p class="foot-statement rv">Velith — <span>The language of what's next.</span></p>
+      <div class="foot-cols">
+        <div class="foot-brand">
+          <b>Velith <i>/ v0.78.0</i></b>
+          <p>An open-source language for apps, websites, AI training and heavy maths. Native C and WebAssembly from one codebase, with MIT-licensed source on GitHub.</p>
+        </div>
+        <div class="foot-col">
+          <h3>Language</h3>
+          <ul>
+            <li><a href="start.html">Start guide</a></li>
+            <li><a href="learn.html">Learn Velith</a></li>
+            <li><a href="#playground">Playground</a></li>
+            <li><a href="errors.html">Error handling</a></li>
+            <li><a href="https://github.com/opencodepers/velith/tree/main/examples" target="_blank" rel="noopener">Examples</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h3>Ecosystem</h3>
+          <ul>
+            <li><a href="packages.html">Package manager</a></li>
+            <li><a href="editors.html">Editors</a></li>
+            <li><a href="benchmarks.html">Benchmarks</a></li>
+            <li><a href="proofs.html">Proof atlas</a></li>
+            <li><a href="built.html">Built with Velith</a></li>
+            <li><a href="design-system.html">Design system</a></li>
+          </ul>
+        </div>
+        <div class="foot-col">
+          <h3>Live demos</h3>
+          <ul>
+            <li><a href="studio.html">Animation studio</a></li>
+            <li><a href="tide.html">Ember tide</a></li>
+            <li><a href="motion.html">Spiral motion</a></li>
+            <li><a href="anim.html">Timeline animation</a></li>
+            <li><a href="sheets.html">Velith Sheets</a></li>
+            <li><a href="chat.html">Chat guest</a></li>
+          </ul>
+        </div>
+      </div>
+      <nav class="foot-more" aria-label="More pages">
+        <span>More pages</span>
+        <a href="app.html">Tasks app</a>
+        <a href="budget.html">Budget app</a>
+        <a href="money.html">Money app</a>
+        <a href="weather.html">Weather</a>
+        <a href="wordfreq.html">Word frequency</a>
+        <a href="crypto.html">Crypto</a>
+        <a href="tls.html">TLS 1.3</a>
+        <a href="signatures.html">Signatures</a>
+        <a href="https.html">HTTPS</a>
+        <a href="server.html">HTTP server</a>
+        <a href="made.html">Made page</a>
+        <a href="json.html">JSON</a>
+        <a href="language-v019.html">Language v0.19</a>
+        <a href="anchors.html">Anchors</a>
+        <a href="auth.html">Accounts &amp; 2FA</a>
+        <a href="canvas.html">Canvas</a>
+        <a href="deploy.html">Deploy</a>
+        <a href="email.html">Email</a>
+        <a href="flow.html">Flow field</a>
+        <a href="gl.html">WebGL cube</a>
+        <a href="glfield.html">Instanced field</a>
+        <a href="https-server.html">HTTPS server</a>
+        <a href="ops.html">Build &amp; ops</a>
+        <a href="orbit.html">Orbit wireframe</a>
+        <a href="serve.html">Dev server</a>
+        <a href="todo.html">Todo walkthrough</a>
+        <a href="ws.html">WebSocket chat</a>
+      </nav>
+      <div class="foot-base">
+        <span>© 2026 Velith contributors · MIT License · <a href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" style="color:inherit">GitHub</a> · <a href="https://github.com/opencodepers/velith/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener" style="color:inherit">Contributing</a></span>
+        <span>Velith v0.78.0 · Site v0.78.1</span>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

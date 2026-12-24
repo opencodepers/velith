@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
 
   <header class="top Header" role="banner">
@@ -66,14 +66,16 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Timeline animation.</li></ol></nav>
+      <header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.72</p>
       <h1 class="display">A field of cubes, <em>on a timeline.</em></h1>
-      <p class="lead">This page runs <code>anim.wasm</code>. Velith builds 2,400 or 10,000 instanced cubes and drives them with <code>std::timeline</code>. The scene comes from clip files loaded at runtime with <code>fetch</code> and parsed by <code>std::clip</code>: <code>clips/grid.velanim</code> and <code>clips/bloom.velanim</code>, each with six scalar tracks, a vec3 light, a list palette, a handle track, a Bezier camera path, a Catmull-Rom beacon path and named events. The blend slider crossfades the grid clip into the bloom clip. A cubic Bezier spline path moves the camera; a Catmull-Rom spline path moves a glowing beacon. Named events fire bright flashes, and each frame packs all instance transforms into one float list and uploads them in one buffer call. Play, pause, scrub, blend, speed, loop, fixed step and cube count sit on screen.</p>
+      <p class="lead">This page runs <code>anim.wasm</code>. Velith builds 2,400 or 10,000 instanced cubes and drives them with <code>std::timeline</code> from two clips loaded at runtime and parsed by <code>std::clip</code>: <code>grid</code> and <code>bloom</code>. Play, pause, scrub, blend, speed, loop, fixed step and cube count sit on screen.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/anim.vel">anim.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/timeline.vel">stdlib/timeline.vel</a> · <a href="glfield.html">WebGL instanced field</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="an-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="an-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="an-title">2,400 / 10,000 animated cubes driven by std::timeline</span>
             <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm · v0.72</span>
@@ -107,6 +109,7 @@
           <p class="app-hint">The rail has <b>Pause/Play</b>, <b>Loop</b>, <b>Speed</b> and <b>Reset</b>. The scrub bar seeks the clock from 0 to 6.4 s. The <b>Blend</b> slider crossfades the grid clip into the bloom clip by weight (0% is grid, 100% is bloom, 50% mixes both scenes track by track). <b>Fixed step</b> switches the clock from frame delta time to deterministic 1/60 s steps; <b>Count</b> switches between 2,400 cubes (60×40 grid) and 10,000 cubes (100×100 grid). With Loop on, the clock wraps and the tracks loop (lift reflects in ping-pong); with Loop off, the clock stops at the end. The accent sequence waits until 1.8 s after its delay; the named events <b>burst</b> (1.8 s), <b>sweep</b> (4.2 s) and <b>pulse</b> (5.6 s) from <code>grid.velanim</code> flash the scene. Frame time is measured from real requestAnimationFrame deltas and smoothed; it is not a fixed number.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="an-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="an-how">What runs where</span>
@@ -123,9 +126,7 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), pauses the clock to compare two frames, scrubs between two times to prove pixels change, checks that the paused clock repeats the same frame, checks new controls and checks fixed-step pixel identity with different frame deltas. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box gl-code" aria-labelledby="an-api-title">
+        <section class="tool-card Box gl-code" aria-labelledby="an-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
           <span class="label Label Label--secondary" id="an-api-title">std::timeline and std::clip in v0.72</span>
           <span class="meta Text text-small color-fg-muted">clips · blend · latch · keys · handles · splines · clock</span>
@@ -173,6 +174,7 @@ if tl::latch_is_on(latch) {
 }</code></pre>
         <p class="app-hint">Times are seconds. Keys in one track must be in non-decreasing time order. Lists interpolate up to the shorter input length. Interpolation is linear in the key values after the easing curve maps the segment position. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured. The v0.72 chapter 41 records the API, clip grammar, benchmark numbers and honest limits.</p>
       </section>
+      </div>
 
       <section class="tool-card Box" id="anim-proof" aria-labelledby="an-proof-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
@@ -189,12 +191,14 @@ if tl::latch_is_on(latch) {
         <span>velith timeline animation · prose that runs</span>
         <span><a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
   <script src="proof-data.js"></script>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

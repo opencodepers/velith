@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the studio</a>
 
   <header class="top Header" role="banner">
@@ -66,14 +66,16 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
+<header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.78.0</p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
       <p class="lead">This page runs three real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain) and <code>demos/studio_ember.vel</code> (warm ember ring). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> download at the canvas backing resolution, with no watermark and no browser UI. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps. Every scene also has committed WebM and GIF clips below, with their byte sizes shown before you click. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="st-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="st-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
             <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.78.0</span>
@@ -152,6 +154,7 @@
           <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code> or <code>studio-ember-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), 256-colour GIF table using a 216-colour 6x6x6 RGB cube, infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. The GIF is encoded from the recorded frames after the WebM recording finishes; if capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the GIF palette is fixed (no per-frame adaptive palette).</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-how">What runs where</span>
@@ -168,9 +171,7 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all three scenes, records a WebM clip and checks it with ffprobe and pixel sampling, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
+        <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
           <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.78.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM recorder</span>
@@ -202,6 +203,7 @@ web::gl_blend_additive(ctx)
 web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the studio page is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
+      </div>
 
       <section class="tool-card Box st-pack" id="studio-pack" aria-labelledby="st-pack-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
@@ -228,6 +230,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <span>velith animation studio · prose that runs</span>
         <span><a href="studio.html">Animation studio</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
@@ -235,6 +238,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
   <script src="studio-gallery-data.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

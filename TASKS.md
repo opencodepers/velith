@@ -2,6 +2,15 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.78.1 Immersive front page (2026-12-24, docs site)
+
+- [x] Rebuild `docs/index.html` as nine sections from the immersive brief: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started, final CTA, with the black-chrome palette and self-hosted Space Grotesk, Inter and JetBrains Mono.
+- [x] Add `docs/home.css`, `home-core.js`, `home-pg.js`, `home-hero.js` and `home-data.js`: Three.js hero with still fallback on phones/reduced motion, Lenis smooth scroll, custom cursor, reveals, code tabs/copy, architecture layers, real compiler playground and preserved 11-demo Lab annex.
+- [x] Generate `docs/assets/hero-sculpture.webp` and cache-busted showcase WebPs; vendor Three.js 0.170.0 and Lenis 1.1.18 with licences; replace old font files.
+- [x] Keep every inner page, the v0.78.0 studio gallery and all redirect stubs reachable; add the "VELITH FRONTAGE" CHROME layer to `docs/style.css` on top of Primer from v0.68.1.
+- [x] Update `scripts/check_site.mjs`, `check_demos.mjs`, spec 45 with mirror, design-system showcase, README, CHANGELOG, PROGRESS, TASKS and DECISIONS; verify home at 1440/1024/390 and real playground/Lab runs in the browser.
+- [ ] Release v0.78.1: merge the docs-site PR and confirm GitHub Pages serves the new home, studio gallery and every existing page.
+
 ## Release v0.78.0 Studio share pack (2026-12-24)
 
 - [x] Commit the two missing scene clips: `docs/assets/studio-rain-loop.webm` 1,831,181 bytes, `docs/assets/studio-ember-loop.webm` 791,188 bytes (VP9, 615x380, 240 frames, 8.00 s), keep `docs/assets/studio-sunset-loop.webm` 1,062,140 bytes; ember fade ends at 7.25 s for a clean seam; record sizes, frames and durations in docs and tests.
