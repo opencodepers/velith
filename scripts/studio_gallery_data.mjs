@@ -1,13 +1,17 @@
 // Build the real data for docs/studio-gallery.html and docs/studio.html's
-// share pack from the committed files in this repository (v0.78.0).
+// share pack from the committed files in this repository (v0.79.0).
 // Clip sizes, frame counts, durations and GIF facts are measured from the
 // files on disk; nothing here is typed by hand.
 
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+// Committed clips must close their loop seam at 2% or less of pixels.
+export const SEAM_LIMIT = 0.02;
 
 export const STUDIO_SCENES = [
   {
@@ -36,6 +40,15 @@ export const STUDIO_SCENES = [
     wasm: "studio_ember.wasm",
     proves:
       "A third real Velith scene compiled from its own source. The warm ember ring and tight close orbit record to both WebM and GIF from the same fixed-step clock.",
+  },
+  {
+    id: "orbit",
+    name: "Slow orbit",
+    label: "Slow orbit",
+    vel: "demos/studio_orbit.vel",
+    wasm: "studio_orbit.wasm",
+    proves:
+      "A fourth real Velith scene compiled from its own source. The camera makes one slow circular orbit around a lit cluster, so depth, parallax and motion show clearly in the clip while any single still frame hides them.",
   },
 ];
 
@@ -220,6 +233,8 @@ export function parseGifBytes(buf) {
   out.paletteEntries = packed & 0x80 ? 1 << ((packed & 7) + 1) : 0;
   let p = 13 + (out.paletteEntries ? 3 * out.paletteEntries : 0);
   const delays = [];
+  let localPalettes = 0;
+  let localPaletteEntries = 0;
   const skipSub = () => {
     while (p < buf.length) {
       const n = buf[p++];
@@ -254,7 +269,11 @@ export function parseGifBytes(buf) {
       out.frames++;
       p += 8;
       const ip = buf[p++];
-      if (ip & 0x80) p += 3 * (1 << ((ip & 7) + 1));
+      if (ip & 0x80) {
+        localPalettes++;
+        localPaletteEntries = 1 << ((ip & 7) + 1);
+        p += 3 * localPaletteEntries;
+      }
       p++;
       skipSub();
     } else {
@@ -264,7 +283,57 @@ export function parseGifBytes(buf) {
   out.delayCs = delays.length && delays.every((d) => d === delays[0]) ? delays[0] : -1;
   out.durationSeconds = delays.reduce((sum, d) => sum + d, 0) / 100;
   out.fps = out.durationSeconds > 0 ? out.frames / out.durationSeconds : 0;
+  out.localPalettes = localPalettes;
+  out.localPaletteEntries = localPalettes === out.frames && out.frames > 0 ? localPaletteEntries : 0;
+  out.paletteMode = out.frames > 0 && localPalettes === out.frames ? "per-frame adaptive" : "global";
   return out;
+}
+
+let cachedFfmpeg = null;
+function ffmpegPath() {
+  if (cachedFfmpeg) return cachedFfmpeg;
+  const candidates = [
+    process.env.VELITH_FFMPEG,
+    "/opt/freebuff/ffmpeg/b6.1.1/ffmpeg",
+    "/opt/freebuff/ffmpeg/bin/ffmpeg",
+    "ffmpeg",
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    try {
+      execFileSync(candidate, ["-version"], { stdio: "ignore", timeout: 10000 });
+      cachedFfmpeg = candidate;
+      return candidate;
+    } catch (e) {}
+  }
+  throw new Error("ffmpeg is required to measure the committed clip seam");
+}
+
+// Decode the first and late frames (7.9 s, or the last frame for a shorter clip) with ffmpeg and count changed pixels
+// with the same threshold the browser harness uses.
+export function measureWebmSeam(file, width, height, durationSeconds = 8.0) {
+  const ff = ffmpegPath();
+  const grab = (sec) =>
+    execFileSync(
+      ff,
+      ["-v", "error", "-ss", String(sec), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+      { maxBuffer: 64 * 1024 * 1024, timeout: 30000 },
+    );
+  const a = grab(0.0);
+  let b = grab(7.9);
+  if (b.length < width * height * 4) {
+    b = execFileSync(
+      ff,
+      ["-v", "error", "-sseof", "-0.01", "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"],
+      { maxBuffer: 64 * 1024 * 1024, timeout: 30000 },
+    );
+  }
+  const n = Math.min(Math.floor(a.length / 4), Math.floor(b.length / 4), width * height);
+  let changed = 0;
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    if (Math.abs(a[p] - b[p]) + Math.abs(a[p + 1] - b[p + 1]) + Math.abs(a[p + 2] - b[p + 2]) > 24) changed++;
+  }
+  return { pixels: n, diffPixels: changed, diffFraction: n ? changed / n : 1 };
 }
 
 function countLines(text) {
@@ -288,6 +357,7 @@ export function buildStudioGalleryData(root = defaultRoot) {
     const webmBytes = readFileSync(abs(webmRel));
     const gifBytes = readFileSync(abs(gifRel));
     const webm = parseWebmBytes(webmBytes);
+    const seam = measureWebmSeam(abs(webmRel), webm.width, webm.height, webm.durationSeconds);
     const gif = parseGifBytes(gifBytes);
     const sourceText = read(sourcePath);
     return {
@@ -298,8 +368,8 @@ export function buildStudioGalleryData(root = defaultRoot) {
       studioHref: `studio.html#${scene.id}`,
       source: { path: sourcePath, bytes: statSync(abs(sourcePath)).size, lines: countLines(sourceText), local: `demos/${scene.id === "sunset" ? "studio" : "studio_" + scene.id}.vel` },
       wasm: { path: wasmRel, bytes: statSync(abs(wasmRel)).size },
-      webm: { path: webmRel, bytes: webmBytes.length, magic: webm.magic, codec: webm.codec, width: webm.width, height: webm.height, frames: webm.frames, durationSeconds: webm.durationSeconds },
-      gif: { path: gifRel, bytes: gifBytes.length, magic: gif.magic, width: gif.width, height: gif.height, frames: gif.frames, paletteEntries: gif.paletteEntries, paletteUsed: 216, delayCs: gif.delayCs, fps: gif.fps, durationSeconds: gif.durationSeconds, loop: gif.loop },
+      webm: { path: webmRel, bytes: webmBytes.length, magic: webm.magic, codec: webm.codec, width: webm.width, height: webm.height, frames: webm.frames, durationSeconds: webm.durationSeconds, seam },
+      gif: { path: gifRel, bytes: gifBytes.length, magic: gif.magic, width: gif.width, height: gif.height, frames: gif.frames, paletteEntries: gif.paletteEntries, paletteMode: gif.paletteMode, localPalettes: gif.localPalettes, localPaletteEntries: gif.localPaletteEntries, delayCs: gif.delayCs, fps: gif.fps, durationSeconds: gif.durationSeconds, loop: gif.loop },
       still: { path: stillRel, bytes: statSync(abs(stillRel)).size },
       downloads: [
         { kind: "WebM", label: "Download WebM", href: webmRel, bytes: webmBytes.length },
@@ -311,7 +381,7 @@ export function buildStudioGalleryData(root = defaultRoot) {
     version: JSON.parse(read("compiler/package.json")).version,
     generatedBy: "scripts/build_studio_gallery.mjs",
     entryCount: entries.length,
-    palette: { gifEntries: 256, usedColours: 216, cube: "6x6x6 RGB", gifWidth: 320, gifFps: 12.5, gifDelayCs: 8 },
+    palette: { gifEntries: 256, usedColours: 216, cube: "6x6x6 RGB", fallback: "global 6x6x6 RGB cube (216 colours)", adaptive: "per-frame median cut over 4-bit RGB bins, up to 256 local colours", gifWidth: 320, gifFps: 12.5, gifDelayCs: 8 },
     entries,
   };
 }
@@ -357,7 +427,7 @@ export function checkStudioGallery(root = defaultRoot) {
   }
   if (fresh) {
     ok(storedText === freshText, dataRel, "studio gallery data is stale; run node scripts/build_studio_gallery.mjs");
-    ok(stored && stored.entryCount === stored.entries.length && stored.entryCount === STUDIO_SCENES.length, dataRel, "gallery entryCount must match the three scenes");
+    ok(stored && stored.entryCount === stored.entries.length && stored.entryCount === STUDIO_SCENES.length, dataRel, "gallery entryCount must match the four scenes");
     ok(stored && stored.version === JSON.parse(readFileSync(abs("compiler/package.json"), "utf8")).version, dataRel, "gallery version disagrees with compiler/package.json");
     for (const entry of fresh.entries) {
       const id = entry.id;
@@ -370,6 +440,7 @@ export function checkStudioGallery(root = defaultRoot) {
       ok(w.frames >= 238 && w.frames <= 242, w.path, `${id}: committed WebM must hold 240 frames; got ${w.frames}`);
       ok(w.durationSeconds >= 7.5 && w.durationSeconds <= 8.3, w.path, `${id}: committed WebM duration must be about 8 s; got ${w.durationSeconds.toFixed(3)} s`);
       ok(w.width > 0 && w.height > 0 && /^V_?VP(8|9)$/i.test(w.codec), w.path, `${id}: committed WebM must be a VP8/VP9 video with real dimensions`);
+      ok(w.seam && w.seam.pixels > 0 && w.seam.diffFraction <= SEAM_LIMIT, w.path, `${id}: committed WebM seam diff must be at most ${(SEAM_LIMIT * 100).toFixed(0)}%; got ${w.seam ? (w.seam.diffFraction * 100).toFixed(2) + "%" : "unmeasured"}`);
       ok(existsSync(abs(g.path)), g.path, `${id}: committed GIF clip missing`);
       ok(g.bytes === statSync(abs(g.path)).size, g.path, `${id}: GIF byte size disagrees with disk`);
       ok(g.bytes >= 15000 && g.bytes <= 3 * 1024 * 1024, g.path, `${id}: committed GIF must be over 15 KB and at most about 3 MB; got ${g.bytes}`);
@@ -377,14 +448,17 @@ export function checkStudioGallery(root = defaultRoot) {
       ok(g.width === 320 && g.height >= 100, g.path, `${id}: committed GIF must be 320 px wide with full aspect height; got ${g.width}x${g.height}`);
       ok(g.frames === 100, g.path, `${id}: committed GIF must hold 100 frames; got ${g.frames}`);
       ok(g.delayCs === 8 && g.fps >= 12 && g.fps <= 15, g.path, `${id}: committed GIF must be 8 cs per frame (12.5 fps); got ${g.delayCs} cs / ${g.fps} fps`);
-      ok(g.loop && g.paletteEntries === 256, g.path, `${id}: committed GIF must loop and use a 256-entry palette`);
+      ok(g.loop && g.paletteEntries === 256, g.path, `${id}: committed GIF must loop and use a 256-entry global fallback palette`);
+      ok(g.paletteMode === "per-frame adaptive" || g.paletteMode === "global", g.path, `${id}: committed GIF palette mode must be per-frame adaptive or global fallback`);
+      ok(g.paletteMode === "per-frame adaptive" ? g.localPalettes === g.frames && g.localPaletteEntries === 256 : g.localPalettes === 0, g.path, `${id}: committed GIF local palette tables disagree with its palette mode`);
       ok(Math.abs(g.durationSeconds - 8.0) < 0.05, g.path, `${id}: committed GIF duration must be 8.0 s; got ${g.durationSeconds} s`);
       const storedEntry = stored && Array.isArray(stored.entries) ? stored.entries.find((e) => e.id === id) : null;
       ok(!!storedEntry, dataRel, `${id}: gallery entry missing`);
       if (storedEntry) {
         ok(storedEntry.webm.bytes === w.bytes && storedEntry.gif.bytes === g.bytes, dataRel, `${id}: gallery byte sizes do not match files on disk`);
         ok(Math.abs(storedEntry.webm.durationSeconds - w.durationSeconds) < 0.001 && storedEntry.webm.frames === w.frames, dataRel, `${id}: gallery WebM duration or frame count does not match the file on disk`);
-        ok(storedEntry.gif.frames === g.frames && storedEntry.gif.width === g.width && storedEntry.gif.delayCs === g.delayCs, dataRel, `${id}: gallery GIF facts do not match the file on disk`);
+        ok(!!storedEntry.webm.seam && Math.abs(storedEntry.webm.seam.diffFraction - w.seam.diffFraction) < 0.001 && storedEntry.webm.seam.diffPixels === w.seam.diffPixels, dataRel, `${id}: gallery WebM seam measurement does not match the file on disk`);
+        ok(storedEntry.gif.frames === g.frames && storedEntry.gif.width === g.width && storedEntry.gif.delayCs === g.delayCs && storedEntry.gif.paletteMode === g.paletteMode && storedEntry.gif.localPalettes === g.localPalettes, dataRel, `${id}: gallery GIF facts do not match the file on disk`);
         ok(storedEntry.wasm.bytes === statSync(abs(storedEntry.wasm.path)).size && storedEntry.wasm.bytes > 100000, storedEntry.wasm.path, `${id}: wasm size in gallery does not match disk`);
         ok(storedEntry.source.bytes === statSync(abs(storedEntry.source.path)).size, storedEntry.source.path, `${id}: source size in gallery does not match disk`);
         ok(existsSync(abs(storedEntry.still.path)) && storedEntry.still.bytes === statSync(abs(storedEntry.still.path)).size && storedEntry.still.bytes > 20000, storedEntry.still.path, `${id}: still frame missing or size mismatch`);
@@ -402,6 +476,26 @@ export function checkStudioGallery(root = defaultRoot) {
     }
     for (const rel of ["docs/studio.html", "docs/index.html", "docs/built.html"]) {
       ok(readFileSync(abs(rel), "utf8").includes("studio-gallery.html"), rel, "page does not link studio-gallery.html");
+    }
+    const studioPath = abs("docs/studio.html");
+    if (existsSync(studioPath)) {
+      const sh = readFileSync(studioPath, "utf8");
+      ok(/id="st-source-panel"/.test(sh) && /id="st-source-code"/.test(sh) && /id="st-source-path"/.test(sh), "docs/studio.html", "studio source panel markup is missing");
+      ok(/Velith\.highlightVelith/.test(sh) && /function loadSource\(\)/.test(sh) && /fetch\(path\)/.test(sh), "docs/studio.html", "studio source panel must fetch and highlight the committed .vel file");
+      ok(/st-src-num/.test(sh) && /line-numbers|st-src-line/.test(sh), "docs/studio.html", "studio source panel line number rendering is missing");
+      ok(!sh.includes("fn loop_fade("), "docs/studio.html", "studio source panel must not paste the .vel source into the page");
+      for (const scene of STUDIO_SCENES) {
+        const rel = scene.vel;
+        const copyRel = "docs/" + rel;
+        ok(existsSync(abs(rel)), rel, `${scene.id}: committed scene source missing`);
+        ok(existsSync(abs(copyRel)) && readFileSync(abs(rel), "utf8") === readFileSync(abs(copyRel), "utf8"), copyRel, `${scene.id}: served scene source copy differs from the committed .vel file`);
+        ok(sh.includes(`source: "${rel}"`), "docs/studio.html", `${scene.id}: source panel mapping does not point at ${rel}`);
+        ok(sh.includes(`<option value="${scene.id}">`), "docs/studio.html", `${scene.id}: studio scene option missing`);
+      }
+      const gh2 = existsSync(galleryHtml) ? readFileSync(galleryHtml, "utf8") : "";
+      for (const scene of STUDIO_SCENES) {
+        ok(gh2.includes(`href="#${scene.id}"`), "docs/studio-gallery.html", `${scene.id}: gallery rail anchor missing`);
+      }
     }
   }
   return { checks, failures };

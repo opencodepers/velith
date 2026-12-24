@@ -1,4 +1,4 @@
-// v0.78.0 tests: three real Velith studio scenes, real WebM recording, harness proof,
+// v0.79.0 tests: four real Velith studio scenes, real WebM recording, harness proof,
 // crashed-turn fixes and release wiring.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -8,11 +8,12 @@ import test from "node:test";
 const root = join(import.meta.dirname, "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
-test("v0.78.0 three real Velith scenes compile to separate Wasm and are listed in built data", () => {
+test("v0.79.0 four real Velith scenes compile to separate Wasm and are listed in built data", () => {
   const scenes: Array<[string, string, string]> = [
     ["studio.vel", "studio.wasm", "studio-sunset-loop.webm"],
     ["studio_rain.vel", "studio_rain.wasm", "studio-rain-loop.webm"],
     ["studio_ember.vel", "studio_ember.wasm", "studio-ember-loop.webm"],
+    ["studio_orbit.vel", "studio_orbit.wasm", "studio-orbit-loop.webm"],
   ];
   for (const [vel, wasm, clip] of scenes) {
     const source = read("demos/" + vel);
@@ -40,20 +41,23 @@ test("v0.78.0 three real Velith scenes compile to separate Wasm and are listed i
   const ember = read("demos/studio_ember.vel");
   assert.ok(rain.includes("Cold night rain") && rain.includes("0.10 + 0.10 * blend_f") && rain.includes("0.85 + 0.10 * blend_f"));
   assert.ok(ember.includes("Warm ember ring") && ember.includes("1.00,") && ember.includes("0.24 + 0.16 * blend_f"));
+  const orbit = read("demos/studio_orbit.vel");
+  assert.ok(orbit.includes("Slow orbit") && orbit.includes("orbit_ang = tc * 0.785398 + blend_f * 1.10") && orbit.includes("web::record_stop(c, \"studio-orbit-loop.webm\")"));
   assert.ok(rain.includes("gl_PointSize = clamp(a_meta.x * u_px * 2.2") && ember.includes("gl_PointSize = clamp(a_meta.x * u_px /") && read("demos/studio.vel").includes("abs(p.x) * 1.9 + abs(p.y)"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.78.0"') && built.includes('"entryCount": 34'), "built data is 0.78.0 with 34 entries");
-  for (const name of ["studio.wasm", "studio_rain.wasm", "studio_ember.wasm", "demos/studio_rain.vel", "demos/studio_ember.vel"])
+  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'), "built data is 0.79.0 with 34 entries");
+  for (const name of ["studio.wasm", "studio_rain.wasm", "studio_ember.wasm", "studio_orbit.wasm", "demos/studio_rain.vel", "demos/studio_ember.vel", "demos/studio_orbit.vel"])
     assert.ok(built.includes(name), "built data lists " + name);
 });
 
-test("v0.78.0 studio page switches scenes without reload and records real WebM with honest limits", () => {
+test("v0.79.0 studio page switches scenes without reload and records real WebM with honest limits", () => {
   const html = read("docs/studio.html");
   for (const needle of [
     'id="st-scene"',
     '<option value="sunset">Sunset crystal</option>',
     '<option value="rain">Cold night rain</option>',
     '<option value="ember">Warm ember ring</option>',
+    '<option value="orbit">Slow orbit</option>',
     'id="st-record"',
     'id="st-rec-progress"',
     'id="st-rec-status"',
@@ -62,6 +66,7 @@ test("v0.78.0 studio page switches scenes without reload and records real WebM w
     "demos/studio.wasm",
     "demos/studio_rain.wasm",
     "demos/studio_ember.wasm",
+    "demos/studio_orbit.wasm",
     "currentProgram.dispose()",
     "data-recording",
     "captureStream(0)",
@@ -103,10 +108,10 @@ test("v0.78.0 studio page switches scenes without reload and records real WebM w
   assert.ok(phone.includes(".st-rec-row") && phone.includes(".st-progress") && phone.includes("width:100%"), "390 px recorder layout rules exist");
 });
 
-test("v0.78.0 browser harness validates the real recording and all three scenes", () => {
+test("v0.79.0 browser harness validates the real recording and all four scenes", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.78.0"',
+    'version: "0.79.0"',
     "function analyzeWebm(file, expectW, expectH)",
     "async function studioScenesTest",
     "report.studioScenes = await studioScenesTest(browser, base)",
@@ -124,8 +129,8 @@ test("v0.78.0 browser harness validates the real recording and all three scenes"
     "studio: recorded clip stays at or below about 3 MB",
     "studio: scene switching is blocked while recording",
     "studio: unsupported browser shows a clear captureStream error",
-    "studio: switching all three scenes never reloads the page",
-    "studio: all three scenes draw different pixels at the same paused clock time",
+    "studio: switching all four scenes never reloads the page",
+    "studio: all four scenes draw different pixels at the same paused clock time",
     "studio scenes @ ${width}px: scene select, record button, progress and status fit the viewport",
     "copyFileSync(clipPath, committed)",
     'copyFileSync(fullPath, join(shotsDir, `studio-${name}-${width}.png`))',
@@ -144,7 +149,7 @@ test("v0.78.0 browser harness validates the real recording and all three scenes"
     }
 });
 
-test("v0.78.0 crashed-turn fixes are in place with real regression counts", () => {
+test("v0.79.0 crashed-turn fixes are in place with real regression counts", () => {
   const dkim = read("stdlib/dkim.vel");
   assert.ok(dkim.includes("fn dkim_blank_b(field: String) -> String"));
   assert.ok(!dkim.includes("next_ok"), "dkim_blank_b no longer has the next_ok bh-style check");
@@ -160,7 +165,7 @@ test("v0.78.0 crashed-turn fixes are in place with real regression counts", () =
   assert.equal((hardening.match(/connection: "close"/g) || []).length, 2, "both hardening fetch helpers send connection close");
   const counts = read("scripts/doc_counts.mjs");
   assert.ok(counts.includes("dkim: 143,"), "dkim expected checks are 143");
-  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 441"), "node test count is 436");
+  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 446"), "node test count is 446");
   for (const rel of ["docs/email.html", "docs/spec/30-dkim-suppression.md", "docs/docs/spec/30-dkim-suppression.md", "docs/spec/31-rsa-signing.md", "docs/docs/spec/31-rsa-signing.md"])
     assert.ok(read(rel).includes("143 checks"), rel + " names 143 dkim checks");
   const tasks = read("TASKS.md");
@@ -168,7 +173,7 @@ test("v0.78.0 crashed-turn fixes are in place with real regression counts", () =
   assert.ok(tasks.includes("## Release v0.77.0 Studio scenes and WebM recording"));
 });
 
-test("v0.78.0 spec, decisions, docs and version are wired", () => {
+test("v0.79.0 spec, decisions, docs and version are wired", () => {
   const spec = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(spec, read("docs/docs/spec/44-running-fixed-point-and-tide.md"), "spec 44 mirror matches");
   for (const needle of [
@@ -195,26 +200,26 @@ test("v0.78.0 spec, decisions, docs and version are wired", () => {
   assert.ok(decisions.includes("WebM") && decisions.includes("program.dispose()"));
   const changelog = read("CHANGELOG.md");
   assert.ok(
-    changelog.includes("## [0.78.0] - 2026-12-24") &&
+    changelog.includes("## [0.79.0] - 2026-12-24") &&
       changelog.includes("studio_rain.vel") &&
       changelog.includes("1,062,140") &&
       changelog.includes("143 checks") &&
       changelog.includes('connection: "close"') &&
       changelog.includes("captureStream(0)"),
   );
-  assert.ok(read("README.md").includes("## What works today (v0.78.0)") && read("README.md").includes("Record 8 s loop"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.78.0)"));
-  assert.ok(read("TASKS.md").includes("## Release v0.78.0 Studio share pack"));
+  assert.ok(read("README.md").includes("## What works today (v0.79.0)") && read("README.md").includes("Record 8 s loop"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)"));
+  assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("docs/index.html").includes("cold night rain") && read("docs/index.html").includes("WebM"));
-  assert.ok(read("docs/start.html").includes("v0.78.0"));
+  assert.ok(read("docs/start.html").includes("v0.79.0"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.78.0"') && built.includes('"entryCount": 34'));
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.78.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.78.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.78.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.78.0") && read("scripts/install.ps1").includes("0.78.0"));
+  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.79.0") && read("scripts/install.ps1").includes("0.79.0"));
   const check = read("scripts/check_site.mjs");
-  assert.ok(check.includes("compiler version must be 0.78.0"));
+  assert.ok(check.includes("compiler version must be 0.79.0"));
   assert.ok(check.includes('missing studio scene option') && check.includes("studio recorder controls have no 390 px phone layout rules"));
-  assert.ok(read("tools/webgl-check.mjs").includes('version: "0.78.0"'));
+  assert.ok(read("tools/webgl-check.mjs").includes('version: "0.79.0"'));
 });

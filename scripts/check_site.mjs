@@ -469,38 +469,41 @@ const proofDataSrc = fs.readFileSync(path.join(docs, "proof-data.js"), "utf8");
 ok(proofDataSrc === proofDataJs(buildProofData(root)), "docs/proof-data.js", "proof data is stale; run node scripts/build_proof_data.mjs");
 const studioHtml = fs.readFileSync(path.join(docs, "studio.html"), "utf8");
 ok(/<canvas id="studio-canvas"/.test(studioHtml), "docs/studio.html", "studio canvas missing");
-ok(/SCENES\s*=\s*\{/.test(studioHtml) && /demos\/studio\.wasm/.test(studioHtml) && /demos\/studio_rain\.wasm/.test(studioHtml) && /demos\/studio_ember\.wasm/.test(studioHtml) && /Velith\.instantiate\(/.test(studioHtml), "docs/studio.html", "studio page does not load and run all three scene wasm files");
+ok(/SCENES\s*=\s*\{/.test(studioHtml) && /demos\/studio\.wasm/.test(studioHtml) && /demos\/studio_rain\.wasm/.test(studioHtml) && /demos\/studio_ember\.wasm/.test(studioHtml) && /demos\/studio_orbit\.wasm/.test(studioHtml) && /Velith\.instantiate\(/.test(studioHtml), "docs/studio.html", "studio page does not load and run all four scene wasm files");
 ok(/\.dispose\(\)/.test(studioHtml) && /data-recording/.test(studioHtml), "docs/studio.html", "studio scene switching does not dispose the old program or lock recording");
 ok(/data-proof-block="studio"/.test(studioHtml) && /<script src="proof-data\.js"><\/script>/.test(studioHtml) && /<script src="proof-render\.js"><\/script>/.test(studioHtml), "docs/studio.html", "studio proof block not wired to generated proof data");
-for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live", "st-scene", "st-record", "st-rec-progress", "st-rec-status", "st-rec-size", "st-gif", "st-gif-status", "st-gif-size", "st-pack-grid"]) {
+for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live", "st-scene", "st-record", "st-rec-progress", "st-rec-status", "st-rec-size", "st-gif", "st-gif-status", "st-gif-size", "st-pack-grid", "st-source-panel", "st-source-code", "st-source-path", "st-source-meta"]) {
   ok(studioHtml.includes(`id="${id}"`), "docs/studio.html", `missing studio control ${id}`);
 }
-for (const scene of ["sunset", "rain", "ember"]) {
+for (const scene of ["sunset", "rain", "ember", "orbit"]) {
   ok(studioHtml.includes(`<option value="${scene}">`), "docs/studio.html", `missing studio scene option ${scene}`);
 }
 ok(/captureStream\(0\)/.test(studioHtml) && /MediaRecorder/.test(studioHtml) && /requestFrame\(\)/.test(studioHtml), "docs/studio.html", "studio page does not describe the real recording path");
 ok(/GIF89a/.test(studioHtml) && /NETSCAPE2\.0/.test(studioHtml) && /function lzwEncodeGif/.test(studioHtml) && /function encodeGif/.test(studioHtml) && /downloadBytes\(gif, filename, "image\/gif"\)/.test(studioHtml), "docs/studio.html", "studio page is missing the in-page GIF89a LZW encoder and GIF download");
-ok(/takeGifFrames\(/.test(studioHtml) && /GIF ready from/.test(studioHtml) && /12\.5 fps/.test(studioHtml) && /256-colour palette/.test(studioHtml) && /no audio/.test(studioHtml), "docs/studio.html", "studio page is missing the captured-frame GIF export flow or honest GIF limits");
+ok(/function medianCutFramePalette/.test(studioHtml) && /function encodeGifBoth/.test(studioHtml) && /encodeGifMode\(frames, w, h, delayCs, true/.test(studioHtml) && /0x87/.test(studioHtml) && /global fallback/.test(studioHtml), "docs/studio.html", "studio page is missing the per-frame adaptive GIF palette with global fallback");
+ok(/Velith\.highlightVelith/.test(studioHtml) && /function renderSourcePanel/.test(studioHtml) && /function loadSource\(\)/.test(studioHtml) && /fetch\(path\)/.test(studioHtml) && /st-src-num/.test(studioHtml) && /Edit in the playground/.test(studioHtml), "docs/studio.html", "studio source panel is missing read-only highlighted line-numbered source loading or playground edit link");
+ok(/takeGifFrames\(/.test(studioHtml) && /GIF ready from/.test(studioHtml) && /12\.5 fps/.test(studioHtml) && /per-frame adaptive palette/.test(studioHtml) && /no audio/.test(studioHtml), "docs/studio.html", "studio page is missing the captured-frame GIF export flow or honest GIF limits");
 ok(/studio-gallery\.html/.test(studioHtml) && /studio-gallery-data\.js/.test(studioHtml) && /st-pack-grid/.test(studioHtml), "docs/studio.html", "studio page does not link or render the share pack gallery");
 ok(/studio-gallery\.html/.test(fs.readFileSync(path.join(docs, "index.html"), "utf8")), "docs/index.html", "index page does not link studio-gallery.html");
 ok(/studio-gallery\.html/.test(fs.readFileSync(path.join(docs, "built.html"), "utf8")), "docs/built.html", "built page does not link studio-gallery.html");
 ok(/does not do/i.test(studioHtml) && /no audio/i.test(studioHtml) && /Cannot record/.test(studioHtml), "docs/studio.html", "studio page does not state honest recording limits and errors");
 ok(/href="tide\.html"/.test(studioHtml) && /href="motion\.html"/.test(studioHtml), "docs/studio.html", "studio rail has no links to the other GL demos");
-for (const [wasmName, velName, label] of [["studio", "studio", "sunset"], ["studio_rain", "studio_rain", "rain"], ["studio_ember", "studio_ember", "ember"]]) {
+for (const [wasmName, velName, label] of [["studio", "studio", "sunset"], ["studio_rain", "studio_rain", "rain"], ["studio_ember", "studio_ember", "ember"], ["studio_orbit", "studio_orbit", "orbit"]]) {
   ok(existsSyncSafe(path.join(docs, "demos", `${wasmName}.wasm`)), `docs/demos/${wasmName}.wasm`, `studio ${label} wasm missing`);
   ok(existsSyncSafe(path.join(docs, "demos", `${velName}.vel`)), `docs/demos/${velName}.vel`, `studio ${label} source copy missing`);
 }
 const studioCss = fs.readFileSync(path.join(docs, "style.css"), "utf8");
 ok(/\.st-select\{/.test(studioCss) && /\.st-rec-row\{/.test(studioCss) && /\.st-progress\{/.test(studioCss), "docs/style.css", "studio scene and recorder CSS rules are missing");
+ok(/\.st-source-panel\{/.test(studioCss) && /\.st-source-code\{/.test(studioCss) && /\.st-src-line\{/.test(studioCss) && /\.st-src-num\{/.test(studioCss), "docs/style.css", "studio source panel CSS rules are missing");
 const phoneCss = studioCss.slice(studioCss.indexOf("@media (max-width:520px)"));
 ok(phoneCss.includes(".st-rec-row") && phoneCss.includes(".st-progress") && phoneCss.includes("width:100%"), "docs/style.css", "studio recorder controls have no 390 px phone layout rules");
 for (const width of [1440, 390]) {
-  for (const scene of ["sunset", "rain", "ember"]) {
+  for (const scene of ["sunset", "rain", "ember", "orbit"]) {
     const rel = `docs/assets/studio-${scene}-${width}.png`;
     ok(existsSyncSafe(path.join(docs, "assets", `studio-${scene}-${width}.png`)), rel, `studio ${scene} ${width}px screenshot missing`);
   }
 }
-for (const scene of ["sunset", "rain", "ember"]) {
+for (const scene of ["sunset", "rain", "ember", "orbit"]) {
   for (const [ext, minBytes, kind] of [["webm", 50000, "WebM clip"], ["gif", 15000, "GIF clip"]]) {
     const rel = `docs/assets/studio-${scene}-loop.${ext}`;
     const full = path.join(docs, "assets", `studio-${scene}-loop.${ext}`);
@@ -539,13 +542,14 @@ if (existsSyncSafe(path.join(docs, "studio-gallery.html"))) {
   for (const needle of ["Download WebM", "Download GIF", "still frame", "Scene source file", "Wasm size", "WebM clip", "GIF clip", "What it proves", "No audio", "No MP4", "no server-side encoding"]) {
     ok(galleryHtml.includes(needle), galleryRel, `studio gallery page is missing honest text or fact: ${needle}`);
   }
-  for (const id of ["sunset", "rain", "ember"]) ok(galleryHtml.includes(`href="#${id}"`), galleryRel, `studio gallery rail has no anchor for ${id}`);
+  for (const id of ["sunset", "rain", "ember", "orbit"]) ok(galleryHtml.includes(`href="#${id}"`), galleryRel, `studio gallery rail has no anchor for ${id}`);
 }
 const studioGalleryCss = fs.readFileSync(path.join(docs, "style.css"), "utf8");
 ok(/\.st-gif-row\{/.test(studioGalleryCss) && /\.st-pack-grid\{/.test(studioGalleryCss) && /\.st-gallery-top\{/.test(studioGalleryCss) && /\.st-gallery-img\{/.test(studioGalleryCss), "docs/style.css", "studio GIF, share pack or gallery CSS rules are missing");
+ok(/\.st-source-panel\{/.test(studioGalleryCss) && /\.st-source-code\{/.test(studioGalleryCss) && /\.st-src-num\{/.test(studioGalleryCss) && studioGalleryCss.includes(".st-source-actions .Button{width:100%}") && studioGalleryCss.includes(".st-source-code{margin:8px 10px 0"), "docs/style.css", "studio source panel CSS rules or 390 px phone rules are missing");
 const galleryPhoneCss = studioGalleryCss.slice(studioGalleryCss.indexOf("@media (max-width:520px){", studioGalleryCss.indexOf("@media (max-width:520px){") + 1));
 ok(studioGalleryCss.includes(".st-gif-row .Button{width:100%}") && studioGalleryCss.includes(".st-pack-grid{grid-template-columns:1fr") && studioGalleryCss.includes(".st-gallery-top{grid-template-columns:1fr"), "docs/style.css", "studio GIF, share pack or gallery 390 px phone rules are missing");
-ok(/studio_rain\.wasm/.test(builtDataSrc) && /studio_ember\.wasm/.test(builtDataSrc), "docs/built-data.js", "built data does not list all three studio wasm artifacts");
+ok(/studio_rain\.wasm/.test(builtDataSrc) && /studio_ember\.wasm/.test(builtDataSrc) && /studio_orbit\.wasm/.test(builtDataSrc), "docs/built-data.js", "built data does not list all four studio wasm artifacts");
 ok(/studioCapture/.test(proofDataSrc), "docs/proof-data.js", "studio prove capture missing");
 let builtData = null;
 try {
@@ -1042,9 +1046,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.78.0 is the current compiler and docs release.
+// v0.79.0 is the current compiler and docs release.
 ok(SITE_RELEASE === "0.68.1", "scripts/check_site.mjs", "site release constant is not 0.68.1");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.78.0", "compiler/package.json", "compiler version must be 0.78.0 for this release");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.79.0", "compiler/package.json", "compiler version must be 0.79.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs do not mention site release 0.68.1");

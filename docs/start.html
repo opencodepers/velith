@@ -208,7 +208,7 @@
 export PATH="$HOME/.velith/bin:$PATH"
 velith --version</code></pre>
           </div>
-          <p class="st-note">The installer downloads the v0.78.0 release archive and prints the PATH line. The last command prints <code>velith 0.78.0</code>. For native builds, install <code>gcc</code> or <code>clang</code> with your package manager; on macOS, <code>clang</code> comes with the Xcode command line tools. No C compiler? Use <code>velith run --wasm</code> in step 3.</p>
+          <p class="st-note">The installer downloads the v0.79.0 release archive and prints the PATH line. The last command prints <code>velith 0.79.0</code>. For native builds, install <code>gcc</code> or <code>clang</code> with your package manager; on macOS, <code>clang</code> comes with the Xcode command line tools. No C compiler? Use <code>velith run --wasm</code> in step 3.</p>
         </section>
 
         <section class="st-panel" data-panel="1" aria-labelledby="st-title-1">
@@ -224,12 +224,12 @@ velith --version</code></pre>
             <pre><code>powershell -ExecutionPolicy Bypass -Command "Invoke-WebRequest https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.ps1 -UseBasicParsing -OutFile $env:TEMP\velith-install.ps1; & $env:TEMP\velith-install.ps1"
 velith --version</code></pre>
           </div>
-          <p class="st-note">The script downloads <code>velith-v0.78.0.zip</code>, checks Node.js 24 or newer, installs under <code>$HOME\.velith\share\velith-0.78.0</code>, creates <code>$HOME\.velith\bin\velith.cmd</code> for cmd.exe and PowerShell, and prints the current-user PATH line. It warns when no C compiler is found.</p>
+          <p class="st-note">The script downloads <code>velith-v0.79.0.zip</code>, checks Node.js 24 or newer, installs under <code>$HOME\.velith\share\velith-0.79.0</code>, creates <code>$HOME\.velith\bin\velith.cmd</code> for cmd.exe and PowerShell, and prints the current-user PATH line. It warns when no C compiler is found.</p>
           <ul class="st-list">
-            <li>Manual fallback if the script fails: download <code>velith-v0.78.0.zip</code> from the <a href="https://github.com/opencodepers/velith/releases/tag/v0.78.0">v0.78.0 release</a>, extract it, and open PowerShell in the folder that contains <code>compiler</code>.</li>
+            <li>Manual fallback if the script fails: download <code>velith-v0.79.0.zip</code> from the <a href="https://github.com/opencodepers/velith/releases/tag/v0.79.0">v0.79.0 release</a>, extract it, and open PowerShell in the folder that contains <code>compiler</code>.</li>
           </ul>
           <div class="code">
-            <div class="bar"><span>PowerShell · in the extracted velith-v0.78.0 folder</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
+            <div class="bar"><span>PowerShell · in the extracted velith-v0.79.0 folder</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
             <pre><code>node .\compiler\src\cli.ts --version
 node .\compiler\src\cli.ts new hello
 cd hello
