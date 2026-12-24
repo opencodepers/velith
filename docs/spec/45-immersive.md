@@ -55,8 +55,11 @@ The footer statement is "Velith — The language of what's next."
 Desktop renders a Three.js 0.170.0 scene from the vendored
 `docs/vendor/three.module.min.js` (MIT licence in `LICENSE.three`). It is a
 lit chrome halo, a graphite monolith, a plinth and slabs over a dark floor.
-The scene responds to pointer and scroll, renders at a capped device pixel
-ratio and steps its resolution down when frames run slow. The loop stops
+The scene responds to pointer and scroll. The chrome halo and inlay reflect a
+six-face canvas cube map through Phong materials; the floor, plinth and slabs
+are Phong and the light bars are unlit, so no PBR pass is used. The pixel
+ratio starts at up to 1.5, drops in 20% steps to a 0.55 floor when the average
+frame exceeds 26 ms, and never goes lower. The loop stops
 when the hero is off-screen or the tab is hidden, and a lost WebGL context
 falls back to the still image.
 
@@ -123,5 +126,7 @@ Browser checks at 1440, 1024 and 390 px confirm the hero renders live on
 desktop, the poster shows on a phone, no page scrolls sideways, the real
 playground compiles and runs the repository examples, code tabs/copy, the
 architecture layers, the mobile menu and the Lab demos work with no console
-errors. On the test machine the hero runs at 60 fps after the PBR floor and
-fixed overlay were replaced with lighter materials and page-level grain.
+errors. The hero canvas reveals on desktop with `is-on` and opacity 1 while the
+poster is removed. In the streamed preview browser the hero settles at a 0.55
+pixel ratio and about 21 fps at 1440 px; a hardware-GPU measure at full pixel
+ratio was not available in this environment.
