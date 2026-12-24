@@ -15,7 +15,7 @@ export const EXPECTED_SUITE_CHECKS = Object.freeze({
   claims: 24,
   rotation: 35,
   budget: 88,
-  dkim: 140,
+  dkim: 143,
   rsasign: 79,
   crypto: 207,
   tls: 181,
@@ -33,4 +33,4 @@ export const EXPECTED_SUITE_CHECKS = Object.freeze({
   lsp: 203,
 });
 
-export const EXPECTED_NODE_TESTS = 431;
+export const EXPECTED_NODE_TESTS = 436;

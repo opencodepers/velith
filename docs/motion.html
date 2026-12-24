@@ -68,7 +68,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Spiral motion.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.76.0</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.77.0</p>
       <h1 class="display">A spiral of light, <em>on a spline path.</em></h1>
       <p class="lead">This page runs <code>motion.wasm</code>. Velith builds a 10,000-shard layout in a spiral field and drives it with two clips loaded at runtime with <code>fetch</code> and parsed by <code>std::clip</code>: <code>clips/motion_a.velanim</code> (nova) and <code>clips/motion_b.velanim</code> (ember). The blend slider crossfades the two clips. A cubic Bezier spline path moves the camera; a Catmull-Rom path moves a glow beacon; a stateful event latch fires once at 2.0 s and keeps the core lit until reset. The render path uses additive point sprites (one vertex per shard), full CSS resolution with at least 1x device pixel ratio, and an adaptive draw budget that starts at all 10,000 shards and cuts in 20% steps only down to a floor of 6,000 (60% of capacity) if the real frame time leaves the 50 fps budget; the HUD shows the exact drawn count and backing-store resolution. A fixed-point lift and camera height come from the running proved integer core in <code>std::animproof</code> via <code>std::timeline</code>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/motion.vel">motion.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/clip.vel">stdlib/clip.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_a.velanim">motion_a.velanim</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_b.velanim">motion_b.velanim</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
@@ -77,7 +77,7 @@
         <section class="tool-card Box" aria-labelledby="mo-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="mo-title">10,000-shard field on a spline camera path (full-res point sprites)</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.76.0</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.77.0</span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="motion-canvas" aria-label="Cinematic spiral field of glowing crystal shards moving on spline paths, drawn by Velith through WebGL"></canvas>
@@ -128,7 +128,7 @@
 
       <section class="tool-card Box gl-code" aria-labelledby="mo-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="mo-api-title">How the motion scene is built in v0.76.0</span>
+          <span class="label Label Label--secondary" id="mo-api-title">How the motion scene is built in v0.77.0</span>
           <span class="meta Text text-small color-fg-muted">clip · blend · latch · spline camera · point sprites · packed upload</span>
         </div>
         <ul class="app-notes">

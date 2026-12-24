@@ -106,19 +106,19 @@ test("v0.58 server-enforced chat-log budget, retention, shared needed rule and d
     assert.ok(budget.includes(needle), `test_budget.mjs covers ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.76.0");
+  assert.equal(pkg.version, "0.77.0");
   assert.equal(pkg.scripts["test:budget"], "node ../scripts/test_budget.mjs");
   assert.ok(pkg.scripts.test.includes("test_budget.mjs"), "npm test includes test_budget");
   assert.ok(pkg.scripts.test.includes("test_rotation.mjs && node ../scripts/test_budget.mjs && node ../scripts/test_dkim.mjs"), "test_budget is after test_rotation");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.76.0"'), "driver VERSION is 0.76.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.76.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.76.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.76.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.77.0"'), "driver VERSION is 0.77.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.77.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.77.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.77.0"));
 
   // Docs: version, deploy flags, health fields, timer/cron safety net and honesty.
   for (const file of ["docs/chat.html", "docs/deploy.html", "docs/auth.html", "docs/ws.html"]) {
     const html = read(file);
-    assert.ok(html.includes("0.76.0"), `${file} is v0.76.0`);
+    assert.ok(html.includes("0.77.0"), `${file} is v0.77.0`);
     assert.ok(html.toLowerCase().includes("budget"), `${file} mentions the budget`);
   }
   const chatHtml = read("docs/chat.html");
@@ -216,12 +216,12 @@ test("v0.58 server-enforced chat-log budget, retention, shared needed rule and d
   }
   for (const file of ["README.md", "PROGRESS.md", "TASKS.md"]) {
     const doc = read(file);
-    assert.ok(doc.includes("0.76.0"), `${file} is v0.76.0`);
+    assert.ok(doc.includes("0.77.0"), `${file} is v0.77.0`);
     for (const needle of ["--log-max-total-bytes", "chat-log.gc.lock", "chatlog.vel", "13,884"]) {
       assert.ok(doc.includes(needle), `${file} states ${needle}`);
     }
   }
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version":"0.76.0"') || built.includes('"version": "0.76.0"'), "built-data version 0.76.0");
+  assert.ok(built.includes('"version":"0.77.0"') || built.includes('"version": "0.77.0"'), "built-data version 0.77.0");
   assert.ok(built.includes("--log-max-total-bytes"), "built-data chat description mentions server budget");
 });

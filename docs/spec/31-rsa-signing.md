@@ -100,7 +100,7 @@ unsupported hashes and wrong salts are refused; RSA certificates from
 `velith cert --key rsa` and `--type rsa` are accepted by Node `X509Certificate`
 and a Node TLS client.
 
-`scripts/test_dkim.mjs` has 140 checks (RSA signing/verification, algorithm
+`scripts/test_dkim.mjs` has 143 checks (RSA signing/verification, algorithm
 selection, wrong-key and tamper negatives, chat mail over file and SMTP);
 `scripts/test_email.mjs` has 92 checks including an RSA DKIM mail cycle;
 `scripts/test_tls_server.mjs` has 77 checks including a real Velith HTTPS

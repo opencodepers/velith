@@ -7,6 +7,31 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-24
+
+Animation studio scenes and a real 8 s WebM loop recorder.
+
+### Added
+
+- **Three real Velith scenes in `docs/studio.html`.** Sunset crystal (`demos/studio.vel` -> `docs/demos/studio.wasm`, 113,317 bytes), cold night rain (`demos/studio_rain.vel` -> `docs/demos/studio_rain.wasm`, 112,812 bytes) and warm ember ring (`demos/studio_ember.vel` -> `docs/demos/studio_ember.wasm`, 112,788 bytes) each compile separately from real Velith source and keep their own shader, bases, palette and camera path. The scene `<select id="st-scene">` swaps the compiled Wasm program without a page reload: page code calls `program.dispose()` on the old program (stopping its animation, listeners, timers and recorders) before loading the next. Scene switching is blocked while a recording runs.
+- **Real 8 s WebM recording driven by the fixed-step clock.** The **Record 8 s loop** button (`st-record`) asks for `canvas.captureStream(0)`, calls `requestFrame()` once per fixed-step frame, draws clock times 0, 1/30, ... 239/30 s (240 frames at 30 fps), and encodes with `MediaRecorder` at VP9/VP8 into a real download named `studio-sunset-loop.webm`, `studio-rain-loop.webm` or `studio-ember-loop.webm`. The vel loop advances the fixed clock by exactly 1/30 s per captured frame (two 1/60 s steps); real elapsed time gates the 30 fps cap, so frames are never skipped or drawn twice by the program. A one-rAF flush before `stop()` keeps the final frame, giving 240 encoded frames. Progress (`st-rec-progress`, max 240), real recorded byte size (`st-rec-size`), status text and button text update while recording. Full backing resolution, no watermark and no browser UI. A clean loop seam comes from `loop_fade(t)`: fade in 0..0.45 s and fade out ending at 7.95 s, so the first and last frames are the same background.
+- **Honest recorder limits on the page and in docs.** No audio. MediaRecorder timestamps are real time, so a stalling tab can make the clip longer than 8 s even though all 240 fixed-step frames are captured in order. No MP4, GIF or server-side encoding. Unsupported browsers get a clear error (`Cannot record: ...` for missing `captureStream`, `requestFrame` or WebM MediaRecorder) and no file. The page states what recording does and does not do.
+- **Canvas recording host helpers, tested in a real browser.** `docs/velith.js` and `demos/velith.js` add `web_record_start`, `web_record_frame`, `web_record_stop`, `web_record_bytes`, `web_record_state`, `web_record_error` and `program.dispose()`. `compiler/src/web.ts` exposes `web::record_start`, `record_frame`, `record_stop`, `record_bytes`, `record_state`, `record_error`. Headless Chromium exercises the real flow: download, progress, size, unsupported-browser error and scene dispose.
+- **Browser harness recording and scene checks.** `tools/webgl-check.mjs` now records a real clip headlessly through the page download, checks the EBML magic, VP8/VP9 stream, full backing resolution (615x380 @ 1440 px), 240 decoded frames, ~8 s duration (derived from packet timestamps because MediaRecorder WebM omits the Duration element), non-blank mid frame, frame-to-frame change, clean first/late seam (0.12% differing pixels) and size. It checks all three scenes at 1440 and 390 px, pairwise pixel differences, no reload, and new controls fit the 390 px viewport. It writes six full-page screenshots (`docs/assets/studio-{sunset,rain,ember}-{1440,390}.png`) and commits one real clip, `docs/assets/studio-sunset-loop.webm` (1,062,140 bytes, under 3 MB).
+- **Fixes from the crashed turn.** `stdlib/dkim.vel` `dkim_blank_b` no longer treats a valid `b=` value starting with `h` as `bh=`; `scripts/test_dkim.mjs` adds blanking and Node-signed RSA regression tests (now 143 checks). `scripts/test_hardening.mjs` fetch helpers send `connection: "close"` so a reused keep-alive socket cannot fail with `SocketError: other side closed` (72 checks, run twice green). `TASKS.md` marks the v0.76.0 release line `[x]`.
+- **Wiring.** Built data (34 entries at 0.77.0) now lists all three scenes and wasm artifacts; README, CHANGELOG, PROGRESS, TASKS, spec 44.11 and 42.17 plus mirrors, DECISIONS D-0158 to D-0160, `compiler/tests/v077.test.ts`, docs counts (dkim 143, node tests 436), version 0.77.0 across compiler, editor package, installers and docs, and `scripts/check_site.mjs` rules for the scene selector, record controls, wasm/source copies, committed assets and 390 px recorder layout.
+
+### Measured
+
+- **Headless Chromium + SwiftShader, deviceScaleFactor 1, final harness:** recorded sunset clip 1,062,140 bytes, VP9, 615x380, 240 frames, 7.98 s (packet-derived); mid frame 277 distinct colours and 99.19% non-background; seam diff 0.12%; scene canvas diffs sunset-rain 99.35%, sunset-ember 99.82%, rain-ember 95.93%. Studio scene page at 1440 px and 390 px 16.67 ms / 60 fps rAF, backing 615x380 and 326x300 @ 1x, 2,000 of 2,400 shards, no overflow. Self-test still reports FAIL on deliberately wrong values (115/126 assertions failed). These are software renderer numbers on one machine, not hardware GPU speed.
+- **Gate:** node --test 436 tests, tsc, fmt, lint, check_site, check_demos, webgl-check, prove/explain, all script suites, and full `npm test` twice green. dkim 143 checks, hardening 72 checks twice. Full logs in the release report.
+
+### Limits
+
+- MediaRecorder WebM files from Chromium omit duration metadata; `ffprobe` reports `duration=0`, so the harness sums packet PTS + duration to measure 7.98 s.
+- One clip (sunset) is committed under `docs/assets/` because it is under 3 MB; the rain and ember clips are produced by the page and harness but not committed as extra large binaries.
+- Hardware GPU speed, macOS and a real phone remain unmeasured/BLOCKED by user instruction. Codec availability depends on the browser; the recorder reports a clear error when WebM MediaRecorder is unavailable.
+
 ## [0.76.0] - 2026-12-24
 
 Animation studio: a usable, shareable workbench with its proof status on the page.
