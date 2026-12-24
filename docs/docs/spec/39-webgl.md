@@ -1,6 +1,6 @@
 # 39. WebGL
 
-Status: current in v0.75.0 (D-0125, D-0126, D-0127, D-0128, D-0131, D-0132).
+Status: current in v0.75.1 (D-0125, D-0126, D-0127, D-0128, D-0131, D-0132).
 
 Velith draws real 3D in the browser through a small WebGL 1/WebGL 2 module in `web`,
 named `web::gl_*`, plus pure-Velith vec3 and mat4 helpers in

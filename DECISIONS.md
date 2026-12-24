@@ -4790,6 +4790,22 @@ Both animation demos now pack 10 floats per instance in Velith (center xyz, Y an
 
 Add `demos/motion.vel` -> `docs/motion.html`: 10,000 octahedron crystal shards on a spiral base, two fetched clips (`docs/clips/motion_a.velanim` nova, `motion_b.velanim` ember), `tl::blend_scene` weight slider, Bezier camera path, Catmull-Rom glow beacon, stateful `ignite` latch at 2.0 s driving shard glow and a warm shader grade, play/pause/scrub/loop/speed/reset controls, honest frame/CPU readout, upload bench, direct canvas draw with in-shader colour grade (tone map, gamma lift, latch warmth), WebGL 2/ANGLE instancing with fallback uniform loop, Primer rail/tokens and 390 px layout with the HUD below the canvas. Extend `tools/webgl-check.mjs` to run motion.html in the page loop, assert its readouts, pause identity, scrub, same-time latch and blend pixel changes, upload bench, full-page screenshots at 1440 and 390 px for both anim and motion, anim blend checks, clip-loaded status waits, and keep the deliberate-wrong FAIL self-test; page count becomes 8. Limits: browser evidence is SwiftShader software rendering on one VM, hardware GPU speed is unmeasured, and frame cadence varies between runs on the shared VM.
 
+## D-0153: Motion cost cut, not resolution or floor (v0.75.1)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md` section 44.9 and `docs/spec/42-clips-and-motion.md` section 42.15.
+
+- **Cut fragment fill and per-frame CPU, keep D-0150.** The canvas still uses full CSS pixels times DPR and the 60% draw floor stays (motion 6,000, tide 1,081). Motion shards now use a 0.60 point-size scale (was 1.05) with a 24 px cap and a 0.60 base-size factor (was 0.72), a 6-float vertex (center xyz, size, glow, tint; stride 24 instead of 10 floats/40 bytes), a preallocated list reused each frame, and 11 static bases precomputed once (x/z, wave sine/cosine and amplitude, base size, tint sine/cosine, glow squared, base angle sine/cosine). Packing now reuses three global cos/sin pairs per frame (6 trig calls total) instead of 5 trig calls per shard (50,000 calls), and the unused X-rotation cos/sin/tween and per-shard shape rotation are gone; the spiral rotates rigidly. The vertex shader folds in colour, beacon, shade, latch warmth and glow; the fragment shader is a single diamond fade with no discard, no texture and no extra pass.
+- **Honest CPU readout.** The HUD `CPU` field now shows real pack plus upload time (a missing assignment left it at 0.0 ms in v0.75.0). Measured 1 to 2 ms for 10,000 shards at both widths, down from about 7.8 ms for 10,000 in the v0.75.0 8/10-float probe.
+- **Adaptive warmup grace.** The budget still starts at all 10,000 shards and cuts in 20% steps above 18.5 ms down to the 60% floor, but it ignores the first 120 frames of warmup and needs 24 sustained slow frames before a cut. Startup jank no longer leaves the scene pinned below its real budget.
+- **Result.** In the final harness run motion.html holds 16.67 ms / 60.0 fps rAF drawing 10,000 / 10,000 at 615x380 at 1440 px and 16.67 ms / 60.0 fps drawing 10,000 / 10,000 at 326x300 at 390 px; neither width needs the floor. Tide is unchanged at 60 fps with full sharpness (1,441 / 1,801 at 1440 px, 1,801 / 1,801 at 390 px).
+
+## D-0154: test_budget polls for the real GC pass (v0.75.1)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/34-server-log-budget.md`.
+
+- **Cause of the flake.** `/healthz` `chat_log_last_gc` stores only the latest GC pass. A later rotation or 30 s tick can run a "within budget" pass with files 0 / bytes 0 right after the pass that removed rotations 1 and 2, so the old test's fixed `delay(160)` then healthz read raced and failed.
+- **Fix without loosening.** `scripts/test_budget.mjs` polls healthz while messages fill and prune (15 ms interval, 15 s bounded timeout) and captures the real response where `chat_log_last_gc` has files 2, bytes `s1 + s2`, a real time and a stop reason. The existing assertion still requires exactly 2 files and `s1 + s2` bytes. Other fresh healthz fields (budget, total bytes, rotations) still come from a current response. Check count stays 88.
+
 ## D-0150: Sharpness floor and two-part framerate guard (v0.75.0)
 
 Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md` section 44.7.

@@ -24,11 +24,11 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
 
   // version everywhere
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.75.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.75.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.75.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.75.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.75.0"));
+  assert.equal(pkg.version, "0.75.1");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.75.1"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.75.1"'));
+  assert.ok(read("scripts/install.sh").includes("0.75.1"));
+  assert.ok(read("scripts/install.ps1").includes("0.75.1"));
 
   // engine
   const more = read("compiler/src/editor_more.ts");
@@ -113,12 +113,12 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
   const counts = read("scripts/doc_counts.mjs");
   assert.ok(counts.includes("lsp: 203"), "doc_counts has lsp 203");
   assert.ok(counts.includes("anchor: 358"), "doc_counts has anchor 358");
-  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 422"), "doc_counts has node tests 358");
+  assert.ok(counts.includes("EXPECTED_NODE_TESTS = 426"), "doc_counts has node tests 358");
 
   // editors page examples and honest open list
   const editors = read("docs/editors.html");
   for (const needle of [
-    "v0.75.0",
+    "v0.75.1",
     "workspace/symbol",
     "textDocument/codeAction",
     "textDocument/inlayHint",
@@ -194,22 +194,22 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
     assert.ok(s.includes("v0.63 workspace symbols, quick fixes and inlay hints"), `${rel} updated`);
   }
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.75.0") && readme.includes("203 assertions"));
+  assert.ok(readme.includes("v0.75.1") && readme.includes("203 assertions"));
   assert.ok(readme.includes("Workspace symbols, quick fixes and inlay hints (v0.63.0)"));
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-24 (v0.75.0)"));
+  assert.ok(progress.includes("Last update: 2026-12-24 (v0.75.1)"));
   assert.ok(progress.includes("### v0.63.0: Workspace symbols, quick fixes and inlay hints"));
   const tasks = read("TASKS.md");
   assert.ok(tasks.includes("v0.63.0 Workspace symbols, quick fixes and inlay hints"));
-  assert.ok(tasks.includes("Release v0.75.0"));
+  assert.ok(tasks.includes("Release v0.75.1"));
   assert.ok(tasks.includes("Release v0.62.0"), "TASKS keeps historical releases");
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.75.0] - 2026-12-24"));
+  assert.ok(changelog.includes("## [0.75.1] - 2026-12-24"));
   assert.ok(changelog.includes("## [0.62.0] - 2026-12-23"), "CHANGELOG keeps 0.62.0");
   assert.ok(changelog.includes("203 assertions"));
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0117:") && decisions.includes("## D-0118:"));
   assert.ok(decisions.includes("D-0118: Shared LSP suite count 203 and Node test count 351"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version":"0.75.0"') || built.includes('"version": "0.75.0"'), "built-data version is 0.75.0");
+  assert.ok(built.includes('"version":"0.75.1"') || built.includes('"version": "0.75.1"'), "built-data version is 0.75.1");
 });

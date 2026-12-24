@@ -299,3 +299,18 @@ measured.
 - `fpsGuard` numbers vary with machine load; the reported values are from the
   final clean harness run.
 - The proof kernel remains trusted and unchanged (2347 formatted lines).
+
+## 44.9 v0.75.1 motion cost cut and test_budget determinism
+
+v0.75.1 keeps the D-0150 sharpness rule and the 60% draw floor unchanged, and cuts real cost in `motion.vel`: point-size scale 0.60 with a 24 px cap and a 0.60 base-size factor (was 1.05 / 64), a 6-float vertex record (center xyz, size, glow, tint; stride 24 instead of 10 floats / 40 bytes), one preallocated list reused each frame, 11 static bases precomputed once (x/z, wave sine/cosine and amplitude, base size, tint sine/cosine, glow squared, base angle sine/cosine), unused X-rotation cos/sin and per-shard shape rotation removed, and six global trig calls per frame (three cos/sin pairs) instead of five trig calls per shard. The vertex shader folds colour, beacon, shade, latch warmth and glow; the fragment shader is one diamond fade `<code>v_color * f * (0.35 + 0.65 * f)</code>` with no discard, texture or extra pass. The HUD CPU readout now reports real pack plus upload time (1 to 2 ms for 10,000 shards; v0.75.0 left it at 0 due to a missing assignment). The adaptive budget still starts at 10,000 and cuts in 20% steps down to 6,000 (60%), but ignores the first 120 frames of warmup and requires 24 sustained slow frames above 18.5 ms before a cut.
+
+**Measured on headless Chromium + SwiftShader, deviceScaleFactor 1, final harness:**
+
+| page | viewport | before (v0.75.0) | after (v0.75.1) | drawn after | backing |
+| --- | --- | --- | --- | --- | --- |
+| motion.html | 1440 px | 16.95 ms / 59.0 fps (8,000 / 10,000; user saw 49 fps at 6,000 / 20.2 ms) | 16.67 ms / 60.0 fps | 10,000 / 10,000 | 615x380 px @ 1x |
+| motion.html | 390 px | 16.81 ms / 59.5 fps (10,000 / 10,000; user saw 52 fps at 6,000 / 19.1 ms) | 16.67 ms / 60.0 fps | 10,000 / 10,000 | 326x300 px @ 1x |
+| tide.html | 1440 px | 16.67 ms / 60.0 fps (1,801 / 1,801) | 16.67 ms / 60.0 fps | 1,441-1,801 / 1,801 | 615x380 px @ 1x |
+| tide.html | 390 px | 16.67 ms / 60.0 fps (1,801 / 1,801) | 16.67 ms / 60.0 fps | 1,801 / 1,801 | 326x300 px @ 1x |
+
+Counts vary slightly run to run with the adaptive budget; both motion widths now hold all 10,000 shards well above the 50 fps guard and the old 8,000 target. `scripts/test_budget.mjs` now polls healthz while messages fill and prune (15 ms interval, 15 s timeout) and captures the GC pass that reports files 2 and bytes `s1 + s2`, so a later within-budget pass cannot overwrite `chat_log_last_gc` before the check; the assertion is unchanged and check count stays 88. See DECISIONS D-0153 and D-0154.

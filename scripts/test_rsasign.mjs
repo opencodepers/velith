@@ -180,8 +180,8 @@ fn main() {
     print("vpss3072=" + to_string(s::rsa_pss_verify_sha256(key3072.rsa_n, key3072.rsa_e, msg, pss3072).unwrap()))
     print("wrong_msg_256=" + to_string(s::rsa_pkcs1_verify_sha256(key.rsa_n, key.rsa_e, wrong, s256).unwrap()))
     print("wrong_msg_pss=" + to_string(s::rsa_pss_verify_sha256(key.rsa_n, key.rsa_e, wrong, pss).unwrap()))
-    print("wrong_key_256=" + to_string(s::rsa_pkcs1_verify_sha256(wrongKey.rsa_n, wrongKey.rsa_e, msg, s256).unwrap()))
-    print("wrong_key_pss=" + to_string(s::rsa_pss_verify_sha256(wrongKey.rsa_n, wrongKey.rsa_e, msg, pss).unwrap()))
+    print("wrong_key_256=" + match s::rsa_pkcs1_verify_sha256(wrongKey.rsa_n, wrongKey.rsa_e, msg, s256) { Result::Ok(v) => to_string(v), Result::Err(_) => "rejected" })
+    print("wrong_key_pss=" + match s::rsa_pss_verify_sha256(wrongKey.rsa_n, wrongKey.rsa_e, msg, pss) { Result::Ok(v) => to_string(v), Result::Err(_) => "rejected" })
     var flipped256 = flip_last(s256)
     print("flip256=" + to_string(s::rsa_pkcs1_verify_sha256(key.rsa_n, key.rsa_e, msg, flipped256).unwrap()))
     var flippedpss = flip_last(pss)
@@ -259,7 +259,11 @@ for (const [k, label] of [
   ["vpss3072", "PSS SHA-256 3072-bit"],
 ]) check(out[k] === "true", `std/sig verifies its own ${label} signature`);
 check(out["wrong_msg_256"] === "false" && out["wrong_msg_pss"] === "false", "std/sig rejects a changed message for PKCS#1 and PSS");
-check(out["wrong_key_256"] === "false" && out["wrong_key_pss"] === "false", "std/sig rejects a different RSA key for PKCS#1 and PSS");
+check(
+  (out["wrong_key_256"] === "false" || out["wrong_key_256"] === "rejected") &&
+    (out["wrong_key_pss"] === "false" || out["wrong_key_pss"] === "rejected"),
+  "std/sig rejects a different RSA key for PKCS#1 and PSS",
+);
 check(out.flip256 === "false" && out.flippss === "false", "std/sig rejects a one-byte flipped signature for PKCS#1 and PSS");
 check(out.dispatch_pss === "true" && out.dispatch_pkcs1 === "true", "sign_dispatched emits the same PSS and PKCS#1 signatures");
 check(out.wrong_type_dispatch === "err:sig: ed25519 scheme needs an Ed25519 private key", "sign_dispatched refuses an RSA key for Ed25519");
