@@ -46,27 +46,37 @@ function start(renderer) {
   scene.background = new THREE.Color(0x08090b);
   scene.fog = new THREE.FogExp2(0x08090b, 0.04);
 
-  /* Studio environment: cool and neutral strip lights in a dark room. */
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const env = new THREE.Scene();
-  env.background = new THREE.Color(0x050608);
-  function panel(w, h, rgb, power, x, y, z, rx, ry) {
-    const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-    mat.color.setRGB(rgb[0] * power, rgb[1] * power, rgb[2] * power);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
-    m.position.set(x, y, z);
-    m.rotation.set(rx, ry, 0);
-    env.add(m);
+  /* Studio cube map: strip lights in a dark room, painted into six small
+     canvases and sampled by Phong reflections. This keeps the chrome cheap
+     to shade (no PMREM or PBR pass) so the hero stays fast on weak GPUs. */
+  function envFace(kind) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d");
+    const bg = g.createLinearGradient(0, 0, 0, 128);
+    bg.addColorStop(0, "#232831");
+    bg.addColorStop(0.44, "#0b0d11");
+    bg.addColorStop(1, "#050608");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 128, 128);
+    function band(x, y, w, h, a) {
+      g.fillStyle = "rgba(241,243,247," + a + ")";
+      g.fillRect(x, y, w, h);
+    }
+    if (kind === "top") { band(0, 8, 128, 28, 0.98); band(0, 44, 128, 8, 0.5); }
+    else if (kind === "bottom") { band(0, 104, 128, 10, 0.32); }
+    else if (kind === "front") { band(0, 16, 128, 10, 0.96); band(0, 34, 128, 4, 0.5); band(96, 0, 10, 128, 0.92); band(20, 0, 5, 128, 0.45); }
+    else if (kind === "back") { band(0, 22, 128, 8, 0.85); band(64, 0, 8, 128, 0.65); }
+    else if (kind === "right") { band(0, 14, 128, 12, 0.95); band(0, 34, 128, 4, 0.5); band(108, 0, 9, 128, 0.8); }
+    else { band(0, 20, 128, 9, 0.8); band(18, 0, 7, 128, 0.75); band(84, 0, 4, 128, 0.4); }
+    return c;
   }
-  panel(18, 1.3, [1, 1, 1], 11, 0, 7.5, 0, -Math.PI / 2, 0);
-  panel(0.8, 13, [0.84, 0.9, 1], 9, -6.8, 1, 1.5, 0, Math.PI / 2);
-  panel(0.6, 11, [1, 0.98, 0.94], 8, 7.0, 0.2, 2.0, 0, -Math.PI / 2);
-  panel(9, 5.5, [0.5, 0.56, 0.66], 3.2, 0, 2.2, -8.5, 0, 0);
-  panel(11, 0.55, [1, 1, 1], 6, 0, 4.6, -5.5, 0, 0);
-  panel(3.2, 1.1, [1, 0.9, 0.8], 2.4, 3.4, -2, 5.5, 0, Math.PI);
-  const envRT = pmrem.fromScene(env, 0.04, 0.1, 100);
-  scene.environment = envRT.texture;
-  pmrem.dispose();
+  const envMap = new THREE.CubeTexture([
+    envFace("right"), envFace("left"), envFace("top"),
+    envFace("bottom"), envFace("front"), envFace("back")
+  ]);
+  envMap.colorSpace = THREE.SRGBColorSpace;
+  envMap.needsUpdate = true;
 
   scene.add(new THREE.HemisphereLight(0x8fa0b8, 0x050608, 0.45));
   const key = new THREE.DirectionalLight(0xffffff, 2.5);
@@ -79,8 +89,8 @@ function start(renderer) {
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 90);
   camera.position.set(0.2, 0.6, 9.2);
 
-  const matChrome = new THREE.MeshStandardMaterial({ color: 0xeef1f6, metalness: 1, roughness: 0.14, envMapIntensity: 2.1 });
-  const matDarkChrome = new THREE.MeshStandardMaterial({ color: 0x4a515d, metalness: 1, roughness: 0.22, envMapIntensity: 1.6 });
+  const matChrome = new THREE.MeshPhongMaterial({ color: 0xeef1f6, specular: 0xffffff, shininess: 190, envMap: envMap, reflectivity: 0.96, combine: THREE.MixOperation });
+  const matDarkChrome = new THREE.MeshPhongMaterial({ color: 0x3d444f, specular: 0xdfe6f0, shininess: 110, envMap: envMap, reflectivity: 0.78, combine: THREE.MixOperation });
   const matGraphite = new THREE.MeshPhongMaterial({ color: 0x14161b, specular: 0x333a44, shininess: 36 });
   const matFloor = new THREE.MeshPhongMaterial({ color: 0x0a0b0e, specular: 0x1c2129, shininess: 90 });
   const matPlinth = new THREE.MeshPhongMaterial({ color: 0x15181d, specular: 0x9aa4b3, shininess: 80 });

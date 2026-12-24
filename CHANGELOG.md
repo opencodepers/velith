@@ -28,7 +28,7 @@ Documentation-site release: the public front page becomes "Beyond the Syntax".
 
 ### Measured
 
-- Hero at 1440 px on the test machine: 60 fps after replacing the PBR floor/slabs with lighter materials, moving the grain out of a fixed overlay and adding adaptive pixel ratio. Playground: `examples/playground/errors.vel` compiled in 23 ms and ran in 1 ms at 5 lines / 7,226 B Wasm; `examples/hello.vel` compiled in 12 ms and printed `Hello, Velith!`.
+- Hero at 1440 px in the streamed preview browser: the live Three.js canvas reveals on the first frame, settles from pixel ratio 1 to 0.55 within about 7 s, then animates at about 21 fps (the same browser reaches 60 fps once the canvas is hidden, so the cap is its canvas compositing path). The hero shades with Phong reflections from a six-face canvas cube map and no PBR pass; a hardware-GPU 60 fps measure was not available here. Playground: `examples/playground/errors.vel` compiled in 23 ms and ran in 1 ms at 5 lines / 7,226 B Wasm; `examples/hello.vel` compiled in 12 ms and printed `Hello, Velith!`.
 
 ## [0.78.0] - 2026-12-24
 
