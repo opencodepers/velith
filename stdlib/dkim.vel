@@ -488,7 +488,8 @@ fn dkim_strip_wsp(text: String) -> String {
 
 /// Return the raw DKIM-Signature field with the value of its b= tag removed.
 /// Our signer puts b= last; folded values with b= earlier are also handled by
-/// cutting to the next semicolon and keeping it.
+/// cutting to the next semicolon and keeping it. The check matches "b=" only;
+/// a base64 signature that starts with 'h' must still be blanked (v0.77).
 fn dkim_blank_b(field: String) -> String {
     let colon = dkim_header_colon(field)
     if colon < 0 {
@@ -502,8 +503,9 @@ fn dkim_blank_b(field: String) -> String {
                 char_at(field, i - 1) == "\t" ||
                 char_at(field, i - 1) == ";" ||
                 char_at(field, i - 1) == "\n"
-            let next_ok = i + 2 == len(field) || char_at(field, i + 2) != "h"
-            if prev_ok && next_ok {
+            // "b=" is already distinct from "bh="; do not reject a valid
+            // signature whose base64 value starts with 'h' (v0.77 fix).
+            if prev_ok {
                 pos = i
             }
         }

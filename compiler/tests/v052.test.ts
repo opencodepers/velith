@@ -107,20 +107,20 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
     assert.ok(hardening.includes(needle), `test_hardening.mjs contains ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.76.0");
+  assert.equal(pkg.version, "0.77.0");
   assert.equal(pkg.scripts["test:hardening"], "node ../scripts/test_hardening.mjs");
   assert.ok(pkg.scripts.test.includes("test_hardening.mjs"), "npm test includes test_hardening.mjs");
   assert.equal(pkg.scripts["test:ops"], "node ../scripts/test_ops.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.76.0"'), "driver VERSION is 0.76.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.76.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.76.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.76.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.77.0"'), "driver VERSION is 0.77.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.77.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.77.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.77.0"));
 
   // Docs: ops, auth and email contain the new content and stack-mobile tables label every cell.
   const ops = read("docs/ops.html");
   for (const needle of [
     'class="rail"',
-    "v0.76.0",
+    "v0.77.0",
     "Verified-email gate",
     "Check your inbox",
     "email_verification_resent",
@@ -155,7 +155,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   }
   const authPage = read("docs/auth.html");
   for (const needle of [
-    "v0.76.0",
+    "v0.77.0",
     "Check your inbox",
     "--unverified-expire-days",
     "Breached-password check",
@@ -172,7 +172,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   }
   const emailPage = read("docs/email.html");
   for (const needle of [
-    "v0.76.0",
+    "v0.77.0",
     "Verified-email gate",
     "Check your inbox",
     "--unverified-expire-days",
@@ -255,15 +255,15 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   assert.ok(read("CHANGELOG.md").includes("## [0.59.0] - 2026-12-23"), "CHANGELOG has 0.59.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.51.0] - 2026-12-23"), "CHANGELOG keeps 0.51.0");
   assert.equal((read("CHANGELOG.md").match(/## \[0\.53\.0\]/g) || []).length, 1, "CHANGELOG has one 0.59.0 entry");
-  assert.ok(read("README.md").includes("v0.76.0"), "README is v0.76.0");
+  assert.ok(read("README.md").includes("v0.77.0"), "README is v0.77.0");
   assert.ok(read("README.md").includes("Hardening for the chat server (v0.52.0)"), "README describes v0.52 work");
   assert.ok(read("TASKS.md").includes("v0.52.0 Hardening"), "TASKS records v0.52 work");
-  assert.ok(read("TASKS.md").includes("Release v0.76.0"), "TASKS records Release v0.76.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.76.0)"), "PROGRESS is v0.76.0");
+  assert.ok(read("TASKS.md").includes("Release v0.77.0"), "TASKS records Release v0.77.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.77.0)"), "PROGRESS is v0.77.0");
   assert.ok(read("PROGRESS.md").includes("v0.52.0: Hardening"), "PROGRESS records v0.52 work");
   for (const d of ["D-0083", "D-0084", "D-0085", "D-0086", "D-0087", "D-0088"]) {
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
-  assert.ok(read("docs/built-data.js").includes("0.76.0"), "built-data version is 0.76.0");
-  assert.ok(read("docs/start.html").includes("v0.76.0"), "start page is v0.76.0");
+  assert.ok(read("docs/built-data.js").includes("0.77.0"), "built-data version is 0.77.0");
+  assert.ok(read("docs/start.html").includes("v0.77.0"), "start page is v0.77.0");
 });

@@ -2,6 +2,16 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.77.0 Studio scenes and WebM recording (2026-12-24)
+
+- [x] Recover the crashed workspace, verify shell, redo and verify the crashed-turn fixes: `stdlib/dkim.vel` `dkim_blank_b` accepts a valid `b=` starting with `h` with blanking and Node RSA regression tests (dkim 143 checks); `scripts/test_hardening.mjs` sends `connection: "close"` in both fetch helpers (run twice green, 72 checks); mark v0.76.0 release line `[x]`; test recording host helpers and `dispose()` for real in a browser.
+- [x] Add three real Velith scenes selectable without reload in `docs/studio.html`: sunset crystal (`demos/studio.vel`), cold night rain (`demos/studio_rain.vel`), warm ember ring (`demos/studio_ember.vel`), each compiled to Wasm (`docs/demos/studio{,_rain,_ember}.wasm`) with source copies and `program.dispose()` scene switching blocked while recording.
+- [x] Record an 8 s loop to a real `.webm` from the page driven by the fixed 1/60 s clock: 240 frames at 30 fps via `captureStream(0)` + `requestFrame` + `MediaRecorder`, full backing resolution, no watermark, clean loop fade, progress, real file size and a clear unsupported-browser error; honest page text.
+- [x] Extend `tools/webgl-check.mjs`: headless record and validate WebM (EBML, VP9, 240 frames, 7.98 s, full resolution, non-blank, clean seam, under 3 MB), all three scenes differ, no reload, 390 px fit; commit `docs/assets/studio-sunset-loop.webm` and six 1440/390 screenshots of each scene and view them.
+- [x] Wire built data (34 entries at 0.77.0 with three scenes/wasm), index feature, README, CHANGELOG, PROGRESS, spec 44.11 + 42.17 + mirrors, DECISIONS D-0158 to D-0160, `compiler/tests/v077.test.ts`, docs counts (dkim 143, node tests 436), version 0.77.0 and `scripts/check_site.mjs` rules for new controls, assets and 390 px layout.
+- [x] Run the full gate: node --test, tsc --noEmit, fmt --check, lint, check_site.mjs, check_demos.mjs, webgl-check.mjs, prove/explain, every script suite, and full `npm test` twice green with real logs.
+- [x] Release v0.77.0: PR, merge, tag, GitHub release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, three scene wasm files, proof data, clip and screenshots, and `start.html` shows v0.77.0.
+
 ## Release v0.76.0 Animation studio (2026-12-24)
 
 - [x] Build `demos/studio.vel` -> `docs/demos/studio.wasm`: fixed-step 1/60 s clock, spring cascade, Bezier camera path, fixed-point blend weight, one-shot latch at 1.8 s, point sprites, adaptive floor 1,440 of 2,400, live proof-state line and all controls wired through `web::`.
@@ -10,7 +20,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Add studio to `tools/webgl-check.mjs`: page checks at 1440/390, full controls/pause/scrub/latch/share test, sharpness floor, 60% draw floor, 50 fps rAF guard at both widths, self-test and full-page screenshots in `tools/screenshots/` and `docs/assets/`.
 - [x] Wire rail links, index feature, built-data entry, README, CHANGELOG, PROGRESS, spec 44.10 + 42.16 + mirrors, DECISIONS D-0155 to D-0157, `compiler/tests/v076.test.ts`, docs counts and version 0.76.0.
 - [x] Run the full gate: node --test, tsc --noEmit, fmt --check, lint, check_site.mjs, webgl-check including studio at 1440 and 390 px, every script suite; view screenshots at both widths.
-- [ ] Release v0.76.0: PR, merge, tag, release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, its wasm and proof data, and `start.html` shows v0.76.0.
+- [x] Release v0.76.0: PR, merge, tag, release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, its wasm and proof data, and `start.html` shows v0.76.0.
 
 ## Release v0.75.1 Motion cost cut and deterministic budget test (2026-12-24)
 

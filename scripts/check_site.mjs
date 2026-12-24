@@ -468,14 +468,40 @@ const proofDataSrc = fs.readFileSync(path.join(docs, "proof-data.js"), "utf8");
 ok(proofDataSrc === proofDataJs(buildProofData(root)), "docs/proof-data.js", "proof data is stale; run node scripts/build_proof_data.mjs");
 const studioHtml = fs.readFileSync(path.join(docs, "studio.html"), "utf8");
 ok(/<canvas id="studio-canvas"/.test(studioHtml), "docs/studio.html", "studio canvas missing");
-ok(/fetch\("demos\/studio\.wasm"\)/.test(studioHtml) && /Velith\.instantiate\(/.test(studioHtml), "docs/studio.html", "studio page does not load and run studio.wasm");
+ok(/SCENES\s*=\s*\{/.test(studioHtml) && /demos\/studio\.wasm/.test(studioHtml) && /demos\/studio_rain\.wasm/.test(studioHtml) && /demos\/studio_ember\.wasm/.test(studioHtml) && /Velith\.instantiate\(/.test(studioHtml), "docs/studio.html", "studio page does not load and run all three scene wasm files");
+ok(/\.dispose\(\)/.test(studioHtml) && /data-recording/.test(studioHtml), "docs/studio.html", "studio scene switching does not dispose the old program or lock recording");
 ok(/data-proof-block="studio"/.test(studioHtml) && /<script src="proof-data\.js"><\/script>/.test(studioHtml) && /<script src="proof-render\.js"><\/script>/.test(studioHtml), "docs/studio.html", "studio proof block not wired to generated proof data");
-for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live"]) {
+for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live", "st-scene", "st-record", "st-rec-progress", "st-rec-status", "st-rec-size"]) {
   ok(studioHtml.includes(`id="${id}"`), "docs/studio.html", `missing studio control ${id}`);
 }
+for (const scene of ["sunset", "rain", "ember"]) {
+  ok(studioHtml.includes(`<option value="${scene}">`), "docs/studio.html", `missing studio scene option ${scene}`);
+}
+ok(/captureStream\(0\)/.test(studioHtml) && /MediaRecorder/.test(studioHtml) && /requestFrame\(\)/.test(studioHtml), "docs/studio.html", "studio page does not describe the real recording path");
+ok(/does not do/i.test(studioHtml) && /no audio/i.test(studioHtml) && /Cannot record/.test(studioHtml), "docs/studio.html", "studio page does not state honest recording limits and errors");
 ok(/href="tide\.html"/.test(studioHtml) && /href="motion\.html"/.test(studioHtml), "docs/studio.html", "studio rail has no links to the other GL demos");
-ok(existsSyncSafe(path.join(docs, "demos", "studio.wasm")), "docs/demos/studio.wasm", "studio wasm missing");
-ok(existsSyncSafe(path.join(docs, "demos", "studio.vel")), "docs/demos/studio.vel", "studio source copy missing");
+for (const [wasmName, velName, label] of [["studio", "studio", "sunset"], ["studio_rain", "studio_rain", "rain"], ["studio_ember", "studio_ember", "ember"]]) {
+  ok(existsSyncSafe(path.join(docs, "demos", `${wasmName}.wasm`)), `docs/demos/${wasmName}.wasm`, `studio ${label} wasm missing`);
+  ok(existsSyncSafe(path.join(docs, "demos", `${velName}.vel`)), `docs/demos/${velName}.vel`, `studio ${label} source copy missing`);
+}
+const studioCss = fs.readFileSync(path.join(docs, "style.css"), "utf8");
+ok(/\.st-select\{/.test(studioCss) && /\.st-rec-row\{/.test(studioCss) && /\.st-progress\{/.test(studioCss), "docs/style.css", "studio scene and recorder CSS rules are missing");
+const phoneCss = studioCss.slice(studioCss.indexOf("@media (max-width:520px)"));
+ok(phoneCss.includes(".st-rec-row") && phoneCss.includes(".st-progress") && phoneCss.includes("width:100%"), "docs/style.css", "studio recorder controls have no 390 px phone layout rules");
+for (const width of [1440, 390]) {
+  for (const scene of ["sunset", "rain", "ember"]) {
+    const rel = `docs/assets/studio-${scene}-${width}.png`;
+    ok(existsSyncSafe(path.join(docs, "assets", `studio-${scene}-${width}.png`)), rel, `studio ${scene} ${width}px screenshot missing`);
+  }
+}
+ok(existsSyncSafe(path.join(docs, "assets", "studio-sunset-loop.webm")), "docs/assets/studio-sunset-loop.webm", "committed studio WebM clip missing");
+try {
+  const clipBytes = fs.statSync(path.join(docs, "assets", "studio-sunset-loop.webm")).size;
+  ok(clipBytes > 50000 && clipBytes <= 3 * 1024 * 1024, "docs/assets/studio-sunset-loop.webm", `committed studio clip size must be about 3 MB or less; got ${clipBytes}`);
+} catch (e) {
+  ok(false, "docs/assets/studio-sunset-loop.webm", "committed studio clip cannot be read");
+}
+ok(/studio_rain\.wasm/.test(builtDataSrc) && /studio_ember\.wasm/.test(builtDataSrc), "docs/built-data.js", "built data does not list all three studio wasm artifacts");
 ok(/studioCapture/.test(proofDataSrc), "docs/proof-data.js", "studio prove capture missing");
 let builtData = null;
 try {
@@ -972,9 +998,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.76.0 is the current compiler and docs release.
+// v0.77.0 is the current compiler and docs release.
 ok(SITE_RELEASE === "0.68.1", "scripts/check_site.mjs", "site release constant is not 0.68.1");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.76.0", "compiler/package.json", "compiler version must be 0.76.0 for this release");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.77.0", "compiler/package.json", "compiler version must be 0.77.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs do not mention site release 0.68.1");

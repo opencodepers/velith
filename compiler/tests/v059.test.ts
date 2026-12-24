@@ -76,13 +76,13 @@ test("v0.59 signed audit anchors, verification exit codes, server integration an
   }
 
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.76.0");
+  assert.equal(pkg.version, "0.77.0");
   assert.equal(pkg.scripts["test:anchor"], "node ../scripts/test_anchor.mjs");
   assert.ok(pkg.scripts.test.includes("test_anchor.mjs"), "npm test includes test_anchor");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.76.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.76.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.76.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.76.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.77.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.77.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.77.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.77.0"));
 
   const spec = read("docs/spec/35-audit-anchors.md");
   assert.equal(spec, read("docs/docs/spec/35-audit-anchors.md"), "spec 35 mirror matches");
@@ -91,7 +91,7 @@ test("v0.59 signed audit anchors, verification exit codes, server integration an
   }
   for (const file of ["docs/ops.html", "docs/deploy.html", "docs/chat.html", "docs/anchors.html"]) {
     const html = read(file);
-    assert.ok(html.includes("0.76.0"), `${file} is v0.76.0`);
+    assert.ok(html.includes("0.77.0"), `${file} is v0.77.0`);
     assert.ok(html.includes("anchors.html") || file === "docs/anchors.html", `${file} links anchors.html`);
   }
   const deploy = read("docs/deploy.html");
@@ -106,10 +106,10 @@ test("v0.59 signed audit anchors, verification exit codes, server integration an
   assert.ok(decisions.includes("## D-0109:") && decisions.includes("## D-0110:"), "DECISIONS has D-0109 and D-0110");
   assert.ok(read("CHANGELOG.md").includes("## [0.59.0] - 2026-12-23"));
   assert.ok(read("CHANGELOG.md").includes("## [0.58.0] - 2026-12-23"), "CHANGELOG keeps 0.58.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.76.0)"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.77.0)"));
   assert.ok(read("TASKS.md").includes("v0.59.0 Signed audit anchors"));
   assert.ok(read("scripts/check_site.mjs").includes("tamper-evident without an off-machine anchor"));
   assert.ok(read("docs/built-data.js").includes("audit-anchors.jsonl"));
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.76.0") && readme.includes("Signed audit anchors"));
+  assert.ok(readme.includes("v0.77.0") && readme.includes("Signed audit anchors"));
 });

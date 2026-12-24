@@ -174,6 +174,8 @@
       return Number(x >> BigInt(11)) / 9007199254740992;
     }
     var closureHandlers = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+    // DOM listeners registered by web::on / web::on_closure, removed on dispose (v0.77).
+    var domListeners = [];
 
     function storageAvailable() {
       if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function") return false;
@@ -312,6 +314,36 @@
     var animations = new Map();
     var frameElapsedMs = 0;
     var frameCount = 0;
+    // v0.77 canvas recording: CanvasCaptureMediaStreamTrack.requestFrame() driven
+    // by the program's fixed-step clock. No automatic captureStream(fps) sampling.
+    var recordings = new Map();
+    function recordDownload(rec) {
+      try {
+        if (!doc || typeof Blob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+          rec.state = 4;
+          rec.error = "This browser cannot create a download for the recorded file.";
+          return;
+        }
+        var blob = new Blob(rec.chunks, { type: rec.mime || "video/webm" });
+        rec.bytes = blob.size;
+        var url = URL.createObjectURL(blob);
+        rec.url = url;
+        var a = doc.createElement("a");
+        a.href = url;
+        a.download = rec.name || "studio-loop.webm";
+        a.style.display = "none";
+        if (doc.body && doc.body.appendChild) doc.body.appendChild(a);
+        if (typeof a.click === "function") a.click();
+        if (doc.body && doc.body.removeChild) doc.body.removeChild(a);
+        setTimeout(function () {
+          try { if (rec.url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(rec.url); } catch (e) {}
+          rec.url = "";
+        }, 60000);
+      } catch (e) {
+        rec.state = 4;
+        rec.error = "Could not save the recording: " + (e && e.message ? e.message : String(e));
+      }
+    }
     function deviceRatio() {
       var d = typeof opts.devicePixelRatio === "number" ? opts.devicePixelRatio : (typeof devicePixelRatio === "number" ? devicePixelRatio : 1);
       return d > 0 ? d : 1;
@@ -676,7 +708,7 @@
         if (!el) return;
         var eventName = readString(eventPtr);
         var handlerName = readString(handlerPtr);
-        el.addEventListener(eventName, function (ev) {
+        var listener = function (ev) {
           var fn = instance && instance.exports[handlerName];
           if (typeof fn !== "function") {
             if (typeof console !== "undefined" && console.error) {
@@ -689,7 +721,9 @@
           var targetHandle = handleFor(targetEl);
           if (fn.length >= 1) fn(targetHandle);
           else fn();
-        });
+        };
+        el.addEventListener(eventName, listener);
+        domListeners.push({ el: el, eventName: eventName, listener: listener });
       },
       web_on_closure: function (nodeHandle, eventPtr, closurePtr, arity) {
         var el = nodeFor(nodeHandle);
@@ -717,6 +751,7 @@
           else instance.exports.__vel_call_closure0(handlerClosure);
         };
         el.addEventListener(eventName, listener);
+        domListeners.push({ el: el, eventName: eventName, listener: listener });
         if (map) map[eventName] = { listener: listener, closure: handlerClosure };
       },
       // v0.20 event state, focus, clipboard and downloads.
@@ -1268,6 +1303,123 @@
       },
       web_frame_count: function () {
         return BigInt(frameCount);
+      },
+      web_record_start: function (nodeHandle) {
+        var el = nodeFor(nodeHandle);
+        var key = Number(nodeHandle);
+        var old = recordings.get(key);
+        if (old) {
+          try {
+            if (old.recorder && old.recorder.state !== "inactive") {
+              old.recorder.onstop = null;
+              old.recorder.ondataavailable = null;
+              old.recorder.stop();
+            }
+            if (old.stream && old.stream.getTracks) old.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+          } catch (e) {}
+        }
+        var rec = { state: 0, error: "", chunks: [], bytes: 0, mime: "", stream: null, track: null, recorder: null, name: "studio-loop.webm", url: "" };
+        recordings.set(key, rec);
+        if (!el || typeof el.captureStream !== "function") {
+          rec.state = 4;
+          rec.error = "This browser cannot capture the canvas (captureStream is not available).";
+          return 0n;
+        }
+        var MR = typeof MediaRecorder !== "undefined" ? MediaRecorder : null;
+        if (!MR) {
+          rec.state = 4;
+          rec.error = "This browser cannot record video (MediaRecorder is not available).";
+          return 0n;
+        }
+        var mime = "";
+        var candidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+        for (var ci = 0; ci < candidates.length; ci++) {
+          if (typeof MR.isTypeSupported === "function" && MR.isTypeSupported(candidates[ci])) { mime = candidates[ci]; break; }
+        }
+        if (!mime && typeof MR.isTypeSupported === "function") {
+          rec.state = 4;
+          rec.error = "This browser cannot record WebM video.";
+          return 0n;
+        }
+        try {
+          rec.stream = el.captureStream(0);
+          rec.track = rec.stream.getVideoTracks()[0];
+          if (!rec.track || typeof rec.track.requestFrame !== "function") {
+            rec.state = 4;
+            rec.error = "This browser cannot capture single canvas frames (requestFrame is not available).";
+            return 0n;
+          }
+        } catch (e) {
+          rec.state = 4;
+          rec.error = "Could not start canvas capture: " + (e && e.message ? e.message : String(e));
+          return 0n;
+        }
+        try {
+          var w = Number(el.width) || 0;
+          var h = Number(el.height) || 0;
+          var bitrate = Math.max(1200000, Math.min(4000000, Math.round(w * h * 30 * 0.10)));
+          var options = mime ? { mimeType: mime, videoBitsPerSecond: bitrate } : { videoBitsPerSecond: bitrate };
+          rec.recorder = new MR(rec.stream, options);
+          rec.mime = rec.recorder.mimeType || mime || "video/webm";
+          rec.recorder.ondataavailable = function (e) {
+            if (e.data && e.data.size) {
+              rec.chunks.push(e.data);
+              rec.bytes += e.data.size;
+            }
+          };
+          rec.recorder.onerror = function (e) {
+            rec.state = 4;
+            rec.error = "MediaRecorder error: " + (e && e.error ? (e.error.message || e.error.name) : "unknown");
+          };
+          rec.recorder.onstop = function () {
+            rec.state = 3;
+            recordDownload(rec);
+          };
+          rec.recorder.start(250);
+          rec.state = 1;
+          return 1n;
+        } catch (e) {
+          rec.state = 4;
+          rec.error = "Could not start recording: " + (e && e.message ? e.message : String(e));
+          return 0n;
+        }
+      },
+      web_record_frame: function (nodeHandle) {
+        var rec = recordings.get(Number(nodeHandle));
+        if (!rec || rec.state !== 1 || !rec.track) return 0n;
+        try {
+          rec.track.requestFrame();
+          return 1n;
+        } catch (e) {
+          rec.state = 4;
+          rec.error = "Canvas frame capture failed: " + (e && e.message ? e.message : String(e));
+          return 0n;
+        }
+      },
+      web_record_stop: function (nodeHandle, namePtr) {
+        var rec = recordings.get(Number(nodeHandle));
+        if (!rec) return;
+        rec.name = readString(namePtr) || "studio-loop.webm";
+        if (rec.state !== 1) return;
+        rec.state = 2;
+        try {
+          rec.recorder.stop();
+        } catch (e) {
+          rec.state = 4;
+          rec.error = "Could not finish the recording: " + (e && e.message ? e.message : String(e));
+        }
+      },
+      web_record_bytes: function (nodeHandle) {
+        var rec = recordings.get(Number(nodeHandle));
+        return BigInt(rec ? rec.bytes : 0);
+      },
+      web_record_state: function (nodeHandle) {
+        var rec = recordings.get(Number(nodeHandle));
+        return BigInt(rec ? rec.state : 0);
+      },
+      web_record_error: function (nodeHandle) {
+        var rec = recordings.get(Number(nodeHandle));
+        return writeString(rec ? rec.error : "");
       },
       // WebGL 1 3D drawing (v0.67). Enum numbers are the standard WebGL values.
       web_gl_context: function (nodeHandle) {
@@ -2014,6 +2166,36 @@
         var fnName = name || "main";
         if (typeof instance.exports[fnName] !== "function") return null;
         return instance.exports[fnName]();
+      },
+      dispose: function () {
+        animations.forEach(function (state) {
+          state.stopped = true;
+          if (state.raf != null) cafFn(state.raf);
+          if (state.closure) { var ptr = state.closure; state.closure = 0; dropClosure(ptr); }
+        });
+        animations.clear();
+        domListeners.forEach(function (entry) {
+          try { entry.el.removeEventListener(entry.eventName, entry.listener); } catch (e) {}
+        });
+        domListeners = [];
+        timeouts.forEach(function (id) { try { clearTimeout(id); } catch (e) {} });
+        intervals.forEach(function (id) { try { clearInterval(id); } catch (e) {} });
+        timeouts.clear();
+        intervals.clear();
+        recordings.forEach(function (rec) {
+          try {
+            if (rec.recorder && rec.recorder.state !== "inactive") {
+              rec.recorder.onstop = null;
+              rec.recorder.ondataavailable = null;
+              rec.recorder.stop();
+            }
+            if (rec.stream && rec.stream.getTracks) rec.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+            if (rec.url && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(rec.url);
+          } catch (e) {}
+        });
+        recordings.clear();
+        websockets.forEach(function (ws) { try { ws.close(); } catch (e) {} });
+        websockets.clear();
       },
     };
   }

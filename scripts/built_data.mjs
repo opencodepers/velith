@@ -411,9 +411,9 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Animation studio",
       kind: "Live workbench",
       description:
-        "An animation studio built entirely in Velith: a fixed-step 1/60 s clock advances a spring cascade of up to 2,400 additive point-sprite shards; play, pause, speed, scrub, two camera path keys, colour and glow knobs and a shard count all flow into the Wasm program and change the scene every frame. The colour knob drives the proved fixed-point blend weight used for the dusk-to-dawn palette and camera lift, the Bezier fly-through bends with the camera keys, and a one-shot latch ignites the core at 1.8 s. It packs 6-float vertices (stride 24) from 11 static bases, calls six global trig functions per frame, uses one packed upload and one gl.POINTS draw, keeps full CSS resolution with an adaptive draw budget down to a 60% floor of 1,440, shows a live proof-state line, a generated proof block with its own velith prove capture, and buttons to copy the Velith source or open the running animation in the playground.",
-      sources: ["demos/studio.vel", "stdlib/timeline.vel", "stdlib/animproof.vel", "stdlib/mat4.vel"],
-      compilations: [wasmArtifact("studio")],
+        "An animation studio built entirely in Velith with three real scenes, each compiled to Wasm from its own source: sunset crystal (demos/studio.vel), cold night rain (demos/studio_rain.vel) and warm ember ring (demos/studio_ember.vel), switchable without reloading the page. A fixed-step 1/60 s clock advances a spring cascade of up to 2,400 additive point-sprite shards; play, pause, speed, scrub, two camera path keys, colour and glow knobs and a shard count all flow into the Wasm program and change the scene every frame. The colour knob drives the proved fixed-point blend weight used for the palette and camera lift, the Bezier fly-through bends with the camera keys, and a one-shot latch ignites the core at 1.8 s. The Record 8 s loop button captures 240 fixed-step frames at 30 fps through canvas.captureStream(0), requestFrame and MediaRecorder into a real WebM download at full canvas resolution with no watermark, progress, real file size and a clear error when the browser cannot record. It packs 6-float vertices (stride 24) from 11 static bases, calls six global trig functions per frame, uses one packed upload and one gl.POINTS draw, keeps full CSS resolution with an adaptive draw budget down to a 60% floor of 1,440, shows a live proof-state line, a generated proof block with its own velith prove capture, and buttons to copy the Velith source or open the running animation in the playground.",
+      sources: ["demos/studio.vel", "demos/studio_rain.vel", "demos/studio_ember.vel", "stdlib/timeline.vel", "stdlib/animproof.vel", "stdlib/mat4.vel"],
+      compilations: [wasmArtifact("studio"), wasmArtifact("studio_rain"), wasmArtifact("studio_ember")],
       features: [
         "built entirely in Velith",
         "up to 2,400 additive point-sprite shards",
@@ -423,6 +423,8 @@ export function buildBuiltData(root = defaultRoot) {
         "stateful EventLatch spark at 1.8 s",
         "colour blend weight from the proved fixed-point sampler",
         "glow knob and live shard count",
+        "three real Velith scenes switchable without a page reload",
+        "8 s 30 fps WebM recording with progress, real file size and unsupported-browser error",
         "copy Velith source and open in playground",
         "adaptive draw budget with 60% floor and full-resolution backing store",
         "generated proof block, live proof state and own velith prove capture",

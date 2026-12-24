@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Animation studio · Velith</title>
-  <meta name="description" content="Velith animation studio: a live workbench built in Velith with a fixed-step clock, spring cascade, camera path keys, colour blend weight and one-shot latch, with the generated proof status of the maths it runs on.">
+  <meta name="description" content="Velith animation studio: three live Velith scenes with a fixed-step clock, spring motion, camera path keys, colour blend weight and one-shot latch, live proof status, and an 8 s 30 fps WebM recorder driven by the same fixed-step clock.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <script>
     (function () {
@@ -30,7 +30,7 @@
 
   <header class="top Header" role="banner">
     <a class="brand Header-link" href="index.html" aria-label="Velith home">
-      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 34 34" aria-hidden="true">
         <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
         <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
       </svg>
@@ -58,27 +58,27 @@
         <li class="ActionListItem"><button type="button" class="rail-btn" id="st-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Reset</span></button></li>
       </ul></nav>
       <div class="rail-foot">
-        Drive the clock, scrub the 8 s loop, bend the two camera keys, move the colour and glow knobs and change the shard count. Every control changes the Velith scene.<br>
-        <a href="tide.html">Ember tide (v0.76.0)</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a><br>
+        Drive the clock, scrub the 8 s loop, bend the two camera keys, move the colour and glow knobs and change the shard count. Pick one of three Velith scenes and record the loop as a WebM file. Every control changes the Velith scene.<br>
+        <a href="tide.html">Ember tide (v0.77.0)</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a><br>
         <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.76.0</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.77.0</p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
-      <p class="lead">This page runs <code>studio.wasm</code>, built entirely in Velith from <code>demos/studio.vel</code>. A fixed-step 1/60 s clock advances a spring cascade of up to 2,400 point-sprite shards. Two camera keys bend a cubic Bezier fly-through, the colour knob drives the proved fixed-point blend weight, the glow knob shapes size and light, and a one-shot latch ignites the core at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if the measured frame time stays above 18.5 ms.</p>
-      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel source</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
+      <p class="lead">This page runs three real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain) and <code>demos/studio_ember.vel</code> (warm ember ring). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> download at the canvas backing resolution, with no watermark and no browser UI. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
         <section class="tool-card Box" aria-labelledby="st-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.76.0</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.77.0</span>
           </div>
           <div class="gl-stage anim-stage">
-            <canvas id="studio-canvas" aria-label="Animation studio: glowing shards in a spiral crystal field, rising with springs on a fixed-step clock, with a moving camera and an igniting core, drawn by Velith through WebGL"></canvas>
+            <canvas id="studio-canvas" aria-label="Animation studio: a live Velith scene of glowing point-sprite shards with a fixed-step clock, spring motion, a moving camera and an igniting core, drawn by Velith through WebGL"></canvas>
             <div class="gl-hud" aria-live="off">
               <span>frame <b id="st-ms">-- ms</b></span>
               <span><b id="st-fps">-- fps</b></span>
@@ -93,12 +93,20 @@
           </div>
           <div class="studio-controls">
             <div class="st-control st-wide">
+              <label for="st-scene">Scene <b id="st-scene-val">Sunset crystal</b></label>
+              <select class="st-select" id="st-scene" aria-label="Choose one of the three Velith studio scenes">
+                <option value="sunset">Sunset crystal</option>
+                <option value="rain">Cold night rain</option>
+                <option value="ember">Warm ember ring</option>
+              </select>
+            </div>
+            <div class="st-control st-wide">
               <label for="st-scrub">Scrub <b id="st-scrub-val">0.00 s / 8 s</b></label>
               <input class="anim-scrub" id="st-scrub" type="range" min="0" max="800" step="1" value="0" aria-label="Scrub clock time from 0 to 8 seconds">
             </div>
             <div class="st-control">
               <label for="st-colour">Colour <b id="st-colour-val">45%</b></label>
-              <input class="anim-scrub" id="st-colour" type="range" min="0" max="100" step="1" value="45" aria-label="Colour knob: dusk to dawn palette and fixed-point blend weight">
+              <input class="anim-scrub" id="st-colour" type="range" min="0" max="100" step="1" value="45" aria-label="Colour knob: palette mix and fixed-point blend weight">
             </div>
             <div class="st-control">
               <label for="st-glow">Glow <b id="st-glow-val">55%</b></label>
@@ -117,6 +125,12 @@
               <input class="anim-scrub" id="st-cam-b" type="range" min="0" max="100" step="1" value="70" aria-label="Camera path key B: second Bezier control height">
             </div>
           </div>
+          <div class="st-rec-row">
+            <button class="Button Button--primary Button--small" id="st-record" type="button">Record 8 s loop</button>
+            <progress class="st-progress" id="st-rec-progress" max="240" value="0" aria-label="Recording progress: frames captured of 240"></progress>
+            <span class="app-meta" id="st-rec-status" aria-live="polite">No recording yet. Choose a scene, then record the 8 s loop to a WebM file.</span>
+            <span class="app-meta">File size <b id="st-rec-size">0 B</b></span>
+          </div>
           <div class="anim-controls">
             <span class="app-meta" id="st-values" aria-live="off">blend -- · spring -- · step -- · glow -- · cam keys --</span>
             <div class="anim-switches">
@@ -124,10 +138,11 @@
               <button class="Button Button--secondary Button--small" id="st-open" type="button">Open in playground</button>
             </div>
             <span class="app-meta" id="st-share" aria-live="polite">Source: demos/studio.vel. Copy it or open it in the playground with the running animation preset.</span>
-            <span class="app-meta">The fixed-step clock, spring cascade, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
+            <span class="app-meta">The fixed-step clock, spring motion, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
           </div>
           <p id="st-status" class="label app-meta" aria-live="polite">Loading studio.wasm...</p>
-          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see: play and pause stop and start the clock; speed changes it to 0.5x, 1x or 2x; scrub seeks the 8 s loop; the colour knob crossfades dusk into dawn through the proved fixed-point blend weight; glow changes shard size and light; the two camera keys raise or lower the Bezier fly-through; shard count changes how many points are drawn.</p>
+          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
+          <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames into WebM at the full canvas backing resolution (for example 615x380 at 1440 px @ 1x or 1230x760 at 2x), with no watermark and no browser UI. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or WebM MediaRecorder support, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the file has no audio; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; the page does not offer MP4, GIF or server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut.</p>
         </section>
 
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
@@ -136,26 +151,29 @@
             <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
           </div>
           <ul class="app-notes">
-            <li><b>Velith computes:</b> the crystal bases, shaders and pixel sizes, fixed-step clock, spring jump, Bezier camera path, fixed-point blend weight, palette and light, event latch, every packed 6-float vertex, the single point-sprite draw call, all UI handlers and every readout. <code>std::timeline</code>, <code>std::mat4</code>, <code>std::animproof</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
-            <li><b>Fixed-step clock:</b> the 8 s loop uses <code>tl::fixed_clock_new(1/60)</code>, <code>fixed_clock_advance</code>, <code>fixed_clock_seek</code> and <code>fixed_clock_time_at</code>, so elapsed time advances in whole 1/60 s steps. Speed scales the delta before the fixed-step advance; pause stops advancing; scrub seeks the fixed clock.</li>
+            <li><b>Velith computes:</b> the scene bases, shaders and pixel sizes, fixed-step clock, spring jump, Bezier camera path, fixed-point blend weight, palette and light, event latch, every packed 6-float vertex, the single point-sprite draw call, the recording frame schedule and every readout. <code>std::timeline</code>, <code>std::mat4</code>, <code>std::animproof</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
+            <li><b>Three scenes:</b> <code>studio.vel</code> is the sunset crystal field, <code>studio_rain.vel</code> is cold night rain with thin falling blue shards and a slow high drift, and <code>studio_ember.vel</code> is a warm ember ring with a tight close orbit. Each scene has its own compiled <code>.wasm</code>, its own shader, bases, palette and camera path, and the same proved fixed-point clock, spring, blend-weight, sampler and latch functions.</li>
+            <li><b>Fixed-step clock:</b> the 8 s loop uses <code>tl::fixed_clock_new(1/60)</code>, <code>fixed_clock_advance</code>, <code>fixed_clock_seek</code> and <code>fixed_clock_time_at</code>, so elapsed time advances in whole 1/60 s steps. Recording advances the same clock by exactly two steps per captured frame (1/30 s) and never skips or repeats a frame index.</li>
             <li><b>Camera keys:</b> the eye rides <code>tl::bezier_vec3_eval(p0, p1, p2, p3, lt / 8)</code>. Key A and key B raise or lower the two control points; the colour knob also adds a proved fixed-point lift from <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code>.</li>
-            <li><b>Springs and latch:</b> every shard rises with <code>tl::spring</code> at a delay seeded by its position and lands by 1.25; <code>tl::latch_update_loop</code> watches the <code>spark</code> event at 1.8 s, records <code>fired_at</code>, stays on across loop wraps and warms the core. Reset clears it.</li>
-            <li><b>Full-resolution adaptive budget:</b> one 6-float vertex per shard (stride 24), 11 static bases, six global trig calls per frame, one packed upload and one point-sprite draw per frame. The backing store stays at full CSS resolution and at least 1x device pixel ratio. The draw count starts at the requested count (2,000 by default), cuts in 20% steps only when honest measured frame time stays over 18.5 ms, and never falls below 1,440 (60% of 2,400).</li>
+            <li><b>Springs and latch:</b> every shard uses <code>tl::spring</code> with a seeded delay and lands by 1.25; <code>tl::latch_update_loop</code> watches the <code>spark</code> event at 1.8 s, records <code>fired_at</code>, stays on across loop wraps and warms the core.</li>
+            <li><b>Recording host:</b> <code>demos/velith.js</code> (same file as <code>docs/velith.js</code>) owns the browser side: <code>record_start</code>, <code>record_frame</code>, <code>record_stop</code>, <code>record_bytes</code>, <code>record_state</code> and <code>record_error</code> wrap <code>captureStream(0)</code>, <code>requestFrame()</code>, <code>MediaRecorder</code> and a Blob download. The page code disposes the old Velith program before loading another scene, which stops its animation and removes its event listeners.</li>
+            <li><b>Full-resolution adaptive budget:</b> one 6-float vertex per shard (stride 24), 11 static bases, global trig per frame, one packed upload and one point-sprite draw per frame. The backing store stays at full CSS resolution and at least 1x device pixel ratio. The draw count starts at the requested count (2,000 by default), cuts in 20% steps only when honest measured frame time stays over 18.5 ms, and never falls below 1,440 (60% of 2,400).</li>
           </ul>
-          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
+          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all three scenes, records a WebM clip and checks it with ffprobe and pixel sampling, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
       </div>
 
       <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-api-title">How the studio scene is built in v0.76.0</span>
-          <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites</span>
+          <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.77.0</span>
+          <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM recorder</span>
         </div>
         <ul class="app-notes">
-          <li><b>Real sampler:</b> the colour knob is clamped by <code>tl::fixed_blend_weight(raw, 1000)</code>, which calls <code>ap::fixed_weight</code> in <code>stdlib/animproof.vel</code>; <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code> calls <code>ap::fixed_scalar_num</code>. Both the dusk-to-dawn palette and the camera lift use those values and are visible in the scene and HUD.</li>
+          <li><b>Real sampler:</b> the colour knob is clamped by <code>tl::fixed_blend_weight(raw, 1000)</code>, which calls <code>ap::fixed_weight</code> in <code>stdlib/animproof.vel</code>; <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code> calls <code>ap::fixed_scalar_num</code>. Both the palette and the camera lift use those values and are visible in each scene and the HUD.</li>
           <li><b>Proven integer core:</b> the theorems <code>fixed_scalar_lower_bound</code>, <code>fixed_scalar_upper_bound</code>, <code>fixed_scalar_concrete</code>, <code>fixed_weight_within_range</code> and <code>fixed_weight_concrete</code> are checked by the existing kernel over Nat inputs for the exact arithmetic in those two functions. Negative inputs, Int overflow and Float conversion/division rounding are tested, not proved.</li>
-          <li><b>Clock, spring and latch:</b> the fixed clock advances in whole steps and loops every 8 s; <code>tl::spring(clamp((t - seed) / 1.5, 0, 1.25))</code> scales each shard's height and size; <code>tl::event_strength(events, lt, 0.5)</code> adds a short flash and <code>tl::latch_update_loop</code> keeps the latch on until reset.</li>
-          <li><b>Adaptive draw budget and sharpness:</b> <code>demos/velith.js</code> always sizes the backing store to CSS pixels times device pixel ratio; it never shrinks the canvas. The shader draws one <code>gl.POINTS</code> vertex per shard with additive blending and a cheap diamond fade. The Wasm loop measures real frame deltas, cuts the drawn count in 20% steps only when the average stays above 18.5 ms, stops at 1,440 (60% of 2,400), and reports the honest drawn count and backing-store size. <code>tools/webgl-check.mjs</code> fails a page whose backing store is below 0.9x CSS pixels, below 1x DPR, or whose drawn count falls below 60% of capacity.</li>
+          <li><b>Clock, spring and latch:</b> the fixed clock advances in whole steps and loops every 8 s; <code>tl::spring(clamp((t - seed) / 1.5, 0, 1.25))</code> scales each shard's rise; <code>tl::event_strength(events, lt, 0.5)</code> adds a short flash and <code>tl::latch_update_loop</code> keeps the latch on until reset.</li>
+          <li><b>Recording:</b> the Velith frame loop checks the recording frame index against the real elapsed time, draws clock time k/30 s once, calls <code>web::record_frame(c)</code>, then advances the fixed clock by 1/30 s (two 1/60 s steps) and updates the progress bar, byte size and button text. After frame 239 it calls <code>web::record_stop(c, "studio-...-loop.webm")</code>; the host waits for the final MediaRecorder chunk, builds the Blob and clicks a download anchor. No recording library or server is used.</li>
+          <li><b>Adaptive draw budget and sharpness:</b> <code>demos/velith.js</code> always sizes the backing store to CSS pixels times device pixel ratio; it never shrinks the canvas. The shader draws one <code>gl.POINTS</code> vertex per shard with additive blending. The Wasm loop measures real frame deltas, cuts the drawn count in 20% steps only when the average stays above 18.5 ms, stops at 1,440 (60% of 2,400), and reports the honest drawn count and backing-store size. <code>tools/webgl-check.mjs</code> fails a page whose backing store is below 0.9x CSS pixels, below 1x DPR, or whose drawn count falls below 60% of capacity.</li>
         </ul>
         <pre class="code-block"><code>import std::timeline as tl
 // Fixed-step 1/60 s clock over the 8 s loop, advanced by speed-scaled deltas.
@@ -168,6 +186,9 @@ let eye = tl::bezier_vec3_eval(p0, p1, p2, p3, lt / 8.0)
 // Per-shard spring rise and one-shot spark latch at 1.8 s.
 let spr = tl::spring(st)
 latch = tl::latch_update_loop(latch, events, prev_t, t, true, 8.0)
+// Recording: draw clock time k/30 once, request one frame, advance two 1/60 steps.
+web::record_frame(c)
+clocks[0] = tl::fixed_clock_advance(clocks[0], 1.0 / 30.0)
 // One packed 6-float vertex list and one additive point-sprite draw.
 web::gl_upload_floats(ctx, res[5], packed)
 web::gl_blend_additive(ctx)
@@ -189,7 +210,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith animation studio · prose that runs</span>
-        <span><a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="studio.html">Animation studio</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
@@ -202,11 +223,21 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
     (function () {
       Velith.initTheme();
       var status = document.getElementById("st-status");
-      var initial = status.textContent;
       var share = document.getElementById("st-share");
-      var sourceText = null;
-      function fail(kind) {
-        status.textContent = kind === "load" ? "The animation studio did not load. Reload the page to try again." : "The animation studio stopped. Reload the page to try again.";
+      var sceneSelect = document.getElementById("st-scene");
+      var sceneVal = document.getElementById("st-scene-val");
+      var canvas = document.getElementById("studio-canvas");
+      var SCENES = {
+        sunset: { label: "Sunset crystal", wasm: "demos/studio.wasm", source: "demos/studio.vel" },
+        rain: { label: "Cold night rain", wasm: "demos/studio_rain.wasm", source: "demos/studio_rain.vel" },
+        ember: { label: "Warm ember ring", wasm: "demos/studio_ember.wasm", source: "demos/studio_ember.vel" }
+      };
+      var sourceCache = {};
+      var currentScene = "sunset";
+      var currentProgram = null;
+      var loadToken = 0;
+      function fail(kind, detail) {
+        status.textContent = (kind === "load" ? "The animation studio scene did not load. " : "The animation studio stopped. ") + (detail ? String(detail) + ". " : "") + "Reload the page or pick another scene to try again.";
         status.setAttribute("data-state", "error");
       }
       function b64url(text) {
@@ -215,18 +246,28 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       }
+      function currentSourcePath() {
+        var sc = SCENES[currentScene] || SCENES.sunset;
+        return sc.source;
+      }
       function loadSource() {
-        if (sourceText !== null) return Promise.resolve(sourceText);
-        return fetch("demos/studio.vel").then(function (res) {
+        var path = currentSourcePath();
+        if (sourceCache[path] !== undefined) return Promise.resolve(sourceCache[path]);
+        return fetch(path).then(function (res) {
           if (!res.ok) throw new Error("HTTP " + res.status);
           return res.text();
-        }).then(function (text) { sourceText = text; return text; });
+        }).then(function (text) { sourceCache[path] = text; return text; });
+      }
+      function setShareForScene(name) {
+        var sc = SCENES[name] || SCENES.sunset;
+        share.textContent = "Source: " + sc.source + ". Copy it or open it in the playground with the running animation preset.";
       }
       var copyBtn = document.getElementById("st-copy");
       var openBtn = document.getElementById("st-open");
       copyBtn.addEventListener("click", function () {
+        var path = currentSourcePath();
         loadSource().then(function (text) {
-          function ok() { share.textContent = "Copied demos/studio.vel (" + text.length + " characters) from the running page."; }
+          function ok() { share.textContent = "Copied " + path + " (" + text.length + " characters) for the selected scene."; }
           function fallback() {
             var ta = document.createElement("textarea");
             ta.value = text;
@@ -238,31 +279,66 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
             var done = false;
             try { done = document.execCommand("copy"); } catch (e) {}
             document.body.removeChild(ta);
-            share.textContent = done ? "Copied demos/studio.vel (" + text.length + " characters) from the running page." : "Copy was blocked by the browser; open in playground to get the source.";
+            share.textContent = done ? "Copied " + path + " (" + text.length + " characters) for the selected scene." : "Copy was blocked by the browser; open in playground to get the source.";
           }
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(ok, fallback);
           } else fallback();
-        }).catch(function () { share.textContent = "Could not load demos/studio.vel to copy. Reload and try again."; });
+        }).catch(function () { share.textContent = "Could not load " + path + " to copy. Reload and try again."; });
       });
       openBtn.addEventListener("click", function () {
+        var path = currentSourcePath();
         loadSource().then(function (text) {
           var url = "playground.html?source=" + encodeURIComponent(b64url(text)) + "&run=1";
-          share.textContent = "Opening demos/studio.vel in the playground with run=1.";
+          share.textContent = "Opening " + path + " in the playground with run=1.";
           window.open(url, "_blank", "noopener");
-        }).catch(function () { share.textContent = "Could not load demos/studio.vel to share. Reload and try again."; });
+        }).catch(function () { share.textContent = "Could not load " + path + " to share. Reload and try again."; });
       });
-      fetch("demos/studio.wasm")
-        .then(function (res) {
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          return res.arrayBuffer();
-        })
-        .then(function (bytes) {
-          var program = Velith.instantiate(bytes, null, { document: document });
-          program.run("main");
-          if (status.textContent === initial) status.textContent = "studio.wasm running · studio loop started by Velith";
-        })
-        .catch(function () { fail("load"); });
+      function loadScene(name, initial) {
+        if (!SCENES[name]) name = "sunset";
+        if (!initial && canvas.getAttribute("data-recording") === "1") {
+          sceneSelect.value = currentScene;
+          share.textContent = "Scene switching waits until the 8 s recording finishes.";
+          return;
+        }
+        var token = ++loadToken;
+        if (currentProgram && typeof currentProgram.dispose === "function") {
+          try { currentProgram.dispose(); } catch (e) {}
+        }
+        currentProgram = null;
+        currentScene = name;
+        sceneSelect.value = name;
+        sceneVal.textContent = SCENES[name].label;
+        setShareForScene(name);
+        if (window.history && history.replaceState) {
+          try { history.replaceState(null, "", "#" + name); } catch (e) {}
+        }
+        status.removeAttribute("data-state");
+        status.textContent = "Loading " + SCENES[name].wasm + "...";
+        fetch(SCENES[name].wasm)
+          .then(function (res) {
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            return res.arrayBuffer();
+          })
+          .then(function (bytes) {
+            if (token !== loadToken) return;
+            var program = Velith.instantiate(bytes, null, { document: document });
+            currentProgram = program;
+            program.run("main");
+            if (status.textContent.indexOf("Loading ") === 0) status.textContent = SCENES[name].wasm + " running · studio loop started by Velith";
+          })
+          .catch(function (err) {
+            if (token !== loadToken) return;
+            fail("load", err && err.message ? err.message : "");
+          });
+      }
+      sceneSelect.addEventListener("change", function () { loadScene(sceneSelect.value, false); });
+      var initial = "sunset";
+      try {
+        var h = String(location.hash || "").replace(/^#/, "");
+        if (SCENES[h]) initial = h;
+      } catch (e) {}
+      loadScene(initial, true);
     })();
   </script>
 </body>
