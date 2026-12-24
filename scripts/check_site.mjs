@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { buildBuiltData, builtDataJs } from "./built_data.mjs";
+import { buildProofData, proofDataJs } from "./build_proof_data.mjs";
 import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
 
 const docs = "docs";
@@ -17,6 +18,14 @@ const failures = [];
 let pages = 0;
 let redirects = 0;
 const STUB_NAMES = new Set(["calculator", "interest", "rps", "guess", "text", "collatz", "stats", "shapes", "alloc", "ledger", "train"].map((n) => n + ".html"));
+
+function existsSyncSafe(p) {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
 
 function ok(cond, file, message) {
   checks++;
@@ -455,6 +464,19 @@ const root = path.resolve(".");
 const builtDataSrc = fs.readFileSync(path.join(docs, "built-data.js"), "utf8");
 const freshBuiltData = builtDataJs(buildBuiltData(root));
 ok(builtDataSrc === freshBuiltData, "docs/built-data.js", "gallery data is stale; run node scripts/build_built.mjs");
+const proofDataSrc = fs.readFileSync(path.join(docs, "proof-data.js"), "utf8");
+ok(proofDataSrc === proofDataJs(buildProofData(root)), "docs/proof-data.js", "proof data is stale; run node scripts/build_proof_data.mjs");
+const studioHtml = fs.readFileSync(path.join(docs, "studio.html"), "utf8");
+ok(/<canvas id="studio-canvas"/.test(studioHtml), "docs/studio.html", "studio canvas missing");
+ok(/fetch\("demos\/studio\.wasm"\)/.test(studioHtml) && /Velith\.instantiate\(/.test(studioHtml), "docs/studio.html", "studio page does not load and run studio.wasm");
+ok(/data-proof-block="studio"/.test(studioHtml) && /<script src="proof-data\.js"><\/script>/.test(studioHtml) && /<script src="proof-render\.js"><\/script>/.test(studioHtml), "docs/studio.html", "studio proof block not wired to generated proof data");
+for (const id of ["st-play", "st-speed", "st-reset", "st-scrub", "st-colour", "st-glow", "st-count", "st-cam-a", "st-cam-b", "st-copy", "st-open", "st-proof-live"]) {
+  ok(studioHtml.includes(`id="${id}"`), "docs/studio.html", `missing studio control ${id}`);
+}
+ok(/href="tide\.html"/.test(studioHtml) && /href="motion\.html"/.test(studioHtml), "docs/studio.html", "studio rail has no links to the other GL demos");
+ok(existsSyncSafe(path.join(docs, "demos", "studio.wasm")), "docs/demos/studio.wasm", "studio wasm missing");
+ok(existsSyncSafe(path.join(docs, "demos", "studio.vel")), "docs/demos/studio.vel", "studio source copy missing");
+ok(/studioCapture/.test(proofDataSrc), "docs/proof-data.js", "studio prove capture missing");
 let builtData = null;
 try {
   builtData = JSON.parse(builtDataSrc.slice(builtDataSrc.indexOf("{"), builtDataSrc.lastIndexOf(";")));
@@ -950,9 +972,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.75.1 is the current compiler and docs release.
+// v0.76.0 is the current compiler and docs release.
 ok(SITE_RELEASE === "0.68.1", "scripts/check_site.mjs", "site release constant is not 0.68.1");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.75.1", "compiler/package.json", "compiler version must be 0.75.1 for this release");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.76.0", "compiler/package.json", "compiler version must be 0.76.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs do not mention site release 0.68.1");

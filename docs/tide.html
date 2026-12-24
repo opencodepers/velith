@@ -58,14 +58,14 @@
       </ul></nav>
       <div class="rail-foot">
         Watch the lantern tide rise, the camera orbit and the beacon latch ignite once at 2.4 s. Reset rewinds the clock and clears the latch.<br>
-        <a href="motion.html">Spiral motion (v0.75.1)</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">Demos</a><br>
+        <a href="motion.html">Spiral motion (v0.76.0)</a> · <a href="studio.html">Animation studio</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">Demos</a><br>
         <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Ember tide.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.75.1</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.76.0</p>
       <h1 class="display">A tide of lanterns, <em>on a proven clock.</em></h1>
       <p class="lead">This page runs <code>tide.wasm</code>, built entirely in Velith from <code>demos/tide.vel</code>. A spiral field of up to 1,800 glowing point-sprite lanterns rises in a spring cascade over a dark sea. The camera orbits on a curved path whose radius comes from the running fixed-point sampler in <code>std::timeline</code>, two timeline scenes crossfade dusk into dawn, and a stateful latch ignites the beacon once at 2.4 s and keeps it lit. The canvas renders at full CSS resolution (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px) and the adaptive draw budget starts at all 1,801 lanterns, cutting in 20% steps only down to a floor of 1,081 (60% of capacity) if the measured frame time stays above 18.5 ms.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel">tide.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/timeline.vel">stdlib/timeline.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/animproof.vel">stdlib/animproof.vel</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
@@ -74,7 +74,7 @@
         <section class="tool-card Box" aria-labelledby="ti-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="ti-title">Lantern tide on a curved camera orbit</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.75.1</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.76.0</span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="tide-canvas" aria-label="Ember tide: glowing lanterns rising in a spiral over a dark sea, with a beacon moon, drawn by Velith through WebGL"></canvas>
@@ -116,7 +116,7 @@
 
       <section class="tool-card Box gl-code" aria-labelledby="ti-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ti-api-title">How the tide scene is built in v0.75.1</span>
+          <span class="label Label Label--secondary" id="ti-api-title">How the tide scene is built in v0.76.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-point · spring · crossfade · latch · point sprites · adaptive budget</span>
         </div>
         <ul class="app-notes">

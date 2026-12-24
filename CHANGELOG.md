@@ -7,6 +7,24 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-24
+
+Animation studio: a usable, shareable workbench with its proof status on the page.
+
+### Added
+
+- **Animation studio page `docs/studio.html` built in Velith.** `demos/studio.vel` compiles to `docs/demos/studio.wasm` and is loaded by the page the same way as motion and tide. A fixed-step 1/60 s clock (`tl::fixed_clock_new(1/60)`, `fixed_clock_advance`, `fixed_clock_seek`, `fixed_clock_time_at`) loops an 8 s scene; up to 2,400 additive point-sprite shards rise in a spring cascade (`tl::spring`) over a spiral crystal field. Every frame Velith packs 6-float vertices (center xyz, size, glow, tint; stride 24) from 11 static bases, calls six global trig functions, uploads one packed list and issues one `gl.POINTS` draw.
+- **Real controls, all wired into Velith through `web::`.** Play/pause, speed cycle 0.5x/1x/2x, scrub over the 8 s loop, camera key A and key B (cubic Bezier control heights through `tl::bezier_vec3_eval`), colour knob (dusk-to-dawn palette and camera lift through the proved `tl::fixed_blend_weight(raw, 1000)` and `tl::fixed_scalar_sample(0, 10, w, 1000)`), glow knob (size and light), and shard count 1,440 to 2,400. Reset rewinds the clock and clears the latch. Every control changes the rendered scene or readout; no dead buttons.
+- **Live, honest proof state and generated proof block.** `st-proof-live` states the current frame's fixed-step clock step and time, fixed blend weight in 0..1000, spring landed count, latch state, and the truthful not-covered line (Float rounding, camera path shape and WebGL pixels are only tested). The "What is proven here" block is rendered from `docs/proof-data.js` and uses a new `studioCapture` from `node compiler/src/cli.ts prove stdlib/animproof.vel demos/studio.vel` (28 theorems, 203 steps); the studio promises cover clock monotonic, fixed-duration cap, fixed sampler bounds, spring end, blend weight, latch once and sample split. `scripts/build_proof_data.mjs` now exports `buildProofData` and `proofDataJs` and strips per-run timings so output is reproducible; `scripts/check_site.mjs` regenerates the data and fails if `docs/proof-data.js` is stale.
+- **Share actions.** "Copy Velith source" fetches and copies the real `demos/studio.vel` (clipboard with textarea fallback); "Open in playground" opens `playground.html?source=<base64url>&run=1` with the running source and preset.
+- **Sharing assets.** Real full-page screenshots committed at `docs/assets/studio-1440.png` and `docs/assets/studio-390.png` (written by the browser harness at 1440 and 390 px). No looping clip: no headless video recorder was already available in the repo.
+- **Harness and guard.** `tools/webgl-check.mjs` adds `studio.html` to the page list (1440 and 390 px, page assertions, sharpness floor, adaptive draw floor, proof block, live proof state, no overflow), a full `studioTest` at 1440 px that compares pixels and labels for play/pause, scrub, latch at 1.8 s, colour, glow, count, camera keys A and B, speed cycle, copy and open-in-playground, and adds `studio.html` to `fpsGuard` at both widths. Self-test feeds deliberately wrong studio values and requires FAIL.
+- **Wiring.** Rail links on index, built, motion and tide; index feature card; built-data entry (34 entries at 0.76.0); README, CHANGELOG, PROGRESS, TASKS; spec chapter 44 section 44.10 and chapter 42 section 42.16 plus mirrors; DECISIONS D-0155 to D-0157; `compiler/tests/v076.test.ts`; docs counts updated; version 0.76.0 across compiler, editor package, installers, docs and harness.
+
+### Measured
+
+- **Frame budget unchanged and sharp.** The studio canvas stays at full CSS resolution with no downscale (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px in the headless check). Adaptive draw budget starts at the requested count (2,000 by default), ignores 120 warmup frames, needs 24 sustained slow frames above 18.5 ms before a 20% cut, and floors at 1,440 of 2,400 (60%). Before studio there was no studio page to measure; after, final harness studio 1440 px and 390 px 16.67 ms / 60 fps rAF, with motion still 10,000 / 10,000 at 16.67 ms / 60 fps and tide at 16.67 ms / 60 fps at both widths. Software SwiftShader frame times on one machine are not hardware GPU speed.
+
 ## [0.75.1] - 2026-12-24
 
 Motion cost cut at full resolution and a deterministic chat-log budget test.

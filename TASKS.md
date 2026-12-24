@@ -2,6 +2,16 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.76.0 Animation studio (2026-12-24)
+
+- [x] Build `demos/studio.vel` -> `docs/demos/studio.wasm`: fixed-step 1/60 s clock, spring cascade, Bezier camera path, fixed-point blend weight, one-shot latch at 1.8 s, point sprites, adaptive floor 1,440 of 2,400, live proof-state line and all controls wired through `web::`.
+- [x] Build `docs/studio.html` in Primer + rail design: one screen, no sideways scroll at 390 and 1440 px, play/pause, speed, scrub, two camera keys, colour, glow, shard count, live proof state, generated proof block, copy source and open in playground.
+- [x] Generate proof data with `studioCapture` (28 theorems, 203 steps), add `studio` to the animproof promises it uses, export `buildProofData`/`proofDataJs`, strip per-run timings and make `check_site.mjs` fail when `docs/proof-data.js` is stale.
+- [x] Add studio to `tools/webgl-check.mjs`: page checks at 1440/390, full controls/pause/scrub/latch/share test, sharpness floor, 60% draw floor, 50 fps rAF guard at both widths, self-test and full-page screenshots in `tools/screenshots/` and `docs/assets/`.
+- [x] Wire rail links, index feature, built-data entry, README, CHANGELOG, PROGRESS, spec 44.10 + 42.16 + mirrors, DECISIONS D-0155 to D-0157, `compiler/tests/v076.test.ts`, docs counts and version 0.76.0.
+- [x] Run the full gate: node --test, tsc --noEmit, fmt --check, lint, check_site.mjs, webgl-check including studio at 1440 and 390 px, every script suite; view screenshots at both widths.
+- [ ] Release v0.76.0: PR, merge, tag, release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, its wasm and proof data, and `start.html` shows v0.76.0.
+
 ## Release v0.75.1 Motion cost cut and deterministic budget test (2026-12-24)
 
 - [x] Cut motion cost without changing resolution or the 60% floor: 6-float preallocated vertices (stride 24), 11 static bases, six global trig calls per frame, unused X rotation and per-shard shape rotation removed, 0.60 point-size scale with 24 px cap and 0.60 base-size factor, vertex-folded colour and single diamond fade (`v_color * f * (0.35 + 0.65 * f)`) with no discard, real HUD CPU readout (1-2 ms).
