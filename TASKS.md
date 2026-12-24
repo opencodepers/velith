@@ -2,6 +2,16 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.78.2 Accent, staged showcases, shared grid and faster hero (2026-12-24, docs site)
+
+- [x] Add one accent colour, Hot Pink `#FF5C9A`, once per screen: hero wordmark period, section numbers, staged "The detail" labels and the inner-page kicker rule; keep the rest chrome and add the colour to the palette allowlist and checks.
+- [x] Stage the showcase and Lab annex like a black stage: three real studio WebM loops plus Ember tide on black at scale with real captions, real craft details, real mid-frame posters and on-screen-only loading; eleven Lab panels with real source-line and Wasm-byte plates and per-demo craft cases.
+- [x] Make the grid real: same side gutter, column gap, 1480 px maximum and 8 px baseline across home sections and the shared inner tool pages, with faint 12-column guides; keep Primer for controls.
+- [x] Cut hero cost and measure it: DPR cap 1 / floor 0.42, one light, antialias and tone mapping off, lighter geometry, unlit floor, one gradient layer, no ghost blur, off-screen pause; measure 48-60 fps at 1440 px in the streamed preview browser (was 19-21 fps).
+- [x] Give the phone its own composition: real 780x1688 tall render `docs/assets/hero-sculpture-390.webp` delivered through `<picture>` for 820 px and below.
+- [x] Update `scripts/check_site.mjs`, spec 45 + mirror, spec 40 note, spec index, README, design-system, PROGRESS, DECISIONS D-0165 and CHANGELOG for site release v0.78.2; keep `check_demos` green.
+- [x] Release v0.78.2: merge the docs-site PR, confirm GitHub Pages serves it, and check live home screenshots at 1440, 1024 and 390 px.
+
 ## Release v0.78.1 Immersive front page (2026-12-24, docs site)
 
 - [x] Rebuild `docs/index.html` as nine sections from the immersive brief: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started, final CTA, with the black-chrome palette and self-hosted Space Grotesk, Inter and JetBrains Mono.

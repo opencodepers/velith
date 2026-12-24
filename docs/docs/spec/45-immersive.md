@@ -1,9 +1,12 @@
-# 45. Immersive front page — Beyond the Syntax (v0.78.1, documentation-site release)
+# 45. Immersive front page — Beyond the Syntax (v0.78.2, documentation-site release)
 
-Status: implemented in the **documentation-site release v0.78.1** as
+Status: implemented in the **documentation-site release v0.78.2** as
 `docs/spec/45-immersive.md`. The compiler package stays `0.78.0`; the site
 release only replaces the public front page and restyles the inner pages.
 The Primer baseline from v0.68.1 (spec 40) stays in place on every inner page.
+v0.78.1 shipped the first version of this page; v0.78.2 adds one accent
+colour, staged black showcases, one shared grid, a cheaper hero and a phone
+composition of its own.
 
 ## 45.1 Brief and scope
 
@@ -22,6 +25,10 @@ The language, compiler and demos are not touched.
 | Dark Steel | `#292D34` | rules, controls, scrollbar thumb |
 | Titanium | `#B9BEC8` | secondary copy, labels, hairlines |
 | Ice White | `#F1F3F7` | display type, primary actions |
+| Hot Pink accent | `#FF5C9A` | one accent per screen: the hero period, each section number, each "The detail" label and the inner-page kicker rule |
+
+The rest of the page stays chrome. The accent never fills a panel, a button
+or a heading; it marks one small thing at a time.
 
 Display type is Space Grotesk, body type is Inter and code is JetBrains Mono.
 All three are self-hosted with variable WOFF2 files under
@@ -38,13 +45,13 @@ The page has nine sections in brief order:
 
 | # | id | Content |
 | --- | --- | --- |
-| 01 | `top` | full-screen hero: 3D metal sculpture, VELITH wordmark, "Beyond the Syntax", actions, scroll hint |
+| 01 | `top` | full-screen hero: 3D metal sculpture, VELITH wordmark with a hot-pink period, "Beyond the Syntax", actions, scroll hint |
 | 02 | `philosophy` | "Built for what comes next." — performance, expressiveness, versatility |
 | 03 | `language` | "A new way to think about code." — code window with tabs, highlighting, copy and run |
 | 04 | `architecture` | "Engineered from the inside out." — compiler, types, C, Wasm, runtime, proofs |
 | 05 | `ecosystem` | "More than a language." — real pages, tools and packages |
-| 06 | `playground` | "Experience the language." — real compiler in the browser |
-| 07 | `showcase` | "Built with Velith." — real apps, real screenshots, source links |
+| 06 | `playground` | "Experience the language." — real compiler in the browser, followed by the staged Lab annex |
+| 07 | `showcase` | "Built with Velith." — Velith Sheets, four black stages (three real studio loops and Ember tide) with captions and craft details, and the chat app |
 | 08 | `start` | "Your next project starts here." — install, create, run, docs |
 | 09 | `next` | "The next chapter is yours to write." — final actions and footer |
 
@@ -54,18 +61,32 @@ The footer statement is "Velith — The language of what's next."
 
 Desktop renders a Three.js 0.170.0 scene from the vendored
 `docs/vendor/three.module.min.js` (MIT licence in `LICENSE.three`). It is a
-lit chrome halo, a graphite monolith, a plinth and slabs over a dark floor.
+chrome halo, a graphite monolith, a plinth and slabs over a dark floor.
+
 The scene responds to pointer and scroll. The chrome halo and inlay reflect a
-six-face canvas cube map through Phong materials; the floor, plinth and slabs
-are Phong and the light bars are unlit, so no PBR pass is used. The pixel
-ratio starts at up to 1.5, drops in 20% steps to a 0.55 floor when the average
-frame exceeds 26 ms, and never goes lower. The loop stops
-when the hero is off-screen or the tab is hidden, and a lost WebGL context
+six-face canvas cube map through Phong materials; the plinth and slabs are
+Phong and the floor and light bars are unlit, so no PBR pass is used. The
+scene is deliberately cheap: one directional light (no hemisphere or rim
+light), no antialiasing, no tone mapping (the page has no post-processing
+passes), a 22 × 84 torus for the halo, a 10 × 56 torus for the second ring, a
+28-segment plinth, four slabs (no ceiling slab) and 120 dust points.
+
+The pixel ratio starts at up to 1 and drops by 25% steps to a 0.42 floor when
+a 12-frame window averages over 23.5 ms. The loop stops when the hero is
+off-screen or the tab is hidden, resumes on return, and a lost WebGL context
 falls back to the still image.
 
 Phones and narrow screens (<= 820 px), coarse pointers, reduced-motion users
-and failed WebGL get `docs/assets/hero-sculpture.webp`, a still render of
-the same sculpture. The still is the only hero image loaded on a phone.
+and failed WebGL get a still render of the same sculpture. Desktop uses
+`docs/assets/hero-sculpture.webp`. At 820 px and below a `<picture>` source
+delivers `docs/assets/hero-sculpture-390.webp`, a real 780 × 1688 render of
+the same scene from a tall camera: the halo sits in the upper half and the
+wordmark overlays the dark lower half. It is a composed phone frame, not a
+crop of the desktop image, and it is the only hero image loaded on a phone.
+
+The full-screen shade over the hero is one gradient layer and the ghost hero
+button has no backdrop blur; both choices cut compositing cost over the live
+canvas.
 
 ## 45.5 Motion and accessibility
 
@@ -74,6 +95,11 @@ MIT licence in `LICENSE.lenis`) only when Lenis exists and the user does not
 prefer reduced motion. The same guard disables reveals, the custom cursor
 and magnetic pointer effects, and `home.css` turns off transitions and
 animations under `@media (prefers-reduced-motion:reduce)`.
+
+The staged studio clips use `<video muted loop playsinline preload="none">`
+with a poster frame and `data-src`. `home-core.js` sets the source, plays a
+clip only while it is near the viewport and pauses it when it leaves; with
+reduced motion it never starts, so the poster stays.
 
 Keyboard users get a skip link to `#main`, a visible `:focus-visible` ring on
 every control, real buttons with `type`, alt text on every content image and
@@ -102,6 +128,13 @@ keeps its real `demos/<name>.wasm` and `demos/<name>.vel` pair, the old
 `home-core.js` opens the annex and selects that panel before calling
 `Velith.boot()`.
 
+Lab panels now sit on a black stage at scale. Each panel opens with a
+`lab-plate` caption: the stage number and demo name, plus the real
+`demos/<name>.vel` line count and Wasm byte size. A "The detail" paragraph
+states the craft in that demo. The stage fills the panel width, the output is
+set large, and the code plate sits below it. The demo controls, the 11
+buttons, the 11 forms and their Wasm files do not change.
+
 ## 45.7 Inner pages
 
 Every existing inner page keeps its Primer stylesheets, header, theme control
@@ -111,22 +144,54 @@ tokens, flat plates, sharp buttons, dark code blocks, numbered rails and
 editorial art-page blocks. The home page deliberately shares none of Primer's
 CSS, so its look does not depend on Primer overrides.
 
-## 45.8 Verification and guards
+v0.78.2 makes the grid shared. Home and the 37 shared inner tool pages use
+the same side gutter (`--gutter` / `--vel-gutter`, 20 px to 64 px), column
+gap (`--col-gap` / `--vel-col-gap`, 16 px to 32 px), 1480 px maximum, 8 px
+baseline and 64 px top bar height; tool pages use 48 px top and 80 px bottom
+spacing. Home sections also show faint 12-column guides. The hot-pink accent
+appears on inner pages as the short rule before the kicker. Primer remains
+the control layer on inner pages.
+
+## 45.8 Showcase stages
+
+Section 07 stages real work on black at scale. The three studio scenes use
+the committed WebM loops `assets/studio-sunset-loop.webm`,
+`assets/studio-rain-loop.webm` and `assets/studio-ember-loop.webm` (VP9,
+240 fixed-step frames, 615 × 380 px, 8 s). Their posters
+`assets/stage-sunset-poster.webp`, `stage-rain-poster.webp` and
+`stage-ember-poster.webp` are frames extracted from those same WebM files at
+4 s (the first frame is black by design). The Ember tide stage uses the real
+`assets/showcase-tide.webp` render.
+
+Each stage has a caption that says what the scene is, a "The detail" case
+built from real numbers (frame count, byte size, proved fixed-point sampler)
+and a tiny scale line. The real numbers shown are 240 frames at 30 fps,
+615 × 380 px, 1,062,140 bytes for Sunset crystal, 1,831,181 bytes for Cold
+night rain and 791,188 bytes for Warm ember ring. No number is invented.
+
+## 45.9 Verification and guards
 
 `scripts/check_site.mjs` treats `index.html` as its own page type: nine
 sections in order, the required copy, hero actions, real compiler wiring,
-still-poster fallback, reduced-motion guards, palette allowlist, self-hosted
-fonts, accessible controls and images, eleven Lab panels with present Wasm
-and source files, and `home-data.js` sources byte-matched against the
-repository files. It also requires the palette values and self-hosted fonts
-in `home.css`, the frontage assets and licences, and this spec with its
-mirror, and pins the site release constant to `0.78.1`.
+still-poster fallback (desktop and 390 px phone source), reduced-motion
+guards, palette allowlist with Hot Pink `#FF5C9A`, self-hosted fonts,
+accessible controls and images, four showcase stages, eleven Lab panels with
+present Wasm and source files, real Lab plates and craft cases, and
+`home-data.js` sources byte-matched against the repository files. It also
+requires the palette values, grid tokens and self-hosted fonts in `home.css`,
+the frontage assets and licences, this spec with its mirror, and pins the site
+release constant to `0.78.2`.
 
 Browser checks at 1440, 1024 and 390 px confirm the hero renders live on
-desktop, the poster shows on a phone, no page scrolls sideways, the real
+desktop, the phone poster shows on a phone, no page scrolls sideways, the real
 playground compiles and runs the repository examples, code tabs/copy, the
-architecture layers, the mobile menu and the Lab demos work with no console
-errors. The hero canvas reveals on desktop with `is-on` and opacity 1 while the
-poster is removed. In the streamed preview browser the hero settles at a 0.55
-pixel ratio and about 21 fps at 1440 px; a hardware-GPU measure at full pixel
-ratio was not available in this environment.
+architecture layers, the mobile menu, the staged clips and the Lab demos work
+with no console errors. The hero canvas reveals on desktop with `is-on` and
+opacity 1 while the poster is removed. With the hero scrolled off screen the
+loop reports paused and resumes at the top.
+
+Measured in the same streamed preview browser at 1440 px: v0.78.1 ran 19–21 fps
+at pixel ratio 0.55; v0.78.2 runs 48–60 fps at pixel ratio 0.5625 (60 fps on
+seven of eight 1.7 s samples, 48 fps on the first after load) and does not
+drop to the 0.42 floor. A hardware-GPU measure at pixel ratio 1 was not
+available in this environment.

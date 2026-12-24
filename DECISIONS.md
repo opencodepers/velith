@@ -4906,3 +4906,37 @@ During the 8 s recording the host runtime keeps 100 frames from the recorded Web
 ## D-0164: Immersive front page is static, self-hosted and independent of Primer (site v0.78.1)
 
 The v0.78.1 documentation-site release replaces `docs/index.html` with the "Beyond the Syntax" front page (spec 45) while keeping the Primer inner pages from v0.68.1 and all v0.78.0 studio share-pack pages. It stays a static GitHub Pages site with no build step: `home.css` and plain ES modules carry the page, self-hosted Three.js 0.170.0 and Lenis 1.1.18 are vendored with their licences, and Space Grotesk, Inter and JetBrains Mono replace the old font files. The home page loads no Primer CSS so its black-chrome look cannot drift with Primer overrides; inner pages load Primer and the new "VELITH FRONTAGE" CHROME layer in `docs/style.css`. The hero uses a still WebP on phones, coarse pointers and reduced motion, and the real compiler (`playground-compiler.js` through `VelithPlayground.compileProject` and `Velith.instantiate`) powers the playground; the eleven Lab demos stay reachable in the annex and through their old `index.html#<name>` links, and the footer links every existing page including the studio gallery. The compiler stays v0.78.0.
+
+## D-0165: Hot pink accent, staged black scenes and one shared grid (site v0.78.2)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/45-immersive.md`.
+
+- **One accent: Hot Pink `#FF5C9A`.** The references suggest lavender, olive or
+  hot pink. On the black-chrome site, hot pink gives the strongest signal with
+  the least ink and ties to the black-stage reference. It runs once per screen:
+  the hero period, the section number, each staged "The detail" label and the
+  inner-page kicker rule. Everything else stays Void Black, Graphite, Steel,
+  Titanium and Ice White.
+- **Showcase and Lab are stages, not cards.** Real studio scenes play from the
+  committed WebM loops, with mid-frame WebP posters extracted from those same
+  files (the first frame is black by design, so frame 4 s is used). Captions
+  say what each scene is; craft cases use only real numbers (240 frames,
+  615 x 380 px, 1,062,140 / 1,831,181 / 791,188 bytes, real source lines and
+  Wasm byte sizes). Clips load only while on screen, and reduced motion keeps
+  the poster.
+- **One grid contract.** Home and shared inner tool pages use the same
+  20-64 px side gutter, 16-32 px column gap, 1480 px maximum and 8 px baseline.
+  Home sections carry faint 12-column guides. Primer stays the control layer
+  on inner pages; no page loses its route or theme control.
+- **Hero cost first, measurement on the same browser.** v0.78.1 measured
+  19-21 fps at 1440 px at pixel ratio 0.55 in the streamed preview browser.
+  v0.78.2 caps pixel ratio at 1, steps to a 0.42 floor on a 12-frame 23.5 ms
+  budget, keeps one directional light, drops antialias and ACES tone mapping
+  (there were no post-processing passes), cuts torus/plinth/dust geometry,
+  uses an unlit floor and one gradient layer, removes the ghost-button blur
+  and pauses off screen. Measured 48-60 fps at pixel ratio 0.5625 in the same
+  browser. A hardware-GPU measure at pixel ratio 1 remains unclaimed.
+- **Phone poster is composed, not cropped.** `hero-sculpture-390.webp`
+  (780 x 1688, 8,056 bytes) is a real render of the same scene from a tall
+  camera, selected through `<picture>` at 820 px and below.
+
