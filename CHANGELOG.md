@@ -7,6 +7,28 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.76.1] - 2026-12-24
+
+Documentation-site release: the public front page becomes "Beyond the Syntax".
+
+### Added
+
+- **Immersive front page `docs/index.html`.** One scroll with nine sections: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started and final CTA, in the black-chrome palette (Void Black `#08090B`, Graphite `#17191E`, Dark Steel `#292D34`, Titanium `#B9BEC8`, Ice White `#F1F3F7`), with self-hosted Space Grotesk, Inter and JetBrains Mono. No Primer CSS, no CDN, no build step.
+- **3D metallic hero.** Self-hosted Three.js 0.170.0 (`docs/vendor/three.module.min.js`, `LICENSE.three`) renders the chrome halo, monolith, plinth and slabs with pointer and scroll response, a capped pixel ratio, adaptive resolution, off-screen/tab-hidden pause and WebGL-loss fallback. Phones, coarse pointers and reduced-motion users get the still poster `docs/assets/hero-sculpture.webp`.
+- **Home behaviour scripts.** `home-core.js` (code highlighting, tabs, copy, architecture layers, custom cursor, reveals, Lenis 1.1.18 smooth scroll under `docs/vendor/lenis.min.js`, menu, Lab boot), `home-pg.js` (real compiler playground), `home-hero.js` (hero scene), `home-data.js` (real repository sources) and `home.css`.
+- **Real playground and preserved Lab.** The playground lazy-loads `playground-compiler.js`, compiles `main.vel` with `VelithPlayground.compileProject` and runs the Wasm with `Velith.instantiate`. The eleven earlier Lab Wasm demos remain inside `<details class="lab-annex" id="lab">`; old `<name>.html` redirect stubs still land on `index.html#<name>`.
+- **New art.** `docs/assets/hero-sculpture.webp` and cache-busted showcase screenshots `showcase-sheets.webp`, `showcase-studio.webp`, `showcase-tide.webp`.
+- **Spec 45.** `docs/spec/45-immersive.md` with its mirror, spec index entries, README link and site checks.
+
+### Changed
+
+- **Inner pages keep Primer from v0.68.1.** Every existing page, header, theme control and route stays; `docs/style.css` gains the "VELITH FRONTAGE" CHROME layer (new type, palette mapped to Primer tokens, flat plates, sharp controls, dark code blocks, numbered rails, art-page layouts, custom scrollbars and focus rings). The old Bodoni/Instrument/IBM font files are replaced by the self-hosted Space Grotesk, Inter and JetBrains Mono files and their OFL texts.
+- **Site checks.** `scripts/check_site.mjs` now pins site release `0.76.1`, treats `index.html` as its own page type (nine sections, copy, real compiler wiring, still fallback, reduced motion, palette, fonts, alt text, eleven Lab panels, byte-matched code sources), and checks the new assets, licences and spec mirror.
+
+### Measured
+
+- Hero at 1440 px on the test machine: 60 fps after replacing the PBR floor/slabs with lighter materials, moving the grain out of a fixed overlay and adding adaptive pixel ratio. Playground: `examples/playground/errors.vel` compiled in 23 ms and ran in 1 ms at 5 lines / 7,226 B Wasm; `examples/hello.vel` compiled in 12 ms and printed `Hello, Velith!`.
+
 ## [0.76.0] - 2026-12-24
 
 Animation studio: a usable, shareable workbench with its proof status on the page.

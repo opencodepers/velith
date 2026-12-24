@@ -1172,7 +1172,7 @@ function load(name) {
   const indexHtml = readFileSync(join(root, "docs", "index.html"), "utf8");
   assert.ok(indexHtml.includes('href="sheets.html"'), "index links Velith Sheets");
   checks++;
-  assert.ok(indexHtml.includes('class="rail-feature"') || indexHtml.includes('class="rail-feature'), "index rail features Velith Sheets");
+  assert.ok(indexHtml.includes('id="showcase"') && indexHtml.includes('Velith Sheets'), "home showcase features Velith Sheets");
   checks++;
   assert.ok(readFileSync(join(root, "docs", "playground.html"), "utf8").includes('href="sheets.html"'), "playground links Velith Sheets");
   checks++;
@@ -1281,7 +1281,7 @@ function load(name) {
 // v0.21 Learn tutorial, benchmarks and index links.
 {
   const idx = readFileSync(join(root, "docs", "index.html"), "utf8");
-  for (const needle of ['href="learn.html"', 'href="benchmarks.html"', "Start here", "Learn Velith", "Benchmarks"]) {
+  for (const needle of ['href="learn.html"', 'href="benchmarks.html"', "Start guide", "Learn Velith", "Benchmarks"]) {
     assert.ok(idx.includes(needle), `index features ${needle}`);
     checks++;
   }
@@ -1681,6 +1681,10 @@ for (const name of pages) {
 const index = readFileSync(join(root, "docs", "index.html"), "utf8");
 const css = readFileSync(join(root, "docs", "style.css"), "utf8");
 const loader = readFileSync(join(root, "docs", "velith.js"), "utf8");
+const homeCore = readFileSync(join(root, "docs", "home-core.js"), "utf8");
+const labStart = index.indexOf('<details class="lab-annex"');
+const labEnd = index.indexOf('<section class="section" id="showcase"');
+const labHtml = labStart >= 0 && labEnd > labStart ? index.slice(labStart, labEnd) : index;
 
 check((index.match(/class="panel/g) || []).length, 11, "index has 11 demo panels");
 check((index.match(/data-demo="/g) || []).length, 22, "index has 11 rail buttons and 11 panels");
@@ -1709,7 +1713,7 @@ for (const name of pages) {
 
 // Accessible controls: every visible input and select has an id, a label, and an error slot link.
 {
-  const controls = [...index.matchAll(/<(input|select)\b[^>]*>/g)].map((m) => m[0]);
+  const controls = [...labHtml.matchAll(/<(input|select)\b[^>]*>/g)].map((m) => m[0]);
   let visible = 0;
   for (const tag of controls) {
     if (tag.includes('type="hidden"')) continue;
@@ -1718,34 +1722,34 @@ for (const name of pages) {
     assert.ok(id, `control has id: ${tag}`);
     assert.ok(tag.includes("data-arg"), `control has data-arg: ${tag}`);
     assert.ok(tag.includes("data-type="), `control has data-type: ${tag}`);
-    assert.ok(index.includes(`<label for="${id[1]}">`), `label for ${id[1]}`);
+    assert.ok(labHtml.includes(`<label for="${id[1]}">`), `label for ${id[1]}`);
     checks += 4;
     if (tag.startsWith("<input")) {
       assert.ok(tag.includes(`aria-describedby="${id[1]}-err"`), `error link for ${id[1]}`);
-      assert.ok(index.includes(`<span class="err" id="${id[1]}-err" data-err></span>`), `error slot for ${id[1]}`);
+      assert.ok(labHtml.includes(`<span class="err" id="${id[1]}-err" data-err></span>`), `error slot for ${id[1]}`);
       checks += 2;
     }
   }
   check(visible, 17, "visible form controls count");
-  assert.ok(index.includes('data-type="Seed"'), "rps has a hidden Seed argument");
+  assert.ok(labHtml.includes('data-type="Seed"'), "rps has a hidden Seed argument");
   checks++;
-  assert.ok(index.includes('type="hidden" data-arg data-type="Seed"'), "Seed input is hidden and typed");
+  assert.ok(labHtml.includes('type="hidden" data-arg data-type="Seed"'), "Seed input is hidden and typed");
   checks++;
-  assert.ok(index.includes("data-fn=\"calc\"") && index.includes("data-fn=\"play\"") && index.includes("data-fn=\"collatz\""), "forms carry their Velith function names");
+  assert.ok(labHtml.includes("data-fn=\"calc\"") && labHtml.includes("data-fn=\"play\"") && labHtml.includes("data-fn=\"collatz\""), "forms carry their Velith function names");
   checks++;
-  assert.ok(index.includes('aria-label="Switch to light theme"'), "theme switch has an aria label");
+  assert.ok(index.includes('id="menuBtn"') && index.includes('aria-controls="mobileMenu"') && index.includes('aria-expanded="false"'), "home menu button has accessible state");
   checks++;
   assert.ok(index.includes('class="skip" href="#main"'), "skip link exists");
   checks++;
-  assert.ok(index.includes('M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z'), "top bar carries the Velith mark");
+  assert.ok(index.includes('M2.5 3h4.7L12 12.2 16.8 3h4.7L14 21h-4z'), "top bar carries the Velith mark");
   checks++;
-  assert.ok(index.includes("Velith.boot()"), "index boots the loader");
+  assert.ok(homeCore.includes("Velith.boot()"), "home-core boots the Lab loader");
   checks++;
   assert.ok(index.includes("data-trainer"), "train panel is a live trainer");
   checks++;
   assert.ok(index.includes("data-train-stop") && index.includes("data-train-iter"), "train panel has Stop and iteration count");
   checks++;
-  assert.ok(index.includes("velith-theme"), "index reads the saved theme");
+  assert.ok(homeCore.includes('getElementById("lab")') && index.includes('id="lab"'), "Lab annex is wired in home-core");
   checks++;
   assert.ok(index.includes('href="design-system.html"'), "index links the design system");
   checks++;
@@ -1989,7 +1993,7 @@ for (const needle of [
     checks++;
   }
   const indexStart = readFileSync(join(root, "docs", "index.html"), "utf8");
-  assert.ok(/href="start\.html">Start<\/a>\s*<a class="pill-btn wide-only" href="learn\.html">Learn<\/a>/.test(indexStart), "index header links Start next to Learn");
+  assert.ok(indexStart.includes('<a href="start.html">Documentation</a>') && indexStart.includes('href="learn.html"'), "home header links Documentation and home links Learn");
   checks++;
   assert.ok(readFileSync(join(root, "README.md"), "utf8").split("\n")[0].includes("https://opencodepers.github.io/velith/start.html"), "README first line links the getting started page");
   checks++;

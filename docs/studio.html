@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the studio</a>
 
   <header class="top Header" role="banner">
@@ -65,14 +65,16 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
+      <header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.76.0</p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
-      <p class="lead">This page runs <code>studio.wasm</code>, built entirely in Velith from <code>demos/studio.vel</code>. A fixed-step 1/60 s clock advances a spring cascade of up to 2,400 point-sprite shards. Two camera keys bend a cubic Bezier fly-through, the colour knob drives the proved fixed-point blend weight, the glow knob shapes size and light, and a one-shot latch ignites the core at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if the measured frame time stays above 18.5 ms.</p>
+      <p class="lead">This page runs <code>studio.wasm</code>, built entirely in Velith from <code>demos/studio.vel</code>. A fixed-step 1/60 s clock drives a spring cascade of up to 2,400 point-sprite shards; two camera keys, colour and glow knobs and a one-shot latch flow into Velith every frame. Every readout comes from real clocks.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel source</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="st-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="st-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
             <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.76.0</span>
@@ -127,9 +129,10 @@
             <span class="app-meta">The fixed-step clock, spring cascade, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
           </div>
           <p id="st-status" class="label app-meta" aria-live="polite">Loading studio.wasm...</p>
-          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see: play and pause stop and start the clock; speed changes it to 0.5x, 1x or 2x; scrub seeks the 8 s loop; the colour knob crossfades dusk into dawn through the proved fixed-point blend weight; glow changes shard size and light; the two camera keys raise or lower the Bezier fly-through; shard count changes how many points are drawn.</p>
+          <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio; the HUD reports the exact backing-store size and DPR. The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see: play and pause stop and start the clock; speed changes it to 0.5x, 1x or 2x; scrub seeks the 8 s loop; the colour knob crossfades dusk into dawn through the proved fixed-point blend weight; glow changes shard size and light; the two camera keys raise or lower the Bezier fly-through; shard count changes how many points are drawn.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-how">What runs where</span>
@@ -144,9 +147,7 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
+        <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
           <span class="label Label Label--secondary" id="st-api-title">How the studio scene is built in v0.76.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites</span>
@@ -174,6 +175,7 @@ web::gl_blend_additive(ctx)
 web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the studio page is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
+      </div>
 
       <section class="tool-card Box" id="studio-proof" aria-labelledby="st-proof-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
@@ -191,12 +193,14 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <span>velith animation studio · prose that runs</span>
         <span><a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
   <script src="proof-data.js"></script>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

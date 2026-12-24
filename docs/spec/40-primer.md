@@ -1,5 +1,9 @@
 # 40. Primer site rebuild (v0.68.1, documentation-site patch)
 
+> Current site release: v0.76.1 (spec 45, immersive front page). Primer from
+> v0.68.1 remains the base for all inner pages and the design-system showcase;
+> the front page now uses its own CHROME layer and home stylesheet.
+
 Status: implemented in the **documentation-site release v0.68.1** (D-0129,
 D-0130). The compiler package version stays `0.68.0`: the existing compiler
 test suite pins `compiler/package.json`, `docs/built-data.js` and the page

@@ -1555,6 +1555,7 @@ debugger, language server, foreign packages and `pub` visibility. See
 
 - [Design system](docs/design-system.html)
 - [Primer site rebuild (spec 40, v0.68.1)](docs/spec/40-primer.md)
+- [Immersive front page — Beyond the Syntax (spec 45, v0.76.1)](docs/spec/45-immersive.md)
 - [HTTP server walkthrough](docs/server.html)
 - [Public-key signatures](docs/signatures.html)
 - [TLS 1.3 handshake layer](docs/tls.html)

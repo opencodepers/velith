@@ -2,6 +2,15 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.76.1 Immersive front page (2026-12-24, docs site)
+
+- [x] Rebuild `docs/index.html` as nine sections from the immersive brief: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started, final CTA, with the black-chrome palette and self-hosted Space Grotesk, Inter and JetBrains Mono.
+- [x] Add `docs/home.css`, `home-core.js`, `home-pg.js`, `home-hero.js` and `home-data.js`: Three.js hero with still fallback on phones/reduced motion, Lenis smooth scroll, custom cursor, reveals, code tabs/copy, architecture layers, real compiler playground and preserved 11-demo Lab annex.
+- [x] Generate `docs/assets/hero-sculpture.webp` and cache-busted showcase WebPs; vendor Three.js 0.170.0 and Lenis 1.1.18 with licences; replace old font files.
+- [x] Keep every inner page and redirect stub reachable; add the "VELITH FRONTAGE" CHROME layer to `docs/style.css` on top of Primer from v0.68.1.
+- [x] Update `scripts/check_site.mjs`, spec 45 with mirror, design-system showcase, README, CHANGELOG, PROGRESS, TASKS and DECISIONS; verify home at 1440/1024/390 and real playground/Lab runs in the browser.
+- [ ] Release v0.76.1: merge the docs-site PR and confirm GitHub Pages serves the new home and every existing page.
+
 ## Release v0.76.0 Animation studio (2026-12-24)
 
 - [x] Build `demos/studio.vel` -> `docs/demos/studio.wasm`: fixed-step 1/60 s clock, spring cascade, Bezier camera path, fixed-point blend weight, one-shot latch at 1.8 s, point sprites, adaptive floor 1,440 of 2,400, live proof-state line and all controls wired through `web::`.

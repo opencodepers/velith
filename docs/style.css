@@ -806,3 +806,360 @@ a:not([class]):hover{color:var(--fgColor-accent)}
   .studio-controls{grid-template-columns:repeat(2,minmax(0,1fr)); padding:10px; gap:8px 10px}
   .st-control label{font-size:9px; flex-direction:column; align-items:flex-start; gap:2px}
 }
+
+/* ==================================================================
+   VELITH CHROME (v0.76.1, documentation-site release)
+   Cinematic black chrome for the inner pages: Void Black, Graphite,
+   Dark Steel, Titanium, Ice White. Self-hosted Space Grotesk, Inter
+   and JetBrains Mono. Primer keeps the real controls; this layer
+   remaps its tokens so every page inherits the art direction.
+   See docs/spec/45-immersive.md.
+================================================================== */
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:300 700;font-display:swap;src:url("assets/fonts/space-grotesk-latin.woff2") format("woff2")}
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("assets/fonts/inter-latin.woff2") format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400 700;font-display:swap;src:url("assets/fonts/jetbrains-mono-latin.woff2") format("woff2")}
+
+:root{
+  --vel-void:#08090B;
+  --vel-graphite:#17191E;
+  --vel-steel:#292D34;
+  --vel-titanium:#B9BEC8;
+  --vel-ice:#F1F3F7;
+  --vel-rule:color-mix(in srgb, var(--vel-fg) 14%, transparent);
+  --vel-rule-strong:color-mix(in srgb, var(--vel-fg) 30%, transparent);
+  --top-h:64px;
+  --ring:0 0 0 2px var(--vel-accent);
+}
+html[data-color-mode="dark"][data-dark-theme="dark"],
+:root{
+  --vel-bg:#08090B;
+  --vel-surface:#101216;
+  --vel-surface-2:#17191E;
+  --vel-fg:#F1F3F7;
+  --vel-fg-soft:color-mix(in srgb, #F1F3F7 74%, #08090B);
+  --vel-fg-dim:color-mix(in srgb, #F1F3F7 56%, #08090B);
+  --vel-accent:#F1F3F7;
+  --vel-accent-ink:#08090B;
+  --vel-quiet-fg:#B9BEC8;
+  --vel-art:#08090B;
+  --vel-code-bg:#0B0D11;
+  --vel-code-fg:#F1F3F7;
+}
+html[data-color-mode="light"][data-light-theme="light"]{
+  --vel-bg:#ECEEF2;
+  --vel-surface:#F5F6F8;
+  --vel-surface-2:#E0E3E9;
+  --vel-fg:#08090B;
+  --vel-fg-soft:color-mix(in srgb, #08090B 74%, #ECEEF2);
+  --vel-fg-dim:color-mix(in srgb, #08090B 58%, #ECEEF2);
+  --vel-accent:#08090B;
+  --vel-accent-ink:#F1F3F7;
+  --vel-quiet-fg:#3B414B;
+  --vel-art:#08090B;
+  --vel-code-bg:#0B0D11;
+  --vel-code-fg:#F1F3F7;
+}
+
+/* Primer token remap: real Primer controls keep working in the new palette. */
+html[data-color-mode="dark"][data-dark-theme="dark"],
+html[data-color-mode="light"][data-light-theme="light"]{
+  --fontStack-sansSerif:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;
+  --fontStack-sansSerifDisplay:"Space Grotesk","Inter",ui-sans-serif,system-ui,sans-serif;
+  --fontStack-monospace:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --fgColor-default:var(--vel-fg);
+  --fgColor-muted:var(--vel-fg-soft);
+  --fgColor-disabled:var(--vel-fg-dim);
+  --fgColor-accent:var(--vel-accent);
+  --fgColor-link:var(--vel-accent);
+  --fgColor-onEmphasis:var(--vel-accent-ink);
+  --fgColor-success:var(--vel-quiet-fg);
+  --fgColor-attention:var(--vel-quiet-fg);
+  --fgColor-danger:var(--vel-fg);
+  --fgColor-done:var(--vel-quiet-fg);
+  --bgColor-default:var(--vel-bg);
+  --bgColor-muted:var(--vel-surface);
+  --bgColor-inset:var(--vel-surface-2);
+  --bgColor-neutral-muted:var(--vel-surface-2);
+  --bgColor-emphasis:var(--vel-fg);
+  --bgColor-success-muted:color-mix(in srgb, var(--vel-titanium) 16%, transparent);
+  --bgColor-danger-muted:color-mix(in srgb, var(--vel-steel) 70%, transparent);
+  --bgColor-attention-muted:color-mix(in srgb, var(--vel-titanium) 14%, transparent);
+  --borderColor-default:var(--vel-rule);
+  --borderColor-muted:var(--vel-rule);
+  --borderColor-emphasis:var(--vel-rule-strong);
+  --borderColor-success-muted:color-mix(in srgb, var(--vel-titanium) 40%, transparent);
+  --borderColor-danger-muted:color-mix(in srgb, var(--vel-titanium) 45%, transparent);
+  --borderColor-attention-muted:color-mix(in srgb, var(--vel-titanium) 40%, transparent);
+  --borderRadius-small:2px;
+  --borderRadius-medium:2px;
+  --borderRadius-large:2px;
+  --shadow-resting-small:none;
+  --shadow-resting-medium:none;
+  --shadow-floating-large:0 24px 64px rgba(0,0,0,.55);
+  --focus-outlineColor:var(--vel-accent);
+  --focus-outline:2px solid var(--vel-accent);
+  --color-focus-outline:var(--vel-accent);
+  --outline-focus-offset:2px;
+  --codeMirror-bgColor:var(--vel-code-bg);
+  --codeMirror-fgColor:var(--vel-code-fg);
+  --button-primary-bgColor-rest:var(--vel-accent);
+  --button-primary-bgColor-hover:color-mix(in srgb, var(--vel-accent) 84%, var(--vel-titanium));
+  --button-primary-bgColor-active:color-mix(in srgb, var(--vel-accent) 74%, var(--vel-titanium));
+  --button-primary-bgColor-disabled:var(--vel-steel);
+  --button-primary-borderColor-rest:var(--vel-accent);
+  --button-primary-borderColor-hover:color-mix(in srgb, var(--vel-accent) 84%, var(--vel-titanium));
+  --button-primary-borderColor-active:var(--vel-accent);
+  --button-primary-borderColor-disabled:transparent;
+  --button-primary-fgColor-rest:var(--vel-accent-ink);
+  --button-primary-fgColor-disabled:var(--vel-fg-dim);
+  --button-primary-iconColor-rest:var(--vel-accent-ink);
+  --button-primary-shadow-selected:none;
+  --button-default-bgColor-rest:transparent;
+  --button-default-bgColor-hover:color-mix(in srgb, var(--vel-fg) 8%, transparent);
+  --button-default-bgColor-active:color-mix(in srgb, var(--vel-fg) 13%, transparent);
+  --button-default-bgColor-selected:color-mix(in srgb, var(--vel-fg) 8%, transparent);
+  --button-default-bgColor-disabled:transparent;
+  --button-default-borderColor-rest:var(--vel-rule-strong);
+  --button-default-borderColor-hover:var(--vel-fg);
+  --button-default-borderColor-active:var(--vel-fg);
+  --button-default-borderColor-disabled:var(--vel-rule);
+  --button-default-fgColor-rest:var(--vel-fg);
+  --button-default-fgColor-disabled:var(--vel-fg-dim);
+  --button-default-shadow-inset:none;
+  --button-default-shadow-resting:none;
+  --button-invisible-bgColor-rest:transparent;
+  --button-invisible-bgColor-hover:color-mix(in srgb, var(--vel-fg) 8%, transparent);
+  --button-invisible-bgColor-active:color-mix(in srgb, var(--vel-fg) 13%, transparent);
+  --button-invisible-borderColor-rest:transparent;
+  --button-invisible-borderColor-hover:transparent;
+  --button-invisible-fgColor-rest:var(--vel-fg-soft);
+  --button-invisible-fgColor-hover:var(--vel-fg);
+  --button-invisible-fgColor-active:var(--vel-fg);
+  --color-btn-primary-bg:var(--vel-accent);
+  --color-btn-primary-hover-bg:color-mix(in srgb, var(--vel-accent) 84%, var(--vel-titanium));
+  --color-btn-primary-text:var(--vel-accent-ink);
+  --color-btn-text:var(--vel-fg);
+  --color-btn-bg:transparent;
+  --color-btn-border:var(--vel-rule-strong);
+  --color-btn-hover-bg:color-mix(in srgb, var(--vel-fg) 8%, transparent);
+  --color-canvas-default:var(--vel-bg);
+  --color-canvas-subtle:var(--vel-surface);
+  --color-fg-default:var(--vel-fg);
+  --color-fg-muted:var(--vel-fg-soft);
+  --color-border-default:var(--vel-rule);
+  --color-border-muted:var(--vel-rule);
+  --overlay-bgColor:var(--vel-graphite);
+  --overlay-backdrop-bgColor:rgba(4,5,7,.72);
+}
+
+/* Base canvas and typography. */
+html{background:var(--vel-bg);scrollbar-color:var(--vel-steel) transparent}
+body{background:var(--vel-bg);background-image:none;color:var(--vel-fg);font:400 15.5px/1.65 var(--fontStack-sansSerif);letter-spacing:0}
+::selection{background:var(--vel-ice);color:var(--vel-void)}
+html[data-color-mode="light"] ::selection{background:var(--vel-void);color:var(--vel-ice)}
+a{color:var(--fgColor-link)}
+p a,li a,.lead a,.app-hint a,.app-notes a,.built a,.note a{color:var(--vel-fg);text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--vel-rule-strong)}
+p a:hover,li a:hover,.lead a:hover,.app-hint a:hover,.app-notes a:hover,.built a:hover,.note a:hover{text-decoration-color:var(--vel-fg)}
+h1,h2,h3,h4{font-family:var(--fontStack-sansSerifDisplay);font-weight:600;letter-spacing:-.03em}
+:focus-visible{outline:2px solid var(--vel-accent) !important;outline-offset:3px !important;box-shadow:none !important;border-radius:2px}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:var(--vel-steel);border:3px solid var(--vel-bg);border-radius:0}
+*::-webkit-scrollbar-thumb:hover{background:var(--vel-titanium)}
+
+/* Masthead: black chrome bar. */
+.top{background:color-mix(in srgb, var(--vel-bg) 88%, transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--vel-rule);padding:0 clamp(16px,3.2vw,40px);min-height:var(--top-h);gap:18px;color:var(--vel-fg)}
+.brand{gap:10px;text-decoration:none}
+.brand svg,.brand .octicon{width:22px;height:22px;color:var(--vel-fg)}
+.brand b{font:700 22px/1 var(--fontStack-sansSerifDisplay);letter-spacing:-.045em;text-transform:uppercase;color:var(--vel-fg)}
+.brand small{font:500 9px/1.4 var(--fontStack-monospace);letter-spacing:.18em;text-transform:uppercase;color:var(--vel-fg-dim);padding-left:12px;border-left:1px solid var(--vel-rule);white-space:nowrap}
+.top-right{gap:0;align-items:center}
+.top .pill-btn,.top .Button{background:transparent;border:0;border-radius:0;min-height:40px;padding:0 10px;font:500 9.5px/1 var(--fontStack-monospace);letter-spacing:.14em;text-transform:uppercase;color:var(--vel-fg-soft);box-shadow:none}
+.top .pill-btn:hover,.top .Button:hover{background:transparent;color:var(--vel-fg);text-decoration:none}
+.top .pill-btn[aria-current="page"],.top .Button[aria-current="page"]{color:var(--vel-fg);box-shadow:inset 0 -2px 0 var(--vel-fg)}
+.top #themeBtn{border:1px solid var(--vel-rule-strong);border-radius:2px;padding:0 11px;margin-left:10px;min-height:34px;color:var(--vel-fg);gap:7px}
+.top #themeBtn:hover{border-color:var(--vel-fg);color:var(--vel-fg)}
+.top #themeBtn .octicon{width:14px;height:14px}
+
+/* Display type and editorial primitives. */
+.display{margin:0 0 18px;font:600 clamp(46px,6.4vw,92px)/.88 var(--fontStack-sansSerifDisplay);letter-spacing:-.05em;text-wrap:balance;text-transform:uppercase}
+.display em{font-style:normal;font-weight:300;color:var(--vel-titanium)}
+html[data-color-mode="light"] .display em{color:var(--vel-fg-soft)}
+.kicker,.Text.kicker{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 18px;font:500 10px/1.5 var(--fontStack-monospace);letter-spacing:.2em;text-transform:uppercase;color:var(--vel-titanium)}
+.kicker::before{content:"";flex:none;width:26px;height:1px;background:var(--vel-fg)}
+.lead{margin:0 0 14px;max-width:66ch;font-size:clamp(15.5px,1.3vw,18.5px);line-height:1.6;color:var(--vel-fg-soft)}
+.lead code,.tool-page .lead code{color:var(--vel-fg);font-family:var(--fontStack-monospace);font-size:.88em}
+.built{margin:0 0 14px;font:500 9.5px/1.9 var(--fontStack-monospace);letter-spacing:.13em;text-transform:uppercase;color:var(--vel-fg-dim)}
+.built a{color:var(--vel-fg-soft);text-decoration:none;border-bottom:1px solid var(--vel-rule-strong);padding-bottom:1px}
+.built a:hover{color:var(--vel-fg);border-color:var(--vel-fg)}
+.demo-hint{color:var(--vel-fg-dim);font-size:12.5px;margin:0 0 24px;max-width:68ch}
+.label,.tool-head .label{font:500 9.5px/1.6 var(--fontStack-monospace);letter-spacing:.15em;text-transform:uppercase;color:var(--vel-fg-soft)}
+.meta,.Text.meta{font:400 9.5px/1.6 var(--fontStack-monospace);letter-spacing:.05em;color:var(--vel-fg-dim)}
+.breadcrumb{margin:0 0 22px}
+.breadcrumb-item{font:500 9.5px/1.5 var(--fontStack-monospace);letter-spacing:.15em;text-transform:uppercase}
+.breadcrumb-item a{color:var(--vel-fg-soft);text-decoration:none}
+.breadcrumb-item a:hover{color:var(--vel-fg)}
+.breadcrumb-item-selected{color:var(--vel-fg-dim)}
+.breadcrumb li+li:before{color:var(--vel-fg-dim);padding:0 6px}
+
+/* Panels: flat graphite plates with hairlines, sharp corners. */
+.Box{background:var(--vel-surface);border-color:var(--vel-rule);border-radius:2px;box-shadow:none}
+.stage,.tool-card,.Box.tool-card,.Box.stage,.Box.app-card,.Box.bm-card,.built-fact,.weather-metric,.money-stats div,.budget-summary,.expense-row,.fsm-step,.task-row,.proof-block,.blankslate{background:var(--vel-surface);border:1px solid var(--vel-rule);border-radius:2px;box-shadow:none;color:var(--vel-fg)}
+.tool-card.Box{padding:var(--base-size-24)}
+.tool-head.Subhead{border-bottom:1px solid var(--vel-rule);padding-bottom:10px;margin-bottom:16px}
+.Subhead-heading{font-family:var(--fontStack-sansSerifDisplay);font-weight:600;letter-spacing:-.02em}
+.stage-head{margin-bottom:14px}
+.subhead{font:500 9.5px/1 var(--fontStack-monospace);letter-spacing:.16em;text-transform:uppercase;color:var(--vel-titanium)}
+
+/* Controls: Primer components, squared and monochrome. */
+.Button,.btn,button{border-radius:2px;box-shadow:none;font-family:var(--fontStack-sansSerif)}
+.Button{font-weight:600;letter-spacing:.005em}
+.Button--primary:hover:not(:disabled),.btn.accent:hover{filter:none}
+.btn.accent{background:var(--vel-accent);color:var(--vel-accent-ink);border-color:var(--vel-accent);border-radius:2px}
+.btn.accent:hover{background:color-mix(in srgb, var(--vel-accent) 86%, var(--vel-titanium))}
+.btn.ghost,.Button--secondary{background:transparent;color:var(--vel-fg);border-color:var(--vel-rule-strong);border-radius:2px}
+.btn.ghost:hover,.Button--secondary:hover{background:color-mix(in srgb, var(--vel-fg) 8%, transparent);border-color:var(--vel-fg)}
+.Button--invisible{color:var(--vel-fg-soft)}
+.Button--invisible:hover{color:var(--vel-fg)}
+input,select,textarea{background:var(--vel-bg);color:var(--vel-fg);border:1px solid var(--vel-rule-strong);border-radius:2px}
+.field label,.budget-field label,.app-add label,.st-control label,.wordfreq-input+label{font:500 9.5px/1.5 var(--fontStack-monospace);letter-spacing:.14em;text-transform:uppercase;color:var(--vel-fg-soft)}
+.field input,.field select,.app-row input,.budget-field input,.budget-field select{background:var(--vel-bg);border:1px solid var(--vel-rule-strong);border-radius:2px;color:var(--vel-fg)}
+.field input:focus,.field select:focus,.app-row input:focus,.budget-field input:focus,.budget-field select:focus{outline:none;border-color:var(--vel-fg);box-shadow:0 0 0 1px var(--vel-fg)}
+.field .err{color:var(--vel-fg)}
+.actions{margin-top:20px}
+input[type="range"].anim-scrub{accent-color:var(--vel-fg)}
+
+/* Results: numbers set like headlines. */
+.result{font:600 clamp(30px,3.6vw,52px)/1.02 var(--fontStack-sansSerifDisplay);letter-spacing:-.035em;color:var(--vel-fg)}
+.result.is-error{font:500 13px/1.55 var(--fontStack-sansSerif);color:var(--vel-titanium)}
+.out-meta{color:var(--vel-fg-dim);border-top:1px solid var(--vel-rule);padding-top:10px;margin-top:14px}
+
+/* Code: black ink plates in both themes. */
+.code,.code-block{background:var(--vel-code-bg);color:var(--vel-code-fg);border:1px solid var(--vel-rule-strong);border-radius:2px;box-shadow:none}
+.code .bar{border-bottom:1px solid var(--vel-rule);color:var(--vel-titanium);opacity:.9}
+.code .bar a{color:var(--vel-ice)}
+.code pre{scrollbar-color:var(--vel-steel) transparent}
+.code-block{color:var(--vel-code-fg)}
+.code-block code,.code pre code{color:var(--vel-code-fg)}
+.tool-page .code-block code{color:var(--vel-code-fg)}
+.code .bar .copy,.code .copy{color:var(--vel-ice) !important;border-color:var(--vel-rule-strong) !important;border-radius:2px;background:transparent !important;opacity:1}
+.code .bar .copy:hover,.code .copy:hover{color:var(--vel-void) !important;background:var(--vel-ice) !important;border-color:var(--vel-ice) !important}
+.c-kw{color:var(--vel-ice);font-weight:600}.c-fn{color:var(--vel-ice)}.c-str{color:var(--vel-titanium)}.c-cm{color:color-mix(in srgb, var(--vel-ice) 48%, var(--vel-code-bg))}.c-num{color:var(--vel-titanium)}
+
+/* Rail: a numbered table of contents. */
+.shell{max-width:1440px}
+.rail{padding:34px 22px 28px 26px;border-right:1px solid var(--vel-rule);background:transparent}
+.rail-head{padding:0;margin:0 0 16px;gap:8px;min-width:0}
+.rail-head .Text{font:500 9.5px/1.4 var(--fontStack-monospace);letter-spacing:.2em;text-transform:uppercase;color:var(--vel-fg-soft)}
+.rail-head .Counter,.Counter.CounterLabel{background:transparent;border:0;padding:0;color:var(--vel-titanium);font:500 10px/1 var(--fontStack-monospace)}
+.rail > nav.NavList{display:flex;flex-direction:column;gap:0}
+.rail .ActionListWrap{margin:0;padding:0;display:flex;flex-direction:column;gap:0}
+.rail .ActionListItem,.rail .ActionListItem--navActive{background:transparent;border-bottom:1px solid var(--vel-rule);border-radius:0}
+.rail .ActionListContent .ActionListItem-label,.rail .rail-btn .ActionListItem-label{font:inherit;color:inherit;letter-spacing:inherit;line-height:inherit;gap:0}
+.rail button,.rail .rail-btn{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:12px 0;text-align:left;background:transparent;border:0;border-radius:0;color:var(--vel-fg-soft);font:500 17px/1.15 var(--fontStack-sansSerifDisplay);letter-spacing:-.015em;white-space:nowrap;cursor:pointer;transition:color .18s ease,padding-left .22s ease}
+.rail button .n,.rail .rail-btn .n{width:24px;flex:none;font:500 9px/1 var(--fontStack-monospace);letter-spacing:.14em;color:var(--vel-titanium)}
+.rail button .ActionListItem-label,.rail .rail-btn .ActionListItem-label{display:flex;align-items:center;gap:0;min-width:0}
+#ti-play::before{content:"01";flex:none;width:24px;font:500 9px/1 var(--fontStack-monospace);letter-spacing:.14em;color:var(--vel-titanium)}
+.rail button:hover,.rail .rail-btn:hover{color:var(--vel-fg);background:transparent;padding-left:5px}
+.rail button[aria-current="true"],.rail .rail-btn[aria-current="true"],.rail .ActionListItem--navActive .rail-btn{color:var(--vel-fg);background:transparent;box-shadow:inset 2px 0 0 var(--vel-fg);padding-left:10px}
+.rail button[aria-current="true"] .n,.rail .rail-btn[aria-current="true"] .n,.rail .ActionListItem--navActive .rail-btn .n{color:var(--vel-ice)}
+.rail-feature{display:flex;flex-direction:column;gap:5px;margin:0 0 4px;padding:14px 0 18px;border:0;border-top:2px solid var(--vel-ice);border-bottom:1px solid var(--vel-rule);border-radius:0;background:transparent;color:var(--vel-fg);box-shadow:none;text-decoration:none}
+.rail-feature:hover{background:transparent;border-color:var(--vel-ice);transform:none}
+.rail-feature .rf-kicker{font:500 9px/1 var(--fontStack-monospace);letter-spacing:.18em;text-transform:uppercase;color:var(--vel-titanium)}
+.rail-feature .rf-title{font:600 28px/.94 var(--fontStack-sansSerifDisplay);letter-spacing:-.035em}
+.rail-feature:hover .rf-title{color:var(--vel-titanium)}
+.rail-feature .rf-sub{font-size:11.5px;line-height:1.5;color:var(--vel-fg-soft)}
+.rail-foot{margin-top:26px;padding:16px 0 0;border-top:1px solid var(--vel-rule);font:400 10px/1.9 var(--fontStack-monospace);letter-spacing:.02em;color:var(--vel-fg-dim)}
+.rail-foot a{color:var(--vel-fg-soft)}
+.rail-foot a:hover{color:var(--vel-fg)}
+.rail-foot kbd{border:1px solid var(--vel-rule-strong);border-radius:2px;color:var(--vel-fg-soft);padding:1px 5px;font:500 9px/1 var(--fontStack-monospace)}
+
+/* Flagship links on inner pages. */
+.flagship{margin:0 0 18px;max-width:74ch}
+.flagship a{display:block;padding:14px 0;border:0;border-top:1px solid var(--vel-rule);border-radius:0;background:transparent;color:var(--vel-fg-soft);font-size:13.5px;line-height:1.55;text-decoration:none}
+.flagship a:hover{border-color:var(--vel-rule-strong);background:transparent}
+.flagship strong{font:600 19px/1.2 var(--fontStack-sansSerifDisplay);letter-spacing:-.025em;color:var(--vel-fg)}
+.flagship .fl-kicker{font:500 9px/1 var(--fontStack-monospace);letter-spacing:.18em;color:var(--vel-titanium)}
+.flagship .fl-go{color:var(--vel-fg);font-weight:500}
+
+/* Tables, labels, counters and small Primer pieces. */
+.Label{border-radius:2px;font-family:var(--fontStack-monospace);letter-spacing:.08em}
+.Label.label,.Label--secondary{background:transparent;border-color:var(--vel-rule-strong);color:var(--vel-fg-soft)}
+.Label--success{background:color-mix(in srgb, var(--vel-titanium) 16%, transparent);border-color:color-mix(in srgb, var(--vel-titanium) 45%, transparent);color:var(--vel-fg)}
+.Counter{background:transparent;border-color:var(--vel-rule-strong);color:var(--vel-fg-soft)}
+.table-wrap{background:transparent;border:1px solid var(--vel-rule);border-radius:2px}
+.table-wrap th{background:var(--vel-surface);color:var(--vel-fg-soft);font:500 9px/1.5 var(--fontStack-monospace);letter-spacing:.14em}
+.table-wrap td{border-bottom:1px solid var(--vel-rule);padding:11px 12px}
+.table-wrap tbody tr:nth-child(even) td{background:color-mix(in srgb, var(--vel-surface) 40%, transparent)}
+.table-wrap table{min-width:520px}
+.markdown-body table th,.markdown-body table td{border-color:var(--vel-rule)}
+.flash{border-radius:2px;border:1px solid var(--vel-rule-strong);background:var(--vel-surface);color:var(--vel-fg)}
+.blankslate{border-radius:2px}
+.proof-block{margin:14px 0 0;padding:var(--base-size-16)}
+.proof-capture summary{font:500 10px/1.6 var(--fontStack-monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--vel-fg-soft);cursor:pointer}
+.foot{border-top:1px solid var(--vel-rule);color:var(--vel-fg-dim);padding-top:var(--base-size-16);margin-top:var(--base-size-24);font:400 9.5px/1.9 var(--fontStack-monospace);letter-spacing:.04em}
+.foot a{color:var(--vel-fg-soft)}
+.foot a:hover{color:var(--vel-fg)}
+.toast{background:var(--vel-ice);color:var(--vel-void);border-radius:2px;font:500 10.5px/1.4 var(--fontStack-monospace);letter-spacing:.06em}
+
+/* Motion with meaning: reveals, page fade, reading progress. */
+@keyframes frontRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes pageIn{from{opacity:0}to{opacity:1}}
+.panel.on{animation:frontRise .42s cubic-bezier(.2,.7,.2,1) both}
+body{animation:pageIn .38s ease both}
+html.rv-armed [data-reveal]{opacity:0;transform:translateY(18px);transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1);transition-delay:var(--rv-delay,0ms)}
+html.rv-armed [data-reveal].rv-in{opacity:1;transform:none}
+html.leaving body{opacity:0;transition:opacity .14s ease}
+.read-progress{position:fixed;left:0;top:0;width:100%;height:2px;z-index:70;pointer-events:none;background:transparent}
+.read-progress i{display:block;height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);background:var(--vel-ice)}
+
+/* Live art pages: the Wasm canvas is the hero plate, notes sit below it. */
+.art-head{padding-top:2px}
+.art-head .display{max-width:22ch}
+.art-workbench{padding:18px;background:var(--vel-surface);border:1px solid var(--vel-rule-strong);border-radius:2px;margin-bottom:18px}
+.art-workbench .tool-head{margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--vel-rule)}
+.art-workbench .gl-stage,.art-workbench .flow-stage,.art-workbench .orbit-stage{border:1px solid var(--vel-rule);border-radius:2px;overflow:hidden;background:var(--vel-art)}
+.art-workbench canvas#studio-canvas,.art-workbench canvas#motion-canvas,.art-workbench canvas#tide-canvas,.art-workbench canvas#anim-canvas,.art-workbench canvas#glfield-canvas,.art-workbench canvas#gl-canvas,.art-workbench canvas#orbit-canvas,.art-workbench canvas#flow-canvas{height:clamp(340px,50svh,560px)}
+.art-workbench .anim-controls,.art-workbench .studio-controls{border-top:1px solid var(--vel-rule);margin-top:12px;padding:12px 0 2px}
+.art-workbench > p:last-child{margin-bottom:0}
+.art-editorial{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:18px;align-items:start;margin-bottom:18px}
+.art-editorial > *{min-width:0;margin:0}
+.tool-page > .tool-card.Box{margin-bottom:18px}
+.plate{position:relative;overflow:hidden;background:var(--vel-art);border:1px solid var(--vel-rule-strong);min-width:0}
+.plate canvas,.plate img{display:block;width:100%;height:auto}
+.plate-cap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:10px 14px;border-top:1px solid var(--vel-rule);background:var(--vel-art);color:var(--vel-titanium);font:500 8.5px/1.5 var(--fontStack-monospace);letter-spacing:.16em;text-transform:uppercase}
+.plate-cap b{color:var(--vel-ice);font-weight:500}
+
+@media (max-width:980px){
+  .art-editorial{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .rail{padding:0 14px;border-right:0;border-bottom:1px solid var(--vel-rule);background:var(--vel-bg)}
+  .rail > nav.NavList{flex-direction:row;flex-wrap:nowrap;gap:0;align-items:stretch}
+  .rail .ActionListWrap{flex-direction:row;flex-wrap:nowrap;gap:22px}
+  .rail .ActionListItem,.rail .ActionListItem--navActive{border-bottom:0;flex:0 0 auto}
+  .rail button,.rail .rail-btn{width:auto;flex:0 0 auto;padding:13px 0 11px;min-height:46px;gap:8px;font-size:17px;border-bottom:2px solid transparent;white-space:nowrap}
+  .rail button:hover,.rail .rail-btn:hover{padding-left:0}
+  .rail button[aria-current="true"],.rail .rail-btn[aria-current="true"],.rail .ActionListItem--navActive .rail-btn{border-bottom-color:var(--vel-ice);box-shadow:none;padding-left:0}
+  .rail button .n,.rail .rail-btn .n{width:auto;margin-right:7px;font-size:8.5px}
+  #ti-play::before{width:auto;margin-right:7px;font-size:8.5px}
+  .rail-feature{display:inline-flex;flex-direction:row;align-items:center;gap:8px;margin:0 18px 0 0;padding:13px 16px 11px 0;border:0;border-right:1px solid var(--vel-rule);border-bottom:2px solid var(--vel-ice)}
+  .rail-feature .rf-kicker{display:none}
+  .rail-feature .rf-title{font:600 18px/1 var(--fontStack-sansSerifDisplay);letter-spacing:-.02em}
+}
+@media (max-width:520px){
+  .top{padding:0 14px}
+  .brand b{font-size:20px}
+  .brand small{display:none}
+  .display{font-size:clamp(38px,11.6vw,58px)}
+  .art-workbench{padding:12px}
+  .art-workbench canvas#studio-canvas,.art-workbench canvas#motion-canvas,.art-workbench canvas#tide-canvas,.art-workbench canvas#anim-canvas,.art-workbench canvas#glfield-canvas,.art-workbench canvas#gl-canvas,.art-workbench canvas#orbit-canvas,.art-workbench canvas#flow-canvas{height:300px}
+  .art-head .display{max-width:none}
+}
+@media (prefers-reduced-motion:reduce){
+  body{animation:none}
+  html.rv-armed [data-reveal]{opacity:1 !important;transform:none !important;transition:none !important}
+  .panel.on{animation:none}
+  .rail button,.rail .rail-btn{transition:none}
+}

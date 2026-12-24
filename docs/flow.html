@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
 
   <header class="top Header" role="banner">
@@ -79,14 +79,16 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Flow field, drawn every frame.</li></ol></nav>
+      <header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live canvas / Built in Velith</p>
       <h1 class="display">Flow field, <em>drawn every frame.</em></h1>
       <p class="lead">This page runs <code>flow.wasm</code>. Velith computes 156 particles, the vector field, the trail geometry and the frame-time readout on every <code>requestAnimationFrame</code> tick. The browser only hands over a 2D context and the tick time. v0.66 updates the preallocated particle lists in place with list element assignment; see also the <a href="orbit.html">Orbit wireframe</a> demo.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/flow.vel">flow.vel source</a> · <a href="canvas.html">canvas and animation docs</a> · <a href="built.html">gallery entry</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="flow-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="flow-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="flow-title">Particle flow field</span>
             <span class="meta Text text-small color-fg-muted">156 particles · Wasm</span>
@@ -103,6 +105,7 @@
           <p class="app-hint">The readout comes from the real loop: Velith smooths the delta time between <code>requestAnimationFrame</code> ticks (<code>web::frame_elapsed()</code> drives motion, delta drives the timer) and writes the DOM nodes every sixth frame. Your monitor and device set the ceiling.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="flow-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="flow-how">What runs where</span>
@@ -117,9 +120,7 @@
           </ul>
           <p class="app-hint">Honest limits for this page: 2D canvas only, no shaders here, no offscreen workers, no audio. No WebGL in this flow demo; WebGL has its own module (<code>web::gl_*</code>) and demo on <a href="gl.html">the WebGL lit cube page</a>. <code>web::blit_pixels</code> and <code>web::read_pixels</code> exist for buffered image data but this piece draws vectors every frame.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box flow-code" aria-labelledby="flow-code-title">
+        <section class="tool-card Box flow-code" aria-labelledby="flow-code-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="flow-code-title">From flow.vel</span>
           <span class="meta Text text-small color-fg-muted">real source, abridged</span>
@@ -150,15 +151,18 @@ web::on(web::by_id("flow-pause"), "click", on_pause)
 web::animation_start(c, on_frame)</code></pre>
         <p class="app-hint">The frame callback is a normal Velith closure <code>fn(Int)</code>: it takes the delta in milliseconds, reuses the closure glue used by event handlers, and is started with <code>web::animation_start(canvas, callback)</code>. <code>update_particles</code> and <code>draw_frame</code> are plain functions in the same file.</p>
       </section>
+      </div>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith canvas · prose that runs</span>
         <span><a href="proofs.html">Proofs docs</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
   <script src="velith.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

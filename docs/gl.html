@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
 
   <header class="top Header" role="banner">
@@ -66,14 +66,16 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">WebGL lit cube.</li></ol></nav>
+      <header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.69</p>
       <h1 class="display">Lit cube, <em>real WebGL.</em></h1>
       <p class="lead">This page runs <code>gl.wasm</code>. Velith builds the cube, compiles and links two shader programs, computes the perspective, view and rotation matrices with <code>std::mat4</code>, uploads the buffers and issues the WebGL draw calls on every frame. Pointer drag turns the cube; paused frames stay still.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/gl.vel">gl.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mat4.vel">stdlib/mat4.vel</a> · <a href="orbit.html">Orbit wireframe demo</a> · <a href="canvas.html">canvas docs</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="gl-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="gl-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="gl-title">Shaded cube with wireframe overlay</span>
             <span class="meta Text text-small color-fg-muted">WebGL 1 · 24 vertices · Wasm</span>
@@ -90,6 +92,7 @@
           <p class="app-hint">The cube has 24 vertices and 36 triangle indices; a second position-only buffer draws 12 edges as 24 line vertices. Depth testing hides hidden faces, and a small polygon offset keeps the wireframe on top of the shaded surface. Drag with a mouse or touch; pause and reset are on the rail.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="gl-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="gl-how">What runs where</span>
@@ -104,9 +107,7 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, the actual rendered pixels, depth-buffer behaviour, pointer drag and real frame rate. The automated check drives <code>gl.wasm</code> against a stub WebGL context and fake clock; its numbers come from the test clock. This page is the live test.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box gl-code" aria-labelledby="gl-code-title">
+        <section class="tool-card Box gl-code" aria-labelledby="gl-code-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="gl-code-title">From gl.vel</span>
           <span class="meta Text text-small color-fg-muted">real source, abridged</span>
@@ -134,15 +135,18 @@ web::gl_use_program(ctx, wire_prog)
 web::gl_draw_lines(ctx, 0, 24)</code></pre>
         <p class="app-hint">The matrix helpers live in <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mat4.vel">stdlib/mat4.vel</a>: <code>vec3</code>, <code>mat4_identity</code>, <code>mat4_perspective</code>, <code>mat4_look_at</code>, <code>mat4_rotate</code>, <code>mat4_mul</code>. The automated test checks identity, perspective, rotation and composition values on C and Wasm. WebGL calls are Wasm-only; a native build gives E0401 like the other <code>web</code> functions.</p>
       </section>
+      </div>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith webgl · prose that runs</span>
         <span><a href="orbit.html">Orbit wireframe</a> · <a href="flow.html">Flow field</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
   <script src="velith.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

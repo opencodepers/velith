@@ -216,7 +216,19 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.68.1";
+const SITE_RELEASE = "0.76.1";
+const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7"];
+const ALLOWED_SITE_HEX = new Set([
+  ...HOME_PALETTE, "#E9E6DE",
+  "#08080A", "#0A0A0B", "#0B0D11", "#101216", "#3B414B", "#C43A10", "#E0E3E9", "#ECEEF2", "#F5F6F8", "#FF4B1F",
+]);
+const HOME_SECTIONS = ["top", "philosophy", "language", "architecture", "ecosystem", "playground", "showcase", "start", "next"];
+const HOME_TAGLINES = [
+  "beyond the syntax", "built for what comes next.", "a new way to think about code.",
+  "engineered from the inside out.", "more than a language.", "experience the language.",
+  "built with velith.", "your next project starts here.", "the next chapter is yours to write.",
+  "the language of what's next.",
+];
 function stripCssComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, "");
 }
@@ -224,6 +236,15 @@ function activePageCss(html) {
   const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join("\n");
   const inline = [...html.matchAll(/\bstyle="([^"]*)"/gi)].map((m) => m[1]).join("\n");
   return stripCssComments(styles + "\n" + inline);
+}
+function pageText(html) {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
 }
 const activeCss = stripCssComments(css);
 const OLD_STYLE_PATTERNS = [
@@ -267,8 +288,47 @@ for (const pat of OLD_STYLE_PATTERNS) {
   ok(!pat.test(activeCss), "docs/style.css", "active CSS still uses an old hand-rolled token or CDN: " + pat);
 }
 const hexInCss = [...activeCss.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]);
-const badHex = hexInCss.filter((h) => h.toUpperCase() !== "#E9E6DE");
-ok(badHex.length === 0, "docs/style.css", "raw hex colours in active CSS (use Primer tokens): " + badHex.slice(0, 5).join(", "));
+const badHex = hexInCss.filter((h) => !ALLOWED_SITE_HEX.has(h.toUpperCase()));
+ok(badHex.length === 0, "docs/style.css", "raw hex colours outside the frontage palette: " + badHex.slice(0, 5).join(", "));
+for (const hex of HOME_PALETTE) {
+  ok(activeCss.toUpperCase().includes(hex), "docs/style.css", "frontage palette colour missing from style.css: " + hex);
+}
+
+// Immersive front page assets (v0.76.1): self-hosted type, libraries and real sources.
+for (const rel of [
+  "assets/fonts/space-grotesk-latin.woff2", "assets/fonts/inter-latin.woff2", "assets/fonts/jetbrains-mono-latin.woff2",
+  "assets/fonts/OFL-SpaceGrotesk.txt", "assets/fonts/OFL-Inter.txt", "assets/fonts/OFL-JetBrainsMono.txt",
+  "assets/hero-sculpture.webp", "assets/showcase-sheets.webp", "assets/showcase-studio.webp", "assets/showcase-tide.webp",
+  "vendor/three.module.min.js", "vendor/lenis.min.js", "vendor/LICENSE.three", "vendor/LICENSE.lenis",
+  "home.css", "home-core.js", "home-pg.js", "home-hero.js", "home-data.js", "playground-compiler.js",
+]) {
+  const abs = path.join(docs, rel);
+  ok(fs.existsSync(abs), "docs/" + rel, "front page asset is missing");
+  if (fs.existsSync(abs)) ok(fs.statSync(abs).size > 1000, "docs/" + rel, "front page asset is empty or truncated");
+}
+const homeCss = fs.readFileSync(path.join(docs, "home.css"), "utf8");
+for (const hex of HOME_PALETTE) {
+  ok(homeCss.toUpperCase().includes(hex), "docs/home.css", "palette colour missing from home.css: " + hex);
+}
+for (const font of ["Space Grotesk", "Inter", "JetBrains Mono"]) {
+  ok(homeCss.includes('font-family:"' + font + '"'), "docs/home.css", "self-hosted @font-face missing for " + font);
+}
+for (const file of ["space-grotesk-latin.woff2", "inter-latin.woff2", "jetbrains-mono-latin.woff2"]) {
+  ok(homeCss.includes("assets/fonts/" + file), "docs/home.css", "@font-face does not point at " + file);
+}
+ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com/.test(homeCss), "docs/home.css", "home.css loads a runtime CDN asset");
+ok(/\*::-webkit-scrollbar\{/.test(homeCss) && /scrollbar-color:/.test(homeCss), "docs/home.css", "home custom scrollbars are not applied everywhere");
+ok(/:focus-visible\{/.test(homeCss), "docs/home.css", "home has no keyboard focus ring");
+ok(/@media \(prefers-reduced-motion:reduce\)/.test(homeCss), "docs/home.css", "home reduced-motion styles missing");
+const homeCore = fs.readFileSync(path.join(docs, "home-core.js"), "utf8");
+const homeHero = fs.readFileSync(path.join(docs, "home-hero.js"), "utf8");
+const homePg = fs.readFileSync(path.join(docs, "home-pg.js"), "utf8");
+ok(/prefers-reduced-motion/.test(homeCore) && /!reduce && typeof window\.Lenis === "function"/.test(homeCore), "docs/home-core.js", "smooth scroll is not gated on prefers-reduced-motion");
+ok(homeCore.includes("Velith.boot") && homeCore.includes("location.hash") && /getElementById\("lab"\)/.test(homeCore), "docs/home-core.js", "Lab annex is not booted or deep links are not handled");
+ok(homeHero.includes('from "./vendor/three.module.min.js"'), "docs/home-hero.js", "hero does not import the vendored Three.js module");
+ok(/prefers-reduced-motion/.test(homeHero) && /narrow/.test(homeHero) && /coarse/.test(homeHero) && homeHero.includes("useStill"), "docs/home-hero.js", "hero does not fall back to the still poster on mobile, coarse pointers or reduced motion");
+ok(homeHero.includes("IntersectionObserver") && homeHero.includes("document.hidden") && homeHero.includes("webglcontextlost"), "docs/home-hero.js", "hero loop is not paused off-screen/hidden or guarded against WebGL context loss");
+ok(homePg.includes("compileProject") && homePg.includes("Velith.instantiate") && homePg.includes("playground-compiler.js"), "docs/home-pg.js", "playground is not wired to the real compiler and Wasm loader");
 ok(css.includes("--accent: var(--fgColor-accent)"), "docs/style.css", "legacy --accent alias should resolve to the Primer accent token");
 ok(/@media \(prefers-reduced-motion:reduce\)/.test(css), "docs/style.css", "reduced-motion guard missing");
 ok(/\*::-webkit-scrollbar\{/.test(css) && /scrollbar-color:/.test(css), "docs/style.css", "custom scrollbars are not applied everywhere");
@@ -376,6 +436,74 @@ for (const name of files) {
     continue;
   }
   pages++;
+  if (name === "index.html") {
+    ok(/^<!doctype html>/i.test(html), name, "missing doctype");
+    ok(/<html lang="en">/.test(html), name, "home root must be plain lang=\"en\" without Primer theme attributes");
+    ok(/<meta name="viewport" content="width=device-width, initial-scale=1">/.test(html), name, "missing viewport meta");
+    ok(/<title>Velith — Beyond the Syntax<\/title>/.test(html), name, "title does not carry the Beyond the Syntax tagline");
+    ok(/<meta name="description" content="[^"]{60,}">/.test(html), name, "meta description missing or too short");
+    ok(/<link[^>]+href="home\.css"/.test(html), name, "missing home stylesheet");
+    ok(!/vendor\/primer|href="style\.css"|primer-theme\.js/.test(html), name, "home must not load Primer or inner-page stylesheets");
+    ok(!/primer-primitives|--fgColor-default/.test(html), name, "home markup must not depend on Primer tokens");
+    ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com/.test(html), name, "home loads a runtime CDN asset");
+    for (const src of ["vendor/lenis.min.js", "home-data.js", "velith.js", "home-core.js", "home-pg.js"]) {
+      ok(new RegExp('<script[^>]+src="' + src.replace(/\./g, "\\.") + '"').test(html), name, "home does not load " + src);
+    }
+    ok(/<script type="module" src="home-hero\.js">/.test(html), name, "home does not load the hero module");
+    ok(/<a class="skip" href="#main">/.test(html) && /<main[^>]*id="main"/.test(html), name, "missing skip link or main landmark");
+    const sectionIds = [...html.matchAll(/<section[^>]*\bid="([^"]+)"/g)].map((m) => m[1]).filter((id) => !id.startsWith("panel-"));
+    ok(JSON.stringify(sectionIds) === JSON.stringify(HOME_SECTIONS), name, "home must contain the nine sections in brief order; found " + sectionIds.join(", "));
+    for (let n = 2; n <= 9; n++) {
+      ok(new RegExp("<b>0" + n + "</b>").test(html), name, "section number 0" + n + " is missing");
+    }
+    const text = pageText(html);
+    for (const line of HOME_TAGLINES) ok(text.includes(line), name, "home copy is missing: " + line);
+    ok(text.includes("velith,") || text.includes("velith."), name, "hero wordmark is missing");
+    ok(/<canvas[^>]+id="hero-canvas"/.test(html), name, "hero canvas missing");
+    ok(/<img class="hero-poster" id="heroPoster" src="assets\/hero-sculpture\.webp" alt=""[^>]*>/.test(html), name, "hero still poster missing or not decorative");
+    ok(/href="#philosophy"[^>]*>Explore Velith/.test(html), name, "hero Explore Velith action missing");
+    ok(/href="https:\/\/github\.com\/opencodepers\/velith"[^>]*>View on GitHub/.test(html), name, "hero View on GitHub action missing");
+    const header = html.slice(html.indexOf("<header"), html.indexOf("</header>") + 9);
+    for (const link of ["href=\"#language\"", "href=\"#philosophy\"", "href=\"#ecosystem\"", "href=\"start.html\"", "https://github.com/opencodepers/velith"]) {
+      ok(header.includes(link), name, "primary nav is missing " + link);
+    }
+    for (const label of ["Language", "Features", "Ecosystem", "Documentation", "GitHub"]) {
+      ok(new RegExp(">" + label + "<").test(header), name, "primary nav label missing: " + label);
+    }
+    ok(/class="scroll-hint" href="#philosophy"/.test(html), name, "hero scroll hint missing");
+    for (const tag of [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0])) {
+      ok(/\balt="[^"]*"/.test(tag), name, "image without alt attribute: " + tag.slice(0, 80));
+    }
+    for (const tag of [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0])) {
+      ok(/\btype="(?:button|submit)"/.test(tag) && /\bclass="[^"]+"/.test(tag), name, "home button lacks type or class: " + tag.slice(0, 80));
+    }
+    const homeInlineHex = [...activePageCss(html).matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]).filter((h) => !ALLOWED_SITE_HEX.has(h.toUpperCase()));
+    ok(homeInlineHex.length === 0, name, "inline colours outside the frontage palette: " + homeInlineHex.slice(0, 4).join(", "));
+    ok(!/lorem ipsum|placeholder copy|todo:/i.test(text), name, "placeholder copy left on the home page");
+    // Real code sources shown on the page and used by the playground.
+    const dataSrcHome = fs.readFileSync(path.join(docs, "home-data.js"), "utf8");
+    const homeData = JSON.parse(dataSrcHome.slice(dataSrcHome.indexOf("{"), dataSrcHome.lastIndexOf(";")));
+    for (const key of ["hello", "catalog", "errors", "collections", "json"]) {
+      const entry = homeData.files && homeData.files[key];
+      ok(entry && entry.path && entry.source && entry.lines >= 4, "docs/home-data.js", "missing real source entry " + key);
+      if (entry && entry.path && fs.existsSync(entry.path)) {
+        const repo = fs.readFileSync(entry.path, "utf8").replace(/\r\n/g, "\n").trim();
+        ok(repo === String(entry.source).replace(/\r\n/g, "\n").trim(), "docs/home-data.js", `source for ${key} differs from ${entry.path}`);
+      } else {
+        ok(false, "docs/home-data.js", "source path does not exist: " + (entry && entry.path));
+      }
+    }
+    // Preserved Lab Wasm demos.
+    const labPanels = [...html.matchAll(/<section class="panel[^"]*" id="panel-([^"]+)" data-demo="([^"]+)" data-wasm="([^"]+)" data-source="([^"]+)"/g)];
+    ok(labPanels.length === 11, name, "expected 11 preserved Lab panels; found " + labPanels.length);
+    for (const [, id, demo, wasmPath, srcPath] of labPanels) {
+      ok(id === demo, name, "Lab panel id and data-demo differ: " + id);
+      ok(fs.existsSync(path.join(docs, wasmPath)), name, "Lab Wasm binary missing: " + wasmPath);
+      ok(fs.existsSync(path.join(docs, srcPath)), name, "Lab source missing: " + srcPath);
+    }
+    ok(/<details class="lab-annex" id="lab">/.test(html), name, "preserved Lab annex missing");
+    continue;
+  }
   if (/id="themeBtn"/.test(html)) {
     ok(/<script src="primer-theme\.js"><\/script>/.test(html), name, "theme button page does not load docs/primer-theme.js");
   }
@@ -435,8 +563,8 @@ for (const name of files) {
   for (const pat of OLD_STYLE_PATTERNS) {
     ok(!pat.test(activePageCss(html)), name, "inline CSS still uses an old hand-rolled token or CDN: " + pat);
   }
-  const inlineHex = [...activePageCss(html).matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]).filter((h) => h.toUpperCase() !== "#E9E6DE");
-  ok(inlineHex.length === 0, name, "raw hex colours in inline CSS (use Primer tokens): " + inlineHex.slice(0, 4).join(", "));
+  const inlineHex = [...activePageCss(html).matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]).filter((h) => !ALLOWED_SITE_HEX.has(h.toUpperCase()));
+  ok(inlineHex.length === 0, name, "raw hex colours outside the frontage palette: " + inlineHex.slice(0, 4).join(", "));
   const headerStart = html.indexOf("<header");
   const headerEnd = html.indexOf("</header>", headerStart);
   ok(headerStart >= 0 && /href="built\.html"/.test(html.slice(headerStart, headerEnd)), name, "header has no Built with Velith link");
@@ -766,7 +894,9 @@ function checkTablesAndWidths(name, html) {
   while ((tg = tagRe.exec(markup))) {
     const tag = tg[0];
     const w = /\bwidth="(\d+)"/.exec(tag);
-    if (w && Number(w[1]) > VIEWPORT) {
+    // width/height pairs on <img> are aspect-ratio hints; fluid CSS sizes the image.
+    const aspectImg = /^<img\b/i.test(tag) && /\bheight="\d+"/.test(tag);
+    if (w && Number(w[1]) > VIEWPORT && !aspectImg) {
       ok(false, name, `element width attribute ${w[1]}px exceeds the ${VIEWPORT}px viewport: ${tag.slice(0, 80)}`);
     }
     const sm = /\bstyle="([^"]*)"/.exec(tag);
@@ -972,13 +1102,26 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.76.0 is the current compiler and docs release.
-ok(SITE_RELEASE === "0.68.1", "scripts/check_site.mjs", "site release constant is not 0.68.1");
+// v0.76.0 is the current compiler release; v0.76.1 is the docs-site release.
+ok(SITE_RELEASE === "0.76.1", "scripts/check_site.mjs", "site release constant is not 0.76.1");
 ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.76.0", "compiler/package.json", "compiler version must be 0.76.0 for this release");
-for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
-  ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs do not mention site release 0.68.1");
+  ok(text.includes("v0.76.1") || text.includes("0.76.1"), rel, "release notes, spec or docs do not mention site release 0.76.1");
+  ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs lose the v0.68.1 Primer release history");
 }
+for (const rel of ["docs/spec/45-immersive.md", "docs/docs/spec/45-immersive.md", "docs/spec/README.md", "README.md"]) {
+  ok(fs.existsSync(rel), rel, "immersive spec or spec index entry is missing");
+}
+const spec45 = fs.readFileSync("docs/spec/45-immersive.md", "utf8");
+const mirror45 = fs.readFileSync("docs/docs/spec/45-immersive.md", "utf8");
+ok(spec45 === mirror45, "docs/docs/spec/45-immersive.md", "45-immersive.md mirror is not byte-identical");
+for (const needle of ["v0.76.1", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "Space Grotesk", "Inter", "JetBrains Mono", "Three.js", "Lenis", "home-hero.js", "home-pg.js", "playground-compiler.js", "prefers-reduced-motion", "docs/spec/45-immersive.md"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
+}
+ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");
+ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/docs/spec/README.md", "spec mirror index does not list 45-immersive.md");
+ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
 for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {
   ok(fs.existsSync(rel), rel, "Primer spec or vendor README is missing");
 }
