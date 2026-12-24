@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Studio gallery · Velith clip share pack</title>
+  <meta name="description" content="Velith studio gallery: every committed WebM and GIF clip from the three real Velith scenes, with a still frame, scene source file, Wasm size, byte size, download buttons and what each clip proves.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
+    })();
+  </script>
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the studio gallery</a>
+
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 34 34" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>studio gallery</small>
+    </a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="studio.html">Animation studio</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Studio gallery links">
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Studio clips</span><span class="Counter CounterLabel">3</span></div>
+      <nav class="NavList" aria-label="Studio clips"><ul class="ActionListWrap">
+        <li class="ActionListItem"><a class="rail-btn" href="#sunset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Sunset crystal</span></a></li>
+        <li class="ActionListItem"><a class="rail-btn" href="#rain"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Cold night rain</span></a></li>
+        <li class="ActionListItem"><a class="rail-btn" href="#ember"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Warm ember ring</span></a></li>
+      </ul></nav>
+      <div class="rail-foot">
+        Take the clips away and post them. Each scene has an 8 s WebM loop and a 320 px 12.5 fps GIF, both recorded and encoded from the real Velith scene in the browser.<br>
+        <a href="studio.html"><strong>Animation studio</strong></a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a><br>
+        Sizes, frame counts and durations are read from the committed files by <code>scripts/build_studio_gallery.mjs</code>.<br>
+        <span id="studio-gallery-count">Loading clip facts...</span>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+      <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item"><a href="studio.html">Animation studio</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Studio gallery</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Studio share pack · <span id="studio-gallery-version"></span></p>
+      <h1 class="display">Clips you can take away, <em>from a page that runs Velith.</em></h1>
+      <p class="lead">Every committed clip below comes from one of the three real Velith studio scenes: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain) and <code>demos/studio_ember.vel</code> (warm ember ring). Each scene has a committed WebM loop and a committed GIF, with a still frame, the scene source file, the compiled Wasm size, the real byte size and what the clip proves. Each card has a Download WebM button and a Download GIF button, with the byte size shown before you click. All numbers are generated from the files in the repository by <code>scripts/build_studio_gallery.mjs</code>; <code>scripts/check_studio_pack.mjs</code> fails when a clip is missing, has the wrong duration or a gallery entry disagrees with the files on disk.</p>
+      <p class="built">Built in Velith. <a href="studio.html">Open the animation studio</a> · <a href="https://github.com/opencodepers/velith/tree/main/docs/assets">docs/assets clips</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">back to demos</a></p>
+
+      <div id="studio-gallery-grid" class="gallery-grid" aria-live="polite">
+        <noscript>This gallery is generated from docs/studio-gallery-data.js by scripts/build_studio_gallery.mjs; enable JavaScript to read it.</noscript>
+      </div>
+
+      <section class="tool-card Box st-pack-limits" aria-labelledby="sg-limits-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="sg-limits-title">Honest limits of the share pack</span>
+          <span class="meta Text text-small color-fg-muted">what the files do and do not contain</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>No audio:</b> every WebM and GIF is picture only.</li>
+          <li><b>No MP4 and no server-side encoding:</b> WebM comes from the browser's MediaRecorder, and the GIF is written by the page's own GIF89a LZW encoder from 100 frames captured during the recording. No file is encoded on a server.</li>
+          <li><b>WebM timing comes from real time:</b> a stalling tab can make a recording run a little over 8 s. Committed clips show their real frame count and duration above, measured from the file.</li>
+          <li><b>GIF limits:</b> 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop, 256-entry global palette using a 216-colour 6x6x6 RGB cube (fixed, not adaptive per frame), and no audio. GIF timing is stored in centiseconds.</li>
+          <li><b>Still frames and recordings come from headless Chromium with SwiftShader software rendering on one machine.</b> They are not hardware GPU speed measurements.</li>
+        </ul>
+      </section>
+
+      <footer class="foot d-flex flex-items-center flex-justify-between">
+        <span>velith studio gallery · prose that runs</span>
+        <span><a href="studio.html">Animation studio</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="built.html">Built with Velith</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="studio-gallery-data.js"></script>
+  <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var data = window.VELITH_STUDIO_GALLERY;
+      var grid = document.getElementById("studio-gallery-grid");
+      var count = document.getElementById("studio-gallery-count");
+      var version = document.getElementById("studio-gallery-version");
+      if (version && data && data.version) version.textContent = "v" + data.version;
+      if (!data || !Array.isArray(data.entries) || data.entries.length === 0) {
+        grid.textContent = "The studio gallery data did not load. Run node scripts/build_studio_gallery.mjs or reload the page.";
+        return;
+      }
+      count.textContent = data.entryCount + " real scenes, each with a WebM and a GIF.";
+      function el(tag, cls, text) {
+        var node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined && text !== null) node.textContent = text;
+        return node;
+      }
+      function bytes(n) { return Number(n).toLocaleString("en-US") + " B"; }
+      function assetHref(path) { return String(path).replace(/^docs\//, ""); }
+      function fact(label, value) {
+        var li = el("li", "st-gallery-fact");
+        li.appendChild(el("span", "k", label));
+        li.appendChild(el("span", "v", value));
+        return li;
+      }
+      data.entries.forEach(function (entry, index) {
+        var card = el("article", "tool-card Box st-gallery-card");
+        card.id = entry.id;
+        var head = el("div", "tool-head Subhead d-flex flex-items-center flex-justify-between");
+        head.appendChild(el("span", "label Label Label--secondary", String(index + 1).padStart(2, "0") + " / " + entry.name));
+        head.appendChild(el("span", "meta Text text-small color-fg-muted", entry.source.path + " · " + entry.wasm.path));
+        card.appendChild(head);
+        var top = el("div", "st-gallery-top");
+        var img = el("img", "st-gallery-img");
+        img.src = assetHref(entry.still.path);
+        img.alt = entry.name + " still frame from the real Velith scene";
+        img.loading = "lazy";
+        top.appendChild(img);
+        var body = el("div", "st-gallery-body");
+        body.appendChild(el("h2", "built-title", entry.name));
+        var proves = el("p", "built-proves");
+        proves.appendChild(el("strong", "", "What it proves"));
+        proves.appendChild(document.createTextNode(entry.proves));
+        body.appendChild(proves);
+        var facts = el("ul", "built-facts");
+        var srcFact = el("li", "built-fact");
+        srcFact.appendChild(el("span", "k", "Scene source file"));
+        var srcRow = el("div", "v");
+        var srcLink = el("a", "", entry.source.path);
+        srcLink.href = "https://github.com/opencodepers/velith/blob/main/" + entry.source.path;
+        srcRow.appendChild(srcLink);
+        srcRow.appendChild(el("div", "sub", Number(entry.source.lines).toLocaleString("en-US") + " lines · " + bytes(entry.source.bytes)));
+        srcFact.appendChild(srcRow);
+        facts.appendChild(srcFact);
+        var wasmFact = el("li", "built-fact");
+        wasmFact.appendChild(el("span", "k", "Wasm size"));
+        var wasmRow = el("div", "v");
+        wasmRow.textContent = bytes(entry.wasm.bytes);
+        var wasmSub = el("div", "sub");
+        var wasmLink = el("a", "", entry.wasm.path);
+        wasmLink.href = assetHref(entry.wasm.path);
+        wasmSub.appendChild(wasmLink);
+        wasmSub.appendChild(document.createTextNode(" · compiled from the scene source with Velith"));
+        wasmRow.appendChild(wasmSub);
+        wasmFact.appendChild(wasmRow);
+        facts.appendChild(wasmFact);
+        var webmFact = el("li", "built-fact");
+        webmFact.appendChild(el("span", "k", "WebM clip"));
+        var webmRow = el("div", "v", bytes(entry.webm.bytes));
+        webmRow.appendChild(el("div", "sub", entry.webm.width + "x" + entry.webm.height + " · " + entry.webm.frames + " frames · " + entry.webm.durationSeconds.toFixed(2) + " s · VP9/VP8 · no audio"));
+        webmFact.appendChild(webmRow);
+        facts.appendChild(webmFact);
+        var gifFact = el("li", "built-fact");
+        gifFact.appendChild(el("span", "k", "GIF clip"));
+        var gifRow = el("div", "v", bytes(entry.gif.bytes));
+        gifRow.appendChild(el("div", "sub", entry.gif.width + "x" + entry.gif.height + " · " + entry.gif.frames + " frames · " + entry.gif.fps.toFixed(1) + " fps · " + entry.gif.paletteEntries + "-entry palette · loop · no audio"));
+        gifFact.appendChild(gifRow);
+        facts.appendChild(gifFact);
+        var loopFact = el("li", "built-fact");
+        loopFact.appendChild(el("span", "k", "Still frame"));
+        var stillRow = el("div", "v");
+        var stillLink = el("a", "", entry.still.path);
+        stillLink.href = assetHref(entry.still.path);
+        stillRow.appendChild(stillLink);
+        stillRow.appendChild(el("div", "sub", bytes(entry.still.bytes) + " · full page at 1440 px"));
+        loopFact.appendChild(stillRow);
+        facts.appendChild(loopFact);
+        body.appendChild(facts);
+        var actions = el("div", "st-pack-actions st-gallery-actions");
+        entry.downloads.forEach(function (dl) {
+          var a = el("a", "Button Button--small " + (dl.kind === "GIF" ? "Button--primary" : "Button--secondary"), "Download " + dl.kind + " · " + bytes(dl.bytes));
+          a.href = assetHref(dl.href);
+          a.setAttribute("download", "");
+          actions.appendChild(a);
+        });
+        var live = el("a", "st-pack-more", "Open in the studio");
+        live.href = entry.studioHref;
+        actions.appendChild(live);
+        body.appendChild(actions);
+        top.appendChild(body);
+        card.appendChild(top);
+        grid.appendChild(card);
+      });
+    })();
+  </script>
+</body>
+</html>

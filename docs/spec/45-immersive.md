@@ -1,7 +1,7 @@
-# 45. Immersive front page — Beyond the Syntax (v0.76.1, documentation-site release)
+# 45. Immersive front page — Beyond the Syntax (v0.78.1, documentation-site release)
 
-Status: implemented in the **documentation-site release v0.76.1** as
-`docs/spec/45-immersive.md`. The compiler package stays `0.76.0`; the site
+Status: implemented in the **documentation-site release v0.78.1** as
+`docs/spec/45-immersive.md`. The compiler package stays `0.78.0`; the site
 release only replaces the public front page and restyles the inner pages.
 The Primer baseline from v0.68.1 (spec 40) stays in place on every inner page.
 
@@ -117,7 +117,7 @@ fonts, accessible controls and images, eleven Lab panels with present Wasm
 and source files, and `home-data.js` sources byte-matched against the
 repository files. It also requires the palette values and self-hosted fonts
 in `home.css`, the frontage assets and licences, and this spec with its
-mirror, and pins the site release constant to `0.76.1`.
+mirror, and pins the site release constant to `0.78.1`.
 
 Browser checks at 1440, 1024 and 390 px confirm the hero renders live on
 desktop, the poster shows on a phone, no page scrolls sideways, the real

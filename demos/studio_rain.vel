@@ -1,0 +1,803 @@
+// studio_rain: cold night rain studio scene on proven primitives (v0.77).
+// Built entirely in Velith. A fixed-step 1/60 s clock advances a spring
+// cascade of up to 2,400 point-sprite shards; two camera path keys bend the
+// cubic Bezier fly-through; a colour knob drives the proved fixed-point blend
+// weight; a glow knob shapes size and light; a one-shot latch ignites at
+// 1.8 s. Every frame packs 6-float vertices in Velith, uploads once and draws
+// with one gl.POINTS call. All WebGL and DOM access uses web::.
+import web
+import std::math as math
+import std::mat4 as m
+import std::timeline as tl
+import std::time
+
+fn shard_vs() -> String {
+    return "attribute vec3 a_center;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform float u_latch;\nuniform float u_flash;\nuniform float u_px;\nvarying vec3 v_color;\nvoid main() \{\n    vec3 center = a_center;\n    vec3 base = mix(u_col_a, u_col_b, a_meta.z);\n    base = mix(base, u_col_c, clamp(a_meta.y * 0.40, 0.0, 1.0));\n    vec3 n = normalize(center - u_eye);\n    float shade = max(dot(n, u_light), 0.0);\n    vec3 lit = base * (0.40 + 0.95 * shade) + u_col_c * (a_meta.y * (0.18 + u_latch * 0.25));\n    lit = lit + vec3(0.55, 0.85, 1.0) * u_latch * 0.25;\n    vec3 c = mix(lit, vec3(0.86), u_flash * 0.28);\n    c *= 0.60 + 0.60 * a_meta.y;\n    v_color = c;\n    vec4 clip = u_vp * vec4(center, 1.0);\n    gl_Position = clip;\n    gl_PointSize = clamp(a_meta.x * u_px * 2.2 / max(clip.w, 0.5), 2.0, 68.0);\n\}\n"
+}
+
+fn shard_fs() -> String {
+    return "precision mediump float;\nvarying vec3 v_color;\nvoid main() \{\n    vec2 p = gl_PointCoord * 2.0 - 1.0;\n    float d = abs(p.x) * 2.6 + abs(p.y) * 0.22;\n    float f = max(1.0 - d, 0.0);\n    gl_FragColor = vec4(v_color * f * (0.30 + 0.70 * f) * 1.20, 1.0);\n\}\n"
+}
+
+fn link_and_delete(ctx: Int, vs: Int, fs: Int) -> Result<Int, String> {
+    let linked = web::gl_link_program(ctx, vs, fs)
+    web::gl_delete_shader(ctx, vs)
+    web::gl_delete_shader(ctx, fs)
+    return linked
+}
+
+fn fail_after_vertex(ctx: Int, vs: Int, message: String) -> Result<Int, String> {
+    web::gl_delete_shader(ctx, vs)
+    return Result::Err("fragment shader: " + message)
+}
+
+fn build_program(ctx: Int, vs_source: String, fs_source: String) -> Result<Int, String> {
+    return match web::gl_compile_shader(ctx, 0, vs_source) {
+        Result::Err(e) => Result::Err("vertex shader: " + e),
+        Result::Ok(vs) => match web::gl_compile_shader(ctx, 1, fs_source) {
+            Result::Err(e) => fail_after_vertex(ctx, vs, e),
+            Result::Ok(fs) => link_and_delete(ctx, vs, fs),
+        },
+    }
+}
+
+fn result_value(r: Result<Int, String>) -> Int {
+    return match r {
+        Result::Ok(v) => v,
+        Result::Err(_) => -1,
+    }
+}
+
+fn result_error(r: Result<Int, String>) -> String {
+    return match r {
+        Result::Ok(_) => "",
+        Result::Err(e) => e,
+    }
+}
+
+fn hash01(i: Int, k: Float) -> Float {
+    let x = math::sin(float(i) * 12.9898 + k * 78.233) * 43758.5453
+    return x - math::floor(x)
+}
+
+// Fade the scene to the background at the loop seam so the first frame (t=0)
+// and the last recorded frame (t=7.9667 s) are identical background, giving a
+// clean 8 s loop for the live page and the WebM export.
+fn loop_fade(t: Float) -> Float {
+    var a = t / 0.45
+    if a > 1.0 {
+        a = 1.0
+    }
+    var b = (7.25 - t) / 0.45
+    if b > 1.0 {
+        b = 1.0
+    }
+    if b < 0.0 {
+        b = 0.0
+    }
+    if a > b {
+        return b
+    }
+    return a
+}
+
+fn size_text(n: Int) -> String {
+    if n < 1024 {
+        return str(n) + " B"
+    }
+    if n < 1048576 {
+        return from_float(math::round(float(n) / 102.4) / 10.0) + " KB"
+    }
+    return from_float(math::round(float(n) / 104857.6) / 10.0) + " MB"
+}
+
+// Spiral crystal bases: 11 precomputed floats per shard: x, z, wave sine and
+// cosine, wave amplitude, base size, tint sine and cosine, glow squared, and
+// base angle cosine/sine. The frame loop reuses three cos/sin pairs globally
+// instead of calling trig per shard.
+fn build_bases(data: List<Float>, count: Int) {
+    var i = 0
+    while i < count {
+        let bx = (hash01(i, 1.0) - 0.5) * 18.0
+        let bz = (hash01(i, 2.0) - 0.5) * 14.0 - 1.0
+        let phase = hash01(i, 3.0)
+        let speed = 0.75 + hash01(i, 4.0) * 0.6
+        let seed = hash01(i, 5.0)
+        var size = 0.22 + hash01(i, 6.0) * 0.28
+        if i - i / 9 * 9 == 0 {
+            size = size + 0.18
+        }
+        let glow = 0.30 + hash01(i, 7.0) * 0.70
+        let tint_phase = hash01(i, 8.0) * 6.283
+        let sway_phase = hash01(i, 9.0) * 6.283
+        push(data, bx)
+        push(data, bz)
+        push(data, phase)
+        push(data, speed)
+        push(data, size)
+        push(data, glow)
+        push(data, math::sin(tint_phase))
+        push(data, math::cos(tint_phase))
+        push(data, math::sin(sway_phase))
+        push(data, math::cos(sway_phase))
+        push(data, seed)
+        i = i + 1
+    }
+}
+
+// Cold night rain: tall thin shards fall cyclically while a spring rise brings
+// the field in over the first 1.5 s; global trig pairs rotate sway, sway and hue.
+fn pack_studio(
+    out: List<Float>,
+    bases: List<Float>,
+    count: Int,
+    tc: Float,
+    blend_f: Float,
+    glow_knob: Float,
+    latch_on: Float,
+    flash: Float,
+    settled: List<Int>,
+) {
+    let yaw = tc * 0.42 + blend_f * 0.40
+    let caw = math::cos(yaw)
+    let saw = math::sin(yaw)
+    let sway_ang = tc * 0.95 + blend_f * 0.55
+    let csw = math::cos(sway_ang)
+    let ssw = math::sin(sway_ang)
+    let hue_a = tc * 0.11 + blend_f * 1.15
+    let ch = math::cos(hue_a)
+    let sh = math::sin(hue_a)
+    let glow_scale = 0.50 + glow_knob * 1.30
+    let size_scale = 0.80 + glow_knob * 0.30 + latch_on * 0.15 + flash * 0.40
+    let glow_add = glow_scale * (0.22 + latch_on * 0.25 + flash * 0.45)
+    var landed = 0
+    var i = 0
+    while i < count {
+        let base = i * 11
+        let b = i * 6
+        let bx = bases[base]
+        let bz = bases[base + 1]
+        let seed = bases[base + 10]
+        var st = (tc - seed * 0.70) / 1.5
+        if st < 0.0 {
+            st = 0.0
+        }
+        if st > 1.25 {
+            st = 1.25
+            landed = landed + 1
+        }
+        let spr = tl::spring(st)
+        let fall = bases[base + 2] + tc * bases[base + 3] * 0.65
+        let wrapped = fall - math::floor(fall)
+        let sway = (bases[base + 8] * csw - bases[base + 9] * ssw) * 0.55
+        let depth = (bases[base + 9] * csw + bases[base + 8] * ssw) * 0.35
+        let cx = bx * caw - bz * saw + sway
+        let cz = bx * saw + bz * caw + depth
+        let cy = 7.5 - wrapped * 12.5 + spr * 0.25
+        let grow = 0.35 + 0.65 * st / 1.25
+        let size = bases[base + 4] * (0.55 + 0.45 * grow) * size_scale
+        let glow = bases[base + 5] * glow_scale + glow_add
+        var tint = 0.5 + 0.5 * (bases[base + 6] * ch + bases[base + 7] * sh)
+        tint = 0.70 + tint * 0.30
+        out[b] = cx
+        out[b + 1] = cy
+        out[b + 2] = cz
+        out[b + 3] = size
+        out[b + 4] = glow
+        out[b + 5] = tint
+        i = i + 1
+    }
+    settled[0] = landed
+}
+
+fn set_status(text: String) {
+    web::set_text(web::by_id("st-status"), text)
+}
+
+fn path_text(path: Int, api: Int) -> String {
+    return "WebGL point sprites"
+}
+
+fn parse_range(text: String, low: Int, high: Int) -> Int {
+    let parsed = parse_int(trim(text))
+    var v = low
+    if !parsed.is_err() {
+        v = parsed.unwrap_or(low)
+    }
+    if v < low {
+        v = low
+    }
+    if v > high {
+        v = high
+    }
+    return v
+}
+
+fn speed_label(speed: Float) -> String {
+    if speed < 0.7 {
+        return "0.5x"
+    }
+    if speed < 1.4 {
+        return "1x"
+    }
+    return "2x"
+}
+
+fn next_speed(speed: Float) -> Float {
+    if speed < 0.7 {
+        return 1.0
+    }
+    if speed < 1.4 {
+        return 2.0
+    }
+    return 0.5
+}
+
+fn update_play_ui(paused: Int) {
+    let btn = web::by_id("st-play")
+    if paused == 1 {
+        web::set_text(btn, "Play")
+        web::set_attr(btn, "aria-pressed", "true")
+    } else {
+        web::set_text(btn, "Pause")
+        web::set_attr(btn, "aria-pressed", "false")
+    }
+}
+
+fn draw_scene(
+    ctx: Int,
+    res: List<Int>,
+    vp: List<Float>,
+    eye: m::Vec3,
+    light: m::Vec3,
+    beacon: m::Vec3,
+    palette: List<Float>,
+    latch_on: Float,
+    flash: Float,
+    px_scale: Float,
+    count: Int,
+) {
+    let shard = res[0]
+    web::gl_use_program(ctx, shard)
+    web::gl_uniform_mat4(ctx, shard, "u_vp", vp)
+    web::gl_uniform_vec3(ctx, shard, "u_eye", eye.x, eye.y, eye.z)
+    let light_n = m::vec3_normalize(light)
+    web::gl_uniform_vec3(ctx, shard, "u_light", light_n.x, light_n.y, light_n.z)
+    web::gl_uniform_vec3(ctx, shard, "u_beacon", beacon.x, beacon.y, beacon.z)
+    web::gl_uniform_vec3(ctx, shard, "u_col_a", palette[0], palette[1], palette[2])
+    web::gl_uniform_vec3(ctx, shard, "u_col_b", palette[3], palette[4], palette[5])
+    web::gl_uniform_vec3(ctx, shard, "u_col_c", palette[6], palette[7], palette[8])
+    web::gl_uniform_float(ctx, shard, "u_latch", latch_on)
+    web::gl_uniform_float(ctx, shard, "u_flash", flash)
+    web::gl_uniform_float(ctx, shard, "u_px", px_scale)
+    if res[17] == 1 {
+        web::gl_bind_vertex_array(ctx, res[18])
+    } else {
+        web::gl_bind_vertex_array(ctx, 0)
+        web::gl_vertex_attrib(ctx, res[5], res[22], 3, 24, 0)
+        web::gl_vertex_attrib(ctx, res[5], res[24], 3, 24, 12)
+    }
+    web::gl_blend_additive(ctx)
+    web::gl_draw_points(ctx, 0, count)
+}
+
+fn main() {
+    let c = web::by_id("studio-canvas")
+    let ctx = web::gl_context(c)
+    if ctx == 0 {
+        set_status("WebGL is not available in this browser.")
+        return
+    }
+    web::gl_resize(ctx)
+    let capacity = 2400
+    let floor_count = 1440
+    let bases: List<Float> = []
+    build_bases(bases, capacity)
+    var packed: List<Float> = []
+    var packed_n = capacity * 6
+    var packed_i = 0
+    while packed_i < packed_n {
+        push(packed, 0.0)
+        packed_i = packed_i + 1
+    }
+    // counts: [requested, capacity, floor]; draw_counts: adaptive actual
+    let counts: List<Int> = [2000, capacity, floor_count]
+    let draw_counts: List<Int> = [2000]
+    let adapt_wait: List<Int> = [0, 0]
+    // ui: [glow, colour, cam key A, cam key B]
+    let ui: List<Float> = [55.0, 45.0, 35.0, 70.0]
+    // cells: [smoothed frame ms, previous event time, smoothed CPU ms, settled]
+    let cells: List<Float> = [0.0, 0.0, 0.0, 0.0]
+    let settled: List<Int> = [0]
+    let clocks: List<tl::FixedClock> = [tl::fixed_clock_new(1.0 / 60.0)]
+    let paused_state: List<Int> = [0]
+    let speeds: List<Float> = [1.0]
+    let latches: List<tl::EventLatch> = [tl::latch("spark")]
+    let evs: List<tl::TimelineEvent> = [tl::event(1.8, "spark")]
+    // recording: active, waiting for MediaRecorder stop/download, frame index, start ms
+    let rec_active: List<Int> = [0]
+    let rec_wait: List<Int> = [0]
+    let rec_frame: List<Int> = [0]
+    let rec_start_ms: List<Int> = [0]
+    // res: 0 program, 5 packed vbo, 15 path, 16 api, 17 VAO active, 18 VAO,
+    // 22 center attrib, 24 meta attrib.
+    let res: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    fn setup() -> Bool {
+        let shard_res = build_program(ctx, shard_vs(), shard_fs())
+        let shard = result_value(shard_res)
+        if shard < 0 {
+            set_status("Studio shader error: " + result_error(shard_res))
+            return false
+        }
+        let inst_vbo = web::gl_buffer(ctx)
+        if inst_vbo == 0 {
+            set_status("WebGL buffer creation failed.")
+            return false
+        }
+        web::gl_upload_floats(ctx, inst_vbo, [0.0])
+        res[0] = shard
+        res[5] = inst_vbo
+        res[15] = 1
+        res[16] = web::gl_api_level(ctx)
+        res[17] = 0
+        res[22] = web::gl_attrib_location(ctx, shard, "a_center")
+        res[24] = web::gl_attrib_location(ctx, shard, "a_meta")
+        let shard_vao = web::gl_vertex_array(ctx)
+        if shard_vao > 0 {
+            web::gl_bind_vertex_array(ctx, shard_vao)
+            web::gl_vertex_attrib(ctx, inst_vbo, res[22], 3, 24, 0)
+            web::gl_vertex_attrib(ctx, inst_vbo, res[24], 3, 24, 12)
+            res[18] = shard_vao
+            res[17] = 1
+        }
+        web::gl_bind_vertex_array(ctx, 0)
+        return true
+    }
+    fn res_text() -> String {
+        return str(web::canvas_width(c)) + "x" + str(web::canvas_height(c)) + " px @ " +
+            from_float(math::round(web::canvas_dpr(c) * 10.0) / 10.0) +
+            "x"
+    }
+    fn report_ready(prefix: String) {
+        web::set_text(web::by_id("st-path"), path_text(res[15], res[16]))
+        web::set_text(web::by_id("st-res"), res_text())
+        set_status(
+            prefix + "Cold night rain: " + str(draw_counts[0]) + " of " + str(capacity) +
+                " shards drawn at " +
+                res_text() +
+                " via " +
+                path_text(res[15], res[16]) +
+                ". Fixed-step 1/60 s clock, spring cascade, fixed-point blend weight, two camera keys, one-shot latch at 1.8 s. Record button exports the 8 s loop as WebM at 30 fps.",
+        )
+    }
+    fn draw_frame(tc: Float, latch_on: Float, latch_fired: Float) {
+        web::gl_resize(ctx)
+        let cw = float(web::canvas_css_width(c))
+        let ch = float(web::canvas_css_height(c))
+        var aspect = 1.0
+        if ch > 0.0 {
+            aspect = cw / ch
+        }
+        let lt = tc
+        let fade = loop_fade(tc)
+        let flash = tl::event_strength(evs, lt, 0.5) * fade
+        let latch_f = latch_on * fade
+        let raw_w = int(math::round(ui[1] / 100.0 * 1000.0))
+        let fixed_w = tl::fixed_blend_weight(raw_w, 1000)
+        let blend_f = float(fixed_w) / 1000.0
+        let fixed_lift = tl::fixed_scalar_sample(0, 10, fixed_w, 1000) * 0.08
+        let u = lt / 8.0
+        let y_a = 2.0 + ui[2] * 0.07
+        let y_b = 1.5 + ui[3] * 0.07
+        let p0 = m::vec3(-10.0, 6.0, 15.0)
+        let p1 = m::vec3(8.0, y_a + 2.0, 22.0)
+        let p2 = m::vec3(14.0, y_b + 7.0, -2.0)
+        let p3 = m::vec3(-10.0, 6.0, 15.0)
+        let eye_raw = tl::bezier_vec3_eval(p0, p1, p2, p3, u)
+        let eye = m::vec3(eye_raw.x, eye_raw.y + fixed_lift, eye_raw.z)
+        let target = m::vec3(0.0, 1.0, 0.0)
+        let glow_mix = ui[0] / 100.0
+        var palette: List<Float> = [
+            0.10 + 0.10 * blend_f,
+            0.32 + 0.20 * blend_f,
+            0.85 + 0.10 * blend_f,
+            0.18 + 0.12 * blend_f,
+            0.55 + 0.25 * blend_f,
+            0.98,
+            0.72 + 0.18 * blend_f,
+            0.92 + 0.06 * blend_f,
+            1.00,
+        ]
+        var pk = 0
+        while pk < len(palette) {
+            palette[pk] = palette[pk] * fade
+            pk = pk + 1
+        }
+        let light = m::vec3(-0.35 + 0.70 * blend_f, 0.85, 0.45 - 0.40 * blend_f)
+        let beacon = m::vec3(0.0, 2.2, 0.0)
+        var vfov = 0.86
+        if aspect < 1.4 {
+            vfov = 0.86 * 1.4 / aspect
+        }
+        let cpu_start = time::now_ms
+        pack_studio(packed, bases, draw_counts[0], tc, blend_f, glow_mix, latch_f, flash, settled)
+        web::gl_upload_floats(ctx, res[5], packed)
+        let cpu_ms = float(time::now_ms - cpu_start)
+        if cells[2] <= 0.0 {
+            cells[2] = cpu_ms
+        } else {
+            cells[2] = cells[2] * 0.80 + cpu_ms * 0.20
+        }
+        let view = m::mat4_look_at(eye, target, m::vec3(0.0, 1.0, 0.0))
+        let proj = m::mat4_perspective(vfov, aspect, 0.1, 120.0)
+        let vp = m::mat4_mul(proj, view)
+        let fpx = math::cos(vfov * 0.5) / math::sin(vfov * 0.5)
+        let px_scale = float(web::canvas_height(c)) * 0.5 * fpx * 0.72
+        let bg_r = 0.016 + blend_f * 0.012
+        let bg_g = 0.028 + blend_f * 0.024
+        let bg_b = 0.085 + blend_f * 0.045
+        web::gl_bind_framebuffer(ctx, 0)
+        web::gl_depth_test(ctx, false)
+        web::gl_clear_color(ctx, bg_r, bg_g, bg_b, 1.0)
+        web::gl_clear(ctx)
+        draw_scene(
+            ctx,
+            res,
+            vp,
+            eye,
+            light,
+            beacon,
+            palette,
+            latch_f,
+            flash,
+            px_scale,
+            draw_counts[0],
+        )
+        web::gl_bind_vertex_array(ctx, 0)
+        let ms = cells[0]
+        var fps = 0.0
+        if ms > 0.0 {
+            fps = 1000.0 / ms
+        }
+        web::set_text(web::by_id("st-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
+        web::set_text(web::by_id("st-fps"), from_float(math::round(fps)))
+        web::set_text(web::by_id("st-inst"), str(draw_counts[0]) + " / " + str(capacity) + " inst")
+        adapt_wait[0] = adapt_wait[0] + 1
+        if adapt_wait[0] - adapt_wait[0] / 6 * 6 == 0 {
+            var latch_text = "off"
+            if latch_on > 0.5 {
+                latch_text = "on @ " + from_float(math::round(latch_fired * 100.0) / 100.0) + " s"
+            }
+            web::set_text(web::by_id("st-latch"), latch_text)
+            web::set_text(
+                web::by_id("st-cpu"),
+                from_float(math::round(cells[2] * 10.0) / 10.0) + " ms",
+            )
+            web::set_text(web::by_id("st-path"), path_text(res[15], res[16]))
+            web::set_text(web::by_id("st-res"), res_text())
+            web::set_text(web::by_id("st-time"), from_float(math::round(tc * 100.0) / 100.0) + " s")
+            var state_text = "playing " + speed_label(speeds[0]) + " · loop on"
+            if rec_active[0] == 1 {
+                state_text = "recording 8 s loop · 30 fps"
+            } else if paused_state[0] == 1 {
+                state_text = "paused " + speed_label(speeds[0]) + " · loop on"
+            }
+            web::set_text(web::by_id("st-state"), state_text)
+            web::set_text(
+                web::by_id("st-values"),
+                "blend w " + str(fixed_w) + " / 1000 · spring " + str(settled[0]) + " / " +
+                    str(draw_counts[0]) +
+                    " landed · step " +
+                    str(clocks[0].total_steps) +
+                    " · glow " +
+                    from_float(math::round(glow_mix * 100.0) / 1.0) +
+                    "% · cam keys " +
+                    str(int(math::round(ui[2]))) +
+                    "/" +
+                    str(int(math::round(ui[3]))),
+            )
+            var latch_live = "off"
+            if latch_on > 0.5 {
+                latch_live = "on @" + from_float(math::round(latch_fired * 100.0) / 100.0) + "s"
+            }
+            web::set_text(
+                web::by_id("st-proof-live"),
+                "Live state on this frame: fixed-step 1/60 s clock at step " +
+                    str(clocks[0].total_steps) +
+                    " (t " +
+                    from_float(math::round(tc * 100.0) / 100.0) +
+                    " s); blend weight " +
+                    str(fixed_w) +
+                    " in 0..1000; spring landed " +
+                    str(settled[0]) +
+                    " of " +
+                    str(draw_counts[0]) +
+                    " drawn shards; latch " +
+                    latch_live +
+                    ". Not covered by proof: Float rounding, camera path shape and WebGL pixels (tested only).",
+            )
+        }
+    }
+    fn on_frame(delta: Int) {
+        if web::gl_is_context_lost(ctx) {
+            return
+        }
+        if rec_active[0] == 1 {
+            let elapsed = time::now_ms - rec_start_ms[0]
+            let k = rec_frame[0]
+            if elapsed * 30 >= k * 1000 {
+                let t = tl::fixed_clock_time_at(clocks[0], 8.0, true)
+                if t != cells[1] {
+                    latches[0] = tl::latch_update_loop(latches[0], evs, cells[1], t, true, 8.0)
+                    cells[1] = t
+                }
+                var latch_int = 0
+                if tl::latch_is_on(latches[0]) {
+                    latch_int = 1
+                }
+                draw_frame(t, float(latch_int), latches[0].fired_at)
+                web::record_frame(c)
+                clocks[0] = tl::fixed_clock_advance(clocks[0], 1.0 / 30.0)
+                rec_frame[0] = k + 1
+                let bytes = web::record_bytes(c)
+                web::set_attr(web::by_id("st-rec-progress"), "value", str(rec_frame[0]))
+                web::set_text(
+                    web::by_id("st-rec-status"),
+                    "Recording " + str(rec_frame[0]) + " / 240 frames · " +
+                        from_float(math::round(float(rec_frame[0]) / 30.0 * 100.0) / 100.0) +
+                        " s of 8 s · " +
+                        size_text(bytes) +
+                        " · " +
+                        str(web::canvas_width(c)) +
+                        "x" +
+                        str(web::canvas_height(c)) +
+                        " px",
+                )
+                web::set_text(web::by_id("st-rec-size"), size_text(bytes))
+                web::set_text(web::by_id("st-record"), "Recording " + str(rec_frame[0]) + " / 240")
+                if rec_frame[0] >= 240 {
+                    rec_active[0] = 0
+                    rec_wait[0] = 2
+                    web::set_text(web::by_id("st-record"), "Finishing...")
+                    web::set_text(
+                        web::by_id("st-rec-status"),
+                        "Encoding WebM and preparing the download...",
+                    )
+                    web::set_text(web::by_id("st-state"), "recording done · encoding")
+                }
+            }
+            return
+        }
+        if rec_wait[0] == 2 {
+            web::record_stop(c, "studio-rain-loop.webm")
+            rec_wait[0] = 1
+            return
+        }
+        if rec_wait[0] == 1 {
+            let st = web::record_state(c)
+            if st == 3 {
+                rec_wait[0] = 0
+                let bytes = web::record_bytes(c)
+                web::set_text(
+                    web::by_id("st-rec-status"),
+                    "Saved studio-rain-loop.webm · 240 frames at 30 fps · canvas " +
+                        str(web::canvas_width(c)) +
+                        "x" +
+                        str(web::canvas_height(c)) +
+                        " px · " +
+                        size_text(bytes),
+                )
+                web::set_text(web::by_id("st-rec-size"), size_text(bytes))
+                web::set_text(web::by_id("st-record"), "Record 8 s loop")
+                web::set_attr(c, "data-recording", "0")
+                web::set_text(web::by_id("st-state"), "paused 1x · loop on")
+                clocks[0] = tl::fixed_clock_seek(clocks[0], 0.0)
+                latches[0] = tl::latch_reset(latches[0])
+                cells[1] = 0.0
+                draw_frame(0.0, 0.0, 0.0)
+            } else if st == 4 {
+                rec_wait[0] = 0
+                let err = web::record_error(c)
+                web::set_text(web::by_id("st-rec-status"), "Recording failed: " + err)
+                web::set_text(web::by_id("st-record"), "Record 8 s loop")
+                web::set_attr(c, "data-recording", "0")
+                web::set_text(web::by_id("st-state"), "paused 1x · loop on")
+            }
+            return
+        }
+        var c0 = clocks[0]
+        let dt = float(delta) / 1000.0
+        if paused_state[0] == 0 {
+            c0 = tl::fixed_clock_advance(c0, dt * speeds[0])
+        }
+        clocks[0] = c0
+        if delta > 0 {
+            if cells[0] <= 0.0 {
+                cells[0] = float(delta)
+            } else {
+                cells[0] = cells[0] * 0.72 + float(delta) * 0.28
+            }
+            if paused_state[0] == 0 && adapt_wait[0] > 120 && cells[0] > 18.5 {
+                adapt_wait[1] = adapt_wait[1] + 1
+                if adapt_wait[1] >= 24 && draw_counts[0] > floor_count {
+                    var next_c = draw_counts[0] - draw_counts[0] / 5
+                    if next_c < floor_count {
+                        next_c = floor_count
+                    }
+                    draw_counts[0] = next_c
+                    adapt_wait[1] = 0
+                    cells[0] = 0.0
+                }
+            } else {
+                adapt_wait[1] = 0
+            }
+        }
+        let t = tl::fixed_clock_time_at(c0, 8.0, true)
+        if t != cells[1] {
+            latches[0] = tl::latch_update_loop(latches[0], evs, cells[1], t, true, 8.0)
+            cells[1] = t
+        }
+        var latch_int = 0
+        if tl::latch_is_on(latches[0]) {
+            latch_int = 1
+        }
+        draw_frame(t, float(latch_int), latches[0].fired_at)
+    }
+    fn on_record(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let ok = web::record_start(c)
+        if ok == 0 {
+            var err = web::record_error(c)
+            if err == "" {
+                err = "This browser cannot record WebM video."
+            }
+            web::set_text(web::by_id("st-rec-status"), "Cannot record: " + err)
+            web::set_text(web::by_id("st-rec-size"), "0 B")
+            web::set_attr(web::by_id("st-rec-progress"), "value", "0")
+            web::set_text(web::by_id("st-record"), "Record 8 s loop")
+            web::set_attr(c, "data-recording", "0")
+            return
+        }
+        rec_active[0] = 1
+        rec_wait[0] = 0
+        rec_frame[0] = 0
+        rec_start_ms[0] = time::now_ms
+        clocks[0] = tl::fixed_clock_seek(clocks[0], 0.0)
+        latches[0] = tl::latch_reset(latches[0])
+        cells[1] = 0.0
+        paused_state[0] = 1
+        update_play_ui(1)
+        draw_counts[0] = counts[0]
+        adapt_wait[1] = 0
+        web::set_attr(c, "data-recording", "1")
+        web::set_text(web::by_id("st-state"), "recording 8 s loop · 30 fps")
+        web::set_text(web::by_id("st-record"), "Recording 0 / 240")
+        web::set_text(web::by_id("st-rec-status"), "Recording 0 / 240 frames · 0 s of 8 s · 0 B")
+        web::set_text(web::by_id("st-rec-size"), "0 B")
+        web::set_attr(web::by_id("st-rec-progress"), "value", "0")
+    }
+    fn on_play(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        paused_state[0] = 1 - paused_state[0]
+        update_play_ui(paused_state[0])
+    }
+    fn on_speed(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let next = next_speed(speeds[0])
+        speeds[0] = next
+        web::set_text(web::by_id("st-speed"), "Speed " + speed_label(next))
+    }
+    fn on_reset(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        clocks[0] = tl::fixed_clock_seek(clocks[0], 0.0)
+        paused_state[0] = 0
+        speeds[0] = 1.0
+        latches[0] = tl::latch_reset(latches[0])
+        cells[0] = 0.0
+        cells[1] = 0.0
+        cells[2] = 0.0
+        adapt_wait[0] = 0
+        adapt_wait[1] = 0
+        draw_counts[0] = counts[0]
+        web::set_value(web::by_id("st-scrub"), "0")
+        web::set_text(web::by_id("st-scrub-val"), "0 s / 8 s")
+        web::set_text(web::by_id("st-speed"), "Speed 1x")
+        update_play_ui(0)
+    }
+    fn on_scrub(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let v = parse_range(web::get_value(web::by_id("st-scrub")), 0, 800)
+        let target_t = float(v) / 100.0
+        clocks[0] = tl::fixed_clock_seek(clocks[0], target_t)
+        web::set_text(
+            web::by_id("st-scrub-val"),
+            from_float(math::round(target_t * 100.0) / 100.0) + " s / 8 s",
+        )
+    }
+    fn on_glow(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let v = parse_range(web::get_value(web::by_id("st-glow")), 0, 100)
+        ui[0] = float(v)
+        web::set_text(web::by_id("st-glow-val"), str(v) + "%")
+    }
+    fn on_colour(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let v = parse_range(web::get_value(web::by_id("st-colour")), 0, 100)
+        ui[1] = float(v)
+        web::set_text(web::by_id("st-colour-val"), str(v) + "%")
+    }
+    fn on_cam_a(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let v = parse_range(web::get_value(web::by_id("st-cam-a")), 0, 100)
+        ui[2] = float(v)
+        web::set_text(
+            web::by_id("st-cam-val"),
+            "A " + str(v) + " · B " + str(int(math::round(ui[3]))),
+        )
+    }
+    fn on_cam_b(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let v = parse_range(web::get_value(web::by_id("st-cam-b")), 0, 100)
+        ui[3] = float(v)
+        web::set_text(
+            web::by_id("st-cam-val"),
+            "A " + str(int(math::round(ui[2]))) + " · B " + str(v),
+        )
+    }
+    fn on_count(target: Node) {
+        if rec_active[0] == 1 || rec_wait[0] != 0 {
+            return
+        }
+        let v = parse_range(web::get_value(web::by_id("st-count")), floor_count, capacity)
+        counts[0] = v
+        draw_counts[0] = v
+        adapt_wait[1] = 0
+        web::set_text(web::by_id("st-count-val"), str(v))
+        web::set_text(web::by_id("st-cam-b-val"), "B " + str(int(math::round(ui[3]))))
+    }
+    fn on_lost(target: Node) {
+        set_status(
+            "WebGL context lost; waiting for restore. The loop keeps running and skips draws.",
+        )
+    }
+    fn on_restored(target: Node) {
+        if setup() {
+            report_ready("WebGL context restored; scene rebuilt: ")
+        }
+    }
+    if !setup() {
+        return
+    }
+    report_ready("Studio ready: ")
+    web::on(web::by_id("st-play"), "click", on_play)
+    web::on(web::by_id("st-speed"), "click", on_speed)
+    web::on(web::by_id("st-reset"), "click", on_reset)
+    web::on(web::by_id("st-scrub"), "input", on_scrub)
+    web::on(web::by_id("st-glow"), "input", on_glow)
+    web::on(web::by_id("st-colour"), "input", on_colour)
+    web::on(web::by_id("st-cam-a"), "input", on_cam_a)
+    web::on(web::by_id("st-cam-b"), "input", on_cam_b)
+    web::on(web::by_id("st-count"), "input", on_count)
+    web::on(web::by_id("st-record"), "click", on_record)
+    web::on(c, "webglcontextlost", on_lost)
+    web::on(c, "webglcontextrestored", on_restored)
+    web::animation_start(c, on_frame)
+}

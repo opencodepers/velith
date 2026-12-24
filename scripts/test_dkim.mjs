@@ -23,6 +23,7 @@ import {
   createPrivateKey,
   createPublicKey,
   generateKeyPairSync,
+  sign as cryptoSign,
   verify as cryptoVerify,
 } from "node:crypto";
 import {
@@ -352,6 +353,31 @@ function jsVerifyDkim(raw, pubB64) {
   return { ok: cryptoVerify(null, digest, pub, sig), reason: "checked", alg: tags.a };
 }
 
+// Independent Node RSA DKIM signer used to build a valid message whose b=
+// base64 starts with 'h' (regression for the v0.77 blank-b fix).
+function jsRsaSignDkim(raw, privateKey) {
+  const { fields, body } = splitMessage(raw);
+  const headers = ["from", "to", "subject", "date", "message-id"];
+  if (fields.some((f) => f.slice(0, f.indexOf(":")).trim().toLowerCase() === "content-type")) headers.push("content-type");
+  const bh = createHash("sha256").update(canonBodyRelaxed(body), "binary").digest("base64");
+  const used = new Set();
+  let data = "";
+  for (const name of headers) {
+    for (let i = fields.length - 1; i >= 0; i--) {
+      if (used.has(i)) continue;
+      if (fields[i].slice(0, fields[i].indexOf(":")).trim().toLowerCase() === name) {
+        used.add(i);
+        data += canonHeader(fields[i]) + "\r\n";
+        break;
+      }
+    }
+  }
+  const base = "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=example.com; s=velith; h=" + headers.join(":") + "; bh=" + bh + "; b=";
+  data += canonHeader(base);
+  const sig = cryptoSign("sha256", Buffer.from(data, "binary"), { key: privateKey, padding: cryptoConstants.RSA_PKCS1_PADDING });
+  return base + sig.toString("base64") + "\r\n" + raw;
+}
+
 function velithString(text) {
   return JSON.stringify(text);
 }
@@ -383,6 +409,9 @@ fn main() {
     } else if mode == "bodyhash" {
         let msg = io::read_file(io::env("DKIM_MSG_FILE")).unwrap_or("")
         print(dkim::dkim_body_hash_relaxed(msg))
+    } else if mode == "blankb" {
+        let msg = io::read_file(io::env("DKIM_MSG_FILE")).unwrap_or("")
+        print(dkim::dkim_blank_b(msg))
     }
 }
 `;
@@ -518,6 +547,23 @@ try {
   const rsaOther = generateKeyPairSync("rsa", { modulusLength: 2048 });
   check(rsaVerify(rsaSignedFile, rsaOther.publicKey.export({ type: "spki", format: "der" }).toString("base64")).startsWith("ok=false|reason=bad_signature"), "other RSA public key fails rsa-sha256");
   check(rsaVerify(rsaSignedFile, Buffer.from("not der").toString("base64")).includes("ok=false|reason=bad_key"), "malformed RSA public key reports bad_key");
+  // v0.77 regression: a valid b= base64 value that starts with 'h' must still be
+  // blanked when the verifier rebuilds the signed DKIM-Signature field.
+  const blankFile = path.join(work, "blank-b.eml");
+  writeFileSync(blankFile, "DKIM-Signature: v=1; a=rsa-sha256; d=example.com; s=velith; b=hbcd==\r\n");
+  const blankOut = probeRun(probe, "blankb", { DKIM_MSG_FILE: blankFile }).stdout.replace(/\s+$/, "");
+  check(blankOut === "DKIM-Signature: v=1; a=rsa-sha256; d=example.com; s=velith; b=", "DKIM b= starting with h is blanked");
+  let hMessage = "";
+  for (let salt = 0; salt < 512; salt++) {
+    const candidate = "From: a@example.com\r\nTo: b@example.com\r\nSubject: H-start " + salt + "\r\nDate: Tue, 22 Dec 2026 00:00:00 +0000\r\nMessage-ID: <hstart@example.com>\r\n\r\nbody\r\n";
+    const signedMsg = jsRsaSignDkim(candidate, rsaPair.privateKey);
+    if (jsVerifyDkim(signedMsg, rsaPubB64).ok && /; b=h/.test(signedMsg)) { hMessage = signedMsg; break; }
+  }
+  check(hMessage.length > 0, "found a valid RSA signature whose b= starts with h");
+  const hFile = path.join(work, "rsa-h-start.eml");
+  writeFileSync(hFile, hMessage);
+  const hOut = rsaVerify(hFile);
+  check(hOut.startsWith("ok=true|reason=pass"), "valid RSA DKIM with b= starting with h verifies: " + hOut);
   const negFile = path.join(work, "rsa-negative.eml");
   writeFileSync(negFile, rsaSigned.replace("Hello  world", "Jello  world"));
   check(rsaVerify(negFile).startsWith("ok=false|reason=bad_body_hash"), "RSA DKIM body byte flip fails body hash");

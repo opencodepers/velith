@@ -151,7 +151,7 @@ local file transport and fake SMTP servers.
 
 ## 30.8 Tests and honest limits
 
-`scripts/test_dkim.mjs` (`npm run test:dkim`) has 140 checks (including RSA
+`scripts/test_dkim.mjs` (`npm run test:dkim`) has 143 checks (including RSA
 signing/verification and wrong-key negatives) and is part of `npm test`;
 `scripts/test_email.mjs` adds Ed25519 and RSA DKIM signed-cycle checks (92
 checks total); `scripts/test_rsasign.mjs` covers the RSA primitives in

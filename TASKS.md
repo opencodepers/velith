@@ -2,14 +2,34 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
-## Release v0.76.1 Immersive front page (2026-12-24, docs site)
+## Release v0.78.1 Immersive front page (2026-12-24, docs site)
 
 - [x] Rebuild `docs/index.html` as nine sections from the immersive brief: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started, final CTA, with the black-chrome palette and self-hosted Space Grotesk, Inter and JetBrains Mono.
 - [x] Add `docs/home.css`, `home-core.js`, `home-pg.js`, `home-hero.js` and `home-data.js`: Three.js hero with still fallback on phones/reduced motion, Lenis smooth scroll, custom cursor, reveals, code tabs/copy, architecture layers, real compiler playground and preserved 11-demo Lab annex.
 - [x] Generate `docs/assets/hero-sculpture.webp` and cache-busted showcase WebPs; vendor Three.js 0.170.0 and Lenis 1.1.18 with licences; replace old font files.
-- [x] Keep every inner page and redirect stub reachable; add the "VELITH FRONTAGE" CHROME layer to `docs/style.css` on top of Primer from v0.68.1.
-- [x] Update `scripts/check_site.mjs`, spec 45 with mirror, design-system showcase, README, CHANGELOG, PROGRESS, TASKS and DECISIONS; verify home at 1440/1024/390 and real playground/Lab runs in the browser.
-- [ ] Release v0.76.1: merge the docs-site PR and confirm GitHub Pages serves the new home and every existing page.
+- [x] Keep every inner page, the v0.78.0 studio gallery and all redirect stubs reachable; add the "VELITH FRONTAGE" CHROME layer to `docs/style.css` on top of Primer from v0.68.1.
+- [x] Update `scripts/check_site.mjs`, `check_demos.mjs`, spec 45 with mirror, design-system showcase, README, CHANGELOG, PROGRESS, TASKS and DECISIONS; verify home at 1440/1024/390 and real playground/Lab runs in the browser.
+- [ ] Release v0.78.1: merge the docs-site PR and confirm GitHub Pages serves the new home, studio gallery and every existing page.
+
+## Release v0.78.0 Studio share pack (2026-12-24)
+
+- [x] Commit the two missing scene clips: `docs/assets/studio-rain-loop.webm` 1,831,181 bytes, `docs/assets/studio-ember-loop.webm` 791,188 bytes (VP9, 615x380, 240 frames, 8.00 s), keep `docs/assets/studio-sunset-loop.webm` 1,062,140 bytes; ember fade ends at 7.25 s for a clean seam; record sizes, frames and durations in docs and tests.
+- [x] Add real in-page GIF export: capture 100 frames at 320x198 during the 8 s recording, encode GIF89a with own LZW writer, 8 cs (12.5 fps), 8.00 s, fixed 256-entry palette (216 cube colours), loop, no audio; real `.gif` downloads for all three scenes; honest palette/size/audio limits.
+- [x] Add WebM and GIF download buttons per scene with byte sizes shown before the click, in the studio share pack and the gallery.
+- [x] Generate `docs/studio-gallery.html` from real files: `scripts/studio_gallery_data.mjs`, `scripts/build_studio_gallery.mjs`, `docs/studio-gallery-data.js`; still frame, scene source, wasm size, byte size, frame count, duration, what it proves; link from studio.html, index.html and built.html.
+- [x] Add failing clip/gallery checks: `scripts/check_studio_pack.mjs` (missing clip, wrong duration/frame count, bad header, gallery mismatch; also in check_site.mjs) and `compiler/tests/v078.test.ts` (5 tests, 441 total).
+- [x] Extend `tools/webgl-check.mjs` to record all three scenes, download and validate WebM and GIF bytes/headers/frames/seams, and commit missing clips under 3 MB; full gate green.
+- [x] Wire docs, spec 44.12 + 42.18 + mirrors, DECISIONS D-0161 to D-0163, built data 34 entries at 0.78.0, version 0.78.0, README, CHANGELOG, PROGRESS, TASKS; release PR, merge, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages clips, GIF export page and gallery with cache-busting.
+
+## Release v0.77.0 Studio scenes and WebM recording (2026-12-24)
+
+- [x] Recover the crashed workspace, verify shell, redo and verify the crashed-turn fixes: `stdlib/dkim.vel` `dkim_blank_b` accepts a valid `b=` starting with `h` with blanking and Node RSA regression tests (dkim 143 checks); `scripts/test_hardening.mjs` sends `connection: "close"` in both fetch helpers (run twice green, 72 checks); mark v0.76.0 release line `[x]`; test recording host helpers and `dispose()` for real in a browser.
+- [x] Add three real Velith scenes selectable without reload in `docs/studio.html`: sunset crystal (`demos/studio.vel`), cold night rain (`demos/studio_rain.vel`), warm ember ring (`demos/studio_ember.vel`), each compiled to Wasm (`docs/demos/studio{,_rain,_ember}.wasm`) with source copies and `program.dispose()` scene switching blocked while recording.
+- [x] Record an 8 s loop to a real `.webm` from the page driven by the fixed 1/60 s clock: 240 frames at 30 fps via `captureStream(0)` + `requestFrame` + `MediaRecorder`, full backing resolution, no watermark, clean loop fade, progress, real file size and a clear unsupported-browser error; honest page text.
+- [x] Extend `tools/webgl-check.mjs`: headless record and validate WebM (EBML, VP9, 240 frames, 7.98 s, full resolution, non-blank, clean seam, under 3 MB), all three scenes differ, no reload, 390 px fit; commit `docs/assets/studio-sunset-loop.webm` and six 1440/390 screenshots of each scene and view them.
+- [x] Wire built data (34 entries at 0.77.0 with three scenes/wasm), index feature, README, CHANGELOG, PROGRESS, spec 44.11 + 42.17 + mirrors, DECISIONS D-0158 to D-0160, `compiler/tests/v077.test.ts`, docs counts (dkim 143, node tests 436), version 0.77.0 and `scripts/check_site.mjs` rules for new controls, assets and 390 px layout.
+- [x] Run the full gate: node --test, tsc --noEmit, fmt --check, lint, check_site.mjs, check_demos.mjs, webgl-check.mjs, prove/explain, every script suite, and full `npm test` twice green with real logs.
+- [x] Release v0.77.0: PR, merge, tag, GitHub release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, three scene wasm files, proof data, clip and screenshots, and `start.html` shows v0.77.0.
 
 ## Release v0.76.0 Animation studio (2026-12-24)
 
@@ -19,7 +39,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Add studio to `tools/webgl-check.mjs`: page checks at 1440/390, full controls/pause/scrub/latch/share test, sharpness floor, 60% draw floor, 50 fps rAF guard at both widths, self-test and full-page screenshots in `tools/screenshots/` and `docs/assets/`.
 - [x] Wire rail links, index feature, built-data entry, README, CHANGELOG, PROGRESS, spec 44.10 + 42.16 + mirrors, DECISIONS D-0155 to D-0157, `compiler/tests/v076.test.ts`, docs counts and version 0.76.0.
 - [x] Run the full gate: node --test, tsc --noEmit, fmt --check, lint, check_site.mjs, webgl-check including studio at 1440 and 390 px, every script suite; view screenshots at both widths.
-- [ ] Release v0.76.0: PR, merge, tag, release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, its wasm and proof data, and `start.html` shows v0.76.0.
+- [x] Release v0.76.0: PR, merge, tag, release with tar.gz, zip and SHA256SUMS; confirm live Pages serves `studio.html`, its wasm and proof data, and `start.html` shows v0.76.0.
 
 ## Release v0.75.1 Motion cost cut and deterministic budget test (2026-12-24)
 

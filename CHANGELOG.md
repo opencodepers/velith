@@ -7,7 +7,7 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
-## [0.76.1] - 2026-12-24
+## [0.78.1] - 2026-12-24
 
 Documentation-site release: the public front page becomes "Beyond the Syntax".
 
@@ -23,11 +23,59 @@ Documentation-site release: the public front page becomes "Beyond the Syntax".
 ### Changed
 
 - **Inner pages keep Primer from v0.68.1.** Every existing page, header, theme control and route stays; `docs/style.css` gains the "VELITH FRONTAGE" CHROME layer (new type, palette mapped to Primer tokens, flat plates, sharp controls, dark code blocks, numbered rails, art-page layouts, custom scrollbars and focus rings). The old Bodoni/Instrument/IBM font files are replaced by the self-hosted Space Grotesk, Inter and JetBrains Mono files and their OFL texts.
-- **Site checks.** `scripts/check_site.mjs` now pins site release `0.76.1`, treats `index.html` as its own page type (nine sections, copy, real compiler wiring, still fallback, reduced motion, palette, fonts, alt text, eleven Lab panels, byte-matched code sources), and checks the new assets, licences and spec mirror.
+- **Studio gallery and v0.78.0 pages carry the frontage layer.** The v0.78.0 studio share-pack pages and controls stay reachable and restyled with the same chrome; the home footer links every existing page and the new studio gallery.
+- **Site checks.** `scripts/check_site.mjs` now pins site release `0.78.1`, treats `index.html` as its own page type (nine sections, copy, real compiler wiring, still fallback, reduced motion, palette, fonts, alt text, eleven Lab panels, byte-matched code sources), and checks the new assets, licences and spec mirror.
 
 ### Measured
 
 - Hero at 1440 px on the test machine: 60 fps after replacing the PBR floor/slabs with lighter materials, moving the grain out of a fixed overlay and adding adaptive pixel ratio. Playground: `examples/playground/errors.vel` compiled in 23 ms and ran in 1 ms at 5 lines / 7,226 B Wasm; `examples/hello.vel` compiled in 12 ms and printed `Hello, Velith!`.
+
+## [0.78.0] - 2026-12-24
+
+The studio share pack: every scene clip, real GIF export and a generated gallery.
+
+### Added
+
+- **All three committed scene WebM loops.** `docs/assets/studio-rain-loop.webm` is 1,831,181 bytes and `docs/assets/studio-ember-loop.webm` is 791,188 bytes; both are VP9, 615x380, 240 frames and 8.00 s by packet times. The sunset clip stays `docs/assets/studio-sunset-loop.webm` (1,062,140 bytes, VP9, 615x380, 240 frames, 8.00 s). The ember scene fade now finishes at 7.25 s so its last frames are pure background and the seam diff is 0.00%; the rain fade also ends at 7.25 s (Wasm stays 112,812 bytes) and a fresh harness run measures 0.00% rain seam, while the committed rain clip recorded before that fade change measures 4.30% and the committed sunset clip 0.12%.
+- **Real GIF export in the browser, no server.** During the 8 s recording, `docs/velith.js` (same as `demos/velith.js`) keeps 100 canvas frames at 320 px wide and full aspect height (320x198 at 1x) from the recorded frames. The **Export GIF** button on `docs/studio.html` runs the page's own GIF89a writer: LZW encoding, fixed 256-entry global palette using a 6x6x6 RGB cube (216 colours used), 100 frames, 8 cs per frame (12.5 fps, 8.00 s), NETSCAPE2.0 infinite loop and a real `.gif` download named `studio-sunset-loop.gif`, `studio-rain-loop.gif` or `studio-ember-loop.gif`. Committed GIFs: sunset 949,059 bytes, rain 2,093,257 bytes, ember 691,538 bytes; all are 320x198, 100 frames, 8 cs / 12.5 fps, 256-entry palette and loop. Honest limits: fixed palette (not adaptive per frame), no audio, no MP4, no server-side encoding, and GIF export needs the frames captured during an 8 s recording; unsupported capture or encoding shows a clear error and no file.
+- **Download buttons per scene with byte sizes before the click.** `docs/studio.html` has a generated share pack card for each scene with WebM and GIF download buttons and real byte sizes; `docs/studio-gallery.html` gives each scene the same two buttons.
+- **Generated studio gallery.** `scripts/build_studio_gallery.mjs` writes `docs/studio-gallery-data.js` from the committed WebM clips, GIFs, stills, scene sources and Wasm files using pure Node WebM/EBML and GIF parsers in `scripts/studio_gallery_data.mjs`. `docs/studio-gallery.html` shows every committed clip with a still frame, scene source file, Wasm size, byte size, frame count, duration, what it proves and download buttons; it is linked from `docs/studio.html`, `docs/index.html` and `docs/built.html`.
+- **Failing clip and gallery checks.** `scripts/check_studio_pack.mjs` (also imported by `scripts/check_site.mjs`) fails when a committed clip is missing, has the wrong duration or frame count, has a bad header, or a gallery entry disagrees with the files on disk. `compiler/tests/v078.test.ts` adds 5 tests (441 Node tests total).
+- **Harness, docs and wiring.** `tools/webgl-check.mjs` records all three scenes, downloads both WebM and GIF from the page, reads the GIF bytes and header, checks 100 frames, 8 cs delays, 320 px width, palette, loop and ffmpeg-decoded mid frames, and commits missing clips only while under 3 MB. Built data 34 entries at 0.78.0, README, CHANGELOG, PROGRESS, TASKS, spec 44.12 + 42.18 plus mirrors, DECISIONS D-0161 to D-0163, docs counts (node tests 441), version 0.78.0 and check_site rules are wired.
+
+### Measured
+
+- **Headless Chromium + SwiftShader, deviceScaleFactor 1, harness PASS (studio 144 checks):** sunset WebM 1,062,140 bytes, rain 1,831,181 bytes, ember 791,188 bytes; all VP9, 615x380, 240 frames. GIFs: 949,059 / 2,093,257 / 691,538 bytes, all GIF89a, 320x198, 100 frames, 8 cs / 12.5 fps, 256-entry palette, loop. Scene diffs at 1440 px: sunset-rain 98.99%, sunset-ember 99.45%, rain-ember 95.58%. Studio page 16.67 ms / 60 fps rAF at 1440 and 390 px. `check_studio_pack.mjs`: 86 checks. Software renderer numbers on one machine, not hardware GPU speed.
+- **Gate:** node --test 441 tests, tsc, fmt, lint, check_site, check_demos, webgl-check, prove/explain, all script suites, and full `npm test` twice green. dkim 143 checks, hardening 72 checks.
+
+### Limits
+
+- No audio, no MP4, no server-side encoding, no per-frame adaptive GIF palette. Hardware GPU speed is unverified. GIF timing is stored in centiseconds (8 cs = 12.5 fps).
+
+## [0.77.0] - 2026-12-24
+
+Animation studio scenes and a real 8 s WebM loop recorder.
+
+### Added
+
+- **Three real Velith scenes in `docs/studio.html`.** Sunset crystal (`demos/studio.vel` -> `docs/demos/studio.wasm`, 113,317 bytes), cold night rain (`demos/studio_rain.vel` -> `docs/demos/studio_rain.wasm`, 112,812 bytes) and warm ember ring (`demos/studio_ember.vel` -> `docs/demos/studio_ember.wasm`, 112,788 bytes) each compile separately from real Velith source and keep their own shader, bases, palette and camera path. The scene `<select id="st-scene">` swaps the compiled Wasm program without a page reload: page code calls `program.dispose()` on the old program (stopping its animation, listeners, timers and recorders) before loading the next. Scene switching is blocked while a recording runs.
+- **Real 8 s WebM recording driven by the fixed-step clock.** The **Record 8 s loop** button (`st-record`) asks for `canvas.captureStream(0)`, calls `requestFrame()` once per fixed-step frame, draws clock times 0, 1/30, ... 239/30 s (240 frames at 30 fps), and encodes with `MediaRecorder` at VP9/VP8 into a real download named `studio-sunset-loop.webm`, `studio-rain-loop.webm` or `studio-ember-loop.webm`. The vel loop advances the fixed clock by exactly 1/30 s per captured frame (two 1/60 s steps); real elapsed time gates the 30 fps cap, so frames are never skipped or drawn twice by the program. A one-rAF flush before `stop()` keeps the final frame, giving 240 encoded frames. Progress (`st-rec-progress`, max 240), real recorded byte size (`st-rec-size`), status text and button text update while recording. Full backing resolution, no watermark and no browser UI. A clean loop seam comes from `loop_fade(t)`: fade in 0..0.45 s and fade out ending at 7.95 s, so the first and last frames are the same background.
+- **Honest recorder limits on the page and in docs.** No audio. MediaRecorder timestamps are real time, so a stalling tab can make the clip longer than 8 s even though all 240 fixed-step frames are captured in order. No MP4, GIF or server-side encoding. Unsupported browsers get a clear error (`Cannot record: ...` for missing `captureStream`, `requestFrame` or WebM MediaRecorder) and no file. The page states what recording does and does not do.
+- **Canvas recording host helpers, tested in a real browser.** `docs/velith.js` and `demos/velith.js` add `web_record_start`, `web_record_frame`, `web_record_stop`, `web_record_bytes`, `web_record_state`, `web_record_error` and `program.dispose()`. `compiler/src/web.ts` exposes `web::record_start`, `record_frame`, `record_stop`, `record_bytes`, `record_state`, `record_error`. Headless Chromium exercises the real flow: download, progress, size, unsupported-browser error and scene dispose.
+- **Browser harness recording and scene checks.** `tools/webgl-check.mjs` now records a real clip headlessly through the page download, checks the EBML magic, VP8/VP9 stream, full backing resolution (615x380 @ 1440 px), 240 decoded frames, ~8 s duration (derived from packet timestamps because MediaRecorder WebM omits the Duration element), non-blank mid frame, frame-to-frame change, clean first/late seam (0.12% differing pixels) and size. It checks all three scenes at 1440 and 390 px, pairwise pixel differences, no reload, and new controls fit the 390 px viewport. It writes six full-page screenshots (`docs/assets/studio-{sunset,rain,ember}-{1440,390}.png`) and commits one real clip, `docs/assets/studio-sunset-loop.webm` (1,062,140 bytes, under 3 MB).
+- **Fixes from the crashed turn.** `stdlib/dkim.vel` `dkim_blank_b` no longer treats a valid `b=` value starting with `h` as `bh=`; `scripts/test_dkim.mjs` adds blanking and Node-signed RSA regression tests (now 143 checks). `scripts/test_hardening.mjs` fetch helpers send `connection: "close"` so a reused keep-alive socket cannot fail with `SocketError: other side closed` (72 checks, run twice green). `TASKS.md` marks the v0.76.0 release line `[x]`.
+- **Wiring.** Built data (34 entries at 0.77.0) now lists all three scenes and wasm artifacts; README, CHANGELOG, PROGRESS, TASKS, spec 44.11 and 42.17 plus mirrors, DECISIONS D-0158 to D-0160, `compiler/tests/v077.test.ts`, docs counts (dkim 143, node tests 436), version 0.77.0 across compiler, editor package, installers and docs, and `scripts/check_site.mjs` rules for the scene selector, record controls, wasm/source copies, committed assets and 390 px recorder layout.
+
+### Measured
+
+- **Headless Chromium + SwiftShader, deviceScaleFactor 1, final harness:** recorded sunset clip 1,062,140 bytes, VP9, 615x380, 240 frames, 7.98 s (packet-derived); mid frame 277 distinct colours and 99.19% non-background; seam diff 0.12%; scene canvas diffs sunset-rain 99.35%, sunset-ember 99.82%, rain-ember 95.93%. Studio scene page at 1440 px and 390 px 16.67 ms / 60 fps rAF, backing 615x380 and 326x300 @ 1x, 2,000 of 2,400 shards, no overflow. Self-test still reports FAIL on deliberately wrong values (115/126 assertions failed). These are software renderer numbers on one machine, not hardware GPU speed.
+- **Gate:** node --test 436 tests, tsc, fmt, lint, check_site, check_demos, webgl-check, prove/explain, all script suites, and full `npm test` twice green. dkim 143 checks, hardening 72 checks twice. Full logs in the release report.
+
+### Limits
+
+- MediaRecorder WebM files from Chromium omit duration metadata; `ffprobe` reports `duration=0`, so the harness sums packet PTS + duration to measure 7.98 s.
+- One clip (sunset) is committed under `docs/assets/` because it is under 3 MB; the rain and ember clips are produced by the page and harness but not committed as extra large binaries.
+- Hardware GPU speed, macOS and a real phone remain unmeasured/BLOCKED by user instruction. Codec availability depends on the browser; the recorder reports a clear error when WebM MediaRecorder is unavailable.
 
 ## [0.76.0] - 2026-12-24
 

@@ -89,7 +89,7 @@ function stopChat(server) {
 async function getForm(base, urlPath, ip, cookie = "", ua = "Mozilla/5.0 Firefox/128.0") {
   const res = await fetch(base + urlPath, {
     redirect: "manual",
-    headers: { "x-forwarded-for": ip, "user-agent": ua, ...(cookie ? { cookie } : {}) },
+    headers: { connection: "close", "x-forwarded-for": ip, "user-agent": ua, ...(cookie ? { cookie } : {}) },
   });
   const html = await res.text();
   const match = html.match(/name="csrf_token" value="([^"]+)"/);
@@ -110,6 +110,7 @@ async function postRaw(base, urlPath, body, ip, cookie = "", ua = "Mozilla/5.0 F
     method: "POST",
     redirect: "manual",
     headers: {
+      connection: "close",
       "content-type": "application/x-www-form-urlencoded",
       "x-forwarded-for": ip,
       "user-agent": ua,
