@@ -782,7 +782,7 @@ a:not([class]):hover{color:var(--fgColor-accent)}
 }
 
 /* Timeline animation demo page (v0.70): dynamic timeline controls and readout. */
-#anim-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:var(--bgColor-default)}
+#anim-canvas, #motion-canvas{display:block; width:100%; height:clamp(240px, 44vh, 380px); background:var(--bgColor-default)}
 .anim-controls{display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 14px; border-top:1px solid var(--borderColor-default); min-width:0}
 .anim-controls label{font:500 10px/1.2 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; color:var(--fgColor-muted)}
 .anim-scrub{flex:1 1 160px; min-width:0; width:100%; max-width:100%; accent-color:var(--fgColor-accent)}
@@ -791,7 +791,7 @@ a:not([class]):hover{color:var(--fgColor-accent)}
 .anim-switches{display:flex; flex-wrap:wrap; gap:8px; min-width:0}
 .anim-switches .Button{min-width:0}
 @media (max-width:520px){
-  #anim-canvas{height:300px}
+  #anim-canvas, #motion-canvas{height:300px}
   .anim-controls{padding:10px}
   .anim-stage .gl-hud{padding:8px 10px; gap:5px 10px; font-size:9px}
   .anim-switches{gap:6px}

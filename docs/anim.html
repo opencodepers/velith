@@ -60,23 +60,23 @@
       </ul></nav>
       <div class="rail-foot">
         Play, pause, loop and speed sit on this rail. Drag the scrub bar to seek the timeline.<br>
-        <a href="glfield.html">Instanced field (v0.69)</a> · <a href="index.html">Demos</a> · <a href="gl.html">Lit cube</a> · <a href="orbit.html">Orbit wireframe</a><br>
+        <a href="motion.html">Spiral motion (v0.72)</a> · <a href="glfield.html">Instanced field (v0.69)</a> · <a href="index.html">Demos</a> · <a href="gl.html">Lit cube</a> · <a href="orbit.html">Orbit wireframe</a><br>
         <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Timeline animation.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.71</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.72</p>
       <h1 class="display">A field of cubes, <em>on a timeline.</em></h1>
-      <p class="lead">This page runs <code>anim.wasm</code>. Velith builds 2,400 or 10,000 instanced cubes and drives them with <code>std::timeline</code>. Six scalar tracks, a vec3 light, a list palette and a per-key cubic-bezier handle track use the original easings. A cubic Bezier spline path moves the camera; a Catmull-Rom spline path moves a glowing beacon. A delayed two-part sequence adds an accent ripple, named events fire bright flashes, and one batched <code>sample_track_batch</code> call fills the per-instance wave values. Play, pause, scrub, speed, loop, fixed step and cube count sit on screen.</p>
+      <p class="lead">This page runs <code>anim.wasm</code>. Velith builds 2,400 or 10,000 instanced cubes and drives them with <code>std::timeline</code>. The scene comes from clip files loaded at runtime with <code>fetch</code> and parsed by <code>std::clip</code>: <code>clips/grid.velanim</code> and <code>clips/bloom.velanim</code>, each with six scalar tracks, a vec3 light, a list palette, a handle track, a Bezier camera path, a Catmull-Rom beacon path and named events. The blend slider crossfades the grid clip into the bloom clip. A cubic Bezier spline path moves the camera; a Catmull-Rom spline path moves a glowing beacon. Named events fire bright flashes, and each frame packs all instance transforms into one float list and uploads them in one buffer call. Play, pause, scrub, blend, speed, loop, fixed step and cube count sit on screen.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/anim.vel">anim.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/timeline.vel">stdlib/timeline.vel</a> · <a href="glfield.html">WebGL instanced field</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
         <section class="tool-card Box" aria-labelledby="an-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="an-title">2,400 / 10,000 animated cubes driven by std::timeline</span>
-            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm · v0.71</span>
+            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm · v0.72</span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="anim-canvas" aria-label="Animated lit instanced cubes moving on a timeline, drawn by Velith through WebGL"></canvas>
@@ -94,6 +94,9 @@
           <div class="anim-controls">
             <label for="an-scrub">Scrub</label>
             <input type="range" id="an-scrub" class="anim-scrub form-range" min="0" max="640" step="1" value="0" aria-label="Scrub the timeline in hundredths of a second">
+            <label for="an-blend">Blend</label>
+            <input type="range" id="an-blend" class="anim-scrub form-range" min="0" max="100" step="1" value="0" aria-label="Blend from the grid clip to the bloom clip in percent">
+            <span class="Text text-small color-fg-muted" id="an-blend-val">Blend 0%</span>
             <div class="anim-switches" role="group" aria-label="Timeline options">
               <button type="button" class="Button Button--secondary Button--small" id="an-step" aria-pressed="false">Fixed step: off</button>
               <button type="button" class="Button Button--secondary Button--small" id="an-count" aria-pressed="false">Count: 2,400</button>
@@ -101,7 +104,7 @@
             <span class="app-meta" id="an-values" aria-live="off">wave -- · twist -- · breath -- · hue -- · pulse -- · lift -- · seq -- · handle --</span>
           </div>
           <p id="an-status" class="label app-meta" aria-live="polite">Loading anim.wasm...</p>
-          <p class="app-hint">The rail has <b>Pause/Play</b>, <b>Loop</b>, <b>Speed</b> and <b>Reset</b>. The scrub bar seeks the clock from 0 to 6.4 s. <b>Fixed step</b> switches the clock from frame delta time to deterministic 1/60 s steps; <b>Count</b> switches between 2,400 cubes (60×40 grid) and 10,000 cubes (100×100 grid). With Loop on, the clock wraps and the tracks loop (lift reflects in ping-pong); with Loop off, the clock stops at the end. The accent sequence waits until 1.8 s after its delay; the named events <b>burst</b> (1.8 s), <b>sweep</b> (4.2 s) and <b>pulse</b> (5.6 s) flash the scene. Frame time is measured from real requestAnimationFrame deltas and smoothed; it is not a fixed number.</p>
+          <p class="app-hint">The rail has <b>Pause/Play</b>, <b>Loop</b>, <b>Speed</b> and <b>Reset</b>. The scrub bar seeks the clock from 0 to 6.4 s. The <b>Blend</b> slider crossfades the grid clip into the bloom clip by weight (0% is grid, 100% is bloom, 50% mixes both scenes track by track). <b>Fixed step</b> switches the clock from frame delta time to deterministic 1/60 s steps; <b>Count</b> switches between 2,400 cubes (60×40 grid) and 10,000 cubes (100×100 grid). With Loop on, the clock wraps and the tracks loop (lift reflects in ping-pong); with Loop off, the clock stops at the end. The accent sequence waits until 1.8 s after its delay; the named events <b>burst</b> (1.8 s), <b>sweep</b> (4.2 s) and <b>pulse</b> (5.6 s) from <code>grid.velanim</code> flash the scene. Frame time is measured from real requestAnimationFrame deltas and smoothed; it is not a fixed number.</p>
         </section>
 
         <aside class="tool-card Box app-side" aria-labelledby="an-how">
@@ -111,10 +114,11 @@
           </div>
           <ul class="app-notes">
             <li><b>Velith computes:</b> the 2,400 or 10,000 instance grids, the cube geometry, shaders, projection and view matrices, every timeline track and clock step, every uniform, draw calls, UI events and the readout. <code>std::timeline</code> is pure Velith and also runs on the native backend.</li>
-            <li><b>Tracks on the timeline:</b> wave (EaseInOut), twist (Cubic), breath (Spring), hue (Linear), pulse (EaseIn) and lift (EaseOut, ping-pong) return scalars; the light track returns a vec3; the palette track returns a list of six scalars; the handle track maps per-key handles to a cubic-bezier easing. A cubic Bezier path (camera) and a Catmull-Rom path (beacon) use control points set per track. <code>tl::scene_ext</code> and <code>tl::sample_scene</code> sample them all at one time.</li>
-            <li><b>Composition and events:</b> a two-part <code>tl::sequence</code> has a 0.8 s delay before part two; its second part drives the accent ripple from 1.8 s to 3.0 s. <code>tl::events_between</code> fires the named events and <code>tl::event_strength</code> drives the visible flash. <code>tl::sample_track_batch</code> fills the per-instance wave list in one pass and uploads it as the <code>a_wave</code> attribute.</li>
+            <li><b>Tracks on the timeline:</b> the two clip files hold the scene data; <code>clip::parse_clip</code> reads it and <code>tl::sample_scene</code> samples it. Tracks wave (EaseInOut), twist (Cubic), breath (Spring), hue (Linear), pulse (EaseIn) and lift (EaseOut, ping-pong) return scalars; the light track returns a vec3; the palette track returns a list of six scalars; the handle track maps per-key handles to a cubic-bezier easing. A cubic Bezier path (camera) and a Catmull-Rom path (beacon) use control points set per track. <code>tl::scene_ext</code> and <code>tl::sample_scene</code> sample them all at one time.</li>
+            <li><b>Composition and events:</b> a two-part <code>tl::sequence</code> has a 0.8 s delay before part two; its second part drives the accent ripple from 1.8 s to 3.0 s. <code>tl::events_between</code> fires the named events and <code>tl::event_strength</code> drives the visible flash.</li>
             <li><b>Clock:</b> <code>tl::clock_advance</code> adds scaled frame delta time; <code>tl::fixed_clock_advance</code> takes whole 1/60 s steps and keeps the rest in an accumulator, so the same elapsed time gives the same samples and pixels with different frame deltas. <code>clock_pause</code>, <code>clock_resume</code>, <code>clock_toggle</code>, <code>clock_seek</code>, <code>clock_set_speed</code>, <code>clock_set_loop</code>, <code>clock_time_at</code>, <code>fixed_clock_seek</code> and <code>fixed_clock_time_at</code> drive the UI.</li>
-            <li><b>Instancing and post:</b> one <code>drawElementsInstanced</code> call submits 2,400 or 10,000 cubes on WebGL 2 or ANGLE instancing, with a fallback draw loop; the scene renders to a 320×240 framebuffer texture and a post shader adds the vignette and colour grade. VAOs, shader deletion and context-loss rebuild follow the v0.69 WebGL path. The HUD sits below the canvas so no HUD text covers the scene on a phone.</li>
+            <li><b>Instancing and post (v0.72):</b> Velith packs 10 floats per instance (center xyz, Y and X rotation cos/sin, size, glow, tint and seed) into one list every frame and sends it with one <code>gl_upload_floats</code> call; one <code>drawElementsInstanced</code> call submits 2,400 or 10,000 cubes on WebGL 2 or ANGLE instancing, with a fallback draw loop that reads the same packed list; the scene renders to a 320×240 framebuffer texture and a post shader adds the vignette and colour grade. VAOs, shader deletion and context-loss rebuild follow the v0.69 WebGL path. The HUD sits below the canvas so no HUD text covers the scene on a phone.</li>
+            <li><b>Clips (v0.72):</b> <code>clip::parse_clip(text) -> Result&lt;Clip, String&gt;</code> reads <code>.velanim</code> text and reports the line number and reason for bad input; <code>clip::write_clip(clip) -> String</code> writes it back. <code>clip::parse_error(text)</code> returns the message or an empty string. <code>clips/grid.velanim</code> and <code>clips/bloom.velanim</code> are fetched at runtime and both parse before the clock starts.</li>
             <li><b>No external library:</b> no three.js, no animation library, no build step. The page keeps the Primer rail and tokens and fits 390 px.</li>
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), pauses the clock to compare two frames, scrubs between two times to prove pixels change, checks that the paused clock repeats the same frame, checks new controls and checks fixed-step pixel identity with different frame deltas. Software frame times on one machine are not hardware GPU speed.</p>
@@ -123,10 +127,11 @@
 
       <section class="tool-card Box gl-code" aria-labelledby="an-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="an-api-title">std::timeline in v0.71</span>
-          <span class="meta Text text-small color-fg-muted">keys · handles · splines · fixed clock · sequence · events · batch</span>
+          <span class="label Label Label--secondary" id="an-api-title">std::timeline and std::clip in v0.72</span>
+          <span class="meta Text text-small color-fg-muted">clips · blend · latch · keys · handles · splines · clock</span>
         </div>
         <ul class="app-notes">
+          <li><b>Clips and crossfades (v0.72):</b> <code>clip::parse_clip(text)</code> parses <code>velanim 1</code> text into a <code>Clip</code> with <code>name</code>, <code>duration</code>, <code>scene</code> and <code>events</code>; <code>clip::write_clip(clip)</code> writes it back; <code>clip::empty_clip()</code> gives an empty clip. <code>tl::blend_float(a, b, w)</code>, <code>tl::blend_vec3(a, b, w)</code>, <code>tl::blend_samples(a, b, w)</code> and <code>tl::blend_scene(a, b, t, w)</code> crossfade two scenes by weight between 0 and 1. <code>tl::latch(name)</code>, <code>latch_is_on</code>, <code>latch_reset</code>, <code>latch_set</code>, <code>latch_update_event</code> and <code>latch_update_loop</code> keep a named event on after it fires once.</li>
           <li><b>Easing and handles:</b> <code>Easing::Linear</code>, <code>Easing::EaseIn</code>, <code>Easing::EaseOut</code>, <code>Easing::EaseInOut</code>, <code>Easing::Cubic</code> and <code>Easing::Spring</code> (ease-out back, overshoots past 1) still work. <code>tl::cubic_bezier_ease(x1, y1, x2, y2, u)</code> maps u to a cubic-bezier easing value; <code>tl::handle_key</code> and <code>tl::handle_track</code> store an outgoing and incoming handle per key and map each segment to a cubic-bezier easing. <code>tl::ease(kind, t)</code> clamps t to [0, 1].</li>
           <li><b>Keys and tracks:</b> <code>tl::key(time, value) -> Keyframe</code>, <code>tl::vec3_key(time, vec3) -> Vec3Keyframe</code>, <code>tl::list_key(time, list) -> ListKeyframe</code>; <code>tl::scalar_track(keys, easing, loop_mode)</code>, <code>tl::vec3_track</code>, <code>tl::list_track</code>. Loop modes are <code>Once</code> (clamp), <code>Loop</code> (wrap) and <code>PingPong</code> (reflect).</li>
           <li><b>Splines:</b> <code>tl::bezier_track(times, points, loop_mode)</code> and <code>tl::bezier_path_track(times, points, loop_mode)</code> use 4 control points per segment set on the track; <code>tl::catmull_rom_track(times, points, loop_mode)</code> and <code>tl::catmull_rom_path_track(times, points, loop_mode)</code> pass through the points set on the track and duplicate the end points. Sample them with <code>sample_bezier_track</code>, <code>sample_bezier_path_track</code>, <code>sample_catmull_rom_track</code> and <code>sample_catmull_rom_path_track</code>.</li>
@@ -152,15 +157,21 @@ var fixed = tl::fixed_clock_new(1.0 / 60.0)
 fixed = tl::fixed_clock_advance(fixed, 1.0 / 30.0)
 let t = tl::fixed_clock_time_at(fixed, 6.4, true)
 let scene = tl::scene_ext(scalars, vectors, lists, [handles], [], [camera], [], [beacon])
-let sample = tl::sample_scene(scene, t)
-var seq = tl::sequence([tl::part(scene_a, 0.0, 1.0), tl::part(scene_b, 0.8, 1.2)])
+let parsed = clip::parse_clip(clip_text)
+if parsed.is_err() {
+    let bad = clip::parse_error(clip_text)
+}
+let clip_a = parsed.unwrap_or(clip::empty_clip())
+let blended = tl::blend_scene(clip_a.scene, clip_b.scene, t, weight)
+let name = clip::write_clip(clip_a)
 let fired = tl::events_between(events, t_prev, t)
 let flash = tl::event_strength(events, t, 0.45)
-var times: List&lt;Float&gt; = []
-tl::batch_times(t, phases, times)
-var values: List&lt;Float&gt; = []
-tl::sample_track_batch(track, times, values)</code></pre>
-        <p class="app-hint">Times are seconds. Keys in one track must be in non-decreasing time order. Lists interpolate up to the shorter input length. Interpolation is linear in the key values after the easing curve maps the segment position. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured. The v0.71 chapter 41 records the API, benchmark numbers and honest limits.</p>
+var latch = tl::latch("burst")
+latch = tl::latch_update_loop(latch, events, t_prev, t, true, 6.4)
+if tl::latch_is_on(latch) {
+    let lit = latch.fired_at
+}</code></pre>
+        <p class="app-hint">Times are seconds. Keys in one track must be in non-decreasing time order. Lists interpolate up to the shorter input length. Interpolation is linear in the key values after the easing curve maps the segment position. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured. The v0.72 chapter 41 records the API, clip grammar, benchmark numbers and honest limits.</p>
       </section>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">

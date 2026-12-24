@@ -212,3 +212,68 @@ Timeline sampling benchmark (`node scripts/bench_timeline.mjs --runs 5`):
 - The event readout and frame change are checked in the browser; the isolated effect of a single flash is covered by unit tests of `event_strength`, not by an isolated pixel diff.
 - The 390 px layout is checked for horizontal overflow programmatically and viewed in the saved full-page screenshot; there is no automatic per-element overlap detector. The animation HUD is moved below the canvas in CSS so it cannot cover the scene.
 - Automated browser checks need Chromium system libraries supplied outside the repo; other environments may print SKIP.
+
+## 41.11 v0.72 additions: clips, crossfades, latches and packed uploads
+
+v0.72 keeps every v0.70 and v0.71 API in this chapter and adds:
+
+- **Clip files and `std::clip`:** `stdlib/clip.vel` parses and writes the
+  `velanim 1` text format described in chapter 42. `clip::parse_clip(text) ->
+  Result<Clip, String>`, `clip::write_clip(clip) -> String`,
+  `clip::parse_error(text) -> String` and `clip::empty_clip()` are pure Velith
+  and run on C and Wasm. A `Clip` holds `name`, `duration`, `scene`, `events`
+  and ordered name lists. `demos/anim.vel` loads `clips/grid.velanim` and
+  `clips/bloom.velanim` at runtime with `web::fetch` and starts the clock only
+  after both parse. Four clips live in `docs/clips/`; round-trip and bad-input
+  tests are in `compiler/tests/v072.test.ts`.
+- **Scene crossfades:** `tl::blend_float(a, b, w)`, `tl::blend_vec3(a, b, w)`,
+  `tl::blend_samples(a, b, w)` and `tl::blend_scene(a, b, t, w)` mix two
+  scenes by weight. Weight clamps to [0, 1]; 0 returns scene a, 1 returns
+  scene b, 0.5 mixes them, and lists mix up to the shorter length. Tests check
+  0, 0.5 and 1 plus clamp at -2 and 3. `anim.html` has the `an-blend` slider
+  from grid to bloom; `motion.html` has `mo-blend` from nova to ember.
+- **Stateful event latches:** `EventLatch {name, on, fired_at, fires}` with
+  `tl::latch`, `latch_is_on`, `latch_reset`, `latch_set`,
+  `latch_update_event(l, events, from, to)` and `latch_update_loop(l, events,
+  from, to, looping, duration)`. The latch turns on once at the named event,
+  records `fired_at`, stays on for later frames, ignores equal or backward
+  time, and the loop helper scans the seam when time wraps. The motion demo
+  uses `tl::latch_update_loop` on the `ignite` event at 2.0 s to keep the core
+  lit until reset.
+- **Packed per-instance transforms:** both animation demos pack 10 floats per
+  instance in Velith (center xyz, Y and X rotation cos/sin, size, glow,
+  tint/seed) and upload the whole buffer with one `web::gl_upload_floats` call
+  per frame. The instanced vertex shader reads `a_center`, `a_rot` (vec4) and
+  `a_shape`/`a_meta` (vec3) with divisor 1; the fallback loop sets matching
+  uniforms from the same packed list. The old per-instance wave attribute and
+  the per-object uniform upload path are gone.
+
+## 41.12 Honest limits after v0.72
+
+- SwiftShader software rendering on one VM is the browser evidence. Hardware
+  GPU speed is still unmeasured, and frame cadence on this shared VM varies
+  between runs. On SwiftShader the raster work is the full-frame wall: packed
+  uploads remove per-object host calls, not fragment cost.
+- The upload bench (`mo-bench`) times 24 passes of 4 uniform calls per object
+  for 10,000 objects against 24 passes of one packed upload to a separate
+  buffer. It measures host CPU command time without drawing and does not
+  measure GPU execution.
+- Packing 100,000 floats on the Wasm CPU every frame costs real CPU time, and
+  the page converts the list to a Float32Array before upload.
+- The WebGL 1 fallback draw loop submits one indexed draw and several uniform
+  calls per object; it shares the packed list but is slow at 10,000 objects
+  and is not exercised in a real browser.
+- Clips are strict `velanim 1` text: no includes, no binary form, track names
+  are labels only, key times must be in order, and writing does not preserve
+  comments or exact input spacing.
+- Blending mixes samples numerically, not track structures; lists blend up to
+  the shorter length. A latch listens to one event name, moves forward only
+  and is caller-owned.
+- Context loss/restore is checked on `glfield.html` only; `anim.html` and
+  `motion.html` have handlers but the harness does not fire a loss on them.
+- The fixed-step pixel test uses a synthetic requestAnimationFrame queue and
+  excludes the HUD. The 390 px layout is checked for horizontal overflow and
+  viewed in saved full-page screenshots; there is no automatic per-element
+  overlap detector.
+- Automated browser checks need Chromium system libraries supplied outside the
+  repo; other environments print SKIP.

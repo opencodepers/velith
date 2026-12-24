@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spiral motion · Velith</title>
+  <meta name="description" content="A cinematic spiral field of 10,000 instanced crystal shards driven by file-based Velith clips: Bezier camera path, Catmull-Rom beacon, scene crossfade and a stateful event latch, rendered by Velith through WebGL.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
+    })();
+  </script>
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>spiral motion</small>
+    </a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="anim.html">Timeline animation</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="glfield.html">Instanced field</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="gl.html">Lit cube</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Spiral motion controls">
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">4</span></div>
+      <nav class="NavList" aria-label="Spiral motion controls"><ul class="ActionListWrap">
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="mo-play" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="mo-loop" aria-pressed="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Loop: on</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="mo-speed"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Speed 1x</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="mo-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Reset</span></button></li>
+      </ul></nav>
+      <div class="rail-foot">
+        Play, pause, loop and speed sit on this rail. Drag the scrub bar to seek, or blend between the nova and ember clips.<br>
+        <a href="anim.html">Timeline animation (v0.72)</a> · <a href="index.html">Demos</a> · <a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a><br>
+        <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Spiral motion.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.72</p>
+      <h1 class="display">A spiral of light, <em>on a spline path.</em></h1>
+      <p class="lead">This page runs <code>motion.wasm</code>. Velith builds 10,000 instanced crystal shards in a spiral field and drives them with two clips loaded at runtime with <code>fetch</code> and parsed by <code>std::clip</code>: <code>clips/motion_a.velanim</code> (nova) and <code>clips/motion_b.velanim</code> (ember). The blend slider crossfades the two clips. A cubic Bezier spline path moves the camera; a Catmull-Rom path moves a glow beacon; a stateful event latch fires once at 2.0 s and keeps the core lit until reset. Every frame packs all 10,000 transforms in Velith and uploads them in one buffer call.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/motion.vel">motion.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/clip.vel">stdlib/clip.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_a.velanim">motion_a.velanim</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_b.velanim">motion_b.velanim</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card Box" aria-labelledby="mo-title">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="mo-title">10,000 crystal shards on a spline camera path</span>
+            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm · v0.72</span>
+          </div>
+          <div class="gl-stage anim-stage">
+            <canvas id="motion-canvas" aria-label="Cinematic spiral field of glowing crystal shards moving on spline paths, drawn by Velith through WebGL"></canvas>
+            <div class="gl-hud" aria-live="off">
+              <span>frame <b id="mo-ms">-- ms</b></span>
+              <span><b id="mo-fps">-- fps</b></span>
+              <span>cpu <b id="mo-cpu">-- ms</b></span>
+              <span>t <b id="mo-time">0 s</b></span>
+              <span><b id="mo-inst">10000 inst</b></span>
+              <span><b id="mo-path">--</b></span>
+              <span><b id="mo-state">--</b></span>
+              <span>latch <b id="mo-latch">off</b></span>
+            </div>
+          </div>
+          <div class="anim-controls">
+            <label for="mo-scrub">Scrub</label>
+            <input type="range" id="mo-scrub" class="anim-scrub form-range" min="0" max="800" step="1" value="0" aria-label="Scrub the timeline in hundredths of a second">
+            <label for="mo-blend">Blend</label>
+            <input type="range" id="mo-blend" class="anim-scrub form-range" min="0" max="100" step="1" value="0" aria-label="Blend from the nova clip to the ember clip in percent">
+            <span class="Text text-small color-fg-muted" id="mo-blend-val">Blend 0%</span>
+            <div class="anim-switches" role="group" aria-label="Latch and upload bench options">
+              <button type="button" class="Button Button--secondary Button--small" id="mo-latch-reset">Reset latch</button>
+              <button type="button" class="Button Button--secondary Button--small" id="mo-bench">Bench upload</button>
+            </div>
+            <span class="app-meta" id="mo-values" aria-live="off">wave -- · twist -- · breath -- · hue -- · pulse -- · orbit -- · latch -- · blend --</span>
+            <span class="app-meta" id="mo-bench-stats" aria-live="off">Upload bench has not run yet.</span>
+          </div>
+          <p id="mo-status" class="label app-meta" aria-live="polite">Loading motion.wasm...</p>
+          <p class="app-hint">The rail has <b>Pause/Play</b>, <b>Loop</b>, <b>Speed</b> and <b>Reset</b>. The scrub bar seeks the clock from 0 to 8 s. The <b>Blend</b> slider crossfades the nova clip into the ember clip by weight. The clip event <b>ignite</b> fires once at 2.0 s: the latch turns on and stays on, raising the core glow and warming the grade; <b>Reset latch</b> clears it and <b>Reset</b> rewinds both the clock and the latch. <b>Bench upload</b> runs 24 passes of per-object uniform calls and 24 passes of one packed <code>gl_upload_floats</code> call, then reports both CPU times. Frame time and CPU time are measured from real clocks and smoothed; they are not fixed numbers.</p>
+        </section>
+
+        <aside class="tool-card Box app-side" aria-labelledby="mo-how">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="mo-how">What runs where</span>
+            <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Velith computes:</b> the spiral crystal bases, octahedron geometry, shaders, projection and view matrices, clip parsing, scene crossfade, event latch, every packed instance and draw call, UI events and the readout. <code>std::clip</code>, <code>std::timeline</code>, <code>std::mat4</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
+            <li><b>Clips on the timeline:</b> <code>motion_a.velanim</code> (nova) and <code>motion_b.velanim</code> (ember) each hold six scalar tracks (wave, twist, breath, hue, pulse, orbit), a vec3 light, a nine-float palette list, a Bezier camera path, a Catmull-Rom beacon path and named events. Both files are fetched at runtime and parsed by <code>clip::parse_clip</code> before the clock starts; the blend slider feeds <code>tl::blend_scene</code>.</li>
+            <li><b>Latch:</b> <code>tl::latch_update_loop</code> watches the <code>ignite</code> event from the last time to the current time. When the event fires, the latch records <code>fired_at</code> and stays <code>.on</code> across later frames and loop wraps, so the shader keeps a warm core glow. <code>tl::latch_reset</code> turns it off.</li>
+            <li><b>Packed upload:</b> each frame Velith packs 10 floats per shard (center xyz, Y and X rotation cos/sin, size, glow, tint) into one list and calls <code>gl_upload_floats</code> once for all 10,000 instances. One <code>drawElementsInstanced</code> call submits them on WebGL 2 or ANGLE instancing; the WebGL 1 fallback loops uniforms from the same packed list. The scene renders direct to the canvas; the fragment shader applies the colour grade and the latch warmth in the same pass. No framebuffer post pass is used. The HUD sits below the canvas so no HUD text covers the scene on a phone.</li>
+            <li><b>No external library:</b> no three.js, no animation library, no build step. The page keeps the Primer rail and tokens and fits 390 px.</li>
+          </ul>
+          <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, scrubs to prove pixels change, moves the blend slider, resets the latch at the same time to prove the latch changes pixels, runs the upload bench and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
+        </aside>
+      </div>
+
+      <section class="tool-card Box gl-code" aria-labelledby="mo-api-title">
+        <div class="tool-head Subhead d-flex items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="mo-api-title">How the motion scene is built in v0.72</span>
+          <span class="meta Text text-small color-fg-muted">clip · blend · latch · spline camera · packed upload · colour grade</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>Runtime clip load:</b> <code>web::fetch("clips/motion_a.velanim", on_a, on_a_error, 8000)</code> reads the text; <code>clip::parse_clip(text) -&gt; Result&lt;Clip, String&gt;</code> parses it; bad input reports the line number and reason through <code>clip::parse_error(text)</code>. The clock waits until both clips parse.</li>
+          <li><b>Crossfade:</b> <code>tl::blend_scene(clips[0].scene, clips[1].scene, t, blend_weight)</code> mixes every scalar, vector, list, handle and spline track by weight; the slider sets the weight from 0 to 1.</li>
+          <li><b>Camera and beacon:</b> the camera eye comes from the blended Bezier path; the glow beacon comes from the blended Catmull-Rom path. <code>tl::event_strength(clips[0].events, t, 0.5)</code> adds a short flash when <code>ignite</code> fires at 2.0 s.</li>
+          <li><b>Latch and state:</b> <code>tl::latch("ignite")</code> starts off; <code>tl::latch_update_loop(latch, events, prev_t, t, looping, 8.0)</code> turns it on once and keeps it on; <code>tl::latch_is_on</code> drives the HUD, the shard glow and the warm shader grade; <code>tl::latch_reset</code> clears it.</li>
+          <li><b>Packed transforms:</b> <code>pack_motion</code> writes 10 floats per shard into one list; one <code>web::gl_upload_floats(ctx, res[5], packed)</code> call uploads the whole buffer. The shard shader reads <code>a_center</code>, <code>a_rot</code> and <code>a_meta</code> with divisor 1, or the fallback uniforms <code>u_center</code>, <code>u_rot_a</code>, <code>u_sinx</code> and <code>u_meta</code>.</li>
+          <li><b>Tests and benchmark:</b> Node tests cover clip parse, write, round-trip, bad input errors, blend weights 0 / 0.5 / 1 and latch state; <code>tools/webgl-check.mjs</code> checks this page like <code>anim.html</code>; spec chapters 41 and 42 document the clip grammar, blend, latch, packed path and measured numbers.</li>
+        </ul>
+        <pre class="code-block"><code>import std::clip as clip
+import std::timeline as tl
+// Load clips at runtime; the clock waits until both parse.
+web::fetch("clips/motion_a.velanim", on_a, on_a_error, 8000)
+web::fetch("clips/motion_b.velanim", on_b, on_b_error, 8000)
+let parsed = clip::parse_clip(text)
+if parsed.is_err() {
+    let bad = clip::parse_error(text)
+}
+let clip_a = parsed.unwrap_or(clip::empty_clip())
+// Crossfade by weight (0 = nova, 1 = ember).
+let sample = tl::blend_scene(clip_a.scene, clips[1].scene, t, blend_weight)
+let eye = sample.bezier_paths[0]
+let beacon = sample.catmull_paths[0]
+// Stateful latch: ignite on once at 2.0 s and stay on.
+var latch = tl::latch("ignite")
+latch = tl::latch_update_loop(latch, clip_a.events, prev_t, t, looping, 8.0)
+if tl::latch_is_on(latch) {
+    let lit_at = latch.fired_at
+}
+// One packed list and one upload for all 10,000 instances.
+var packed: List&lt;Float&gt; = []
+pack_motion(packed, bases[0], 10000, t, wave, twist, breath, hue, pulse, orbit, lit, flash)
+web::gl_upload_floats(ctx, res[5], packed)
+web::gl_draw_indexed_instanced(ctx, res[4], 24, 10000)</code></pre>
+        <p class="app-hint">Times are seconds. Clips are plain text: a <code>velanim 1</code> header, <code>name</code>, <code>duration</code>, track lines and <code>event</code> lines. The shard field draws on WebGL 2 and ANGLE instancing; if neither is present it uses the fallback uniform loop, which is much slower at 10,000 objects and says so in the HUD path label. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
+      </section>
+
+      <footer class="foot d-flex flex-items-center flex-justify-between">
+        <span>velith spiral motion · prose that runs</span>
+        <span><a href="anim.html">Timeline animation</a> · <a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("mo-status");
+      var initial = status.textContent;
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The motion demo did not load. Reload the page to try again." : "The motion demo stopped. Reload the page to try again.";
+        status.setAttribute("data-state", "error");
+      }
+      fetch("demos/motion.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+          if (status.textContent === initial) status.textContent = "motion.wasm running · motion loop started by Velith";
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>
