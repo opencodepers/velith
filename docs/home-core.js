@@ -329,5 +329,24 @@
     try { window.Velith.boot(); } catch (e) { /* the rest of the page still works without the Lab */ }
   }
 
+  /* ---------- Staged studio clips: load and play only while on screen ---------- */
+  var clips = Array.prototype.slice.call(doc.querySelectorAll(".stage-video[data-src]"));
+  if (clips.length && !reduce) {
+    var playClip = function (v) {
+      if (!v.getAttribute("src")) v.setAttribute("src", v.getAttribute("data-src"));
+      v.muted = true;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () {});
+    };
+    if ("IntersectionObserver" in window) {
+      var ioClip = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) { if (en.isIntersecting) playClip(en.target); else en.target.pause(); });
+      }, { rootMargin: "160px 0px" });
+      clips.forEach(function (v) { ioClip.observe(v); });
+    } else {
+      clips.forEach(playClip);
+    }
+  }
+
   window.VelithHome = { hl: hl, hlLine: hlLine, lineList: lineList, copyText: copyText, scrollToEl: scrollToEl, reduce: reduce };
 })();

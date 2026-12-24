@@ -16,7 +16,7 @@ function useStill() {
   if (canvas) canvas.style.display = "none";
 }
 function makeRenderer() {
-  return new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+  return new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, powerPreference: "high-performance" });
 }
 
 if (canvas && poster && stage) {
@@ -34,10 +34,9 @@ if (canvas && poster && stage) {
 }
 
 function start(renderer) {
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.22;
+  renderer.toneMapping = THREE.NoToneMapping;
 
   poster.classList.add("is-on");
   canvas.addEventListener("webglcontextlost", function (ev) { ev.preventDefault(); useStill(); }, false);
@@ -78,13 +77,11 @@ function start(renderer) {
   envMap.colorSpace = THREE.SRGBColorSpace;
   envMap.needsUpdate = true;
 
-  scene.add(new THREE.HemisphereLight(0x8fa0b8, 0x050608, 0.45));
-  const key = new THREE.DirectionalLight(0xffffff, 2.5);
+  /* One light only: the cube map carries the chrome, the key light shapes
+     the graphite and plinth. Two extra lights cost fill rate for little gain. */
+  const key = new THREE.DirectionalLight(0xffffff, 2.4);
   key.position.set(4.5, 6, 6.5);
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xb9c8e0, 1.8);
-  rim.position.set(-6, 2.5, -4);
-  scene.add(rim);
 
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 90);
   camera.position.set(0.2, 0.6, 9.2);
@@ -92,12 +89,12 @@ function start(renderer) {
   const matChrome = new THREE.MeshPhongMaterial({ color: 0xeef1f6, specular: 0xffffff, shininess: 190, envMap: envMap, reflectivity: 0.96, combine: THREE.MixOperation });
   const matDarkChrome = new THREE.MeshPhongMaterial({ color: 0x3d444f, specular: 0xdfe6f0, shininess: 110, envMap: envMap, reflectivity: 0.78, combine: THREE.MixOperation });
   const matGraphite = new THREE.MeshPhongMaterial({ color: 0x14161b, specular: 0x333a44, shininess: 36 });
-  const matFloor = new THREE.MeshPhongMaterial({ color: 0x0a0b0e, specular: 0x1c2129, shininess: 90 });
+  const matFloor = new THREE.MeshBasicMaterial({ color: 0x0a0b0e });
   const matPlinth = new THREE.MeshPhongMaterial({ color: 0x15181d, specular: 0x9aa4b3, shininess: 80 });
   const matLight = new THREE.MeshBasicMaterial({ color: 0xf1f3f7 });
 
   /* Floor and brutalist background slabs. */
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), matFloor);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), matFloor);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -2.92;
   scene.add(floor);
@@ -113,7 +110,6 @@ function start(renderer) {
   slab(2.1, 11, 2.1, 5.9, -0.5, -6.6, -0.26);
   slab(0.9, 7.5, 1.3, -7.9, -1, -8.8, 0.52);
   slab(2.8, 10, 1.3, 1.0, -0.6, -11, 0.06);
-  slab(16, 0.6, 9, 0, 6.4, -6.5, 0);
   function lightRod(w, h, x, y, z) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), matLight);
     m.position.set(x, y, z);
@@ -130,12 +126,12 @@ function start(renderer) {
   art.position.set(0.55, 0.25, 0);
   scene.add(art);
 
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.3, 44, 150), matChrome);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.3, 22, 84), matChrome);
   ring.rotation.set(1.04, -0.32, 0.26);
   ring.position.set(0.6, 0.15, 0);
   art.add(ring);
 
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.085, 22, 110), matDarkChrome);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.085, 10, 56), matDarkChrome);
   ring2.rotation.set(0.36, 0.92, 0.42);
   ring2.position.set(0.05, 0.25, 0.5);
   art.add(ring2);
@@ -153,21 +149,21 @@ function start(renderer) {
   pier.add(slit);
   art.add(pier);
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.05, 3.3, 0.34, 64), matPlinth);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.05, 3.3, 0.34, 28), matPlinth);
   plinth.position.set(0.25, -2.55, 0);
   art.add(plinth);
-  const plinth2 = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.68, 0.18, 48), matGraphite);
+  const plinth2 = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.68, 0.18, 20), matGraphite);
   plinth2.position.set(0.25, -2.82, 0);
   art.add(plinth2);
-  const plinthLine = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.011, 8, 160), matLight);
+  const plinthLine = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.011, 4, 64), matLight);
   plinthLine.rotation.x = Math.PI / 2;
   plinthLine.position.set(0.25, -2.37, 0);
   art.add(plinthLine);
 
   /* A few slow dust points for scale. */
   const dustGeo = new THREE.BufferGeometry();
-  const dustPos = new Float32Array(210 * 3);
-  for (let i = 0; i < 210; i++) {
+  const dustPos = new Float32Array(120 * 3);
+  for (let i = 0; i < 120; i++) {
     dustPos[i * 3] = (Math.random() - 0.5) * 16;
     dustPos[i * 3 + 1] = -2.2 + Math.random() * 7.5;
     dustPos[i * 3 + 2] = -8 + Math.random() * 11;
@@ -177,8 +173,9 @@ function start(renderer) {
   scene.add(dust);
 
   let zBase = 9.2;
-  const maxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const maxDpr = Math.min(window.devicePixelRatio || 1, 1);
   let dpr = maxDpr;
+  const MIN_DPR = 0.42;
   function applySize() {
     const w = stage.clientWidth || window.innerWidth;
     const h = stage.clientHeight || window.innerHeight;
@@ -208,27 +205,28 @@ function start(renderer) {
   let first = true;
   const sceneApi = { ready: false };
   let perfAcc = 0, perfN = 0, slowRun = 0;
-  window.__heroPerf = { fps: 0, dpr: dpr };
+  window.__heroPerf = { fps: 0, dpr: dpr, paused: false };
 
   function frame(now) {
     rafId = 0;
-    if (!heroVisible || document.hidden) return;
+    if (!heroVisible || document.hidden) { window.__heroPerf.paused = true; return; }
+    window.__heroPerf.paused = false;
     const raw = Math.max(0.001, (now - last) / 1000);
     const dt = Math.min(0.05, raw);
     last = now;
     clock += dt;
     if (!first) {
       perfAcc += raw; perfN++;
-      if (perfN >= 24) {
+      if (perfN >= 12) {
         const avg = perfAcc / perfN;
         perfAcc = 0; perfN = 0;
         window.__heroPerf.fps = Math.round(1 / avg);
-        if (avg > 0.026 && dpr > 0.56) {
+        if (avg > 0.0235 && dpr > MIN_DPR + 0.001) {
           slowRun++;
-          dpr = Math.max(0.55, dpr * 0.8);
+          dpr = Math.max(MIN_DPR, dpr * 0.75);
           applySize();
           window.__heroPerf.dpr = dpr;
-        } else if (avg > 0.026) {
+        } else if (avg > 0.0235) {
           slowRun++;
         } else {
           slowRun = 0;

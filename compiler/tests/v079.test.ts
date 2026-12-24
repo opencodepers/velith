@@ -272,10 +272,10 @@ test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
     assert.ok(spec44.includes(needle), "spec 44 has " + needle);
   const spec42 = read("docs/spec/42-clips-and-motion.md");
   assert.equal(spec42, read("docs/docs/spec/42-clips-and-motion.md"), "spec 42 mirror matches");
-  assert.ok(spec42.includes("42.19 v0.79.0 adaptive GIF palettes, rain clip re-record, source panel and orbit clip (D-0165 to D-0168)"));
+  assert.ok(spec42.includes("42.19 v0.79.0 adaptive GIF palettes, rain clip re-record, source panel and orbit clip (D-0166 to D-0169)"));
   assert.equal(read("docs/spec/README.md"), read("docs/docs/spec/README.md"), "spec README mirror matches");
   const decisions = read("DECISIONS.md");
-  for (const id of ["D-0165:", "D-0166:", "D-0167:", "D-0168:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
+  for (const id of ["D-0166:", "D-0167:", "D-0168:", "D-0169:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.79.0] - 2026-12-24") && changelog.includes("1,663,491") && changelog.includes("3,042,936") && changelog.includes("1,649,872"));
   assert.ok(read("README.md").startsWith("# Velith") || read("README.md").includes("# Velith"));

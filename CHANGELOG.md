@@ -21,7 +21,7 @@ Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a r
 
 - **Rain clip re-recorded with the current source.** `docs/assets/studio-rain-loop.webm` is now 1,663,491 bytes, VP9, 615x380, 239 frames, 7.94 s by packet times, seam 0.00% (was 1,831,181 bytes, 240 frames, 8.00 s, 4.30% seam from before the 7.25 s fade change). The matching committed GIF `docs/assets/studio-rain-loop.gif` is now 1,902,440 bytes (was 2,093,257 bytes), same 320x198, 100 frames, 8 cs / 12.5 fps, global fallback palette.
 - **All clip checks enforce the 2% seam limit.** `scripts/studio_gallery_data.mjs` exports `SEAM_LIMIT = 0.02`; `scripts/check_studio_pack.mjs` fails if any committed clip's measured seam is above 2% (`measureWebmSeam` compares the first frame with the frame at 7.9 s, or the last frame for a shorter clip). The harness seam check is tightened from 15% to 2%. `tools/webgl-check.mjs` checks source panel text, line numbers and highlighting for each scene, records the orbit scene, validates adaptive GIF output, keeps the smaller file per scene and updates a committed clip only when the new chosen file is smaller.
-- **Gallery, built data and docs.** `docs/studio-gallery.html` shows four scenes, seam percentages and palette modes; generated data lists four WebM clips and four GIFs (151 pack checks). Built data has 34 entries at 0.79.0 with the orbit source and wasm. Spec 44.13 and 42.19 plus mirrors, DECISIONS D-0165 to D-0168, README, PROGRESS, TASKS, version 0.79.0 and `compiler/tests/v079.test.ts` (5 new tests, 446 Node tests total) are wired.
+- **Gallery, built data and docs.** `docs/studio-gallery.html` shows four scenes, seam percentages and palette modes; generated data lists four WebM clips and four GIFs (151 pack checks). Built data has 34 entries at 0.79.0 with the orbit source and wasm. Spec 44.13 and 42.19 plus mirrors, DECISIONS D-0166 to D-0169, README, PROGRESS, TASKS, version 0.79.0 and `compiler/tests/v079.test.ts` (5 new tests, 446 Node tests total) are wired.
 
 ### Measured
 
@@ -31,6 +31,30 @@ Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a r
 ### Limits
 
 - All four adaptive palettes are larger than the fixed global fallback, so the committed GIFs and downloaded files keep the global 256-entry fallback palette; the adaptive path is real and checked but does not win on size. No audio, no MP4, no server-side encoding. Seam is measured at 7.9 s or the last frame, not every frame pair. Hardware GPU speed, macOS and a real phone are unverified.
+
+## [0.78.2] - 2026-12-24
+
+Documentation-site release: one hot-pink accent, staged black showcases, a real
+shared grid, a faster hero and a phone composition of its own. Compiler stays
+v0.78.0.
+
+### Added
+
+- **One accent colour, Hot Pink `#FF5C9A`, once per screen.** It is the period in the hero wordmark, the section number in every `sec-label`, the "The detail" label on each staged showcase scene and Lab demo, and the short kicker rule on inner pages. Everything else stays chrome.
+- **Staged showcase.** The flat studio and tide cards become four black stages at scale: the three real Velith studio loops (`assets/studio-sunset-loop.webm`, `studio-rain-loop.webm`, `studio-ember-loop.webm`) play in place with real mid-frame posters (`assets/stage-*-poster.webp`, extracted from the WebM files), followed by Ember tide. Each stage has a caption that says what it is, a "The detail" case built from real numbers (frame counts, byte sizes, proved sampler), and a tiny scale line. Clips load and play only while on screen; reduced motion keeps the posters.
+- **Staged Lab annex.** Every Lab panel now opens on a black stage at scale with a `lab-plate` caption naming the demo and its real `demos/<name>.vel` line count and Wasm byte size, plus a "The detail" case for the craft in that demo. All eleven interactive demos, their forms and their Wasm binaries are unchanged.
+- **Phone hero poster `docs/assets/hero-sculpture-390.webp`.** A 780 × 1688 still render of the same scene from a tall-screen camera, delivered with `<picture>` at 820 px and below. The wordmark and halo are composed for 390 px, not cropped from the desktop frame.
+- **Shared grid.** `--gutter` / `--vel-gutter` (20 px to 64 px), `--col-gap` / `--vel-col-gap` (16 px to 32 px), a 1480 px maximum, an 8 px baseline, and faint 12-column guides on home sections. The 37 shared inner tool pages use the same gutter, column gap, 8 px baseline, top bar height and bottom spacing; Primer remains the control layer.
+
+### Changed
+
+- **Hero cost cut for a fast-language page.** DPR is capped at 1 (was 1.5) and steps down by 25% to a 0.42 floor when a 12-frame window averages over 23.5 ms. The chrome torus drops from 44 × 150 to 22 × 84 segments, the second ring from 22 × 110 to 10 × 56, the plinth from 64 to 28 segments, the dust from 210 to 120 points, the ceiling slab is gone, the floor is unlit MeshBasic over 42 × 42 and only one directional light remains (was hemisphere + two directional). Antialiasing and ACES tone mapping are off (there were no post-processing passes); the full-screen gradient is one layer and the ghost button has no backdrop blur. The render loop stops when the hero leaves the viewport or the tab is hidden and resumes on return.
+- **Site release strings** move to v0.78.2 in `scripts/check_site.mjs`, `index.html`, spec 45 and its mirror, spec 40 note, spec index, README, PROGRESS, TASKS, DECISIONS (D-0165), design-system and this changelog.
+
+### Measured
+
+- **Hero at 1440 px in the same streamed preview browser:** before (v0.78.1) 19–21 fps at pixel ratio 0.55; after (v0.78.2) 48–60 fps at pixel ratio 0.5625, with 60 fps on seven of eight 1.7 s samples and 48 fps on the first after load. With the hero scrolled off screen the loop reports paused; it resumes at the top. A hardware-GPU measure at pixel ratio 1 was not available in this environment.
+- **Home layout:** no sideways scroll at 1440 or 390; mobile picks `hero-sculpture-390.webp` (390 × 844 stage, full height); the first studio clip loads `studio-sunset-loop.webm` at 615 × 380 when its stage enters view.
 
 ## [0.78.1] - 2026-12-24
 

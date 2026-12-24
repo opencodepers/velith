@@ -218,7 +218,7 @@ const VENDOR_FILES = [
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
 const SITE_RELEASE = "0.79.0";
-const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7"];
+const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
   "#08080A", "#0A0A0B", "#0B0D11", "#101216", "#3B414B", "#C43A10", "#E0E3E9", "#ECEEF2", "#F5F6F8", "#FF4B1F",
@@ -295,11 +295,14 @@ for (const hex of HOME_PALETTE) {
   ok(activeCss.toUpperCase().includes(hex), "docs/style.css", "frontage palette colour missing from style.css: " + hex);
 }
 
-// Immersive front page assets (v0.78.1): self-hosted type, libraries and real sources.
+// Immersive front page assets (v0.78.2): self-hosted type, libraries and real sources.
 for (const rel of [
   "assets/fonts/space-grotesk-latin.woff2", "assets/fonts/inter-latin.woff2", "assets/fonts/jetbrains-mono-latin.woff2",
   "assets/fonts/OFL-SpaceGrotesk.txt", "assets/fonts/OFL-Inter.txt", "assets/fonts/OFL-JetBrainsMono.txt",
-  "assets/hero-sculpture.webp", "assets/showcase-sheets.webp", "assets/showcase-studio.webp", "assets/showcase-tide.webp",
+  "assets/hero-sculpture.webp", "assets/hero-sculpture-390.webp",
+  "assets/stage-sunset-poster.webp", "assets/stage-rain-poster.webp", "assets/stage-ember-poster.webp", "assets/stage-orbit-poster.webp",
+  "assets/studio-sunset-loop.webm", "assets/studio-rain-loop.webm", "assets/studio-ember-loop.webm", "assets/studio-orbit-loop.webm",
+  "assets/showcase-sheets.webp", "assets/showcase-studio.webp", "assets/showcase-tide.webp",
   "vendor/three.module.min.js", "vendor/lenis.min.js", "vendor/LICENSE.three", "vendor/LICENSE.lenis",
   "home.css", "home-core.js", "home-pg.js", "home-hero.js", "home-data.js", "playground-compiler.js",
 ]) {
@@ -330,6 +333,16 @@ ok(homeHero.includes('from "./vendor/three.module.min.js"'), "docs/home-hero.js"
 ok(/prefers-reduced-motion/.test(homeHero) && /narrow/.test(homeHero) && /coarse/.test(homeHero) && homeHero.includes("useStill"), "docs/home-hero.js", "hero does not fall back to the still poster on mobile, coarse pointers or reduced motion");
 ok(homeHero.includes("IntersectionObserver") && homeHero.includes("document.hidden") && homeHero.includes("webglcontextlost"), "docs/home-hero.js", "hero loop is not paused off-screen/hidden or guarded against WebGL context loss");
 ok(homePg.includes("compileProject") && homePg.includes("Velith.instantiate") && homePg.includes("playground-compiler.js"), "docs/home-pg.js", "playground is not wired to the real compiler and Wasm loader");
+// v0.78.2: Hot Pink accent once per screen, shared grid, staged clips and hero cost cuts.
+ok(homeCss.includes("--pink:#FF5C9A") && homeCss.includes("--gutter:") && homeCss.includes("--col-gap:") && homeCss.includes("--base:8px"), "docs/home.css", "home grid/accent tokens are missing");
+ok(homeCss.includes(".section>.wrap::before") && homeCss.includes("column-gap:var(--col-gap)") && homeCss.includes(".sec-label b{color:var(--pink)}") && homeCss.includes(".hero h1 .dot{color:var(--pink)}"), "docs/home.css", "home accent or 12-column guide rules are missing");
+ok(homeCss.includes(".stage-scene") && homeCss.includes(".stage-detail b{") && homeCss.includes(".lab-craft b{") && homeCss.includes(".lab-plate{"), "docs/home.css", "staged showcase or Lab stage styles are missing");
+ok(activeCss.includes("--vel-pink:#FF5C9A") && activeCss.includes("--vel-gutter:") && activeCss.includes("--vel-col-gap:") && activeCss.includes(".kicker::before{content:") && activeCss.includes("background:var(--vel-pink)}"), "docs/style.css", "inner-page accent or grid tokens are missing");
+ok(activeCss.includes("main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line-height:1.55}"), "docs/style.css", "inner tool pages do not share the home grid");
+ok(homeHero.includes("antialias: false") && homeHero.includes("THREE.NoToneMapping") && homeHero.includes("MIN_DPR = 0.42") && homeHero.includes("maxDpr = Math.min(window.devicePixelRatio || 1, 1)"), "docs/home-hero.js", "hero cost caps (DPR, AA, tone map) are missing");
+ok((homeHero.match(/DirectionalLight/g) || []).length === 1 && !homeHero.includes("HemisphereLight") && homeHero.includes("PlaneGeometry(42, 42)"), "docs/home-hero.js", "hero light or geometry cut is missing");
+ok(homeHero.includes("paused: false") && homeHero.includes("if (!heroVisible || document.hidden)"), "docs/home-hero.js", "hero off-screen pause flag is missing");
+ok(homeCore.includes(".stage-video[data-src]") && homeCore.includes("ioClip") && homeCore.includes("else en.target.pause()"), "docs/home-core.js", "staged clips are not gated on visibility");
 ok(css.includes("--accent: var(--fgColor-accent)"), "docs/style.css", "legacy --accent alias should resolve to the Primer accent token");
 ok(/@media \(prefers-reduced-motion:reduce\)/.test(css), "docs/style.css", "reduced-motion guard missing");
 ok(/\*::-webkit-scrollbar\{/.test(css) && /scrollbar-color:/.test(css), "docs/style.css", "custom scrollbars are not applied everywhere");
@@ -462,6 +475,10 @@ for (const name of files) {
     ok(text.includes("velith,") || text.includes("velith."), name, "hero wordmark is missing");
     ok(/<canvas[^>]+id="hero-canvas"/.test(html), name, "hero canvas missing");
     ok(/<img class="hero-poster" id="heroPoster" src="assets\/hero-sculpture\.webp" alt=""[^>]*>/.test(html), name, "hero still poster missing or not decorative");
+    ok(/<source media="\(max-width:820px\)" srcset="assets\/hero-sculpture-390\.webp">/.test(html), name, "390 px phone poster source missing");
+    ok((html.match(/class="stage-scene rv"/g) || []).length === 5 && (html.match(/class="stage-detail"/g) || []).length === 5, name, "expected five staged showcase scenes with craft details");
+    ok((html.match(/class="stage-video" data-src="/g) || []).length === 4 && (html.match(/poster="assets\/stage-/g) || []).length === 4, name, "expected four real studio clip stages with mid-frame posters");
+    ok((html.match(/class="lab-plate"/g) || []).length === 11 && (html.match(/class="lab-craft"/g) || []).length === 11, name, "expected one plate and one craft case per Lab panel");
     ok(/href="#philosophy"[^>]*>Explore Velith/.test(html), name, "hero Explore Velith action missing");
     ok(/href="https:\/\/github\.com\/opencodepers\/velith"[^>]*>View on GitHub/.test(html), name, "hero View on GitHub action missing");
     const header = html.slice(html.indexOf("<header"), html.indexOf("</header>") + 9);
@@ -1176,11 +1193,13 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.79.0 is the current compiler and docs release.
+// v0.79.0 is the current compiler and docs release; v0.78.2 is the latest site release.
 ok(SITE_RELEASE === "0.79.0", "scripts/check_site.mjs", "site release constant is not 0.79.0");
 ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.79.0", "compiler/package.json", "compiler version must be 0.79.0 for this release");
-for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {  const text = fs.readFileSync(rel, "utf8");
+for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
+  const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
+  ok(text.includes("v0.78.2") || text.includes("0.78.2"), rel, "release notes, spec or docs do not mention site release 0.78.2");
   ok(text.includes("v0.68.1") || text.includes("0.68.1"), rel, "release notes, spec or docs lose the v0.68.1 Primer release history");
 }
 for (const rel of ["docs/spec/45-immersive.md", "docs/docs/spec/45-immersive.md", "docs/spec/README.md", "README.md"]) {
@@ -1189,7 +1208,7 @@ for (const rel of ["docs/spec/45-immersive.md", "docs/docs/spec/45-immersive.md"
 const spec45 = fs.readFileSync("docs/spec/45-immersive.md", "utf8");
 const mirror45 = fs.readFileSync("docs/docs/spec/45-immersive.md", "utf8");
 ok(spec45 === mirror45, "docs/docs/spec/45-immersive.md", "45-immersive.md mirror is not byte-identical");
-for (const needle of ["v0.78.1", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "Space Grotesk", "Inter", "JetBrains Mono", "Three.js", "Lenis", "home-hero.js", "home-pg.js", "playground-compiler.js", "prefers-reduced-motion", "docs/spec/45-immersive.md"]) {
+for (const needle of ["v0.78.2", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A", "Space Grotesk", "Inter", "JetBrains Mono", "Three.js", "Lenis", "home-hero.js", "home-pg.js", "playground-compiler.js", "prefers-reduced-motion", "docs/spec/45-immersive.md"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
 }
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");

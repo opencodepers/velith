@@ -9,7 +9,17 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Add the read-only scene source panel on `docs/studio.html`: fetch the real committed `.vel` file at runtime, line numbers, syntax highlighting via `Velith.highlightVelith`, Copy, and Edit in the playground with full source and `run=1`; check_site/pack check fail when served source differs from the committed file or panel wiring is missing; harness compares rendered panel text with each file.
 - [x] Add a fourth real scene, slow orbit: `demos/studio_orbit.vel` (807 lines, 30,827 bytes) -> `docs/demos/studio_orbit.wasm` 112,441 bytes, source copy, circular camera orbit around a lit cluster, stills at 1440/390 px, committed WebM 814,360 bytes (238 frames, 7.94 s, seam 0.00%) and GIF 572,586 bytes; built data and gallery list four scenes.
 - [x] Extend harness/check_site/pack checks and add `compiler/tests/v079.test.ts` (5 tests, 446 total); run full gate (`npm test` twice, check_site, check_studio_pack, webgl-check, prove/explain, demos) green.
-- [x] Wire docs, spec 44.13 + 42.19 + mirrors, DECISIONS D-0165 to D-0168, built data 34 entries at 0.79.0, version 0.79.0, README, CHANGELOG, PROGRESS; release PR, merge, tag v0.79.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages pages, clips, GIFs and source panel with cache-busting.
+- [x] Wire docs, spec 44.13 + 42.19 + mirrors, DECISIONS D-0166 to D-0169, built data 34 entries at 0.79.0, version 0.79.0, README, CHANGELOG, PROGRESS; release PR, merge, tag v0.79.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages pages, clips, GIFs and source panel with cache-busting.
+
+## Release v0.78.2 Accent, staged showcases, shared grid and faster hero (2026-12-24, docs site)
+
+- [x] Add one accent colour, Hot Pink `#FF5C9A`, once per screen: hero wordmark period, section numbers, staged "The detail" labels and the inner-page kicker rule; keep the rest chrome and add the colour to the palette allowlist and checks.
+- [x] Stage the showcase and Lab annex like a black stage: three real studio WebM loops plus Ember tide on black at scale with real captions, real craft details, real mid-frame posters and on-screen-only loading; eleven Lab panels with real source-line and Wasm-byte plates and per-demo craft cases.
+- [x] Make the grid real: same side gutter, column gap, 1480 px maximum and 8 px baseline across home sections and the shared inner tool pages, with faint 12-column guides; keep Primer for controls.
+- [x] Cut hero cost and measure it: DPR cap 1 / floor 0.42, one light, antialias and tone mapping off, lighter geometry, unlit floor, one gradient layer, no ghost blur, off-screen pause; measure 48-60 fps at 1440 px in the streamed preview browser (was 19-21 fps).
+- [x] Give the phone its own composition: real 780x1688 tall render `docs/assets/hero-sculpture-390.webp` delivered through `<picture>` for 820 px and below.
+- [x] Update `scripts/check_site.mjs`, spec 45 + mirror, spec 40 note, spec index, README, design-system, PROGRESS, DECISIONS D-0165 and CHANGELOG for site release v0.78.2; keep `check_demos` green.
+- [x] Release v0.78.2: merge the docs-site PR, confirm GitHub Pages serves it, and check live home screenshots at 1440, 1024 and 390 px.
 
 ## Release v0.78.1 Immersive front page (2026-12-24, docs site)
 
