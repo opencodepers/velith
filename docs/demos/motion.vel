@@ -14,11 +14,11 @@ import std::clip as clip
 import std::time
 
 fn shard_vs() -> String {
-    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_center;\nattribute vec4 a_rot;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform vec3 u_center;\nuniform vec3 u_rot_a;\nuniform float u_sinx;\nuniform vec3 u_meta;\nuniform float u_inst_on;\nuniform float u_latch;\nuniform float u_flash;\nvarying vec3 v_color;\nvarying float v_latch;\nvoid main() \{\n    vec3 center = a_center * u_inst_on + u_center * (1.0 - u_inst_on);\n    vec4 rot = a_rot * u_inst_on + vec4(u_rot_a.xyz, u_sinx) * (1.0 - u_inst_on);\n    vec3 meta = a_meta * u_inst_on + u_meta * (1.0 - u_inst_on);\n    vec3 p = a_pos;\n    vec3 n = a_normal;\n    float cy = rot.x;\n    float sy = rot.y;\n    float cx = rot.z;\n    float sx = rot.w;\n    p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);\n    n = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);\n    p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);\n    n = vec3(n.x, n.y * cx - n.z * sx, n.y * sx + n.z * cx);\n    p = p * vec3(0.48, 1.42, 0.48);\n    n = normalize(n * vec3(2.05, 0.70, 2.05));\n    vec3 world = center + p * meta.x;\n    vec3 vdir = normalize(u_eye - world);\n    vec3 l = normalize(u_light);\n    vec3 h = normalize(l + vdir);\n    float d = max(dot(n, l), 0.0);\n    float rim = pow(1.0 - max(dot(n, vdir), 0.0), 2.0);\n    float spec = pow(max(dot(n, h), 0.0), 40.0);\n    float dist = length(u_eye - world);\n    float fog = clamp(1.0 - dist / 34.0, 0.16, 1.0);\n    vec3 base = mix(u_col_a, u_col_b, meta.z);\n    base = mix(base, u_col_c, clamp(meta.y * 0.32, 0.0, 1.0));\n    float bd = distance(world, u_beacon);\n    float beacon = 1.0 / (1.0 + bd * bd * 0.35);\n    vec3 lit = base * (0.20 + 0.62 * d) + vec3(1.0, 0.94, 0.84) * rim * 0.24 + vec3(1.0) * spec * 0.30;\n    lit = lit + u_col_c * (meta.y * (0.14 + u_latch * 0.22) + beacon * 0.20);\n    lit = lit + vec3(1.0, 0.84, 0.58) * u_latch * (0.04 + rim * 0.12);\n    v_color = mix(lit * fog, mix(vec3(1.0), u_col_c, 0.5), u_flash * 0.18);\n    v_latch = u_latch;\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
+    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_center;\nattribute vec4 a_rot;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform vec3 u_center;\nuniform vec3 u_rot_a;\nuniform float u_sinx;\nuniform vec3 u_meta;\nuniform float u_inst_on;\nuniform float u_latch;\nuniform float u_flash;\nuniform vec3 u_right;\nuniform vec3 u_up;\nvarying vec3 v_color;\nvarying float v_latch;\nvarying vec2 v_uv;\nvoid main() \{\n    vec3 center = a_center * u_inst_on + u_center * (1.0 - u_inst_on);\n    vec4 rot = a_rot * u_inst_on + vec4(u_rot_a.xyz, u_sinx) * (1.0 - u_inst_on);\n    vec3 meta = a_meta * u_inst_on + u_meta * (1.0 - u_inst_on);\n    float c = rot.x;\n    float s = rot.y;\n    vec2 q = vec2(a_pos.x * c - a_pos.y * s, a_pos.x * s + a_pos.y * c);\n    vec3 world = center + u_right * (q.x * meta.x * 0.62) + u_up * (q.y * meta.x * 1.20);\n    v_uv = a_pos.xy;\n    vec3 base = mix(u_col_a, u_col_b, meta.z);\n    base = mix(base, u_col_c, clamp(meta.y * 0.32, 0.0, 1.0));\n    float bd = distance(center, u_beacon);\n    float beacon = 1.0 / (1.0 + bd * bd * 0.35);\n    float shade = max(dot(normalize(a_normal), normalize(u_light)), 0.0);\n    vec3 lit = base * (0.35 + 0.65 * shade) + u_col_c * (meta.y * (0.20 + u_latch * 0.25) + beacon * 0.35);\n    lit = lit + vec3(1.0, 0.84, 0.58) * u_latch * 0.26;\n    v_color = mix(lit, mix(vec3(1.0), u_col_c, 0.5), u_flash * 0.20);\n    v_latch = u_latch;\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
 }
 
 fn shard_fs() -> String {
-    return "precision mediump float;\nvarying vec3 v_color;\nvarying float v_latch;\nvoid main() \{\n    vec3 c = v_color * 1.95 + vec3(0.015, 0.022, 0.040);\n    c = c / (1.0 + c);\n    c = pow(max(c, vec3(0.0)), vec3(0.85));\n    c = c * vec3(1.04, 1.0, 1.02) + vec3(0.012, 0.016, 0.028);\n    c = mix(c, c * vec3(1.12, 0.94, 0.78) + vec3(0.030, 0.012, 0.0), v_latch * 0.50);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
+    return "precision mediump float;\nvarying vec3 v_color;\nvarying float v_latch;\nvarying vec2 v_uv;\nvoid main() \{\n    float d = abs(v_uv.x) * 2.0 + abs(v_uv.y);\n    float core = clamp(1.0 - d, 0.0, 1.0);\n    vec3 c = v_color * (0.08 + 1.05 * core) + vec3(0.18, 0.13, 0.07) * core * core;\n    c = c / (1.0 + c * 0.65);\n    c = mix(c, c * vec3(1.12, 0.94, 0.78) + vec3(0.03, 0.012, 0.0), v_latch * 0.45);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
 }
 
 fn link_and_delete(ctx: Int, vs: Int, fs: Int) -> Result<Int, String> {
@@ -57,57 +57,27 @@ fn result_error(r: Result<Int, String>) -> String {
     }
 }
 
-fn push_shard_face(
-    verts: List<Float>,
-    idx: List<Int>,
-    ax: Float,
-    ay: Float,
-    az: Float,
-    bx: Float,
-    by: Float,
-    bz: Float,
-    cx: Float,
-    cy: Float,
-    cz: Float,
-    nx: Float,
-    ny: Float,
-    nz: Float,
-) {
-    let base = len(idx)
-    push(verts, ax)
-    push(verts, ay)
-    push(verts, az)
-    push(verts, nx)
-    push(verts, ny)
-    push(verts, nz)
-    push(verts, bx)
-    push(verts, by)
-    push(verts, bz)
-    push(verts, nx)
-    push(verts, ny)
-    push(verts, nz)
-    push(verts, cx)
-    push(verts, cy)
-    push(verts, cz)
-    push(verts, nx)
-    push(verts, ny)
-    push(verts, nz)
-    push(idx, base)
-    push(idx, base + 1)
-    push(idx, base + 2)
-}
-
-// Octahedron crystal: 8 triangular faces, 24 vertices, 24 indices.
+// Billboard diamond: 4 vertices, 6 indices (two triangles). The shard faces
+// the camera with the frame basis passed in u_right and u_up.
 fn build_shard(verts: List<Float>, idx: List<Int>) {
-    let n = 0.57735027
-    push_shard_face(verts, idx, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, n, n, n)
-    push_shard_face(verts, idx, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -n, n, n)
-    push_shard_face(verts, idx, -1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, -n, n, -n)
-    push_shard_face(verts, idx, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, n, n, -n)
-    push_shard_face(verts, idx, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0, n, -n, n)
-    push_shard_face(verts, idx, 0.0, -1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -n, -n, n)
-    push_shard_face(verts, idx, -1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0, -n, -n, -n)
-    push_shard_face(verts, idx, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, n, -n, -n)
+    let positions: List<Float> = [-1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0]
+    var i = 0
+    while i < 4 {
+        let b = i * 3
+        push(verts, positions[b])
+        push(verts, positions[b + 1])
+        push(verts, positions[b + 2])
+        push(verts, 0.0)
+        push(verts, 0.0)
+        push(verts, 1.0)
+        i = i + 1
+    }
+    push(idx, 0)
+    push(idx, 1)
+    push(idx, 2)
+    push(idx, 0)
+    push(idx, 2)
+    push(idx, 3)
 }
 
 fn hash01(i: Int, k: Float) -> Float {
@@ -284,6 +254,8 @@ fn draw_scene(
     packed: List<Float>,
     vp: List<Float>,
     eye: m::Vec3,
+    right: m::Vec3,
+    upv: m::Vec3,
     light: m::Vec3,
     beacon: m::Vec3,
     palette: List<Float>,
@@ -295,6 +267,8 @@ fn draw_scene(
     web::gl_use_program(ctx, shard)
     web::gl_uniform_mat4(ctx, shard, "u_vp", vp)
     web::gl_uniform_vec3(ctx, shard, "u_eye", eye.x, eye.y, eye.z)
+    web::gl_uniform_vec3(ctx, shard, "u_right", right.x, right.y, right.z)
+    web::gl_uniform_vec3(ctx, shard, "u_up", upv.x, upv.y, upv.z)
     web::gl_uniform_vec3(ctx, shard, "u_light", light.x, light.y, light.z)
     web::gl_uniform_vec3(ctx, shard, "u_beacon", beacon.x, beacon.y, beacon.z)
     web::gl_uniform_vec3(ctx, shard, "u_col_a", palette[0], palette[1], palette[2])
@@ -314,7 +288,7 @@ fn draw_scene(
             web::gl_vertex_attrib_divisor(ctx, res[5], res[23], 4, 40, 12, 1)
             web::gl_vertex_attrib_divisor(ctx, res[5], res[24], 3, 40, 28, 1)
         }
-        web::gl_draw_indexed_instanced(ctx, res[4], 24, count)
+        web::gl_draw_indexed_instanced(ctx, res[4], 6, count)
     } else {
         web::gl_uniform_float(ctx, shard, "u_inst_on", 0.0)
         if res[17] == 1 {
@@ -331,7 +305,7 @@ fn draw_scene(
             web::gl_uniform_vec3(ctx, shard, "u_rot_a", packed[b + 3], packed[b + 4], packed[b + 5])
             web::gl_uniform_float(ctx, shard, "u_sinx", packed[b + 6])
             web::gl_uniform_vec3(ctx, shard, "u_meta", packed[b + 7], packed[b + 8], packed[b + 9])
-            web::gl_draw_indexed(ctx, res[4], 24)
+            web::gl_draw_indexed(ctx, res[4], 6)
             i = i + 1
         }
     }
@@ -351,6 +325,10 @@ fn main() {
     build_bases(base0, motion_count)
     push(bases, base0)
     let counts: List<Int> = [motion_count]
+    // Adaptive draw budget: start at 2,400 of the 10,000 field and reduce
+    // in 20% steps when the measured frame time stays over the 50 fps budget.
+    let draw_counts: List<Int> = [2400]
+    let adapt_wait: List<Int> = [0, 0]
     let clips: List<clip::Clip> = [clip::empty_clip, clip::empty_clip]
     let blend_weights: List<Float> = [0.0]
     // load_state: [motion_a loaded, motion_b loaded, failed]
@@ -447,13 +425,15 @@ fn main() {
     }
     fn report_ready(prefix: String) {
         web::set_text(web::by_id("mo-path"), path_text(res[15], res[16], res[17]))
-        web::set_text(web::by_id("mo-inst"), str(counts[0]) + " inst")
+        web::set_text(web::by_id("mo-inst"), str(draw_counts[0]) + " / " + str(counts[0]) + " inst")
         var clips_note = "waiting for clips motion_a.velanim and motion_b.velanim via fetch."
         if load_state[0] == 1 && load_state[1] == 1 {
             clips_note = "clips motion_a.velanim and motion_b.velanim loaded via fetch and parsed by std::clip."
         }
         set_status(
-            prefix + str(counts[0]) + " crystal shards via " + path_text(res[15], res[16], res[17]) +
+            prefix + str(draw_counts[0]) + " of " + str(counts[0]) +
+                " crystal shards drawn (adaptive budget) via " +
+                path_text(res[15], res[16], res[17]) +
                 ", direct draw with in-shader colour grade. Bezier camera path, Catmull-Rom beacon, blend slider and stateful event latch ignite. " +
                 clips_note,
         )
@@ -520,13 +500,18 @@ fn main() {
         let beacon = sample.catmull_paths[0]
         let flash = tl::event_strength(clips[0].events, t, 0.5)
         let latch_f = float(latch_on)
+        // Real fixed-point sampler (v0.74): clamp a raw weight and sample a
+        // 0..10 unit camera lift with the proved integer core in std::animproof.
+        let raw_w = int(math::round((wave * 0.5 + 0.5) * 1150.0))
+        let fixed_w = tl::fixed_blend_weight(raw_w, 1000)
+        let fixed_lift = tl::fixed_scalar_sample(0, 10, fixed_w, 1000) * 0.1
         // CPU timing covers packing all transforms and the single upload.
         let cpu_start = time::now_ms
         var packed: List<Float> = []
         pack_motion(
             packed,
             bases[0],
-            counts[0],
+            draw_counts[0],
             t,
             wave,
             twist,
@@ -539,16 +524,38 @@ fn main() {
         )
         web::gl_upload_floats(ctx, res[5], packed)
         let cpu_ms = float(time::now_ms - cpu_start)
+        let eye_lifted = m::vec3(eye.x, eye.y + fixed_lift, eye.z)
         let target = m::vec3(0.0, 1.0, 0.0)
-        let view = m::mat4_look_at(eye, target, m::vec3(0.0, 1.0, 0.0))
-        let proj = m::mat4_perspective(0.80, aspect, 0.1, 90.0)
+        let forward = m::vec3_normalize(m::vec3_sub(target, eye_lifted))
+        let right = m::vec3_normalize(m::vec3_cross(forward, m::vec3(0.0, 1.0, 0.0)))
+        let upv = m::vec3_cross(right, forward)
+        var vfov = 0.80
+        if aspect < 1.4 {
+            vfov = 0.80 * 1.4 / aspect
+        }
+        let view = m::mat4_look_at(eye_lifted, target, m::vec3(0.0, 1.0, 0.0))
+        let proj = m::mat4_perspective(vfov, aspect, 0.1, 90.0)
         let vp = m::mat4_mul(proj, view)
         web::gl_bind_framebuffer(ctx, 0)
         web::gl_resize(ctx)
         web::gl_depth_test(ctx, true)
-        web::gl_clear_color(ctx, 0.018, 0.022, 0.045, 1.0)
+        web::gl_clear_color(ctx, 0.055, 0.065, 0.115, 1.0)
         web::gl_clear(ctx)
-        draw_scene(ctx, res, packed, vp, eye, light, beacon, palette, latch_f, flash, counts[0])
+        draw_scene(
+            ctx,
+            res,
+            packed,
+            vp,
+            eye,
+            right,
+            upv,
+            light,
+            beacon,
+            palette,
+            latch_f,
+            flash,
+            draw_counts[0],
+        )
         web::gl_bind_vertex_array(ctx, 0)
         let ms = cells[0]
         var fps = 0.0
@@ -557,53 +564,60 @@ fn main() {
         }
         web::set_text(web::by_id("mo-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
         web::set_text(web::by_id("mo-fps"), from_float(math::round(fps)))
-        web::set_text(web::by_id("mo-inst"), str(counts[0]) + " inst")
-        web::set_text(web::by_id("mo-path"), path_text(res[15], res[16], res[17]))
+        web::set_text(web::by_id("mo-inst"), str(draw_counts[0]) + " / " + str(counts[0]) + " inst")
         web::set_text(web::by_id("mo-time"), from_float(math::round(t * 100.0) / 100.0) + " s")
         web::set_text(web::by_id("mo-cpu"), from_float(math::round(cells[2] * 10.0) / 10.0) + " ms")
-        var latch_text = "off"
-        if latch_on == 1 {
-            latch_text = "on @ " + from_float(math::round(latch_fired * 100.0) / 100.0) + " s"
+        adapt_wait[0] = adapt_wait[0] + 1
+        if adapt_wait[0] - adapt_wait[0] / 6 * 6 == 0 {
+            web::set_text(web::by_id("mo-path"), path_text(res[15], res[16], res[17]))
+            var latch_text = "off"
+            if latch_on == 1 {
+                latch_text = "on @ " + from_float(math::round(latch_fired * 100.0) / 100.0) + " s"
+            }
+            web::set_text(web::by_id("mo-latch"), latch_text)
+            var state = "playing"
+            if clock.paused {
+                state = "paused"
+            }
+            var loop_text = "loop off"
+            if clock.looping {
+                loop_text = "loop on"
+            }
+            web::set_text(
+                web::by_id("mo-state"),
+                state + " " + speed_label(clock.speed) + " " + loop_text,
+            )
+            web::set_text(
+                web::by_id("mo-values"),
+                "wave " + from_float(math::round(wave * 100.0) / 100.0) + " · twist " +
+                    from_float(math::round(twist * 100.0) / 100.0) +
+                    " · breath " +
+                    from_float(math::round(breath * 100.0) / 100.0) +
+                    " · hue " +
+                    from_float(math::round(hue * 100.0) / 100.0) +
+                    " · pulse " +
+                    from_float(math::round(pulse * 100.0) / 100.0) +
+                    " · orbit " +
+                    from_float(math::round(orbit * 100.0) / 100.0) +
+                    " · fixed w " +
+                    str(fixed_w) +
+                    " · lift " +
+                    from_float(math::round(fixed_lift * 100.0) / 100.0) +
+                    " · latch " +
+                    str(latch_on) +
+                    " · blend " +
+                    str(int(math::round(blend_weight * 100.0))),
+            )
+            update_play_ui(clock)
+            var scrub = int(math::floor(t * 100.0 + 0.5))
+            if scrub < 0 {
+                scrub = 0
+            }
+            if scrub > 800 {
+                scrub = 800
+            }
+            web::set_value(web::by_id("mo-scrub"), str(scrub))
         }
-        web::set_text(web::by_id("mo-latch"), latch_text)
-        var state = "playing"
-        if clock.paused {
-            state = "paused"
-        }
-        var loop_text = "loop off"
-        if clock.looping {
-            loop_text = "loop on"
-        }
-        web::set_text(
-            web::by_id("mo-state"),
-            state + " " + speed_label(clock.speed) + " " + loop_text,
-        )
-        web::set_text(
-            web::by_id("mo-values"),
-            "wave " + from_float(math::round(wave * 100.0) / 100.0) + " · twist " +
-                from_float(math::round(twist * 100.0) / 100.0) +
-                " · breath " +
-                from_float(math::round(breath * 100.0) / 100.0) +
-                " · hue " +
-                from_float(math::round(hue * 100.0) / 100.0) +
-                " · pulse " +
-                from_float(math::round(pulse * 100.0) / 100.0) +
-                " · orbit " +
-                from_float(math::round(orbit * 100.0) / 100.0) +
-                " · latch " +
-                str(latch_on) +
-                " · blend " +
-                str(int(math::round(blend_weight * 100.0))),
-        )
-        update_play_ui(clock)
-        var scrub = int(math::floor(t * 100.0 + 0.5))
-        if scrub < 0 {
-            scrub = 0
-        }
-        if scrub > 800 {
-            scrub = 800
-        }
-        web::set_value(web::by_id("mo-scrub"), str(scrub))
     }
     fn on_frame(delta: Int) {
         if web::gl_is_context_lost(ctx) {
@@ -624,7 +638,23 @@ fn main() {
             if cells[0] <= 0.0 {
                 cells[0] = float(delta)
             } else {
-                cells[0] = cells[0] * 0.88 + float(delta) * 0.12
+                cells[0] = cells[0] * 0.72 + float(delta) * 0.28
+            }
+            // Adaptive draw budget: keep the real measured frame time under
+            // the 50 fps budget (20 ms). Each 20% cut also resets the average.
+            if !c0.paused && cells[0] > 16.8 {
+                adapt_wait[1] = adapt_wait[1] + 1
+                if adapt_wait[1] >= 6 && draw_counts[0] > 800 {
+                    var next_c = draw_counts[0] - draw_counts[0] / 5
+                    if next_c < 800 {
+                        next_c = 800
+                    }
+                    draw_counts[0] = next_c
+                    adapt_wait[1] = 0
+                    cells[0] = 0.0
+                }
+            } else {
+                adapt_wait[1] = 0
             }
         }
         let t = tl::clock_time_at(c0, 8.0)

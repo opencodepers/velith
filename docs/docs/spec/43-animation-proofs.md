@@ -1,6 +1,6 @@
-# 43. Animation proofs in Velith (v0.73.0)
+# 43. Animation proofs in Velith (v0.74.0)
 
-Status: **Implemented** in v0.73.0 (D-0143 to D-0146). Tests:
+Status: **Implemented** in v0.74.0 (D-0143 to D-0146). Tests:
 `compiler/tests/v073.test.ts` (5 Node tests).
 
 This chapter records the v0.73 proof checker work on animation: the integer
@@ -165,3 +165,17 @@ or hardware.
   negative Int inputs and overflow are outside the proved claims.
 - The kernel is trusted; it is not formally verified and grew to 2347 lines.
 - Proof blocks do not change code generation; the C/Wasm back ends ignore them.
+
+## 43.8 v0.74 update: running fixed-point core
+
+The v0.73 theorems remain checked unchanged. v0.74 adds five theorems about
+the running integer functions `fixed_scalar_num` and `fixed_weight` in
+`stdlib/animproof.vel` (**28 theorems, 203 steps**; combined with the original
+maths library and example **49 theorems, 394 steps**; library + example
+capture **31 theorems, 214 steps**). The Float wrappers in `std::timeline`
+(`fixed_scalar_sample`, `fixed_blend_weight`) are called by the real
+`motion.vel` and `tide.vel` demos. Proven: Nat input bounds and clamp range
+for the integer core. Only tested: Float conversion/division rounding,
+negative inputs, Int overflow, WebGL pixels, loop seams and arbitrary
+fractional splits. `stdlib/animproof.explain.txt` now has 309 claims.
+Details and the Ember tide demo are in chapter 44.

@@ -359,7 +359,7 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Spiral motion",
       kind: "Graphics demo",
       description:
-        "A cinematic spiral field of 10,000 instanced crystal shards driven by two clip files (motion_a.velanim nova and motion_b.velanim ember) loaded with fetch and parsed by std::clip: a Bezier camera path, a Catmull-Rom glow beacon, scene crossfade blend slider, stateful event latch ignite that fires once at 2.0 s and keeps the core lit, play, pause, scrub, speed and loop controls, one packed transform upload per frame, a 384x216 post effect with bloom taps and warm latch grade, and an upload bench comparing per-object uniform calls with one packed upload.",
+        "A cinematic spiral field of a 10,000-shard layout driven by two clip files (motion_a.velanim nova and motion_b.velanim ember) loaded with fetch and parsed by std::clip: a Bezier camera path, a Catmull-Rom glow beacon, scene crossfade blend slider, stateful event latch ignite that fires once at 2.0 s and keeps the core lit, play, pause, scrub, speed and loop controls, billboard diamond shards drawn with one packed transform upload and one instanced draw per frame, an adaptive draw budget that starts at 2,400 and cuts in 20% steps to hold 50 fps on software-rendered phones, a 30,000-pixel backing-store budget, a fixed-point sampler from the proved integer core, and an upload bench comparing per-object uniform calls with one packed upload.",
       sources: ["demos/motion.vel", "stdlib/clip.vel", "stdlib/timeline.vel", "stdlib/mat4.vel"],
       compilations: [wasmArtifact("motion")],
       features: [
@@ -370,16 +370,41 @@ export function buildBuiltData(root = defaultRoot) {
         "scene crossfade blend slider",
         "stateful EventLatch driving visible glow and post grade",
         "one packed transform upload per frame",
-        "10,000 instanced octahedron crystals",
+        "10,000-shard layout with adaptive billboard draw budget (800..10,000)",
+        "fixed-point camera lift from proved fixed_scalar_num / fixed_weight",
         "play/pause/scrub/speed/loop controls",
         "upload bench: per-object uniforms vs one packed upload",
         "WebGL 2 / ANGLE instancing with fallback loop",
         "384x216 post effect with bloom and vignette",
-        "real-browser motion, latch, blend and bench checks",
+        "real-browser motion, latch, blend, bench and 50 fps rAF guard checks",
       ],
       live: { href: "motion.html", label: "Open the spiral motion demo" },
       proves:
-        "Velith can build a cinematic scene from file-based clips, crossfade two clips, keep a stateful event latch on after one event, and upload 10,000 packed instance transforms in one call; tools/webgl-check.mjs proves real pixels, paused frame identity, scrub changes, same-time latch and blend changes, the upload bench and 1440/390 px layout in headless Chromium on SwiftShader.",
+        "Velith can build a cinematic scene from file-based clips, crossfade two clips, keep a stateful event latch on after one event, upload 10,000 packed instance transforms in one call and hold at least 50 fps at 390 px with an adaptive budget; tools/webgl-check.mjs proves real pixels, paused frame identity, scrub changes, same-time latch and blend changes, the upload bench, the 50 fps rAF guard and 1440/390 px layout in headless Chromium on SwiftShader.",
+    },
+    {
+      id: "tide",
+      name: "Ember tide",
+      kind: "Graphics demo",
+      description:
+        "Ember tide: a field of up to 1,800 glowing billboard lanterns rising in a spring cascade over a dark sea, with a curved camera orbit whose radius comes from the running proved fixed-point sampler (fixed_scalar_sample / fixed_blend_weight over fixed_scalar_num / fixed_weight), a latch that ignites the beacon once at 2.4 s, a dusk-to-dawn timeline crossfade, an adaptive draw budget and a 38,000-pixel backing-store budget so it runs at 60 fps on a phone. Built entirely in Velith, with a generated proof block and its own real velith prove terminal capture.",
+      sources: ["demos/tide.vel", "stdlib/timeline.vel", "stdlib/animproof.vel", "stdlib/mat4.vel"],
+      compilations: [wasmArtifact("tide")],
+      features: [
+        "built entirely in Velith",
+        "up to 1,800 instanced billboard lanterns",
+        "spring rise cascade",
+        "curved camera orbit",
+        "stateful EventLatch ignite at 2.4 s",
+        "dusk/dawn scene crossfade",
+        "running fixed-point sampler used for camera radius and lift",
+        "adaptive draw budget and 38,000-pixel budget",
+        "generated proof block and own velith prove capture",
+        "real-browser rAF 50 fps guard and 1440/390 px layouts",
+      ],
+      live: { href: "tide.html", label: "Open the ember tide demo" },
+      proves:
+        "Velith can run a shareable phone-friendly animated scene built entirely in Velith while its visible camera radius and lift are computed by the fixed_scalar_num and fixed_weight functions whose integer bounds carry machine-checked theorems; tools/webgl-check.mjs checks real pixels, the proof block, the prove capture, the 50 fps rAF guard and layout at 1440 and 390 px in headless Chromium on SwiftShader.",
     },
     {
       id: "wordfreq",

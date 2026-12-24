@@ -1,6 +1,6 @@
 {
   "name": "@velith/compiler",
-  "version": "0.73.0",
+  "version": "0.74.0",
   "private": true,
   "description": "The Velith programming language compiler",
   "type": "module",
@@ -14,7 +14,7 @@
     "velith": "node src/cli.ts",
     "prove": "node src/cli.ts prove ../stdlib/mathproof.vel ../stdlib/animproof.vel ../demos/mathx.vel ../examples/animproof.vel",
     "explain": "node src/cli.ts explain --check ../stdlib/mathproof.vel ../stdlib/animproof.vel ../demos/mathx.vel ../examples/animproof.vel",
-    "test:proof": "node --test tests/v065.test.ts tests/v073.test.ts",
+    "test:proof": "node --test tests/v065.test.ts tests/v073.test.ts tests/v074.test.ts",
     "check:webgl": "node ../tools/webgl-check.mjs",
     "fmt:check": "node src/cli.ts fmt --check ../examples ../demos ../tests-project ../benchmarks ../stdlib ../packages",
     "lint": "node src/cli.ts lint ../examples ../demos ../tests-project ../benchmarks ../packages",

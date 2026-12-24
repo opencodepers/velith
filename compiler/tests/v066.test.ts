@@ -104,8 +104,8 @@ test("v0.66 formatter, linter and hover accept list element assignment", () => {
 
 test("v0.66 docs, version, new orbit demo and spec mirrors are consistent", () => {
   const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.73.0");
-  assert.ok(read("compiler/src/driver.ts").includes('"0.73.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.74.0");
+  assert.ok(read("compiler/src/driver.ts").includes('"0.74.0"'));
   for (const path of ["demos/orbit.vel", "docs/orbit.html", "docs/demos/orbit.wasm", "docs/demos/orbit.vel"]) {
     assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), `${path} exists`);
   }

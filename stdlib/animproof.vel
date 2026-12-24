@@ -1,7 +1,28 @@
-// Velith animation proof library (v0.73): integer models of timeline promises,
+// Velith animation proof library (v0.74): integer models of timeline promises
+// plus the running fixed-point scalar core fixed_scalar_num and fixed_weight,
 // checked by the same kernel as stdlib/mathproof.vel. The proof universe is Nat;
-// the spec functions are real Velith functions, and compiler/tests/v073.test.ts
-// bridges them to the compiled timeline code on concrete samples.
+// the spec functions are real Velith functions. stdlib/timeline.vel calls the
+// fixed core in its real fixed_scalar_sample and fixed_blend_weight wrappers,
+// and demos/motion.vel and demos/tide.vel use those wrappers. The compiled
+// timeline bridge is tested in compiler/tests/v073.test.ts and v074.test.ts.
+// Real fixed-point scalar core used by std::timeline and the running demos.
+// It returns the scaled numerator lo * scale + span * weight. The bounds
+// proved below are about this function when inputs are Nat and weight <= scale.
+fn fixed_scalar_num(lo: Int, span: Int, weight: Int, scale: Int) -> Int {
+    return lo * scale + span * weight
+}
+
+// Real fixed-point weight clamp used by stdlib/timeline.vel fixed_blend_weight.
+fn fixed_weight(raw: Int, scale: Int) -> Int {
+    if raw < 0 {
+        return 0
+    }
+    if raw > scale {
+        return scale
+    }
+    return raw
+}
+
 // Advance a clock by a non-negative delta.
 fn anim_clock_step(time: Int, delta: Int) -> Int {
     return time + delta
@@ -444,4 +465,77 @@ proof samples_split_grouping about anim_fixed_count {
         step c2: forall a3: Nat. add(add(a, b), a3) == add(a, add(b, a3)) by forall_elim using c1 with b
         step body: add(add(a, b), c) == add(a, add(b, c)) by forall_elim using c2 with c
     }
+}
+
+// Running fixed-point scalar core: with scale = weight + slack, fixed_scalar_num(lo, span, weight, scale) is at or above lo * scale.
+// low * scale <= low * scale + span * weight.
+proof fixed_scalar_lower_bound about fixed_scalar_num {
+    theorem forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), mul(span, weight))) == true
+    step main: forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), mul(span, weight))) == true by intro {
+        given lo: Nat
+        given span: Nat
+        given weight: Nat
+        given slack: Nat
+        step ce1: forall dt: Nat. leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), dt)) == true by forall_elim using clock_never_backwards with mul(lo, add(weight, slack))
+        step body: leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), mul(span, weight))) == true by forall_elim using ce1 with mul(span, weight)
+    }
+}
+
+// Running fixed-point scalar core: with scale = weight + slack, fixed_scalar_num(lo, span, weight, scale) is at or below lo * scale + span * scale.
+proof fixed_scalar_upper_bound about fixed_scalar_num {
+    theorem forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(mul(lo, add(weight, slack)), mul(span, add(weight, slack)))) == true
+    step main: forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(mul(lo, add(weight, slack)), mul(span, add(weight, slack)))) == true by intro {
+        given lo: Nat
+        given span: Nat
+        given weight: Nat
+        given slack: Nat
+        step m1: forall d2: Nat. forall d3: Nat. mul(span, add(d2, d3)) == add(mul(span, d2), mul(span, d3)) by forall_elim using anim_mul_distrib with span
+        step m2: forall d3: Nat. mul(span, add(weight, d3)) == add(mul(span, weight), mul(span, d3)) by forall_elim using m1 with weight
+        step md: mul(span, add(weight, slack)) == add(mul(span, weight), mul(span, slack)) by forall_elim using m2 with slack
+        step a1: forall a2: Nat. forall a3: Nat. add(add(mul(lo, add(weight, slack)), a2), a3) == add(mul(lo, add(weight, slack)), add(a2, a3)) by forall_elim using anim_add_assoc with mul(lo, add(weight, slack))
+        step a2: forall a3: Nat. add(add(mul(lo, add(weight, slack)), mul(span, weight)), a3) == add(mul(lo, add(weight, slack)), add(mul(span, weight), a3)) by forall_elim using a1 with mul(span, weight)
+        step aa: add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack)) == add(mul(lo, add(weight, slack)), add(mul(span, weight), mul(span, slack))) by forall_elim using a2 with mul(span, slack)
+        step r1mark: add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) == add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) by refl
+        step r1: add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) == add(mul(lo, add(weight, slack)), add(mul(span, weight), mul(span, slack))) by subst using md, r1mark
+        step r2: add(mul(lo, add(weight, slack)), add(mul(span, weight), mul(span, slack))) == add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack)) by sym using aa
+        step eq: add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) == add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack)) by trans using r1, r2
+        step le1: forall dt: Nat. leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(add(mul(lo, add(weight, slack)), mul(span, weight)), dt)) == true by forall_elim using clock_never_backwards with add(mul(lo, add(weight, slack)), mul(span, weight))
+        step le: leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack))) == true by forall_elim using le1 with mul(span, slack)
+        step body: leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(mul(lo, add(weight, slack)), mul(span, add(weight, slack)))) == true by subst using eq, le
+    }
+}
+
+// Concrete running fixed-point samples: lo=3, span=5, weight=2, scale=10 gives 40 inside 30..80.
+proof fixed_scalar_concrete about fixed_scalar_num {
+    theorem add(mul(3, 10), mul(5, 2)) == 40 && leq(mul(3, 10), 40) == true && leq(40, add(mul(3, 10), mul(5, 10))) == true
+    step c1: add(mul(3, 10), mul(5, 2)) == 40 by reduce
+    step c2: leq(mul(3, 10), 40) == true by reduce
+    step c3: leq(40, add(mul(3, 10), mul(5, 10))) == true by reduce
+    step c12: add(mul(3, 10), mul(5, 2)) == 40 && leq(mul(3, 10), 40) == true by and_intro using c1, c2
+    step body: add(mul(3, 10), mul(5, 2)) == 40 && leq(mul(3, 10), 40) == true && leq(40, add(mul(3, 10), mul(5, 10))) == true by and_intro using c12, c3
+}
+
+// Running fixed-point weight clamp: min(raw, scale) stays inside 0..scale.
+proof fixed_weight_within_range about fixed_weight {
+    theorem forall raw: Nat. forall scale: Nat. leq(0, min(raw, scale)) == true && leq(min(raw, scale), scale) == true
+    step main: forall raw: Nat. forall scale: Nat. leq(0, min(raw, scale)) == true && leq(min(raw, scale), scale) == true by intro {
+        given raw: Nat
+        given scale: Nat
+        step lower: leq(0, min(raw, scale)) == true by reduce
+        step upper: forall b: Nat. leq(min(raw, b), b) == true by forall_elim using min_le_right with raw
+        step upper2: leq(min(raw, scale), scale) == true by forall_elim using upper with scale
+        step body: leq(0, min(raw, scale)) == true && leq(min(raw, scale), scale) == true by and_intro using lower, upper2
+    }
+}
+
+// Concrete running weight clamp cases: 0, 2, 6 and 9 with scale 6 clamp to 0, 2, 6, 6.
+proof fixed_weight_concrete about fixed_weight {
+    theorem min(0, 6) == 0 && min(2, 6) == 2 && min(6, 6) == 6 && min(9, 6) == 6
+    step c1: min(0, 6) == 0 by reduce
+    step c2: min(2, 6) == 2 by reduce
+    step c3: min(6, 6) == 6 by reduce
+    step c4: min(9, 6) == 6 by reduce
+    step c12: min(0, 6) == 0 && min(2, 6) == 2 by and_intro using c1, c2
+    step c123: min(0, 6) == 0 && min(2, 6) == 2 && min(6, 6) == 6 by and_intro using c12, c3
+    step body: min(0, 6) == 0 && min(2, 6) == 2 && min(6, 6) == 6 && min(9, 6) == 6 by and_intro using c123, c4
 }

@@ -4790,6 +4790,29 @@ Both animation demos now pack 10 floats per instance in Velith (center xyz, Y an
 
 Add `demos/motion.vel` -> `docs/motion.html`: 10,000 octahedron crystal shards on a spiral base, two fetched clips (`docs/clips/motion_a.velanim` nova, `motion_b.velanim` ember), `tl::blend_scene` weight slider, Bezier camera path, Catmull-Rom glow beacon, stateful `ignite` latch at 2.0 s driving shard glow and a warm shader grade, play/pause/scrub/loop/speed/reset controls, honest frame/CPU readout, upload bench, direct canvas draw with in-shader colour grade (tone map, gamma lift, latch warmth), WebGL 2/ANGLE instancing with fallback uniform loop, Primer rail/tokens and 390 px layout with the HUD below the canvas. Extend `tools/webgl-check.mjs` to run motion.html in the page loop, assert its readouts, pause identity, scrub, same-time latch and blend pixel changes, upload bench, full-page screenshots at 1440 and 390 px for both anim and motion, anim blend checks, clip-loaded status waits, and keep the deliberate-wrong FAIL self-test; page count becomes 8. Limits: browser evidence is SwiftShader software rendering on one VM, hardware GPU speed is unmeasured, and frame cadence varies between runs on the shared VM.
 
+## D-0147: Running fixed-point core and wrappers (v0.74.0)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md`.
+
+- **Proof gap first.** Add two real integer functions to `stdlib/animproof.vel`, `fixed_scalar_num` and `fixed_weight`, and prove five bounds about them with the existing kernel and no new rules. Wrap them in `std::timeline` as `fixed_scalar_sample` and `fixed_blend_weight`.
+- **Used by running demos, not a parallel model.** `motion.vel` uses the wrappers for its visible camera lift; `tide.vel` uses them for the visible camera radius 16..21 and lift. The page and spec state plainly that the Nat integer bounds are proven while Float conversion/division rounding, negative inputs and overflow are only tested.
+- **Counts.** 28 theorems / 203 steps in animproof; 49 / 394 combined; 31 / 214 capture; 309 claims in animproof explain.
+
+## D-0148: Motion phone framerate fix, adaptive budget and honest readout (v0.74.0)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md`.
+
+- **Measured cost, then fix the real cost.** Packing and upload are about 0.6 ms; draw/rasterization dominates. Replace 24-index octahedra with 4-vertex/6-index billboard diamonds, pass camera basis `u_right`/`u_up` from Velith, simplify the fragment shader, fix portrait FOV, cap the canvas backing store with `data-max-pixels` (40,000 for motion, 38,000 for tide) in `web_gl_resize`, and adapt the drawn count 2,400 -> floor 800 in 20% steps when frame time stays above 19.0 ms.
+- **Keep the visual idea and be honest.** The field layout and upload bench stay 10,000 shards/objects; the HUD shows the exact drawn count (`drawn / 10000 inst`). SwiftShader per-instance and fill cost at 10,000 full-size shards is stated as the limit, not hidden.
+- **Honest frame readout and regression guard.** Smoothing changes from 0.88/0.12 to 0.72/0.28 so the HUD no longer underreports during warm-up. `fpsGuard` in `tools/webgl-check.mjs` requires a real rAF average of at least 50 fps and at most 20 ms at 1440 and 390 px for motion and tide.
+
+## D-0149: Ember tide demo, generated proof block and release wiring (v0.74.0)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md`.
+
+- **One new shareable phone demo.** `demos/tide.vel` compiled entirely in Velith: up to 1,801 billboard lanterns, spring cascade, curved camera orbit, latch ignite once at 2.4 s, dusk/dawn crossfade, adaptive budget and 38,000-pixel cap. `docs/tide.html` carries its generated "What is proven here" block, its own real `velith prove stdlib/animproof.vel demos/tide.vel` terminal capture and an honest frame readout.
+- **Wiring.** Spec chapter 44 plus sections 38.12, 42.13 and 43.8 and mirrors; proofs page capture regenerated; DECISIONS D-0147 to D-0149; README/PROGRESS/TASKS/CHANGELOG; built data 33 entries; version 0.74.0; harness pages 10 and `fpsGuard`; `compiler/tests/v074.test.ts` 4 tests; full npm test and screenshots.
+
 ## D-0143: Animation proof models in `stdlib/animproof.vel` (v0.73.0)
 
 Add nine Nat-model animation spec functions and 23 kernel-checked theorems (169 steps) in a new `stdlib/animproof.vel` checked next to the unchanged maths library: clock monotonic and whole-step fixed-duration cap, scaled scalar key bounds for non-overshooting weights, spring endpoint landing on the key value, blend weight 0..scale, latch fire-once/stays-on, and sample-count split order/grouping plus five concrete fractional splits. The file carries five local arithmetic helper lemmas so `velith explain` works on it alone. Prove promises over concrete and range-checked integer models, not over compiled Float animation; the bridge in `compiler/tests/v073.test.ts` tests real timeline code on 300 random samples on C and Wasm as testing, not proof. Add a self-contained one-command example `examples/animproof.vel` (3 theorems, 11 steps).

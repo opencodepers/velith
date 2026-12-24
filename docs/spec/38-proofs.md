@@ -279,3 +279,31 @@ claims for 3 theorems. `compiler/tests/v073.test.ts` adds 5 tests: proofs and
 counts, generated proof data, a false animation claim rejected with P004, and
 a 300-sample C/Wasm runtime bridge over the animation models and real timeline
 functions (testing, not proof).
+
+## 38.12 v0.74 additions: running fixed-point core
+
+v0.74 keeps every v0.65-v0.73 rule and the kernel at 2347 lines, and adds
+two running functions to `stdlib/animproof.vel`: `fixed_scalar_num` (scaled
+linear numerator `lo * scale + span * weight`) and `fixed_weight` (weight
+clamp). `stdlib/timeline.vel` wraps them as `fixed_scalar_sample` and
+`fixed_blend_weight`, and the real demos `motion.vel` and `tide.vel` call
+those wrappers for visible camera lift and camera radius.
+
+Five new theorems about these functions are checked by the existing kernel:
+`fixed_scalar_lower_bound`, `fixed_scalar_upper_bound`,
+`fixed_scalar_concrete`, `fixed_weight_within_range` and
+`fixed_weight_concrete`. `stdlib/animproof.vel` now checks **28 theorems,
+203 steps**; with the original maths library and demo the combined run checks
+**49 theorems, 394 steps**; the animation library plus example capture checks
+**31 theorems, 214 steps**. `stdlib/animproof.explain.txt` has 309 claims;
+`examples/animproof.explain.txt` has 26 claims.
+
+Proven: the integer core stays inside `lo * scale .. lo * scale + span *
+scale` for Nat inputs with `weight <= scale` (represented as `scale = weight
++ slack`), and the Nat-model clamp stays in `0..scale`, plus concrete cases.
+Only tested, not proved: Float conversion and division rounding in
+`fixed_scalar_sample`, negative raw weights and non-positive scale, Int
+overflow, compiled Float timeline functions, WebGL pixels, loop seams and
+arbitrary fractional delta splits. `compiler/tests/v074.test.ts` adds the
+C/Wasm 300-sample bridge and a false fixed-point bound P004 case; see chapter
+44 for the full v0.74 scope.
