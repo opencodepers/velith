@@ -383,6 +383,12 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         }
         return binary_ty(t, "Nat", "Nat", "Bool", vars)
     }
+    if h == "min" || h == "sub" || h == "div" {
+        if n != 2 {
+            return "ERR:" + h + " expects 2 arguments"
+        }
+        return binary_ty(t, "Nat", "Nat", "Nat", vars)
+    }
     if h == "sum_to" {
         if n != 1 {
             return "ERR:sum_to expects 1 argument"
@@ -610,6 +616,9 @@ fn norm_succ(x: Sexp) -> Sexp {
 fn norm_add(a: Sexp, b: Sexp) -> Sexp {
     let x = norm_term(a)
     let y = norm_term(b)
+    if is_nat(y) && nat_val(y) == 0 {
+        return x
+    }
     if is_nat(x) {
         let n = nat_val(x)
         if n == 0 {
@@ -626,6 +635,9 @@ fn norm_add(a: Sexp, b: Sexp) -> Sexp {
 fn norm_mul(a: Sexp, b: Sexp) -> Sexp {
     let x = norm_term(a)
     let y = norm_term(b)
+    if is_nat(y) && nat_val(y) == 0 {
+        return nat(0)
+    }
     if is_nat(x) {
         let n = nat_val(x)
         if n == 0 {
@@ -637,6 +649,112 @@ fn norm_mul(a: Sexp, b: Sexp) -> Sexp {
         return norm_add(y, norm_mul(arg(x, 1), y))
     }
     return mk_bin("mul", x, y)
+}
+
+fn norm_min(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if sexp_eq(x, y) {
+        return x
+    }
+    if is_nat(x) && is_nat(y) {
+        let n = nat_val(x)
+        let m = nat_val(y)
+        if n <= m {
+            return x
+        }
+        return y
+    }
+    if is_nat(x) {
+        let n = nat_val(x)
+        if n == 0 {
+            return nat(0)
+        }
+        if head(y) == "succ" {
+            return norm_succ(norm_min(nat(n - 1), arg(y, 1)))
+        }
+        return mk_bin("min", x, y)
+    }
+    if is_nat(y) {
+        let m = nat_val(y)
+        if m == 0 {
+            return nat(0)
+        }
+        if head(x) == "succ" {
+            return norm_succ(norm_min(arg(x, 1), nat(m - 1)))
+        }
+        return mk_bin("min", x, y)
+    }
+    if head(x) == "succ" && head(y) == "succ" {
+        return norm_succ(norm_min(arg(x, 1), arg(y, 1)))
+    }
+    return mk_bin("min", x, y)
+}
+
+fn norm_sub(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if sexp_eq(x, y) {
+        return nat(0)
+    }
+    if is_nat(x) && is_nat(y) {
+        let n = nat_val(x)
+        let m = nat_val(y)
+        if n <= m {
+            return nat(0)
+        }
+        return nat(n - m)
+    }
+    if is_nat(y) {
+        let m = nat_val(y)
+        if m == 0 {
+            return x
+        }
+        if head(x) == "succ" {
+            return norm_sub(arg(x, 1), nat(m - 1))
+        }
+        return mk_bin("sub", x, y)
+    }
+    if is_nat(x) {
+        let n = nat_val(x)
+        if n == 0 {
+            return nat(0)
+        }
+        if head(y) == "succ" {
+            return norm_sub(nat(n - 1), arg(y, 1))
+        }
+        return mk_bin("sub", x, y)
+    }
+    if head(x) == "succ" && head(y) == "succ" {
+        return norm_sub(arg(x, 1), arg(y, 1))
+    }
+    return mk_bin("sub", x, y)
+}
+
+fn nat_div(n: Int, d: Int) -> Int {
+    var q = 0
+    var r = n
+    while r >= d {
+        r = r - d
+        q = q + 1
+    }
+    return q
+}
+
+fn norm_div(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_nat(x) && is_nat(y) {
+        let d = nat_val(y)
+        if d == 0 {
+            return mk_bin("div", x, y)
+        }
+        return nat(nat_div(nat_val(x), d))
+    }
+    if is_nat(x) && head(y) == "succ" {
+        return mk_bin("div", x, y)
+    }
+    return mk_bin("div", x, y)
 }
 
 fn norm_len(a: Sexp) -> Sexp {
@@ -816,6 +934,15 @@ fn norm_term(t: Sexp) -> Sexp {
     }
     if h == "leq" {
         return norm_leq(arg(t, 1), arg(t, 2))
+    }
+    if h == "min" {
+        return norm_min(arg(t, 1), arg(t, 2))
+    }
+    if h == "sub" {
+        return norm_sub(arg(t, 1), arg(t, 2))
+    }
+    if h == "div" {
+        return norm_div(arg(t, 1), arg(t, 2))
     }
     return t
 }

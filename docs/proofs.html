@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Proofs · Velith</title>
-  <meta name="description" content="Velith proofs in v0.72.0: a small kernel written in Velith, proof syntax in .vel files, velith prove and velith explain, the maths library, real checker output and an honest list of what this does not prove.">
+  <meta name="description" content="Velith proofs in v0.73.0: a small kernel written in Velith, proof syntax in .vel files, velith prove and velith explain, the maths library, animation promises with proven vs only-tested scope, real checker output and an honest list of what this does not prove.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
@@ -51,7 +51,7 @@
 
   <div class="shell">
     <aside class="rail" aria-label="Proof docs sections">
-      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">6</span></div>
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">7</span></div>
       <nav class="NavList" aria-label="Sections"><ul class="ActionListWrap">
         
 <li class="ActionListItem ActionListItem--navActive"><a class="rail-btn ActionListContent" href="#source" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Proof in source</span></a></li>
@@ -63,13 +63,16 @@
 <li class="ActionListItem"><a class="rail-btn ActionListContent" href="#output"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Checker output</span></a></li>
 
         
-<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#kernel"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Kernel and base</span></a></li>
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#animation"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Animation proofs</span></a></li>
 
         
-<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#explain"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Explain</span></a></li>
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#kernel"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Kernel and base</span></a></li>
 
         
-<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#limits"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Not proved</span></a></li>
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#explain"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Explain</span></a></li>
+
+        
+<li class="ActionListItem"><a class="rail-btn ActionListContent" href="#limits"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Not proved</span></a></li>
 
       </ul></nav>
       <div class="rail-foot">
@@ -81,9 +84,9 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Claims, checked.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Proofs · v0.72.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Proofs · v0.73.0</p>
       <h1 class="display">Claims, <em>checked.</em></h1>
-      <p class="lead">Velith v0.65 lets a program carry machine-checked claims next to the functions they are about. A small proof kernel written in Velith checks every step, <code>velith prove</code> checks every theorem in one command, and <code>velith explain</code> writes a plain-text explanation and re-checks every claim in it against the code and the kernel.</p>
+      <p class="lead">Velith v0.65 lets a program carry machine-checked claims next to the functions they are about, and v0.73 brings the checker onto animation. A small proof kernel written in Velith checks every step, <code>velith prove</code> checks every theorem in one command, and <code>velith explain</code> writes a plain-text explanation and re-checks every claim in it against the code and the kernel.</p>
       <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/stdlib/proof.vel">stdlib/proof.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mathproof.vel">stdlib/mathproof.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">demos/mathx.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/proof.ts">compiler/src/proof.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/38-proofs.md">spec chapter 38</a></p>
 
       <div class="tool-grid app-layout">
@@ -97,7 +100,7 @@
             <li><b>One rule per step:</b> each step names one kernel rule (<code>refl</code>, <code>reduce</code>, <code>unfold</code>, <code>sym</code>, <code>trans</code>, <code>subst</code>, <code>hyp</code>, <code>and_intro</code>, <code>and_left</code>, <code>and_right</code>, <code>imp_elim</code>, <code>forall_elim</code>, <code>exists_intro</code>, <code>exists_elim</code>, <code>nat_induction</code>, <code>list_induction</code>, <code>intro</code>) and lists the facts it cites with <code>using</code> (and a witness with <code>with</code> where the rule needs one).</li>
             <li><b>Blocks:</b> <code>by intro { given x: Nat; assume h: ...; step ... }</code> introduces a variable or assumption and then proves the target below it. <code>nat_induction using base, step</code> and <code>list_induction using base, step</code> are ordinary steps with two named cases.</li>
             <li><b>Language tools:</b> proof files parse and typecheck with the rest of Velith, format with <code>velith fmt</code>, lint with <code>velith lint</code>, and the LSP publishes proof errors as diagnostics (with file, line, step and expected fact) and shows the rule, formula and cited facts on hover over a step. The command line reports the same errors.</li>
-            <li><b>Spec functions are real code:</b> the maths library defines <code>append</code>, <code>reverse</code>, <code>sum</code>, <code>sum_pos</code>, <code>map_inc</code>, <code>map_inc2</code>, <code>add</code>, <code>mul</code> and <code>leq</code> as normal Velith functions. The kernel proves statements about them by their kernel definitions, and the runtime bridge compiles the same functions to C and Wasm and tests them on random inputs.</li>
+            <li><b>Spec functions are real code:</b> the maths library defines <code>append</code>, <code>reverse</code>, <code>sum</code>, <code>sum_pos</code>, <code>map_inc</code>, <code>map_inc2</code>, <code>add</code>, <code>mul</code> and <code>leq</code> as normal Velith functions. v0.73 adds <code>stdlib/animproof.vel</code> with nine animation model functions (<code>anim_clock_step</code>, <code>anim_fixed_time</code>, <code>anim_scalar_sample</code>, <code>anim_spring_sample</code>, <code>anim_blend_weight</code>, <code>anim_latch_state</code>, <code>anim_latch_fires</code>, <code>anim_fixed_count</code>, <code>anim_fixed_split_count</code>). The kernel proves statements about them by their kernel definitions; the runtime bridge compiles the same functions and timeline code to C and Wasm and tests them on random inputs.</li>
           </ul>
         </section>
 
@@ -107,7 +110,7 @@
             <span class="meta Text text-small color-fg-muted">Nat and List&lt;Nat&gt; universe</span>
           </div>
           <ul class="app-notes">
-            <li><b>Terms:</b> variables, natural literals (<code>0</code>, <code>succ(...)</code>), <code>true</code>/<code>false</code>, <code>nil</code>, <code>cons(x, xs)</code>, and function calls such as <code>add(a, b)</code>, <code>len(xs)</code>, <code>append(xs, ys)</code>.</li>
+            <li><b>Terms:</b> variables, natural literals (<code>0</code>, <code>succ(...)</code>), <code>true</code>/<code>false</code>, <code>nil</code>, <code>cons(x, xs)</code>, and function calls such as <code>add(a, b)</code>, <code>len(xs)</code>, <code>append(xs, ys)</code>, plus the v0.73 Nat helpers <code>min</code>, <code>sub</code> and <code>div</code> used by the animation model.</li>
             <li><b>Formulas:</b> <code>t1 == t2</code>, <code>A &amp;&amp; B</code>, <code>A -&gt; B</code>, <code>forall x: Nat. A</code>, <code>exists x: Nat. A</code>. Types are <code>Nat</code> and <code>List&lt;Nat&gt;</code>.</li>
             <li><b>Universe honesty:</b> the spec functions take <code>List&lt;Int&gt;</code> and <code>Int</code>; the proof universe is natural numbers and lists of natural numbers, and the runtime bridge only feeds non-negative values. The proofs do not cover negative <code>Int</code> values or overflow.</li>
           </ul>
@@ -200,17 +203,67 @@ checked 2 theorem(s), 13 step(s); checker 12.5 ms, kernel compile 70.2 ms</code>
         <p class="app-hint">Single-file run for the demo above. The combined run checked <b>18 theorems, 180 proof steps</b> (16 theorems and 167 steps in <code>stdlib/mathproof.vel</code>, 2 theorems and 13 steps in <code>demos/mathx.vel</code>). Timings are from that one run on the build machine and vary a little per run; the checker itself is the compiled kernel.</p>
       </section>
 
+      <section class="tool-card Box" id="animation" aria-labelledby="animation-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="animation-title">Animation promises: proven and only tested (v0.73)</span>
+          <span class="meta Text text-small color-fg-muted">stdlib/animproof.vel · 23 theorems, 169 steps</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>Clock never goes backwards:</b> proven in <code>clock_never_backwards</code> (7 steps): for every Nat time and non-negative delta, <code>t &lt;= t + delta</code>. The fixed-step model ignores negative deltas, as <code>fixed_clock_advance</code> does.</li>
+          <li><b>Fixed-step time never exceeds the clip duration:</b> proven in <code>clock_fixed_within_duration</code> (9 steps) plus concrete steps <code>clock_fixed_concrete</code> (5 steps), over the Nat model <code>anim_fixed_time = min(steps, duration_steps)</code>.</li>
+          <li><b>Non-overshooting scalar stays inside its key min/max:</b> proven in <code>scalar_lower_bound</code> (3 steps), <code>scalar_upper_bound</code> (14 steps) and <code>scalar_concrete</code> (5 steps) over the scaled integer sample model with range check <code>scale = weight + slack</code>.</li>
+          <li><b>Spring at the end of its key range lands on the key value:</b> proven in <code>spring_lands_on_key</code> (2 steps) and <code>spring_concrete_end</code> (1 step) over the integer spring model with displacement <code>d*d*coeff</code>, which is zero at <code>t = end = scale</code>.</li>
+          <li><b>Blend weight stays inside 0 to 1:</b> proven in <code>min_le_right</code> (9 steps), <code>blend_weight_within_range</code> (5 steps) and <code>blend_weight_concrete</code> (7 steps) for the scaled integer clamp <code>min(raw, scale)</code> between 0 and <code>scale</code>.</li>
+          <li><b>Latch fires at most once per pass and stays on:</b> proven in <code>latch_stays_on</code> (2 steps), <code>latch_state_cases</code> (7 steps), <code>latch_fires_at_most_once</code> (2 steps) and <code>latch_fires_concrete</code> (5 steps) over Nat latch states 0/1 and a fire counter.</li>
+          <li><b>Same elapsed time gives the same sample count at any delta split:</b> proven for whole-step chunks in <code>samples_split_order</code> (3 steps) and <code>samples_split_grouping</code> (4 steps), and for five concrete fractional splits of 10 ticks at step 4 in <code>samples_split_concrete</code> (9 steps). Arbitrary fractional splits at every step size are only tested, not proved.</li>
+          <li><b>Plainly proven vs only tested:</b> every statement above is checked by the kernel over the Nat integer models in <code>stdlib/animproof.vel</code>. The compiled Float <code>std::timeline</code> functions, WebGL pixels, arbitrary fractional splits, negative Int values and machine overflow are only tested or outside the Nat universe; they are not proved.</li>
+          <li><b>Self-contained and additive:</b> <code>stdlib/animproof.vel</code> carries five local arithmetic lemmas (<code>anim_add_zero_right</code>, <code>anim_add_succ_right</code>, <code>anim_add_comm</code>, <code>anim_add_assoc</code>, <code>anim_mul_distrib</code>) so <code>velith explain</code> works on the file alone; the original 18 maths theorems in <code>stdlib/mathproof.vel</code> and <code>demos/mathx.vel</code> are unchanged. The example <code>examples/animproof.vel</code> is self-contained: run <code>node compiler/src/cli.ts prove examples/animproof.vel</code> (3 theorems, 11 steps).</li>
+        </ul>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary">Real animation checker output</span>
+          <span class="meta Text text-small color-fg-muted">node compiler/src/cli.ts prove stdlib/animproof.vel examples/animproof.vel</span>
+        </div>
+        <pre class="code-block"><code>stdlib/animproof.vel:76: anim_add_zero_right about anim_scalar_sample - 5 steps, 11.297 ms
+stdlib/animproof.vel:88: anim_add_succ_right about anim_scalar_sample - 8 steps, 10.093 ms
+stdlib/animproof.vel:107: anim_add_comm about anim_scalar_sample - 13 steps, 12.365 ms
+stdlib/animproof.vel:131: anim_add_assoc about anim_scalar_sample - 9 steps, 7.915 ms
+stdlib/animproof.vel:153: anim_mul_distrib about anim_scalar_sample - 35 steps, 29.128 ms
+stdlib/animproof.vel:202: clock_never_backwards about anim_clock_step - 7 steps, 5.583 ms
+stdlib/animproof.vel:222: clock_fixed_within_duration about anim_fixed_time - 9 steps, 7.063 ms
+stdlib/animproof.vel:244: clock_fixed_concrete about anim_fixed_time - 5 steps, 9.002 ms
+stdlib/animproof.vel:255: scalar_lower_bound about anim_scalar_sample - 3 steps, 5.691 ms
+stdlib/animproof.vel:269: scalar_upper_bound about anim_scalar_sample - 14 steps, 14.581 ms
+stdlib/animproof.vel:293: scalar_concrete about anim_scalar_sample - 5 steps, 13.551 ms
+stdlib/animproof.vel:304: spring_lands_on_key about anim_spring_sample - 2 steps, 7.575 ms
+stdlib/animproof.vel:316: spring_concrete_end about anim_spring_sample - 1 steps, 6.647 ms
+stdlib/animproof.vel:322: min_le_right about anim_blend_weight - 9 steps, 10.175 ms
+stdlib/animproof.vel:344: blend_weight_within_range about anim_blend_weight - 5 steps, 7.595 ms
+stdlib/animproof.vel:357: blend_weight_concrete about anim_blend_weight - 7 steps, 8.982 ms
+stdlib/animproof.vel:369: latch_stays_on about anim_latch_state - 2 steps, 7.808 ms
+stdlib/animproof.vel:378: latch_state_cases about anim_latch_state - 7 steps, 9.358 ms
+stdlib/animproof.vel:390: latch_fires_at_most_once about anim_latch_fires - 2 steps, 8.408 ms
+stdlib/animproof.vel:400: latch_fires_concrete about anim_latch_fires - 5 steps, 9.792 ms
+stdlib/animproof.vel:411: samples_split_concrete about anim_fixed_split_count - 9 steps, 19.939 ms
+stdlib/animproof.vel:426: samples_split_order about anim_fixed_count - 3 steps, 9.678 ms
+stdlib/animproof.vel:437: samples_split_grouping about anim_fixed_count - 4 steps, 10.971 ms
+examples/animproof.vel:25: example_clock_never_backwards about anim_example_clock_step - 7 steps, 12.259 ms
+examples/animproof.vel:45: example_spring_lands_on_key about anim_example_spring_sample - 2 steps, 11.367 ms
+examples/animproof.vel:57: example_latch_stays_on about anim_example_latch_state - 2 steps, 10.300 ms
+checked 26 theorem(s), 180 step(s); checker 277.1 ms, kernel compile 132.3 ms</code></pre>
+        <p class="app-hint">This is a real run of the checker on the animation library and the example: 26 theorems, 180 steps. The combined run with the original maths library and demo checks 44 theorems, 360 steps (16/167 in <code>stdlib/mathproof.vel</code>, 23/169 in <code>stdlib/animproof.vel</code>, 2/13 in <code>demos/mathx.vel</code>, 3/11 in <code>examples/animproof.vel</code>). The same checker data generates the "What is proven here" blocks on <code>anim.html</code> and <code>motion.html</code> through <code>docs/proof-data.js</code>.</p>
+      </section>
+
       <section class="tool-card Box" id="kernel" aria-labelledby="kernel-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="kernel-title">The kernel and the trusted base</span>
-          <span class="meta Text text-small color-fg-muted">stdlib/proof.vel · 2220 lines (formatted)</span>
+          <span class="meta Text text-small color-fg-muted">stdlib/proof.vel · 2347 lines (formatted)</span>
         </div>
         <ul class="app-notes">
           <li><b>One file, written in Velith:</b> <code>stdlib/proof.vel</code> is a normal Velith library compiled by the same compiler to WebAssembly and run by <code>velith prove</code>. It has no tactics engine, no search and no automation: it parses one JSON certificate and applies one named rule per step, or rejects the step.</li>
-          <li><b>What is trusted:</b> (1) <code>stdlib/proof.vel</code> and its reduction table for <code>succ</code>/<code>cons</code>/<code>add</code>/<code>mul</code>/<code>len</code>/<code>append</code>/<code>reverse</code>/<code>sum</code>/<code>sum_pos</code>/<code>map_inc</code>/<code>map_inc2</code>/<code>sum_to</code>/<code>leq</code>; (2) the Velith compiler and Wasm runtime that compile and run the kernel; (3) the small TypeScript loader in <code>compiler/src/proof.ts</code> that turns source proof blocks into the certificate and checks syntax, missing functions (P010), duplicate names (P007) and dependency cycles (P008) before the kernel runs.</li>
+          <li><b>What is trusted:</b> (1) <code>stdlib/proof.vel</code> and its reduction table for <code>succ</code>/<code>cons</code>/<code>add</code>/<code>mul</code>/<code>len</code>/<code>append</code>/<code>reverse</code>/<code>sum</code>/<code>sum_pos</code>/<code>map_inc</code>/<code>map_inc2</code>/<code>sum_to</code>/<code>leq</code> plus the v0.73 Nat helpers <code>min</code>, <code>sub</code> and <code>div</code> and the zero simplifications for <code>add</code> and <code>mul</code>; (2) the Velith compiler and Wasm runtime that compile and run the kernel; (3) the small TypeScript loader in <code>compiler/src/proof.ts</code> that turns source proof blocks into the certificate and checks syntax, missing functions (P010), duplicate names (P007) and dependency cycles (P008) before the kernel runs.</li>
           <li><b>Axioms:</b> there are no admitted holes, no <code>sorry</code> and no extra axioms. Every accepted claim is derived from the kernel's rules and its fixed definitions. The kernel's rules are equality (<code>refl</code>, <code>reduce</code>, <code>unfold</code>, <code>sym</code>, <code>trans</code>, <code>subst</code>), conjunction and implication, universal and existential quantifiers, natural-number induction and list induction, each applied by name.</li>
           <li><b>No alpha-renaming:</b> formula matching uses the binder names written in the source. The maths library uses distinct binder names in its lemmas; a proof that renames a bound variable is rejected with a clear error rather than silently accepted.</li>
-          <li><b>Largest kernel limit, said plainly:</b> the formatted kernel is 2220 lines, larger than the "few hundred lines" target because the rules and error reporting are written out explicitly in Velith. It is still one readable file with no generated code, but its size is part of the trusted base.</li>
+          <li><b>Largest kernel limit, said plainly:</b> the formatted kernel is 2347 lines (2220 in v0.72; v0.73 adds 127 lines for <code>min</code>, <code>sub</code>, <code>div</code>, their type checks and zero simplifications, with no new proof rules), larger than the "few hundred lines" target because the rules and error reporting are written out explicitly in Velith. It is still one readable file with no generated code, but its size is part of the trusted base.</li>
         </ul>
       </section>
 
@@ -220,7 +273,7 @@ checked 2 theorem(s), 13 step(s); checker 12.5 ms, kernel compile 70.2 ms</code>
           <span class="meta Text text-small color-fg-muted">checked claims, not hand-written docs</span>
         </div>
         <ul class="app-notes">
-          <li><b>Generated from source:</b> <code>velith explain file.vel</code> reads the function's source slice and its description comment, reads every theorem checked by the kernel, and writes <code>file.explain.txt</code> next to the source. Committed examples: <code>stdlib/mathproof.explain.txt</code> (16 theorems, 227 claims) and <code>demos/mathx.explain.txt</code> (2 theorems, 21 claims).</li>
+          <li><b>Generated from source:</b> <code>velith explain file.vel</code> reads the function's source slice and its description comment, reads every theorem checked by the kernel, and writes <code>file.explain.txt</code> next to the source. Committed examples: <code>stdlib/mathproof.explain.txt</code> (16 theorems, 227 claims), <code>demos/mathx.explain.txt</code> (2 theorems, 21 claims), <code>stdlib/animproof.explain.txt</code> (23 theorems, 256 claims) and <code>examples/animproof.explain.txt</code> (3 theorems, 26 claims).</li>
           <li><b>Every claim re-checked:</b> <code>velith explain --check file.vel</code> regenerates the expected claims and compares them with the text on disk: the SHA-256 of each function's exact source slice, its description comment, each theorem's <code>about</code> function, promise formula, step count, and every step's rule, cited facts and formula. If the function changes or the text is edited, the command exits 1 with <code>P012</code> and names the drifted claim, for example <code>code sum_to</code> or <code>proof leq_n_add</code>.</li>
           <li><b>Two-way drift test:</b> the v0.65 test suite edits a claim in the explanation and changes the function source, and asserts that both fail with P012 naming the right claim.</li>
         </ul>
@@ -237,6 +290,7 @@ checked 2 theorem(s), 13 step(s); checker 12.5 ms, kernel compile 70.2 ms</code>
           <li><b>No concurrency reasoning.</b> There are no rules for threads, data races, atomics, async or interleaving. The proofs are about single pure function definitions.</li>
           <li><b>No sorting theorem.</b> A sorted-output and same-elements theorem about <code>sort</code> is not in v0.65. The library proves append, reverse, length, sum, map, add, mul and leq statements listed below; do not read the presence of the proof checker as a proof of <code>sort</code>.</li>
           <li><b>Not every example claim is proved.</b> Proved in <code>stdlib/mathproof.vel</code>: <code>append_nil</code>, <code>append_cons</code>, <code>append_assoc</code>, <code>len_append</code>, <code>reverse_append</code>, <code>reverse_reverse</code>, <code>add_zero_right</code>, <code>add_succ_right</code>, <code>add_comm</code>, <code>add_assoc</code>, <code>len_reverse</code>, <code>map_len</code>, <code>map_fusion</code>, <code>exists_add_one</code>, <code>sum_pos_ge_len</code>, <code>mul_distrib</code>. For <code>sum_pos_ge_len</code> the statement is "there exists k with <code>sum_pos(xs) == len(xs) + k</code>" for <code>List&lt;Nat&gt;</code>; the naive "sum &gt;= length" is false for <code>[0]</code>, which is why the library proves the positive-element version. <code>demos/mathx.vel</code> proves <code>leq_n_add</code> and <code>sum_to_ge_n</code>.</li>
+          <li><b>Animation promises are integer models, not Float proofs.</b> The v0.73 theorems are checked over Nat models in <code>stdlib/animproof.vel</code>; they do not prove the compiled Float timeline arithmetic, rounding, negative values, WebGL pixels, real event-list scans or arbitrary fractional step splits. Those are checked by <code>compiler/tests/v073.test.ts</code> (300 random samples on C and Wasm with the real timeline functions) and <code>tools/webgl-check.mjs</code>, which is testing, not proof.</li>
           <li><b>Runtime bridge is testing.</b> <code>compiler/tests/v065.test.ts</code> compiles the spec functions to C and Wasm, runs a 200-list randomized test of reverse length, double reverse, append, append length, map, map fusion, sum, <code>sum_pos</code>, add, multiplication distribution and <code>leq</code> against independent reference loops, and checks both back ends print <code>bridge ok</code> with zero failures. That catches drift on those inputs on both back ends; it is not a proof of the compiled code.</li>
           <li><b>Proof files are not executable code:</b> the checker reads proof blocks from the parsed source; <code>velith fmt</code>, <code>velith lint</code> and the LSP understand them, but the C/Wasm code generator does not use proof blocks to alter a program.</li>
         </ul>

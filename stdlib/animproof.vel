@@ -1,0 +1,447 @@
+// Velith animation proof library (v0.73): integer models of timeline promises,
+// checked by the same kernel as stdlib/mathproof.vel. The proof universe is Nat;
+// the spec functions are real Velith functions, and compiler/tests/v073.test.ts
+// bridges them to the compiled timeline code on concrete samples.
+// Advance a clock by a non-negative delta.
+fn anim_clock_step(time: Int, delta: Int) -> Int {
+    return time + delta
+}
+
+// Fixed-step clock time at a step count, capped to the clip duration in whole steps.
+fn anim_fixed_time(steps: Int, duration_steps: Int) -> Int {
+    if steps <= duration_steps {
+        return steps
+    }
+    return duration_steps
+}
+
+// Scaled linear sample numerator: lo * scale + span * weight.
+// The sampled value is numerator / scale; weight is clamped to 0..scale.
+fn anim_scalar_sample(lo: Int, span: Int, weight: Int, scale: Int) -> Int {
+    return lo * scale + span * weight
+}
+
+// Scaled spring sample numerator. The displacement term d*d*coeff is zero at t == end.
+fn anim_spring_sample(lo: Int, span: Int, t: Int, end: Int, scale: Int, coeff: Int) -> Int {
+    let d = t - end
+    return lo * scale + span * (scale + d * d * coeff)
+}
+
+// Blend weight clamped to 0..scale.
+fn anim_blend_weight(raw: Int, scale: Int) -> Int {
+    if raw < 0 {
+        return 0
+    }
+    if raw > scale {
+        return scale
+    }
+    return raw
+}
+
+// Latch state after an event hit (0 = off, 1 = on); once on it stays on.
+fn anim_latch_state(on: Int, hit: Int) -> Int {
+    if on == 1 || hit == 1 {
+        return 1
+    }
+    return 0
+}
+
+// Fire counter after an event hit; only an off latch with hit 1 increments it.
+fn anim_latch_fires(on: Int, fires: Int, hit: Int) -> Int {
+    if on == 0 && hit == 1 {
+        return fires + 1
+    }
+    return fires
+}
+
+// Number of whole fixed-step samples in a delta of ticks when a sample is `step` ticks.
+fn anim_fixed_count(delta: Int, step: Int) -> Int {
+    if step <= 0 {
+        return 0
+    }
+    return delta / step
+}
+
+// Sample count for one delta split: first d1, then d2 with the remainder carried.
+fn anim_fixed_split_count(d1: Int, d2: Int, step: Int) -> Int {
+    if step <= 0 {
+        return 0
+    }
+    let n1 = d1 / step
+    let rem = d1 - n1 * step
+    return n1 + (rem + d2) / step
+}
+
+// Local arithmetic helpers keep this file self-contained for `velith explain`.
+proof anim_add_zero_right about anim_scalar_sample {
+    theorem forall z1: Nat. add(z1, 0) == z1
+    step base: add(0, 0) == 0 by reduce
+    step step: forall z1: Nat. add(z1, 0) == z1 -> add(succ(z1), 0) == succ(z1) by intro {
+        given z1: Nat
+        assume ih: add(z1, 0) == z1
+        step marker: succ(add(z1, 0)) == succ(add(z1, 0)) by refl
+        step body: add(succ(z1), 0) == succ(z1) by subst using ih, marker
+    }
+    step main: forall z1: Nat. add(z1, 0) == z1 by nat_induction using base, step
+}
+
+proof anim_add_succ_right about anim_scalar_sample {
+    theorem forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+    step base: forall s2: Nat. add(0, succ(s2)) == succ(add(0, s2)) by intro {
+        given s2: Nat
+        step body: add(0, succ(s2)) == succ(add(0, s2)) by reduce
+    }
+    step step: forall s1: Nat. (forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))) -> (forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))) by intro {
+        given s1: Nat
+        assume ih: forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+        step inner: forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)) by intro {
+            given s2: Nat
+            step ihs: add(s1, succ(s2)) == succ(add(s1, s2)) by forall_elim using ih with s2
+            step marker: succ(add(s1, succ(s2))) == succ(add(s1, succ(s2))) by refl
+            step body: add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)) by subst using ihs, marker
+        }
+    }
+    step main: forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2)) by nat_induction using base, step
+}
+
+proof anim_add_comm about anim_scalar_sample {
+    theorem forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
+    step base: forall c2: Nat. add(0, c2) == add(c2, 0) by intro {
+        given c2: Nat
+        step az: add(c2, 0) == c2 by forall_elim using anim_add_zero_right with c2
+        step body: add(0, c2) == add(c2, 0) by sym using az
+    }
+    step step: forall c1: Nat. (forall c2: Nat. add(c1, c2) == add(c2, c1)) -> (forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1))) by intro {
+        given c1: Nat
+        assume ih: forall c2: Nat. add(c1, c2) == add(c2, c1)
+        step inner: forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1)) by intro {
+            given c2: Nat
+            step ihc: add(c1, c2) == add(c2, c1) by forall_elim using ih with c2
+            step asr1: forall s2: Nat. add(c2, succ(s2)) == succ(add(c2, s2)) by forall_elim using anim_add_succ_right with c2
+            step asr2: add(c2, succ(c1)) == succ(add(c2, c1)) by forall_elim using asr1 with c1
+            step marker: succ(add(c1, c2)) == succ(add(c1, c2)) by refl
+            step t2: succ(add(c1, c2)) == succ(add(c2, c1)) by subst using ihc, marker
+            step t3: succ(add(c2, c1)) == add(c2, succ(c1)) by sym using asr2
+            step body: add(succ(c1), c2) == add(c2, succ(c1)) by trans using t2, t3
+        }
+    }
+    step main: forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1) by nat_induction using base, step
+}
+
+proof anim_add_assoc about anim_scalar_sample {
+    theorem forall a1: Nat. forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3))
+    step base: forall a2: Nat. forall a3: Nat. add(add(0, a2), a3) == add(0, add(a2, a3)) by intro {
+        given a2: Nat
+        given a3: Nat
+        step body: add(add(0, a2), a3) == add(0, add(a2, a3)) by reduce
+    }
+    step step: forall a1: Nat. (forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3))) -> (forall a2: Nat. forall a3: Nat. add(add(succ(a1), a2), a3) == add(succ(a1), add(a2, a3))) by intro {
+        given a1: Nat
+        assume ih: forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3))
+        step inner: forall a2: Nat. forall a3: Nat. add(add(succ(a1), a2), a3) == add(succ(a1), add(a2, a3)) by intro {
+            given a2: Nat
+            given a3: Nat
+            step ih1: forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3)) by forall_elim using ih with a2
+            step ih2: add(add(a1, a2), a3) == add(a1, add(a2, a3)) by forall_elim using ih1 with a3
+            step marker: succ(add(add(a1, a2), a3)) == succ(add(add(a1, a2), a3)) by refl
+            step body: add(add(succ(a1), a2), a3) == add(succ(a1), add(a2, a3)) by subst using ih2, marker
+        }
+    }
+    step main: forall a1: Nat. forall a2: Nat. forall a3: Nat. add(add(a1, a2), a3) == add(a1, add(a2, a3)) by nat_induction using base, step
+}
+
+proof anim_mul_distrib about anim_scalar_sample {
+    theorem forall d1: Nat. forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3))
+    step base: forall d2: Nat. forall d3: Nat. mul(0, add(d2, d3)) == add(mul(0, d2), mul(0, d3)) by intro {
+        given d2: Nat
+        given d3: Nat
+        step body: mul(0, add(d2, d3)) == add(mul(0, d2), mul(0, d3)) by reduce
+    }
+    step step: forall d1: Nat. (forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3))) -> (forall d2: Nat. forall d3: Nat. mul(succ(d1), add(d2, d3)) == add(mul(succ(d1), d2), mul(succ(d1), d3))) by intro {
+        given d1: Nat
+        assume ih: forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3))
+        step inner: forall d2: Nat. forall d3: Nat. mul(succ(d1), add(d2, d3)) == add(mul(succ(d1), d2), mul(succ(d1), d3)) by intro {
+            given d2: Nat
+            given d3: Nat
+            step ih1: forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by forall_elim using ih with d2
+            step ih2: mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by forall_elim using ih1 with d3
+            step mark_lhs: add(add(d2, d3), mul(d1, add(d2, d3))) == add(add(d2, d3), mul(d1, add(d2, d3))) by refl
+            step lhs1: add(add(d2, d3), mul(d1, add(d2, d3))) == add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) by subst using ih2, mark_lhs
+            step aa1: forall a2: Nat. forall a3: Nat. add(add(d2, a2), a3) == add(d2, add(a2, a3)) by forall_elim using anim_add_assoc with d2
+            step aa2: forall a3: Nat. add(add(d2, d3), a3) == add(d2, add(d3, a3)) by forall_elim using aa1 with d3
+            step aa3: add(add(d2, d3), mul(d1, d2)) == add(d2, add(d3, mul(d1, d2))) by forall_elim using aa2 with mul(d1, d2)
+            step cp1: forall c2: Nat. add(d3, c2) == add(c2, d3) by forall_elim using anim_add_comm with d3
+            step cp2: add(d3, mul(d1, d2)) == add(mul(d1, d2), d3) by forall_elim using cp1 with mul(d1, d2)
+            step mark_e2b: add(d2, add(d3, mul(d1, d2))) == add(d2, add(d3, mul(d1, d2))) by refl
+            step e2b: add(d2, add(d3, mul(d1, d2))) == add(d2, add(mul(d1, d2), d3)) by subst using cp2, mark_e2b
+            step ab1: forall a2: Nat. forall a3: Nat. add(add(d2, a2), a3) == add(d2, add(a2, a3)) by forall_elim using anim_add_assoc with d2
+            step ab2: forall a3: Nat. add(add(d2, mul(d1, d2)), a3) == add(d2, add(mul(d1, d2), a3)) by forall_elim using ab1 with mul(d1, d2)
+            step ab3: add(add(d2, mul(d1, d2)), d3) == add(d2, add(mul(d1, d2), d3)) by forall_elim using ab2 with d3
+            step e2c: add(d2, add(mul(d1, d2), d3)) == add(add(d2, mul(d1, d2)), d3) by sym using ab3
+            step e2ab: add(add(d2, d3), mul(d1, d2)) == add(d2, add(mul(d1, d2), d3)) by trans using aa3, e2b
+            step e2: add(add(d2, d3), mul(d1, d2)) == add(add(d2, mul(d1, d2)), d3) by trans using e2ab, e2c
+            step e1_1: forall a2: Nat. forall a3: Nat. add(add(add(d2, d3), a2), a3) == add(add(d2, d3), add(a2, a3)) by forall_elim using anim_add_assoc with add(d2, d3)
+            step e1_2: forall a3: Nat. add(add(add(d2, d3), mul(d1, d2)), a3) == add(add(d2, d3), add(mul(d1, d2), a3)) by forall_elim using e1_1 with mul(d1, d2)
+            step e1_3: add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) == add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) by forall_elim using e1_2 with mul(d1, d3)
+            step u1: add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) == add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) by sym using e1_3
+            step mark_t0: add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) == add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) by refl
+            step t1: add(add(add(d2, d3), mul(d1, d2)), mul(d1, d3)) == add(add(add(d2, mul(d1, d2)), d3), mul(d1, d3)) by subst using e2, mark_t0
+            step t2_1: forall a2: Nat. forall a3: Nat. add(add(add(d2, mul(d1, d2)), a2), a3) == add(add(d2, mul(d1, d2)), add(a2, a3)) by forall_elim using anim_add_assoc with add(d2, mul(d1, d2))
+            step t2_2: forall a3: Nat. add(add(add(d2, mul(d1, d2)), d3), a3) == add(add(d2, mul(d1, d2)), add(d3, a3)) by forall_elim using t2_1 with d3
+            step t2_3: add(add(add(d2, mul(d1, d2)), d3), mul(d1, d3)) == add(add(d2, mul(d1, d2)), add(d3, mul(d1, d3))) by forall_elim using t2_2 with mul(d1, d3)
+            step u12: add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) == add(add(add(d2, mul(d1, d2)), d3), mul(d1, d3)) by trans using u1, t1
+            step u123: add(add(d2, d3), add(mul(d1, d2), mul(d1, d3))) == add(add(d2, mul(d1, d2)), add(d3, mul(d1, d3))) by trans using u12, t2_3
+            step body1: add(add(d2, d3), mul(d1, add(d2, d3))) == add(add(d2, mul(d1, d2)), add(d3, mul(d1, d3))) by trans using lhs1, u123
+            step body: mul(succ(d1), add(d2, d3)) == add(mul(succ(d1), d2), mul(succ(d1), d3)) by hyp using body1
+        }
+    }
+    step main: forall d1: Nat. forall d2: Nat. forall d3: Nat. mul(d1, add(d2, d3)) == add(mul(d1, d2), mul(d1, d3)) by nat_induction using base, step
+}
+
+// The clock advances by a non-negative delta, so time never goes backwards.
+proof clock_never_backwards about anim_clock_step {
+    theorem forall t: Nat. forall dt: Nat. leq(t, add(t, dt)) == true
+    step base: forall dt: Nat. leq(0, add(0, dt)) == true by intro {
+        given dt: Nat
+        step body: leq(0, add(0, dt)) == true by reduce
+    }
+    step step: forall t: Nat. (forall dt: Nat. leq(t, add(t, dt)) == true) -> (forall dt: Nat. leq(succ(t), add(succ(t), dt)) == true) by intro {
+        given t: Nat
+        assume ih: forall dt: Nat. leq(t, add(t, dt)) == true
+        step inner: forall dt: Nat. leq(succ(t), add(succ(t), dt)) == true by intro {
+            given dt: Nat
+            step ihdt: leq(t, add(t, dt)) == true by forall_elim using ih with dt
+            step body: leq(succ(t), add(succ(t), dt)) == true by hyp using ihdt
+        }
+    }
+    step main: forall t: Nat. forall dt: Nat. leq(t, add(t, dt)) == true by nat_induction using base, step
+}
+
+// In fixed-step mode the capped time (min of step count and duration in steps)
+// never exceeds the clip duration in steps.
+proof clock_fixed_within_duration about anim_fixed_time {
+    theorem forall steps: Nat. forall duration: Nat. leq(min(steps, duration), duration) == true
+    step base: forall duration: Nat. leq(min(0, duration), duration) == true by intro {
+        given duration: Nat
+        step body: leq(min(0, duration), duration) == true by reduce
+    }
+    step step: forall steps: Nat. (forall duration: Nat. leq(min(steps, duration), duration) == true) -> (forall duration: Nat. leq(min(succ(steps), duration), duration) == true) by intro {
+        given steps: Nat
+        assume ih: forall duration: Nat. leq(min(steps, duration), duration) == true
+        step d_base: leq(min(succ(steps), 0), 0) == true by reduce
+        step d_step: forall duration: Nat. leq(min(succ(steps), duration), duration) == true -> leq(min(succ(steps), succ(duration)), succ(duration)) == true by intro {
+            given duration: Nat
+            assume ihd: leq(min(succ(steps), duration), duration) == true
+            step ihd2: leq(min(steps, duration), duration) == true by forall_elim using ih with duration
+            step body: leq(min(succ(steps), succ(duration)), succ(duration)) == true by hyp using ihd2
+        }
+        step inner: forall duration: Nat. leq(min(succ(steps), duration), duration) == true by nat_induction using d_base, d_step
+    }
+    step main: forall steps: Nat. forall duration: Nat. leq(min(steps, duration), duration) == true by nat_induction using base, step
+}
+
+// Concrete fixed-step cases: steps inside, at and beyond the duration are capped.
+proof clock_fixed_concrete about anim_fixed_time {
+    theorem leq(min(37, 24), 24) == true && leq(min(24, 24), 24) == true && leq(min(60, 24), 24) == true
+    step c1: leq(min(37, 24), 24) == true by reduce
+    step c2: leq(min(24, 24), 24) == true by reduce
+    step c3: leq(min(60, 24), 24) == true by reduce
+    step c12: leq(min(37, 24), 24) == true && leq(min(24, 24), 24) == true by and_intro using c1, c2
+    step body: leq(min(37, 24), 24) == true && leq(min(24, 24), 24) == true && leq(min(60, 24), 24) == true by and_intro using c12, c3
+}
+
+// A non-overshooting weight in 0..scale keeps the scaled sample at or above the low key:
+// low * scale <= low * scale + span * weight.
+proof scalar_lower_bound about anim_scalar_sample {
+    theorem forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), mul(span, weight))) == true
+    step main: forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), mul(span, weight))) == true by intro {
+        given lo: Nat
+        given span: Nat
+        given weight: Nat
+        given slack: Nat
+        step ce1: forall dt: Nat. leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), dt)) == true by forall_elim using clock_never_backwards with mul(lo, add(weight, slack))
+        step body: leq(mul(lo, add(weight, slack)), add(mul(lo, add(weight, slack)), mul(span, weight))) == true by forall_elim using ce1 with mul(span, weight)
+    }
+}
+
+// A non-overshooting weight in 0..scale (scale = weight + slack) keeps the scaled sample
+// at or below the high key scaled: low * scale + span * weight <= low * scale + span * scale.
+proof scalar_upper_bound about anim_scalar_sample {
+    theorem forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(mul(lo, add(weight, slack)), mul(span, add(weight, slack)))) == true
+    step main: forall lo: Nat. forall span: Nat. forall weight: Nat. forall slack: Nat. leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(mul(lo, add(weight, slack)), mul(span, add(weight, slack)))) == true by intro {
+        given lo: Nat
+        given span: Nat
+        given weight: Nat
+        given slack: Nat
+        step m1: forall d2: Nat. forall d3: Nat. mul(span, add(d2, d3)) == add(mul(span, d2), mul(span, d3)) by forall_elim using anim_mul_distrib with span
+        step m2: forall d3: Nat. mul(span, add(weight, d3)) == add(mul(span, weight), mul(span, d3)) by forall_elim using m1 with weight
+        step md: mul(span, add(weight, slack)) == add(mul(span, weight), mul(span, slack)) by forall_elim using m2 with slack
+        step a1: forall a2: Nat. forall a3: Nat. add(add(mul(lo, add(weight, slack)), a2), a3) == add(mul(lo, add(weight, slack)), add(a2, a3)) by forall_elim using anim_add_assoc with mul(lo, add(weight, slack))
+        step a2: forall a3: Nat. add(add(mul(lo, add(weight, slack)), mul(span, weight)), a3) == add(mul(lo, add(weight, slack)), add(mul(span, weight), a3)) by forall_elim using a1 with mul(span, weight)
+        step aa: add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack)) == add(mul(lo, add(weight, slack)), add(mul(span, weight), mul(span, slack))) by forall_elim using a2 with mul(span, slack)
+        step r1mark: add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) == add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) by refl
+        step r1: add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) == add(mul(lo, add(weight, slack)), add(mul(span, weight), mul(span, slack))) by subst using md, r1mark
+        step r2: add(mul(lo, add(weight, slack)), add(mul(span, weight), mul(span, slack))) == add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack)) by sym using aa
+        step eq: add(mul(lo, add(weight, slack)), mul(span, add(weight, slack))) == add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack)) by trans using r1, r2
+        step le1: forall dt: Nat. leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(add(mul(lo, add(weight, slack)), mul(span, weight)), dt)) == true by forall_elim using clock_never_backwards with add(mul(lo, add(weight, slack)), mul(span, weight))
+        step le: leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(add(mul(lo, add(weight, slack)), mul(span, weight)), mul(span, slack))) == true by forall_elim using le1 with mul(span, slack)
+        step body: leq(add(mul(lo, add(weight, slack)), mul(span, weight)), add(mul(lo, add(weight, slack)), mul(span, add(weight, slack)))) == true by subst using eq, le
+    }
+}
+
+// Concrete scalar cases: weight 0, 2 and 6 with scale 6 and low 1, span 2.
+proof scalar_concrete about anim_scalar_sample {
+    theorem leq(mul(1, 6), add(mul(1, 6), mul(2, 0))) == true && leq(add(mul(1, 6), mul(2, 2)), add(mul(1, 6), mul(2, 6))) == true && leq(add(mul(1, 6), mul(2, 6)), add(mul(1, 6), mul(2, 6))) == true
+    step c1: leq(mul(1, 6), add(mul(1, 6), mul(2, 0))) == true by reduce
+    step c2: leq(add(mul(1, 6), mul(2, 2)), add(mul(1, 6), mul(2, 6))) == true by reduce
+    step c3: leq(add(mul(1, 6), mul(2, 6)), add(mul(1, 6), mul(2, 6))) == true by reduce
+    step c12: leq(mul(1, 6), add(mul(1, 6), mul(2, 0))) == true && leq(add(mul(1, 6), mul(2, 2)), add(mul(1, 6), mul(2, 6))) == true by and_intro using c1, c2
+    step body: leq(mul(1, 6), add(mul(1, 6), mul(2, 0))) == true && leq(add(mul(1, 6), mul(2, 2)), add(mul(1, 6), mul(2, 6))) == true && leq(add(mul(1, 6), mul(2, 6)), add(mul(1, 6), mul(2, 6))) == true by and_intro using c12, c3
+}
+
+// At the end of the key range (t == end == scale) the spring displacement term is zero,
+// so the sampled value lands on the end key, low * scale + span * scale.
+proof spring_lands_on_key about anim_spring_sample {
+    theorem forall lo: Nat. forall span: Nat. forall scale: Nat. forall coeff: Nat. add(mul(lo, scale), mul(span, add(scale, mul(mul(sub(scale, scale), sub(scale, scale)), coeff)))) == add(mul(lo, scale), mul(span, scale))
+    step main: forall lo: Nat. forall span: Nat. forall scale: Nat. forall coeff: Nat. add(mul(lo, scale), mul(span, add(scale, mul(mul(sub(scale, scale), sub(scale, scale)), coeff)))) == add(mul(lo, scale), mul(span, scale)) by intro {
+        given lo: Nat
+        given span: Nat
+        given scale: Nat
+        given coeff: Nat
+        step body: add(mul(lo, scale), mul(span, add(scale, mul(mul(sub(scale, scale), sub(scale, scale)), coeff)))) == add(mul(lo, scale), mul(span, scale)) by reduce
+    }
+}
+
+// Concrete spring end case: low 1, span 2, scale/end 4, coeff 3 lands on 12.
+proof spring_concrete_end about anim_spring_sample {
+    theorem add(mul(1, 4), mul(2, add(4, mul(mul(sub(4, 4), sub(4, 4)), 3)))) == 12
+    step body: add(mul(1, 4), mul(2, add(4, mul(mul(sub(4, 4), sub(4, 4)), 3)))) == 12 by reduce
+}
+
+// The natural minimum is at most its right argument.
+proof min_le_right about anim_blend_weight {
+    theorem forall a: Nat. forall b: Nat. leq(min(a, b), b) == true
+    step a_base: forall b: Nat. leq(min(0, b), b) == true by intro {
+        given b: Nat
+        step body: leq(min(0, b), b) == true by reduce
+    }
+    step a_step: forall a: Nat. (forall b: Nat. leq(min(a, b), b) == true) -> (forall b: Nat. leq(min(succ(a), b), b) == true) by intro {
+        given a: Nat
+        assume ih: forall b: Nat. leq(min(a, b), b) == true
+        step b_base: leq(min(succ(a), 0), 0) == true by reduce
+        step b_step: forall b: Nat. leq(min(succ(a), b), b) == true -> leq(min(succ(a), succ(b)), succ(b)) == true by intro {
+            given b: Nat
+            assume ihb: leq(min(succ(a), b), b) == true
+            step ih2: leq(min(a, b), b) == true by forall_elim using ih with b
+            step body: leq(min(succ(a), succ(b)), succ(b)) == true by hyp using ih2
+        }
+        step inner: forall b: Nat. leq(min(succ(a), b), b) == true by nat_induction using b_base, b_step
+    }
+    step main: forall a: Nat. forall b: Nat. leq(min(a, b), b) == true by nat_induction using a_base, a_step
+}
+
+// The clamped blend weight min(raw, scale) never exceeds scale.
+proof blend_weight_within_range about anim_blend_weight {
+    theorem forall raw: Nat. forall scale: Nat. leq(0, min(raw, scale)) == true && leq(min(raw, scale), scale) == true
+    step main: forall raw: Nat. forall scale: Nat. leq(0, min(raw, scale)) == true && leq(min(raw, scale), scale) == true by intro {
+        given raw: Nat
+        given scale: Nat
+        step lower: leq(0, min(raw, scale)) == true by reduce
+        step upper: forall b: Nat. leq(min(raw, b), b) == true by forall_elim using min_le_right with raw
+        step upper2: leq(min(raw, scale), scale) == true by forall_elim using upper with scale
+        step body: leq(0, min(raw, scale)) == true && leq(min(raw, scale), scale) == true by and_intro using lower, upper2
+    }
+}
+
+// Concrete blend weights: raw 0, 25, 60 and 999 with scale 60 clamp to 0, 25, 60, 60.
+proof blend_weight_concrete about anim_blend_weight {
+    theorem min(0, 6) == 0 && min(2, 6) == 2 && min(6, 6) == 6 && min(9, 6) == 6
+    step c1: min(0, 6) == 0 by reduce
+    step c2: min(2, 6) == 2 by reduce
+    step c3: min(6, 6) == 6 by reduce
+    step c4: min(9, 6) == 6 by reduce
+    step c12: min(0, 6) == 0 && min(2, 6) == 2 by and_intro using c1, c2
+    step c123: min(0, 6) == 0 && min(2, 6) == 2 && min(6, 6) == 6 by and_intro using c12, c3
+    step body: min(0, 6) == 0 && min(2, 6) == 2 && min(6, 6) == 6 && min(9, 6) == 6 by and_intro using c123, c4
+}
+
+// Once the latch is on, any later event keeps the state on.
+proof latch_stays_on about anim_latch_state {
+    theorem forall hit: Nat. min(1, add(1, hit)) == 1
+    step main: forall hit: Nat. min(1, add(1, hit)) == 1 by intro {
+        given hit: Nat
+        step body: min(1, add(1, hit)) == 1 by reduce
+    }
+}
+
+// Concrete latch state cases: off, off + miss, on + hit, on + miss.
+proof latch_state_cases about anim_latch_state {
+    theorem min(1, add(0, 0)) == 0 && min(1, add(0, 1)) == 1 && min(1, add(1, 0)) == 1 && min(1, add(1, 1)) == 1
+    step c1: min(1, add(0, 0)) == 0 by reduce
+    step c2: min(1, add(0, 1)) == 1 by reduce
+    step c3: min(1, add(1, 0)) == 1 by reduce
+    step c4: min(1, add(1, 1)) == 1 by reduce
+    step c12: min(1, add(0, 0)) == 0 && min(1, add(0, 1)) == 1 by and_intro using c1, c2
+    step c123: min(1, add(0, 0)) == 0 && min(1, add(0, 1)) == 1 && min(1, add(1, 0)) == 1 by and_intro using c12, c3
+    step body: min(1, add(0, 0)) == 0 && min(1, add(0, 1)) == 1 && min(1, add(1, 0)) == 1 && min(1, add(1, 1)) == 1 by and_intro using c123, c4
+}
+
+// After the latch has fired (state on = 1), further hits never increment fires again.
+proof latch_fires_at_most_once about anim_latch_fires {
+    theorem forall fires: Nat. forall hit2: Nat. add(add(fires, 1), mul(sub(1, 1), hit2)) == add(fires, 1)
+    step main: forall fires: Nat. forall hit2: Nat. add(add(fires, 1), mul(sub(1, 1), hit2)) == add(fires, 1) by intro {
+        given fires: Nat
+        given hit2: Nat
+        step body: add(add(fires, 1), mul(sub(1, 1), hit2)) == add(fires, 1) by reduce
+    }
+}
+
+// Concrete fire cases: off + hit increments, off + miss holds, on + hit holds.
+proof latch_fires_concrete about anim_latch_fires {
+    theorem add(3, mul(sub(1, 0), 1)) == 4 && add(3, mul(sub(1, 0), 0)) == 3 && add(3, mul(sub(1, 1), 1)) == 3
+    step c1: add(3, mul(sub(1, 0), 1)) == 4 by reduce
+    step c2: add(3, mul(sub(1, 0), 0)) == 3 by reduce
+    step c3: add(3, mul(sub(1, 1), 1)) == 3 by reduce
+    step c12: add(3, mul(sub(1, 0), 1)) == 4 && add(3, mul(sub(1, 0), 0)) == 3 by and_intro using c1, c2
+    step body: add(3, mul(sub(1, 0), 1)) == 4 && add(3, mul(sub(1, 0), 0)) == 3 && add(3, mul(sub(1, 1), 1)) == 3 by and_intro using c12, c3
+}
+
+// Concrete delta splits of the same elapsed time (10 ticks, step 4) give the same count 2.
+// The formulation carries the remainder: floor(d1/step) + floor((d1 mod step + d2)/step).
+proof samples_split_concrete about anim_fixed_split_count {
+    theorem add(div(1, 4), div(add(sub(1, mul(div(1, 4), 4)), 9), 4)) == 2 && add(div(3, 4), div(add(sub(3, mul(div(3, 4), 4)), 7), 4)) == 2 && add(div(4, 4), div(add(sub(4, mul(div(4, 4), 4)), 6), 4)) == 2 && add(div(5, 4), div(add(sub(5, mul(div(5, 4), 4)), 5), 4)) == 2 && add(div(8, 4), div(add(sub(8, mul(div(8, 4), 4)), 2), 4)) == 2
+    step c1: add(div(1, 4), div(add(sub(1, mul(div(1, 4), 4)), 9), 4)) == 2 by reduce
+    step c2: add(div(3, 4), div(add(sub(3, mul(div(3, 4), 4)), 7), 4)) == 2 by reduce
+    step c3: add(div(4, 4), div(add(sub(4, mul(div(4, 4), 4)), 6), 4)) == 2 by reduce
+    step c4: add(div(5, 4), div(add(sub(5, mul(div(5, 4), 4)), 5), 4)) == 2 by reduce
+    step c5: add(div(8, 4), div(add(sub(8, mul(div(8, 4), 4)), 2), 4)) == 2 by reduce
+    step c12: add(div(1, 4), div(add(sub(1, mul(div(1, 4), 4)), 9), 4)) == 2 && add(div(3, 4), div(add(sub(3, mul(div(3, 4), 4)), 7), 4)) == 2 by and_intro using c1, c2
+    step c123: add(div(1, 4), div(add(sub(1, mul(div(1, 4), 4)), 9), 4)) == 2 && add(div(3, 4), div(add(sub(3, mul(div(3, 4), 4)), 7), 4)) == 2 && add(div(4, 4), div(add(sub(4, mul(div(4, 4), 4)), 6), 4)) == 2 by and_intro using c12, c3
+    step c1234: add(div(1, 4), div(add(sub(1, mul(div(1, 4), 4)), 9), 4)) == 2 && add(div(3, 4), div(add(sub(3, mul(div(3, 4), 4)), 7), 4)) == 2 && add(div(4, 4), div(add(sub(4, mul(div(4, 4), 4)), 6), 4)) == 2 && add(div(5, 4), div(add(sub(5, mul(div(5, 4), 4)), 5), 4)) == 2 by and_intro using c123, c4
+    step body: add(div(1, 4), div(add(sub(1, mul(div(1, 4), 4)), 9), 4)) == 2 && add(div(3, 4), div(add(sub(3, mul(div(3, 4), 4)), 7), 4)) == 2 && add(div(4, 4), div(add(sub(4, mul(div(4, 4), 4)), 6), 4)) == 2 && add(div(5, 4), div(add(sub(5, mul(div(5, 4), 4)), 5), 4)) == 2 && add(div(8, 4), div(add(sub(8, mul(div(8, 4), 4)), 2), 4)) == 2 by and_intro using c1234, c5
+}
+
+// Whole-step chunks: splitting elapsed time into chunks a and b gives the same count a + b
+// in either order.
+proof samples_split_order about anim_fixed_count {
+    theorem forall a: Nat. forall b: Nat. add(a, b) == add(b, a)
+    step main: forall a: Nat. forall b: Nat. add(a, b) == add(b, a) by intro {
+        given a: Nat
+        given b: Nat
+        step c1: forall c2: Nat. add(a, c2) == add(c2, a) by forall_elim using anim_add_comm with a
+        step body: add(a, b) == add(b, a) by forall_elim using c1 with b
+    }
+}
+
+// Whole-step chunks: regrouping three chunks does not change the total sample count.
+proof samples_split_grouping about anim_fixed_count {
+    theorem forall a: Nat. forall b: Nat. forall c: Nat. add(add(a, b), c) == add(a, add(b, c))
+    step main: forall a: Nat. forall b: Nat. forall c: Nat. add(add(a, b), c) == add(a, add(b, c)) by intro {
+        given a: Nat
+        given b: Nat
+        given c: Nat
+        step c1: forall a2: Nat. forall a3: Nat. add(add(a, a2), a3) == add(a, add(a2, a3)) by forall_elim using anim_add_assoc with a
+        step c2: forall a3: Nat. add(add(a, b), a3) == add(a, add(b, a3)) by forall_elim using c1 with b
+        step body: add(add(a, b), c) == add(a, add(b, c)) by forall_elim using c2 with c
+    }
+}

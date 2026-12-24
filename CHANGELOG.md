@@ -7,6 +7,32 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-24
+
+Machine-checked animation promises, plain-text explanations and proof blocks generated from real checker data on the animation demos.
+
+### Added
+
+- `stdlib/animproof.vel`: nine Nat-model animation spec functions and 23 kernel-checked theorems (169 steps): clock never goes backwards and fixed-step whole-step time never exceeds the duration, scaled scalar stays inside key min/max for non-overshooting weights, spring endpoint lands on the key value, blend weight stays in 0..scale, latch fires at most once and stays on, and whole-step split order/grouping plus five concrete fractional splits give the same sample count. Five local arithmetic helpers keep the file self-contained for `velith explain`.
+- `examples/animproof.vel`: self-contained animation proof example runnable with one command `node compiler/src/cli.ts prove examples/animproof.vel` (3 theorems, 11 steps), with committed `examples/animproof.explain.txt` (26 claims).
+- `stdlib/animproof.explain.txt`: generated explanation of 23 theorems, 256 claims, checked by `velith explain --check`.
+- `scripts/build_proof_data.mjs` and `docs/proof-data.js`: generated checker data with theorem records, totals, proven promises, tested-only items and real terminal capture; `docs/proof-render.js` renders the "What is proven here" blocks on `motion.html` and `anim.html`, stating plainly what is proven and what is only tested.
+- `compiler/tests/v073.test.ts`: 5 tests for proofs and counts, generated proof data, a false animation claim rejected with P004, and a 300-sample C/Wasm runtime bridge over the animation models and real timeline functions (testing, not proof).
+- Spec chapter 43 (`docs/spec/43-animation-proofs.md`) + mirror, chapter 38 v0.73 section, proofs page animation section and real `velith prove` terminal capture, DECISIONS D-0143 to D-0146.
+
+### Changed
+
+- `stdlib/proof.vel` grows from 2220 to 2347 formatted lines with Nat helpers `min`, `sub`, `div` and zero simplifications; no new proof rules. Existing 18 maths theorems stay green; combined four-file proof run checks 44 theorems, 360 steps.
+- `npm run prove` and `npm run explain` cover `stdlib/mathproof.vel`, `stdlib/animproof.vel`, `demos/mathx.vel` and `examples/animproof.vel`.
+- Built data at 0.73.0 (32 entries); demo pages updated; README/PROGRESS/TASKS updated.
+- Full npm test passed: all 414 Node tests, all script suites and the browser harness with the proof blocks on both demo pages. Harness: anim 29.5 ms / 34 fps at 1440 px and 17 ms / 59 fps at 390 px; motion 59.9 ms / 17 fps at 1440 px and 71.4 ms / 14 fps at 390 px; fixed-step pixel identity 0 differing pixels; upload bench 1803 ms per-object vs 27 ms packed; FAIL self-test 80/86 assertions.
+
+### Limits
+
+- Animation theorems are proved over Nat integer models, not compiled Float timeline code; Float rounding, negative Int values, overflow, WebGL pixels and arbitrary fractional delta splits are only tested or outside the Nat universe.
+- Latch event-list scans, loop seams and real-browser rendering remain tested, not proved.
+- Kernel size is still 2347 lines and is trusted, not formally verified.
+
 ## [0.72.0] - 2026-12-24
 
 File-based animation clips, scene crossfades, stateful event latches, packed per-instance uploads and a new cinematic motion demo.

@@ -72,7 +72,7 @@ fn main() {
 
 test("v0.37 tls docs, check_site guard, tracking and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.72.0");
+  assert.equal(pkg.version, "0.73.0");
   assert.equal(pkg.scripts["test:tls"], "node ../scripts/test_tls.mjs");
   assert.match(pkg.scripts.test, /test_tls\.mjs/);
 
@@ -136,7 +136,7 @@ test("v0.37 tls docs, check_site guard, tracking and spec are wired", () => {
   }
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.72.0");
+  assert.equal(builtData.version, "0.73.0");
   const cryptoEntry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(cryptoEntry && cryptoEntry.sources.some((s: { path: string }) => s.path === "stdlib/tls.vel"));
 });

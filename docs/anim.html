@@ -174,6 +174,17 @@ if tl::latch_is_on(latch) {
         <p class="app-hint">Times are seconds. Keys in one track must be in non-decreasing time order. Lists interpolate up to the shorter input length. Interpolation is linear in the key values after the easing curve maps the segment position. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured. The v0.72 chapter 41 records the API, clip grammar, benchmark numbers and honest limits.</p>
       </section>
 
+      <section class="tool-card Box" id="anim-proof" aria-labelledby="an-proof-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="an-proof-title">What is proven here</span>
+          <span class="meta Text text-small color-fg-muted">machine-checked promises · proven vs only tested · generated from velith prove</span>
+        </div>
+        <div data-proof-block="anim" class="proof-block">
+          <p class="app-hint">Loading proof data from docs/proof-data.js...</p>
+          <noscript>This block is generated from velith prove output; enable JavaScript or run node compiler/src/cli.ts prove stdlib/animproof.vel with the repo.</noscript>
+        </div>
+      </section>
+
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith timeline animation · prose that runs</span>
         <span><a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
@@ -181,6 +192,8 @@ if tl::latch_is_on(latch) {
     </main>
   </div>
 
+  <script src="proof-data.js"></script>
+  <script src="proof-render.js"></script>
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
   <script>

@@ -1,4 +1,4 @@
-# 42. Clip files, crossfades, event latches, packed uploads and motion (v0.72.0)
+# 42. Clip files, crossfades, event latches, packed uploads and motion (v0.73.0)
 
 This chapter documents the v0.72 additions: the `velanim 1` text clip format
 and its `std::clip` parser/writer, scene crossfades and stateful event latches
@@ -198,7 +198,7 @@ Decisions D-0139 (clip format), D-0140 (scene crossfades and event latches),
 D-0141 (packed per-instance upload) and D-0142 (motion page and harness) record
 the v0.72 choices.
 
-## 42.8 Final v0.72.0 measured run
+## 42.8 Final v0.73.0 measured run
 
 Values below come from the final `node tools/webgl-check.mjs` run in headless
 Chromium with SwiftShader software rendering on one shared VM, and from

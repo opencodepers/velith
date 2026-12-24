@@ -1,0 +1,68 @@
+// Velith animation proof example (v0.73).
+// Run from the repository root with one command:
+//   node compiler/src/cli.ts prove examples/animproof.vel
+// Each proof is checked by the small Velith kernel in stdlib/proof.vel.
+// Advance a clock by a non-negative delta.
+fn anim_example_clock_step(time: Int, delta: Int) -> Int {
+    return time + delta
+}
+
+// Scaled spring sample numerator; the displacement term is zero at t == end.
+fn anim_example_spring_sample(lo: Int, span: Int, t: Int, end: Int, scale: Int, coeff: Int) -> Int {
+    let d = t - end
+    return lo * scale + span * (scale + d * d * coeff)
+}
+
+// Latch state: 1 once on or hit, otherwise 0.
+fn anim_example_latch_state(on: Int, hit: Int) -> Int {
+    if on == 1 || hit == 1 {
+        return 1
+    }
+    return 0
+}
+
+// The clock never goes backwards: t <= t + dt for every Nat t and dt.
+proof example_clock_never_backwards about anim_example_clock_step {
+    theorem forall t: Nat. forall dt: Nat. leq(t, add(t, dt)) == true
+    step base: forall dt: Nat. leq(0, add(0, dt)) == true by intro {
+        given dt: Nat
+        step body: leq(0, add(0, dt)) == true by reduce
+    }
+    step step: forall t: Nat. (forall dt: Nat. leq(t, add(t, dt)) == true) -> (forall dt: Nat. leq(succ(t), add(succ(t), dt)) == true) by intro {
+        given t: Nat
+        assume ih: forall dt: Nat. leq(t, add(t, dt)) == true
+        step inner: forall dt: Nat. leq(succ(t), add(succ(t), dt)) == true by intro {
+            given dt: Nat
+            step ihdt: leq(t, add(t, dt)) == true by forall_elim using ih with dt
+            step body: leq(succ(t), add(succ(t), dt)) == true by hyp using ihdt
+        }
+    }
+    step main: forall t: Nat. forall dt: Nat. leq(t, add(t, dt)) == true by nat_induction using base, step
+}
+
+// At the end of the key range the spring displacement is zero and the value
+// lands on the end key, low * scale + span * scale.
+proof example_spring_lands_on_key about anim_example_spring_sample {
+    theorem forall lo: Nat. forall span: Nat. forall scale: Nat. forall coeff: Nat. add(mul(lo, scale), mul(span, add(scale, mul(mul(sub(scale, scale), sub(scale, scale)), coeff)))) == add(mul(lo, scale), mul(span, scale))
+    step main: forall lo: Nat. forall span: Nat. forall scale: Nat. forall coeff: Nat. add(mul(lo, scale), mul(span, add(scale, mul(mul(sub(scale, scale), sub(scale, scale)), coeff)))) == add(mul(lo, scale), mul(span, scale)) by intro {
+        given lo: Nat
+        given span: Nat
+        given scale: Nat
+        given coeff: Nat
+        step body: add(mul(lo, scale), mul(span, add(scale, mul(mul(sub(scale, scale), sub(scale, scale)), coeff)))) == add(mul(lo, scale), mul(span, scale)) by reduce
+    }
+}
+
+// Once the latch is on it stays on for any later hit.
+proof example_latch_stays_on about anim_example_latch_state {
+    theorem forall hit: Nat. min(1, add(1, hit)) == 1
+    step main: forall hit: Nat. min(1, add(1, hit)) == 1 by intro {
+        given hit: Nat
+        step body: min(1, add(1, hit)) == 1 by reduce
+    }
+}
+
+// Running the example prints a short confirmation; proofs are checked by velith prove.
+fn main() {
+    print("animproof example: 3 theorems checked by velith prove")
+}

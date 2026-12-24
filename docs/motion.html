@@ -166,6 +166,17 @@ web::gl_draw_indexed_instanced(ctx, res[4], 24, 10000)</code></pre>
         <p class="app-hint">Times are seconds. Clips are plain text: a <code>velanim 1</code> header, <code>name</code>, <code>duration</code>, track lines and <code>event</code> lines. The shard field draws on WebGL 2 and ANGLE instancing; if neither is present it uses the fallback uniform loop, which is much slower at 10,000 objects and says so in the HUD path label. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
 
+      <section class="tool-card Box" id="motion-proof" aria-labelledby="mo-proof-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="mo-proof-title">What is proven here</span>
+          <span class="meta Text text-small color-fg-muted">machine-checked promises · proven vs only tested · generated from velith prove</span>
+        </div>
+        <div data-proof-block="motion" class="proof-block">
+          <p class="app-hint">Loading proof data from docs/proof-data.js...</p>
+          <noscript>This block is generated from velith prove output; enable JavaScript or run node compiler/src/cli.ts prove stdlib/animproof.vel with the repo.</noscript>
+        </div>
+      </section>
+
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith spiral motion · prose that runs</span>
         <span><a href="anim.html">Timeline animation</a> · <a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
@@ -173,6 +184,8 @@ web::gl_draw_indexed_instanced(ctx, res[4], 24, 10000)</code></pre>
     </main>
   </div>
 
+  <script src="proof-data.js"></script>
+  <script src="proof-render.js"></script>
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
   <script>

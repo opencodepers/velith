@@ -79,7 +79,7 @@ The spec functions in `stdlib/mathproof.vel` use Velith `Int` and
 
 ## 38.3 Kernel and rules
 
-The kernel is `stdlib/proof.vel`, a normal Velith library (~2220 formatted
+The kernel is `stdlib/proof.vel`, a normal Velith library (~2347 formatted
 lines, one file) compiled by the Velith compiler to WebAssembly and run by
 `velith prove`. It contains no tactics engine, search, or automation. It
 parses one JSON certificate and checks each step with exactly one named rule:
@@ -143,7 +143,7 @@ There are no other axioms. The kernel's rules are the proof rules; the
 reduction table is the trusted definition of the spec functions. The kernel
 is not formally verified: its own correctness is trusted, and the compiler
 that compiles it is trusted. The formatted kernel is larger than the
-"few hundred lines" goal (2220 lines), so its size is reported honestly as
+"few hundred lines" goal (2347 lines; 2220 before v0.73), so its size is reported honestly as
 part of the trusted base.
 
 ## 38.5 The maths library
@@ -163,7 +163,7 @@ part of the trusted base.
 
 `demos/mathx.vel` adds `leq_n_add` and `sum_to_ge_n` for the demo loop
 `sum_to` (2 theorems, 13 steps). Together `velith prove` checks **18
-theorems, 180 steps**. No lemma without a checked proof can be used: an
+theorems, 180 steps** for those two files (44 theorems, 360 steps with the v0.73 animation library and example; chapter 43). No lemma without a checked proof can be used: an
 unproved or later theorem is rejected with P008.
 
 Not proved in v0.65: a `sort` ordered/same-elements theorem (no `sort`
@@ -260,3 +260,22 @@ Gates: `npx tsc --noEmit`, `npm run fmt:check`, `npm run lint`,
 plus `npm run prove` and `npm run explain`. CI workflow changes remain
 blocked on token workflow scope; the same checks are run locally as npm/
 script commands and CI does not run them yet.
+
+## 38.11 v0.73 additions: animation proofs
+
+v0.73 keeps every v0.65 rule, the Nat/List<Nat> universe and the original 16
+maths theorems (and the 2 demo theorems) unchanged, and adds
+`stdlib/animproof.vel` with nine animation model functions and **23 checked
+theorems, 169 steps** (18 promise theorems including concrete cases and a
+minimum helper, plus 5 local arithmetic lemmas for self-contained
+explanations). The combined run with the original maths library and demo
+checks **44 theorems, 360 steps**; see chapter 43 for the full mapping,
+proven vs only-tested scope, kernel additions (`min`, `sub`, `div`; kernel
+now 2347 formatted lines, no new rules), the self-contained
+`examples/animproof.vel` example (3 theorems, 11 steps), the generated
+`docs/proof-data.js` and the demo proof blocks. `stdlib/animproof.explain.txt`
+has 256 claims for 23 theorems; `examples/animproof.explain.txt` has 26
+claims for 3 theorems. `compiler/tests/v073.test.ts` adds 5 tests: proofs and
+counts, generated proof data, a false animation claim rejected with P004, and
+a 300-sample C/Wasm runtime bridge over the animation models and real timeline
+functions (testing, not proof).
