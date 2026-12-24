@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Animation studio · Velith</title>
-  <meta name="description" content="Velith animation studio: three live Velith scenes with a fixed-step clock, spring motion, camera path keys, colour blend weight and one-shot latch, live proof status, an 8 s 30 fps WebM recorder driven by the same fixed-step clock, a real 320 px 12.5 fps GIF export encoded in the page, and downloadable scene clips.">
+  <meta name="description" content="Velith animation studio: four live Velith scenes with a fixed-step clock, spring motion, camera path keys, colour blend weight and one-shot latch, live proof status, a read-only source panel that reads the real scene file, an 8 s 30 fps WebM recorder, a real 320 px 12.5 fps GIF export with per-frame adaptive palettes, and downloadable scene clips.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <script>
     (function () {
@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-progress>
+<body class="studio-page" data-progress>
   <a class="skip" href="#main">Skip to the studio</a>
 
   <header class="top Header" role="banner">
@@ -59,26 +59,24 @@
         <li class="ActionListItem"><button type="button" class="rail-btn" id="st-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Reset</span></button></li>
       </ul></nav>
       <div class="rail-foot">
-        Drive the clock, scrub the 8 s loop, bend the two camera keys, move the colour and glow knobs and change the shard count. Pick one of three Velith scenes and record the loop as a WebM file. Every control changes the Velith scene.<br>
-        <a href="tide.html">Ember tide (v0.78.0)</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a><br>
+        Drive the clock, scrub the 8 s loop, bend the two camera keys, move the colour and glow knobs and change the shard count. Pick one of four Velith scenes, read and edit its real source, and record the loop as a WebM file. Every control changes the Velith scene.<br>
+        <a href="tide.html">Ember tide (v0.79.0)</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a><br>
         <a href="studio-gallery.html">Studio gallery</a> · <a href="index.html">Demos</a> · <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
       </div>
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
-      
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
-<header class="art-head">
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.78.0</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.79.0</p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
-      <p class="lead">This page runs three real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain) and <code>demos/studio_ember.vel</code> (warm ember ring). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> download at the canvas backing resolution, with no watermark and no browser UI. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps. Every scene also has committed WebM and GIF clips below, with their byte sizes shown before you click. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
-      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
-      </header>
+      <p class="lead">This page runs four real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> download at the canvas backing resolution, with no watermark and no browser UI. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps. Every scene also has committed WebM and GIF clips below, with their byte sizes shown before you click. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_orbit.vel">studio_orbit.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
 
-      <section class="tool-card Box art-workbench" aria-labelledby="st-title">
+      <div class="tool-grid app-layout">
+        <section class="tool-card Box" aria-labelledby="st-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.78.0</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.79.0</span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="studio-canvas" aria-label="Animation studio: a live Velith scene of glowing point-sprite shards with a fixed-step clock, spring motion, a moving camera and an igniting core, drawn by Velith through WebGL"></canvas>
@@ -97,10 +95,11 @@
           <div class="studio-controls">
             <div class="st-control st-wide">
               <label for="st-scene">Scene <b id="st-scene-val">Sunset crystal</b></label>
-              <select class="st-select" id="st-scene" aria-label="Choose one of the three Velith studio scenes">
+              <select class="st-select" id="st-scene" aria-label="Choose one of the four Velith studio scenes">
                 <option value="sunset">Sunset crystal</option>
                 <option value="rain">Cold night rain</option>
                 <option value="ember">Warm ember ring</option>
+                <option value="orbit">Slow orbit</option>
               </select>
             </div>
             <div class="st-control st-wide">
@@ -136,25 +135,19 @@
           </div>
           <div class="st-rec-row st-gif-row">
             <button class="Button Button--secondary Button--small" id="st-gif" type="button" disabled>Export GIF</button>
-            <span class="app-meta" id="st-gif-status" aria-live="polite">Record the 8 s loop first. GIF export encodes 100 frames captured during that recording: 320 px wide, 12.5 fps, 256-colour palette, no audio.</span>
+            <span class="app-meta" id="st-gif-status" aria-live="polite">Record the 8 s loop first. GIF export encodes 100 frames captured during that recording: 320 px wide, 12.5 fps, per-frame adaptive palette with global fallback, no audio.</span>
             <span class="app-meta">GIF size <b id="st-gif-size">--</b></span>
           </div>
           <div class="anim-controls">
             <span class="app-meta" id="st-values" aria-live="off">blend -- · spring -- · step -- · glow -- · cam keys --</span>
-            <div class="anim-switches">
-              <button class="Button Button--primary Button--small" id="st-copy" type="button">Copy Velith source</button>
-              <button class="Button Button--secondary Button--small" id="st-open" type="button">Open in playground</button>
-            </div>
-            <span class="app-meta" id="st-share" aria-live="polite">Source: demos/studio.vel. Copy it or open it in the playground with the running animation preset.</span>
             <span class="app-meta">The fixed-step clock, spring motion, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
           </div>
           <p id="st-status" class="label app-meta" aria-live="polite">Loading studio.wasm...</p>
           <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
           <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames into WebM at the full canvas backing resolution (for example 615x380 at 1440 px @ 1x or 1230x760 at 2x), with no watermark and no browser UI. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or WebM MediaRecorder support, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the file has no audio; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; the page does not offer MP4 or server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut.</p>
-          <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code> or <code>studio-ember-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), 256-colour GIF table using a 216-colour 6x6x6 RGB cube, infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. The GIF is encoded from the recorded frames after the WebM recording finishes; if capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the GIF palette is fixed (no per-frame adaptive palette).</p>
+          <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
         </section>
 
-      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-how">What runs where</span>
@@ -162,18 +155,34 @@
           </div>
           <ul class="app-notes">
             <li><b>Velith computes:</b> the scene bases, shaders and pixel sizes, fixed-step clock, spring jump, Bezier camera path, fixed-point blend weight, palette and light, event latch, every packed 6-float vertex, the single point-sprite draw call, the recording frame schedule and every readout. <code>std::timeline</code>, <code>std::mat4</code>, <code>std::animproof</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
-            <li><b>Three scenes:</b> <code>studio.vel</code> is the sunset crystal field, <code>studio_rain.vel</code> is cold night rain with thin falling blue shards and a slow high drift, and <code>studio_ember.vel</code> is a warm ember ring with a tight close orbit. Each scene has its own compiled <code>.wasm</code>, its own shader, bases, palette and camera path, and the same proved fixed-point clock, spring, blend-weight, sampler and latch functions.</li>
+            <li><b>Four scenes:</b> <code>studio.vel</code> is the sunset crystal field, <code>studio_rain.vel</code> is cold night rain with thin falling blue shards and a slow high drift, and <code>studio_ember.vel</code> is a warm ember ring with a tight close orbit, and <code>studio_orbit.vel</code> makes one slow circular camera orbit around a lit cyan cluster. Each scene has its own compiled <code>.wasm</code>, its own shader, bases, palette and camera path, and the same proved fixed-point clock, spring, blend-weight, sampler and latch functions.</li>
             <li><b>Fixed-step clock:</b> the 8 s loop uses <code>tl::fixed_clock_new(1/60)</code>, <code>fixed_clock_advance</code>, <code>fixed_clock_seek</code> and <code>fixed_clock_time_at</code>, so elapsed time advances in whole 1/60 s steps. Recording advances the same clock by exactly two steps per captured frame (1/30 s) and never skips or repeats a frame index.</li>
             <li><b>Camera keys:</b> the eye rides <code>tl::bezier_vec3_eval(p0, p1, p2, p3, lt / 8)</code>. Key A and key B raise or lower the two control points; the colour knob also adds a proved fixed-point lift from <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code>.</li>
             <li><b>Springs and latch:</b> every shard uses <code>tl::spring</code> with a seeded delay and lands by 1.25; <code>tl::latch_update_loop</code> watches the <code>spark</code> event at 1.8 s, records <code>fired_at</code>, stays on across loop wraps and warms the core.</li>
             <li><b>Recording host:</b> <code>demos/velith.js</code> (same file as <code>docs/velith.js</code>) owns the browser side: <code>record_start</code>, <code>record_frame</code>, <code>record_stop</code>, <code>record_bytes</code>, <code>record_state</code> and <code>record_error</code> wrap <code>captureStream(0)</code>, <code>requestFrame()</code>, <code>MediaRecorder</code> and a Blob download. The page code disposes the old Velith program before loading another scene, which stops its animation and removes its event listeners.</li>
             <li><b>Full-resolution adaptive budget:</b> one 6-float vertex per shard (stride 24), 11 static bases, global trig per frame, one packed upload and one point-sprite draw per frame. The backing store stays at full CSS resolution and at least 1x device pixel ratio. The draw count starts at the requested count (2,000 by default), cuts in 20% steps only when honest measured frame time stays over 18.5 ms, and never falls below 1,440 (60% of 2,400).</li>
           </ul>
-          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all three scenes, records a WebM clip and checks it with ffprobe and pixel sampling, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
+          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all four scenes, records a WebM clip and checks it with ffprobe and pixel sampling, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
-        <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
+      </div>
+
+      <section class="tool-card Box st-source-panel" id="st-source-panel" aria-labelledby="st-source-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="st-source-title">Scene source · <code id="st-source-path">demos/studio.vel</code></span>
+          <span class="meta Text text-small color-fg-muted" id="st-source-meta">Loading committed .vel source...</span>
+        </div>
+        <div class="st-source-actions">
+          <button class="Button Button--primary Button--small" id="st-copy" type="button">Copy source</button>
+          <button class="Button Button--secondary Button--small" id="st-open" type="button">Edit in the playground</button>
+          <span class="app-meta" id="st-share" aria-live="polite">Source: demos/studio.vel. Read from the committed file; Copy or open it in the playground with run=1.</span>
+        </div>
+        <p class="app-hint">This read-only panel below reads the real committed <code>.vel</code> file for the selected scene, shows line numbers and syntax highlighting, and updates when you switch scenes. <b>Edit in the playground</b> opens that exact source in <code>playground.html</code> with <code>run=1</code>.</p>
+        <pre class="st-source-code" id="st-source-code" tabindex="0" aria-label="Read-only Velith source of the selected scene" aria-readonly="true"></pre>
+      </section>
+
+      <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.78.0</span>
+          <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.79.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM recorder</span>
         </div>
         <ul class="app-notes">
@@ -203,7 +212,6 @@ web::gl_blend_additive(ctx)
 web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the studio page is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
-      </div>
 
       <section class="tool-card Box st-pack" id="studio-pack" aria-labelledby="st-pack-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
@@ -230,7 +238,6 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <span>velith animation studio · prose that runs</span>
         <span><a href="studio.html">Animation studio</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
-    
     </main>
   </div>
 
@@ -238,7 +245,6 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
   <script src="studio-gallery-data.js"></script>
-  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {
@@ -253,10 +259,14 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       var gifSize = document.getElementById("st-gif-size");
       var packGrid = document.getElementById("st-pack-grid");
       var recordBtn = document.getElementById("st-record");
+      var sourcePathEl = document.getElementById("st-source-path");
+      var sourceMetaEl = document.getElementById("st-source-meta");
+      var sourceCodeEl = document.getElementById("st-source-code");
       var SCENES = {
         sunset: { label: "Sunset crystal", wasm: "demos/studio.wasm", source: "demos/studio.vel" },
         rain: { label: "Cold night rain", wasm: "demos/studio_rain.wasm", source: "demos/studio_rain.vel" },
-        ember: { label: "Warm ember ring", wasm: "demos/studio_ember.wasm", source: "demos/studio_ember.vel" }
+        ember: { label: "Warm ember ring", wasm: "demos/studio_ember.wasm", source: "demos/studio_ember.vel" },
+        orbit: { label: "Slow orbit", wasm: "demos/studio_orbit.wasm", source: "demos/studio_orbit.vel" }
       };
       var lastGifInfo = null;
       var gifBusy = false;
@@ -264,6 +274,8 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       var currentScene = "sunset";
       var currentProgram = null;
       var loadToken = 0;
+      var sourceToken = 0;
+      window.__studioLastGif = null;
       function fail(kind, detail) {
         status.textContent = (kind === "load" ? "The animation studio scene did not load. " : "The animation studio stopped. ") + (detail ? String(detail) + ". " : "") + "Reload the page or pick another scene to try again.";
         status.setAttribute("data-state", "error");
@@ -286,16 +298,45 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
           return res.text();
         }).then(function (text) { sourceCache[path] = text; return text; });
       }
+      function renderSourcePanel(text, path) {
+        var lines = String(text).replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+        var html = "";
+        for (var i = 0; i < lines.length; i++) {
+          var highlighted = Velith.highlightVelith(lines[i]);
+          html += '<span class="st-src-line"><span class="st-src-num" aria-hidden="true">' + (i + 1) + '</span><span class="st-src-text">' + (highlighted || "") + "</span></span>";
+        }
+        if (sourceCodeEl) {
+          sourceCodeEl.innerHTML = html;
+          sourceCodeEl.setAttribute("data-line-count", String(lines.length));
+          sourceCodeEl.setAttribute("data-source-path", path);
+        }
+        if (sourcePathEl) sourcePathEl.textContent = path;
+        if (sourceMetaEl) sourceMetaEl.textContent = path + " · " + lines.length + " lines · " + text.length + " characters · read from the committed file";
+      }
+      function refreshSourcePanel(name) {
+        var sc = SCENES[name] || SCENES.sunset;
+        var token = ++sourceToken;
+        if (sourcePathEl) sourcePathEl.textContent = sc.source;
+        if (sourceMetaEl) sourceMetaEl.textContent = "Reading " + sc.source + " from the committed file...";
+        loadSource().then(function (text) {
+          if (token !== sourceToken) return;
+          renderSourcePanel(text, sc.source);
+        }).catch(function (e) {
+          if (token !== sourceToken) return;
+          if (sourceCodeEl) sourceCodeEl.textContent = "Could not load " + sc.source + " (" + (e && e.message ? e.message : String(e)) + ").";
+          if (sourceMetaEl) sourceMetaEl.textContent = "Could not read " + sc.source;
+        });
+      }
       function setShareForScene(name) {
         var sc = SCENES[name] || SCENES.sunset;
-        share.textContent = "Source: " + sc.source + ". Copy it or open it in the playground with the running animation preset.";
+        share.textContent = "Source: " + sc.source + ". Read from the committed .vel file; Copy or open it in the playground with run=1.";
       }
       var copyBtn = document.getElementById("st-copy");
       var openBtn = document.getElementById("st-open");
       copyBtn.addEventListener("click", function () {
         var path = currentSourcePath();
         loadSource().then(function (text) {
-          function ok() { share.textContent = "Copied " + path + " (" + text.length + " characters) for the selected scene."; }
+          function ok() { share.textContent = "Copied " + path + " (" + text.length + " characters) from the committed file."; }
           function fallback() {
             var ta = document.createElement("textarea");
             ta.value = text;
@@ -318,13 +359,14 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         var path = currentSourcePath();
         loadSource().then(function (text) {
           var url = "playground.html?source=" + encodeURIComponent(b64url(text)) + "&run=1";
-          share.textContent = "Opening " + path + " in the playground with run=1.";
+          share.textContent = "Opening " + path + " in the playground with run=1, loaded from the committed file.";
           window.open(url, "_blank", "noopener");
         }).catch(function () { share.textContent = "Could not load " + path + " to share. Reload and try again."; });
       });
-      // v0.78: own GIF89a LZW encoder in this page. Encodes the 100 frames
-      // captured during the 8 s recording at 320 px wide, 12.5 fps, fixed
-      // 256-entry palette (6x6x6 RGB cube, 216 colours used), no audio.
+      // v0.79: own GIF89a LZW encoder with two palette paths. The fixed
+      // 6x6x6 RGB cube stays as the global fallback. The adaptive path builds a
+      // per-frame median-cut palette over 4-bit RGB bins (up to 256 local
+      // colours) and writes a local colour table for every frame.
       function buildGifPalette() {
         var levels = [0, 24, 60, 110, 170, 255];
         var map = new Uint8Array(256);
@@ -344,6 +386,79 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
           table[idx * 3 + 2] = levels[b];
         }
         return { map: map, table: table, levels: levels };
+      }
+      function medianCutFramePalette(rgba, pixelCount, maxColors) {
+        var count = new Int32Array(4096);
+        var sumR = new Int32Array(4096), sumG = new Int32Array(4096), sumB = new Int32Array(4096);
+        for (var i = 0, j = 0; i < pixelCount; i++, j += 4) {
+          var key = ((rgba[j] >> 4) << 8) | ((rgba[j + 1] >> 4) << 4) | (rgba[j + 2] >> 4);
+          count[key]++;
+          sumR[key] += rgba[j];
+          sumG[key] += rgba[j + 1];
+          sumB[key] += rgba[j + 2];
+        }
+        var entries = [];
+        for (var k = 0; k < 4096; k++) {
+          if (count[k] > 0) {
+            entries.push({
+              key: k,
+              count: count[k],
+              r: sumR[k] / count[k],
+              g: sumG[k] / count[k],
+              b: sumB[k] / count[k]
+            });
+          }
+        }
+        function makeBox(list) {
+          var rmin = 255, rmax = 0, gmin = 255, gmax = 0, bmin = 255, bmax = 0, total = 0;
+          for (var n = 0; n < list.length; n++) {
+            var e = list[n];
+            if (e.r < rmin) rmin = e.r; if (e.r > rmax) rmax = e.r;
+            if (e.g < gmin) gmin = e.g; if (e.g > gmax) gmax = e.g;
+            if (e.b < bmin) bmin = e.b; if (e.b > bmax) bmax = e.b;
+            total += e.count;
+          }
+          return { entries: list, rmin: rmin, rmax: rmax, gmin: gmin, gmax: gmax, bmin: bmin, bmax: bmax, count: total, range: Math.max(rmax - rmin, gmax - gmin, bmax - bmin) };
+        }
+        var boxes = [makeBox(entries)];
+        while (boxes.length < maxColors) {
+          var pick = -1, pickScore = -1;
+          for (var bi = 0; bi < boxes.length; bi++) {
+            var box = boxes[bi];
+            if (box.entries.length < 2) continue;
+            var score = box.range * box.count;
+            if (score > pickScore) { pickScore = score; pick = bi; }
+          }
+          if (pick < 0) break;
+          var src = boxes[pick];
+          var axis = "r";
+          var span = src.rmax - src.rmin;
+          if (src.gmax - src.gmin > span) { axis = "g"; span = src.gmax - src.gmin; }
+          if (src.bmax - src.bmin > span) { axis = "b"; }
+          var sorted = src.entries.slice().sort(function (a, b) { return a[axis] - b[axis]; });
+          var half = src.count / 2, acc = 0, cut = 0;
+          for (var si = 0; si < sorted.length - 1; si++) {
+            acc += sorted[si].count;
+            if (acc >= half) { cut = si + 1; break; }
+            cut = si + 1;
+          }
+          boxes.splice(pick, 1, makeBox(sorted.slice(0, cut)), makeBox(sorted.slice(cut)));
+        }
+        var table = new Uint8Array(768);
+        var binMap = new Uint8Array(4096);
+        for (var p = 0; p < boxes.length; p++) {
+          var b2 = boxes[p];
+          var tr = 0, tg = 0, tb = 0;
+          for (var q = 0; q < b2.entries.length; q++) {
+            var en = b2.entries[q];
+            tr += en.r * en.count; tg += en.g * en.count; tb += en.b * en.count;
+            binMap[en.key] = p;
+          }
+          table[p * 3] = Math.max(0, Math.min(255, Math.round(tr / Math.max(1, b2.count))));
+          table[p * 3 + 1] = Math.max(0, Math.min(255, Math.round(tg / Math.max(1, b2.count))));
+          table[p * 3 + 2] = Math.max(0, Math.min(255, Math.round(tb / Math.max(1, b2.count))));
+        }
+        return { table: table, binMap: binMap, colors: boxes.length };
       }
       function lzwEncodeGif(pixels, minCodeSize) {
         var clear = 1 << minCodeSize, eoi = clear + 1;
@@ -381,40 +496,74 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         if (bitCount > 0) out.push(bits & 255);
         return out;
       }
-      function encodeGif(frames, w, h, delayCs) {
+      function encodeGifMode(frames, w, h, delayCs, adaptive, pal) {
         delayCs = delayCs || 8;
-        var pal = buildGifPalette();
+        var global = pal || buildGifPalette();
         var bytes = [];
+        var error = 0;
+        var pixels = new Uint8Array(w * h);
         function pushByte(b) { bytes.push(b & 255); }
         function pushStr(text) { for (var i = 0; i < text.length; i++) bytes.push(text.charCodeAt(i)); }
         pushStr("GIF89a");
         pushByte(w); pushByte(w >> 8); pushByte(h); pushByte(h >> 8);
         pushByte(0xF7); pushByte(0); pushByte(0);
-        for (var pi = 0; pi < 768; pi++) bytes.push(pal.table[pi]);
+        for (var pi = 0; pi < 768; pi++) bytes.push(global.table[pi]);
         bytes.push(0x21, 0xFF, 0x0B);
         pushStr("NETSCAPE2.0");
         bytes.push(0x03, 0x01, 0x00, 0x00, 0x00);
         for (var fi = 0; fi < frames.length; fi++) {
           var rgba = frames[fi];
-          var pixels = new Uint8Array(w * h);
+          var local = adaptive ? medianCutFramePalette(rgba, w * h, 256) : null;
+          var table = adaptive ? local.table : global.table;
+          var binMap = adaptive ? local.binMap : null;
           for (var i = 0, j = 0; i < pixels.length; i++, j += 4) {
-            pixels[i] = pal.map[rgba[j]] * 36 + pal.map[rgba[j + 1]] * 6 + pal.map[rgba[j + 2]];
+            var idx;
+            if (adaptive) {
+              idx = binMap[((rgba[j] >> 4) << 8) | ((rgba[j + 1] >> 4) << 4) | (rgba[j + 2] >> 4)];
+            } else {
+              idx = global.map[rgba[j]] * 36 + global.map[rgba[j + 1]] * 6 + global.map[rgba[j + 2]];
+            }
+            pixels[i] = idx;
+            error += Math.abs(rgba[j] - table[idx * 3]) + Math.abs(rgba[j + 1] - table[idx * 3 + 1]) + Math.abs(rgba[j + 2] - table[idx * 3 + 2]);
           }
           bytes.push(0x21, 0xF9, 0x04, 0x04, delayCs & 255, (delayCs >> 8) & 255, 0x00, 0x00);
           bytes.push(0x2C, 0x00, 0x00, 0x00, 0x00);
           pushByte(w); pushByte(w >> 8); pushByte(h); pushByte(h >> 8);
-          bytes.push(0x00);
+          if (adaptive) {
+            bytes.push(0x87);
+            for (var li = 0; li < 768; li++) bytes.push(table[li]);
+          } else {
+            bytes.push(0x00);
+          }
           bytes.push(8);
           var data = lzwEncodeGif(pixels, 8);
           for (var di = 0; di < data.length; di += 255) {
             var n = Math.min(255, data.length - di);
             bytes.push(n);
-            for (var k = 0; k < n; k++) bytes.push(data[di + k]);
+            for (var kk = 0; kk < n; kk++) bytes.push(data[di + kk]);
           }
           bytes.push(0);
         }
         bytes.push(0x3B);
-        return Uint8Array.from(bytes);
+        return { bytes: Uint8Array.from(bytes), error: error, localPalettes: adaptive ? frames.length : 0 };
+      }
+      function encodeGifBoth(frames, w, h, delayCs) {
+        var pal = buildGifPalette();
+        var adaptive = encodeGifMode(frames, w, h, delayCs, true, pal);
+        var global = encodeGifMode(frames, w, h, delayCs, false, pal);
+        var adaptiveWins = adaptive.bytes.length <= global.bytes.length;
+        return {
+          chosen: adaptiveWins ? adaptive : global,
+          mode: adaptiveWins ? "per-frame adaptive" : "global fallback",
+          fixedBytes: global.bytes.length,
+          adaptiveBytes: adaptive.bytes.length,
+          fixedError: global.error / (frames.length * w * h * 3),
+          adaptiveError: adaptive.error / (frames.length * w * h * 3),
+          localPalettes: adaptive.localPalettes
+        };
+      }
+      function encodeGif(frames, w, h, delayCs) {
+        return encodeGifBoth(frames, w, h, delayCs).chosen.bytes;
       }
       function downloadBytes(bytes, filename, mime) {
         var blob = new Blob([bytes], { type: mime });
@@ -434,14 +583,14 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         gifBusy = false;
         if (gifBtn) gifBtn.disabled = true;
         if (gifSize) gifSize.textContent = "--";
-        if (gifStatus) gifStatus.textContent = "Record the 8 s loop first. GIF export encodes 100 frames captured during that recording: 320 px wide, 12.5 fps, 256-colour palette, no audio.";
+        if (gifStatus) gifStatus.textContent = "Record the 8 s loop first. GIF export encodes 100 frames captured during that recording: 320 px wide, 12.5 fps, per-frame adaptive palette with global fallback, no audio.";
       }
       function maybeGifReady() {
         if (!gifStatus || !gifBtn) return;
         var recStatus = document.getElementById("st-rec-status");
         var text = recStatus ? recStatus.textContent || "" : "";
         if (canvas.getAttribute("data-recording") === "1") return;
-        if (!/^Saved studio-(sunset|rain|ember)-loop\.webm/.test(text)) return;
+        if (!/^Saved studio-(sunset|rain|ember|orbit)-loop\.webm/.test(text)) return;
         if (!currentProgram || typeof currentProgram.takeGifFrames !== "function") return;
         var info = currentProgram.takeGifFrames(canvas);
         if (!info || !info.frames || info.frames.length < info.expectedFrames) {
@@ -454,7 +603,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         lastGifInfo = info;
         gifBtn.disabled = false;
         gifSize.textContent = "not encoded yet";
-        gifStatus.textContent = "GIF ready from " + info.frames.length + " recorded frames (" + info.width + "x" + info.height + " px, 12.5 fps, 256-colour palette, no audio). Click Export GIF to download studio-" + currentScene + "-loop.gif.";
+        gifStatus.textContent = "GIF ready from " + info.frames.length + " recorded frames (" + info.width + "x" + info.height + " px, 12.5 fps, per-frame adaptive palette with 256-entry global fallback, no audio). Click Export GIF to download studio-" + currentScene + "-loop.gif.";
       }
       if (gifBtn) {
         gifBtn.addEventListener("click", function () {
@@ -470,10 +619,27 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
               var t0 = performance.now();
               var info = lastGifInfo;
               var filename = "studio-" + currentScene + "-loop.gif";
-              var gif = encodeGif(info.frames, info.width, info.height, info.delayCs || 8);
+              var both = encodeGifBoth(info.frames, info.width, info.height, info.delayCs || 8);
+              var gif = both.chosen.bytes;
               var size = downloadBytes(gif, filename, "image/gif");
+              var chosenLabel = both.mode === "per-frame adaptive"
+                ? "adaptive " + both.adaptiveBytes.toLocaleString("en-US") + " B (fixed " + both.fixedBytes.toLocaleString("en-US") + " B)"
+                : "fixed global " + both.fixedBytes.toLocaleString("en-US") + " B (fixed is smaller than adaptive " + both.adaptiveBytes.toLocaleString("en-US") + " B)";
+              var paletteLabel = both.mode === "per-frame adaptive" ? "per-frame adaptive palette (256 local colours, 256-entry global fallback)" : "256-colour global fallback palette";
+              window.__studioLastGif = {
+                scene: currentScene,
+                chosenMode: both.mode,
+                bytes: size,
+                fixedBytes: both.fixedBytes,
+                adaptiveBytes: both.adaptiveBytes,
+                fixedError: both.fixedError,
+                adaptiveError: both.adaptiveError,
+                adaptiveMagic: String.fromCharCode(gif[0], gif[1], gif[2], gif[3], gif[4], gif[5]),
+                adaptiveLocalPalettes: both.localPalettes,
+                frames: info.frames.length
+              };
               gifSize.textContent = size.toLocaleString("en-US") + " B";
-              gifStatus.textContent = "Saved " + filename + " · " + size.toLocaleString("en-US") + " B · " + info.width + "x" + info.height + " px · " + info.frames.length + " frames at 12.5 fps · 256-colour palette · no audio · encoded in " + Math.round(performance.now() - t0) + " ms";
+              gifStatus.textContent = "Saved " + filename + " · " + chosenLabel + " · " + info.width + "x" + info.height + " px · " + info.frames.length + " frames at 12.5 fps · " + paletteLabel + " · no audio · encoded in " + Math.round(performance.now() - t0) + " ms";
             } catch (e) {
               gifStatus.textContent = "Cannot export GIF: " + (e && e.message ? e.message : String(e));
               gifBtn.disabled = false;
@@ -552,6 +718,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         sceneSelect.value = name;
         sceneVal.textContent = SCENES[name].label;
         setShareForScene(name);
+        refreshSourcePanel(name);
         if (window.history && history.replaceState) {
           try { history.replaceState(null, "", "#" + name); } catch (e) {}
         }
@@ -583,5 +750,6 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       loadScene(initial, true);
     })();
   </script>
+  <script src="frontage.js"></script>
 </body>
 </html>

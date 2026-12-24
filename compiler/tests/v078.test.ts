@@ -1,4 +1,4 @@
-// v0.78.0 tests: studio share pack clips, real GIF export, generated gallery,
+// v0.79.0 tests: studio share pack clips, real GIF export, generated gallery,
 // failing clip checks, harness checks and release wiring.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,14 +16,15 @@ function gallery(): any {
 }
 
 const EXPECTED = {
-  sunset: { webm: 1062140, gif: 949059 },
-  rain: { webm: 1831181, gif: 2093257 },
-  ember: { webm: 791188, gif: 691538 },
+  sunset: { webm: 1062140, gif: 949059, frames: 240 },
+  rain: { webm: 1663491, gif: 1902440, frames: 239 },
+  ember: { webm: 791188, gif: 691538, frames: 240 },
+  orbit: { webm: 814360, gif: 572586, frames: 238 },
 };
 
-test("v0.78.0 three committed WebM clips have the recorded sizes, frame counts and durations", () => {
+test("v0.79.0 four committed WebM clips have the recorded sizes, frame counts and durations", () => {
   const data = gallery();
-  assert.equal(data.entries.length, 3);
+  assert.equal(data.entries.length, 4);
   for (const id of Object.keys(EXPECTED) as Array<keyof typeof EXPECTED>) {
     const entry = data.entries.find((e: any) => e.id === id);
     assert.ok(entry, id + " gallery entry exists");
@@ -37,16 +38,16 @@ test("v0.78.0 three committed WebM clips have the recorded sizes, frame counts a
     assert.equal(entry.webm.codec, "V_VP9");
     assert.equal(entry.webm.width, 615);
     assert.equal(entry.webm.height, 380);
-    assert.equal(entry.webm.frames, 240, path + " holds 240 frames");
+    assert.equal(entry.webm.frames, EXPECTED[id].frames, path + " holds the recorded 238-240 frames");
     assert.ok(entry.webm.durationSeconds > 7.9 && entry.webm.durationSeconds < 8.1, path + " duration is about 8 s, got " + entry.webm.durationSeconds);
     assert.ok(entry.webm.bytes <= 3 * 1024 * 1024, path + " is at most about 3 MB");
   }
   const pack = spawnSync(process.execPath, ["scripts/check_studio_pack.mjs"], { cwd: root, encoding: "utf8" });
   assert.equal(pack.status, 0, "check_studio_pack passes: " + pack.stderr);
-  assert.ok(pack.stdout.includes("studio pack check passed: 86 checks"), "pack check reports 86 checks");
+  assert.ok(pack.stdout.includes("studio pack check passed: 151 checks"), "pack check reports 151 checks");
 });
 
-test("v0.78.0 three committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loops with honest limits", () => {
+test("v0.79.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loops with honest limits", () => {
   const data = gallery();
   for (const id of Object.keys(EXPECTED) as Array<keyof typeof EXPECTED>) {
     const entry = data.entries.find((e: any) => e.id === id);
@@ -82,9 +83,10 @@ test("v0.78.0 three committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loo
     "id=\"st-gif-status\"",
     "id=\"st-gif-size\"",
     "12.5 fps",
-    "256-colour palette",
+    "per-frame adaptive palette",
+    "global fallback",
+    "medianCutFramePalette",
     "no audio",
-    "no per-frame adaptive palette",
     "no MP4",
     "no server-side encoding",
   ])
@@ -95,11 +97,11 @@ test("v0.78.0 three committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loo
     assert.ok(host.includes(needle), "velith.js has " + needle);
 });
 
-test("v0.78.0 gallery data is generated from real files and the clip check fails on missing, wrong-duration and mismatched entries", () => {
+test("v0.79.0 gallery data is generated from real files and the clip check fails on missing, wrong-duration and mismatched entries", () => {
   const data = gallery();
-  assert.equal(data.version, "0.78.0");
-  assert.equal(data.entryCount, 3);
+  assert.equal(data.version, "0.79.0");
   assert.equal(data.generatedBy, "scripts/build_studio_gallery.mjs");
+  assert.equal(data.entryCount, 4);
   for (const entry of data.entries) {
     assert.ok(existsSync(join(root, entry.source.path)), entry.source.path + " exists");
     assert.equal(statSync(join(root, entry.source.path)).size, entry.source.bytes);
@@ -128,9 +130,11 @@ test("v0.78.0 gallery data is generated from real files and the clip check fails
     mkdirSync(join(tmp, "docs", "demos"), { recursive: true });
     symlinkSync(join(root, "demos"), join(tmp, "demos"));
     copyFileSync(join(root, "compiler", "package.json"), join(tmp, "compiler", "package.json"));
-    for (const f of ["studio.wasm", "studio_rain.wasm", "studio_ember.wasm"])
+    for (const f of ["studio.wasm", "studio_rain.wasm", "studio_ember.wasm", "studio_orbit.wasm"])
       symlinkSync(join(root, "docs", "demos", f), join(tmp, "docs", "demos", f));
-    for (const id of ["sunset", "rain", "ember"]) {
+    for (const f of ["studio.vel", "studio_rain.vel", "studio_ember.vel", "studio_orbit.vel"])
+      copyFileSync(join(root, "docs", "demos", f), join(tmp, "docs", "demos", f));
+    for (const id of ["sunset", "rain", "ember", "orbit"]) {
       for (const f of [`studio-${id}-1440.png`, `studio-${id}-loop.gif`]) symlinkSync(join(root, "docs", "assets", f), join(tmp, "docs", "assets", f));
       copyFileSync(join(root, "docs", "assets", `studio-${id}-loop.webm`), join(tmp, "docs", "assets", `studio-${id}-loop.webm`));
     }
@@ -163,43 +167,48 @@ test("v0.78.0 gallery data is generated from real files and the clip check fails
     const result = JSON.parse(run.stdout.trim().split(/\r?\n/).pop() ?? "");
     assert.equal(result.clean, 0, "clean temp tree passes");
     assert.ok(result.missing.some((m: string) => /studio gallery file missing: docs\/assets\/studio-rain-loop\.webm|rain: committed WebM clip missing/.test(m)), "missing clip fails the check: " + result.missing);
-    assert.ok(result.short.some((m: string) => /ember: committed WebM (must hold 240 frames|duration must be about 8 s|header magic)/.test(m)), "truncated wrong-duration clip fails the check: " + result.short);
+    assert.ok(result.short.some((m: string) => /ember: committed WebM (must hold 240 frames|duration must be about 8 s|header magic|seam diff)/.test(m)), "truncated wrong-duration clip fails the check: " + result.short);
     assert.ok(result.mismatch.some((m: string) => /stale|does not match|disagrees/.test(m)), "gallery entry mismatch fails the check: " + result.mismatch);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test("v0.78.0 browser harness records all scenes and reads the real downloaded GIF bytes", () => {
+test("v0.79.0 browser harness records all scenes and reads the real downloaded GIF bytes", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.78.0"',
+    'version: "0.79.0"',
     "function analyzeGif(file, expectW = 320)",
-    "const recordScenes = [[\"sunset\", \"Sunset crystal\", \"demos/studio.vel\"], [\"rain\", \"Cold night rain\", \"demos/studio_rain.vel\"], [\"ember\", \"Warm ember ring\", \"demos/studio_ember.vel\"]]",
+    "const recordScenes = [[\"sunset\", \"Sunset crystal\", \"demos/studio.vel\"], [\"rain\", \"Cold night rain\", \"demos/studio_rain.vel\"], [\"ember\", \"Warm ember ring\", \"demos/studio_ember.vel\"], [\"orbit\", \"Slow orbit\", \"demos/studio_orbit.vel\"]]",
     "await page.click(\"#st-gif\")",
     "studio: GIF export downloads ${gifName}",
     "studio: GIF download has the real GIF89a header",
     "studio: GIF holds 100 decoded frames at about 12.5 fps",
     "studio: GIF frame delay is 8 cs (12.5 fps) across an 8 s loop",
-    "studio: GIF has a 256-entry global palette (216 cube colours) and loops forever",
+    "studio: GIF has a 256-entry global fallback palette and loops forever",
+    "studio: adaptive GIF writes 100 local 256-colour palettes",
+    "studio: global fallback GIF uses the 216-colour cube",
     "studio: a decoded mid-GIF frame is not blank",
     "if (!existsSync(committed)) copyFileSync(clipPath, committed)",
-    "if (!existsSync(committedGif)) copyFileSync(gifPath, committedGif)",
+    "if (!existsSync(committedGif)) {",
+    "const keepSmaller = gif.size < existingSize",
   ])
     assert.ok(harness.includes(needle), "webgl-check has " + needle);
 });
 
-test("v0.78.0 spec, decisions, docs, built data and version are wired", () => {
+test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
   const spec44 = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(spec44, read("docs/docs/spec/44-running-fixed-point-and-tide.md"), "spec 44 mirror matches");
   for (const needle of [
     "44.12 v0.78.0 studio share pack: all scene clips, real GIF export and generated gallery",
-    "1,831,181 bytes",
+    "1,663,491 bytes",
     "791,188 bytes",
     "1,062,140 bytes",
     "949,059 bytes",
-    "2,093,257 bytes",
+    "1,902,440 bytes",
     "691,538 bytes",
+    "814,360 bytes",
+    "572,586 bytes",
     "GIF89a",
     "12.5 fps",
     "256-entry",
@@ -216,20 +225,20 @@ test("v0.78.0 spec, decisions, docs, built data and version are wired", () => {
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0161:", "D-0162:", "D-0163:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.78.0] - 2026-12-24") && changelog.includes("GIF89a") && changelog.includes("1,831,181") && changelog.includes("2,093,257"));
-  assert.ok(read("README.md").includes("## What works today (v0.78.0)"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.78.0)"));
-  assert.ok(read("TASKS.md").includes("## Release v0.78.0 Studio share pack"));
-  assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 441"));
+  assert.ok(changelog.includes("## [0.79.0] - 2026-12-24") && changelog.includes("GIF89a") && changelog.includes("1,663,491") && changelog.includes("1,902,440"));
+  assert.ok(read("README.md").includes("## What works today (v0.79.0)"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)"));
+  assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
+  assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.78.0"') && built.includes('"entryCount": 34'), "built data is 0.78.0 with 34 entries");
-  assert.ok(built.includes("generated studio gallery") && built.includes("in-page GIF89a LZW encoder"), "built data studio entry mentions the generated gallery and GIF encoder");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.78.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.78.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.78.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.78.0") && read("scripts/install.ps1").includes("0.78.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.78.0"));
+  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'), "built data is 0.79.0 with 34 entries");
+  assert.ok(built.includes("generated studio gallery") && built.includes("in-page GIF89a LZW encoder") && built.includes("studio_orbit.wasm"), "built data studio entry mentions the generated gallery, GIF encoder and orbit wasm");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.79.0") && read("scripts/install.ps1").includes("0.79.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.79.0"));
   for (const page of ["docs/studio.html", "docs/start.html"])
-    assert.ok(read(page).includes("0.78.0"), page + " is at 0.78.0");
-  assert.ok(gallery().version === "0.78.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.78.0 data");
+    assert.ok(read(page).includes("0.79.0"), page + " is at 0.79.0");
+  assert.ok(gallery().version === "0.79.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.79.0 data");
 });

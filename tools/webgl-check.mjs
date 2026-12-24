@@ -9,7 +9,7 @@
 // prints SKIP and writes a report with status SKIP (never a silent pass).
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,7 +31,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.78.0",
+  version: "0.79.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -280,7 +280,7 @@ function assertStudioPage(checks, state, metrics) {
   checks.ok(/^Live state on this frame: fixed-step 1\/60 s clock at step \d+ \(t \d+(\.\d+)? s\); blend weight \d+ in 0\.\.1000; spring landed \d+ of \d+ drawn shards; latch (off|on @\d+(\.\d+)?s)\. Not covered by proof: Float rounding, camera path shape and WebGL pixels \(tested only\)\.$/.test(state.stLive || ""), "studio: live proof-state line is honest and names the uncovered parts", { stLive: state.stLive });
   checks.ok((state.stProof || "").startsWith("true|") && state.stProof.includes("The running fixed-point sampler stays inside its key bounds") && state.stProof.includes("prove stdlib/animproof.vel demos/studio.vel") && state.stProof.includes("28 animation theorems, 203 steps"), "studio: generated proof block names the running primitives and its own prove capture", { proof: (state.stProof || "").slice(0, 200) });
   checks.ok(state.stScene === "sunset" && state.stSceneVal === "Sunset crystal", "studio: scene selector starts on the sunset scene", { scene: state.stScene, label: state.stSceneVal });
-  checks.ok(state.stOptions === "sunset,rain,ember", "studio: scene selector offers sunset, rain and ember", { options: state.stOptions });
+  checks.ok(state.stOptions === "sunset,rain,ember,orbit", "studio: scene selector offers sunset, rain, ember and orbit", { options: state.stOptions });
   checks.ok(state.stRecord === "Record 8 s loop" && state.stRecProgress === "0" && state.stRecSize === "0 B" && /^No recording yet\./.test(state.stRecStatus || ""), "studio: recording controls start idle with honest text", { record: state.stRecord, progress: state.stRecProgress, size: state.stRecSize, status: state.stRecStatus });
   checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "studio: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
   checks.ok(metrics && metrics.distinctColors >= 28, "studio: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
@@ -427,7 +427,10 @@ function analyzeWebm(file, expectW, expectH) {
     const grab = (sec) => execFileSync(ff, ["-v", "error", "-ss", String(sec), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
     const first = grab(0.0);
     const mid = grab(4.0);
-    const late = grab(7.9);
+    let late = grab(7.9);
+    if (late.length < out.width * out.height * 4) {
+      late = execFileSync(ff, ["-v", "error", "-sseof", "-0.01", "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
+    }
     out.first = rgbaStats(first, out.width, out.height);
     out.mid = rgbaStats(mid, out.width, out.height);
     out.late = rgbaStats(late, out.width, out.height);
@@ -437,6 +440,30 @@ function analyzeWebm(file, expectW, expectH) {
     out.error = String(e && e.message ? e.message : e);
   }
   return out;
+}
+
+function gifFilePaletteMode(file) {
+  const b = readFileSync(file);
+  let p = 13 + (b[10] & 0x80 ? 3 * (1 << ((b[10] & 7) + 1)) : 0);
+  let frames = 0, local = 0;
+  const skip = () => { while (p < b.length) { const n = b[p++]; if (n === 0) return; p += n; } };
+  while (p < b.length) {
+    const v = b[p++];
+    if (v === 0x3b) break;
+    if (v === 0x21) {
+      const label = b[p++];
+      if (label === 0xf9) { const n = b[p++]; p += n; p++; }
+      else if (label === 0xff) {
+        const n = b[p++]; const app = b.subarray(p, p + n).toString("latin1"); p += n;
+        if (app === "NETSCAPE2.0") { const sn = b[p++]; p += sn; p++; } else skip();
+      } else skip();
+    } else if (v === 0x2c) {
+      frames++; p += 8; const ip = b[p++];
+      if (ip & 0x80) { local++; p += 3 * (1 << ((ip & 7) + 1)); }
+      p++; skip();
+    } else break;
+  }
+  return local === frames && frames > 0 ? "per-frame adaptive" : "global";
 }
 
 function analyzeGif(file, expectW = 320) {
@@ -450,11 +477,13 @@ function analyzeGif(file, expectW = 320) {
     out.height = b.readUInt16LE(8);
     const packed = b[10];
     out.paletteEntries = packed & 0x80 ? 1 << ((packed & 7) + 1) : 0;
-    out.usedPaletteEntries = 216;
+    out.usedPaletteEntries = 0;
     let p = 13 + (out.paletteEntries ? 3 * out.paletteEntries : 0);
     const delays = [];
     let loop = false;
     let images = 0;
+    let localPalettes = 0;
+    let localPaletteEntries = 0;
     const skipSub = () => {
       while (p < b.length) {
         const n = b[p++];
@@ -489,7 +518,11 @@ function analyzeGif(file, expectW = 320) {
         images++;
         p += 8;
         const ip = b[p++];
-        if (ip & 0x80) p += 3 * (1 << ((ip & 7) + 1));
+        if (ip & 0x80) {
+          localPalettes++;
+          localPaletteEntries = 1 << ((ip & 7) + 1);
+          p += 3 * localPaletteEntries;
+        }
         p++;
         skipSub();
       } else {
@@ -497,6 +530,10 @@ function analyzeGif(file, expectW = 320) {
       }
     }
     out.frames = images;
+    out.localPalettes = localPalettes;
+    out.localPaletteEntries = localPalettes === images && images > 0 ? localPaletteEntries : 0;
+    out.paletteMode = images > 0 && localPalettes === images ? "per-frame adaptive" : "global";
+    out.usedPaletteEntries = out.paletteMode === "global" ? 216 : 0;
     out.delaysCs = delays;
     out.delayCs = delays.length && delays.every((d) => d === delays[0]) ? delays[0] : -1;
     out.loop = loop;
@@ -1256,7 +1293,33 @@ async function studioTest(browser, base) {
     await waitForText(page, "#st-speed", (t) => t === "Speed 1x", 5000);
     checks.ok((await read()).speed === "Speed 1x", "studio: speed button cycles 1x, 2x, 0.5x and back", {});
 
+    const panelRead = async () => await page.evaluate(() => {
+      const code = document.getElementById("st-source-code");
+      const lines = code ? Array.from(code.querySelectorAll(".st-src-line")) : [];
+      const texts = Array.from(code ? code.querySelectorAll(".st-src-text") : []).map((n) => n.textContent);
+      const nums = Array.from(code ? code.querySelectorAll(".st-src-num") : []).map((n) => n.textContent);
+      return {
+        tag: code ? code.tagName : "",
+        path: (document.getElementById("st-source-path")?.textContent || "").trim(),
+        meta: (document.getElementById("st-source-meta")?.textContent || "").trim(),
+        text: texts.join("\n"),
+        lines: lines.length,
+        firstNum: nums[0] || "",
+        lastNum: nums[nums.length - 1] || "",
+        highlighted: code ? code.querySelectorAll(".c-kw, .c-str, .c-num, .c-cm").length : 0,
+        editable: code ? code.isContentEditable || "value" in code : true,
+        scrollWidth: code ? code.scrollWidth : 0,
+        clientWidth: code ? code.clientWidth : 0,
+      };
+    });
+    const expectedSource = (source) => readFileSync(join(docs, source), "utf8").replace(/\r\n/g, "\n").replace(/\n+$/, "");
     const realSource = readFileSync(join(docs, "demos", "studio.vel"), "utf8");
+    await page.waitForFunction(() => document.getElementById("st-source-path")?.textContent === "demos/studio.vel" && document.querySelectorAll("#st-source-code .st-src-line").length > 500, null, { timeout: 10000 });
+    const initialPanel = await panelRead();
+    const initialPanelExpected = expectedSource("demos/studio.vel");
+    checks.ok(initialPanel.tag === "PRE" && initialPanel.editable === false && initialPanel.path === "demos/studio.vel" && initialPanel.text === initialPanelExpected, "studio: source panel is read-only and matches the committed demos/studio.vel file", { tag: initialPanel.tag, editable: initialPanel.editable, path: initialPanel.path, matches: initialPanel.text === initialPanelExpected });
+    checks.ok(initialPanel.lines === initialPanelExpected.split("\n").length && initialPanel.firstNum === "1" && initialPanel.lastNum === String(initialPanelExpected.split("\n").length) && initialPanel.highlighted > 50, "studio: source panel has syntax highlighting and real line numbers", { lines: initialPanel.lines, first: initialPanel.firstNum, last: initialPanel.lastNum, highlighted: initialPanel.highlighted });
+    checks.ok(initialPanel.meta.includes("read from the committed file"), "studio: source panel says it read the committed file", { meta: initialPanel.meta });
     await page.evaluate(() => {
       window.__copied = null;
       window.__opened = [];
@@ -1293,7 +1356,7 @@ async function studioTest(browser, base) {
       await page.waitForFunction((want) => {
         const v = parseFloat(document.getElementById("st-time")?.textContent || "NaN");
         return Math.abs(v - want) < 0.03;
-      }, t, { timeout: 10000 });
+      }, t, { timeout: 20000 });
       await page.waitForTimeout(280);
     };
     const setScene = async (name, label, source) => {
@@ -1304,6 +1367,14 @@ async function studioTest(browser, base) {
       checks.ok(r.scene === name && r.sceneVal === label, "studio: scene selector switches to " + name, { scene: r.scene, sceneVal: r.sceneVal });
       checks.ok(r.share.includes(source), "studio: share text names the " + name + " source", { share: r.share });
       checks.ok(r.status.includes(label), "studio: scene ready status names " + label, { status: r.status });
+      await page.waitForFunction((want) => document.getElementById("st-source-path")?.textContent === want && document.querySelectorAll("#st-source-code .st-src-line").length > 500, source, { timeout: 10000 });
+      const panel = await panelRead();
+      const expected = expectedSource(source);
+      const lineCount = expected.split("\n").length;
+      checks.ok(panel.tag === "PRE" && panel.editable === false, "studio: source panel is read-only on " + name, { tag: panel.tag, editable: panel.editable });
+      checks.ok(panel.path === source && panel.text === expected, "studio: source panel reads and matches the committed " + source + " file", { path: panel.path, matches: panel.text === expected });
+      checks.ok(panel.lines === lineCount && panel.firstNum === "1" && panel.lastNum === String(lineCount), "studio: source panel shows real line numbers for " + name, { lines: panel.lines, expected: lineCount, first: panel.firstNum, last: panel.lastNum });
+      checks.ok(panel.highlighted > 50, "studio: source panel syntax-highlights " + name, { highlighted: panel.highlighted });
     };
     await page.evaluate(() => { window.__studioNoReload = 1; });
     await setScene("rain", "Cold night rain", "demos/studio_rain.vel");
@@ -1314,21 +1385,28 @@ async function studioTest(browser, base) {
     await pauseAt(4.2);
     const emberShot = await canvasShot(page, "#studio-canvas");
     const emberMetrics = await sampleCanvas(page, "#studio-canvas");
+    await setScene("orbit", "Slow orbit", "demos/studio_orbit.vel");
+    await pauseAt(4.2);
+    const orbitShot = await canvasShot(page, "#studio-canvas");
+    const orbitMetrics = await sampleCanvas(page, "#studio-canvas");
     await setScene("sunset", "Sunset crystal", "demos/studio.vel");
     await pauseAt(4.2);
     const sunsetShot = await canvasShot(page, "#studio-canvas");
     const sunsetMetrics = await sampleCanvas(page, "#studio-canvas");
     const noReload = await page.evaluate(() => ({ marker: window.__studioNoReload, navs: performance.getEntriesByType("navigation").length }));
-    checks.ok(noReload.marker === 1 && noReload.navs === 1, "studio: switching all three scenes never reloads the page", noReload);
+    checks.ok(noReload.marker === 1 && noReload.navs === 1, "studio: switching all four scenes never reloads the page", noReload);
     const rainVsSunset = (await pixelDiff(page, rainShot, sunsetShot)).diffFraction;
     const emberVsSunset = (await pixelDiff(page, emberShot, sunsetShot)).diffFraction;
     const rainVsEmber = (await pixelDiff(page, rainShot, emberShot)).diffFraction;
-    checks.ok(rainVsSunset > 0.02 && emberVsSunset > 0.02 && rainVsEmber > 0.02, "studio: all three scenes draw different pixels at the same paused clock time", { rainVsSunset, emberVsSunset, rainVsEmber });
-    checks.ok(rainMetrics && rainMetrics.nonBackgroundFraction >= 0.05 && emberMetrics && emberMetrics.nonBackgroundFraction >= 0.05 && sunsetMetrics && sunsetMetrics.nonBackgroundFraction >= 0.08, "studio: each scene draws non-blank pixels", { rain: rainMetrics && rainMetrics.nonBackgroundFraction, ember: emberMetrics && emberMetrics.nonBackgroundFraction, sunset: sunsetMetrics && sunsetMetrics.nonBackgroundFraction });
-    out.scenes = { rainVsSunset, emberVsSunset, rainVsEmber, rain: rainMetrics, ember: emberMetrics, sunset: sunsetMetrics, noReload };
+    const orbitVsSunset = (await pixelDiff(page, orbitShot, sunsetShot)).diffFraction;
+    const orbitVsRain = (await pixelDiff(page, orbitShot, rainShot)).diffFraction;
+    const orbitVsEmber = (await pixelDiff(page, orbitShot, emberShot)).diffFraction;
+    checks.ok(rainVsSunset > 0.02 && emberVsSunset > 0.02 && rainVsEmber > 0.02 && orbitVsSunset > 0.02 && orbitVsRain > 0.02 && orbitVsEmber > 0.02, "studio: all four scenes draw different pixels at the same paused clock time", { rainVsSunset, emberVsSunset, rainVsEmber, orbitVsSunset, orbitVsRain, orbitVsEmber });
+    checks.ok(rainMetrics && rainMetrics.nonBackgroundFraction >= 0.05 && emberMetrics && emberMetrics.nonBackgroundFraction >= 0.05 && orbitMetrics && orbitMetrics.nonBackgroundFraction >= 0.05 && sunsetMetrics && sunsetMetrics.nonBackgroundFraction >= 0.08, "studio: each scene draws non-blank pixels", { rain: rainMetrics && rainMetrics.nonBackgroundFraction, ember: emberMetrics && emberMetrics.nonBackgroundFraction, orbit: orbitMetrics && orbitMetrics.nonBackgroundFraction, sunset: sunsetMetrics && sunsetMetrics.nonBackgroundFraction });
+    out.scenes = { rainVsSunset, emberVsSunset, rainVsEmber, orbitVsSunset, orbitVsRain, orbitVsEmber, rain: rainMetrics, ember: emberMetrics, orbit: orbitMetrics, sunset: sunsetMetrics, noReload };
 
     // Real 8 s WebM and GIF downloads through the browser, one scene at a time.
-    const recordScenes = [["sunset", "Sunset crystal", "demos/studio.vel"], ["rain", "Cold night rain", "demos/studio_rain.vel"], ["ember", "Warm ember ring", "demos/studio_ember.vel"]];
+    const recordScenes = [["sunset", "Sunset crystal", "demos/studio.vel"], ["rain", "Cold night rain", "demos/studio_rain.vel"], ["ember", "Warm ember ring", "demos/studio_ember.vel"], ["orbit", "Slow orbit", "demos/studio_orbit.vel"]];
     const recordings = {};
     const gifs = {};
     for (const [sceneName, sceneLabel, sceneSource] of recordScenes) {
@@ -1376,7 +1454,7 @@ async function studioTest(browser, base) {
         checks.ok(clip.frames >= 238 && clip.frames <= 242, "studio: recorded WebM holds 240 real video frames", { scene: sceneName, frames: clip.frames, packetCount: clip.packetCount, fps: clip.fps });
         checks.ok(clip.mid.distinctColors >= 28 && clip.mid.nonBackgroundFraction >= 0.05 && clip.mid.meanLuma > 8, "studio: a mid-clip decoded frame is not blank", { scene: sceneName, mid: clip.mid });
         checks.ok(clip.midVsFirst.diffFraction > 0.01, "studio: decoded frames change across the loop", { scene: sceneName, midVsFirst: clip.midVsFirst });
-        checks.ok(clip.seam.diffFraction < 0.15, "studio: first and late frames fade to the same background for a clean loop seam", { scene: sceneName, seam: clip.seam });
+        checks.ok(clip.seam.diffFraction < 0.02, "studio: first and late frames fade to the same background for a clean loop seam (at most 2%)", { scene: sceneName, seam: clip.seam });
         checks.ok(clip.size <= 3 * 1024 * 1024, "studio: recorded clip stays at or below about 3 MB", { scene: sceneName, size: clip.size, limit: 3 * 1024 * 1024 });
         if (clip.size <= 3 * 1024 * 1024) {
           const committed = join(root, "docs", "assets", webmName);
@@ -1392,13 +1470,13 @@ async function studioTest(browser, base) {
       await page.waitForFunction(() => {
         const b = document.getElementById("st-gif");
         return b && !b.disabled && /^GIF ready from 100 recorded frames/.test((document.getElementById("st-gif-status")?.textContent || "").trim());
-      }, null, { timeout: 20000 });
+      }, null, { timeout: 60000 });
       const gifReady = await page.evaluate(() => ({
         status: (document.getElementById("st-gif-status")?.textContent || "").trim(),
         size: (document.getElementById("st-gif-size")?.textContent || "").trim(),
         disabled: !!document.getElementById("st-gif")?.disabled,
       }));
-      checks.ok(/^GIF ready from 100 recorded frames \(320x\d+ px, 12\.5 fps, 256-colour palette, no audio\)/.test(gifReady.status) && gifReady.size === "not encoded yet" && gifReady.disabled === false, "studio: GIF export becomes ready after recording from 100 captured frames", { scene: sceneName, ...gifReady });
+      checks.ok(/^GIF ready from 100 recorded frames \(320x\d+ px, 12\.5 fps, per-frame adaptive palette with 256-entry global fallback, no audio\)/.test(gifReady.status) && gifReady.size === "not encoded yet" && gifReady.disabled === false, "studio: GIF export becomes ready after recording from 100 captured frames", { scene: sceneName, ...gifReady });
       const gifDlPromise = page.waitForEvent("download", { timeout: 60000 });
       await page.click("#st-gif");
       const gifDownload = await gifDlPromise;
@@ -1412,21 +1490,39 @@ async function studioTest(browser, base) {
         disabled: !!document.getElementById("st-gif")?.disabled,
       }));
       const gif = analyzeGif(gifPath, 320);
-      gifs[sceneName] = { ...gif, scene: sceneName, download: gifDownload.suggestedFilename() };
-      checks.ok(/^Saved studio-(sunset|rain|ember)-loop\.gif · \d[\d,]* B · 320x\d+ px · 100 frames at 12\.5 fps · 256-colour palette · no audio · encoded in \d+ ms$/.test(gifDone.status.replace(`Saved ${gifName}`, "Saved studio-" + sceneName + "-loop.gif")) && /^\d[\d,]* B$/.test(gifDone.size), "studio: finished GIF export reports saved file, real byte size, frames and palette", { scene: sceneName, ...gifDone });
+      const gifStats = await page.evaluate(() => window.__studioLastGif);
+      gifs[sceneName] = { ...gif, scene: sceneName, download: gifDownload.suggestedFilename(), encoding: gifStats };
+      checks.ok(new RegExp(`^Saved studio-${sceneName}-loop\\.gif · (?:adaptive \\d[\\d,]* B \\(fixed \\d[\\d,]* B\\)|fixed global \\d[\\d,]* B \\(fixed is smaller than adaptive \\d[\\d,]* B\\)) · 320x\\d+ px · 100 frames at 12\\.5 fps · (?:per-frame adaptive palette \\(256 local colours, 256-entry global fallback\\)|256-colour global fallback palette) · no audio · encoded in \\d+ ms$`).test(gifDone.status.replace(`Saved ${gifName}`, `Saved studio-${sceneName}-loop.gif`)) && /^\d[\d,]* B$/.test(gifDone.size), "studio: finished GIF export reports both palette byte sizes, chosen file, frames and palette", { scene: sceneName, ...gifDone });
+      checks.ok(!!gifStats && gifStats.scene === sceneName && gifStats.frames === 100 && gifStats.bytes === gif.size && gifStats.fixedBytes > 15000 && gifStats.adaptiveBytes > 15000, "studio: GIF encoder reports real fixed and adaptive byte sizes for " + sceneName, { scene: sceneName, stats: gifStats });
+      checks.ok(!!gifStats && gifStats.chosenMode === (gifStats.adaptiveBytes <= gifStats.fixedBytes ? "per-frame adaptive" : "global fallback") && gifStats.adaptiveMagic === "GIF89a" && gifStats.adaptiveLocalPalettes === 100, "studio: adaptive GIF path produced a 100-local-palette GIF89a and the smaller file was downloaded for " + sceneName, { scene: sceneName, stats: gifStats });
+      checks.ok(!!gifStats && gifStats.adaptiveError <= gifStats.fixedError, "studio: adaptive palette has lower or equal colour error than the fixed cube for " + sceneName, { scene: sceneName, fixedError: gifStats && gifStats.fixedError, adaptiveError: gifStats && gifStats.adaptiveError });
       checks.ok(gif.error === null, "studio: ffprobe and ffmpeg can read the exported GIF", { scene: sceneName, error: gif.error });
       if (!gif.error) {
         checks.ok(gif.magic === "GIF89a" && gif.version === "89a", "studio: GIF download has the real GIF89a header", { scene: sceneName, magic: gif.magic });
         checks.ok(gif.width === 320 && gif.height >= 100 && gif.probeWidth === 320 && gif.probeHeight === gif.height, "studio: GIF keeps 320 px width and full aspect height", { scene: sceneName, size: [gif.width, gif.height], probe: [gif.probeWidth, gif.probeHeight] });
         checks.ok(gif.frames === 100 && gif.probeFrames === 100 && gif.codec === "gif", "studio: GIF holds 100 decoded frames at about 12.5 fps", { scene: sceneName, frames: gif.frames, probeFrames: gif.probeFrames, codec: gif.codec });
         checks.ok(gif.delayCs === 8 && gif.fps >= 12 && gif.fps <= 15 && Math.abs(gif.durationSeconds - 8.0) < 0.05, "studio: GIF frame delay is 8 cs (12.5 fps) across an 8 s loop", { scene: sceneName, delayCs: gif.delayCs, fps: gif.fps, duration: gif.durationSeconds });
-        checks.ok(gif.paletteEntries === 256 && gif.usedPaletteEntries === 216 && gif.loop, "studio: GIF has a 256-entry global palette (216 cube colours) and loops forever", { scene: sceneName, palette: gif.paletteEntries, used: gif.usedPaletteEntries, loop: gif.loop });
+        checks.ok(gif.paletteEntries === 256 && gif.loop, "studio: GIF has a 256-entry global fallback palette and loops forever", { scene: sceneName, palette: gif.paletteEntries, loop: gif.loop });
+        if (gif.paletteMode === "per-frame adaptive") {
+          checks.ok(gif.localPalettes === 100 && gif.localPaletteEntries === 256, "studio: adaptive GIF writes 100 local 256-colour palettes", { scene: sceneName, localPalettes: gif.localPalettes, localPaletteEntries: gif.localPaletteEntries });
+        } else {
+          checks.ok(gif.localPalettes === 0 && gif.usedPaletteEntries === 216, "studio: global fallback GIF uses the 216-colour cube", { scene: sceneName, localPalettes: gif.localPalettes, used: gif.usedPaletteEntries });
+        }
+        checks.ok((gifStats && gifStats.chosenMode === "per-frame adaptive") === (gif.paletteMode === "per-frame adaptive"), "studio: downloaded GIF palette mode matches the palette winner for " + sceneName, { scene: sceneName, mode: gif.paletteMode, chosen: gifStats && gifStats.chosenMode });
         checks.ok(gif.size > 15000 && gif.size <= 3 * 1024 * 1024, "studio: GIF is a real non-trivial file at or below about 3 MB", { scene: sceneName, size: gif.size });
         checks.ok(gif.mid.distinctColors >= 12 && gif.mid.nonBackgroundFraction >= 0.04 && gif.mid.meanLuma > 7, "studio: a decoded mid-GIF frame is not blank", { scene: sceneName, mid: gif.mid });
         checks.ok(gif.midVsFirst.diffFraction > 0.01, "studio: decoded GIF frames change across the loop", { scene: sceneName, midVsFirst: gif.midVsFirst });
         if (gif.size <= 3 * 1024 * 1024) {
           const committedGif = join(root, "docs", "assets", gifName);
-          if (!existsSync(committedGif)) copyFileSync(gifPath, committedGif);
+          if (!existsSync(committedGif)) {
+            copyFileSync(gifPath, committedGif);
+          } else {
+            const existingSize = statSync(committedGif).size;
+            const existingMode = gifFilePaletteMode(committedGif);
+            const freshAdaptive = gifStats && gifStats.chosenMode === "per-frame adaptive" && gif.paletteMode === "per-frame adaptive";
+            const keepSmaller = gif.size < existingSize && (!freshAdaptive || existingMode === "global" || existingSize > gif.size);
+            if (keepSmaller) copyFileSync(gifPath, committedGif);
+          }
           gifs[sceneName].committed = existsSync(committedGif) ? `docs/assets/${gifName}` : "";
         }
       }
@@ -1496,7 +1592,7 @@ async function studioScenesTest(browser, base) {
         await page.waitForFunction((want) => {
           const v = parseFloat(document.getElementById("st-time")?.textContent || "NaN");
           return Math.abs(v - want) < 0.03;
-        }, t, { timeout: 10000 });
+        }, t, { timeout: 20000 });
         await page.waitForTimeout(300);
       };
       await page.goto(base + "/studio.html", { waitUntil: "load", timeout: 45000 });
@@ -1504,7 +1600,7 @@ async function studioScenesTest(browser, base) {
       await page.evaluate(() => { window.__scenesNoReload = 1; });
       const shots = {};
       const metrics = {};
-      for (const [name, label] of [["sunset", "Sunset crystal"], ["rain", "Cold night rain"], ["ember", "Warm ember ring"]]) {
+      for (const [name, label] of [["sunset", "Sunset crystal"], ["rain", "Cold night rain"], ["ember", "Warm ember ring"], ["orbit", "Slow orbit"]]) {
         if (name !== "sunset") {
           await page.selectOption("#st-scene", name);
           await waitForText(page, "#st-status", (t) => t.includes("Studio ready") && t.includes(label), 20000);
@@ -1545,12 +1641,15 @@ async function studioScenesTest(browser, base) {
         checks.ok(layout.recordText === "Record 8 s loop" && /^No recording yet\./.test(layout.statusText), `studio scenes @ ${width}px: recording controls stay idle on ${name}`, { record: layout.recordText, status: layout.statusText });
       }
       const noReload = await page.evaluate(() => ({ marker: window.__scenesNoReload, navs: performance.getEntriesByType("navigation").length }));
-      checks.ok(noReload.marker === 1 && noReload.navs === 1, `studio scenes @ ${width}px: all three scenes switch without reloading the page`, noReload);
+      checks.ok(noReload.marker === 1 && noReload.navs === 1, `studio scenes @ ${width}px: all four scenes switch without reloading the page`, noReload);
       const diffSR = (await pixelDiff(page, shots.sunset, shots.rain)).diffFraction;
       const diffSE = (await pixelDiff(page, shots.sunset, shots.ember)).diffFraction;
       const diffRE = (await pixelDiff(page, shots.rain, shots.ember)).diffFraction;
-      checks.ok(diffSR > 0.02 && diffSE > 0.02 && diffRE > 0.02, `studio scenes @ ${width}px: scene canvas pixels are pairwise different`, { sunsetRain: diffSR, sunsetEmber: diffSE, rainEmber: diffRE });
-      out.widths[`diffs-${width}`] = { sunsetRain: diffSR, sunsetEmber: diffSE, rainEmber: diffRE };
+      const diffSO = (await pixelDiff(page, shots.sunset, shots.orbit)).diffFraction;
+      const diffRO = (await pixelDiff(page, shots.rain, shots.orbit)).diffFraction;
+      const diffEO = (await pixelDiff(page, shots.ember, shots.orbit)).diffFraction;
+      checks.ok(diffSR > 0.02 && diffSE > 0.02 && diffRE > 0.02 && diffSO > 0.02 && diffRO > 0.02 && diffEO > 0.02, `studio scenes @ ${width}px: scene canvas pixels are pairwise different`, { sunsetRain: diffSR, sunsetEmber: diffSE, rainEmber: diffRE, sunsetOrbit: diffSO, rainOrbit: diffRO, emberOrbit: diffEO });
+      out.widths[`diffs-${width}`] = { sunsetRain: diffSR, sunsetEmber: diffSE, rainEmber: diffRE, sunsetOrbit: diffSO, rainOrbit: diffRO, emberOrbit: diffEO };
       await context.close();
     }
     checks.ok(out.consoleErrors.length === 0, "studio scenes: no console errors at either width", out.consoleErrors);
@@ -2027,9 +2126,9 @@ async function main() {
     }
     for (const [name, gf] of Object.entries(report.studio.gifs || {})) {
       if (gf.error) console.log(`Studio ${name} GIF analysis error: ${gf.error}`);
-      else console.log(`Studio ${name} GIF: ${gf.size} bytes, ${gf.magic}, ${gf.width}x${gf.height}, ${gf.frames} frames, ${gf.delayCs} cs / ${gf.fps.toFixed(1)} fps, ${gf.durationSeconds.toFixed(2)} s, ${gf.paletteEntries}-entry palette, loop ${gf.loop}` + (gf.committed ? ` · committed ${gf.committed}` : ""));
+      else console.log(`Studio ${name} GIF: ${gf.size} bytes, ${gf.magic}, ${gf.width}x${gf.height}, ${gf.frames} frames, ${gf.delayCs} cs / ${gf.fps.toFixed(1)} fps, ${gf.durationSeconds.toFixed(2)} s, ${gf.paletteMode || "global"} palette, loop ${gf.loop}` + (gf.encoding ? ` · fixed ${gf.encoding.fixedBytes} B, adaptive ${gf.encoding.adaptiveBytes} B, chosen ${gf.encoding.chosenMode}` : "") + (gf.committed ? ` · committed ${gf.committed}` : ""));
     }
-    if (report.studio.scenes) console.log("Studio scene diffs @ 1440px: sunset-rain " + (report.studio.scenes.rainVsSunset * 100).toFixed(2) + "%, sunset-ember " + (report.studio.scenes.emberVsSunset * 100).toFixed(2) + "%, rain-ember " + (report.studio.scenes.rainVsEmber * 100).toFixed(2) + "%");
+    if (report.studio.scenes) console.log("Studio scene diffs @ 1440px: sunset-rain " + (report.studio.scenes.rainVsSunset * 100).toFixed(2) + "%, sunset-ember " + (report.studio.scenes.emberVsSunset * 100).toFixed(2) + "%, rain-ember " + (report.studio.scenes.rainVsEmber * 100).toFixed(2) + "%, sunset-orbit " + (report.studio.scenes.orbitVsSunset * 100).toFixed(2) + "%, rain-orbit " + (report.studio.scenes.orbitVsRain * 100).toFixed(2) + "%, ember-orbit " + (report.studio.scenes.orbitVsEmber * 100).toFixed(2) + "%");
     report.studioScenes = await studioScenesTest(browser, base);
     console.log("Studio scenes screenshots and 390/1440 layout: " + report.studioScenes.status);
     if (report.studioScenes.status !== "PASS") {

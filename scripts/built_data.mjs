@@ -411,9 +411,9 @@ export function buildBuiltData(root = defaultRoot) {
       name: "Animation studio",
       kind: "Live workbench",
       description:
-        "An animation studio built entirely in Velith with three real scenes, each compiled to Wasm from its own source: sunset crystal (demos/studio.vel), cold night rain (demos/studio_rain.vel) and warm ember ring (demos/studio_ember.vel), switchable without reloading the page. A fixed-step 1/60 s clock advances a spring cascade of up to 2,400 additive point-sprite shards; play, pause, speed, scrub, two camera path keys, colour and glow knobs and a shard count all flow into the Wasm program and change the scene every frame. The colour knob drives the proved fixed-point blend weight used for the palette and camera lift, the Bezier fly-through bends with the camera keys, and a one-shot latch ignites the core at 1.8 s. The Record 8 s loop button captures 240 fixed-step frames at 30 fps through canvas.captureStream(0), requestFrame and MediaRecorder into a real WebM download at full canvas resolution with no watermark, progress, real file size and a clear error when the browser cannot record. It packs 6-float vertices (stride 24) from 11 static bases, calls six global trig functions per frame, uses one packed upload and one gl.POINTS draw, keeps full CSS resolution with an adaptive draw budget down to a 60% floor of 1,440, shows a live proof-state line, a generated proof block with its own velith prove capture, and buttons to copy the Velith source or open the running animation in the playground.",
-      sources: ["demos/studio.vel", "demos/studio_rain.vel", "demos/studio_ember.vel", "stdlib/timeline.vel", "stdlib/animproof.vel", "stdlib/mat4.vel"],
-      compilations: [wasmArtifact("studio"), wasmArtifact("studio_rain"), wasmArtifact("studio_ember")],
+        "An animation studio built entirely in Velith with four real scenes, each compiled to Wasm from its own source: sunset crystal (demos/studio.vel), cold night rain (demos/studio_rain.vel), warm ember ring (demos/studio_ember.vel) and slow orbit (demos/studio_orbit.vel), switchable without reloading the page. A read-only source panel fetches the committed .vel file for the selected scene and shows line numbers, syntax highlighting, a Copy button and an Edit in the playground link with run=1. A fixed-step 1/60 s clock advances a spring cascade of up to 2,400 additive point-sprite shards; play, pause, speed, scrub, two camera path keys, colour and glow knobs and a shard count all flow into the Wasm program and change the scene every frame. The colour knob drives the proved fixed-point blend weight used for the palette and camera lift, the Bezier fly-through bends with the camera keys, and a one-shot latch ignites the core at 1.8 s. The Record 8 s loop button captures 240 fixed-step frames at 30 fps through canvas.captureStream(0), requestFrame and MediaRecorder into a real WebM download at full canvas resolution with no watermark, progress, real file size and a clear error when the browser cannot record. It packs 6-float vertices (stride 24) from 11 static bases, calls six global trig functions per frame, uses one packed upload and one gl.POINTS draw, keeps full CSS resolution with an adaptive draw budget down to a 60% floor of 1,440, shows a live proof-state line, a generated proof block with its own velith prove capture, exports real GIFs with per-frame median-cut adaptive palettes and a global fallback (downloading the smaller file per scene and reporting both byte sizes), and publishes a checked share pack gallery.",
+      sources: ["demos/studio.vel", "demos/studio_rain.vel", "demos/studio_ember.vel", "demos/studio_orbit.vel", "stdlib/timeline.vel", "stdlib/animproof.vel", "stdlib/mat4.vel"],
+      compilations: [wasmArtifact("studio"), wasmArtifact("studio_rain"), wasmArtifact("studio_ember"), wasmArtifact("studio_orbit")],
       features: [
         "built entirely in Velith",
         "up to 2,400 additive point-sprite shards",
@@ -423,10 +423,12 @@ export function buildBuiltData(root = defaultRoot) {
         "stateful EventLatch spark at 1.8 s",
         "colour blend weight from the proved fixed-point sampler",
         "glow knob and live shard count",
-        "three real Velith scenes switchable without a page reload",
+        "four real Velith scenes switchable without a page reload",
         "8 s 30 fps WebM recording with progress, real file size and unsupported-browser error",
-        "in-page GIF89a LZW encoder exporting 320 px 12.5 fps animated GIFs from recorded frames",
-        "committed WebM and GIF clips per scene with byte sizes shown before download",
+        "in-page GIF89a LZW encoder with per-frame median-cut adaptive palettes, 256-entry global fallback and smaller-file selection at 320 px 12.5 fps",
+        "committed WebM and GIF clips per scene with byte sizes, seam checks and gallery entries",
+        "read-only highlighted scene source panel with line numbers, Copy and Edit in the playground",
+        "new slow camera orbit scene showing depth and parallax a still frame cannot show",
         "generated studio gallery with stills, sources, wasm sizes and clip facts read from files",
         "copy Velith source and open in playground",
         "adaptive draw budget with 60% floor and full-resolution backing store",
@@ -435,7 +437,7 @@ export function buildBuiltData(root = defaultRoot) {
       ],
       live: { href: "studio.html", label: "Open the animation studio" },
       proves:
-        "Velith can run a usable, shareable animation workbench in the browser whose visible palette, camera lift, clock, springs, camera Bezier path and latch are computed by the same std::timeline primitives whose integer models carry machine-checked theorems. The page records real WebM loops for all three scenes, exports real animated GIFs with its own in-page LZW encoder, and publishes a generated share pack gallery whose clip sizes, frame counts and durations are checked against the committed files. tools/webgl-check.mjs checks real pixels, every control, both downloads, the proof block, the live proof state, the sharpness floor, the 60% draw floor, the 50 fps rAF guard and layout at 1440 and 390 px in headless Chromium on SwiftShader.",
+        "Velith can run a usable, shareable animation workbench in the browser whose visible palette, camera lift, clock, springs, camera Bezier path and latch are computed by the same std::timeline primitives whose integer models carry machine-checked theorems. The page records real WebM loops for all four scenes, reads each real .vel source into a read-only highlighted panel, exports real animated GIFs with per-frame adaptive palettes or the smaller global fallback, and publishes a generated share pack gallery whose clip sizes, frame counts, durations and 2% seam limit are checked against the committed files. tools/webgl-check.mjs checks real pixels, every control, both downloads, the proof block, the live proof state, the sharpness floor, the 60% draw floor, the 50 fps rAF guard and layout at 1440 and 390 px in headless Chromium on SwiftShader.",
     },
     {
       id: "wordfreq",

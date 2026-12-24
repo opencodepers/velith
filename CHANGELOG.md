@@ -7,6 +7,31 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-24
+
+Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a readable source panel and a fourth orbit scene.
+
+### Added
+
+- **Fourth real scene, slow orbit.** `demos/studio_orbit.vel` (807 lines, 30,827 bytes) compiles to its own `docs/demos/studio_orbit.wasm` (112,441 bytes) and its source copy `docs/demos/studio_orbit.vel`. The camera makes one slow circular orbit `orbit_ang = tc * 0.785398 + blend_f * 1.10` around a lit cyan cluster, so depth, parallax and motion show in the clip while a single still frame hides them. It uses the same fixed-step clock, spring cascade, fixed-point blend weight, latch and recorder path as the other scenes, and has committed stills at 1440 and 390 px plus `docs/assets/studio-orbit-loop.webm` (814,360 bytes, VP9, 615x380, 238 frames, 7.94 s, 0.00% seam) and `docs/assets/studio-orbit-loop.gif` (572,586 bytes, GIF89a, 320x198, 100 frames, 8 cs / 12.5 fps, 8.00 s, global fallback palette, loop).
+- **Read-only source panel on `docs/studio.html`.** The panel fetches the committed scene file (`demos/studio.vel`, `demos/studio_rain.vel`, `demos/studio_ember.vel` or `demos/studio_orbit.vel`) at runtime with `fetch(path)`, shows real line numbers, highlights each line with `Velith.highlightVelith`, and is a read-only `<pre>` with no editable field. It has **Copy** (copies the fetched source) and **Edit in the playground** (`playground.html?source=<base64url>&run=1` with the full scene source and `run=1`). `scripts/studio_gallery_data.mjs` fails when a served `docs/demos/*.vel` copy differs from its root `demos/*.vel` file, when the panel markup or fetch wiring is missing, or when `.vel` text is pasted into the page; the harness compares the rendered panel text line by line against each committed file.
+- **Per-frame adaptive GIF palettes with global fallback.** `docs/studio.html` builds a per-frame palette by median cut over 4-bit RGB bins (up to 256 local colours), writes 100 local colour tables, and keeps the 256-entry global 6x6x6 cube fallback in the file header. **Export GIF** encodes the frames both ways, compares real byte sizes, downloads the smaller file for that scene and reports both sizes plus the palette mode in the page and on `window.__studioLastGif`. Measured fixed vs adaptive bytes: sunset 949,059 vs 1,649,872 (global fallback kept), rain 1,902,440 vs 3,042,936 (global kept), ember 691,538 vs 1,193,096 (global kept), orbit 572,586 vs 934,055 (global kept); adaptive colour error is lower or equal on every scene, but the adaptive files are larger because they keep up to 256 per-frame colours and local tables. The committed smaller files are kept per scene.
+
+### Changed
+
+- **Rain clip re-recorded with the current source.** `docs/assets/studio-rain-loop.webm` is now 1,663,491 bytes, VP9, 615x380, 239 frames, 7.94 s by packet times, seam 0.00% (was 1,831,181 bytes, 240 frames, 8.00 s, 4.30% seam from before the 7.25 s fade change). The matching committed GIF `docs/assets/studio-rain-loop.gif` is now 1,902,440 bytes (was 2,093,257 bytes), same 320x198, 100 frames, 8 cs / 12.5 fps, global fallback palette.
+- **All clip checks enforce the 2% seam limit.** `scripts/studio_gallery_data.mjs` exports `SEAM_LIMIT = 0.02`; `scripts/check_studio_pack.mjs` fails if any committed clip's measured seam is above 2% (`measureWebmSeam` compares the first frame with the frame at 7.9 s, or the last frame for a shorter clip). The harness seam check is tightened from 15% to 2%. `tools/webgl-check.mjs` checks source panel text, line numbers and highlighting for each scene, records the orbit scene, validates adaptive GIF output, keeps the smaller file per scene and updates a committed clip only when the new chosen file is smaller.
+- **Gallery, built data and docs.** `docs/studio-gallery.html` shows four scenes, seam percentages and palette modes; generated data lists four WebM clips and four GIFs (151 pack checks). Built data has 34 entries at 0.79.0 with the orbit source and wasm. Spec 44.13 and 42.19 plus mirrors, DECISIONS D-0166 to D-0169, README, PROGRESS, TASKS, version 0.79.0 and `compiler/tests/v079.test.ts` (5 new tests, 446 Node tests total) are wired.
+
+### Measured
+
+- **Headless Chromium + SwiftShader, deviceScaleFactor 1, harness PASS (studio 231 checks, 8 scene/GIF downloads):** committed clips: sunset WebM 1,062,140 B (240 frames, 8.00 s, seam 0.12%), rain 1,663,491 B (239 frames, 7.94 s, seam 0.00%), ember 791,188 B (240 frames, 8.00 s, seam 0.00%), orbit 814,360 B (238 frames, 7.94 s, seam 0.00%). Committed GIFs: 949,059 / 1,902,440 / 691,538 / 572,586 B, all GIF89a, 320x198, 100 frames, 8 cs / 12.5 fps, 8.00 s, loop, global fallback palette. Scene diffs at 1440 px: sunset-rain 98.99%, sunset-ember 99.45%, rain-ember 95.58%, sunset-orbit 98.84%, rain-orbit 89.41%, ember-orbit 74.01%. Source panel lines: sunset 820, rain 803, ember 808, orbit 807; all rendered panel texts match their committed `.vel` files. Studio page 16.67 ms / 60 fps rAF at 1440 and 390 px. `check_studio_pack.mjs`: 151 checks. Software renderer numbers on one machine, not hardware GPU speed.
+- **Gate:** node --test 446 tests, tsc, fmt, lint, check_site, check_demos, webgl-check, prove/explain, all script suites, and full `npm test` twice green. dkim 143 checks, hardening 72 checks.
+
+### Limits
+
+- All four adaptive palettes are larger than the fixed global fallback, so the committed GIFs and downloaded files keep the global 256-entry fallback palette; the adaptive path is real and checked but does not win on size. No audio, no MP4, no server-side encoding. Seam is measured at 7.9 s or the last frame, not every frame pair. Hardware GPU speed, macOS and a real phone are unverified.
+
 ## [0.78.2] - 2026-12-24
 
 Documentation-site release: one hot-pink accent, staged black showcases, a real
@@ -53,7 +78,6 @@ Documentation-site release: the public front page becomes "Beyond the Syntax".
 ### Measured
 
 - Hero at 1440 px in the streamed preview browser: the live Three.js canvas reveals on the first frame, settles from pixel ratio 1 to 0.55 within about 7 s, then animates at about 21 fps (the same browser reaches 60 fps once the canvas is hidden, so the cap is its canvas compositing path). The hero shades with Phong reflections from a six-face canvas cube map and no PBR pass; a hardware-GPU 60 fps measure was not available here. Playground: `examples/playground/errors.vel` compiled in 23 ms and ran in 1 ms at 5 lines / 7,226 B Wasm; `examples/hello.vel` compiled in 12 ms and printed `Hello, Velith!`.
-
 ## [0.78.0] - 2026-12-24
 
 The studio share pack: every scene clip, real GIF export and a generated gallery.

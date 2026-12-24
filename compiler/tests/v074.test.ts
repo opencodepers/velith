@@ -33,7 +33,7 @@ function runExplain(args: string[]) {
   });
 }
 
-test("v0.78.0 running fixed-point proofs are checked and the old proofs stay green", () => {
+test("v0.79.0 running fixed-point proofs are checked and the old proofs stay green", () => {
   const anim = provePaths([join(root, "stdlib/animproof.vel")]);
   assert.equal(anim.theorems.length, 28);
   assert.equal(anim.totalSteps, 203);
@@ -97,7 +97,7 @@ test("v0.78.0 running fixed-point proofs are checked and the old proofs stay gre
   );
 });
 
-test("v0.78.0 false fixed-point bound is rejected by the existing kernel", () => {
+test("v0.79.0 false fixed-point bound is rejected by the existing kernel", () => {
   const dir = mkdtempSync(join(tmpdir(), "velith-v074-"));
   try {
     const file = join(dir, "bad_fixed.vel");
@@ -123,7 +123,7 @@ test("v0.78.0 false fixed-point bound is rejected by the existing kernel", () =>
   }
 });
 
-test("v0.78.0 real fixed-point wrappers clamp and sample correctly on C and Wasm", () => {
+test("v0.79.0 real fixed-point wrappers clamp and sample correctly on C and Wasm", () => {
   const bridge = `import std::animproof as ap
 import std::timeline as tl
 
@@ -167,7 +167,7 @@ fn main() {
   assert.deepEqual(wasm.output.join("\n"), "fixed bridge ok\n0\n300");
 });
 
-test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are present", () => {
+test("v0.79.0 motion fix, tide demo, proof data, docs and release wiring are present", () => {
   // Motion: additive point sprites at full resolution, adaptive floor, honest readout.
   const motion = read("demos/motion.vel");
   for (const needle of [
@@ -200,7 +200,7 @@ test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are pre
     "point sprites",
     "fixed-point",
     'data-proof-block="motion"',
-    "v0.78.0",
+    "v0.79.0",
   ]) {
     assert.ok(motionHtml.includes(needle), "motion.html has " + needle);
   }
@@ -215,7 +215,7 @@ test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are pre
   );
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.78.0"',
+    'version: "0.79.0"',
     "async function fpsGuard",
     "real rAF average holds at least 50 fps",
     "avgMs <= 20.0",
@@ -269,7 +269,7 @@ test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are pre
     "proof-render.js",
     "demos/tide.wasm",
     "What is proven here",
-    "v0.78.0",
+    "v0.79.0",
   ]) {
     assert.ok(tideHtml.includes(needle), "tide.html has " + needle);
   }
@@ -345,10 +345,10 @@ test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are pre
   // Built data entry for tide, index and spec wiring.
   const built = read("docs/built-data.js");
   assert.ok(
-    (built.includes('"version": "0.78.0"') ||
-      built.includes('"version":"0.78.0"')) &&
+    (built.includes('"version": "0.79.0"') ||
+      built.includes('"version":"0.79.0"')) &&
       built.includes('"entryCount": 34'),
-    "built data is 0.78.0 with 34 entries",
+    "built data is 0.79.0 with 34 entries",
   );
   assert.ok(
     built.includes('"id": "tide"') || built.includes('"id":"tide"'),
@@ -360,7 +360,7 @@ test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are pre
   );
   const spec = read("docs/spec/44-running-fixed-point-and-tide.md");
   for (const needle of [
-    "v0.78.0",
+    "v0.79.0",
     "fixed_scalar_num",
     "fixed_weight",
     "fixed_scalar_sample",
@@ -387,14 +387,14 @@ test("v0.78.0 motion fix, tide demo, proof data, docs and release wiring are pre
     assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
   assert.ok(
-    changelog.includes("## [0.78.0] - 2026-12-24") &&
+    changelog.includes("## [0.79.0] - 2026-12-24") &&
       changelog.includes("tide") &&
       changelog.includes("50 fps"),
   );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.78.0"), page + " mentions v0.78.0");
+    assert.ok(read(page).includes("v0.79.0"), page + " mentions v0.79.0");
   }
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.78.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.78.0"'));
-  assert.ok(read("scripts/check_site.mjs").includes('version === "0.78.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
+  assert.ok(read("scripts/check_site.mjs").includes('version === "0.79.0"'));
 });
