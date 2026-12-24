@@ -143,6 +143,8 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   gl_instancing_path: { params: ["Int"], ret: "Int" },
   gl_vertex_attrib_divisor: { params: ["Int", "Int", "Int", "Int", "Int", "Int", "Int"], ret: "Unit" },
   gl_draw_indexed_instanced: { params: ["Int", "Int", "Int", "Int"], ret: "Unit" },
+  gl_draw_points: { params: ["Int", "Int", "Int"], ret: "Unit" },
+  gl_blend_additive: { params: ["Int"], ret: "Unit" },
   gl_delete_buffer: { params: ["Int", "Int"], ret: "Unit" },
   gl_delete_texture: { params: ["Int", "Int"], ret: "Unit" },
   gl_is_context_lost: { params: ["Int"], ret: "Bool" },

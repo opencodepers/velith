@@ -224,3 +224,78 @@ at 390 px, `tide.html` runs at **16.67 ms / 60 fps rAF** drawing 1,401 /
 - The harness checks the WebGL 2 instancing path; the fallback uniform loop is
   implemented but not exercised on the real pages.
 - The proof kernel remains trusted and unchanged (2347 formatted lines).
+
+## 44.7 v0.75 sharpness rule and point-sprite rendering
+
+v0.74 held 60 fps on SwiftShader by shrinking the backing store
+(`data-max-pixels`: motion 30,000, tide 38,000) and lowering the adaptive
+draw floor (800 of 10,000 for motion, 700 of 1,801 for tide). On the live
+tide page at 1440 px the canvas was 615x380 CSS pixels but the backing store
+was only 248x153 (0.4x), and the adaptive budget could drop to 718 of 1,801.
+That is blurry and it is not acceptable.
+
+**Rule (D-0150): never buy frame time by shrinking the canvas.** `web_gl_resize`
+now always sets the backing store to CSS pixels times device pixel ratio. The
+`data-max-pixels` cap was removed from `demos/velith.js`, `docs/velith.js`
+and both demo pages. Both pages display backing-store size and DPR in the HUD
+next to the drawn count and frame time.
+
+**Two-part guard.** `tools/webgl-check.mjs` `fpsGuard` checks real rAF over
+2 s after 1.8 s settle on motion.html and tide.html at 1440 and 390 px:
+sharpness floor (backing width and height >= 0.9x CSS pixels and >= 1x device
+pixel ratio), draw-budget floor (drawn count >= 60% of capacity: 6,000 of
+10,000 for motion, 1,081 of 1,801 for tide), and framerate floor (>= 50 fps
+and <= 20 ms). The page assertions enforce the same sharpness and draw floors.
+A page that meets 60 fps by shrinking pixels or dropping instances fails, and
+the harness prints the reason with backing, CSS, DPR, ratio, drawn and capacity
+numbers.
+
+**Cost measurement and design change (D-0151).** With the pixel cap removed,
+the old instanced quad path could not hold 50 fps at full resolution with the
+required instance count. HUD CPU (pack and upload) measured 0 to 4 ms per frame;
+fill/rasterization of overlapping quads dominated. Both demos now draw one
+additive point sprite per object: one `gl.POINTS` draw call, one 10-float
+vertex record per object, no quad index buffer, no instancing path, no depth
+test, no per-frame sort and no texture. The fragment shader computes a
+procedural diamond glow with cheap multiply/add math, and `gl_PointSize` comes
+from view depth. `web::gl_draw_points` and `web::gl_blend_additive` were added
+to the web host declarations and runtime. This cuts fill because each object
+covers a small soft diamond instead of a large overlapping quad; it keeps the
+rising tide of glowing lanterns and the spiral shard field on the curved
+camera paths.
+
+**Measured on headless Chromium + SwiftShader, deviceScaleFactor 1** (each
+number is fps next to backing store and drawn count):
+
+| page | viewport | backing store | CSS size | drawn | real rAF |
+| --- | --- | --- | --- | --- | --- |
+| motion.html | 390 px | 326x300 px @ 1x | 326x300 | 10,000 / 10,000 | 16.81 ms / 59.5 fps |
+| motion.html | 1440 px | 615x380 px @ 1x | 615x380 | 8,000 / 10,000 | 16.95 ms / 59.0 fps |
+| tide.html | 390 px | 326x300 px @ 1x | 326x300 | 1,801 / 1,801 | 16.67 ms / 60.0 fps |
+| tide.html | 1440 px | 615x380 px @ 1x | 615x380 | 1,801 / 1,801 | 16.67 ms / 60.0 fps |
+
+The adaptive floor remains: motion starts at 10,000 and can cut in 20% steps to
+6,000 (60%); tide starts at 1,801 and can cut to 1,081 (60%); cuts trigger
+only when the smoothed frame time stays above 18.5 ms. Both pages never render
+below CSS resolution at 1x DPR, and the sharpness guard rejects any future
+change that does. On SwiftShader the full-resolution tide scene held 60 fps
+drawing 1,801 of 1,801 lanterns at both widths in the final harness run; motion
+held 59.0 fps at 1440 px (8,000 / 10,000) and 59.5 fps at 390 px (10,000 /
+10,000), both above the 50 fps guard and above the 60% floor. Drawn counts vary
+run to run with the adaptive budget. Real hardware phone GPU speed is still not
+measured.
+
+## 44.8 Honest limits after v0.75
+
+- The guard and all measured numbers are software rendering on one shared VM
+  (headless Chromium + SwiftShader, deviceScaleFactor 1); real phone GPU speed
+  and DPR above 1 are not measured. The runtime now uses the reported device
+  pixel ratio, so a high-DPR phone renders a larger backing store and may draw
+  fewer instances down to the 60% floor; the guard fails if the floor cannot
+  hold 50 fps rather than downscaling.
+- The fixed-point proofs and their Nat-input limits are unchanged: Float
+  conversion, division rounding, negative inputs, Int overflow, WebGL pixels,
+  loop seams and arbitrary fractional splits are tested only or unmeasured.
+- `fpsGuard` numbers vary with machine load; the reported values are from the
+  final clean harness run.
+- The proof kernel remains trusted and unchanged (2347 formatted lines).

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generate docs/proof-data.js from real `velith prove` output (v0.74).
+// Generate docs/proof-data.js from real `velith prove` output (v0.75).
 // Run from the repository root: node scripts/build_proof_data.mjs
 // The demo pages render their "What is proven here" blocks from this data,
 // so the proven/tested split is computed from checker results, not hand typed.

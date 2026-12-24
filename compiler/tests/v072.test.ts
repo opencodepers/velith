@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { runVelith, runVelithWasm } from "./helpers.ts";
 
-const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
+const read = (p: string) =>
+  readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 
 const PROGRAM = `import std::clip as clip
 import std::timeline as tl
@@ -181,7 +182,9 @@ fn main() {
 `;
 
 function parse(output: string[] | string): Record<string, string> {
-  const lines = (Array.isArray(output) ? output : output.trim().split(/\r?\n/)).map((s) => s.trim()).filter(Boolean);
+  const lines = (Array.isArray(output) ? output : output.trim().split(/\r?\n/))
+    .map((s) => s.trim())
+    .filter(Boolean);
   const out: Record<string, string> = {};
   for (const line of lines) {
     const at = line.indexOf("=");
@@ -191,7 +194,12 @@ function parse(output: string[] | string): Record<string, string> {
   return out;
 }
 
-function near(actual: string | undefined, want: number, label: string, tol = 1e-4) {
+function near(
+  actual: string | undefined,
+  want: number,
+  label: string,
+  tol = 1e-4,
+) {
   assert.ok(actual !== undefined, `${label} is printed`);
   const got = Number(actual);
   assert.ok(Number.isFinite(got), `${label} is a number: ${actual}`);
@@ -204,7 +212,11 @@ test("v0.72 clip format parses, writes, round-trips and reports honest line erro
   const wasm = runVelithWasm(PROGRAM, "clip-v072-roundtrip.vel");
   const c = parse(native.stdout);
   const w = parse(wasm.output);
-  assert.deepEqual(w, c, "C and Wasm agree on every clip, blend and latch value");
+  assert.deepEqual(
+    w,
+    c,
+    "C and Wasm agree on every clip, blend and latch value",
+  );
   assert.equal(c["clip.name"], "demo");
   near(c["clip.duration"], 4, "clip.duration");
   near(c["clip.wave.t1"], 5, "clip.wave.t1");
@@ -240,11 +252,23 @@ test("v0.72 clip format parses, writes, round-trips and reports honest line erro
   assert.equal(c["write.has.event"], "true");
   assert.match(c["err.header"] || "", /line 1: expected 'velanim 1'/);
   assert.match(c["err.easing"] || "", /line 4: unknown easing 'Bounce'/);
-  assert.match(c["err.unsorted"] || "", /line 4: scalar 'wave' key times must be non-decreasing/);
+  assert.match(
+    c["err.unsorted"] || "",
+    /line 4: scalar 'wave' key times must be non-decreasing/,
+  );
   assert.match(c["err.duration"] || "", /clip is missing a duration line/);
-  assert.match(c["err.bezier"] || "", /line 4: bezier 'cam' needs 4 control points per segment/);
-  assert.match(c["err.catmull"] || "", /line 4: catmull 'ping' needs the same number of points and times/);
-  assert.match(c["err.event"] || "", /line 4: expected a number for event time/);
+  assert.match(
+    c["err.bezier"] || "",
+    /line 4: bezier 'cam' needs 4 control points per segment/,
+  );
+  assert.match(
+    c["err.catmull"] || "",
+    /line 4: catmull 'ping' needs the same number of points and times/,
+  );
+  assert.match(
+    c["err.event"] || "",
+    /line 4: expected a number for event time/,
+  );
   assert.equal(c["err.ok"], "true");
   near(c["mini.mid"], 5, "mini.mid");
 });
@@ -296,74 +320,244 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
   assert.ok(modules.includes('"clip"'), "clip is a known stdlib module");
   const src = read("stdlib/clip.vel");
   for (const needle of [
-    "struct Clip", "fn parse_clip", "fn write_clip", "fn empty_clip", "fn parse_error",
-    "fn clip_name", "fn clip_duration", "fn clip_scene", "fn clip_events",
-    "scalar <name> <Easing> <LoopMode>", "bezier_path <name> <LoopMode>", "catmull_path <name> <LoopMode>",
+    "struct Clip",
+    "fn parse_clip",
+    "fn write_clip",
+    "fn empty_clip",
+    "fn parse_error",
+    "fn clip_name",
+    "fn clip_duration",
+    "fn clip_scene",
+    "fn clip_events",
+    "scalar <name> <Easing> <LoopMode>",
+    "bezier_path <name> <LoopMode>",
+    "catmull_path <name> <LoopMode>",
   ]) {
     assert.ok(src.includes(needle), `stdlib/clip.vel includes ${needle}`);
   }
   const timeline = read("stdlib/timeline.vel");
   for (const needle of [
-    "fn blend_float", "fn blend_vec3", "fn blend_samples", "fn blend_scene",
-    "struct EventLatch", "fn latch(", "fn latch_is_on", "fn latch_reset", "fn latch_set",
-    "fn latch_update_event", "fn latch_update_loop",
+    "fn blend_float",
+    "fn blend_vec3",
+    "fn blend_samples",
+    "fn blend_scene",
+    "struct EventLatch",
+    "fn latch(",
+    "fn latch_is_on",
+    "fn latch_reset",
+    "fn latch_set",
+    "fn latch_update_event",
+    "fn latch_update_loop",
   ]) {
-    assert.ok(timeline.includes(needle), `stdlib/timeline.vel includes ${needle}`);
+    assert.ok(
+      timeline.includes(needle),
+      `stdlib/timeline.vel includes ${needle}`,
+    );
   }
-  for (const file of ["docs/clips/grid.velanim", "docs/clips/bloom.velanim", "docs/clips/motion_a.velanim", "docs/clips/motion_b.velanim"]) {
-    assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} exists`);
+  for (const file of [
+    "docs/clips/grid.velanim",
+    "docs/clips/bloom.velanim",
+    "docs/clips/motion_a.velanim",
+    "docs/clips/motion_b.velanim",
+  ]) {
+    assert.ok(
+      existsSync(new URL(`../../${file}`, import.meta.url)),
+      `${file} exists`,
+    );
     const clipText = read(file);
-    assert.ok(clipText.startsWith("# Motion clip") || clipText.startsWith("# Grid clip") || clipText.startsWith("# Bloom clip") || clipText.includes("velanim 1"), `${file} has a header`);
-    assert.ok(clipText.includes("velanim 1") && clipText.includes("duration ") && clipText.includes("event "), `${file} is a full clip`);
+    assert.ok(
+      clipText.startsWith("# Motion clip") ||
+        clipText.startsWith("# Grid clip") ||
+        clipText.startsWith("# Bloom clip") ||
+        clipText.includes("velanim 1"),
+      `${file} has a header`,
+    );
+    assert.ok(
+      clipText.includes("velanim 1") &&
+        clipText.includes("duration ") &&
+        clipText.includes("event "),
+      `${file} is a full clip`,
+    );
   }
   const anim = read("demos/anim.vel");
   for (const needle of [
-    "import std::clip as clip", "clip::parse_clip", "clip::parse_error", "clips/grid.velanim", "clips/bloom.velanim",
-    "web::fetch", "tl::blend_scene", "an-blend", "an-blend-val", "pack_instances", "web::gl_upload_floats(ctx, res[5], packed)",
-    "a_center", "a_rot", "a_shape", "web::gl_draw_indexed_instanced", "2400", "10000", "an-step", "an-count",
+    "import std::clip as clip",
+    "clip::parse_clip",
+    "clip::parse_error",
+    "clips/grid.velanim",
+    "clips/bloom.velanim",
+    "web::fetch",
+    "tl::blend_scene",
+    "an-blend",
+    "an-blend-val",
+    "pack_instances",
+    "web::gl_upload_floats(ctx, res[5], packed)",
+    "a_center",
+    "a_rot",
+    "a_shape",
+    "web::gl_draw_indexed_instanced",
+    "2400",
+    "10000",
+    "an-step",
+    "an-count",
   ]) {
     assert.ok(anim.includes(needle), `anim.vel uses ${needle}`);
   }
-  assert.ok(!anim.includes("a_wave\""), "anim.vel no longer binds an a_wave attribute");
-  assert.equal(read("docs/demos/anim.vel"), anim, "docs/demos/anim.vel is a copy of demos/anim.vel");
-  assert.ok(readFileSync(new URL("../../docs/demos/anim.wasm", import.meta.url)).length > 10000, "docs/demos/anim.wasm is built");
+  assert.ok(
+    !anim.includes('a_wave"'),
+    "anim.vel no longer binds an a_wave attribute",
+  );
+  assert.equal(
+    read("docs/demos/anim.vel"),
+    anim,
+    "docs/demos/anim.vel is a copy of demos/anim.vel",
+  );
+  assert.ok(
+    readFileSync(new URL("../../docs/demos/anim.wasm", import.meta.url))
+      .length > 10000,
+    "docs/demos/anim.wasm is built",
+  );
 
   const motion = read("demos/motion.vel");
   for (const needle of [
-    "import std::clip as clip", "clip::parse_clip", "clips/motion_a.velanim", "clips/motion_b.velanim", "web::fetch",
-    "tl::blend_scene", "tl::latch(", "tl::latch_update_loop", "tl::latch_is_on", "tl::latch_reset",
-    "bezier_paths[0]", "catmull_paths[0]", "pack_motion", "web::gl_upload_floats(ctx, res[5], packed)",
-    "a_center", "a_rot", "a_meta", "u_center", "u_rot_a", "u_sinx", "u_meta", "web::gl_draw_indexed_instanced",
-    "10000", "mo-play", "mo-loop", "mo-speed", "mo-reset", "mo-scrub", "mo-blend", "mo-latch-reset", "mo-bench",
-    "mo-ms", "mo-fps", "mo-cpu", "mo-time", "mo-inst", "mo-path", "mo-state", "mo-latch", "mo-values",
+    "import std::clip as clip",
+    "clip::parse_clip",
+    "clips/motion_a.velanim",
+    "clips/motion_b.velanim",
+    "web::fetch",
+    "tl::blend_scene",
+    "tl::latch(",
+    "tl::latch_update_loop",
+    "tl::latch_is_on",
+    "tl::latch_reset",
+    "bezier_paths[0]",
+    "catmull_paths[0]",
+    "pack_motion",
+    "web::gl_upload_floats(ctx, res[5], packed)",
+    "a_center",
+    "a_rot",
+    "a_meta",
+    "gl_PointSize",
+    "gl_PointCoord",
+    "web::gl_draw_points",
+    "web::gl_blend_additive",
+    "res_text",
+    "10000",
+    "mo-play",
+    "mo-loop",
+    "mo-speed",
+    "mo-reset",
+    "mo-scrub",
+    "mo-blend",
+    "mo-latch-reset",
+    "mo-bench",
+    "mo-ms",
+    "mo-fps",
+    "mo-cpu",
+    "mo-time",
+    "mo-inst",
+    "mo-path",
+    "mo-state",
+    "mo-latch",
+    "mo-values",
   ]) {
     assert.ok(motion.includes(needle), `motion.vel uses ${needle}`);
   }
-  assert.equal(read("docs/demos/motion.vel"), motion, "docs/demos/motion.vel is a copy of demos/motion.vel");
-  assert.ok(readFileSync(new URL("../../docs/demos/motion.wasm", import.meta.url)).length > 10000, "docs/demos/motion.wasm is built");
+  assert.equal(
+    read("docs/demos/motion.vel"),
+    motion,
+    "docs/demos/motion.vel is a copy of demos/motion.vel",
+  );
+  assert.ok(
+    readFileSync(new URL("../../docs/demos/motion.wasm", import.meta.url))
+      .length > 10000,
+    "docs/demos/motion.wasm is built",
+  );
 
   const animHtml = read("docs/anim.html");
   for (const needle of [
-    "anim-canvas", "an-blend", "an-blend-val", "Blend 0%", "clips/grid.velanim", "clips/bloom.velanim",
-    "clip::parse_clip", "tl::blend_scene", "tl::latch", "packed", "v0.72", "390", 'class="rail"', "style.css", "primer-theme.js",
+    "anim-canvas",
+    "an-blend",
+    "an-blend-val",
+    "Blend 0%",
+    "clips/grid.velanim",
+    "clips/bloom.velanim",
+    "clip::parse_clip",
+    "tl::blend_scene",
+    "tl::latch",
+    "packed",
+    "v0.72",
+    "390",
+    'class="rail"',
+    "style.css",
+    "primer-theme.js",
   ]) {
     assert.ok(animHtml.includes(needle), `anim.html contains ${needle}`);
   }
   const motionHtml = read("docs/motion.html");
   for (const needle of [
-    "motion-canvas", "mo-play", "mo-loop", "mo-speed", "mo-reset", "mo-scrub", "mo-blend", "mo-blend-val",
-    "mo-latch-reset", "mo-bench", "mo-bench-stats", "mo-ms", "mo-fps", "mo-cpu", "mo-time", "mo-inst",
-    "mo-path", "mo-state", "mo-latch", "mo-values", "clips/motion_a.velanim", "clips/motion_b.velanim",
-    "demos/motion.wasm", "clip::parse_clip", "tl::blend_scene", "tl::latch", "Bezier", "Catmull-Rom",
-    "WebGL 2", "fallback", "v0.74", "390", 'class="rail"', "style.css", "primer-theme.js", "anim.html", "glfield.html",
+    "motion-canvas",
+    "mo-play",
+    "mo-loop",
+    "mo-speed",
+    "mo-reset",
+    "mo-scrub",
+    "mo-blend",
+    "mo-blend-val",
+    "mo-latch-reset",
+    "mo-bench",
+    "mo-bench-stats",
+    "mo-ms",
+    "mo-fps",
+    "mo-cpu",
+    "mo-time",
+    "mo-inst",
+    "mo-path",
+    "mo-state",
+    "mo-latch",
+    "mo-values",
+    "clips/motion_a.velanim",
+    "clips/motion_b.velanim",
+    "demos/motion.wasm",
+    "clip::parse_clip",
+    "tl::blend_scene",
+    "tl::latch",
+    "Bezier",
+    "Catmull-Rom",
+    "WebGL point sprites",
+    "point sprites",
+    "v0.75",
+    "390",
+    'class="rail"',
+    "style.css",
+    "primer-theme.js",
+    "anim.html",
+    "glfield.html",
   ]) {
     assert.ok(motionHtml.includes(needle), `motion.html contains ${needle}`);
   }
-  assert.ok(!motionHtml.includes('href="motion.html"'), "motion.html does not link itself from the rail");
+  assert.ok(
+    !motionHtml.includes('href="motion.html"'),
+    "motion.html does not link itself from the rail",
+  );
   const css = read("docs/style.css");
-  assert.ok(css.includes("#anim-canvas, #motion-canvas, #tide-canvas{display:block;") && css.includes("  #anim-canvas, #motion-canvas, #tide-canvas{height:300px}"), "motion canvas shares the responsive canvas CSS");
-  assert.ok(css.includes(".anim-stage .gl-hud{position:static;"), "motion HUD uses the static below-canvas treatment");
-  for (const shot of ["tools/screenshots/anim-1440.png", "tools/screenshots/anim-390.png", "tools/screenshots/motion-1440.png", "tools/screenshots/motion-390.png"]) {
+  assert.ok(
+    css.includes("#anim-canvas, #motion-canvas, #tide-canvas{display:block;") &&
+      css.includes(
+        "  #anim-canvas, #motion-canvas, #tide-canvas{height:300px}",
+      ),
+    "motion canvas shares the responsive canvas CSS",
+  );
+  assert.ok(
+    css.includes(".anim-stage .gl-hud{position:static;"),
+    "motion HUD uses the static below-canvas treatment",
+  );
+  for (const shot of [
+    "tools/screenshots/anim-1440.png",
+    "tools/screenshots/anim-390.png",
+    "tools/screenshots/motion-1440.png",
+    "tools/screenshots/motion-390.png",
+  ]) {
     const bytes = readFileSync(new URL(`../../${shot}`, import.meta.url));
     assert.ok(bytes.length > 20000, `${shot} is a real screenshot`);
     assert.equal(bytes[0], 0x89);
@@ -374,63 +568,167 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
 test("v0.72 harness checks motion, anim blend, full-page screenshots, keeps FAIL self-test and expects 8 pages", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.74.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
-    "assertMotionPage", "assertMotionMotion", "assertMotionBench", "parseUploadBench", "motionTest",
-    '["motion.html", "mo-ms", "mo-status", "#motion-canvas"]', "allPages.length === 10",
-    'report.motion.status === "PASS"', "an-blend", "Blend 100%", "mo-blend", "mo-latch-reset",
-    "clips grid.velanim and bloom.velanim loaded via fetch", "clips motion_a.velanim and motion_b.velanim loaded via fetch",
-    "latchOffAtOne", "latchOnAtLater", "latchStayed", "latchDiff", "blendDiff", "report.drawSpeed",
-    "assertMotionPage(checks, { hasWebgl: false", "assertMotionMotion(checks, { playingDiff: 0",
+    'version: "0.75.0"',
+    "assertAnimPage",
+    "assertAnimMotion",
+    "assertFixedStep",
+    "fixedStepTest",
+    "assertMotionPage",
+    "assertMotionMotion",
+    "assertMotionBench",
+    "parseUploadBench",
+    "motionTest",
+    '["motion.html", "mo-ms", "mo-status", "#motion-canvas"]',
+    "allPages.length === 10",
+    'report.motion.status === "PASS"',
+    "an-blend",
+    "Blend 100%",
+    "mo-blend",
+    "mo-latch-reset",
+    "clips grid.velanim and bloom.velanim loaded via fetch",
+    "clips motion_a.velanim and motion_b.velanim loaded via fetch",
+    "latchOffAtOne",
+    "latchOnAtLater",
+    "latchStayed",
+    "latchDiff",
+    "blendDiff",
+    "report.drawSpeed",
+    "assertMotionPage(checks, { hasWebgl: false",
+    "assertMotionMotion(checks, { playingDiff: 0",
     'parseUploadBench("upload bench (24 reps, 10000 objects): per-object 10 ms, packed 20 ms") !== null',
-    "-${viewport.width}-full.png", "tools/screenshots/${prefix}-",
-    ".velanim", "SKIP", "no real-browser pixels were measured", "process.exit(allPass ? 0 : 1)",
+    "-${viewport.width}-full.png",
+    "tools/screenshots/${prefix}-",
+    ".velanim",
+    "SKIP",
+    "no real-browser pixels were measured",
+    "process.exit(allPass ? 0 : 1)",
   ]) {
     assert.ok(harness.includes(needle), `webgl-check.mjs includes ${needle}`);
   }
-  assert.ok(!harness.includes("allPages.length === 6"), "page count expectation moved to 8");
+  assert.ok(
+    !harness.includes("allPages.length === 6"),
+    "page count expectation moved to 8",
+  );
 });
 
 test("v0.72 spec, decisions, benchmark docs, built data and release notes are wired", () => {
-  for (const rel of ["docs/spec/41-animation.md", "docs/spec/42-clips-and-motion.md"]) {
-    assert.ok(existsSync(new URL(`../../${rel}`, import.meta.url)), `${rel} exists`);
-    assert.equal(read(rel), read(rel.replace("docs/spec/", "docs/docs/spec/")), `${rel} mirror matches`);
+  for (const rel of [
+    "docs/spec/41-animation.md",
+    "docs/spec/42-clips-and-motion.md",
+  ]) {
+    assert.ok(
+      existsSync(new URL(`../../${rel}`, import.meta.url)),
+      `${rel} exists`,
+    );
+    assert.equal(
+      read(rel),
+      read(rel.replace("docs/spec/", "docs/docs/spec/")),
+      `${rel} mirror matches`,
+    );
   }
   const spec41 = read("docs/spec/41-animation.md");
-  for (const needle of ["## 41.11 v0.72 additions", "blend_scene", "EventLatch", "latch_update_loop", "grid.velanim", "packed", "41.12 Honest limits after v0.72"]) {
+  for (const needle of [
+    "## 41.11 v0.72 additions",
+    "blend_scene",
+    "EventLatch",
+    "latch_update_loop",
+    "grid.velanim",
+    "packed",
+    "41.12 Honest limits after v0.72",
+  ]) {
     assert.ok(spec41.includes(needle), `spec 41 contains ${needle}`);
   }
   const spec42 = read("docs/spec/42-clips-and-motion.md");
   for (const needle of [
-    "velanim 1", "scalar <name> <Easing> <LoopMode>", "vec3", "list", "handle", "bezier_path", "catmull_path",
-    "event <seconds> <name>", "parse_clip", "write_clip", "parse_error", "round-trip", "blend_weights", "latch",
-    "motion.html", "10,000", "D-0139", "D-0140", "D-0141", "D-0142", "Honest limits",
+    "velanim 1",
+    "scalar <name> <Easing> <LoopMode>",
+    "vec3",
+    "list",
+    "handle",
+    "bezier_path",
+    "catmull_path",
+    "event <seconds> <name>",
+    "parse_clip",
+    "write_clip",
+    "parse_error",
+    "round-trip",
+    "blend_weights",
+    "latch",
+    "motion.html",
+    "10,000",
+    "D-0139",
+    "D-0140",
+    "D-0141",
+    "D-0142",
+    "Honest limits",
   ]) {
     assert.ok(spec42.includes(needle), `spec 42 contains ${needle}`);
   }
   const decisions = read("DECISIONS.md");
-  for (const id of ["D-0139:", "D-0140:", "D-0141:", "D-0142:"]) assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
+  for (const id of ["D-0139:", "D-0140:", "D-0141:", "D-0142:"])
+    assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.74.0] - 2026-12-24") && changelog.includes("std::clip") && changelog.includes("10,000"));
+  assert.ok(
+    changelog.includes("## [0.75.0] - 2026-12-24") &&
+      changelog.includes("std::clip") &&
+      changelog.includes("10,000"),
+  );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.74.0") && read(page).includes("std::clip"), `${page} mentions v0.74.0 and std::clip`);
+    assert.ok(
+      read(page).includes("v0.75.0") && read(page).includes("std::clip"),
+      `${page} mentions v0.75.0 and std::clip`,
+    );
   }
   const bench = read("docs/benchmarks.html");
-  for (const needle of ["bench_timeline.mjs", "benchmarks/timeline.vel", "1.82x", "1.83x", "480,000", "v0.74.0", "per-object", "packed"]) {
+  for (const needle of [
+    "bench_timeline.mjs",
+    "benchmarks/timeline.vel",
+    "1.82x",
+    "1.83x",
+    "480,000",
+    "v0.75.0",
+    "per-object",
+    "packed",
+  ]) {
     assert.ok(bench.includes(needle), `benchmarks page contains ${needle}`);
   }
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.74.0"') && built.includes('"entryCount": 33'), "built data is 0.74.0 with 33 entries");
-  assert.ok(built.includes('"id": "anim"') && built.includes('"id": "motion"') && built.includes("motion.html"), "built data has anim and motion entries");
+  assert.ok(
+    built.includes('"version": "0.75.0"') && built.includes('"entryCount": 33'),
+    "built data is 0.75.0 with 33 entries",
+  );
+  assert.ok(
+    built.includes('"id": "anim"') &&
+      built.includes('"id": "motion"') &&
+      built.includes("motion.html"),
+    "built data has anim and motion entries",
+  );
   for (const idx of ["docs/spec/README.md", "docs/docs/spec/README.md"]) {
-    assert.ok(read(idx).includes("Timeline animation in v0.74.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
-    assert.ok(read(idx).includes("[42-clips-and-motion.md](42-clips-and-motion.md)"), `${idx} lists chapter 42`);
+    assert.ok(
+      read(idx).includes("Timeline animation in v0.75.0") &&
+        read(idx).includes("[41-animation.md](41-animation.md)"),
+      `${idx} row updated`,
+    );
+    assert.ok(
+      read(idx).includes("[42-clips-and-motion.md](42-clips-and-motion.md)"),
+      `${idx} lists chapter 42`,
+    );
   }
 });
 
-test("v0.72 version metadata is 0.74.0 and check scripts expect it", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.74.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.74.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.74.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.74.0") && read("scripts/install.ps1").includes("0.74.0"));
-  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.74.0"'));
+test("v0.72 version metadata is 0.75.0 and check scripts expect it", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.75.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.75.0"'));
+  assert.ok(
+    read("editors/vscode/package.json").includes('"version": "0.75.0"'),
+  );
+  assert.ok(
+    read("scripts/install.sh").includes("0.75.0") &&
+      read("scripts/install.ps1").includes("0.75.0"),
+  );
+  assert.ok(
+    read("scripts/check_site.mjs").includes(
+      'package.json", "utf8")).version === "0.75.0"',
+    ),
+  );
 });

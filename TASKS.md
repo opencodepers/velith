@@ -2,6 +2,16 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.75.0 Full-resolution point sprites and sharpness guard (2026-12-24)
+
+- [x] Remove `data-max-pixels` and all backing-store downscaling from `web_gl_resize`, `demos/velith.js` and `docs/velith.js`.
+- [x] Add `web::gl_draw_points` and `web::gl_blend_additive` and rewrite motion and tide to additive point sprites with no quads, no instancing fallback, no depth test and no sort.
+- [x] Add resolution/DPR HUD (`mo-res`, `ti-res`) and keep drawn count and frame time honest.
+- [x] Make `fpsGuard` a two-part guard: sharpness floor (>=0.9x CSS, >=1x DPR), draw floor (>=60% capacity), framerate floor (>=50 fps, <=20 ms), with printed reasons.
+- [x] Keep adaptive floors at 60% (motion 6,000 of 10,000; tide 1,081 of 1,801) and record the rule in DECISIONS D-0150.
+- [x] Spec 44.7 and 42.14 with mirrors, DECISIONS D-0150 to D-0152, README/PROGRESS/CHANGELOG, built data 33 entries at 0.75.0, `compiler/tests/v075.test.ts`.
+- [x] Full npm test, screenshots at 1440 and 390 px for motion and tide viewed, release tag and assets.
+
 ## Phase 0: Spec, architecture, repo, CI
 
 - [x] Check the name Velith (registries, GitHub, company registers)

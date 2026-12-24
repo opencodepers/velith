@@ -30,7 +30,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.74.0",
+  version: "0.75.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -214,8 +214,10 @@ function assertMotionPage(checks, state, metrics) {
   checks.ok(state.status.includes("Motion ready"), "motion: page reports ready", { status: state.status });
   checks.ok(state.status.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch and parsed by std::clip"), "motion: both clip files loaded and parsed at runtime", { status: state.status });
   const moInstMatch = (state.moInst || "").match(/^(\d+) \/ 10000 inst$/);
-  checks.ok(!!moInstMatch && Number(moInstMatch[1]) >= 800 && Number(moInstMatch[1]) <= 10000, "motion: page reports an adaptive draw count inside the 10000-shard field", { moInst: state.moInst });
-  checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.moPath || "") && /(WebGL|ANGLE|fallback)/.test(state.moPath || ""), "motion: path text names the live path", { moPath: state.moPath });
+  checks.ok(!!moInstMatch && Number(moInstMatch[1]) >= 6000 && Number(moInstMatch[1]) <= 10000, "motion: page reports an adaptive draw count at or above 60% of the 10000-shard field", { moInst: state.moInst, floor: 6000 });
+  checks.ok(/^WebGL point sprites$/.test(state.moPath || ""), "motion: path text names the live point-sprite path", { moPath: state.moPath });
+  checks.ok(/^\d+x\d+ px @ \d+(\.\d+)?x$/.test(state.moRes || ""), "motion: HUD shows backing-store resolution and DPR", { moRes: state.moRes });
+  { const sw = state.canvasWidth / Math.max(1, state.canvasCssWidth), sh = state.canvasHeight / Math.max(1, state.canvasCssHeight); const dpr = state.devicePixelRatio || 1; const need = Math.max(0.9, dpr); checks.ok(sw >= need - 0.001 && sh >= need - 0.001, "motion: sharpness floor backing store >= 0.9x CSS and >= 1x DPR", { backing: [state.canvasWidth, state.canvasHeight], css: [state.canvasCssWidth, state.canvasCssHeight], dpr, ratio: [sw, sh], need }); }
   if ((state.moPath || "").includes("WebGL 2")) checks.ok(state.contextType === "webgl2", "motion: WebGL2 path matches a live WebGL2 context", { contextType: state.contextType });
   const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
   const fps = (state.fpsText || "").match(/^(\d+)$/);
@@ -236,9 +238,11 @@ function assertMotionPage(checks, state, metrics) {
 function assertTidePage(checks, state, metrics) {
   checks.ok(state.hasWebgl, "tide: WebGL context exists on the live canvas", state.contextType || null);
   checks.ok(state.status.includes("Tide ready"), "tide: page reports ready", { status: state.status });
-  checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.tiPath || "") && /(WebGL|ANGLE|fallback)/.test(state.tiPath || ""), "tide: path text names the live path", { tiPath: state.tiPath });
+  checks.ok(/^WebGL point sprites$/.test(state.tiPath || ""), "tide: path text names the live point-sprite path", { tiPath: state.tiPath });
   const inst = (state.tiInst || "").match(/^(\d+) \/ 1801 inst$/);
-  checks.ok(!!inst && Number(inst[1]) >= 700 && Number(inst[1]) <= 1801, "tide: page reports an adaptive draw count inside the 1801-lantern field", { tiInst: state.tiInst });
+  checks.ok(!!inst && Number(inst[1]) >= 1081 && Number(inst[1]) <= 1801, "tide: page reports an adaptive draw count at or above 60% of the 1801-lantern field", { tiInst: state.tiInst, floor: 1081 });
+  checks.ok(/^\d+x\d+ px @ \d+(\.\d+)?x$/.test(state.tiRes || ""), "tide: HUD shows backing-store resolution and DPR", { tiRes: state.tiRes });
+  { const sw = state.canvasWidth / Math.max(1, state.canvasCssWidth), sh = state.canvasHeight / Math.max(1, state.canvasCssHeight); const dpr = state.devicePixelRatio || 1; const need = Math.max(0.9, dpr); checks.ok(sw >= need - 0.001 && sh >= need - 0.001, "tide: sharpness floor backing store >= 0.9x CSS and >= 1x DPR", { backing: [state.canvasWidth, state.canvasHeight], css: [state.canvasCssWidth, state.canvasCssHeight], dpr, ratio: [sw, sh], need }); }
   const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
   const fps = (state.fpsText || "").match(/^(\d+)$/);
   checks.ok(!!ms && Number(ms[1]) > 0, "tide: frame time is a real measured number in ms", { msText: state.msText });
@@ -305,8 +309,8 @@ function selfTest() {
   assertAnimPage(checks, { hasWebgl: false, contextType: null, status: "not ready", animInst: "1200 inst", animPath: "--", msText: "-- ms", fpsText: "--", animState: "stopped", animTime: "--", animValues: "wave --", animMode: "unknown", animEvent: "burst" }, blankMetrics);
   assertAnimMotion(checks, { playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25, scrubTimeChanged: false, scrubValuesChanged: false, scrubDiff: 0, scrubPausedAfter: true });
   assertFixedStep(checks, { modeA: "frame delta", modeB: "frame delta", timeA: "1 s", timeB: "2 s", stateA: "playing", stateB: "playing", deltaA: 16, deltaB: 16, framesA: 10, framesB: 10, diff: { diffFraction: 0.4 } });
-  assertMotionPage(checks, { hasWebgl: false, contextType: null, status: "not ready", moInst: "100 inst", moPath: "--", msText: "-- ms", fpsText: "--", moCpu: "--", moState: "stopped", moTime: "--", moLatch: "broken", moValues: "wave --", moBlendVal: "Blend --" }, blankMetrics);
-  assertTidePage(checks, { hasWebgl: false, contextType: null, status: "not ready", tiPath: "--", msText: "-- ms", fpsText: "--", tiCpu: "--", tiLatch: "broken", tiTime: "--", tiInst: "1 / 1801 inst", tiValues: "blend --", tideProof: "" }, blankMetrics);
+  assertMotionPage(checks, { hasWebgl: false, contextType: null, status: "not ready", moInst: "100 inst", moPath: "--", msText: "-- ms", fpsText: "--", moCpu: "--", moState: "stopped", moTime: "--", moLatch: "broken", moValues: "wave --", moBlendVal: "Blend --", moRes: "1x1 px @ 1x" }, blankMetrics);
+  assertTidePage(checks, { hasWebgl: false, contextType: null, status: "not ready", tiPath: "--", msText: "-- ms", fpsText: "--", tiCpu: "--", tiLatch: "broken", tiTime: "--", tiInst: "1 / 1801 inst", tiValues: "blend --", tideProof: "", tiRes: "1x1 px @ 1x" }, blankMetrics);
   assertMotionMotion(checks, { playingDiff: 0, timeChanged: false, pausedTimeSame: false, pausedDiff: 0.3, scrubTimeChanged: false, scrubDiff: 0, latchOffAtOne: "on @ 2 s", latchOnAtLater: "off", latchStayed: false, latchDiff: 0, blendDiff: 0, blendEnd: "Blend 0%", valuesAtBlendEnd: "blend 0" });
   assertMotionBench(checks, { reps: 1, objects: 10, perObjectMs: 0, packedMs: 5 });
   assertMotionBench(checks, { reps: 24, objects: 10000, perObjectMs: 10, packedMs: 20 });
@@ -423,14 +427,15 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         animInst: text("an-inst"), animPath: text("an-path"), animTime: text("an-time"),
         animState: text("an-state"), animValues: text("an-values"), animMs: text("an-ms"), animFps: text("an-fps"),
         animMode: text("an-mode"), animEvent: text("an-event"),
-        moInst: text("mo-inst"), moPath: text("mo-path"), moTime: text("mo-time"), moState: text("mo-state"),
+        moInst: text("mo-inst"), moRes: text("mo-res"), moPath: text("mo-path"), moTime: text("mo-time"), moState: text("mo-state"),
         moValues: text("mo-values"), moLatch: text("mo-latch"), moCpu: text("mo-cpu"), moBlendVal: text("mo-blend-val"),
-        tiInst: text("ti-inst"), tiPath: text("ti-path"), tiTime: text("ti-time"),
+        tiInst: text("ti-inst"), tiRes: text("ti-res"), tiPath: text("ti-path"), tiTime: text("ti-time"),
         tiValues: text("ti-values"), tiLatch: text("ti-latch"), tiCpu: text("ti-cpu"),
         tideProof: (() => { const m = document.querySelector('[data-proof-block="tide"]'); return m ? m.getAttribute("data-proof-rendered") + "|" + (m.textContent || "") : ""; })(),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
         canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
+        canvasCssWidth: canvas ? canvas.clientWidth : 0, canvasCssHeight: canvas ? canvas.clientHeight : 0,
         devicePixelRatio: window.devicePixelRatio,
       };
     }, { msId, statusId, canvasSelector });
@@ -1155,6 +1160,8 @@ async function measureRafFps(page, windowMs) {
           hudMs: text("mo-ms") || text("ti-ms"),
           hudFps: text("mo-fps") || text("ti-fps"),
           inst: text("mo-inst") || text("ti-inst"),
+          res: text("mo-res") || text("ti-res"),
+          dpr: window.devicePixelRatio || 1,
           canvas: (() => { const c = document.getElementById("motion-canvas") || document.getElementById("tide-canvas"); return c ? [c.width, c.height, c.clientWidth, c.clientHeight] : null; })(),
         });
       }
@@ -1178,8 +1185,24 @@ async function fpsGuard(browser, base) {
         const key = pagePath + "-" + width;
         out.samples[key] = sample;
         checks.ok(sample.frames >= 10, pagePath + ": real rAF sampling collected frames at " + width + "px", sample);
-        checks.ok(sample.fps >= 50, pagePath + " @ " + width + "px: real rAF average holds at least 50 fps", sample);
-        checks.ok(sample.avgMs <= 20.0, pagePath + " @ " + width + "px: real rAF average frame time stays within 20 ms", sample);
+        // Sharpness floor: backing store >= 0.9x CSS pixels and >= 1x device pixel ratio.
+        const cv = sample.canvas || [0, 0, 0, 0];
+        const scaleW = cv[2] > 0 ? cv[0] / cv[2] : 0, scaleH = cv[3] > 0 ? cv[1] / cv[3] : 0;
+        const dpr = Number(sample.dpr) > 0 ? Number(sample.dpr) : 1;
+        const needWidth = Math.max(Math.round(cv[2] * 0.9), Math.round(cv[2] * dpr));
+        const needHeight = Math.max(Math.round(cv[3] * 0.9), Math.round(cv[3] * dpr));
+        const sharpDetail = { backing: [cv[0], cv[1]], css: [cv[2], cv[3]], ratio: [Math.round(scaleW * 1000) / 1000, Math.round(scaleH * 1000) / 1000], dpr, requiredBacking: [needWidth, needHeight] };
+        checks.ok(cv[2] > 0 && cv[3] > 0 && scaleW >= 0.9 && scaleH >= 0.9, pagePath + " @ " + width + "px: sharpness floor, backing store is at least 0.9x CSS pixels", sharpDetail);
+        checks.ok(cv[2] > 0 && cv[3] > 0 && scaleW >= dpr - 0.001 && scaleH >= dpr - 0.001, pagePath + " @ " + width + "px: sharpness floor, backing store is at least 1x device pixel ratio (" + dpr + "x)", sharpDetail);
+        checks.ok(cv[0] >= needWidth && cv[1] >= needHeight, pagePath + " @ " + width + "px: sharpness floor combined (>=0.9x CSS and >=1x DPR)", sharpDetail);
+        // Adaptive draw budget must stay at or above 60% of the scene capacity.
+        const instMatch = String(sample.inst || "").match(/^(\d+)\s*\/\s*(\d+)\s+inst$/);
+        const drawn = instMatch ? Number(instMatch[1]) : 0;
+        const capacity = instMatch ? Number(instMatch[2]) : 0;
+        const floor = Math.ceil(capacity * 0.6);
+        checks.ok(!!instMatch && capacity > 0 && drawn >= floor, pagePath + " @ " + width + "px: adaptive draw budget stays at or above 60% of scene capacity (" + floor + " of " + capacity + ")", { inst: sample.inst, drawn, capacity, floor });
+        checks.ok(sample.fps >= 50, pagePath + " @ " + width + "px: real rAF average holds at least 50 fps", { fps: sample.fps, avgMs: sample.avgMs, backing: [cv[0], cv[1]], css: [cv[2], cv[3]], drawn, capacity });
+        checks.ok(sample.avgMs <= 20.0, pagePath + " @ " + width + "px: real rAF average frame time stays within 20 ms", { fps: sample.fps, avgMs: sample.avgMs, backing: [cv[0], cv[1]], css: [cv[2], cv[3]], drawn, capacity });
         await context.close();
       }
     }
@@ -1279,7 +1302,7 @@ async function main() {
     }
     report.fpsGuard = await fpsGuard(browser, base);
     console.log("FPS regression guard (real rAF avg over 2 s): " + report.fpsGuard.status);
-    if (report.fpsGuard.samples) for (const k of Object.keys(report.fpsGuard.samples)) { const v = report.fpsGuard.samples[k]; console.log(`  ${k}: ${v.avgMs.toFixed(2)} ms / ${v.fps} fps rAF (HUD ${v.hudMs}, ${v.hudFps} fps, ${v.inst}, canvas ${v.canvas ? v.canvas.slice(0,2).join("x") : "?"})`); }
+    if (report.fpsGuard.samples) for (const k of Object.keys(report.fpsGuard.samples)) { const v = report.fpsGuard.samples[k]; const cv = v.canvas || [0,0,0,0]; console.log(`  ${k}: ${v.avgMs.toFixed(2)} ms / ${v.fps} fps rAF (HUD ${v.hudMs}, ${v.hudFps} fps, ${v.inst}, backing ${cv[0]}x${cv[1]} / CSS ${cv[2]}x${cv[3]} @ ${v.dpr}x, HUD res ${v.res})`); }
     if (report.fpsGuard.status !== "PASS") {
       for (const c of report.fpsGuard.checks ? report.fpsGuard.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
       if (report.fpsGuard.error) console.log("  ERROR: " + report.fpsGuard.error.split("\n")[0]);

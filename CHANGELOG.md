@@ -7,6 +7,31 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-24
+
+Full-resolution point-sprite rendering and a two-part sharpness/framerate guard replace v0.74's downscaled 60 fps claim.
+
+### Added
+
+- `tools/webgl-check.mjs` `fpsGuard` is now a two-part guard: sharpness floor (backing width and height at least 0.9x CSS pixels and at least 1x reported device pixel ratio), adaptive draw floor (at least 60% of scene capacity: 6,000 of 10,000 for motion, 1,081 of 1,801 for tide), and framerate floor (real rAF average at least 50 fps and at most 20 ms at 1440 and 390 px). Failures print the reason and the backing, CSS, DPR, ratio, drawn and capacity numbers. Page assertions enforce the same sharpness and draw floors and check the new resolution HUD text.
+- `web::gl_draw_points` (one `gl.POINTS` draw) and `web::gl_blend_additive` (additive blending) in `compiler/src/web.ts`, `demos/velith.js` and `docs/velith.js`.
+- HUD resolution readout `id="mo-res"` on motion.html and `id="ti-res"` on tide.html, showing the real backing-store size and DPR next to the drawn count and frame time.
+- `compiler/tests/v075.test.ts`; spec chapter 44 section 44.7, chapter 42 section 42.14 and mirrors; DECISIONS D-0150 (sharpness rule), D-0151 (point-sprite cost change), D-0152 (wiring).
+
+### Changed
+
+- **Never downscale by default.** `web_gl_resize` in `demos/velith.js` and `docs/velith.js` always sizes the backing store to CSS pixels times device pixel ratio; the `data-max-pixels` cap and attributes are removed from the runtime and both pages.
+- **Point sprites instead of quads.** `demos/motion.vel` and `demos/tide.vel` now draw one additive point sprite per object with one 10-float vertex record, one `gl.POINTS` call, no quad index buffer, no instancing path, no depth test and no sort. The fragment shader is a small procedural diamond glow with no texture and no divide in the hot path. The camera lift/radius still come from the proved fixed-point sampler and the tide proof block and own prove capture are unchanged.
+- **Adaptive floors.** Motion starts at all 10,000 shards and cuts in 20% steps to a floor of 6,000 (60%) only when smoothed frame time stays above 18.5 ms. Tide starts at all 1,801 and cuts to a floor of 1,081 (60%).
+- **Measured on headless Chromium + SwiftShader, deviceScaleFactor 1, final harness (each fps next to backing store and drawn count):** tide 1440 px 16.67 ms / 60 fps rAF drawing 1,801 / 1,801 at 615x380 px @ 1x; tide 390 px 16.67 ms / 60 fps rAF drawing 1,801 / 1,801 at 326x300 px @ 1x; motion 390 px 16.81 ms / 59.5 fps rAF drawing 10,000 / 10,000 at 326x300 px @ 1x; motion 1440 px 16.95 ms / 59.0 fps rAF drawing 8,000 / 10,000 at 615x380 px @ 1x. Before this change (v0.74) the same pages only held 60 fps by shrinking to a 248x153 backing store at 1440 px and 203x187 or 181x166 at 390 px, with drawn counts as low as 718 of 1,801.
+- **Cost findings.** With the pixel cap removed, the old quad path could not hold 50 fps at full resolution with enough instances; HUD CPU pack and upload measured 0 to 4 ms per frame and fill/rasterization dominated. Point sprites cut fill and removed geometry/instancing overhead.
+- Built data at 0.75.0 (33 entries) with updated motion and tide entries; version 0.75.0 across compiler, editor package, installers, docs and harness.
+
+### Limits
+
+- The sharp full-resolution scene holds 60 fps on SwiftShader for tide at full count and for motion at 8,000-10,000 shards at 1440 px; real phone GPU speed and DPR above 1 are not measured. If a sharp full-res scene cannot hold 50 fps at the 60% floor, the guard fails; the page never silently downscales.
+- Fixed-point proof scope is unchanged: Nat-input integer bounds are proven; Float conversion/rounding, negative inputs, non-positive scale, Int overflow, WebGL pixels, loop seams, arbitrary fractional splits and hardware GPU speed are tested only or unmeasured.
+
 ## [0.74.0] - 2026-12-24
 
 Motion holds 50+ fps on a software phone, the running fixed-point core is partly proved and used by real demos, and a new Ember tide demo ships with its own proof block and capture.

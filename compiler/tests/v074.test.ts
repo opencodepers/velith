@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, existsSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  existsSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,14 +20,20 @@ const read = (p: string) => readFileSync(join(root, p), "utf8");
 const cli = join(root, "compiler/src/cli.ts");
 
 function runProve(args: string[]) {
-  return spawnSync(process.execPath, [cli, "prove", ...args], { cwd: join(root, "compiler"), encoding: "utf8" });
+  return spawnSync(process.execPath, [cli, "prove", ...args], {
+    cwd: join(root, "compiler"),
+    encoding: "utf8",
+  });
 }
 
 function runExplain(args: string[]) {
-  return spawnSync(process.execPath, [cli, "explain", ...args], { cwd: join(root, "compiler"), encoding: "utf8" });
+  return spawnSync(process.execPath, [cli, "explain", ...args], {
+    cwd: join(root, "compiler"),
+    encoding: "utf8",
+  });
 }
 
-test("v0.74 running fixed-point proofs are checked and the old proofs stay green", () => {
+test("v0.75 running fixed-point proofs are checked and the old proofs stay green", () => {
   const anim = provePaths([join(root, "stdlib/animproof.vel")]);
   assert.equal(anim.theorems.length, 28);
   assert.equal(anim.totalSteps, 203);
@@ -35,12 +48,18 @@ test("v0.74 running fixed-point proofs are checked and the old proofs stay green
     "scalar_lower_bound",
     "blend_weight_within_range",
   ]) {
-    assert.ok(names.includes(n), `fixed-point or animation theorem ${n} is checked`);
+    assert.ok(
+      names.includes(n),
+      `fixed-point or animation theorem ${n} is checked`,
+    );
   }
   const fixed = anim.theorems.filter((t) => t.name.startsWith("fixed_"));
   assert.equal(fixed.length, 5);
   for (const t of fixed) {
-    assert.ok(t.about === "fixed_scalar_num" || t.about === "fixed_weight", `${t.name} is about the running fixed-point function`);
+    assert.ok(
+      t.about === "fixed_scalar_num" || t.about === "fixed_weight",
+      `${t.name} is about the running fixed-point function`,
+    );
   }
   const example = provePaths([join(root, "examples/animproof.vel")]);
   assert.equal(example.theorems.length, 3);
@@ -53,7 +72,10 @@ test("v0.74 running fixed-point proofs are checked and the old proofs stay green
   ]);
   assert.equal(all.theorems.length, 49);
   assert.equal(all.totalSteps, 394);
-  const old = provePaths([join(root, "stdlib/mathproof.vel"), join(root, "demos/mathx.vel")]);
+  const old = provePaths([
+    join(root, "stdlib/mathproof.vel"),
+    join(root, "demos/mathx.vel"),
+  ]);
   assert.equal(old.theorems.length, 18);
   assert.equal(old.totalSteps, 180);
 
@@ -63,13 +85,19 @@ test("v0.74 running fixed-point proofs are checked and the old proofs stay green
   assert.match(human.stdout, /checked 28 theorem\(s\), 203 step\(s\)/);
   const animExplain = runExplain(["--check", "../stdlib/animproof.vel"]);
   assert.equal(animExplain.status, 0, animExplain.stderr);
-  assert.match(animExplain.stdout, /animproof\.explain\.txt: 309 claims, 28 theorem\(s\)/);
+  assert.match(
+    animExplain.stdout,
+    /animproof\.explain\.txt: 309 claims, 28 theorem\(s\)/,
+  );
   const exampleExplain = runExplain(["--check", "../examples/animproof.vel"]);
   assert.equal(exampleExplain.status, 0, exampleExplain.stderr);
-  assert.match(exampleExplain.stdout, /animproof\.explain\.txt: 26 claims, 3 theorem\(s\)/);
+  assert.match(
+    exampleExplain.stdout,
+    /animproof\.explain\.txt: 26 claims, 3 theorem\(s\)/,
+  );
 });
 
-test("v0.74 false fixed-point bound is rejected by the existing kernel", () => {
+test("v0.75 false fixed-point bound is rejected by the existing kernel", () => {
   const dir = mkdtempSync(join(tmpdir(), "velith-v074-"));
   try {
     const file = join(dir, "bad_fixed.vel");
@@ -95,7 +123,7 @@ test("v0.74 false fixed-point bound is rejected by the existing kernel", () => {
   }
 });
 
-test("v0.74 real fixed-point wrappers clamp and sample correctly on C and Wasm", () => {
+test("v0.75 real fixed-point wrappers clamp and sample correctly on C and Wasm", () => {
   const bridge = `import std::animproof as ap
 import std::timeline as tl
 
@@ -139,45 +167,65 @@ fn main() {
   assert.deepEqual(wasm.output.join("\n"), "fixed bridge ok\n0\n300");
 });
 
-test("v0.74 motion fix, tide demo, proof data, docs and release wiring are present", () => {
-  // Motion: billboard diamond, uniform camera basis, adaptive budget, honest readout.
+test("v0.75 motion fix, tide demo, proof data, docs and release wiring are present", () => {
+  // Motion: additive point sprites at full resolution, adaptive floor, honest readout.
   const motion = read("demos/motion.vel");
   for (const needle of [
-    "u_right",
-    "u_up",
-    "0.62",
-    "1.20",
+    "a_center",
+    "a_rot",
+    "a_meta",
+    "gl_PointSize",
+    "gl_PointCoord",
     "draw_counts",
     "adapt_wait",
-    "800",
-    "16.8",
+    "6000",
+    "18.5",
     "0.72",
     "0.28",
     "tl::fixed_blend_weight",
     "tl::fixed_scalar_sample",
-    "gl_draw_indexed_instanced(ctx, res[4], 6, count)",
-    "data-max-pixels",
+    "web::gl_draw_points",
+    "web::gl_blend_additive",
+    "res_text",
   ]) {
-    if (needle === "data-max-pixels") continue;
     assert.ok(motion.includes(needle), "motion.vel has " + needle);
   }
-  assert.ok(!motion.includes("gl_draw_indexed_instanced(ctx, res[4], 24"), "motion no longer draws 24-index octahedra");
+  assert.ok(
+    !motion.includes("gl_draw_indexed_instanced"),
+    "motion no longer draws instanced quads",
+  );
   const motionHtml = read("docs/motion.html");
-  for (const needle of ['data-max-pixels="30000"', "adaptive draw budget", "fixed-point", "data-proof-block=\"motion\"", "v0.74"]) {
+  for (const needle of [
+    "0.9x CSS",
+    "60% of capacity",
+    "point sprites",
+    "fixed-point",
+    'data-proof-block="motion"',
+    "v0.75",
+  ]) {
     assert.ok(motionHtml.includes(needle), "motion.html has " + needle);
   }
   const velithJs = read("demos/velith.js");
-  assert.ok(velithJs.includes("data-max-pixels") && read("docs/velith.js").includes("data-max-pixels"), "web runtime honors the pixel budget");
+  assert.ok(
+    !velithJs.includes("data-max-pixels") &&
+      !read("docs/velith.js").includes("data-max-pixels") &&
+      velithJs.includes(
+        "never shrink the backing store below CSS pixels or device pixel ratio",
+      ),
+    "web runtime never shrinks the backing store",
+  );
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.74.0"',
+    'version: "0.75.0"',
     "async function fpsGuard",
     "real rAF average holds at least 50 fps",
     "avgMs <= 20.0",
     '["tide.html", "ti-ms", "ti-status", "#tide-canvas"]',
     "assertTidePage",
     "allPages.length === 10",
-    "adaptive draw count inside the 10000-shard field",
+    "at or above 60% of the 10000-shard field",
+    "sharpness floor",
+    "60% of scene capacity",
   ]) {
     assert.ok(harness.includes(needle), "harness has " + needle);
   }
@@ -193,24 +241,36 @@ test("v0.74 motion fix, tide demo, proof data, docs and release wiring are prese
     "tl::fixed_scalar_sample",
     "draw_counts",
     "adapt_wait",
-    "data-max-pixels",
+    "gl_PointSize",
+    "gl_PointCoord",
+    "floor_count",
+    "web::gl_draw_points",
+    "web::gl_blend_additive",
+    "res_text",
   ]) {
-    if (needle === "data-max-pixels") continue;
     assert.ok(tide.includes(needle), "tide.vel has " + needle);
   }
-  assert.ok(existsSync(join(root, "docs/demos/tide.wasm")), "tide.wasm is built");
-  assert.ok(statSync(join(root, "docs/demos/tide.wasm")).size > 50000, "tide.wasm has real code");
+  assert.ok(
+    existsSync(join(root, "docs/demos/tide.wasm")),
+    "tide.wasm is built",
+  );
+  assert.ok(
+    statSync(join(root, "docs/demos/tide.wasm")).size > 50000,
+    "tide.wasm has real code",
+  );
   const tideHtml = read("docs/tide.html");
   for (const needle of [
     "Ember tide",
     'id="tide-canvas"',
-    'data-max-pixels="38000"',
+    'id="ti-res"',
+    "0.9x CSS",
+    "60% of capacity",
     'data-proof-block="tide"',
     "proof-data.js",
     "proof-render.js",
     "demos/tide.wasm",
     "What is proven here",
-    "v0.74",
+    "v0.75",
   ]) {
     assert.ok(tideHtml.includes(needle), "tide.html has " + needle);
   }
@@ -219,49 +279,123 @@ test("v0.74 motion fix, tide demo, proof data, docs and release wiring are prese
   const proofText = read("docs/proof-data.js");
   const start = proofText.indexOf("window.VELITH_PROOF_DATA = ");
   const end = proofText.lastIndexOf(";");
-  const data = JSON.parse(proofText.slice(start + "window.VELITH_PROOF_DATA = ".length, end));
+  const data = JSON.parse(
+    proofText.slice(start + "window.VELITH_PROOF_DATA = ".length, end),
+  );
   assert.equal(data.totals.theorems, 49);
   assert.equal(data.totals.steps, 394);
   assert.equal(data.animation.theorems, 31);
   assert.equal(data.animation.steps, 214);
-  const fixedPromise = data.promises.find((p: { id: string }) => p.id === "fixed_sampler_bounds");
+  const fixedPromise = data.promises.find(
+    (p: { id: string }) => p.id === "fixed_sampler_bounds",
+  );
   assert.ok(fixedPromise, "fixed_sampler_bounds promise exists");
   assert.equal(fixedPromise.status, "proven");
-  assert.ok(fixedPromise.applies.includes("tide") && fixedPromise.applies.includes("motion"));
-  assert.ok(fixedPromise.scope.includes("fixed_scalar_num") && fixedPromise.scope.includes("only tested"));
+  assert.ok(
+    fixedPromise.applies.includes("tide") &&
+      fixedPromise.applies.includes("motion"),
+  );
+  assert.ok(
+    fixedPromise.scope.includes("fixed_scalar_num") &&
+      fixedPromise.scope.includes("only tested"),
+  );
   assert.deepEqual(
     fixedPromise.theorems.map((t: { name: string }) => t.name),
-    ["fixed_scalar_lower_bound", "fixed_scalar_upper_bound", "fixed_scalar_concrete", "fixed_weight_within_range", "fixed_weight_concrete"],
+    [
+      "fixed_scalar_lower_bound",
+      "fixed_scalar_upper_bound",
+      "fixed_scalar_concrete",
+      "fixed_weight_within_range",
+      "fixed_weight_concrete",
+    ],
   );
-  assert.ok(data.testedOnly.some((t: { text: string }) => /Float division rounding/.test(t.text) && /negative raw weights/.test(t.text) && /Int overflow/.test(t.text)));
-  assert.ok(data.testedOnly.some((t: { text: string }) => /WebGL pixels/.test(t.text) && /loop seams/.test(t.text)));
+  assert.ok(
+    data.testedOnly.some(
+      (t: { text: string }) =>
+        /Float division rounding/.test(t.text) &&
+        /negative raw weights/.test(t.text) &&
+        /Int overflow/.test(t.text),
+    ),
+  );
+  assert.ok(
+    data.testedOnly.some(
+      (t: { text: string }) =>
+        /WebGL pixels/.test(t.text) && /loop seams/.test(t.text),
+    ),
+  );
   assert.match(data.capture.summary, /checked 31 theorem\(s\), 214 step\(s\)/);
   assert.ok(data.tideCapture, "tide capture exists");
-  assert.match(data.tideCapture.command, /stdlib\/animproof\.vel demos\/tide\.vel/);
-  assert.match(data.tideCapture.summary, /checked 28 theorem\(s\), 203 step\(s\)/);
-  assert.ok(data.tideCapture.lines.some((l: string) => l.includes("fixed_scalar_lower_bound")));
-  assert.ok(read("docs/proof-render.js").includes("fixed_scalar_num") && read("docs/proof-render.js").includes("loop seams"));
+  assert.match(
+    data.tideCapture.command,
+    /stdlib\/animproof\.vel demos\/tide\.vel/,
+  );
+  assert.match(
+    data.tideCapture.summary,
+    /checked 28 theorem\(s\), 203 step\(s\)/,
+  );
+  assert.ok(
+    data.tideCapture.lines.some((l: string) =>
+      l.includes("fixed_scalar_lower_bound"),
+    ),
+  );
+  assert.ok(
+    read("docs/proof-render.js").includes("fixed_scalar_num") &&
+      read("docs/proof-render.js").includes("loop seams"),
+  );
 
   // Built data entry for tide, index and spec wiring.
   const built = read("docs/built-data.js");
-  assert.ok((built.includes('"version": "0.74.0"') || built.includes('"version":"0.74.0"')) && built.includes('"entryCount": 33'), "built data is 0.74.0 with 33 entries");
-  assert.ok(built.includes('"id": "tide"') || built.includes('"id":"tide"'), "built data has tide entry");
-  assert.ok(read("docs/index.html").includes("tide.html"), "demos index links tide");
+  assert.ok(
+    (built.includes('"version": "0.75.0"') ||
+      built.includes('"version":"0.75.0"')) &&
+      built.includes('"entryCount": 33'),
+    "built data is 0.75.0 with 33 entries",
+  );
+  assert.ok(
+    built.includes('"id": "tide"') || built.includes('"id":"tide"'),
+    "built data has tide entry",
+  );
+  assert.ok(
+    read("docs/index.html").includes("tide.html"),
+    "demos index links tide",
+  );
   const spec = read("docs/spec/44-running-fixed-point-and-tide.md");
-  for (const needle of ["v0.74", "fixed_scalar_num", "fixed_weight", "fixed_scalar_sample", "tide.vel", "demos/velith.js", "50 fps", "data-max-pixels", "only tested"]) {
+  for (const needle of [
+    "v0.75",
+    "fixed_scalar_num",
+    "fixed_weight",
+    "fixed_scalar_sample",
+    "tide.vel",
+    "demos/velith.js",
+    "50 fps",
+    "data-max-pixels",
+    "only tested",
+  ]) {
     assert.ok(spec.includes(needle), "spec 44 covers " + needle);
   }
   assert.equal(spec, read("docs/docs/spec/44-running-fixed-point-and-tide.md"));
-  assert.ok(read("docs/spec/38-proofs.md").includes("## 38.12 v0.74 additions: running fixed-point core"));
-  assert.equal(read("docs/spec/38-proofs.md"), read("docs/docs/spec/38-proofs.md"));
+  assert.ok(
+    read("docs/spec/38-proofs.md").includes(
+      "## 38.12 v0.74 additions: running fixed-point core",
+    ),
+  );
+  assert.equal(
+    read("docs/spec/38-proofs.md"),
+    read("docs/docs/spec/38-proofs.md"),
+  );
   const decisions = read("DECISIONS.md");
-  for (const id of ["D-0147:", "D-0148:", "D-0149:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
+  for (const id of ["D-0147:", "D-0148:", "D-0149:"])
+    assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.74.0] - 2026-12-24") && changelog.includes("tide") && changelog.includes("50 fps"));
+  assert.ok(
+    changelog.includes("## [0.75.0] - 2026-12-24") &&
+      changelog.includes("tide") &&
+      changelog.includes("50 fps"),
+  );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.74.0"), page + " mentions v0.74.0");
+    assert.ok(read(page).includes("v0.75.0"), page + " mentions v0.75.0");
   }
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.74.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.74.0"'));
-  assert.ok(read("scripts/check_site.mjs").includes('version === "0.74.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.75.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.75.0"'));
+  assert.ok(read("scripts/check_site.mjs").includes('version === "0.75.0"'));
 });

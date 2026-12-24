@@ -281,3 +281,20 @@ fps and at most 20 ms at both widths for motion and tide. The cost findings
 (pack and upload about 0.6 ms; draw/raster dominates; SwiftShader per-instance
 and fill cost is the unbeatable limit at 10,000 full-size shards) and all
 honest limits are in chapter 44.
+
+## 42.14 v0.75 motion: full-resolution point sprites and sharpness guard
+
+v0.75 removes the `data-max-pixels` backing-store cap from motion and from
+the runtime and replaces instanced billboard diamonds with additive point
+sprites: one `gl.POINTS` vertex per shard, `gl_PointSize` from view depth,
+procedural diamond glow in the fragment shader, no sort, no depth test. The
+HUD shows backing-store resolution and DPR (`615x380 px @ 1x` at 1440 px,
+`326x300 px @ 1x` at 390 px) next to the drawn count and frame time. The
+adaptive budget starts at all 10,000 shards and cuts in 20% steps only to
+6,000 (60% of capacity) when smoothed frame time stays above 18.5 ms. Measured
+on headless Chromium + SwiftShader on the final harness: 390 px 16.81 ms / 59.5
+fps rAF drawing 10,000 / 10,000 at 326x300; 1440 px 16.95 ms / 59.0 fps rAF
+drawing 8,000 / 10,000 at 615x380. `tools/webgl-check.mjs` `fpsGuard`
+requires at least 0.9x CSS and 1x DPR backing store, at least 60% of capacity
+drawn, and at least 50 fps within 20 ms. See chapter 44 section 44.7 for the
+rule (D-0150) and the point-sprite cost change (D-0151).

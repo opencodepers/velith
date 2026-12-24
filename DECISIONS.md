@@ -4790,6 +4790,28 @@ Both animation demos now pack 10 floats per instance in Velith (center xyz, Y an
 
 Add `demos/motion.vel` -> `docs/motion.html`: 10,000 octahedron crystal shards on a spiral base, two fetched clips (`docs/clips/motion_a.velanim` nova, `motion_b.velanim` ember), `tl::blend_scene` weight slider, Bezier camera path, Catmull-Rom glow beacon, stateful `ignite` latch at 2.0 s driving shard glow and a warm shader grade, play/pause/scrub/loop/speed/reset controls, honest frame/CPU readout, upload bench, direct canvas draw with in-shader colour grade (tone map, gamma lift, latch warmth), WebGL 2/ANGLE instancing with fallback uniform loop, Primer rail/tokens and 390 px layout with the HUD below the canvas. Extend `tools/webgl-check.mjs` to run motion.html in the page loop, assert its readouts, pause identity, scrub, same-time latch and blend pixel changes, upload bench, full-page screenshots at 1440 and 390 px for both anim and motion, anim blend checks, clip-loaded status waits, and keep the deliberate-wrong FAIL self-test; page count becomes 8. Limits: browser evidence is SwiftShader software rendering on one VM, hardware GPU speed is unmeasured, and frame cadence varies between runs on the shared VM.
 
+## D-0150: Sharpness floor and two-part framerate guard (v0.75.0)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md` section 44.7.
+
+- **Rule for later turns: never buy frame time by shrinking the canvas.** The runtime `web_gl_resize` always sizes the backing store to CSS pixels times device pixel ratio. There is no `data-max-pixels` cap and no silent downscale.
+- **Two-part guard in `tools/webgl-check.mjs`.** `fpsGuard` requires (1) sharpness: backing width/height at least 0.9x the CSS size and at least 1x the reported device pixel ratio; (2) draw budget: the adaptive count stays at or above 60% of scene capacity (6,000 of 10,000 for motion, 1,081 of 1,801 for tide); and (3) framerate: real rAF average at least 50 fps and at most 20 ms at 1440 and 390 px. A page that meets 60 fps by shrinking pixels or dropping instances fails, and the harness prints the failing reason with backing, CSS, DPR, ratio, drawn and capacity numbers.
+- **HUD honesty.** Both pages show backing-store resolution and DPR (`615x380 px @ 1x`, `326x300 px @ 1x`) next to the drawn count and frame time. The page assertions in `assertMotionPage` and `assertTidePage` also enforce the sharpness floor and 60% draw floor.
+
+## D-0151: Point-sprite rendering wins full-res frame time by less fill (v0.75.0)
+
+Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md` section 44.7.
+
+- **Measured cost.** After removing the pixel cap, the old quad path could not hold 50 fps at full resolution (615x380 at 1440 px, 326x300 at 390 px) with enough instances: at the old adaptive floor it was below 50 fps or needed a tiny backing store. Pack and upload cost stayed small (HUD CPU 0 to 4 ms); fill/rasterization of large overlapping quads dominated.
+- **Design change: draw less fill, not fewer pixels.** Both demos switch from instanced 4-vertex/6-index billboards to one additive point sprite per object: one `gl.POINTS` draw, one 10-float vertex record, procedural diamond glow in the fragment shader with no texture, no divide in the hot path, no depth test, no sort (additive blending is order-independent), and `gl_PointSize` computed from view depth. `web::gl_draw_points` and `web::gl_blend_additive` were added to the web runtime and host declarations; the runtime is in `demos/velith.js` and `docs/velith.js`.
+- **Result.** Tide holds 16.67 ms / 60 fps rAF at 1440 px drawing all 1,801 / 1,801 at 615x380 and at 390 px drawing 1,801 / 1,801 at 326x300. Motion holds 16.67 to 16.81 ms / 59.5 to 60 fps at 1440 px drawing 8,000 to 10,000 / 10,000 at 615x380 and at 390 px drawing 10,000 / 10,000 at 326x300. If a sharp full-res scene cannot hold 50 fps at the 60% floor, the guard fails and the page does not silently downscale.
+
+## D-0152: v0.75 wiring (v0.75.0)
+
+Date: 2026-12-24. Status: accepted.
+
+- Spec chapter 44 section 44.7 and chapter 42 section 42.14 plus mirrors; DECISIONS D-0150 to D-0152; README/PROGRESS/TASKS/CHANGELOG; built data 33 entries at 0.75.0; version 0.75.0; `compiler/tests/v075.test.ts`; harness version 0.75.0; full npm test and full-page screenshots.
+
 ## D-0147: Running fixed-point core and wrappers (v0.74.0)
 
 Date: 2026-12-24. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md`.
