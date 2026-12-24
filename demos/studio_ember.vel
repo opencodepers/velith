@@ -68,7 +68,9 @@ fn loop_fade(t: Float) -> Float {
     if a > 1.0 {
         a = 1.0
     }
-    var b = (7.95 - t) / 0.45
+    // Ember ring is large and bright: finish the fade earlier so the last
+    // frames are pure background and the posted loop seam is clean.
+    var b = (7.25 - t) / 0.45
     if b > 1.0 {
         b = 1.0
     }

@@ -317,6 +317,36 @@
     // v0.77 canvas recording: CanvasCaptureMediaStreamTrack.requestFrame() driven
     // by the program's fixed-step clock. No automatic captureStream(fps) sampling.
     var recordings = new Map();
+    // v0.78 GIF capture: during an 8 s WebM recording, keep 100 frames at
+    // 320 px wide and 8 cs (12.5 fps) for the page's own LZW GIF encoder.
+    var GIF_WIDTH = 320;
+    var GIF_FRAME_COUNT = 100;
+    var GIF_LAST_WEBM_FRAME = 239;
+    function captureGifFrame(rec) {
+      if (!rec || !rec.gifEnabled || !rec.el || rec.gifFrames.length >= GIF_FRAME_COUNT) return;
+      try {
+        var el = rec.el;
+        var sw = Number(el.width) || 0;
+        var sh = Number(el.height) || 0;
+        if (sw <= 0 || sh <= 0) { rec.gifError = "The canvas has no drawable pixels."; rec.gifEnabled = false; return; }
+        var gh = Math.max(1, Math.round(sh * GIF_WIDTH / sw));
+        if (!rec.gifCanvas) {
+          if (!doc || typeof doc.createElement !== "function") { rec.gifError = "This browser cannot create a GIF capture canvas."; rec.gifEnabled = false; return; }
+          rec.gifCanvas = doc.createElement("canvas");
+          rec.gifCanvas.width = GIF_WIDTH;
+          rec.gifCanvas.height = gh;
+          rec.gifCtx = rec.gifCanvas.getContext("2d", { willReadFrequently: true });
+          rec.gifHeight = gh;
+        }
+        if (!rec.gifCtx) { rec.gifError = "This browser cannot read 2D canvas pixels for GIF export."; rec.gifEnabled = false; return; }
+        rec.gifCtx.drawImage(el, 0, 0, GIF_WIDTH, rec.gifHeight);
+        var img = rec.gifCtx.getImageData(0, 0, GIF_WIDTH, rec.gifHeight);
+        rec.gifFrames.push(new Uint8ClampedArray(img.data.buffer.slice(0)));
+      } catch (e) {
+        rec.gifError = "Could not capture a GIF frame: " + (e && e.message ? e.message : String(e));
+        rec.gifEnabled = false;
+      }
+    }
     function recordDownload(rec) {
       try {
         if (!doc || typeof Blob !== "function" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
@@ -1318,7 +1348,8 @@
             if (old.stream && old.stream.getTracks) old.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
           } catch (e) {}
         }
-        var rec = { state: 0, error: "", chunks: [], bytes: 0, mime: "", stream: null, track: null, recorder: null, name: "studio-loop.webm", url: "" };
+        var rec = { state: 0, error: "", chunks: [], bytes: 0, mime: "", stream: null, track: null, recorder: null, name: "studio-loop.webm", url: "",
+          el: el, frameIndex: 0, gifEnabled: true, gifFrames: [], gifWidth: GIF_WIDTH, gifHeight: 0, gifCanvas: null, gifCtx: null, gifError: "" };
         recordings.set(key, rec);
         if (!el || typeof el.captureStream !== "function") {
           rec.state = 4;
@@ -1388,6 +1419,11 @@
         var rec = recordings.get(Number(nodeHandle));
         if (!rec || rec.state !== 1 || !rec.track) return 0n;
         try {
+          if (rec.gifFrames.length < GIF_FRAME_COUNT) {
+            var nextGifFrame = Math.round(rec.gifFrames.length * GIF_LAST_WEBM_FRAME / (GIF_FRAME_COUNT - 1));
+            if (rec.frameIndex === nextGifFrame) captureGifFrame(rec);
+          }
+          rec.frameIndex++;
           rec.track.requestFrame();
           return 1n;
         } catch (e) {
@@ -2166,6 +2202,28 @@
         var fnName = name || "main";
         if (typeof instance.exports[fnName] !== "function") return null;
         return instance.exports[fnName]();
+      },
+      takeGifFrames: function (nodeHandle) {
+        var rec = null;
+        if (nodeHandle && typeof nodeHandle === "object") {
+          recordings.forEach(function (r) { if (!rec && r.el === nodeHandle) rec = r; });
+        } else if (nodeHandle !== undefined) {
+          rec = recordings.get(Number(nodeHandle)) || null;
+        }
+        if (!rec) recordings.forEach(function (r) { if (!rec) rec = r; });
+        if (!rec) return null;
+        var base = String(rec.name || "studio-loop.webm").replace(/\.webm$/i, "");
+        return {
+          width: rec.gifWidth || GIF_WIDTH,
+          height: rec.gifHeight || 0,
+          frames: rec.gifFrames.slice(),
+          expectedFrames: GIF_FRAME_COUNT,
+          delayCs: 8,
+          fps: 12.5,
+          totalRecordedFrames: rec.frameIndex,
+          error: rec.gifError || "",
+          baseName: base
+        };
       },
       dispose: function () {
         animations.forEach(function (state) {

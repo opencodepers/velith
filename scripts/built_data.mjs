@@ -425,6 +425,9 @@ export function buildBuiltData(root = defaultRoot) {
         "glow knob and live shard count",
         "three real Velith scenes switchable without a page reload",
         "8 s 30 fps WebM recording with progress, real file size and unsupported-browser error",
+        "in-page GIF89a LZW encoder exporting 320 px 12.5 fps animated GIFs from recorded frames",
+        "committed WebM and GIF clips per scene with byte sizes shown before download",
+        "generated studio gallery with stills, sources, wasm sizes and clip facts read from files",
         "copy Velith source and open in playground",
         "adaptive draw budget with 60% floor and full-resolution backing store",
         "generated proof block, live proof state and own velith prove capture",
@@ -432,7 +435,7 @@ export function buildBuiltData(root = defaultRoot) {
       ],
       live: { href: "studio.html", label: "Open the animation studio" },
       proves:
-        "Velith can run a usable, shareable animation workbench in the browser whose visible palette, camera lift, clock, springs, camera Bezier path and latch are computed by the same std::timeline primitives whose integer models carry machine-checked theorems; tools/webgl-check.mjs checks real pixels, every control, the proof block, the live proof state, the sharpness floor, the 60% draw floor, the 50 fps rAF guard and layout at 1440 and 390 px in headless Chromium on SwiftShader.",
+        "Velith can run a usable, shareable animation workbench in the browser whose visible palette, camera lift, clock, springs, camera Bezier path and latch are computed by the same std::timeline primitives whose integer models carry machine-checked theorems. The page records real WebM loops for all three scenes, exports real animated GIFs with its own in-page LZW encoder, and publishes a generated share pack gallery whose clip sizes, frame counts and durations are checked against the committed files. tools/webgl-check.mjs checks real pixels, every control, both downloads, the proof block, the live proof state, the sharpness floor, the 60% draw floor, the 50 fps rAF guard and layout at 1440 and 390 px in headless Chromium on SwiftShader.",
     },
     {
       id: "wordfreq",

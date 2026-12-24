@@ -2,6 +2,16 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.78.0 Studio share pack (2026-12-24)
+
+- [x] Commit the two missing scene clips: `docs/assets/studio-rain-loop.webm` 1,831,181 bytes, `docs/assets/studio-ember-loop.webm` 791,188 bytes (VP9, 615x380, 240 frames, 8.00 s), keep `docs/assets/studio-sunset-loop.webm` 1,062,140 bytes; ember fade ends at 7.25 s for a clean seam; record sizes, frames and durations in docs and tests.
+- [x] Add real in-page GIF export: capture 100 frames at 320x198 during the 8 s recording, encode GIF89a with own LZW writer, 8 cs (12.5 fps), 8.00 s, fixed 256-entry palette (216 cube colours), loop, no audio; real `.gif` downloads for all three scenes; honest palette/size/audio limits.
+- [x] Add WebM and GIF download buttons per scene with byte sizes shown before the click, in the studio share pack and the gallery.
+- [x] Generate `docs/studio-gallery.html` from real files: `scripts/studio_gallery_data.mjs`, `scripts/build_studio_gallery.mjs`, `docs/studio-gallery-data.js`; still frame, scene source, wasm size, byte size, frame count, duration, what it proves; link from studio.html, index.html and built.html.
+- [x] Add failing clip/gallery checks: `scripts/check_studio_pack.mjs` (missing clip, wrong duration/frame count, bad header, gallery mismatch; also in check_site.mjs) and `compiler/tests/v078.test.ts` (5 tests, 441 total).
+- [x] Extend `tools/webgl-check.mjs` to record all three scenes, download and validate WebM and GIF bytes/headers/frames/seams, and commit missing clips under 3 MB; full gate green.
+- [x] Wire docs, spec 44.12 + 42.18 + mirrors, DECISIONS D-0161 to D-0163, built data 34 entries at 0.78.0, version 0.78.0, README, CHANGELOG, PROGRESS, TASKS; release PR, merge, tag, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages clips, GIF export page and gallery with cache-busting.
+
 ## Release v0.77.0 Studio scenes and WebM recording (2026-12-24)
 
 - [x] Recover the crashed workspace, verify shell, redo and verify the crashed-turn fixes: `stdlib/dkim.vel` `dkim_blank_b` accepts a valid `b=` starting with `h` with blanking and Node RSA regression tests (dkim 143 checks); `scripts/test_hardening.mjs` sends `connection: "close"` in both fetch helpers (run twice green, 72 checks); mark v0.76.0 release line `[x]`; test recording host helpers and `dispose()` for real in a browser.

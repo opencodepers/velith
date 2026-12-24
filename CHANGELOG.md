@@ -7,6 +7,28 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-24
+
+The studio share pack: every scene clip, real GIF export and a generated gallery.
+
+### Added
+
+- **All three committed scene WebM loops.** `docs/assets/studio-rain-loop.webm` is 1,831,181 bytes and `docs/assets/studio-ember-loop.webm` is 791,188 bytes; both are VP9, 615x380, 240 frames and 8.00 s by packet times. The sunset clip stays `docs/assets/studio-sunset-loop.webm` (1,062,140 bytes, VP9, 615x380, 240 frames, 8.00 s). The ember scene fade now finishes at 7.25 s so its last frames are pure background and the seam diff is 0.00%; the rain fade also ends at 7.25 s (Wasm stays 112,812 bytes) and a fresh harness run measures 0.00% rain seam, while the committed rain clip recorded before that fade change measures 4.30% and the committed sunset clip 0.12%.
+- **Real GIF export in the browser, no server.** During the 8 s recording, `docs/velith.js` (same as `demos/velith.js`) keeps 100 canvas frames at 320 px wide and full aspect height (320x198 at 1x) from the recorded frames. The **Export GIF** button on `docs/studio.html` runs the page's own GIF89a writer: LZW encoding, fixed 256-entry global palette using a 6x6x6 RGB cube (216 colours used), 100 frames, 8 cs per frame (12.5 fps, 8.00 s), NETSCAPE2.0 infinite loop and a real `.gif` download named `studio-sunset-loop.gif`, `studio-rain-loop.gif` or `studio-ember-loop.gif`. Committed GIFs: sunset 949,059 bytes, rain 2,093,257 bytes, ember 691,538 bytes; all are 320x198, 100 frames, 8 cs / 12.5 fps, 256-entry palette and loop. Honest limits: fixed palette (not adaptive per frame), no audio, no MP4, no server-side encoding, and GIF export needs the frames captured during an 8 s recording; unsupported capture or encoding shows a clear error and no file.
+- **Download buttons per scene with byte sizes before the click.** `docs/studio.html` has a generated share pack card for each scene with WebM and GIF download buttons and real byte sizes; `docs/studio-gallery.html` gives each scene the same two buttons.
+- **Generated studio gallery.** `scripts/build_studio_gallery.mjs` writes `docs/studio-gallery-data.js` from the committed WebM clips, GIFs, stills, scene sources and Wasm files using pure Node WebM/EBML and GIF parsers in `scripts/studio_gallery_data.mjs`. `docs/studio-gallery.html` shows every committed clip with a still frame, scene source file, Wasm size, byte size, frame count, duration, what it proves and download buttons; it is linked from `docs/studio.html`, `docs/index.html` and `docs/built.html`.
+- **Failing clip and gallery checks.** `scripts/check_studio_pack.mjs` (also imported by `scripts/check_site.mjs`) fails when a committed clip is missing, has the wrong duration or frame count, has a bad header, or a gallery entry disagrees with the files on disk. `compiler/tests/v078.test.ts` adds 5 tests (441 Node tests total).
+- **Harness, docs and wiring.** `tools/webgl-check.mjs` records all three scenes, downloads both WebM and GIF from the page, reads the GIF bytes and header, checks 100 frames, 8 cs delays, 320 px width, palette, loop and ffmpeg-decoded mid frames, and commits missing clips only while under 3 MB. Built data 34 entries at 0.78.0, README, CHANGELOG, PROGRESS, TASKS, spec 44.12 + 42.18 plus mirrors, DECISIONS D-0161 to D-0163, docs counts (node tests 441), version 0.78.0 and check_site rules are wired.
+
+### Measured
+
+- **Headless Chromium + SwiftShader, deviceScaleFactor 1, harness PASS (studio 144 checks):** sunset WebM 1,062,140 bytes, rain 1,831,181 bytes, ember 791,188 bytes; all VP9, 615x380, 240 frames. GIFs: 949,059 / 2,093,257 / 691,538 bytes, all GIF89a, 320x198, 100 frames, 8 cs / 12.5 fps, 256-entry palette, loop. Scene diffs at 1440 px: sunset-rain 98.99%, sunset-ember 99.45%, rain-ember 95.58%. Studio page 16.67 ms / 60 fps rAF at 1440 and 390 px. `check_studio_pack.mjs`: 86 checks. Software renderer numbers on one machine, not hardware GPU speed.
+- **Gate:** node --test 441 tests, tsc, fmt, lint, check_site, check_demos, webgl-check, prove/explain, all script suites, and full `npm test` twice green. dkim 143 checks, hardening 72 checks.
+
+### Limits
+
+- No audio, no MP4, no server-side encoding, no per-frame adaptive GIF palette. Hardware GPU speed is unverified. GIF timing is stored in centiseconds (8 cs = 12.5 fps).
+
 ## [0.77.0] - 2026-12-24
 
 Animation studio scenes and a real 8 s WebM loop recorder.
