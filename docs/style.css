@@ -1225,3 +1225,5 @@ html.leaving body{opacity:0;transition:opacity .14s ease}
   .st-source-code{margin:8px 10px 0; max-height:340px; font-size:11px}
   .st-src-num{flex:0 0 36px; padding:0 6px 0 4px; margin-right:8px}
 }
+/* v0.79: studio keeps its original 615x380 workbench layout and committed clip size. */
+.studio-page .shell{max-width:1360px}

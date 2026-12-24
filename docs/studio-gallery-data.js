@@ -63,7 +63,7 @@ window.VELITH_STUDIO_GALLERY = {
       },
       "still": {
         "path": "docs/assets/studio-sunset-1440.png",
-        "bytes": 1265549
+        "bytes": 1294305
       },
       "downloads": [
         {
@@ -129,7 +129,7 @@ window.VELITH_STUDIO_GALLERY = {
       },
       "still": {
         "path": "docs/assets/studio-rain-1440.png",
-        "bytes": 1329741
+        "bytes": 1357323
       },
       "downloads": [
         {
@@ -195,7 +195,7 @@ window.VELITH_STUDIO_GALLERY = {
       },
       "still": {
         "path": "docs/assets/studio-ember-1440.png",
-        "bytes": 1198033
+        "bytes": 1227255
       },
       "downloads": [
         {
@@ -261,7 +261,7 @@ window.VELITH_STUDIO_GALLERY = {
       },
       "still": {
         "path": "docs/assets/studio-orbit-1440.png",
-        "bytes": 1168534
+        "bytes": 1199222
       },
       "downloads": [
         {
