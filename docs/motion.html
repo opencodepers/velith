@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Spiral motion · Velith</title>
-  <meta name="description" content="A cinematic spiral field on a 10,000-shard layout driven by file-based Velith clips: Bezier camera path, Catmull-Rom beacon, scene crossfade, a stateful event latch and an adaptive billboard budget that holds 50 fps on a phone, rendered by Velith through WebGL.">
+  <meta name="description" content="A cinematic spiral field on a 10,000-shard layout driven by file-based Velith clips: Bezier camera path, Catmull-Rom beacon, scene crossfade, a stateful event latch and additive point sprites at full CSS resolution with an adaptive draw floor, rendered by Velith through WebGL.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <script>
     (function () {
@@ -68,25 +68,26 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Spiral motion.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.74</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.75</p>
       <h1 class="display">A spiral of light, <em>on a spline path.</em></h1>
-      <p class="lead">This page runs <code>motion.wasm</code>. Velith builds a 10,000-shard layout in a spiral field and drives it with two clips loaded at runtime with <code>fetch</code> and parsed by <code>std::clip</code>: <code>clips/motion_a.velanim</code> (nova) and <code>clips/motion_b.velanim</code> (ember). The blend slider crossfades the two clips. A cubic Bezier spline path moves the camera; a Catmull-Rom path moves a glow beacon; a stateful event latch fires once at 2.0 s and keeps the core lit until reset. The render path uses 4-vertex billboard diamonds, a 30,000-pixel backing-store budget and an adaptive draw budget that starts at 2,400 shards and cuts in 20% steps (floor 800) when the real frame time leaves the 50 fps budget; the HUD shows the exact drawn count. A fixed-point lift and camera height come from the running proved integer core in <code>std::animproof</code> via <code>std::timeline</code>.</p>
+      <p class="lead">This page runs <code>motion.wasm</code>. Velith builds a 10,000-shard layout in a spiral field and drives it with two clips loaded at runtime with <code>fetch</code> and parsed by <code>std::clip</code>: <code>clips/motion_a.velanim</code> (nova) and <code>clips/motion_b.velanim</code> (ember). The blend slider crossfades the two clips. A cubic Bezier spline path moves the camera; a Catmull-Rom path moves a glow beacon; a stateful event latch fires once at 2.0 s and keeps the core lit until reset. The render path uses additive point sprites (one vertex per shard), full CSS resolution with at least 1x device pixel ratio, and an adaptive draw budget that starts at all 10,000 shards and cuts in 20% steps only down to a floor of 6,000 (60% of capacity) if the real frame time leaves the 50 fps budget; the HUD shows the exact drawn count and backing-store resolution. A fixed-point lift and camera height come from the running proved integer core in <code>std::animproof</code> via <code>std::timeline</code>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/motion.vel">motion.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/clip.vel">stdlib/clip.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_a.velanim">motion_a.velanim</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/clips/motion_b.velanim">motion_b.velanim</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
         <section class="tool-card Box" aria-labelledby="mo-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="mo-title">10,000-shard field on a spline camera path (adaptive draw)</span>
-            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm · v0.74</span>
+            <span class="label Label Label--secondary" id="mo-title">10,000-shard field on a spline camera path (full-res point sprites)</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.75</span>
           </div>
           <div class="gl-stage anim-stage">
-            <canvas id="motion-canvas" data-max-pixels="30000" aria-label="Cinematic spiral field of glowing crystal shards moving on spline paths, drawn by Velith through WebGL"></canvas>
+            <canvas id="motion-canvas" aria-label="Cinematic spiral field of glowing crystal shards moving on spline paths, drawn by Velith through WebGL"></canvas>
             <div class="gl-hud" aria-live="off">
               <span>frame <b id="mo-ms">-- ms</b></span>
               <span><b id="mo-fps">-- fps</b></span>
               <span>cpu <b id="mo-cpu">-- ms</b></span>
               <span>t <b id="mo-time">0 s</b></span>
-              <span><b id="mo-inst">2400 / 10000 inst</b></span>
+              <span><b id="mo-inst">10000 / 10000 inst</b></span>
+              <span><b id="mo-res">-- px</b></span>
               <span><b id="mo-path">--</b></span>
               <span><b id="mo-state">--</b></span>
               <span>latch <b id="mo-latch">off</b></span>
@@ -115,10 +116,10 @@
             <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
           </div>
           <ul class="app-notes">
-            <li><b>Velith computes:</b> the spiral shard bases, billboard diamond geometry, shaders, projection and view matrices, camera basis, adaptive draw budget, fixed-point lift, clip parsing, scene crossfade, event latch, every packed instance and draw call, UI events and the readout. <code>std::clip</code>, <code>std::timeline</code>, <code>std::animproof</code>, <code>std::mat4</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
+            <li><b>Velith computes:</b> the spiral shard bases, point-sprite shaders and pixel sizes, projection and view matrices, camera basis, adaptive draw budget, fixed-point lift, clip parsing, scene crossfade, event latch, every packed vertex and draw call, UI events and the readout. <code>std::clip</code>, <code>std::timeline</code>, <code>std::animproof</code>, <code>std::mat4</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
             <li><b>Clips on the timeline:</b> <code>motion_a.velanim</code> (nova) and <code>motion_b.velanim</code> (ember) each hold six scalar tracks (wave, twist, breath, hue, pulse, orbit), a vec3 light, a nine-float palette list, a Bezier camera path, a Catmull-Rom beacon path and named events. Both files are fetched at runtime and parsed by <code>clip::parse_clip</code> before the clock starts; the blend slider feeds <code>tl::blend_scene</code>.</li>
             <li><b>Latch:</b> <code>tl::latch_update_loop</code> watches the <code>ignite</code> event from the last time to the current time. When the event fires, the latch records <code>fired_at</code> and stays <code>.on</code> across later frames and loop wraps, so the shader keeps a warm core glow. <code>tl::latch_reset</code> turns it off.</li>
-            <li><b>Packed upload and adaptive draw:</b> each frame Velith packs 10 floats per drawn shard (center xyz, Y and X rotation cos/sin, size, glow, tint) into one list and calls <code>gl_upload_floats</code> once. One <code>drawElementsInstanced</code> call submits billboard diamonds with 6 indices on WebGL 2 or ANGLE instancing; the WebGL 1 fallback loops uniforms from the same packed list. The draw budget starts at 2,400 and cuts by 20% steps (floor 800) when the measured frame time stays above 16.8 ms; <code>data-max-pixels="30000"</code> caps the canvas backing store. The scene renders direct to the canvas; the fragment shader applies the diamond core, tone map and latch warmth in the same pass. No framebuffer post pass is used. The HUD sits below the canvas so no HUD text covers the scene on a phone.</li>
+            <li><b>Packed upload, point sprites and adaptive draw:</b> each frame Velith packs 10 floats per drawn shard (center xyz, Y and X rotation cos/sin, size, glow, tint) into one list and calls <code>gl_upload_floats</code> once. One additive point-sprite draw submits one vertex per shard; there is no quad index buffer, no instancing path and no per-frame sort. The backing store is always CSS pixels times device ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px); the page never silently downscales. The WebGL check guard requires a 0.9x CSS sharpness floor (and at least 1x DPR), a 60% draw floor and at least 50 fps within 20 ms. The draw budget starts at all 10,000 shards and cuts by 20% steps only to a floor of 6,000 (60% of capacity) when the measured frame time stays above 18.5 ms. The fragment shader applies the diamond core, glow and latch warmth in the same pass. No framebuffer post pass is used. The HUD sits below the canvas so no HUD text covers the scene on a phone.</li>
             <li><b>No external library:</b> no three.js, no animation library, no build step. The page keeps the Primer rail and tokens and fits 390 px.</li>
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, scrubs to prove pixels change, moves the blend slider, resets the latch at the same time to prove the latch changes pixels, runs the upload bench, checks layout at 1440 and 390 px and runs <code>fpsGuard</code>, which requires a real rAF average of at least 50 fps and at most 20 ms at both widths. Software frame times on one machine are not hardware GPU speed.</p>
@@ -127,15 +128,15 @@
 
       <section class="tool-card Box gl-code" aria-labelledby="mo-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="mo-api-title">How the motion scene is built in v0.74</span>
-          <span class="meta Text text-small color-fg-muted">clip · blend · latch · spline camera · packed upload · colour grade</span>
+          <span class="label Label Label--secondary" id="mo-api-title">How the motion scene is built in v0.75</span>
+          <span class="meta Text text-small color-fg-muted">clip · blend · latch · spline camera · point sprites · packed upload</span>
         </div>
         <ul class="app-notes">
           <li><b>Runtime clip load:</b> <code>web::fetch("clips/motion_a.velanim", on_a, on_a_error, 8000)</code> reads the text; <code>clip::parse_clip(text) -&gt; Result&lt;Clip, String&gt;</code> parses it; bad input reports the line number and reason through <code>clip::parse_error(text)</code>. The clock waits until both clips parse.</li>
           <li><b>Crossfade:</b> <code>tl::blend_scene(clips[0].scene, clips[1].scene, t, blend_weight)</code> mixes every scalar, vector, list, handle and spline track by weight; the slider sets the weight from 0 to 1.</li>
           <li><b>Camera and beacon:</b> the camera eye comes from the blended Bezier path; the glow beacon comes from the blended Catmull-Rom path. <code>tl::event_strength(clips[0].events, t, 0.5)</code> adds a short flash when <code>ignite</code> fires at 2.0 s.</li>
           <li><b>Latch and state:</b> <code>tl::latch("ignite")</code> starts off; <code>tl::latch_update_loop(latch, events, prev_t, t, looping, 8.0)</code> turns it on once and keeps it on; <code>tl::latch_is_on</code> drives the HUD, the shard glow and the warm shader grade; <code>tl::latch_reset</code> clears it.</li>
-          <li><b>Packed transforms and fixed sampler:</b> <code>pack_motion</code> writes 10 floats per drawn shard into one list; one <code>web::gl_upload_floats(ctx, res[5], packed)</code> call uploads the whole buffer. The shader reads <code>a_center</code>, <code>a_rot</code> and <code>a_meta</code> with divisor 1 plus <code>u_right</code>/<code>u_up</code> from the camera basis, or the fallback uniforms <code>u_center</code>, <code>u_rot_a</code>, <code>u_sinx</code> and <code>u_meta</code>. <code>tl::fixed_blend_weight</code> and <code>tl::fixed_scalar_sample</code> call the proved integer core in <code>stdlib/animproof.vel</code>; their values drive the visible camera lift shown as <code>fixed w</code> and <code>lift</code> in the HUD.</li>
+          <li><b>Packed vertices and fixed sampler:</b> <code>pack_motion</code> writes 10 floats per drawn shard into one list; one <code>web::gl_upload_floats(ctx, res[5], packed)</code> call uploads the whole buffer. The point-sprite shader reads <code>a_center</code>, <code>a_rot</code> and <code>a_meta</code> directly with stride 40 and computes <code>gl_PointSize</code> from view depth, so the projection stays sharp at full CSS resolution. <code>tl::fixed_blend_weight</code> and <code>tl::fixed_scalar_sample</code> call the proved integer core in <code>stdlib/animproof.vel</code>; their values drive the visible camera lift shown as <code>fixed w</code> and <code>lift</code> in the HUD.</li>
           <li><b>Tests and benchmark:</b> Node tests cover clip parse, write, round-trip, bad input errors, blend weights 0 / 0.5 / 1 and latch state; <code>tools/webgl-check.mjs</code> checks this page like <code>anim.html</code>; spec chapters 41 and 42 document the clip grammar, blend, latch, packed path and measured numbers.</li>
         </ul>
         <pre class="code-block"><code>import std::clip as clip
@@ -165,8 +166,9 @@ let lift = tl::fixed_scalar_sample(0, 10, fixed_w, 1000) * 0.1
 var packed: List&lt;Float&gt; = []
 pack_motion(packed, bases[0], draw_counts[0], t, wave, twist, breath, hue, pulse, orbit, lit, flash)
 web::gl_upload_floats(ctx, res[5], packed)
-web::gl_draw_indexed_instanced(ctx, res[4], 6, draw_counts[0])</code></pre>
-        <p class="app-hint">Times are seconds. Clips are plain text: a <code>velanim 1</code> header, <code>name</code>, <code>duration</code>, track lines and <code>event</code> lines. The shard field draws billboard diamonds on WebGL 2 and ANGLE instancing; if neither is present it uses the fallback uniform loop, which is much slower and says so in the HUD path label. The HUD shows the exact drawn count out of the 10,000-shard layout; the adaptive budget is how v0.74 holds 50 fps on the SwiftShader phone target. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
+web::gl_blend_additive(ctx)
+web::gl_draw_points(ctx, res[4], 0, draw_counts[0])</code></pre>
+        <p class="app-hint">Times are seconds. Clips are plain text: a <code>velanim 1</code> header, <code>name</code>, <code>duration</code>, track lines and <code>event</code> lines. The shard field draws one additive point sprite per shard in a single <code>gl.POINTS</code> call; there is no instancing fallback and no per-frame sort. The HUD shows the exact drawn count out of the 10,000-shard layout and the backing-store resolution, and the adaptive budget never falls below 6,000 shards (60%). SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
 
       <section class="tool-card Box" id="motion-proof" aria-labelledby="mo-proof-title">

@@ -1430,6 +1430,17 @@
         if (!st) return;
         st.gl.drawArrays(1, Number(firstBits), Number(countBits));
       },
+      web_gl_draw_points: function (ctxBits, firstBits, countBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.drawArrays(0, Number(firstBits), Number(countBits));
+      },
+      web_gl_blend_additive: function (ctxBits) {
+        var st = glState(ctxBits);
+        if (!st) return;
+        st.gl.enable(3042);
+        st.gl.blendFunc(1, 1);
+      },
       web_gl_depth_test: function (ctxBits, onBits) {
         var st = glState(ctxBits);
         if (!st) return;
@@ -1457,15 +1468,9 @@
         st.dpr = dpr;
         var cssW = Number(st.el.clientWidth) || (Number(st.el.width) / dpr) || 300;
         var cssH = Number(st.el.clientHeight) || (Number(st.el.height) / dpr) || 150;
+        // v0.75: never shrink the backing store below CSS pixels or device pixel ratio.
         var w = Math.max(1, Math.round(cssW * dpr));
         var h = Math.max(1, Math.round(cssH * dpr));
-        // Optional per-canvas backing-store budget (v0.74): keeps fill rate bounded on phones.
-        var maxPix = st.el.getAttribute ? Number(st.el.getAttribute("data-max-pixels")) || 0 : 0;
-        if (maxPix > 0 && w * h > maxPix) {
-          var budgetScale = Math.sqrt(maxPix / (w * h));
-          w = Math.max(1, Math.round(w * budgetScale));
-          h = Math.max(1, Math.round(h * budgetScale));
-        }
         if (st.el.width !== w) st.el.width = w;
         if (st.el.height !== h) st.el.height = h;
         st.gl.viewport(0, 0, w, h);

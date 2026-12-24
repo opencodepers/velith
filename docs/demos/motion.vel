@@ -14,11 +14,11 @@ import std::clip as clip
 import std::time
 
 fn shard_vs() -> String {
-    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_center;\nattribute vec4 a_rot;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform vec3 u_center;\nuniform vec3 u_rot_a;\nuniform float u_sinx;\nuniform vec3 u_meta;\nuniform float u_inst_on;\nuniform float u_latch;\nuniform float u_flash;\nuniform vec3 u_right;\nuniform vec3 u_up;\nvarying vec3 v_color;\nvarying float v_latch;\nvarying vec2 v_uv;\nvoid main() \{\n    vec3 center = a_center * u_inst_on + u_center * (1.0 - u_inst_on);\n    vec4 rot = a_rot * u_inst_on + vec4(u_rot_a.xyz, u_sinx) * (1.0 - u_inst_on);\n    vec3 meta = a_meta * u_inst_on + u_meta * (1.0 - u_inst_on);\n    float c = rot.x;\n    float s = rot.y;\n    vec2 q = vec2(a_pos.x * c - a_pos.y * s, a_pos.x * s + a_pos.y * c);\n    vec3 world = center + u_right * (q.x * meta.x * 0.62) + u_up * (q.y * meta.x * 1.20);\n    v_uv = a_pos.xy;\n    vec3 base = mix(u_col_a, u_col_b, meta.z);\n    base = mix(base, u_col_c, clamp(meta.y * 0.32, 0.0, 1.0));\n    float bd = distance(center, u_beacon);\n    float beacon = 1.0 / (1.0 + bd * bd * 0.35);\n    float shade = max(dot(normalize(a_normal), normalize(u_light)), 0.0);\n    vec3 lit = base * (0.35 + 0.65 * shade) + u_col_c * (meta.y * (0.20 + u_latch * 0.25) + beacon * 0.35);\n    lit = lit + vec3(1.0, 0.84, 0.58) * u_latch * 0.26;\n    v_color = mix(lit, mix(vec3(1.0), u_col_c, 0.5), u_flash * 0.20);\n    v_latch = u_latch;\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
+    return "attribute vec3 a_center;\nattribute vec4 a_rot;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform float u_latch;\nuniform float u_flash;\nuniform float u_px;\nvarying vec3 v_color;\nvarying vec2 v_rot;\nvarying float v_glow;\nvarying float v_latch;\nvoid main() \{\n    vec3 center = a_center;\n    vec3 base = mix(u_col_a, u_col_b, a_meta.z);\n    base = mix(base, u_col_c, clamp(a_meta.y * 0.32, 0.0, 1.0));\n    float bd = distance(center, u_beacon);\n    float beacon = 1.0 / (1.0 + bd * bd * 0.35);\n    vec3 n = normalize(center - u_eye);\n    float shade = max(dot(n, normalize(u_light)), 0.0);\n    vec3 lit = base * (0.50 + 0.80 * shade) + u_col_c * (a_meta.y * (0.20 + u_latch * 0.25) + beacon * 0.35);\n    lit = lit + vec3(1.0, 0.84, 0.58) * u_latch * 0.26;\n    v_color = mix(lit, mix(vec3(1.0), u_col_c, 0.5), u_flash * 0.20);\n    v_rot = vec2(a_rot.x, a_rot.y);\n    v_glow = a_meta.y;\n    v_latch = u_latch;\n    vec4 clip = u_vp * vec4(center, 1.0);\n    gl_Position = clip;\n    gl_PointSize = clamp(a_meta.x * u_px / max(clip.w, 0.5), 1.75, 64.0);\n\}\n"
 }
 
 fn shard_fs() -> String {
-    return "precision mediump float;\nvarying vec3 v_color;\nvarying float v_latch;\nvarying vec2 v_uv;\nvoid main() \{\n    float d = abs(v_uv.x) * 2.0 + abs(v_uv.y);\n    float core = clamp(1.0 - d, 0.0, 1.0);\n    vec3 c = v_color * (0.08 + 1.05 * core) + vec3(0.18, 0.13, 0.07) * core * core;\n    c = c / (1.0 + c * 0.65);\n    c = mix(c, c * vec3(1.12, 0.94, 0.78) + vec3(0.03, 0.012, 0.0), v_latch * 0.45);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
+    return "precision mediump float;\nvarying vec3 v_color;\nvarying vec2 v_rot;\nvarying float v_glow;\nvarying float v_latch;\nvoid main() \{\n    vec2 p = gl_PointCoord * 2.0 - 1.0;\n    vec2 q = vec2(p.x * v_rot.x - p.y * v_rot.y, p.x * v_rot.y + p.y * v_rot.x);\n    float d = abs(q.x) * 1.9 + abs(q.y);\n    float fade = clamp(1.0 - d, 0.0, 1.0);\n    float core = fade * fade;\n    float halo = core * (1.0 - 0.55 * d);\n    vec3 c = v_color * (0.34 * core + 1.10 * core * core) + v_color * halo * (0.44 + 0.34 * v_glow) + vec3(0.18, 0.13, 0.07) * core;\n    c *= 0.55 + 0.55 * v_glow;\n    c = mix(c, c * vec3(1.12, 0.94, 0.78) + vec3(0.03, 0.012, 0.0), v_latch * 0.45);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
 }
 
 fn link_and_delete(ctx: Int, vs: Int, fs: Int) -> Result<Int, String> {
@@ -176,17 +176,7 @@ fn set_status(text: String) {
 }
 
 fn path_text(path: Int, api: Int, vao: Int) -> String {
-    if path == 1 {
-        var base = "ANGLE instancing"
-        if api == 2 {
-            base = "WebGL 2 native instancing"
-        }
-        if vao == 1 {
-            base = base + " + VAO"
-        }
-        return base
-    }
-    return "fallback draw loop"
+    return "WebGL point sprites"
 }
 
 fn speed_label(speed: Float) -> String {
@@ -251,24 +241,20 @@ fn update_play_ui(clock: tl::Clock) {
 fn draw_scene(
     ctx: Int,
     res: List<Int>,
-    packed: List<Float>,
     vp: List<Float>,
     eye: m::Vec3,
-    right: m::Vec3,
-    upv: m::Vec3,
     light: m::Vec3,
     beacon: m::Vec3,
     palette: List<Float>,
     latch_on: Float,
     flash: Float,
+    px_scale: Float,
     count: Int,
 ) {
     let shard = res[0]
     web::gl_use_program(ctx, shard)
     web::gl_uniform_mat4(ctx, shard, "u_vp", vp)
     web::gl_uniform_vec3(ctx, shard, "u_eye", eye.x, eye.y, eye.z)
-    web::gl_uniform_vec3(ctx, shard, "u_right", right.x, right.y, right.z)
-    web::gl_uniform_vec3(ctx, shard, "u_up", upv.x, upv.y, upv.z)
     web::gl_uniform_vec3(ctx, shard, "u_light", light.x, light.y, light.z)
     web::gl_uniform_vec3(ctx, shard, "u_beacon", beacon.x, beacon.y, beacon.z)
     web::gl_uniform_vec3(ctx, shard, "u_col_a", palette[0], palette[1], palette[2])
@@ -276,39 +262,17 @@ fn draw_scene(
     web::gl_uniform_vec3(ctx, shard, "u_col_c", palette[6], palette[7], palette[8])
     web::gl_uniform_float(ctx, shard, "u_latch", latch_on)
     web::gl_uniform_float(ctx, shard, "u_flash", flash)
-    if res[15] == 1 {
-        web::gl_uniform_float(ctx, shard, "u_inst_on", 1.0)
-        if res[17] == 1 {
-            web::gl_bind_vertex_array(ctx, res[18])
-        } else {
-            web::gl_bind_vertex_array(ctx, 0)
-            web::gl_vertex_attrib(ctx, res[3], res[8], 3, 24, 0)
-            web::gl_vertex_attrib(ctx, res[3], res[9], 3, 24, 12)
-            web::gl_vertex_attrib_divisor(ctx, res[5], res[22], 3, 40, 0, 1)
-            web::gl_vertex_attrib_divisor(ctx, res[5], res[23], 4, 40, 12, 1)
-            web::gl_vertex_attrib_divisor(ctx, res[5], res[24], 3, 40, 28, 1)
-        }
-        web::gl_draw_indexed_instanced(ctx, res[4], 6, count)
+    web::gl_uniform_float(ctx, shard, "u_px", px_scale)
+    if res[17] == 1 {
+        web::gl_bind_vertex_array(ctx, res[18])
     } else {
-        web::gl_uniform_float(ctx, shard, "u_inst_on", 0.0)
-        if res[17] == 1 {
-            web::gl_bind_vertex_array(ctx, res[18])
-        } else {
-            web::gl_bind_vertex_array(ctx, 0)
-            web::gl_vertex_attrib(ctx, res[3], res[8], 3, 24, 0)
-            web::gl_vertex_attrib(ctx, res[3], res[9], 3, 24, 12)
-        }
-        var i = 0
-        while i < count {
-            let b = i * 10
-            web::gl_uniform_vec3(ctx, shard, "u_center", packed[b], packed[b + 1], packed[b + 2])
-            web::gl_uniform_vec3(ctx, shard, "u_rot_a", packed[b + 3], packed[b + 4], packed[b + 5])
-            web::gl_uniform_float(ctx, shard, "u_sinx", packed[b + 6])
-            web::gl_uniform_vec3(ctx, shard, "u_meta", packed[b + 7], packed[b + 8], packed[b + 9])
-            web::gl_draw_indexed(ctx, res[4], 6)
-            i = i + 1
-        }
+        web::gl_bind_vertex_array(ctx, 0)
+        web::gl_vertex_attrib(ctx, res[5], res[22], 3, 40, 0)
+        web::gl_vertex_attrib(ctx, res[5], res[23], 4, 40, 12)
+        web::gl_vertex_attrib(ctx, res[5], res[24], 3, 40, 28)
     }
+    web::gl_blend_additive(ctx)
+    web::gl_draw_points(ctx, 0, count)
 }
 
 fn main() {
@@ -325,9 +289,10 @@ fn main() {
     build_bases(base0, motion_count)
     push(bases, base0)
     let counts: List<Int> = [motion_count]
-    // Adaptive draw budget: start at 2,400 of the 10,000 field and reduce
-    // in 20% steps when the measured frame time stays over the 50 fps budget.
-    let draw_counts: List<Int> = [2400]
+    let floor_count = 6000
+    // Adaptive draw budget (v0.75): start at all 10,000 shards; reduce in 20%
+    // steps down to 60% of capacity (6,000) if frame time stays over budget.
+    let draw_counts: List<Int> = [motion_count]
     let adapt_wait: List<Int> = [0, 0]
     let clips: List<clip::Clip> = [clip::empty_clip, clip::empty_clip]
     let blend_weights: List<Float> = [0.0]
@@ -380,27 +345,16 @@ fn main() {
             set_status("Shard shader error: " + result_error(shard_res))
             return false
         }
-        var shard_data: List<Float> = []
-        var shard_indices: List<Int> = []
-        build_shard(shard_data, shard_indices)
-        let shard_vbo = web::gl_buffer(ctx)
-        let shard_ibo = web::gl_buffer(ctx)
         let inst_vbo = web::gl_buffer(ctx)
         let bench_vbo = web::gl_buffer(ctx)
-        if shard_vbo == 0 || shard_ibo == 0 || inst_vbo == 0 || bench_vbo == 0 {
+        if inst_vbo == 0 || bench_vbo == 0 {
             set_status("WebGL buffer creation failed.")
             return false
         }
-        web::gl_upload_floats(ctx, shard_vbo, shard_data)
-        web::gl_upload_indices(ctx, shard_ibo, shard_indices)
         web::gl_upload_floats(ctx, inst_vbo, [0.0])
         res[0] = shard
-        res[3] = shard_vbo
-        res[4] = shard_ibo
         res[5] = inst_vbo
-        res[8] = web::gl_attrib_location(ctx, shard, "a_pos")
-        res[9] = web::gl_attrib_location(ctx, shard, "a_normal")
-        res[15] = web::gl_instancing_path(ctx)
+        res[15] = 1
         res[16] = web::gl_api_level(ctx)
         res[17] = 0
         res[22] = web::gl_attrib_location(ctx, shard, "a_center")
@@ -410,29 +364,32 @@ fn main() {
         let shard_vao = web::gl_vertex_array(ctx)
         if shard_vao > 0 {
             web::gl_bind_vertex_array(ctx, shard_vao)
-            web::gl_vertex_attrib(ctx, shard_vbo, res[8], 3, 24, 0)
-            web::gl_vertex_attrib(ctx, shard_vbo, res[9], 3, 24, 12)
-            if res[15] == 1 {
-                web::gl_vertex_attrib_divisor(ctx, inst_vbo, res[22], 3, 40, 0, 1)
-                web::gl_vertex_attrib_divisor(ctx, inst_vbo, res[23], 4, 40, 12, 1)
-                web::gl_vertex_attrib_divisor(ctx, inst_vbo, res[24], 3, 40, 28, 1)
-            }
+            web::gl_vertex_attrib(ctx, inst_vbo, res[22], 3, 40, 0)
+            web::gl_vertex_attrib(ctx, inst_vbo, res[23], 4, 40, 12)
+            web::gl_vertex_attrib(ctx, inst_vbo, res[24], 3, 40, 28)
             res[18] = shard_vao
             res[17] = 1
         }
         web::gl_bind_vertex_array(ctx, 0)
         return true
     }
+    fn res_text() -> String {
+        return str(web::canvas_width(c)) + "x" + str(web::canvas_height(c)) + " px @ " +
+            from_float(math::round(web::canvas_dpr(c) * 10.0) / 10.0) +
+            "x"
+    }
     fn report_ready(prefix: String) {
         web::set_text(web::by_id("mo-path"), path_text(res[15], res[16], res[17]))
+        web::set_text(web::by_id("mo-res"), res_text())
         web::set_text(web::by_id("mo-inst"), str(draw_counts[0]) + " / " + str(counts[0]) + " inst")
         var clips_note = "waiting for clips motion_a.velanim and motion_b.velanim via fetch."
         if load_state[0] == 1 && load_state[1] == 1 {
             clips_note = "clips motion_a.velanim and motion_b.velanim loaded via fetch and parsed by std::clip."
         }
         set_status(
-            prefix + str(draw_counts[0]) + " of " + str(counts[0]) +
-                " crystal shards drawn (adaptive budget) via " +
+            prefix + str(draw_counts[0]) + " of " + str(counts[0]) + " crystal shards drawn at " +
+                res_text() +
+                " via " +
                 path_text(res[15], res[16], res[17]) +
                 ", direct draw with in-shader colour grade. Bezier camera path, Catmull-Rom beacon, blend slider and stateful event latch ignite. " +
                 clips_note,
@@ -536,24 +493,24 @@ fn main() {
         let view = m::mat4_look_at(eye_lifted, target, m::vec3(0.0, 1.0, 0.0))
         let proj = m::mat4_perspective(vfov, aspect, 0.1, 90.0)
         let vp = m::mat4_mul(proj, view)
+        let fpx = math::cos(vfov * 0.5) / math::sin(vfov * 0.5)
+        let px_scale = float(web::canvas_height(c)) * 0.5 * fpx * 1.05
         web::gl_bind_framebuffer(ctx, 0)
         web::gl_resize(ctx)
-        web::gl_depth_test(ctx, true)
+        web::gl_depth_test(ctx, false)
         web::gl_clear_color(ctx, 0.055, 0.065, 0.115, 1.0)
         web::gl_clear(ctx)
         draw_scene(
             ctx,
             res,
-            packed,
             vp,
             eye,
-            right,
-            upv,
             light,
             beacon,
             palette,
             latch_f,
             flash,
+            px_scale,
             draw_counts[0],
         )
         web::gl_bind_vertex_array(ctx, 0)
@@ -570,6 +527,7 @@ fn main() {
         adapt_wait[0] = adapt_wait[0] + 1
         if adapt_wait[0] - adapt_wait[0] / 6 * 6 == 0 {
             web::set_text(web::by_id("mo-path"), path_text(res[15], res[16], res[17]))
+            web::set_text(web::by_id("mo-res"), res_text())
             var latch_text = "off"
             if latch_on == 1 {
                 latch_text = "on @ " + from_float(math::round(latch_fired * 100.0) / 100.0) + " s"
@@ -642,12 +600,12 @@ fn main() {
             }
             // Adaptive draw budget: keep the real measured frame time under
             // the 50 fps budget (20 ms). Each 20% cut also resets the average.
-            if !c0.paused && cells[0] > 16.8 {
+            if !c0.paused && cells[0] > 18.5 {
                 adapt_wait[1] = adapt_wait[1] + 1
-                if adapt_wait[1] >= 6 && draw_counts[0] > 800 {
+                if adapt_wait[1] >= 8 && draw_counts[0] > floor_count {
                     var next_c = draw_counts[0] - draw_counts[0] / 5
-                    if next_c < 800 {
-                        next_c = 800
+                    if next_c < floor_count {
+                        next_c = floor_count
                     }
                     draw_counts[0] = next_c
                     adapt_wait[1] = 0
@@ -726,10 +684,9 @@ fn main() {
                 let b = j * 6
                 let bx = bases[0][b]
                 let bz = bases[0][b + 1]
-                web::gl_uniform_vec3(ctx, res[0], "u_center", bx, 0.5, bz)
-                web::gl_uniform_vec3(ctx, res[0], "u_rot_a", 1.0, 0.0, 1.0)
-                web::gl_uniform_float(ctx, res[0], "u_sinx", 0.0)
-                web::gl_uniform_vec3(ctx, res[0], "u_meta", 0.2, 0.5, 0.5)
+                web::gl_uniform_vec3(ctx, res[0], "u_light", bx, 0.5, bz)
+                web::gl_uniform_vec3(ctx, res[0], "u_eye", 1.0, 0.0, 1.0)
+                web::gl_uniform_float(ctx, res[0], "u_px", 0.0)
                 j = j + 1
             }
             r = r + 1

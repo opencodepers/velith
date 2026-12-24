@@ -110,7 +110,7 @@ fn main() {
 
 test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.74.0");
+  assert.equal(pkg.version, "0.75.0");
   assert.equal(pkg.scripts["test:crypto"], "node ../scripts/test_crypto.mjs");
   assert.match(pkg.scripts.test, /test_crypto\.mjs/);
 
@@ -180,7 +180,7 @@ test("v0.35 crypto docs, demo, transcript, spec and release metadata are wired",
 
   const builtDataJs = read("docs/built-data.js");
   const builtData = JSON.parse(builtDataJs.slice(builtDataJs.indexOf("{"), builtDataJs.lastIndexOf(";")));
-  assert.equal(builtData.version, "0.74.0");
+  assert.equal(builtData.version, "0.75.0");
   const entry = builtData.entries.find((e: { id: string }) => e.id === "crypto");
   assert.ok(entry, "built-data has the crypto entry");
   assert.equal(entry.live.href, "crypto.html");

@@ -13,11 +13,11 @@ import std::timeline as tl
 import std::time
 
 fn lantern_vs() -> String {
-    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_center;\nattribute vec4 a_rot;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform vec3 u_right;\nuniform vec3 u_up;\nuniform float u_latch;\nuniform float u_flash;\nvarying vec3 v_color;\nvarying float v_latch;\nvarying vec2 v_uv;\nvoid main() \{\n    float c = a_rot.x;\n    float s = a_rot.y;\n    vec2 q = vec2(a_pos.x * c - a_pos.y * s, a_pos.x * s + a_pos.y * c);\n    vec3 world = a_center + u_right * (q.x * a_meta.x * 0.62) + u_up * (q.y * a_meta.x * 1.22);\n    v_uv = a_pos.xy;\n    vec3 base = mix(u_col_a, u_col_b, a_meta.z);\n    base = mix(base, u_col_c, clamp(a_meta.y * 0.55, 0.0, 1.0));\n    float bd = distance(a_center, u_beacon);\n    float beacon = 1.0 / (1.0 + bd * bd * 0.22);\n    float shade = max(dot(normalize(a_normal), normalize(u_light)), 0.0);\n    vec3 lit = base * (0.45 + 0.55 * shade) + u_col_c * (a_meta.y * (0.18 + u_latch * 0.30) + beacon * (0.32 + u_latch * 0.48));\n    lit = lit + vec3(1.0, 0.82, 0.52) * u_latch * 0.28;\n    v_color = mix(lit, mix(vec3(1.0), u_col_c, 0.45), u_flash * 0.24);\n    v_latch = u_latch;\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
+    return "attribute vec3 a_center;\nattribute vec4 a_rot;\nattribute vec3 a_meta;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_col_c;\nuniform float u_latch;\nuniform float u_flash;\nuniform float u_px;\nvarying vec3 v_color;\nvarying vec2 v_rot;\nvarying float v_glow;\nvoid main() \{\n    vec3 center = a_center;\n    vec3 base = mix(u_col_a, u_col_b, a_meta.z);\n    base = mix(base, u_col_c, clamp(a_meta.y * 0.55, 0.0, 1.0));\n    float bd = distance(center, u_beacon);\n    float beacon = 1.0 / (1.0 + bd * bd * 0.22);\n    vec3 n = normalize(center - u_eye);\n    float shade = max(dot(n, normalize(u_light)), 0.0);\n    vec3 lit = base * (0.50 + 0.70 * shade) + u_col_c * (a_meta.y * (0.18 + u_latch * 0.30) + beacon * (0.32 + u_latch * 0.48));\n    lit = lit + vec3(1.0, 0.82, 0.52) * u_latch * 0.28;\n    v_color = mix(lit, mix(vec3(1.0), u_col_c, 0.45), u_flash * 0.24);\n    v_rot = vec2(a_rot.x, a_rot.y);\n    v_glow = a_meta.y;\n    vec4 clip = u_vp * vec4(center, 1.0);\n    gl_Position = clip;\n    gl_PointSize = clamp(a_meta.x * u_px / max(clip.w, 0.5), 1.75, 96.0);\n\}\n"
 }
 
 fn lantern_fs() -> String {
-    return "precision mediump float;\nvarying vec3 v_color;\nvarying float v_latch;\nvarying vec2 v_uv;\nvoid main() \{\n    float d = abs(v_uv.x) * 1.9 + abs(v_uv.y);\n    float core = clamp(1.0 - d, 0.0, 1.0);\n    float halo = 1.0 / (1.0 + d * d * 7.0);\n    vec3 c = v_color * (0.05 + 0.95 * core * core) + v_color * halo * 0.34 + vec3(0.20, 0.14, 0.07) * core;\n    c = c / (1.0 + c * 0.55);\n    c = mix(c, c * vec3(1.10, 0.95, 0.82) + vec3(0.025, 0.010, 0.0), v_latch * 0.40);\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
+    return "precision mediump float;\nvarying vec3 v_color;\nvarying vec2 v_rot;\nvarying float v_glow;\nvoid main() \{\n    vec2 p = gl_PointCoord * 2.0 - 1.0;\n    vec2 q = vec2(p.x * v_rot.x - p.y * v_rot.y, p.x * v_rot.y + p.y * v_rot.x);\n    float d = abs(q.x) * 1.7 + abs(q.y);\n    float fade = clamp(1.0 - d, 0.0, 1.0);\n    float core = fade * fade;\n    float halo = core * (1.0 - 0.55 * d);\n    vec3 c = v_color * (0.34 * core + 1.10 * core * core) + v_color * halo * (0.44 + 0.25 * v_glow) + vec3(0.20, 0.14, 0.07) * core;\n    gl_FragColor = vec4(c, 1.0);\n\}\n"
 }
 
 fn link_and_delete(ctx: Int, vs: Int, fs: Int) -> Result<Int, String> {
@@ -181,37 +181,26 @@ fn set_status(text: String) {
 }
 
 fn path_text(path: Int, api: Int) -> String {
-    if path == 1 {
-        var base = "ANGLE instancing"
-        if api == 2 {
-            base = "WebGL 2 native instancing"
-        }
-        return base
-    }
-    return "fallback draw loop"
+    return "WebGL point sprites"
 }
 
 fn draw_scene(
     ctx: Int,
     res: List<Int>,
-    packed: List<Float>,
     vp: List<Float>,
-    right: m::Vec3,
-    upv: m::Vec3,
     eye: m::Vec3,
     light: m::Vec3,
     beacon: m::Vec3,
     palette: List<Float>,
     latch_on: Float,
     flash: Float,
+    px_scale: Float,
     count: Int,
 ) {
     let prog = res[0]
     web::gl_use_program(ctx, prog)
     web::gl_uniform_mat4(ctx, prog, "u_vp", vp)
     web::gl_uniform_vec3(ctx, prog, "u_eye", eye.x, eye.y, eye.z)
-    web::gl_uniform_vec3(ctx, prog, "u_right", right.x, right.y, right.z)
-    web::gl_uniform_vec3(ctx, prog, "u_up", upv.x, upv.y, upv.z)
     web::gl_uniform_vec3(ctx, prog, "u_light", light.x, light.y, light.z)
     web::gl_uniform_vec3(ctx, prog, "u_beacon", beacon.x, beacon.y, beacon.z)
     web::gl_uniform_vec3(ctx, prog, "u_col_a", palette[0], palette[1], palette[2])
@@ -219,34 +208,17 @@ fn draw_scene(
     web::gl_uniform_vec3(ctx, prog, "u_col_c", palette[6], palette[7], palette[8])
     web::gl_uniform_float(ctx, prog, "u_latch", latch_on)
     web::gl_uniform_float(ctx, prog, "u_flash", flash)
-    if res[15] == 1 {
-        if res[17] == 1 {
-            web::gl_bind_vertex_array(ctx, res[18])
-        } else {
-            web::gl_bind_vertex_array(ctx, 0)
-            web::gl_vertex_attrib(ctx, res[3], res[8], 3, 24, 0)
-            web::gl_vertex_attrib(ctx, res[3], res[9], 3, 24, 12)
-            web::gl_vertex_attrib_divisor(ctx, res[5], res[22], 3, 40, 0, 1)
-            web::gl_vertex_attrib_divisor(ctx, res[5], res[23], 4, 40, 12, 1)
-            web::gl_vertex_attrib_divisor(ctx, res[5], res[24], 3, 40, 28, 1)
-        }
-        web::gl_draw_indexed_instanced(ctx, res[4], 6, count)
+    web::gl_uniform_float(ctx, prog, "u_px", px_scale)
+    if res[17] == 1 {
+        web::gl_bind_vertex_array(ctx, res[18])
     } else {
-        // Fallback uniform loop; slow but keeps the scene alive without instancing.
         web::gl_bind_vertex_array(ctx, 0)
-        web::gl_vertex_attrib(ctx, res[3], res[8], 3, 24, 0)
-        web::gl_vertex_attrib(ctx, res[3], res[9], 3, 24, 12)
-        var i = 0
-        while i < count {
-            let b = i * 10
-            web::gl_uniform_vec3(ctx, prog, "u_center", packed[b], packed[b + 1], packed[b + 2])
-            web::gl_uniform_vec3(ctx, prog, "u_rot_a", packed[b + 3], packed[b + 4], packed[b + 5])
-            web::gl_uniform_float(ctx, prog, "u_sinx", packed[b + 6])
-            web::gl_uniform_vec3(ctx, prog, "u_meta", packed[b + 7], packed[b + 8], packed[b + 9])
-            web::gl_draw_indexed(ctx, res[4], 6)
-            i = i + 1
-        }
+        web::gl_vertex_attrib(ctx, res[5], res[22], 3, 40, 0)
+        web::gl_vertex_attrib(ctx, res[5], res[23], 4, 40, 12)
+        web::gl_vertex_attrib(ctx, res[5], res[24], 3, 40, 28)
     }
+    web::gl_blend_additive(ctx)
+    web::gl_draw_points(ctx, 0, count)
 }
 
 fn main() {
@@ -258,9 +230,10 @@ fn main() {
     }
     web::gl_resize(ctx)
     let capacity = 1801
+    let floor_count = 1081
     let bases: List<Float> = []
     build_bases(bases, capacity - 1)
-    let draw_counts: List<Int> = [1401]
+    let draw_counts: List<Int> = [capacity]
     let adapt_wait: List<Int> = [0, 0]
     let clocks: List<tl::Clock> = [tl::clock_new(1.0, true)]
     let lts: List<tl::EventLatch> = [tl::latch("ignite")]
@@ -382,26 +355,15 @@ fn main() {
             set_status("Lantern shader error: " + result_error(prog_res))
             return false
         }
-        var verts: List<Float> = []
-        var indices: List<Int> = []
-        build_quad(verts, indices)
-        let vbo = web::gl_buffer(ctx)
-        let ibo = web::gl_buffer(ctx)
         let inst_vbo = web::gl_buffer(ctx)
-        if vbo == 0 || ibo == 0 || inst_vbo == 0 {
+        if inst_vbo == 0 {
             set_status("WebGL buffer creation failed.")
             return false
         }
-        web::gl_upload_floats(ctx, vbo, verts)
-        web::gl_upload_indices(ctx, ibo, indices)
         web::gl_upload_floats(ctx, inst_vbo, [0.0])
         res[0] = prog
-        res[3] = vbo
-        res[4] = ibo
         res[5] = inst_vbo
-        res[8] = web::gl_attrib_location(ctx, prog, "a_pos")
-        res[9] = web::gl_attrib_location(ctx, prog, "a_normal")
-        res[15] = web::gl_instancing_path(ctx)
+        res[15] = 1
         res[16] = web::gl_api_level(ctx)
         res[22] = web::gl_attrib_location(ctx, prog, "a_center")
         res[23] = web::gl_attrib_location(ctx, prog, "a_rot")
@@ -409,23 +371,27 @@ fn main() {
         let vao = web::gl_vertex_array(ctx)
         if vao > 0 {
             web::gl_bind_vertex_array(ctx, vao)
-            web::gl_vertex_attrib(ctx, vbo, res[8], 3, 24, 0)
-            web::gl_vertex_attrib(ctx, vbo, res[9], 3, 24, 12)
-            if res[15] == 1 {
-                web::gl_vertex_attrib_divisor(ctx, inst_vbo, res[22], 3, 40, 0, 1)
-                web::gl_vertex_attrib_divisor(ctx, inst_vbo, res[23], 4, 40, 12, 1)
-                web::gl_vertex_attrib_divisor(ctx, inst_vbo, res[24], 3, 40, 28, 1)
-            }
+            web::gl_vertex_attrib(ctx, inst_vbo, res[22], 3, 40, 0)
+            web::gl_vertex_attrib(ctx, inst_vbo, res[23], 4, 40, 12)
+            web::gl_vertex_attrib(ctx, inst_vbo, res[24], 3, 40, 28)
             res[18] = vao
             res[17] = 1
         }
         web::gl_bind_vertex_array(ctx, 0)
         return true
     }
+    fn res_text() -> String {
+        return str(web::canvas_width(c)) + "x" + str(web::canvas_height(c)) + " px @ " +
+            from_float(math::round(web::canvas_dpr(c) * 10.0) / 10.0) +
+            "x"
+    }
     fn report_ready(prefix: String) {
         web::set_text(web::by_id("ti-inst"), str(draw_counts[0]) + " / " + str(capacity) + " inst")
+        web::set_text(web::by_id("ti-res"), res_text())
         set_status(
-            prefix + str(draw_counts[0]) + " of " + str(capacity) + " lanterns drawn via " +
+            prefix + str(draw_counts[0]) + " of " + str(capacity) + " lanterns drawn at " +
+                res_text() +
+                " via " +
                 path_text(res[15], res[16]) +
                 ". Spring rise cascade, curved camera orbit, latch ignite at 2.4 s, dusk/dawn crossfade, fixed-point sampler.",
         )
@@ -505,8 +471,10 @@ fn main() {
         let bg_r = 0.060 + blend * 0.110
         let bg_g = 0.065 + blend * 0.020
         let bg_b = 0.115 + blend * 0.012
+        let fpx = math::cos(vfov * 0.5) / math::sin(vfov * 0.5)
+        let px_scale = float(web::canvas_height(c)) * 0.5 * fpx * 1.6
         web::gl_bind_framebuffer(ctx, 0)
-        web::gl_depth_test(ctx, true)
+        web::gl_depth_test(ctx, false)
         web::gl_clear_color(ctx, bg_r, bg_g, bg_b, 1.0)
         web::gl_clear(ctx)
         if stat[2] <= 0.0 {
@@ -517,16 +485,14 @@ fn main() {
         draw_scene(
             ctx,
             res,
-            packed,
             vp,
-            right,
-            upv,
             eye,
             light,
             beacon,
             palette,
             latch_f,
             flash,
+            px_scale,
             draw_counts[0],
         )
         web::gl_bind_vertex_array(ctx, 0)
@@ -550,6 +516,7 @@ fn main() {
                 from_float(math::round(stat[2] * 10.0) / 10.0) + " ms",
             )
             web::set_text(web::by_id("ti-path"), path_text(res[15], res[16]))
+            web::set_text(web::by_id("ti-res"), res_text())
             web::set_text(web::by_id("ti-time"), from_float(math::round(tc * 100.0) / 100.0) + " s")
             web::set_text(
                 web::by_id("ti-values"),
@@ -586,12 +553,12 @@ fn main() {
             } else {
                 stat[0] = stat[0] * 0.72 + float(delta) * 0.28
             }
-            if stat[0] > 18.5 {
+            if !c0.paused && stat[0] > 18.5 {
                 adapt_wait[1] = adapt_wait[1] + 1
-                if adapt_wait[1] >= 8 && draw_counts[0] > 700 {
+                if adapt_wait[1] >= 8 && draw_counts[0] > floor_count {
                     var next_c = draw_counts[0] - draw_counts[0] / 5
-                    if next_c < 700 {
-                        next_c = 700
+                    if next_c < floor_count {
+                        next_c = floor_count
                     }
                     draw_counts[0] = next_c
                     adapt_wait[1] = 0
