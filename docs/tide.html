@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
 
   <header class="top Header" role="banner">
@@ -64,14 +64,15 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Ember tide.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.79.0</p>
-      <h1 class="display">A tide of lanterns, <em>on a proven clock.</em></h1>
-      <p class="lead">This page runs <code>tide.wasm</code>, built entirely in Velith from <code>demos/tide.vel</code>. A spiral field of up to 1,800 glowing point-sprite lanterns rises in a spring cascade over a dark sea. The camera orbits on a curved path whose radius comes from the running fixed-point sampler in <code>std::timeline</code>, two timeline scenes crossfade dusk into dawn, and a stateful latch ignites the beacon once at 2.4 s and keeps it lit. The canvas renders at full CSS resolution (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px) and the adaptive draw budget starts at all 1,801 lanterns, cutting in 20% steps only down to a floor of 1,081 (60% of capacity) if the measured frame time stays above 18.5 ms.</p>
+<header class="art-head">
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.79.0</p>      <h1 class="display">A tide of lanterns, <em>on a proven clock.</em></h1>
+      <p class="lead">This page runs <code>tide.wasm</code>, built entirely in Velith from <code>demos/tide.vel</code>. A spiral field of up to 1,800 glowing point-sprite lanterns rises on a spring cascade while the camera orbits on a curved path whose radius comes from the proved fixed-point sampler in <code>std::timeline</code>. The HUD reports the real backing store, for example 615x380 px @ 1x at 1440 px and 326x300 px @ 1x at 390 px.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel">tide.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/timeline.vel">stdlib/timeline.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/animproof.vel">stdlib/animproof.vel</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="ti-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="ti-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="ti-title">Lantern tide on a curved camera orbit</span>
             <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.79.0</span>
@@ -94,9 +95,10 @@
             <span class="app-meta">Spring cascade, curved camera orbit, crossfade and latch are computed in Velith every frame. The frame time and CPU time are measured from real clocks, not fixed numbers.</span>
           </div>
           <p id="ti-status" class="label app-meta" aria-live="polite">Loading tide.wasm...</p>
-          <p class="app-hint"><b>Share it:</b> open this page on a phone. The canvas never shrinks below CSS pixels or the device pixel ratio; it draws at 326x300 (1x) at 390 px. The adaptive budget never falls below 1,081 of 1,801 lanterns (60%). The HUD shows the exact backing-store resolution, DPR, drawn count, frame time and fps. The <b>latch</b> fires once at 2.4 s and stays on; <b>Reset</b> rewinds it. The camera radius 16..21 is sampled by the proved fixed-point core <code>fixed_scalar_num</code>, not by a Float model.</p>
+          <p class="app-hint"><b>Share it:</b> open this page on a phone. The canvas never shrinks below CSS pixels or the device pixel ratio; the HUD shows the exact size at the current viewport. The adaptive budget never falls below 1,081 of 1,801 lanterns (60%). The HUD shows the exact backing-store resolution, DPR, drawn count, frame time and fps. The <b>latch</b> fires once at 2.4 s and stays on; <b>Reset</b> rewinds it. The camera radius 16..21 is sampled by the proved fixed-point core <code>fixed_scalar_num</code>, not by a Float model.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="ti-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="ti-how">What runs where</span>
@@ -108,13 +110,11 @@
             <li><b>Springs:</b> every lantern rises with <code>tl::spring</code> at a delay seeded by its position, so the field blooms in a cascade with a slight overshoot before settling.</li>
             <li><b>Latch fires once:</b> <code>tl::latch_update_loop</code> watches the <code>ignite</code> event at 2.4 s. The latch records <code>fired_at</code> and stays on across later frames and loop wraps; the shader turns the beacon warm and the pages brighten. <code>Reset</code> clears it.</li>
             <li><b>Crossfade:</b> <code>tl::blend_scene(dusk, dawn, lt, blend)</code> blends palette, light and scalar tracks while the clock loops every 10 s; the clear colour and every lantern colour follow the blended palette.</li>
-            <li><b>Full-resolution adaptive budget:</b> one 10-float vertex per lantern, one packed upload and one point-sprite draw call per frame. The backing store stays at full CSS resolution and at least 1x device pixel ratio (615x380 px @ 1x at 1440 px, 326x300 px @ 1x at 390 px in the 1x headless check). The draw count starts at all 1,801 lanterns and falls in 20% steps only when the honest measured frame time stays over 18.5 ms, with a hard floor of 1,081 (60% of capacity); the HUD always shows the real drawn count and resolution.</li>
+            <li><b>Full-resolution adaptive budget:</b> one 10-float vertex per lantern, one packed upload and one point-sprite draw call per frame. The backing store stays at full CSS resolution and at least 1x device pixel ratio; the HUD reports the exact size and DPR. The draw count starts at all 1,801 lanterns and falls in 20% steps only when the honest measured frame time stays over 18.5 ms, with a hard floor of 1,081 (60% of capacity); the HUD always shows the real drawn count and resolution.</li>
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, scrubs and resets, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box gl-code" aria-labelledby="ti-api-title">
+        <section class="tool-card Box gl-code" aria-labelledby="ti-api-title">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
           <span class="label Label Label--secondary" id="ti-api-title">How the tide scene is built in v0.79.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-point · spring · crossfade · latch · point sprites · adaptive budget</span>
@@ -142,6 +142,7 @@ web::gl_blend_additive(ctx)
 web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the demo itself is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
+      </div>
 
       <section class="tool-card Box" id="tide-proof" aria-labelledby="ti-proof-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
@@ -158,12 +159,14 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <span>velith ember tide · prose that runs</span>
         <span><a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
   <script src="proof-data.js"></script>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

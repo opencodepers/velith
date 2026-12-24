@@ -21,7 +21,7 @@ Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a r
 
 - **Rain clip re-recorded with the current source.** `docs/assets/studio-rain-loop.webm` is now 1,663,491 bytes, VP9, 615x380, 239 frames, 7.94 s by packet times, seam 0.00% (was 1,831,181 bytes, 240 frames, 8.00 s, 4.30% seam from before the 7.25 s fade change). The matching committed GIF `docs/assets/studio-rain-loop.gif` is now 1,902,440 bytes (was 2,093,257 bytes), same 320x198, 100 frames, 8 cs / 12.5 fps, global fallback palette.
 - **All clip checks enforce the 2% seam limit.** `scripts/studio_gallery_data.mjs` exports `SEAM_LIMIT = 0.02`; `scripts/check_studio_pack.mjs` fails if any committed clip's measured seam is above 2% (`measureWebmSeam` compares the first frame with the frame at 7.9 s, or the last frame for a shorter clip). The harness seam check is tightened from 15% to 2%. `tools/webgl-check.mjs` checks source panel text, line numbers and highlighting for each scene, records the orbit scene, validates adaptive GIF output, keeps the smaller file per scene and updates a committed clip only when the new chosen file is smaller.
-- **Gallery, built data and docs.** `docs/studio-gallery.html` shows four scenes, seam percentages and palette modes; generated data lists four WebM clips and four GIFs (151 pack checks). Built data has 34 entries at 0.79.0 with the orbit source and wasm. Spec 44.13 and 42.19 plus mirrors, DECISIONS D-0164 to D-0167, README, PROGRESS, TASKS, version 0.79.0 and `compiler/tests/v079.test.ts` (5 new tests, 446 Node tests total) are wired.
+- **Gallery, built data and docs.** `docs/studio-gallery.html` shows four scenes, seam percentages and palette modes; generated data lists four WebM clips and four GIFs (151 pack checks). Built data has 34 entries at 0.79.0 with the orbit source and wasm. Spec 44.13 and 42.19 plus mirrors, DECISIONS D-0165 to D-0168, README, PROGRESS, TASKS, version 0.79.0 and `compiler/tests/v079.test.ts` (5 new tests, 446 Node tests total) are wired.
 
 ### Measured
 
@@ -32,6 +32,28 @@ Scenes as code you can change: re-recorded rain clip, adaptive GIF palettes, a r
 
 - All four adaptive palettes are larger than the fixed global fallback, so the committed GIFs and downloaded files keep the global 256-entry fallback palette; the adaptive path is real and checked but does not win on size. No audio, no MP4, no server-side encoding. Seam is measured at 7.9 s or the last frame, not every frame pair. Hardware GPU speed, macOS and a real phone are unverified.
 
+## [0.78.1] - 2026-12-24
+
+Documentation-site release: the public front page becomes "Beyond the Syntax".
+
+### Added
+
+- **Immersive front page `docs/index.html`.** One scroll with nine sections: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started and final CTA, in the black-chrome palette (Void Black `#08090B`, Graphite `#17191E`, Dark Steel `#292D34`, Titanium `#B9BEC8`, Ice White `#F1F3F7`), with self-hosted Space Grotesk, Inter and JetBrains Mono. No Primer CSS, no CDN, no build step.
+- **3D metallic hero.** Self-hosted Three.js 0.170.0 (`docs/vendor/three.module.min.js`, `LICENSE.three`) renders the chrome halo, monolith, plinth and slabs with pointer and scroll response, a capped pixel ratio, adaptive resolution, off-screen/tab-hidden pause and WebGL-loss fallback. Phones, coarse pointers and reduced-motion users get the still poster `docs/assets/hero-sculpture.webp`.
+- **Home behaviour scripts.** `home-core.js` (code highlighting, tabs, copy, architecture layers, custom cursor, reveals, Lenis 1.1.18 smooth scroll under `docs/vendor/lenis.min.js`, menu, Lab boot), `home-pg.js` (real compiler playground), `home-hero.js` (hero scene), `home-data.js` (real repository sources) and `home.css`.
+- **Real playground and preserved Lab.** The playground lazy-loads `playground-compiler.js`, compiles `main.vel` with `VelithPlayground.compileProject` and runs the Wasm with `Velith.instantiate`. The eleven earlier Lab Wasm demos remain inside `<details class="lab-annex" id="lab">`; old `<name>.html` redirect stubs still land on `index.html#<name>`.
+- **New art.** `docs/assets/hero-sculpture.webp` and cache-busted showcase screenshots `showcase-sheets.webp`, `showcase-studio.webp`, `showcase-tide.webp`.
+- **Spec 45.** `docs/spec/45-immersive.md` with its mirror, spec index entries, README link and site checks.
+
+### Changed
+
+- **Inner pages keep Primer from v0.68.1.** Every existing page, header, theme control and route stays; `docs/style.css` gains the "VELITH FRONTAGE" CHROME layer (new type, palette mapped to Primer tokens, flat plates, sharp controls, dark code blocks, numbered rails, art-page layouts, custom scrollbars and focus rings). The old Bodoni/Instrument/IBM font files are replaced by the self-hosted Space Grotesk, Inter and JetBrains Mono files and their OFL texts.
+- **Studio gallery and v0.78.0 pages carry the frontage layer.** The v0.78.0 studio share-pack pages and controls stay reachable and restyled with the same chrome; the home footer links every existing page and the new studio gallery.
+- **Site checks.** `scripts/check_site.mjs` now pins site release `0.78.1`, treats `index.html` as its own page type (nine sections, copy, real compiler wiring, still fallback, reduced motion, palette, fonts, alt text, eleven Lab panels, byte-matched code sources), and checks the new assets, licences and spec mirror.
+
+### Measured
+
+- Hero at 1440 px in the streamed preview browser: the live Three.js canvas reveals on the first frame, settles from pixel ratio 1 to 0.55 within about 7 s, then animates at about 21 fps (the same browser reaches 60 fps once the canvas is hidden, so the cap is its canvas compositing path). The hero shades with Phong reflections from a six-face canvas cube map and no PBR pass; a hardware-GPU 60 fps measure was not available here. Playground: `examples/playground/errors.vel` compiled in 23 ms and ran in 1 ms at 5 lines / 7,226 B Wasm; `examples/hello.vel` compiled in 12 ms and printed `Hello, Velith!`.
 ## [0.78.0] - 2026-12-24
 
 The studio share pack: every scene clip, real GIF export and a generated gallery.

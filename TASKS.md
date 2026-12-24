@@ -9,8 +9,16 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Add the read-only scene source panel on `docs/studio.html`: fetch the real committed `.vel` file at runtime, line numbers, syntax highlighting via `Velith.highlightVelith`, Copy, and Edit in the playground with full source and `run=1`; check_site/pack check fail when served source differs from the committed file or panel wiring is missing; harness compares rendered panel text with each file.
 - [x] Add a fourth real scene, slow orbit: `demos/studio_orbit.vel` (807 lines, 30,827 bytes) -> `docs/demos/studio_orbit.wasm` 112,441 bytes, source copy, circular camera orbit around a lit cluster, stills at 1440/390 px, committed WebM 814,360 bytes (238 frames, 7.94 s, seam 0.00%) and GIF 572,586 bytes; built data and gallery list four scenes.
 - [x] Extend harness/check_site/pack checks and add `compiler/tests/v079.test.ts` (5 tests, 446 total); run full gate (`npm test` twice, check_site, check_studio_pack, webgl-check, prove/explain, demos) green.
-- [x] Wire docs, spec 44.13 + 42.19 + mirrors, DECISIONS D-0164 to D-0167, built data 34 entries at 0.79.0, version 0.79.0, README, CHANGELOG, PROGRESS; release PR, merge, tag v0.79.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages pages, clips, GIFs and source panel with cache-busting.
+- [x] Wire docs, spec 44.13 + 42.19 + mirrors, DECISIONS D-0165 to D-0168, built data 34 entries at 0.79.0, version 0.79.0, README, CHANGELOG, PROGRESS; release PR, merge, tag v0.79.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages pages, clips, GIFs and source panel with cache-busting.
 
+## Release v0.78.1 Immersive front page (2026-12-24, docs site)
+
+- [x] Rebuild `docs/index.html` as nine sections from the immersive brief: hero, philosophy, language, architecture, ecosystem, playground, showcase, get started, final CTA, with the black-chrome palette and self-hosted Space Grotesk, Inter and JetBrains Mono.
+- [x] Add `docs/home.css`, `home-core.js`, `home-pg.js`, `home-hero.js` and `home-data.js`: Three.js hero with still fallback on phones/reduced motion, Lenis smooth scroll, custom cursor, reveals, code tabs/copy, architecture layers, real compiler playground and preserved 11-demo Lab annex.
+- [x] Generate `docs/assets/hero-sculpture.webp` and cache-busted showcase WebPs; vendor Three.js 0.170.0 and Lenis 1.1.18 with licences; replace old font files.
+- [x] Keep every inner page, the v0.78.0 studio gallery and all redirect stubs reachable; add the "VELITH FRONTAGE" CHROME layer to `docs/style.css` on top of Primer from v0.68.1.
+- [x] Update `scripts/check_site.mjs`, `check_demos.mjs`, spec 45 with mirror, design-system showcase, README, CHANGELOG, PROGRESS, TASKS and DECISIONS; verify home at 1440/1024/390 and real playground/Lab runs in the browser.
+- [x] Release v0.78.1: merge the docs-site PR and confirm GitHub Pages serves the new home, studio gallery and every existing page.
 ## Release v0.78.0 Studio share pack (2026-12-24)
 
 - [x] Commit the two missing scene clips: `docs/assets/studio-rain-loop.webm` 1,831,181 bytes, `docs/assets/studio-ember-loop.webm` 791,188 bytes (VP9, 615x380, 240 frames, 8.00 s), keep `docs/assets/studio-sunset-loop.webm` 1,062,140 bytes; ember fade ends at 7.25 s for a clean seam; record sizes, frames and durations in docs and tests.

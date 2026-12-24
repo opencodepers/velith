@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
 
   <header class="top Header" role="banner">
@@ -66,14 +66,16 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Orbit wireframe.</li></ol></nav>
+      <header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live canvas / Built in Velith / v0.69</p>
       <h1 class="display">Orbit wireframe, <em>turned by pointer.</em></h1>
       <p class="lead">This page runs <code>orbit.wasm</code>. Velith keeps a wireframe cube, a 96-point surface cloud and their projected coordinates in preallocated lists. List element assignment writes the projection in place on every frame, and the pointer sets the target rotation.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/orbit.vel">orbit.vel source</a> · <a href="flow.html">Flow field demo</a> · <a href="canvas.html">canvas and animation docs</a> · <a href="index.html">back to demos</a></p>
+      </header>
 
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="orbit-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="orbit-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="orbit-title">Wireframe cube and point cloud</span>
             <span class="meta Text text-small color-fg-muted">8 vertices · 96 points · Wasm</span>
@@ -90,6 +92,7 @@
           <p class="app-hint">The cube edges, the point cloud, the depth colouring, the projection and the readout are computed in Velith on every <code>requestAnimationFrame</code> tick. Your monitor and device set the frame ceiling.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="orbit-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="orbit-how">What runs where</span>
@@ -104,9 +107,7 @@
           </ul>
           <p class="app-hint">Honest limits for this page: 2D canvas only. No WebGL, no shaders, no depth buffer and no hidden-face removal here: back edges are drawn first and dimmed, then the point cloud, then the front edges. The flat lists and projection fit a 390 px screen. WebGL has a separate module and demo on <a href="gl.html">the WebGL lit cube page</a>.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box orbit-code" aria-labelledby="orbit-code-title">
+        <section class="tool-card Box orbit-code" aria-labelledby="orbit-code-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="orbit-code-title">From orbit.vel</span>
           <span class="meta Text text-small color-fg-muted">real source, abridged</span>
@@ -140,15 +141,18 @@ web::on(web::by_id("orbit-pause"), "click", on_pause)
 web::animation_start(c, on_frame)</code></pre>
         <p class="app-hint"><code>project</code> returns a tuple of projected <code>x</code>, <code>y</code> and rotated depth. <code>draw_edges</code> runs twice: dim back edges first, bright front edges after the point cloud. <code>orbit.vel</code> uses the same <code>web::canvas</code> and <code>web::animation_start</code> surface as <a href="flow.html">Flow field</a>.</p>
       </section>
+      </div>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith canvas · prose that runs</span>
         <span><a href="flow.html">Flow field</a> · <a href="canvas.html">Canvas docs</a> · <a href="built.html">Built with Velith</a> · <a href="benchmarks.html">Benchmarks</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
   <script src="velith.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {

@@ -25,7 +25,7 @@
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-progress>
   <a class="skip" href="#main">Skip to the studio</a>
 
   <header class="top Header" role="banner">
@@ -66,14 +66,15 @@
     </aside>
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
+      
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
+<header class="art-head">
       <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.79.0</p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
       <p class="lead">This page runs four real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> download at the canvas backing resolution, with no watermark and no browser UI. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps. Every scene also has committed WebM and GIF clips below, with their byte sizes shown before you click. The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_orbit.vel">studio_orbit.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
-
-      <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="st-title">
+      </header>
+      <section class="tool-card Box art-workbench" aria-labelledby="st-title">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
             <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.79.0</span>
@@ -148,6 +149,7 @@
           <p class="app-hint"><b>What the GIF export does:</b> during the 8 s WebM recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio. GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio, no MP4, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
         </section>
 
+      <div class="art-editorial">
         <aside class="tool-card Box app-side" aria-labelledby="st-how">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-how">What runs where</span>
@@ -155,7 +157,7 @@
           </div>
           <ul class="app-notes">
             <li><b>Velith computes:</b> the scene bases, shaders and pixel sizes, fixed-step clock, spring jump, Bezier camera path, fixed-point blend weight, palette and light, event latch, every packed 6-float vertex, the single point-sprite draw call, the recording frame schedule and every readout. <code>std::timeline</code>, <code>std::mat4</code>, <code>std::animproof</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
-            <li><b>Four scenes:</b> <code>studio.vel</code> is the sunset crystal field, <code>studio_rain.vel</code> is cold night rain with thin falling blue shards and a slow high drift, and <code>studio_ember.vel</code> is a warm ember ring with a tight close orbit. Each scene has its own compiled <code>.wasm</code>, its own shader, bases, palette and camera path, and the same proved fixed-point clock, spring, blend-weight, sampler and latch functions.</li>
+            <li><b>Four scenes:</b> <code>studio.vel</code> is the sunset crystal field, <code>studio_rain.vel</code> is cold night rain with thin falling blue shards and a slow high drift, <code>studio_ember.vel</code> is a warm ember ring with a tight close orbit, and <code>studio_orbit.vel</code> makes one slow circular camera orbit around a lit cyan cluster. Each scene has its own compiled <code>.wasm</code>, its own shader, bases, palette and camera path, and the same proved fixed-point clock, spring, blend-weight, sampler and latch functions.</li>
             <li><b>Fixed-step clock:</b> the 8 s loop uses <code>tl::fixed_clock_new(1/60)</code>, <code>fixed_clock_advance</code>, <code>fixed_clock_seek</code> and <code>fixed_clock_time_at</code>, so elapsed time advances in whole 1/60 s steps. Recording advances the same clock by exactly two steps per captured frame (1/30 s) and never skips or repeats a frame index.</li>
             <li><b>Camera keys:</b> the eye rides <code>tl::bezier_vec3_eval(p0, p1, p2, p3, lt / 8)</code>. Key A and key B raise or lower the two control points; the colour knob also adds a proved fixed-point lift from <code>tl::fixed_scalar_sample(0, 10, w, 1000)</code>.</li>
             <li><b>Springs and latch:</b> every shard uses <code>tl::spring</code> with a seeded delay and lands by 1.25; <code>tl::latch_update_loop</code> watches the <code>spark</code> event at 1.8 s, records <code>fired_at</code>, stays on across loop wraps and warms the core.</li>
@@ -164,24 +166,7 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px, real input events and MediaRecorder output. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, moves every control, switches all four scenes, records a WebM clip and checks it with ffprobe and pixel sampling, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
         </aside>
-      </div>
-
-      <section class="tool-card Box st-source-panel" id="st-source-panel" aria-labelledby="st-source-title">
-        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-source-title">Scene source · <code id="st-source-path">demos/studio.vel</code></span>
-          <span class="meta Text text-small color-fg-muted" id="st-source-meta">Loading committed .vel source...</span>
-        </div>
-        <div class="st-source-actions">
-          <button class="Button Button--primary Button--small" id="st-copy" type="button">Copy source</button>
-          <button class="Button Button--secondary Button--small" id="st-open" type="button">Edit in the playground</button>
-          <span class="app-meta" id="st-share" aria-live="polite">Source: demos/studio.vel. Read from the committed file; Copy or open it in the playground with run=1.</span>
-        </div>
-        <p class="app-hint">This read-only panel below reads the real committed <code>.vel</code> file for the selected scene, shows line numbers and syntax highlighting, and updates when you switch scenes. <b>Edit in the playground</b> opens that exact source in <code>playground.html</code> with <code>run=1</code>.</p>
-        <pre class="st-source-code" id="st-source-code" tabindex="0" aria-label="Read-only Velith source of the selected scene" aria-readonly="true"></pre>
-      </section>
-
-      <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
-        <div class="tool-head Subhead d-flex items-center flex-justify-between">
+        <section class="tool-card Box gl-code" aria-labelledby="st-api-title">        <div class="tool-head Subhead d-flex items-center flex-justify-between">
           <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.79.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM recorder</span>
         </div>
@@ -212,6 +197,21 @@ web::gl_blend_additive(ctx)
 web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the studio page is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
+      </div>
+
+      <section class="tool-card Box st-source-panel" id="st-source-panel" aria-labelledby="st-source-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="st-source-title">Scene source · <code id="st-source-path">demos/studio.vel</code></span>
+          <span class="meta Text text-small color-fg-muted" id="st-source-meta">Loading committed .vel source...</span>
+        </div>
+        <div class="st-source-actions">
+          <button class="Button Button--primary Button--small" id="st-copy" type="button">Copy source</button>
+          <button class="Button Button--secondary Button--small" id="st-open" type="button">Edit in the playground</button>
+          <span class="app-meta" id="st-share" aria-live="polite">Source: demos/studio.vel. Read from the committed file; Copy or open it in the playground with run=1.</span>
+        </div>
+        <p class="app-hint">This read-only panel below reads the real committed <code>.vel</code> file for the selected scene, shows line numbers and syntax highlighting, and updates when you switch scenes. <b>Edit in the playground</b> opens that exact source in <code>playground.html</code> with <code>run=1</code>.</p>
+        <pre class="st-source-code" id="st-source-code" tabindex="0" aria-label="Read-only Velith source of the selected scene" aria-readonly="true"></pre>
+      </section>
 
       <section class="tool-card Box st-pack" id="studio-pack" aria-labelledby="st-pack-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
@@ -238,6 +238,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <span>velith animation studio · prose that runs</span>
         <span><a href="studio.html">Animation studio</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
+    
     </main>
   </div>
 
@@ -245,6 +246,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
   <script src="proof-render.js"></script>
   <script src="velith.js"></script>
   <script src="studio-gallery-data.js"></script>
+  <script src="frontage.js"></script>
   <script src="primer-theme.js"></script>
   <script>
     (function () {
