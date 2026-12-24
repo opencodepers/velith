@@ -196,6 +196,7 @@ function start(renderer) {
   let last = performance.now();
   let clock = 0;
   let first = true;
+  const sceneApi = { ready: false };
   let perfAcc = 0, perfN = 0, slowRun = 0;
   window.__heroPerf = { fps: 0, dpr: dpr };
 
