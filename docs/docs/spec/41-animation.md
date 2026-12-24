@@ -146,3 +146,69 @@ Repeat runs give different ms/fps values.
   harness; a physical GPU reset is not tested.
 - Automated checks use locally supplied Chromium system libraries outside the
   repo; other environments may print SKIP.
+
+## 41.8 v0.71 additions: splines, handles, fixed step, composition, events, reverse/speed and batch
+
+`stdlib/timeline.vel` keeps every v0.70 type and function working and adds:
+
+Decisions D-0135, D-0136, D-0137 and D-0138 record the v0.71 choices, with limits in section 41.10.
+
+- **Per-key cubic-bezier handles.** `HandleKey { time, value, out_x, out_y, in_x, in_y }`, `handle_key(time, value, out_x, out_y, in_x, in_y) -> HandleKey`, `HandleTrack { keys, loop_mode }`, `handle_track(keys, loop_mode)`. Between key A and key B the segment progress `u` maps through `cubic_bezier_ease(A.out_x, A.out_y, B.in_x, B.in_y, u)` and the value is `A.value + (B.value - A.value) * eased`. `cubic_bezier_ease(x1, y1, x2, y2, u)` clamps x handles and u to [0, 1], solves x(s) = u with 40 fixed bisection steps, then returns y(s); y handles may overshoot. Handles are scalar only; vec3 and list tracks keep the six `Easing` curves.
+- **Cubic Bezier spline tracks with per-track control points.** `BezierTrack { times, points, loop_mode }` is scalar and `BezierPathTrack { times, points, loop_mode }` is vec3. `points` holds 4 control points per segment; `times` holds one boundary time per segment end plus the start (`len(points)/4 + 1`). `bezier_eval` and `bezier_vec3_eval` evaluate the cubic Bernstein form at `u`; `sample_bezier_track` and `sample_bezier_path_track` clamp or loop by `LoopMode`. Segment starts are not forced equal to the previous segment end; set both equal for a continuous path. The demo sets a closed camera path on the track.
+- **Catmull-Rom spline tracks with per-track points.** `CatmullRomTrack` is scalar and `CatmullRomPathTrack` is vec3. `catmull_scalar_eval` and `catmull_vec3_eval` use the uniform Catmull-Rom basis (tension 0.5) with end points duplicated. `sample_catmull_rom_track` and `sample_catmull_rom_path_track` pass through every point at its time. Loop mode wraps time but does not wrap points across the seam; repeat the first point at the end for a closed loop.
+- **`scene_ext`** builds a `Scene` with handle tracks, scalar and vec3 Bezier tracks, and scalar and vec3 Catmull-Rom tracks. `sample_scene` returns `SceneSample` with the original `scalars`, `vectors`, `lists` plus `handles`, `bezier_scalars`, `bezier_paths`, `catmull_scalars` and `catmull_paths`.
+- **Fixed-step clock.** `FixedClock { step, time, accumulator, steps, total_steps }`; `fixed_clock_new(step)` (defaults to 1/60 s for step <= 0); `fixed_clock_advance(clock, delta_s)` takes `floor((accumulator + delta_s + 1e-7) / step)` whole steps, keeps the rest in `accumulator`, sets `steps` to this call's count, adds `total_steps`, and sets `time = total_steps * step`. `fixed_clock_steps(clock, delta_s)` reports the count without changing the clock; `fixed_clock_seek(clock, t)` snaps to the nearest step; `fixed_clock_time_at(clock, duration, looping)` wraps for display. Negative deltas are ignored. Same total elapsed time gives the same `total_steps`, time and samples under different frame delta splits.
+- **Composition.** `ScenePart { scene, delay, duration }`, `part(scene, delay, duration)`. `Sequence { parts }` plays parts one after another: each part waits its own `delay`, then runs for `duration`; `sequence_duration` is the sum of delays and durations; `sample_sequence(seq, t)` returns one `SceneSample` per part at local time clamped to [0, duration]. `Group { parts }` plays parts in parallel: local time is `t - delay` clamped; `group_duration` is the largest delay + duration; `sample_group(grp, t)` returns one sample per part. There is no crossfade between parts.
+- **Named events.** `TimelineEvent { name, time }`, `event(time, name)`. `events_at(events, t)` returns names within 1e-6 s. `events_between(events, from, to)` fires events crossed forward (`from < time <= to`, input order) or in reverse (`to <= time < from`, reversed list order); equal times return nothing, so a paused clock never repeats an event. `event_strength(events, t, decay)` returns the strongest linear envelope in [0, 1] for events in [t - decay, t], independent of frame deltas.
+- **Reverse and speed.** `playback_time(t, duration, speed, reverse)` maps raw time: `u = t * speed`, then `u = duration - u` when reverse is true. `ScenePlayer { scene, duration, speed, reverse, looping }` with `scene_player`, `player_set_speed`, `player_set_reverse`, `player_toggle_reverse`, `player_set_loop`, `player_time` and `sample_player` samples a whole scene with speed, reverse and loop/clamp. `sample_sequence_dir(seq, t, speed, reverse)` and `sample_group_dir(grp, t, speed, reverse)` do the same for compositions.
+- **Batched sampling.** `batch_times(base, offsets, out)` appends `base + offsets[i]`. `sample_track_batch(track, times, out)` reads keys, easing, base time, last time, span and loop mode once, then appends one scalar sample per time in input order; `sample_track_batch_new` returns a new list. It matches `sample_track` for every sample (unit test: 600 phase-shifted times, max difference 0).
+
+## 41.9 Demo and harness in v0.71
+
+`demos/anim.vel` -> `docs/demos/anim.wasm` -> `docs/anim.html` now has:
+
+- scalar tracks using all six original easings, a vec3 light track, a list palette track and a `HandleTrack`;
+- a 4-segment closed cubic Bezier camera path (`BezierPathTrack`) and a 5-point Catmull-Rom beacon path (`CatmullRomPathTrack`) whose sampled point drives a glow in the cube shader;
+- a two-part `Sequence`: part one runs 0..1 s, part two waits a 0.8 s delay and runs 1.2 s (so the accent plays from 1.8 s to 3.0 s);
+- named events `burst` at 1.8 s, `sweep` at 4.2 s and `pulse` at 5.6 s; `events_between` updates the on-screen event readout and `event_strength` drives a visible flash in the shader;
+- a **Fixed step** button that switches between frame delta time and deterministic 1/60 s fixed steps;
+- a **Count** button that switches between 2,400 cubes (60x40 grid, 0.31 spacing) and 10,000 cubes (100x100 grid, 0.185 spacing); every frame calls `batch_times` and `sample_track_batch` once for the current count, uploads the resulting wave values as the `a_wave` per-instance attribute and draws one instanced call;
+- Play/Pause, Loop, Speed, Reset, scrub, sampled values (including `seq` and `handle`), mode readout, event readout, ms/fps readout, Primer rail and 390 px support. The HUD sits below the canvas in a static row, so HUD text covers no part of the scene at any width.
+
+`tools/webgl-check.mjs` v0.71 keeps the v0.70 checks and adds: fixed-step button on/off text, mode text and `aria-pressed`; the `sweep` event readout and a pixel change after scrubbing to 4.2 s; count switch to 10,000 and back with canvas metrics at each count; real requestAnimationFrame cadence measured for 2.5 s at both counts; and a dedicated fixed-step test. It loads `anim.html` in a fresh page with a manual `requestAnimationFrame` queue and delivers either 80 frames x 30 ms or 48 frames x 50 ms (both 2.4 s elapsed = 144 fixed steps) from reset, pauses at 2.4 s, and compares the scene pixels. Both runs must report `fixed 1/60`, time `2.4 s`, state `paused 1x loop on`, different frame counts/deltas, and 0 differing pixels. The harness self-test feeds deliberately wrong fixed-step values through the same assertion function and requires FAIL.
+
+Final v0.71.0 measured run (headless Chromium, SwiftShader software rendering, one VM):
+
+- `anim.html` @ 1440 px: PASS, 209 colours, 56.6% non-background, 30 ms, 33 fps.
+- `anim.html` @ 390 px: PASS, 206 colours, 61.7% non-background, 24.8 ms, 40 fps.
+- Playing diff 50.38% of scene pixels between 0.7 s and 2.34 s; paused diff 0 pixels at 3.31 s over 650 ms; scrub diff 53.66% between 1.0 s and 4.5 s; sampled values changed and the clock stayed paused.
+- Count 2,400 @ 1440 px: HUD 40 ms / 25 fps; rAF average over 2.5 s 40.2 ms / 24.9 fps (63 frames); 146 colours, 61.9% non-background.
+- Count 10,000 @ 1440 px: HUD 114.2 ms / 9 fps; rAF average over 2.5 s 115.3 ms / 8.7 fps (22 frames); 140 colours, 70.3% non-background.
+- Fixed step: 30 ms x 80 frames vs 50 ms x 48 frames both at 2.4 s paused; 0 differing pixels of 168,510; compared frame has 190 colours and 28.1% non-background.
+- Event control: `sweep` readout appeared after scrubbing to 4.2 s; fixed-step and count buttons passed their checks.
+- Self-test: FAIL (46 of 49 assertions failed on deliberately wrong values).
+- `glfield.html` @ 1440: PASS, 282 colours, 91.9% non-bg, 167.1 ms, 6 fps; @ 390: PASS, 279 colours, 91.6% non-bg, 91.3 ms, 11 fps. `gl.html` @ 1440: PASS, 68 colours, 23.5% non-bg, 17 ms, 59 fps; @ 390: PASS, 80 colours, 35.4% non-bg, 17 ms, 59 fps. Context loss/restore: PASS. VAO bench @ 1440: off 47 ms, on 19 ms (2.47x).
+
+Timeline sampling benchmark (`node scripts/bench_timeline.mjs --runs 5`):
+
+- Source `benchmarks/timeline.vel`: one scalar track with Cubic easing and loop mode over 12,000 phase-shifted instance times, 40 repetitions = 480,000 samples per path; both paths compute the same checksum sum.
+- Native C, median of 5 runs: per-object `sample_track` 60 ms (runs 60, 62, 60, 60, 96 ms), batched `sample_track_batch` 33 ms (runs 33, 33, 33, 34, 34 ms) -> 1.82x faster batched, about 8,000 vs 14,545 samples/ms.
+- Wasm, one run in Node's WebAssembly engine: per-object 141 ms, batched 77 ms -> 1.83x, about 3,404 vs 6,234 samples/ms.
+- The benchmark measures sampling only; it excludes GPU buffer upload and rendering. Numbers vary between runs and machines.
+
+## 41.10 Honest limits after v0.71
+
+- Browser frame times are SwiftShader software rendering on one VM, not hardware GPU speed. Hardware GPU speed is still unmeasured.
+- On SwiftShader, 10,000 cubes are much slower than 2,400 (about 8.7 vs 24.9 rAF fps at 1440 px); 10,000 stays a selectable count. Real GPU and phone performance are unmeasured.
+- The fixed-step pixel test supplies 30 ms and 50 ms frame timestamps through a manual requestAnimationFrame queue in the harness; it is not an OS-level comparison of different display pacing. It compares the top 72% of the canvas, excluding the HUD.
+- Fixed-step determinism assumes the same total elapsed time within the 1e-7 accumulator tolerance; there is no maximum-steps-per-frame cap, so a very large delta takes very many steps.
+- Cubic Bezier tracks use exactly 4 control points per segment and times for segment boundaries; adjacent segments are not forced continuous. Catmull-Rom is uniform Catmull-Rom (fixed 0.5 basis), and loop mode does not wrap points across the seam.
+- Per-key cubic-bezier handles are scalar only; the solver uses 40 bisection steps (deterministic, approximate). Vec3 and list tracks use the original six easing curves.
+- Sequences and groups clamp local time to [0, duration] and do not crossfade between parts; negative durations are treated as 0.
+- `events_between` reverse firing order follows reversed event-list order, not sorted event times; event time comparisons use a 1e-7 s tolerance. The module's `event_strength` is a time envelope, not a stateful latch; the demo wraps time each loop, so events repeat at their timeline positions.
+- `sample_track_batch` is scalar-track only and appends to `out`; it reduces repeated per-sample track setup but still examines keys per sample. The benchmark measures sampling only (no upload or draw).
+- The demo changes the instance list and uploads the batch values on count switches; the WebGL 1 fallback draw loop submits 2,400 or 10,000 indexed draws per frame and is slow. The checked path is WebGL 2 native instancing + VAO; the fallback loop was not exercised in a real browser.
+- Context loss/restore is checked on `glfield.html` only, with `WEBGL_lose_context`; `anim.html` has handlers but the harness does not fire a loss on it. Physical GPU resets are not tested.
+- The event readout and frame change are checked in the browser; the isolated effect of a single flash is covered by unit tests of `event_strength`, not by an isolated pixel diff.
+- The 390 px layout is checked for horizontal overflow programmatically and viewed in the saved full-page screenshot; there is no automatic per-element overlap detector. The animation HUD is moved below the canvas in CSS so it cannot cover the scene.
+- Automated browser checks need Chromium system libraries supplied outside the repo; other environments may print SKIP.

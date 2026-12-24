@@ -1,17 +1,18 @@
-// anim: a timeline-driven field of 2,400 lit instanced cubes (v0.70).
-// The scene is a std::timeline scene with scalar tracks for wave, twist,
-// breath, hue, pulse and lift, a vec3 track for the light and a list track
-// for the palette. A std::timeline Clock advances by frame delta time; the
-// page plays, pauses, scrubs, changes speed and switches looping. Geometry,
-// matrices, timeline sampling, shaders, draw calls, UI events and the
-// readout are Velith Wasm. Only WebGL and DOM calls cross through web::.
+// anim: a timeline-driven field of 2,400 or 10,000 lit instanced cubes (v0.71).
+// The scene is a std::timeline scene with scalar, vec3 and list tracks, a
+// per-key handle track, a cubic Bezier camera path, a Catmull-Rom beacon path,
+// a delayed sequence and named events. A clock runs on frame delta time or a
+// deterministic fixed step (1/60 s); per-instance wave values come from one
+// batched sample_track_batch call. Geometry, matrices, timeline sampling,
+// shaders, draw calls, UI events and the readout are Velith Wasm. Only WebGL
+// and DOM calls cross through web::.
 import web
 import std::math as math
 import std::mat4 as m
 import std::timeline as tl
 
 fn cube_vs() -> String {
-    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_inst;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_inst;\nuniform float u_inst_on;\nuniform float u_time;\nuniform float u_wave;\nuniform float u_twist;\nuniform float u_breath;\nuniform float u_hue;\nuniform float u_pulse;\nuniform float u_lift;\nvarying vec3 v_color;\nvoid main() \{\n    vec3 inst = a_inst * u_inst_on + u_inst;\n    float seed = inst.z;\n    float rad = length(vec2(inst.x, inst.y)) * u_breath;\n    float ang = atan(inst.y, inst.x) + u_twist * (0.55 + 0.45 * seed);\n    vec3 center = vec3(cos(ang) * rad, u_lift + sin(rad * 0.75 - u_wave * 3.0 + seed * 2.5) * u_wave * 0.75, sin(ang) * rad);\n    center.y = center.y + sin(u_time * 0.9 + seed * 6.283 + u_hue * 6.283) * 0.12;\n    vec3 p = a_pos;\n    vec3 n = a_normal;\n    float ay = u_time * (0.45 + 0.5 * seed) + u_twist * 1.3 + seed * 6.283;\n    float cy = cos(ay);\n    float sy = sin(ay);\n    p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);\n    n = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);\n    float ax = u_time * (0.31 + 0.25 * seed) + seed * 3.1;\n    float cx = cos(ax);\n    float sx = sin(ax);\n    p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);\n    n = vec3(n.x, n.y * cx - n.z * sx, n.y * sx + n.z * cx);\n    float size = (0.115 + 0.075 * seed) * u_pulse;\n    vec3 world = center + p * size;\n    vec3 vdir = normalize(u_eye - world);\n    vec3 l = normalize(u_light);\n    vec3 h = normalize(l + vdir);\n    float d = max(dot(n, l), 0.0);\n    float rim = pow(1.0 - max(dot(n, vdir), 0.0), 2.2);\n    float shade = 0.5 + 0.5 * sin(seed * 6.283 + u_hue * 6.283 + inst.x * 0.35 + inst.y * 0.25);\n    vec3 base = mix(u_col_a, u_col_b, shade);\n    float spec = pow(max(dot(n, h), 0.0), 26.0) * 0.55;\n    float dist = length(u_eye - world);\n    float fog = clamp(1.0 - dist / 27.0, 0.34, 1.0);\n    vec3 lit = base * (0.28 + 0.76 * d) + vec3(1.0, 0.93, 0.84) * rim * 0.3 + vec3(1.0) * spec;\n    v_color = lit * fog;\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
+    return "attribute vec3 a_pos;\nattribute vec3 a_normal;\nattribute vec3 a_inst;\nattribute float a_wave;\nuniform mat4 u_vp;\nuniform vec3 u_eye;\nuniform vec3 u_light;\nuniform vec3 u_beacon;\nuniform vec3 u_col_a;\nuniform vec3 u_col_b;\nuniform vec3 u_inst;\nuniform float u_inst_on;\nuniform float u_time;\nuniform float u_wave;\nuniform float u_twist;\nuniform float u_breath;\nuniform float u_hue;\nuniform float u_pulse;\nuniform float u_lift;\nuniform float u_accent;\nuniform float u_flash;\nvarying vec3 v_color;\nvoid main() \{\n    vec3 inst = a_inst * u_inst_on + u_inst;\n    float seed = inst.z;\n    float rad = length(vec2(inst.x, inst.y)) * u_breath;\n    float ang = atan(inst.y, inst.x) + u_twist * (0.55 + 0.45 * seed);\n    float wave_b = a_wave * u_inst_on;\n    vec3 center = vec3(cos(ang) * rad, u_lift + wave_b * 0.35 + sin(rad * 0.75 - u_wave * 3.0 + seed * 2.5) * u_wave * 0.75, sin(ang) * rad);\n    center.y = center.y + sin(u_time * 0.9 + seed * 6.283 + u_hue * 6.283) * 0.12;\n    center.y = center.y + sin(rad * 2.4 - u_time * 3.2 + seed * 2.0) * u_accent * 0.45;\n    vec3 p = a_pos;\n    vec3 n = a_normal;\n    float ay = u_time * (0.45 + 0.5 * seed) + u_twist * 1.3 + seed * 6.283;\n    float cy = cos(ay);\n    float sy = sin(ay);\n    p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);\n    n = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);\n    float ax = u_time * (0.31 + 0.25 * seed) + seed * 3.1;\n    float cx = cos(ax);\n    float sx = sin(ax);\n    p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);\n    n = vec3(n.x, n.y * cx - n.z * sx, n.y * sx + n.z * cx);\n    float size = (0.115 + 0.075 * seed) * u_pulse * (1.0 + u_flash * 0.55 + u_accent * 0.18);\n    vec3 world = center + p * size;\n    vec3 vdir = normalize(u_eye - world);\n    vec3 l = normalize(u_light);\n    vec3 h = normalize(l + vdir);\n    float d = max(dot(n, l), 0.0);\n    float rim = pow(1.0 - max(dot(n, vdir), 0.0), 2.2);\n    float shade = 0.5 + 0.5 * sin(seed * 6.283 + u_hue * 6.283 + inst.x * 0.35 + inst.y * 0.25);\n    vec3 base = mix(u_col_a, u_col_b, shade);\n    base = mix(base, vec3(1.0, 0.72, 0.35), u_accent * 0.35);\n    float spec = pow(max(dot(n, h), 0.0), 26.0) * 0.55;\n    float dist = length(u_eye - world);\n    float fog = clamp(1.0 - dist / 27.0, 0.34, 1.0);\n    float bd = distance(world, u_beacon);\n    float glow = 1.0 / (1.0 + bd * bd * 0.55);\n    vec3 lit = base * (0.28 + 0.76 * d) + vec3(1.0, 0.93, 0.84) * rim * 0.3 + vec3(1.0) * spec;\n    lit = lit + vec3(0.45, 0.85, 1.0) * glow * 0.75;\n    v_color = mix(lit * fog, vec3(1.0, 0.94, 0.78), u_flash * 0.55);\n    gl_Position = u_vp * vec4(world, 1.0);\n\}\n"
 }
 
 fn cube_fs() -> String {
@@ -153,17 +154,35 @@ fn hash01(i: Int, k: Float) -> Float {
 }
 
 fn build_instances(data: List<Float>, count: Int) {
+    var cols = 60
+    var rows = 40
+    var spacing = 0.31
+    if count > 2400 {
+        cols = 100
+        rows = 100
+        spacing = 0.185
+    }
     var i = 0
     while i < count {
-        let col = i - int(float(i) / 60.0) * 60
-        let row = i / 60
-        let x = (float(col) - 29.5) * 0.31
-        let z = (float(row) - 19.5) * 0.31
+        let col = i - int(float(i) / float(cols)) * cols
+        let row = i / cols
+        let x = (float(col) - float(cols - 1) * 0.5) * spacing
+        let z = (float(row) - float(rows - 1) * 0.5) * spacing
         push(data, x)
         push(data, z)
         push(data, hash01(i, 1.0))
         i = i + 1
     }
+}
+
+fn build_phases(count: Int, stride: Float, seed: Float) -> List<Float> {
+    var out: List<Float> = []
+    var i = 0
+    while i < count {
+        push(out, hash01(i, seed) * 6.4 + float(i) * stride)
+        i = i + 1
+    }
+    return out
 }
 
 fn build_scene(looping: Bool) -> tl::Scene {
@@ -224,7 +243,92 @@ fn build_scene(looping: Bool) -> tl::Scene {
     push(vectors, tl::vec3_track(light_keys, tl::Easing::EaseInOut, scalar_mode))
     var lists: List<tl::ListTrack> = []
     push(lists, tl::list_track(palette_keys, tl::Easing::Linear, scalar_mode))
-    return tl::scene(scalars, vectors, lists)
+    // Per-key cubic-bezier handles.
+    var hk: List<tl::HandleKey> = []
+    push(hk, tl::handle_key(0.0, 0.0, 0.42, 0.0, 0.0, 0.0))
+    push(hk, tl::handle_key(1.6, 1.0, 0.25, 0.75, 0.58, 1.0))
+    push(hk, tl::handle_key(3.2, 0.35, 0.42, 0.0, 0.25, 0.25))
+    push(hk, tl::handle_key(4.8, 0.95, 0.25, 0.75, 0.58, 1.0))
+    push(hk, tl::handle_key(6.4, 0.0, 0.0, 0.0, 0.42, 0.0))
+    var handles: List<tl::HandleTrack> = []
+    push(handles, tl::handle_track(hk, scalar_mode))
+    // Cubic Bezier camera path: control points set per track, closed orbit.
+    var ctimes: List<Float> = [0.0, 1.6, 3.2, 4.8, 6.4]
+    var cpts: List<m::Vec3> = []
+    push(cpts, m::vec3(14.5, 4.6, 0.0))
+    push(cpts, m::vec3(14.5, 5.0, 7.8))
+    push(cpts, m::vec3(8.0, 5.0, 14.5))
+    push(cpts, m::vec3(0.0, 4.4, 14.5))
+    push(cpts, m::vec3(0.0, 4.4, 14.5))
+    push(cpts, m::vec3(-8.0, 4.0, 14.5))
+    push(cpts, m::vec3(-14.5, 4.6, 8.0))
+    push(cpts, m::vec3(-14.5, 4.6, 0.0))
+    push(cpts, m::vec3(-14.5, 4.6, 0.0))
+    push(cpts, m::vec3(-14.5, 5.0, -8.0))
+    push(cpts, m::vec3(-8.0, 4.6, -14.5))
+    push(cpts, m::vec3(0.0, 4.2, -14.5))
+    push(cpts, m::vec3(0.0, 4.2, -14.5))
+    push(cpts, m::vec3(8.0, 4.8, -14.5))
+    push(cpts, m::vec3(14.5, 5.0, -7.8))
+    push(cpts, m::vec3(14.5, 4.6, 0.0))
+    var bpaths: List<tl::BezierPathTrack> = []
+    push(bpaths, tl::bezier_path_track(ctimes, cpts, scalar_mode))
+    // Catmull-Rom beacon path through five control points.
+    var mtimes: List<Float> = [0.0, 1.6, 3.2, 4.8, 6.4]
+    var mpts: List<m::Vec3> = []
+    push(mpts, m::vec3(4.0, 2.6, 2.5))
+    push(mpts, m::vec3(-3.5, 3.2, 3.2))
+    push(mpts, m::vec3(-4.0, 2.4, -2.8))
+    push(mpts, m::vec3(3.2, 3.4, -3.4))
+    push(mpts, m::vec3(4.0, 2.6, 2.5))
+    var cpaths: List<tl::CatmullRomPathTrack> = []
+    push(cpaths, tl::catmull_rom_path_track(mtimes, mpts, scalar_mode))
+    var bezier_scalars: List<tl::BezierTrack> = []
+    var catmull_scalars: List<tl::CatmullRomTrack> = []
+    return tl::scene_ext(
+        scalars,
+        vectors,
+        lists,
+        handles,
+        bezier_scalars,
+        bpaths,
+        catmull_scalars,
+        cpaths,
+    )
+}
+
+// A sequence of two parts: part one runs 0..1 s; part two waits a 0.8 s delay
+// after part one and then runs 1.2 s (so it plays from 1.8 s to 3.0 s).
+fn build_accent_sequence() -> tl::Sequence {
+    var a_keys: List<tl::Keyframe> = []
+    push(a_keys, tl::key(0.0, 0.0))
+    push(a_keys, tl::key(1.0, 1.0))
+    let part_a = tl::scene(
+        [tl::scalar_track(a_keys, tl::Easing::Linear, tl::LoopMode::Once)],
+        [],
+        [],
+    )
+    var b_keys: List<tl::Keyframe> = []
+    push(b_keys, tl::key(0.0, 0.0))
+    push(b_keys, tl::key(0.4, 1.0))
+    push(b_keys, tl::key(1.2, 0.0))
+    let part_b = tl::scene(
+        [tl::scalar_track(b_keys, tl::Easing::EaseInOut, tl::LoopMode::Once)],
+        [],
+        [],
+    )
+    var parts: List<tl::ScenePart> = []
+    push(parts, tl::part(part_a, 0.0, 1.0))
+    push(parts, tl::part(part_b, 0.8, 1.2))
+    return tl::sequence(parts)
+}
+
+fn build_events() -> List<tl::TimelineEvent> {
+    var events: List<tl::TimelineEvent> = []
+    push(events, tl::event(1.8, "burst"))
+    push(events, tl::event(4.2, "sweep"))
+    push(events, tl::event(5.6, "pulse"))
+    return events
 }
 
 fn set_status(text: String) {
@@ -297,15 +401,29 @@ fn update_play_ui(clock: tl::Clock) {
     }
 }
 
+fn count_text(count: Int) -> String {
+    if count >= 10000 {
+        return "10,000"
+    }
+    return "2,400"
+}
+
 fn draw_frame(
     ctx: Int,
     c: Node,
     res: List<Int>,
     cells: List<Float>,
-    inst: List<Float>,
+    insts: List<List<Float>>,
+    phase_sets: List<List<Float>>,
     scene_loop: tl::Scene,
     scene_once: tl::Scene,
+    accent_seq: tl::Sequence,
+    events: List<tl::TimelineEvent>,
+    event_state: List<Int>,
     clock: tl::Clock,
+    fixed_mode: Int,
+    count: Int,
+    count_index: Int,
 ) {
     web::gl_resize(ctx)
     let cw = float(web::canvas_css_width(c))
@@ -328,18 +446,67 @@ fn draw_frame(
     let lift = sample.scalars[5]
     let light = sample.vectors[0]
     let palette = sample.lists[0]
+    let handle = sample.handles[0]
+    let eye = sample.bezier_paths[0]
+    let beacon = sample.catmull_paths[0]
+    let seq_samples = tl::sample_sequence(accent_seq, t)
+    let accent = seq_samples[1].scalars[0]
+    let flash = tl::event_strength(events, t, 0.45)
     var tc = t
     if tc > 6.4 {
         tc = 6.4
     }
-    let yaw = 0.62 + math::sin(tc * 0.35) * 0.16
-    let pitch = 0.42 + math::sin(tc * 0.27) * 0.05
-    let cp = math::cos(pitch)
-    let r = 15.6
-    let eye = m::vec3(math::sin(yaw) * cp * r, 1.0 + math::sin(pitch) * r, math::cos(yaw) * cp * r)
+    // Fire named events crossed since the last frame.
+    let prev_t = cells[1]
+    if t != prev_t {
+        var fired: List<String> = []
+        if t > prev_t {
+            fired = tl::events_between(events, prev_t, t)
+        } else if clock.looping && t < prev_t {
+            let a = tl::events_between(events, prev_t, 6.4)
+            var ai = 0
+            while ai < len(a) {
+                push(fired, a[ai])
+                ai = ai + 1
+            }
+            let b = tl::events_between(events, 0.0, t)
+            var bi = 0
+            while bi < len(b) {
+                push(fired, b[bi])
+                bi = bi + 1
+            }
+        } else {
+            fired = tl::events_between(events, prev_t, t)
+        }
+        var fi = 0
+        while fi < len(fired) {
+            event_state[0] = event_state[0] + 1
+            var ei = 0
+            while ei < len(events) {
+                if events[ei].name == fired[fi] {
+                    event_state[1] = ei
+                }
+                ei = ei + 1
+            }
+            fi = fi + 1
+        }
+        cells[1] = t
+    }
+    // Batched sampling: one call fills the per-instance wave values for all
+    // instances of the selected count, then the GPU buffer gets that list.
+    let current_phases = phase_sets[count_index]
+    var phase_times: List<Float> = []
+    tl::batch_times(t, current_phases, phase_times)
+    var wave_values: List<Float> = []
+    var wave_track = scene_loop.scalar_tracks[0]
+    if !use_loop {
+        wave_track = scene_once.scalar_tracks[0]
+    }
+    tl::sample_track_batch(wave_track, phase_times, wave_values)
+    web::gl_upload_floats(ctx, res[20], wave_values)
     let target = m::vec3(0.0, 0.25, 0.0)
     let view = m::mat4_look_at(eye, target, m::vec3(0.0, 1.0, 0.0))
-    let proj = m::mat4_perspective(0.85, aspect, 0.1, 70.0)
+    let proj = m::mat4_perspective(0.85, aspect, 0.1, 80.0)
     let vp = m::mat4_mul(proj, view)
     var target_w = 320
     var target_h = 240
@@ -352,10 +519,11 @@ fn draw_frame(
         draw_scene(
             ctx,
             res,
-            inst,
+            insts[0],
             vp,
             eye,
             light,
+            beacon,
             palette,
             tc,
             wave,
@@ -364,6 +532,9 @@ fn draw_frame(
             hue,
             pulse,
             lift,
+            accent,
+            flash,
+            count,
         )
         web::gl_bind_framebuffer(ctx, 0)
         web::gl_resize(ctx)
@@ -391,10 +562,11 @@ fn draw_frame(
         draw_scene(
             ctx,
             res,
-            inst,
+            insts[0],
             vp,
             eye,
             light,
+            beacon,
             palette,
             tc,
             wave,
@@ -403,6 +575,9 @@ fn draw_frame(
             hue,
             pulse,
             lift,
+            accent,
+            flash,
+            count,
         )
         web::gl_bind_vertex_array(ctx, 0)
     }
@@ -416,9 +591,19 @@ fn draw_frame(
         }
         web::set_text(web::by_id("an-ms"), from_float(math::round(ms * 10.0) / 10.0) + " ms")
         web::set_text(web::by_id("an-fps"), from_float(math::round(fps)))
-        web::set_text(web::by_id("an-inst"), str(2400) + " inst")
+        web::set_text(web::by_id("an-inst"), str(count) + " inst")
         web::set_text(web::by_id("an-path"), path_text(res[15], res[16], res[17]))
         web::set_text(web::by_id("an-time"), from_float(math::round(t * 100.0) / 100.0) + " s")
+        var mode_text = "frame delta"
+        if fixed_mode == 1 {
+            mode_text = "fixed 1/60"
+        }
+        web::set_text(web::by_id("an-mode"), mode_text)
+        var event_text = "none"
+        if event_state[1] >= 0 {
+            event_text = events[event_state[1]].name + " x" + str(event_state[0])
+        }
+        web::set_text(web::by_id("an-event"), event_text)
         var state = "playing"
         if clock.paused {
             state = "paused"
@@ -442,7 +627,11 @@ fn draw_frame(
                 " · pulse " +
                 from_float(math::round(pulse * 100.0) / 100.0) +
                 " · lift " +
-                from_float(math::round(lift * 100.0) / 100.0),
+                from_float(math::round(lift * 100.0) / 100.0) +
+                " · seq " +
+                from_float(math::round(accent * 100.0) / 100.0) +
+                " · handle " +
+                from_float(math::round(handle * 100.0) / 100.0),
         )
         update_play_ui(clock)
     }
@@ -463,6 +652,7 @@ fn draw_scene(
     vp: List<Float>,
     eye: m::Vec3,
     light: m::Vec3,
+    beacon: m::Vec3,
     palette: List<Float>,
     tc: Float,
     wave: Float,
@@ -471,12 +661,16 @@ fn draw_scene(
     hue: Float,
     pulse: Float,
     lift: Float,
+    accent: Float,
+    flash: Float,
+    count: Int,
 ) {
     let cube = res[0]
     web::gl_use_program(ctx, cube)
     web::gl_uniform_mat4(ctx, cube, "u_vp", vp)
     web::gl_uniform_vec3(ctx, cube, "u_eye", eye.x, eye.y, eye.z)
     web::gl_uniform_vec3(ctx, cube, "u_light", light.x, light.y, light.z)
+    web::gl_uniform_vec3(ctx, cube, "u_beacon", beacon.x, beacon.y, beacon.z)
     web::gl_uniform_vec3(ctx, cube, "u_col_a", palette[0], palette[1], palette[2])
     web::gl_uniform_vec3(ctx, cube, "u_col_b", palette[3], palette[4], palette[5])
     web::gl_uniform_float(ctx, cube, "u_time", tc)
@@ -486,6 +680,8 @@ fn draw_scene(
     web::gl_uniform_float(ctx, cube, "u_hue", hue)
     web::gl_uniform_float(ctx, cube, "u_pulse", pulse)
     web::gl_uniform_float(ctx, cube, "u_lift", lift)
+    web::gl_uniform_float(ctx, cube, "u_accent", accent)
+    web::gl_uniform_float(ctx, cube, "u_flash", flash)
     let instancing = res[15] == 1
     if instancing {
         web::gl_uniform_float(ctx, cube, "u_inst_on", 1.0)
@@ -498,8 +694,9 @@ fn draw_scene(
             web::gl_vertex_attrib(ctx, res[3], res[8], 3, 24, 0)
             web::gl_vertex_attrib(ctx, res[3], res[9], 3, 24, 12)
             web::gl_vertex_attrib_divisor(ctx, res[5], inst_loc, 3, 12, 0, 1)
+            web::gl_vertex_attrib_divisor(ctx, res[20], res[21], 1, 4, 0, 1)
         }
-        web::gl_draw_indexed_instanced(ctx, res[4], 36, 2400)
+        web::gl_draw_indexed_instanced(ctx, res[4], 36, count)
     } else {
         web::gl_uniform_float(ctx, cube, "u_inst_on", 0.0)
         if res[17] == 1 {
@@ -510,7 +707,7 @@ fn draw_scene(
             web::gl_vertex_attrib(ctx, res[3], res[9], 3, 24, 12)
         }
         var i = 0
-        while i < 2400 {
+        while i < count {
             web::gl_uniform_vec3(ctx, cube, "u_inst", inst[i * 3], inst[i * 3 + 1], inst[i * 3 + 2])
             web::gl_draw_indexed(ctx, res[4], 36)
             i = i + 1
@@ -526,18 +723,31 @@ fn main() {
         return
     }
     web::gl_resize(ctx)
-    let inst: List<Float> = []
-    build_instances(inst, 2400)
+    let insts: List<List<Float>> = []
+    let initial_inst: List<Float> = []
+    build_instances(initial_inst, 2400)
+    push(insts, initial_inst)
+    let phase_sets: List<List<Float>> = []
+    push(phase_sets, build_phases(2400, 0.0007, 7.0))
+    push(phase_sets, build_phases(10000, 0.0003, 7.0))
+    let counts: List<Int> = [2400]
+    let count_idx: List<Int> = [0]
     let scene_loop = build_scene(true)
     let scene_once = build_scene(false)
-    // cells[0] smoothed frame ms.
-    let cells: List<Float> = [0.0]
-    // res: 0 cube prog, 1 (unused), 2 post prog, 3 cube vbo, 4 cube ibo,
+    let accent_seq = build_accent_sequence()
+    let events = build_events()
+    // cells[0] smoothed frame ms, cells[1] previous event time.
+    let cells: List<Float> = [0.0, 0.0]
+    // res: 0 cube prog, 1 unused, 2 post prog, 3 cube vbo, 4 cube ibo,
     // 5 inst vbo, 6 target tex, 7 target fbo, 8..9 attribs, 10 post vbo,
-    // 11..12 post attribs, 13 post VAO, 14 canvas, 15 instancing path,
-    // 16 api level, 17 VAO active, 18 cube VAO, 19 post active.
-    let res: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    // 11..12 post attribs, 13 post VAO, 14 unused, 15 instancing path,
+    // 16 api level, 17 VAO active, 18 cube VAO, 19 post active,
+    // 20 wave vbo (batched values), 21 a_wave attrib location.
+    let res: List<Int> = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     let clocks: List<tl::Clock> = [tl::clock_new(1.0, true)]
+    let fixed_flags: List<Int> = [0]
+    let fixed_clocks = [tl::fixed_clock_new(1.0 / 60.0)]
+    let event_state: List<Int> = [0, -1]
     fn setup() -> Bool {
         let cube_res = build_program(ctx, cube_vs(), cube_fs())
         let cube = result_value(cube_res)
@@ -551,22 +761,30 @@ fn main() {
             set_status("Post shader error: " + result_error(post_res))
             return false
         }
-        let cube_data: List<Float> = []
-        let cube_indices: List<Int> = []
+        var cube_data: List<Float> = []
+        var cube_indices: List<Int> = []
         build_cube(cube_data, cube_indices)
-        let post_data: List<Float> = []
+        var post_data: List<Float> = []
         build_post_quad(post_data)
         let cube_vbo = web::gl_buffer(ctx)
         let cube_ibo = web::gl_buffer(ctx)
         let inst_vbo = web::gl_buffer(ctx)
+        let wave_vbo = web::gl_buffer(ctx)
         let post_vbo = web::gl_buffer(ctx)
-        if cube_vbo == 0 || cube_ibo == 0 || inst_vbo == 0 || post_vbo == 0 {
+        if cube_vbo == 0 || cube_ibo == 0 || inst_vbo == 0 || wave_vbo == 0 || post_vbo == 0 {
             set_status("WebGL buffer creation failed.")
             return false
         }
         web::gl_upload_floats(ctx, cube_vbo, cube_data)
         web::gl_upload_indices(ctx, cube_ibo, cube_indices)
-        web::gl_upload_floats(ctx, inst_vbo, inst)
+        web::gl_upload_floats(ctx, inst_vbo, insts[0])
+        var zeros: List<Float> = []
+        var zi = 0
+        while zi < counts[0] {
+            push(zeros, 0.0)
+            zi = zi + 1
+        }
+        web::gl_upload_floats(ctx, wave_vbo, zeros)
         web::gl_upload_floats(ctx, post_vbo, post_data)
         let target_tex = web::gl_texture(ctx)
         if target_tex == 0 {
@@ -598,6 +816,8 @@ fn main() {
         res[16] = web::gl_api_level(ctx)
         res[17] = 0
         res[19] = post_active
+        res[20] = wave_vbo
+        res[21] = web::gl_attrib_location(ctx, cube, "a_wave")
         let inst_loc = web::gl_attrib_location(ctx, cube, "a_inst")
         let cube_vao = web::gl_vertex_array(ctx)
         if cube_vao > 0 {
@@ -606,6 +826,7 @@ fn main() {
             web::gl_vertex_attrib(ctx, cube_vbo, res[9], 3, 24, 12)
             if res[15] == 1 {
                 web::gl_vertex_attrib_divisor(ctx, inst_vbo, inst_loc, 3, 12, 0, 1)
+                web::gl_vertex_attrib_divisor(ctx, wave_vbo, res[21], 1, 4, 0, 1)
             }
             res[18] = cube_vao
             res[17] = 1
@@ -627,12 +848,12 @@ fn main() {
             post_note = "post effect off (framebuffer incomplete, direct draw)"
         }
         web::set_text(web::by_id("an-path"), path_text(res[15], res[16], res[17]))
-        web::set_text(web::by_id("an-inst"), str(2400) + " inst")
+        web::set_text(web::by_id("an-inst"), str(counts[0]) + " inst")
         set_status(
-            prefix + str(2400) + " animated cubes via " + path_text(res[15], res[16], res[17]) +
+            prefix + str(counts[0]) + " animated cubes via " + path_text(res[15], res[16], res[17]) +
                 ", " +
                 post_note +
-                ". std::timeline drives 6 scalar tracks, 1 vec3 track and 1 list track.",
+                ". std::timeline drives 6 scalar tracks, 1 vec3 track, 1 list track, 1 handle track, a Bezier camera path, a Catmull-Rom beacon path, a delayed sequence, named events and batched per-instance waves.",
         )
     }
     if !setup() {
@@ -645,10 +866,23 @@ fn main() {
         }
         var c0 = clocks[0]
         let dt = float(delta) / 1000.0
-        c0 = tl::clock_advance(c0, dt)
-        if !c0.looping && c0.time >= 6.4 {
-            c0 = tl::clock_seek(c0, 6.4)
-            c0 = tl::clock_pause(c0)
+        if fixed_flags[0] == 1 {
+            if !c0.paused {
+                var fc = fixed_clocks[0]
+                fc = tl::fixed_clock_advance(fc, dt * c0.speed)
+                fixed_clocks[0] = fc
+                c0 = tl::clock_seek(c0, fc.time)
+                if !c0.looping && c0.time >= 6.4 {
+                    c0 = tl::clock_seek(c0, 6.4)
+                    c0 = tl::clock_pause(c0)
+                }
+            }
+        } else {
+            c0 = tl::clock_advance(c0, dt)
+            if !c0.looping && c0.time >= 6.4 {
+                c0 = tl::clock_seek(c0, 6.4)
+                c0 = tl::clock_pause(c0)
+            }
         }
         clocks[0] = c0
         if delta > 0 {
@@ -658,7 +892,23 @@ fn main() {
                 cells[0] = cells[0] * 0.88 + float(delta) * 0.12
             }
         }
-        draw_frame(ctx, c, res, cells, inst, scene_loop, scene_once, clocks[0])
+        draw_frame(
+            ctx,
+            c,
+            res,
+            cells,
+            insts,
+            phase_sets,
+            scene_loop,
+            scene_once,
+            accent_seq,
+            events,
+            event_state,
+            clocks[0],
+            fixed_flags[0],
+            counts[0],
+            count_idx[0],
+        )
     }
     fn on_play(target: Node) {
         clocks[0] = tl::clock_toggle(clocks[0])
@@ -684,11 +934,67 @@ fn main() {
     fn on_reset(target: Node) {
         clocks[0] = tl::clock_seek(clocks[0], 0.0)
         clocks[0] = tl::clock_resume(clocks[0])
+        fixed_clocks[0] = tl::fixed_clock_new(1.0 / 60.0)
+        cells[1] = 0.0
+        event_state[0] = 0
+        event_state[1] = -1
         update_play_ui(clocks[0])
     }
     fn on_scrub(target: Node) {
         let v = parse_scrub(web::get_value(web::by_id("an-scrub")))
-        clocks[0] = tl::clock_seek(clocks[0], float(v) / 100.0)
+        let target_t = float(v) / 100.0
+        if fixed_flags[0] == 1 {
+            let fc = tl::fixed_clock_seek(fixed_clocks[0], target_t)
+            fixed_clocks[0] = fc
+            clocks[0] = tl::clock_seek(clocks[0], fc.time)
+        } else {
+            clocks[0] = tl::clock_seek(clocks[0], target_t)
+        }
+    }
+    fn on_step(target: Node) {
+        let next = 1 - fixed_flags[0]
+        fixed_flags[0] = next
+        let btn = web::by_id("an-step")
+        if next == 1 {
+            fixed_clocks[0] = tl::fixed_clock_seek(fixed_clocks[0], clocks[0].time)
+            clocks[0] = tl::clock_seek(clocks[0], fixed_clocks[0].time)
+            web::set_text(btn, "Fixed step: on")
+            web::set_attr(btn, "aria-pressed", "true")
+            web::set_text(web::by_id("an-mode"), "fixed 1/60")
+        } else {
+            web::set_text(btn, "Fixed step: off")
+            web::set_attr(btn, "aria-pressed", "false")
+            web::set_text(web::by_id("an-mode"), "frame delta")
+        }
+    }
+    fn on_count(target: Node) {
+        let next_idx = 1 - count_idx[0]
+        var next = 2400
+        if next_idx == 1 {
+            next = 10000
+        }
+        count_idx[0] = next_idx
+        counts[0] = next
+        var fresh: List<Float> = []
+        build_instances(fresh, next)
+        insts[0] = fresh
+        if !web::gl_is_context_lost(ctx) {
+            web::gl_upload_floats(ctx, res[5], fresh)
+            var zeros: List<Float> = []
+            var zi = 0
+            while zi < next {
+                push(zeros, 0.0)
+                zi = zi + 1
+            }
+            web::gl_upload_floats(ctx, res[20], zeros)
+        }
+        web::set_text(web::by_id("an-count"), "Count: " + count_text(next))
+        var pressed = "false"
+        if next_idx == 1 {
+            pressed = "true"
+        }
+        web::set_attr(web::by_id("an-count"), "aria-pressed", pressed)
+        web::set_text(web::by_id("an-inst"), str(next) + " inst")
     }
     fn on_lost(target: Node) {
         set_status(
@@ -704,6 +1010,8 @@ fn main() {
     web::on(web::by_id("an-loop"), "click", on_loop)
     web::on(web::by_id("an-speed"), "click", on_speed)
     web::on(web::by_id("an-reset"), "click", on_reset)
+    web::on(web::by_id("an-step"), "click", on_step)
+    web::on(web::by_id("an-count"), "click", on_count)
     web::on(web::by_id("an-scrub"), "input", on_scrub)
     web::on(c, "webglcontextlost", on_lost)
     web::on(c, "webglcontextrestored", on_restored)

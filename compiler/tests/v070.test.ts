@@ -158,7 +158,7 @@ function near(actual: string, want: number, label: string) {
   assert.ok(Math.abs(got - want) < 0.000003, `${label}: got ${got}, want ${want}`);
 }
 
-test("v0.70 easing curves hit exact known values on C and Wasm", () => {
+test("v0.71 easing curves hit exact known values on C and Wasm", () => {
   const native = runVelith(PROGRAM, "timeline-ease.vel");
   assert.equal(native.status, 0, native.stderr);
   const wasm = runVelithWasm(PROGRAM, "timeline-ease.vel");
@@ -178,7 +178,7 @@ test("v0.70 easing curves hit exact known values on C and Wasm", () => {
   assert.ok(Number(c["spring.5"]) > 1, "Spring overshoots past 1 before settling");
 });
 
-test("v0.70 scalar interpolation clamps outside keys, hits keys exactly and obeys easing and loop modes", () => {
+test("v0.71 scalar interpolation clamps outside keys, hits keys exactly and obeys easing and loop modes", () => {
   const native = runVelith(PROGRAM, "timeline-scalar.vel");
   assert.equal(native.status, 0, native.stderr);
   const c = parse(native.stdout);
@@ -191,7 +191,7 @@ test("v0.70 scalar interpolation clamps outside keys, hits keys exactly and obey
   for (const [key, want] of Object.entries(expected)) near(c[key]!, want, key);
 });
 
-test("v0.70 vec3 and list interpolation hit keys exactly and clamp outside the key range", () => {
+test("v0.71 vec3 and list interpolation hit keys exactly and clamp outside the key range", () => {
   const native = runVelith(PROGRAM, "timeline-vec.vel");
   assert.equal(native.status, 0, native.stderr);
   const c = parse(native.stdout);
@@ -205,7 +205,7 @@ test("v0.70 vec3 and list interpolation hit keys exactly and clamp outside the k
   assert.equal(c["list.above"], "4,20");
 });
 
-test("v0.70 clock advances by scaled delta, pauses, seeks, changes speed and wraps", () => {
+test("v0.71 clock advances by scaled delta, pauses, seeks, changes speed and wraps", () => {
   const native = runVelith(PROGRAM, "timeline-clock.vel");
   assert.equal(native.status, 0, native.stderr);
   const c = parse(native.stdout);
@@ -216,7 +216,7 @@ test("v0.70 clock advances by scaled delta, pauses, seeks, changes speed and wra
   for (const [key, want] of Object.entries(expected)) near(c[key]!, want, key);
 });
 
-test("v0.70 sample_scene samples every scalar, vec3 and list track at one time", () => {
+test("v0.71 sample_scene samples every scalar, vec3 and list track at one time", () => {
   const native = runVelith(PROGRAM, "timeline-scene.vel");
   assert.equal(native.status, 0, native.stderr);
   const c = parse(native.stdout);
@@ -227,20 +227,20 @@ test("v0.70 sample_scene samples every scalar, vec3 and list track at one time",
   near(c["scene.empty"]!, 0, "scene.empty");
 });
 
-test("v0.70 timeline module is registered in the compiler stdlib list and documented", () => {
+test("v0.71 timeline module is registered in the compiler stdlib list and documented", () => {
   const modules = read("compiler/src/modules.ts");
   assert.ok(modules.includes('"timeline"'), "timeline is a known stdlib module");
   assert.ok(existsSync(new URL("../../stdlib/timeline.vel", import.meta.url)), "stdlib/timeline.vel exists");
 });
 
-test("v0.70 anim demo and page use timeline tracks, all six easings, controls and 2,400 instanced cubes", () => {
+test("v0.71 anim demo and page use timeline tracks, all six easings, controls and 2,400 instanced cubes", () => {
   const src = read("demos/anim.vel");
   for (const needle of [
     "import std::timeline as tl", "tl::sample_scene", "tl::clock_advance", "tl::clock_seek",
     "tl::clock_toggle", "tl::clock_set_loop", "tl::clock_set_speed", "tl::clock_time_at",
     "tl::Easing::Linear", "tl::Easing::EaseIn", "tl::Easing::EaseOut", "tl::Easing::EaseInOut",
     "tl::Easing::Cubic", "tl::Easing::Spring", "tl::LoopMode::Loop", "tl::LoopMode::PingPong",
-    "tl::LoopMode::Once", "tl::vec3_track", "tl::list_track", "build_instances(inst, 2400)",
+    "tl::LoopMode::Once", "tl::vec3_track", "tl::list_track", "build_instances(initial_inst, 2400)",
     "web::gl_draw_indexed_instanced", "web::gl_draw_indexed", "web::gl_bind_vertex_array",
     "web::gl_framebuffer", "an-play", "an-loop", "an-speed", "an-reset", "an-scrub", "an-ms", "an-fps",
   ]) {
@@ -252,7 +252,7 @@ test("v0.70 anim demo and page use timeline tracks, all six easings, controls an
   for (const needle of [
     "anim-canvas", "an-play", "an-loop", "an-speed", "an-reset", "an-scrub", "an-ms", "an-fps",
     "an-time", "an-inst", "an-path", "an-state", "an-values", "2400 inst", "demos/anim.wasm",
-    "std::timeline", "v0.70", "390", 'class="rail"', "style.css", "primer-theme.js",
+    "std::timeline", "v0.71", "390", 'class="rail"', "style.css", "primer-theme.js",
   ]) {
     assert.ok(html.includes(needle), `anim.html contains ${needle}`);
   }
@@ -261,10 +261,10 @@ test("v0.70 anim demo and page use timeline tracks, all six easings, controls an
   assert.ok(css.includes("#anim-canvas{display:block; width:100%") && css.includes(".anim-controls{"), "anim CSS keeps the stage treatment and controls");
 });
 
-test("v0.70 harness checks animation motion, paused frames, scrubbing and keeps a FAIL self-test", () => {
+test("v0.71 harness checks animation motion, paused frames, scrubbing and keeps a FAIL self-test", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.70.0"', "assertAnimPage", "assertAnimMotion", "animationTest", "pixelDiff",
+    'version: "0.71.0"', "assertAnimPage", "assertAnimMotion", "animationTest", "pixelDiff",
     "playingDiff > 0.01", "pausedDiff === 0", "scrubDiff > 0.01", "scrubValuesChanged",
     "pausedTimeSame", "scrubPausedAfter", 'anim.html", "an-ms"', "tools\", \"screenshots",
     'playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25',
@@ -274,7 +274,7 @@ test("v0.70 harness checks animation motion, paused frames, scrubbing and keeps 
   }
 });
 
-test("v0.70 spec chapter 41, mirrors, decisions and release notes are wired", () => {
+test("v0.71 spec chapter 41, mirrors, decisions and release notes are wired", () => {
   const spec = read("docs/spec/41-animation.md");
   assert.equal(read("docs/docs/spec/41-animation.md"), spec, "spec 41 mirror matches");
   for (const needle of [
@@ -289,24 +289,24 @@ test("v0.70 spec chapter 41, mirrors, decisions and release notes are wired", ()
     assert.ok(read(readme).includes("[41-animation.md](41-animation.md)"), `${readme} lists chapter 41`);
   }
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.70.0] - 2026-12-23"), "CHANGELOG has 0.70.0");
+  assert.ok(changelog.includes("## [0.71.0] - 2026-12-23"), "CHANGELOG has 0.71.0");
   assert.ok(changelog.includes("not hardware GPU speed") && changelog.includes("51.64%"));
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0133:") && decisions.includes("## D-0134:"), "DECISIONS has D-0133/D-0134");
-  assert.ok(read("README.md").includes("v0.70.0") && read("README.md").includes("stdlib/timeline.vel"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.70.0)") && read("PROGRESS.md").includes("anim.html"));
-  assert.ok(read("TASKS.md").includes("Release v0.70.0") && read("TASKS.md").includes("stdlib/timeline.vel"));
+  assert.ok(read("README.md").includes("v0.71.0") && read("README.md").includes("stdlib/timeline.vel"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-23 (v0.71.0)") && read("PROGRESS.md").includes("anim.html"));
+  assert.ok(read("TASKS.md").includes("Release v0.71.0") && read("TASKS.md").includes("stdlib/timeline.vel"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.70.0"') && built.includes('"entryCount": 31'), "built data is version 0.70.0 with 31 entries");
+  assert.ok(built.includes('"version": "0.71.0"') && built.includes('"entryCount": 31'), "built data is version 0.71.0 with 31 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes("stdlib/timeline.vel"), "built data lists the animation demo and module");
 });
 
-test("v0.70 version metadata, screenshots and harness fallback coverage are in place", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.70.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.70.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.70.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.70.0") && read("scripts/install.ps1").includes("0.70.0"));
-  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.70.0"'));
+test("v0.71 version metadata, screenshots and harness fallback coverage are in place", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.71.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.71.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.71.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.71.0") && read("scripts/install.ps1").includes("0.71.0"));
+  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.71.0"'));
   for (const shot of ["tools/screenshots/anim-1440.png", "tools/screenshots/anim-390.png"]) {
     const bytes = readFileSync(new URL(`../../${shot}`, import.meta.url));
     assert.ok(bytes.length > 20000, `${shot} is a real screenshot`);

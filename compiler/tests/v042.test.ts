@@ -147,7 +147,7 @@ test("v0.42 velith cert writes valid local certificates and refuses unsafe overw
 
 test("v0.42 https-server page, example transcript, docs and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.70.0");
+  assert.equal(pkg.version, "0.71.0");
   assert.equal(pkg.scripts["test:httpsserver"], "node ../scripts/test_tls_server.mjs");
   assert.match(pkg.scripts.test, /test_tls_server\.mjs/);
 
@@ -211,13 +211,13 @@ test("v0.42 https-server page, example transcript, docs and spec are wired", () 
   assert.ok(tasks.includes("Release v0.42.0"), "TASKS records Release v0.42.0");
   assert.ok(tasks.includes("v0.42.0 HTTPS server"), "TASKS records v0.42 work");
   const progress = read("PROGRESS.md");
-  assert.ok(progress.includes("Last update: 2026-12-23 (v0.70.0)"));
+  assert.ok(progress.includes("Last update: 2026-12-23 (v0.71.0)"));
   assert.ok(progress.includes("v0.42.0: HTTPS server"));
   const decisions = read("DECISIONS.md");
   assert.match(decisions, /## D-0066: HTTPS server/);
   assert.ok(decisions.indexOf("## D-0066:") < decisions.indexOf("## D-0065:"));
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.70.0"), "built-data version is 0.48.0");
+  assert.ok(builtData.includes("0.71.0"), "built-data version is 0.48.0");
 
   for (const [fn, needles] of Object.entries({
     "06-modules.md": ["std::tls_server", "https_server", "321 checks", "rsa_sign_pkcs1_v1_5"],
