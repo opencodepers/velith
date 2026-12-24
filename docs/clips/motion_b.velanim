@@ -1,0 +1,15 @@
+# Motion clip B: warm sunset drift blended into nova by demos/motion.vel.
+velanim 1
+name ember
+duration 8.0
+scalar wave EaseOut Once ; 0 0.3 ; 2 1.6 ; 4 0.5 ; 6 1.4 ; 8 0.3
+scalar twist EaseInOut Once ; 0 0.8 ; 2 -0.8 ; 4 0.4 ; 6 -1.6 ; 8 0.8
+scalar breath Cubic Once ; 0 1.25 ; 2 0.85 ; 4 1.4 ; 6 0.7 ; 8 1.25
+scalar hue Linear Once ; 0 1 ; 8 0
+scalar pulse EaseInOut Once ; 0 1.15 ; 2 0.7 ; 4 1.3 ; 6 0.75 ; 8 1.15
+scalar orbit Linear Once ; 0 0.2 ; 8 0.8
+vec3 light EaseInOut Once ; 0 0.6 0.5 0.35 ; 2.5 0.35 0.8 0.2 ; 5 -0.45 0.6 0.45 ; 8 0.6 0.5 0.35
+list palette Linear Once ; 0 0.95 0.35 0.2 0.98 0.75 0.3 0.65 0.2 0.35 ; 4 0.98 0.55 0.3 0.9 0.3 0.45 0.55 0.25 0.7 ; 8 0.95 0.35 0.2 0.98 0.75 0.3 0.65 0.2 0.35
+bezier_path camera Once 0 2 4 6 8 | 19 7.2 0 ; 19 8.4 10 ; 9 7.8 19 ; 0 6.8 20 ; 0 6.8 20 ; -9 6.2 19 ; -18 6.6 10 ; -18 6.6 0 ; -18 6.6 0 ; -18 7.4 -10 ; -9 7 -18 ; 0 6.4 -19 ; 0 6.4 -19 ; 9 7.2 -18 ; 19 8.2 -10 ; 19 7.2 0
+catmull_path beacon Once 0 2 4 6 8 | 3.5 2.6 0 ; 0 3.4 3.5 ; -3.5 2.8 -1.5 ; 1.5 3.2 -3.2 ; 3.5 2.6 0
+event 2.0 ignite

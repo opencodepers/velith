@@ -489,10 +489,11 @@ test("v0.71 timeline module exports splines, fixed clock, composition, events, p
 test("v0.71 anim demo, page and screenshots use splines, delayed sequence, events, fixed step, count and batch", () => {
   const src = read("demos/anim.vel");
   for (const needle of [
-    "import std::timeline as tl", "tl::handle_track", "tl::bezier_path_track", "tl::catmull_rom_path_track",
-    "tl::scene_ext", "tl::sample_sequence", "tl::sequence", "tl::events_between", "tl::event_strength",
-    "tl::sample_track_batch", "tl::batch_times", "tl::fixed_clock_new", "tl::fixed_clock_advance",
-    "tl::fixed_clock_seek", "an-step", "an-count", "an-mode", "an-event", "2400", "10000",
+    "import std::timeline as tl", "import std::clip as clip", "clip::parse_clip", "tl::blend_scene",
+    "tl::events_between", "tl::event_strength", "clips/grid.velanim", "clips/bloom.velanim",
+    "web::fetch", "pack_instances", "web::gl_upload_floats(ctx, res[5], packed)",
+    "tl::fixed_clock_new", "tl::fixed_clock_advance", "tl::fixed_clock_seek",
+    "an-step", "an-count", "an-mode", "an-event", "an-blend", "2400", "10000",
     "web::gl_draw_indexed_instanced", "an-play", "an-loop", "an-speed", "an-reset", "an-scrub", "an-ms", "an-fps",
   ]) {
     assert.ok(src.includes(needle), `anim.vel uses ${needle}`);
@@ -504,7 +505,7 @@ test("v0.71 anim demo, page and screenshots use splines, delayed sequence, event
     "anim-canvas", "an-play", "an-loop", "an-speed", "an-reset", "an-scrub", "an-ms", "an-fps",
     "an-time", "an-inst", "an-path", "an-state", "an-values", "an-step", "an-count", "an-mode", "an-event",
     "Fixed step: off", "Count: 2,400", "2,400 / 10,000", "anim-stage", "demos/anim.wasm",
-    "std::timeline", "v0.71", "390", 'class="rail"', "style.css", "primer-theme.js", "sample_track_batch",
+    "std::timeline", "v0.72", "390", 'class="rail"', "style.css", "primer-theme.js", "sample_track_batch",
   ]) {
     assert.ok(html.includes(needle), `anim.html contains ${needle}`);
   }
@@ -522,7 +523,7 @@ test("v0.71 anim demo, page and screenshots use splines, delayed sequence, event
 test("v0.71 harness checks new controls, counts, fixed-step pixels and keeps the FAIL self-test", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.71.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
+    'version: "0.72.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
     "pixelDiff", "playingDiff > 0.01", "pausedDiff === 0", "scrubDiff > 0.01", "pausedTimeSame",
     "scrubPausedAfter", "an-step", "an-count", "an-mode", "an-event", "__pumpFrame",
     "Fixed step: on", "Count: 10,000", "report.fixedStep", "allPass", "report.fixedStep.status === \"PASS\"",
@@ -548,25 +549,25 @@ test("v0.71 spec, decisions, benchmark docs, built data and release notes are wi
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0135:", "D-0136:", "D-0137:", "D-0138:"]) assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.71.0] - 2026-12-23") && changelog.includes("sample_track_batch"));
+  assert.ok(changelog.includes("## [0.72.0] - 2026-12-24") && changelog.includes("sample_track_batch"));
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.71.0") && read(page).includes("sample_track_batch"), `${page} mentions v0.71.0 and batched sampling`);
+    assert.ok(read(page).includes("v0.72.0") && read(page).includes("sample_track_batch"), `${page} mentions v0.72.0 and batched sampling`);
   }
   for (const file of ["benchmarks/timeline.vel", "scripts/bench_timeline.mjs"]) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} exists`);
   const bench = read("docs/benchmarks.html");
   for (const needle of ["bench_timeline.mjs", "benchmarks/timeline.vel", "1.82x", "1.83x", "480,000"]) assert.ok(bench.includes(needle), `benchmarks page contains ${needle}`);
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.71.0"') && built.includes('"entryCount": 31'), "built data is 0.71.0 with 31 entries");
+  assert.ok(built.includes('"version": "0.72.0"') && built.includes('"entryCount": 32'), "built data is 0.72.0 with 32 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes("10,000") && built.includes("sample_track_batch"));
   for (const idx of ["docs/spec/README.md", "docs/docs/spec/README.md"]) {
-    assert.ok(read(idx).includes("Timeline animation in v0.71.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
+    assert.ok(read(idx).includes("Timeline animation in v0.72.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
   }
 });
 
-test("v0.71 version metadata is 0.71.0 and the check scripts expect it", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.71.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.71.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.71.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.71.0") && read("scripts/install.ps1").includes("0.71.0"));
-  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.71.0"'));
+test("v0.71 version metadata is 0.72.0 and the check scripts expect it", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.72.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.72.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.72.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.72.0") && read("scripts/install.ps1").includes("0.72.0"));
+  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.72.0"'));
 });

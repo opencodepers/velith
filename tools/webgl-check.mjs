@@ -1,4 +1,4 @@
-// Real-browser WebGL proof harness (v0.70).
+// Real-browser WebGL proof harness (v0.72).
 // Starts headless Chromium through Playwright with SwiftShader WebGL, serves
 // the local docs/ copy over a static server, loads the real pages, samples
 // real screenshots, fires a real context loss/restore and checks that the
@@ -30,7 +30,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.71.0",
+  version: "0.72.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -40,6 +40,8 @@ const report = {
   contextLoss: null,
   vaoBench: null,
   animation: null,
+  motion: null,
+  drawSpeed: null,
   selfTest: null,
   misses: [],
   errors: [],
@@ -76,6 +78,7 @@ const mime = {
   ".txt": "text/plain; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".velanim": "text/plain; charset=utf-8",
 };
 
 function startServer() {
@@ -161,6 +164,7 @@ function assertCubePage(checks, state, metrics) {
 function assertAnimPage(checks, state, metrics) {
   checks.ok(state.hasWebgl, "animation: WebGL context exists on the live canvas", state.contextType || null);
   checks.ok(state.status.includes("Animation ready"), "animation: page reports ready", { status: state.status });
+  checks.ok(state.status.includes("clips grid.velanim and bloom.velanim loaded via fetch and parsed by std::clip"), "animation: both clip files loaded and parsed at runtime", { status: state.status });
   checks.ok(state.animInst === "2400 inst", "animation: page reports 2400 instances", { animInst: state.animInst });
   checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.animPath || "") && /(WebGL|ANGLE|fallback)/.test(state.animPath || ""), "animation: path text names the live path", { animPath: state.animPath });
   if ((state.animPath || "").includes("WebGL 2")) checks.ok(state.contextType === "webgl2", "animation: WebGL2 path matches a live WebGL2 context", { contextType: state.contextType });
@@ -193,6 +197,62 @@ function assertAnimMotion(checks, m) {
   checks.ok(!m.scrubPausedAfter, "animation: clock stays paused after scrubbing", { state: m.scrubState });
 }
 
+function parseUploadBench(text) {
+  const m = String(text || "").match(/upload bench \((\d+) reps, (\d+) objects\): per-object (\d+) ms, packed (\d+) ms/);
+  if (!m) return null;
+  const reps = Number(m[1]);
+  const objects = Number(m[2]);
+  const perObjectMs = Number(m[3]);
+  const packedMs = Number(m[4]);
+  if (!(reps > 0) || !(objects > 0) || !(perObjectMs > 0) || !(packedMs >= 0) || !(packedMs < perObjectMs)) return null;
+  return { reps, objects, perObjectMs, packedMs, speedup: perObjectMs / Math.max(packedMs, 0.0001), text: String(text || "") };
+}
+
+function assertMotionPage(checks, state, metrics) {
+  checks.ok(state.hasWebgl, "motion: WebGL context exists on the live canvas", state.contextType || null);
+  checks.ok(state.status.includes("Motion ready"), "motion: page reports ready", { status: state.status });
+  checks.ok(state.status.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch and parsed by std::clip"), "motion: both clip files loaded and parsed at runtime", { status: state.status });
+  checks.ok(state.moInst === "10000 inst", "motion: page reports 10000 instances", { moInst: state.moInst });
+  checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.moPath || "") && /(WebGL|ANGLE|fallback)/.test(state.moPath || ""), "motion: path text names the live path", { moPath: state.moPath });
+  if ((state.moPath || "").includes("WebGL 2")) checks.ok(state.contextType === "webgl2", "motion: WebGL2 path matches a live WebGL2 context", { contextType: state.contextType });
+  const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
+  const fps = (state.fpsText || "").match(/^(\d+)$/);
+  checks.ok(!!ms && Number(ms[1]) > 0, "motion: frame time is a real measured number in ms", { msText: state.msText });
+  checks.ok(!!fps && Number(fps[1]) > 0, "motion: fps is a real measured number", { fpsText: state.fpsText });
+  checks.ok(/^(\d+(?:\.\d+)?) ms$/.test(state.moCpu || ""), "motion: CPU pack and upload time is shown", { moCpu: state.moCpu });
+  checks.ok(/^(playing|paused) /.test(state.moState || ""), "motion: state readout names clock state, speed and loop", { moState: state.moState });
+  checks.ok(/^\d+(\.\d+)? s$/.test(state.moTime || ""), "motion: clock time is shown", { moTime: state.moTime });
+  checks.ok(/^(off|on @ \d+(\.\d+)? s)$/.test(state.moLatch || ""), "motion: latch readout starts as off or a fired time", { moLatch: state.moLatch });
+  checks.ok(/wave .*twist .*breath .*hue .*pulse .*orbit .*latch .*blend/.test(state.moValues || ""), "motion: sampled clip values are shown", { moValues: state.moValues });
+  checks.ok(state.moBlendVal === "Blend 0%", "motion: blend slider starts at 0%", { moBlendVal: state.moBlendVal });
+  checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "motion: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
+  checks.ok(metrics && metrics.distinctColors >= 28, "motion: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
+  checks.ok(metrics && metrics.nonBackgroundFraction >= 0.08, "motion: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.08 });
+  checks.ok(metrics && metrics.meanLuma > 10, "motion: canvas is not near black", { meanLuma: metrics && metrics.meanLuma, floor: 10 });
+}
+
+function assertMotionMotion(checks, m) {
+  checks.ok(m.playingDiff > 0.01, "motion: pixels differ between two sampled times while playing", { playingDiff: m.playingDiff, floor: 0.01 });
+  checks.ok(m.timeChanged, "motion: clock time advances while playing", { before: m.timeBefore, after: m.timeAfter });
+  checks.ok(m.pausedTimeSame, "motion: clock time does not move while paused", { before: m.pausedTimeBefore, after: m.pausedTimeAfter });
+  checks.ok(m.pausedDiff === 0, "motion: paused clock draws the same pixels", { pausedDiff: m.pausedDiff });
+  checks.ok(m.scrubTimeChanged, "motion: scrubbing changes the clock time", { before: m.scrubTimeBefore, after: m.scrubTimeAfter });
+  checks.ok(m.scrubDiff > 0.01, "motion: scrubbing changes the frame pixels", { scrubDiff: m.scrubDiff, floor: 0.01 });
+  checks.ok(m.latchOffAtOne === "off", "motion: latch is off before the ignite event at 2.0 s", { latchOffAtOne: m.latchOffAtOne });
+  checks.ok(m.latchOnAtLater === "on @ 2 s" || /^on @ 2(\.0+)? s$/.test(m.latchOnAtLater || ""), "motion: latch turns on at the ignite event and reports its fired time", { latchOnAtLater: m.latchOnAtLater });
+  checks.ok(m.latchStayed, "motion: latch stays on after later scrubbing", { latchStayed: m.latchStayed, latchLater: m.latchLater });
+  checks.ok(m.latchDiff > 0.01, "motion: latch state changes the pixels at the same clock time", { latchDiff: m.latchDiff, floor: 0.01 });
+  checks.ok(m.blendDiff > 0.01, "motion: blend slider changes the pixels while paused at the same time", { blendDiff: m.blendDiff, floor: 0.01 });
+  checks.ok(m.blendEnd === "Blend 100%", "motion: blend slider reports its value", { blendEnd: m.blendEnd });
+  checks.ok(/blend 100/.test(m.valuesAtBlendEnd || ""), "motion: sampled values show the blend weight", { valuesAtBlendEnd: m.valuesAtBlendEnd });
+}
+
+function assertMotionBench(checks, b) {
+  checks.ok(b.reps === 24 && b.objects === 10000, "upload bench: exact reps and object count", { reps: b.reps, objects: b.objects });
+  checks.ok(b.perObjectMs > 0, "upload bench: per-object uniform timing is a real positive number", { perObjectMs: b.perObjectMs });
+  checks.ok(b.packedMs >= 0 && b.packedMs < b.perObjectMs, "upload bench: one packed upload is faster than per-object uniform calls", { perObjectMs: b.perObjectMs, packedMs: b.packedMs });
+}
+
 function assertFixedStep(checks, f) {
   checks.ok(f.modeA === "fixed 1/60" && f.modeB === "fixed 1/60", "fixed step: both runs report fixed 1/60 mode", { modeA: f.modeA, modeB: f.modeB });
   checks.ok(f.timeA === "2.4 s" && f.timeB === "2.4 s", "fixed step: both runs reach the same clock time", { timeA: f.timeA, timeB: f.timeB });
@@ -222,10 +282,16 @@ function selfTest() {
   assertAnimPage(checks, { hasWebgl: false, contextType: null, status: "not ready", animInst: "1200 inst", animPath: "--", msText: "-- ms", fpsText: "--", animState: "stopped", animTime: "--", animValues: "wave --", animMode: "unknown", animEvent: "burst" }, blankMetrics);
   assertAnimMotion(checks, { playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25, scrubTimeChanged: false, scrubValuesChanged: false, scrubDiff: 0, scrubPausedAfter: true });
   assertFixedStep(checks, { modeA: "frame delta", modeB: "frame delta", timeA: "1 s", timeB: "2 s", stateA: "playing", stateB: "playing", deltaA: 16, deltaB: 16, framesA: 10, framesB: 10, diff: { diffFraction: 0.4 } });
+  assertMotionPage(checks, { hasWebgl: false, contextType: null, status: "not ready", moInst: "100 inst", moPath: "--", msText: "-- ms", fpsText: "--", moCpu: "--", moState: "stopped", moTime: "--", moLatch: "broken", moValues: "wave --", moBlendVal: "Blend --" }, blankMetrics);
+  assertMotionMotion(checks, { playingDiff: 0, timeChanged: false, pausedTimeSame: false, pausedDiff: 0.3, scrubTimeChanged: false, scrubDiff: 0, latchOffAtOne: "on @ 2 s", latchOnAtLater: "off", latchStayed: false, latchDiff: 0, blendDiff: 0, blendEnd: "Blend 0%", valuesAtBlendEnd: "blend 0" });
+  assertMotionBench(checks, { reps: 1, objects: 10, perObjectMs: 0, packedMs: 5 });
+  assertMotionBench(checks, { reps: 24, objects: 10000, perObjectMs: 10, packedMs: 20 });
   const vaoChecks = new Checks("self-test-vao");
   vaoChecks.ok(parseVaoStats("VAO bench, 400 draws/frame: off 0 ms, on 0 ms.") !== null, "self-test: zero VAO timings rejected");
+  vaoChecks.ok(parseUploadBench("upload bench (24 reps, 10000 objects): per-object 0 ms, packed 0 ms") !== null, "self-test: zero upload bench timings rejected");
+  vaoChecks.ok(parseUploadBench("upload bench (24 reps, 10000 objects): per-object 10 ms, packed 20 ms") !== null, "self-test: slower packed upload rejected");
   const failed = checks.items.filter((i) => !i.pass).length;
-  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas, stopped animation, wrong fixed-step values and zero VAO timings)", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
+  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas, stopped animation, wrong fixed-step values, wrong motion values and zero or reversed upload bench timings)", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
   return result;
 }
 
@@ -300,7 +366,12 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
   const result = { url, viewport, status: "FAIL", checks: null, metrics: null, state: null, consoleErrors, pageErrors, screenshots: [] };
   try {
     await page.goto(url, { waitUntil: "load", timeout: 45000 });
-    const statusText = await waitForText(page, "#" + statusId, (t) => t.length > 0 && !/^Loading /.test(t), 30000);
+    const statusText = await waitForText(page, "#" + statusId, (t) => {
+      if (!(t.length > 0 && !/^Loading /.test(t))) return false;
+      if (pagePath === "anim.html") return t.includes("Animation ready") && t.includes("clips grid.velanim and bloom.velanim loaded via fetch");
+      if (pagePath === "motion.html") return t.includes("Motion ready") && t.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch");
+      return true;
+    }, 30000);
     // Give the animation loop time to write real measured frame stats.
     await page.waitForFunction((id) => {
       const el = document.getElementById(id);
@@ -321,12 +392,14 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         }
       } catch (e) { contextType = "error: " + (e && e.message ? e.message : String(e)); }
       return {
-        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps"),
+        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps") || text("mo-fps"),
         countText: text("gf-count"), pathText: text("gf-path"),
         texText: text("gf-tex"), objectsText: text("gf-objects"), pixelText: text("gf-pixel"),
         animInst: text("an-inst"), animPath: text("an-path"), animTime: text("an-time"),
         animState: text("an-state"), animValues: text("an-values"), animMs: text("an-ms"), animFps: text("an-fps"),
         animMode: text("an-mode"), animEvent: text("an-event"),
+        moInst: text("mo-inst"), moPath: text("mo-path"), moTime: text("mo-time"), moState: text("mo-state"),
+        moValues: text("mo-values"), moLatch: text("mo-latch"), moCpu: text("mo-cpu"), moBlendVal: text("mo-blend-val"),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
         canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
@@ -343,6 +416,9 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     } else if (pagePath === "anim.html") {
       assertAnimPage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
+    } else if (pagePath === "motion.html") {
+      assertMotionPage(checks, { ...state, status: statusText }, metrics);
+      checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
     } else {
       assertCubePage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
@@ -351,15 +427,16 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     const shotName = `${pagePath.replace(/\.html$/, "")}-${viewport.width}.png`;
     await page.screenshot({ path: join(outDir, shotName), fullPage: false });
     result.screenshots.push(shotName);
-    if (pagePath === "anim.html") {
-      // Canonical animation screenshots are kept in the repo for review.
+    if (pagePath === "anim.html" || pagePath === "motion.html") {
+      // Canonical full-page screenshots are kept in the repo for review.
       // Full-page capture from the top shows the title, canvas and controls together.
       await page.evaluate(() => window.scrollTo(0, 0));
-      const fullName = `anim-${viewport.width}-full.png`;
+      const prefix = pagePath.replace(/\.html$/, "");
+      const fullName = `${prefix}-${viewport.width}-full.png`;
       await page.screenshot({ path: join(outDir, fullName), fullPage: true });
       result.screenshots.push(fullName);
-      copyFileSync(join(outDir, fullName), join(shotsDir, `anim-${viewport.width}.png`));
-      result.repoScreenshot = `tools/screenshots/anim-${viewport.width}.png`;
+      copyFileSync(join(outDir, fullName), join(shotsDir, `${prefix}-${viewport.width}.png`));
+      result.repoScreenshot = `tools/screenshots/${prefix}-${viewport.width}.png`;
     }
     const canvasShot = await page.$(canvasSelector);
     if (canvasShot) {
@@ -568,6 +645,7 @@ async function readAnimState(page) {
       stepText: text("an-step"), stepPressed: document.getElementById("an-step")?.getAttribute("aria-pressed") || "",
       countText: text("an-count"), countPressed: document.getElementById("an-count")?.getAttribute("aria-pressed") || "",
       scrub: document.getElementById("an-scrub")?.value || "",
+      blendVal: text("an-blend-val"),
     };
   });
 }
@@ -583,7 +661,7 @@ async function animationTest(browser, base) {
   const out = { status: "FAIL", checks: null, motion: null, initial: null, paused: null, scrub: null, controls: null, counts: null, newControls: null, consoleErrors, pageErrors };
   try {
     await page.goto(base + "/anim.html", { waitUntil: "load", timeout: 45000 });
-    await waitForText(page, "#an-status", (t) => t.includes("Animation ready"), 30000);
+    await waitForText(page, "#an-status", (t) => t.includes("Animation ready") && t.includes("clips grid.velanim and bloom.velanim loaded via fetch"), 30000);
     await page.waitForFunction(() => /^\d+(\.\d+)? ms$/.test((document.getElementById("an-ms")?.textContent || "").trim()), null, { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(700);
     const initial = await readAnimState(page);
@@ -657,6 +735,29 @@ async function animationTest(browser, base) {
     };
     out.motion = motion;
     assertAnimMotion(checks, motion);
+
+    // v0.72 blend slider: fade the grid clip into the bloom clip while paused.
+    const blendShot0 = await canvasShot(page, "#anim-canvas");
+    await page.$eval("#an-blend", (el) => { el.value = "100"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitForText(page, "#an-blend-val", (t) => t === "Blend 100%", 10000);
+    await page.waitForTimeout(350);
+    const blendState100 = await readAnimState(page);
+    const blendShot100 = await canvasShot(page, "#anim-canvas");
+    const blendDiff = await pixelDiff(page, blendShot0, blendShot100);
+    await page.$eval("#an-blend", (el) => { el.value = "50"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitForText(page, "#an-blend-val", (t) => t === "Blend 50%", 10000);
+    await page.waitForTimeout(350);
+    const blendShot50 = await canvasShot(page, "#anim-canvas");
+    const blendDiff50 = await pixelDiff(page, blendShot0, blendShot50);
+    await page.$eval("#an-blend", (el) => { el.value = "0"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitForText(page, "#an-blend-val", (t) => t === "Blend 0%", 10000);
+    await page.waitForTimeout(350);
+    const blendState0 = await readAnimState(page);
+    out.blend = { diff100: blendDiff, diff50: blendDiff50, state100: blendState100, state0: blendState0 };
+    checks.ok(blendDiff.diffFraction > 0.01, "blend slider changes the pixels while paused", { blendDiff: blendDiff.diffFraction, floor: 0.01 });
+    checks.ok(blendDiff50.diffFraction > 0.005, "blend at 50% differs from the grid clip too", { blendDiff50: blendDiff50.diffFraction, floor: 0.005 });
+    checks.ok(blendState100.blendVal === "Blend 100%" && blendState0.blendVal === "Blend 0%", "blend slider reports 100% and back to 0%", { at100: blendState100.blendVal, at0: blendState0.blendVal });
+    checks.ok(blendState100.values !== s2.values, "blend at 100% changes sampled bloom clip values", { grid: s2.values, bloom: blendState100.values });
 
     // Loop and speed controls must change visible state.
     await page.click("#an-loop");
@@ -762,7 +863,7 @@ async function fixedStepTest(browser, base) {
       };
     });
     await page.goto(base + "/anim.html", { waitUntil: "load", timeout: 45000 });
-    await waitForText(page, "#an-status", (t) => t.includes("Animation ready"), 30000);
+    await waitForText(page, "#an-status", (t) => t.includes("Animation ready") && t.includes("clips grid.velanim and bloom.velanim loaded via fetch"), 30000);
     await page.click("#an-step");
     await waitForText(page, "#an-mode", (t) => t === "fixed 1/60", 10000);
     // One warm-up frame lets the loop set its previous timestamp; its delta is
@@ -800,6 +901,201 @@ async function fixedStepTest(browser, base) {
     checks.ok(out.metrics && out.metrics.distinctColors >= 20, "fixed step: the compared canvas frame is not blank", out.metrics);
     checks.ok(consoleErrors.length === 0, "fixed step: no console errors", consoleErrors);
     checks.ok(pageErrors.length === 0, "fixed step: no uncaught page exceptions", pageErrors);
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  await context.close();
+  return out;
+}
+
+async function readMotionState(page) {
+  return await page.evaluate(() => {
+    const text = (id) => (document.getElementById(id)?.textContent || "").trim();
+    return {
+      status: text("mo-status"),
+      ms: text("mo-ms"), fps: text("mo-fps"), cpu: text("mo-cpu"), time: text("mo-time"), inst: text("mo-inst"),
+      path: text("mo-path"), state: text("mo-state"), latch: text("mo-latch"), values: text("mo-values"),
+      playText: text("mo-play"), loopText: text("mo-loop"), speedText: text("mo-speed"),
+      loopPressed: document.getElementById("mo-loop")?.getAttribute("aria-pressed") || "",
+      blendVal: text("mo-blend-val"), benchStats: text("mo-bench-stats"),
+      scrub: document.getElementById("mo-scrub")?.value || "",
+    };
+  });
+}
+
+async function motionTest(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
+  page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+  const checks = new Checks("motion");
+  const out = { status: "FAIL", checks: null, motion: null, initial: null, paused: null, scrub: null, latch: null, blend: null, bench: null, controls: null, consoleErrors, pageErrors };
+  try {
+    await page.goto(base + "/motion.html", { waitUntil: "load", timeout: 45000 });
+    await waitForText(page, "#mo-status", (t) => t.includes("Motion ready") && t.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch"), 30000);
+    await page.waitForFunction(() => /^\d+(\.\d+)? ms$/.test((document.getElementById("mo-ms")?.textContent || "").trim()), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(700);
+    const initial = await readMotionState(page);
+    out.initial = initial;
+    checks.ok(/^playing /.test(initial.state), "motion: starts playing", { state: initial.state });
+    checks.ok(initial.playText === "Pause", "motion: play button shows Pause while playing", { playText: initial.playText });
+    const shotA = await canvasShot(page, "#motion-canvas");
+    await page.waitForTimeout(300);
+    await page.waitForFunction((prev) => (document.getElementById("mo-time")?.textContent || "").trim() !== prev, initial.time, { timeout: 12000 });
+    await page.waitForTimeout(450);
+    const playing = await readMotionState(page);
+    const shotB = await canvasShot(page, "#motion-canvas");
+    const playingDiff = await pixelDiff(page, shotA, shotB);
+
+    // Pause and prove identical pixels while the clock is still.
+    await page.click("#mo-play");
+    await waitForText(page, "#mo-state", (t) => /^paused /.test(t), 10000);
+    await page.waitForTimeout(400);
+    const p1 = await readMotionState(page);
+    const shotP1 = await canvasShot(page, "#motion-canvas");
+    await page.waitForTimeout(650);
+    const p2 = await readMotionState(page);
+    const shotP2 = await canvasShot(page, "#motion-canvas");
+    const pausedDiff = await pixelDiff(page, shotP1, shotP2);
+    out.paused = { before: p1, after: p2, diff: pausedDiff };
+    checks.ok(p1.playText === "Play", "motion: play button shows Play while paused", { playText: p1.playText });
+
+    // Reset clears the latch and rewinds to time 0, then pause again so scrub checks are stable.
+    await page.click("#mo-reset");
+    await page.waitForTimeout(150);
+    await page.click("#mo-play");
+    await waitForText(page, "#mo-state", (t) => /^paused /.test(t), 10000);
+    const resetState = await readMotionState(page);
+    checks.ok(resetState.latch === "off", "motion: reset clears the latch", { latch: resetState.latch });
+    await page.$eval("#mo-scrub", (el) => { el.value = "100"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("mo-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("mo-time")?.textContent || "NaN");
+      return scrub === "100" && Math.abs(t - 1.0) < 0.02;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(350);
+    const s1 = await readMotionState(page);
+    const shotS1 = await canvasShot(page, "#motion-canvas");
+    checks.ok(s1.latch === "off", "motion: latch is off at 1.0 s before ignite", { latch: s1.latch });
+    // Scrub past ignite at 2.0 s to 5.5 s.
+    await page.$eval("#mo-scrub", (el) => { el.value = "550"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("mo-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("mo-time")?.textContent || "NaN");
+      return scrub === "550" && Math.abs(t - 5.5) < 0.02;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(350);
+    const s2 = await readMotionState(page);
+    const shotS2 = await canvasShot(page, "#motion-canvas");
+    const scrubDiff = await pixelDiff(page, shotS1, shotS2);
+    out.scrub = { before: s1, after: s2, diff: scrubDiff };
+    // Latch on at 5.5 s, capture pixels, reset latch, capture off pixels at same time, then
+    // re-arm by scrubbing back to 1.0 s and forward to 5.5 s to compare at the same time.
+    const latchOnState = await readMotionState(page);
+    const shotLatchOn = await canvasShot(page, "#motion-canvas");
+    await page.click("#mo-latch-reset");
+    await waitForText(page, "#mo-latch", (t) => t === "off", 10000);
+    await page.waitForTimeout(350);
+    const latchOffState = await readMotionState(page);
+    const shotLatchOff = await canvasShot(page, "#motion-canvas");
+    const latchDiff = await pixelDiff(page, shotLatchOn, shotLatchOff);
+    await page.$eval("#mo-scrub", (el) => { el.value = "100"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("mo-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("mo-time")?.textContent || "NaN");
+      return scrub === "100" && Math.abs(t - 1.0) < 0.05;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(400);
+    await page.$eval("#mo-scrub", (el) => { el.value = "550"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("mo-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("mo-time")?.textContent || "NaN");
+      const latch = (document.getElementById("mo-latch")?.textContent || "").trim();
+      return scrub === "550" && Math.abs(t - 5.5) < 0.05 && /^on @ 2/.test(latch);
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const latchRearmedState = await readMotionState(page);
+    // Latch stays on when scrubbing further forward to 7.0 s.
+    await page.$eval("#mo-scrub", (el) => { el.value = "700"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById("mo-scrub")?.value || "";
+      const t = parseFloat(document.getElementById("mo-time")?.textContent || "NaN");
+      return scrub === "700" && Math.abs(t - 7.0) < 0.05;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(350);
+    const latchLaterState = await readMotionState(page);
+    out.latch = { latchOnState, latchOffState, latchRearmedState, latchLaterState, latchDiff };
+    checks.ok(latchOnState.latch === "on @ 2 s" || /^on @ 2(\.0+)? s$/.test(latchOnState.latch), "motion: latch turns on at 2.0 s", { latch: latchOnState.latch });
+    checks.ok(/latch 1/.test(latchOnState.values), "motion: latch value shows on in sampled values", { values: latchOnState.values });
+    checks.ok(latchOffState.latch === "off" && /latch 0/.test(latchOffState.values), "motion: reset latch turns it off", { latch: latchOffState.latch, values: latchOffState.values });
+    checks.ok(/^on @ 2(\.0+)? s$/.test(latchLaterState.latch) && /latch 1/.test(latchLaterState.values), "motion: latch stays on after scrubbing to 7.0 s", { latch: latchLaterState.latch, values: latchLaterState.values });
+    checks.ok(latchDiff.diffFraction > 0.01, "motion: latch state changes pixels at the same time", { latchDiff: latchDiff.diffFraction, floor: 0.01 });
+
+    // Blend slider while paused at 7.0 s: 0 -> 100 changes pixels and values at the same time.
+    const shotBlendStart = await canvasShot(page, "#motion-canvas");
+    await page.$eval("#mo-blend", (el) => { el.value = "100"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitForText(page, "#mo-blend-val", (t) => t === "Blend 100%", 10000);
+    await page.waitForTimeout(350);
+    const blendEndState = await readMotionState(page);
+    const shotBlendEnd = await canvasShot(page, "#motion-canvas");
+    const blendDiff = await pixelDiff(page, shotBlendStart, shotBlendEnd);
+    await page.$eval("#mo-blend", (el) => { el.value = "0"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitForText(page, "#mo-blend-val", (t) => t === "Blend 0%", 10000);
+    await page.waitForTimeout(300);
+    out.blend = { blendEndState, blendDiff };
+    checks.ok(blendEndState.blendVal === "Blend 100%", "motion: blend slider reports 100%", { blendVal: blendEndState.blendVal });
+    checks.ok(/blend 100/.test(blendEndState.values), "motion: sampled values show blend 100", { values: blendEndState.values });
+    checks.ok(blendDiff.diffFraction > 0.01, "motion: blend 100% changes pixels at the same time", { blendDiff: blendDiff.diffFraction, floor: 0.01 });
+
+    // Loop and speed buttons.
+    await page.click("#mo-loop");
+    const loopOff = await readMotionState(page);
+    await page.click("#mo-loop");
+    const loopOn = await readMotionState(page);
+    await page.click("#mo-speed");
+    const speedFast = await readMotionState(page);
+    await page.click("#mo-speed");
+    const speedSlow = await readMotionState(page);
+    out.controls = { loopOff, loopOn, speedFast, speedSlow };
+    checks.ok(loopOff.loopText === "Loop: off" && loopOff.loopPressed === "false", "motion: loop button switches loop off", { loopText: loopOff.loopText });
+    checks.ok(loopOn.loopText === "Loop: on" && loopOn.loopPressed === "true", "motion: loop button switches loop on", { loopText: loopOn.loopText });
+    checks.ok(speedFast.speedText === "Speed 2x", "motion: speed button steps 1x to 2x", { speedText: speedFast.speedText });
+    checks.ok(speedSlow.speedText === "Speed 0.25x", "motion: speed button steps 2x to 0.25x", { speedText: speedSlow.speedText });
+
+    // Upload bench: per-object uniform calls versus one packed upload.
+    await page.click("#mo-bench");
+    const benchText = await waitForText(page, "#mo-bench-stats", (t) => /upload bench \(\d+ reps, \d+ objects\): per-object \d+ ms, packed \d+ ms/.test(t), 90000);
+    const bench = parseUploadBench(benchText);
+    out.bench = { text: benchText, parsed: bench };
+    report.drawSpeed = { source: "motion.html upload bench (24 reps x 10,000 objects)", text: benchText, parsed: bench };
+    checks.ok(!!bench, "motion: upload bench reports real per-object and packed timings", { text: benchText });
+    if (bench) assertMotionBench(checks, bench);
+
+    const motion = {
+      playingDiff: playingDiff.diffFraction,
+      timeBefore: initial.time, timeAfter: playing.time, timeChanged: playing.time !== initial.time,
+      pausedTimeBefore: p1.time, pausedTimeAfter: p2.time, pausedTimeSame: p1.time === p2.time,
+      pausedDiff: pausedDiff.diffFraction,
+      scrubTimeBefore: s1.time, scrubTimeAfter: s2.time, scrubTimeChanged: s2.time !== s1.time,
+      scrubDiff: scrubDiff.diffFraction,
+      latchOffAtOne: s1.latch,
+      latchOnAtLater: s2.latch,
+      latchStayed: /^on @ 2(\.0+)? s$/.test(latchLaterState.latch) && /latch 1/.test(latchLaterState.values),
+      latchLater: latchLaterState.latch,
+      latchDiff: latchDiff.diffFraction,
+      blendDiff: blendDiff.diffFraction,
+      blendEnd: blendEndState.blendVal,
+      valuesAtBlendEnd: blendEndState.values,
+    };
+    out.motion = motion;
+    assertMotionMotion(checks, motion);
+    checks.ok(consoleErrors.length === 0, "motion: no console errors", consoleErrors);
+    checks.ok(pageErrors.length === 0, "motion: no uncaught page exceptions", pageErrors);
     out.checks = checks.result();
     out.status = out.checks.pass ? "PASS" : "FAIL";
   } catch (e) {
@@ -852,6 +1148,7 @@ async function main() {
       ["glfield.html", "gf-ms", "gf-status", "#glfield-canvas"],
       ["gl.html", "gl-ms", "gl-status", "#gl-canvas"],
       ["anim.html", "an-ms", "an-status", "#anim-canvas"],
+      ["motion.html", "mo-ms", "mo-status", "#motion-canvas"],
     ]) {
       report.pages[pagePath] = [];
       for (const vp of viewports) {
@@ -882,6 +1179,17 @@ async function main() {
       const c10 = report.animation.counts.n10000;
       console.log(`Animation counts @ 1440px (HUD / rAF avg over 2.5 s): 2,400 -> ${c24.ms} / ${c24.fps} fps HUD, ${c24.raf.avgMs.toFixed(1)} ms / ${c24.raf.fps.toFixed(1)} fps rAF; 10,000 -> ${c10.ms} / ${c10.fps} fps HUD, ${c10.raf.avgMs.toFixed(1)} ms / ${c10.raf.fps.toFixed(1)} fps rAF`);
     }
+    report.motion = await motionTest(browser, base);
+    console.log("Motion play/pause/scrub/latch/blend/bench @ 1440px: " + report.motion.status);
+    if (report.motion.status !== "PASS") {
+      for (const c of report.motion.checks ? report.motion.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.motion.error) console.log("  ERROR: " + report.motion.error.split("\n")[0]);
+    }
+    if (report.motion.bench) console.log("Upload bench: " + report.motion.bench.text);
+    if (report.motion.motion) {
+      const mm = report.motion.motion;
+      console.log(`Motion diffs: playing ${(mm.playingDiff * 100).toFixed(2)}%, paused ${mm.pausedDiff}, scrub ${(mm.scrubDiff * 100).toFixed(2)}%, latch same-time ${(mm.latchDiff * 100).toFixed(2)}%, blend same-time ${(mm.blendDiff * 100).toFixed(2)}%; latch ${mm.latchOffAtOne} -> ${mm.latchOnAtLater} -> ${mm.latchLater}`);
+    }
     report.fixedStep = await fixedStepTest(browser, base);
     console.log("Fixed-step pixel identity: " + report.fixedStep.status + (report.fixedStep.diff ? ` (${report.fixedStep.diff.diffPixels} differing pixels, 30 ms x ${report.fixedStep.framesA} frames vs 50 ms x ${report.fixedStep.framesB} frames)` : ""));
     if (report.fixedStep.status !== "PASS") {
@@ -889,7 +1197,7 @@ async function main() {
       if (report.fixedStep.error) console.log("  ERROR: " + report.fixedStep.error.split("\n")[0]);
     }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 6 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.fixedStep.status === "PASS";
+    const allPass = allPages.length === 8 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.fixedStep.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

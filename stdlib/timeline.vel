@@ -1394,3 +1394,225 @@ fn sample_track_batch_new(track: ScalarTrack, times: List<Float>) -> List<Float>
     sample_track_batch(track, times, out)
     return out
 }
+
+// ---------------------------------------------------------------------------
+// Scene crossfades: blend two sampled scenes by weight (v0.72).
+// ---------------------------------------------------------------------------
+fn blend_float(a: Float, b: Float, weight: Float) -> Float {
+    return a + (b - a) * weight
+}
+
+fn blend_vec3(a: m::Vec3, b: m::Vec3, weight: Float) -> m::Vec3 {
+    return m::vec3(
+        blend_float(a.x, b.x, weight),
+        blend_float(a.y, b.y, weight),
+        blend_float(a.z, b.z, weight),
+    )
+}
+
+fn blend_samples(a: SceneSample, b: SceneSample, weight_in: Float) -> SceneSample {
+    let weight = clamp_time(weight_in, 0.0, 1.0)
+    if weight <= 0.0 {
+        return a
+    }
+    if weight >= 1.0 {
+        return b
+    }
+    var scalars: List<Float> = []
+    var n = len(a.scalars)
+    if len(b.scalars) < n {
+        n = len(b.scalars)
+    }
+    var i = 0
+    while i < n {
+        push(scalars, blend_float(a.scalars[i], b.scalars[i], weight))
+        i = i + 1
+    }
+    var vectors: List<m::Vec3> = []
+    n = len(a.vectors)
+    if len(b.vectors) < n {
+        n = len(b.vectors)
+    }
+    i = 0
+    while i < n {
+        push(vectors, blend_vec3(a.vectors[i], b.vectors[i], weight))
+        i = i + 1
+    }
+    var lists: List<List<Float>> = []
+    n = len(a.lists)
+    if len(b.lists) < n {
+        n = len(b.lists)
+    }
+    i = 0
+    while i < n {
+        let la = a.lists[i]
+        let lb = b.lists[i]
+        var m = len(la)
+        if len(lb) < m {
+            m = len(lb)
+        }
+        var mixed: List<Float> = []
+        var j = 0
+        while j < m {
+            push(mixed, blend_float(la[j], lb[j], weight))
+            j = j + 1
+        }
+        push(lists, mixed)
+        i = i + 1
+    }
+    var handles: List<Float> = []
+    n = len(a.handles)
+    if len(b.handles) < n {
+        n = len(b.handles)
+    }
+    i = 0
+    while i < n {
+        push(handles, blend_float(a.handles[i], b.handles[i], weight))
+        i = i + 1
+    }
+    var bezier_scalars: List<Float> = []
+    n = len(a.bezier_scalars)
+    if len(b.bezier_scalars) < n {
+        n = len(b.bezier_scalars)
+    }
+    i = 0
+    while i < n {
+        push(bezier_scalars, blend_float(a.bezier_scalars[i], b.bezier_scalars[i], weight))
+        i = i + 1
+    }
+    var bezier_paths: List<m::Vec3> = []
+    n = len(a.bezier_paths)
+    if len(b.bezier_paths) < n {
+        n = len(b.bezier_paths)
+    }
+    i = 0
+    while i < n {
+        push(bezier_paths, blend_vec3(a.bezier_paths[i], b.bezier_paths[i], weight))
+        i = i + 1
+    }
+    var catmull_scalars: List<Float> = []
+    n = len(a.catmull_scalars)
+    if len(b.catmull_scalars) < n {
+        n = len(b.catmull_scalars)
+    }
+    i = 0
+    while i < n {
+        push(catmull_scalars, blend_float(a.catmull_scalars[i], b.catmull_scalars[i], weight))
+        i = i + 1
+    }
+    var catmull_paths: List<m::Vec3> = []
+    n = len(a.catmull_paths)
+    if len(b.catmull_paths) < n {
+        n = len(b.catmull_paths)
+    }
+    i = 0
+    while i < n {
+        push(catmull_paths, blend_vec3(a.catmull_paths[i], b.catmull_paths[i], weight))
+        i = i + 1
+    }
+    return SceneSample {
+        scalars: scalars,
+        vectors: vectors,
+        lists: lists,
+        handles: handles,
+        bezier_scalars: bezier_scalars,
+        bezier_paths: bezier_paths,
+        catmull_scalars: catmull_scalars,
+        catmull_paths: catmull_paths,
+    }
+}
+
+/// Sample scenes a and b at the same time t and crossfade with weight 0..1.
+/// Weight 0 returns a, weight 1 returns b; values outside clamp to [0, 1].
+fn blend_scene(a: Scene, b: Scene, t: Float, weight: Float) -> SceneSample {
+    let sa = sample_scene(a, t)
+    let sb = sample_scene(b, t)
+    return blend_samples(sa, sb, weight)
+}
+
+// ---------------------------------------------------------------------------
+// Stateful event latches: fire once on a named event and stay on until reset (v0.72).
+// ---------------------------------------------------------------------------
+struct EventLatch {
+    name: String,
+    on: Bool,
+    fired_at: Float,
+    fires: Int,
+}
+
+/// A latch starts off and listens for one event name.
+fn latch(name: String) -> EventLatch {
+    return EventLatch { name: name, on: false, fired_at: -1.0, fires: 0 }
+}
+
+fn latch_is_on(l: EventLatch) -> Bool {
+    return l.on
+}
+
+fn latch_reset(l: EventLatch) -> EventLatch {
+    return EventLatch { name: l.name, on: false, fired_at: -1.0, fires: 0 }
+}
+
+/// Turn the latch on by hand, for tests and explicit UI state.
+fn latch_set(l: EventLatch, on: Bool) -> EventLatch {
+    if on {
+        return EventLatch { name: l.name, on: true, fired_at: l.fired_at, fires: l.fires }
+    }
+    return latch_reset(l)
+}
+
+/// Check forward time from -> to for the latch event. Once on, the latch stays
+/// on and ignores later events; equal or backward times do not fire it.
+fn latch_update_event(
+    l: EventLatch,
+    events: List<TimelineEvent>,
+    from: Float,
+    to: Float,
+) -> EventLatch {
+    if l.on || to <= from {
+        return l
+    }
+    let fired = events_between(events, from, to)
+    var i = 0
+    while i < len(fired) {
+        if fired[i] == l.name {
+            var at = to
+            var k = 0
+            while k < len(events) {
+                if events[k].name == l.name && events[k].time > from && events[k].time <= to {
+                    at = events[k].time
+                }
+                k = k + 1
+            }
+            return EventLatch { name: l.name, on: true, fired_at: at, fires: l.fires + 1 }
+        }
+        i = i + 1
+    }
+    return l
+}
+
+/// Latch helper for a looping clock: when to wraps below from, scan from..duration
+/// and then 0..to so an event near the loop seam still fires.
+fn latch_update_loop(
+    l: EventLatch,
+    events: List<TimelineEvent>,
+    from: Float,
+    to: Float,
+    looping: Bool,
+    duration: Float,
+) -> EventLatch {
+    if l.on || to == from {
+        return l
+    }
+    if to > from {
+        return latch_update_event(l, events, from, to)
+    }
+    if looping {
+        var next = latch_update_event(l, events, from, duration)
+        if next.on {
+            return next
+        }
+        return latch_update_event(next, events, 0.0, to)
+    }
+    return l
+}

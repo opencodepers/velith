@@ -7,6 +7,29 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-24
+
+File-based animation clips, scene crossfades, stateful event latches, packed per-instance uploads and a new cinematic motion demo.
+
+### Added
+
+- `stdlib/clip.vel` (`std::clip`): a line-based text clip format (`velanim 1`) with scalar, vec3, list, handle, cubic Bezier scalar/path and Catmull-Rom scalar/path tracks plus events; `parse_clip`, `write_clip`, `parse_error`, `empty_clip` and clip accessors; honest line-numbered errors for bad input; round-trip tests on C and Wasm. Clip files `docs/clips/grid.velanim`, `bloom.velanim`, `motion_a.velanim` and `motion_b.velanim`.
+- `stdlib/timeline.vel`: scene crossfade API (`blend_float`, `blend_vec3`, `blend_samples`, `blend_scene`) and stateful event latches (`EventLatch`, `latch`, `latch_is_on`, `latch_reset`, `latch_set`, `latch_update_event`, `latch_update_loop`).
+- `demos/anim.vel` rebuild: fetches `clips/grid.velanim` and `clips/bloom.velanim` at runtime, parses them with `std::clip`, adds the `an-blend` blend slider, packs 10 floats per instance into one buffer upload per frame and draws 2,400 or 10,000 cubes with the new compact vertex attributes.
+- `demos/motion.vel` -> `docs/motion.html`: 10,000 instanced octahedron crystals on a spiral base, two fetched clips with blend slider, Bezier camera path, Catmull-Rom glow beacon, stateful `ignite` latch at 2.0 s driving glow and shader warmth, play/pause/scrub/loop/speed/reset, honest frame and CPU readouts, upload bench (1845 ms per-object vs 26 ms packed in the final run), direct canvas draw with in-shader colour grade, WebGL 2/ANGLE instancing with fallback loop and 390 px layout.
+- `compiler/tests/v072.test.ts`: 6 tests on C and Wasm for clip parse/write/round-trip/bad errors, blend at weight 0/0.5/1, latch fire/stay/reset/loop-seam and wiring.
+- `tools/webgl-check.mjs`: motion page checks, same-time latch and blend pixel diffs, upload bench, anim blend checks, clip-loaded status waits, full-page screenshots for anim and motion at 1440 and 390 px.
+
+### Changed
+
+- Both animation demos replace per-object uniform uploads and the old wave attribute with one packed transform upload of 10 floats per instance.
+- Docs, spec chapters 41 and 42 (with mirrors), DECISIONS D-0139 to D-0142, built data with 32 entries, README/PROGRESS/TASKS, version 0.72.0.
+
+### Limits
+
+- Software rendering on one VM only; hardware GPU speed is still unmeasured and frame cadence varies between runs.
+- The fallback uniform loop for 10,000 objects is slow and not exercised in a real browser.
+
 ## [0.71.0] - 2026-12-23
 
 Splines, per-key cubic-bezier handles, a deterministic fixed-step clock,

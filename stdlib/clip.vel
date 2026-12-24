@@ -1,0 +1,935 @@
+// Velith standard library: clip (v0.72).
+// A small text animation format written and read by Velith itself. Pure
+// Velith, so clips parse and write on both the native and Wasm backends.
+//
+// Grammar (one record per line, lines starting with # are comments):
+//   velanim 1
+//   name <word>
+//   duration <seconds>
+//   scalar <name> <Easing> <LoopMode> ; <t> <v> ; <t> <v> ; ...
+//   vec3 <name> <Easing> <LoopMode> ; <t> <x> <y> <z> ; ...
+//   list <name> <Easing> <LoopMode> ; <t> <v> <v> ... ; ...
+//   handle <name> <LoopMode> ; <t> <v> <out_x> <out_y> <in_x> <in_y> ; ...
+//   bezier <name> <LoopMode> <t> <t> ... | <p> <p> <p> <p> ...
+//   bezier_path <name> <LoopMode> <t> <t> ... | <x> <y> <z> ; ...
+//   catmull <name> <LoopMode> <t> <t> ... | <p> <p> ...
+//   catmull_path <name> <LoopMode> <t> <t> ... | <x> <y> <z> ; ...
+//   event <seconds> <name>
+//
+// Track names are labels for writers and callers; the scene keeps track order.
+import std::timeline as tl
+import std::mat4 as m
+
+struct Clip {
+    name: String,
+    duration: Float,
+    scene: tl::Scene,
+    events: List<tl::TimelineEvent>,
+    scalar_names: List<String>,
+    vector_names: List<String>,
+    list_names: List<String>,
+    handle_names: List<String>,
+    bezier_names: List<String>,
+    bezier_path_names: List<String>,
+    catmull_names: List<String>,
+    catmull_path_names: List<String>,
+}
+
+fn empty_clip() -> Clip {
+    return Clip {
+        name: "",
+        duration: 0.0,
+        scene: tl::empty_scene,
+        events: [],
+        scalar_names: [],
+        vector_names: [],
+        list_names: [],
+        handle_names: [],
+        bezier_names: [],
+        bezier_path_names: [],
+        catmull_names: [],
+        catmull_path_names: [],
+    }
+}
+
+fn clip_name(c: Clip) -> String {
+    return c.name
+}
+
+fn clip_duration(c: Clip) -> Float {
+    return c.duration
+}
+
+fn clip_scene(c: Clip) -> tl::Scene {
+    return c.scene
+}
+
+fn clip_events(c: Clip) -> List<tl::TimelineEvent> {
+    return c.events
+}
+
+fn tokens_of(s: String) -> List<String> {
+    let clean = replace(replace(s, "\t", " "), "\r", " ")
+    let raw = split(clean, " ")
+    var out: List<String> = []
+    var i = 0
+    while i < len(raw) {
+        let t = trim(raw[i])
+        if len(t) > 0 {
+            push(out, t)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+fn easing_name(e: tl::Easing) -> String {
+    return match e {
+        tl::Easing::Linear => "Linear",
+        tl::Easing::EaseIn => "EaseIn",
+        tl::Easing::EaseOut => "EaseOut",
+        tl::Easing::EaseInOut => "EaseInOut",
+        tl::Easing::Cubic => "Cubic",
+        tl::Easing::Spring => "Spring",
+    }
+}
+
+fn loop_name(l: tl::LoopMode) -> String {
+    return match l {
+        tl::LoopMode::Once => "Once",
+        tl::LoopMode::Loop => "Loop",
+        tl::LoopMode::PingPong => "PingPong",
+    }
+}
+
+fn easing_from_name(name: String) -> Result<tl::Easing, String> {
+    if name == "Linear" {
+        return Result::Ok(tl::Easing::Linear)
+    }
+    if name == "EaseIn" {
+        return Result::Ok(tl::Easing::EaseIn)
+    }
+    if name == "EaseOut" {
+        return Result::Ok(tl::Easing::EaseOut)
+    }
+    if name == "EaseInOut" {
+        return Result::Ok(tl::Easing::EaseInOut)
+    }
+    if name == "Cubic" {
+        return Result::Ok(tl::Easing::Cubic)
+    }
+    if name == "Spring" {
+        return Result::Ok(tl::Easing::Spring)
+    }
+    return Result::Err("unknown easing '" + name + "'")
+}
+
+fn loop_from_name(name: String) -> Result<tl::LoopMode, String> {
+    if name == "Once" {
+        return Result::Ok(tl::LoopMode::Once)
+    }
+    if name == "Loop" {
+        return Result::Ok(tl::LoopMode::Loop)
+    }
+    if name == "PingPong" {
+        return Result::Ok(tl::LoopMode::PingPong)
+    }
+    return Result::Err("unknown loop mode '" + name + "'")
+}
+
+fn easing_at(name: String, line: Int) -> Result<tl::Easing, String> {
+    let parsed = easing_from_name(name)
+    if parsed.is_err() {
+        return Result::Err("line " + from_int(line) + ": unknown easing '" + name + "'")
+    }
+    return Result::Ok(parsed.unwrap_or(tl::Easing::Linear))
+}
+
+fn loop_at(name: String, line: Int) -> Result<tl::LoopMode, String> {
+    let parsed = loop_from_name(name)
+    if parsed.is_err() {
+        return Result::Err("line " + from_int(line) + ": unknown loop mode '" + name + "'")
+    }
+    return Result::Ok(parsed.unwrap_or(tl::LoopMode::Once))
+}
+
+fn float_field(tok: String, line: Int, what: String) -> Result<Float, String> {
+    let parsed = parse_float(tok)
+    return match parsed {
+        Result::Ok(v) => Result::Ok(v),
+        Result::Err(_) => Result::Err(
+            "line " + from_int(line) + ": expected a number for " + what + ", got '" + tok + "'",
+        ),
+    }
+}
+
+fn track_error(line: Int, msg: String) -> Result<Clip, String> {
+    return Result::Err("line " + from_int(line) + ": " + msg)
+}
+
+fn parse_scalar_line(line_no: Int, line: String) -> Result<tl::ScalarTrack, String> {
+    let parts = split(line, ";")
+    if len(parts) < 2 {
+        return Result::Err("line " + from_int(line_no) + ": scalar needs at least one key")
+    }
+    let head = tokens_of(parts[0])
+    if len(head) != 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": scalar expects: scalar <name> <Easing> <LoopMode> ; <t> <v>",
+        )
+    }
+    let easing = easing_at(head[2], line_no)?
+    let mode = loop_at(head[3], line_no)?
+    var keys: List<tl::Keyframe> = []
+    var last_t = -1.0
+    var i = 1
+    while i < len(parts) {
+        let fields = tokens_of(parts[i])
+        if len(fields) == 0 {
+            i = i + 1
+            continue
+        }
+        if len(fields) != 2 {
+            return Result::Err(
+                "line " + from_int(line_no) + ": scalar '" + head[1] +
+                    "' key needs 2 values: <t> <v>",
+            )
+        }
+        let t = float_field(fields[0], line_no, "time")?
+        let v = float_field(fields[1], line_no, "value")?
+        if len(keys) > 0 && t < last_t {
+            return Result::Err(
+                "line " + from_int(line_no) + ": scalar '" + head[1] +
+                    "' key times must be non-decreasing",
+            )
+        }
+        last_t = t
+        push(keys, tl::key(t, v))
+        i = i + 1
+    }
+    return Result::Ok(tl::scalar_track(keys, easing, mode))
+}
+
+fn parse_vec3_line(line_no: Int, line: String) -> Result<tl::Vec3Track, String> {
+    let parts = split(line, ";")
+    if len(parts) < 2 {
+        return Result::Err("line " + from_int(line_no) + ": vec3 needs at least one key")
+    }
+    let head = tokens_of(parts[0])
+    if len(head) != 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": vec3 expects: vec3 <name> <Easing> <LoopMode> ; <t> <x> <y> <z>",
+        )
+    }
+    let easing = easing_at(head[2], line_no)?
+    let mode = loop_at(head[3], line_no)?
+    var keys: List<tl::Vec3Keyframe> = []
+    var last_t = -1.0
+    var i = 1
+    while i < len(parts) {
+        let fields = tokens_of(parts[i])
+        if len(fields) == 0 {
+            i = i + 1
+            continue
+        }
+        if len(fields) != 4 {
+            return Result::Err(
+                "line " + from_int(line_no) + ": vec3 '" + head[1] +
+                    "' key needs 4 values: <t> <x> <y> <z>",
+            )
+        }
+        let t = float_field(fields[0], line_no, "time")?
+        let x = float_field(fields[1], line_no, "x")?
+        let y = float_field(fields[2], line_no, "y")?
+        let z = float_field(fields[3], line_no, "z")?
+        if len(keys) > 0 && t < last_t {
+            return Result::Err(
+                "line " + from_int(line_no) + ": vec3 '" + head[1] +
+                    "' key times must be non-decreasing",
+            )
+        }
+        last_t = t
+        push(keys, tl::vec3_key(t, m::vec3(x, y, z)))
+        i = i + 1
+    }
+    return Result::Ok(tl::vec3_track(keys, easing, mode))
+}
+
+fn parse_list_line(line_no: Int, line: String) -> Result<tl::ListTrack, String> {
+    let parts = split(line, ";")
+    if len(parts) < 2 {
+        return Result::Err("line " + from_int(line_no) + ": list needs at least one key")
+    }
+    let head = tokens_of(parts[0])
+    if len(head) != 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": list expects: list <name> <Easing> <LoopMode> ; <t> <v> ...",
+        )
+    }
+    let easing = easing_at(head[2], line_no)?
+    let mode = loop_at(head[3], line_no)?
+    var keys: List<tl::ListKeyframe> = []
+    var last_t = -1.0
+    var i = 1
+    while i < len(parts) {
+        let fields = tokens_of(parts[i])
+        if len(fields) == 0 {
+            i = i + 1
+            continue
+        }
+        if len(fields) < 2 {
+            return Result::Err(
+                "line " + from_int(line_no) + ": list '" + head[1] +
+                    "' key needs <t> and at least one value",
+            )
+        }
+        let t = float_field(fields[0], line_no, "time")?
+        var values: List<Float> = []
+        var k = 1
+        while k < len(fields) {
+            let v = float_field(fields[k], line_no, "list value")?
+            push(values, v)
+            k = k + 1
+        }
+        if len(keys) > 0 && t < last_t {
+            return Result::Err(
+                "line " + from_int(line_no) + ": list '" + head[1] +
+                    "' key times must be non-decreasing",
+            )
+        }
+        last_t = t
+        push(keys, tl::list_key(t, values))
+        i = i + 1
+    }
+    return Result::Ok(tl::list_track(keys, easing, mode))
+}
+
+fn parse_handle_line(line_no: Int, line: String) -> Result<tl::HandleTrack, String> {
+    let parts = split(line, ";")
+    if len(parts) < 2 {
+        return Result::Err("line " + from_int(line_no) + ": handle needs at least one key")
+    }
+    let head = tokens_of(parts[0])
+    if len(head) != 3 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": handle expects: handle <name> <LoopMode> ; <t> <v> <out_x> <out_y> <in_x> <in_y>",
+        )
+    }
+    let mode = loop_at(head[2], line_no)?
+    var keys: List<tl::HandleKey> = []
+    var last_t = -1.0
+    var i = 1
+    while i < len(parts) {
+        let fields = tokens_of(parts[i])
+        if len(fields) == 0 {
+            i = i + 1
+            continue
+        }
+        if len(fields) != 6 {
+            return Result::Err(
+                "line " + from_int(line_no) + ": handle '" + head[1] +
+                    "' key needs 6 values: <t> <v> <out_x> <out_y> <in_x> <in_y>",
+            )
+        }
+        let t = float_field(fields[0], line_no, "time")?
+        let v = float_field(fields[1], line_no, "value")?
+        let ox = float_field(fields[2], line_no, "out_x")?
+        let oy = float_field(fields[3], line_no, "out_y")?
+        let ix = float_field(fields[4], line_no, "in_x")?
+        let iy = float_field(fields[5], line_no, "in_y")?
+        if len(keys) > 0 && t < last_t {
+            return Result::Err(
+                "line " + from_int(line_no) + ": handle '" + head[1] +
+                    "' key times must be non-decreasing",
+            )
+        }
+        last_t = t
+        push(keys, tl::handle_key(t, v, ox, oy, ix, iy))
+        i = i + 1
+    }
+    return Result::Ok(tl::handle_track(keys, mode))
+}
+
+fn parse_bezier_scalar_line(line_no: Int, line: String) -> Result<tl::BezierTrack, String> {
+    let bars = split(line, "|")
+    if len(bars) != 2 {
+        return Result::Err(
+            "line " + from_int(line_no) + ": bezier needs one '|' between times and points",
+        )
+    }
+    let head = tokens_of(bars[0])
+    if len(head) < 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": bezier expects: bezier <name> <LoopMode> <t> <t> ... | <p> <p> <p> <p> ...",
+        )
+    }
+    let mode = loop_at(head[2], line_no)?
+    var times: List<Float> = []
+    var k = 3
+    while k < len(head) {
+        let t = float_field(head[k], line_no, "spline time")?
+        if len(times) > 0 && t < times[len(times) - 1] {
+            return Result::Err(
+                "line " + from_int(line_no) + ": bezier '" + head[1] +
+                    "' times must be non-decreasing",
+            )
+        }
+        push(times, t)
+        k = k + 1
+    }
+    var points: List<Float> = []
+    let parts = split(bars[1], ";")
+    var p = 0
+    while p < len(parts) {
+        let fields = tokens_of(parts[p])
+        if len(fields) > 0 {
+            if len(fields) != 1 {
+                return Result::Err(
+                    "line " + from_int(line_no) + ": bezier '" + head[1] +
+                        "' control point needs 1 value",
+                )
+            }
+            let v = float_field(fields[0], line_no, "bezier point")?
+            push(points, v)
+        }
+        p = p + 1
+    }
+    if len(points) != (len(times) - 1) * 4 {
+        return Result::Err(
+            "line " + from_int(line_no) + ": bezier '" + head[1] +
+                "' needs 4 control points per segment, got " +
+                from_int(len(points)) +
+                " for " +
+                from_int(len(times) - 1) +
+                " segment(s)",
+        )
+    }
+    return Result::Ok(tl::bezier_track(times, points, mode))
+}
+
+fn parse_bezier_path_line(line_no: Int, line: String) -> Result<tl::BezierPathTrack, String> {
+    let bars = split(line, "|")
+    if len(bars) != 2 {
+        return Result::Err(
+            "line " + from_int(line_no) + ": bezier_path needs one '|' between times and points",
+        )
+    }
+    let head = tokens_of(bars[0])
+    if len(head) < 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": bezier_path expects: bezier_path <name> <LoopMode> <t> <t> ... | <x> <y> <z> ; ...",
+        )
+    }
+    let mode = loop_at(head[2], line_no)?
+    var times: List<Float> = []
+    var k = 3
+    while k < len(head) {
+        let t = float_field(head[k], line_no, "spline time")?
+        if len(times) > 0 && t < times[len(times) - 1] {
+            return Result::Err(
+                "line " + from_int(line_no) + ": bezier_path '" + head[1] +
+                    "' times must be non-decreasing",
+            )
+        }
+        push(times, t)
+        k = k + 1
+    }
+    var points: List<m::Vec3> = []
+    let parts = split(bars[1], ";")
+    var p = 0
+    while p < len(parts) {
+        let fields = tokens_of(parts[p])
+        if len(fields) > 0 {
+            if len(fields) != 3 {
+                return Result::Err(
+                    "line " + from_int(line_no) + ": bezier_path '" + head[1] +
+                        "' control point needs 3 values: <x> <y> <z>",
+                )
+            }
+            let x = float_field(fields[0], line_no, "x")?
+            let y = float_field(fields[1], line_no, "y")?
+            let z = float_field(fields[2], line_no, "z")?
+            push(points, m::vec3(x, y, z))
+        }
+        p = p + 1
+    }
+    if len(points) != (len(times) - 1) * 4 {
+        return Result::Err(
+            "line " + from_int(line_no) + ": bezier_path '" + head[1] +
+                "' needs 4 control points per segment, got " +
+                from_int(len(points)) +
+                " for " +
+                from_int(len(times) - 1) +
+                " segment(s)",
+        )
+    }
+    return Result::Ok(tl::bezier_path_track(times, points, mode))
+}
+
+fn parse_catmull_scalar_line(line_no: Int, line: String) -> Result<tl::CatmullRomTrack, String> {
+    let bars = split(line, "|")
+    if len(bars) != 2 {
+        return Result::Err(
+            "line " + from_int(line_no) + ": catmull needs one '|' between times and points",
+        )
+    }
+    let head = tokens_of(bars[0])
+    if len(head) < 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": catmull expects: catmull <name> <LoopMode> <t> ... | <p> ...",
+        )
+    }
+    let mode = loop_at(head[2], line_no)?
+    var times: List<Float> = []
+    var k = 3
+    while k < len(head) {
+        let t = float_field(head[k], line_no, "spline time")?
+        if len(times) > 0 && t < times[len(times) - 1] {
+            return Result::Err(
+                "line " + from_int(line_no) + ": catmull '" + head[1] +
+                    "' times must be non-decreasing",
+            )
+        }
+        push(times, t)
+        k = k + 1
+    }
+    var points: List<Float> = []
+    let parts = split(bars[1], ";")
+    var p = 0
+    while p < len(parts) {
+        let fields = tokens_of(parts[p])
+        if len(fields) > 0 {
+            if len(fields) != 1 {
+                return Result::Err(
+                    "line " + from_int(line_no) + ": catmull '" + head[1] + "' point needs 1 value",
+                )
+            }
+            let v = float_field(fields[0], line_no, "catmull point")?
+            push(points, v)
+        }
+        p = p + 1
+    }
+    if len(points) != len(times) {
+        return Result::Err(
+            "line " + from_int(line_no) + ": catmull '" + head[1] +
+                "' needs the same number of points and times, got " +
+                from_int(len(points)) +
+                " points and " +
+                from_int(len(times)) +
+                " times",
+        )
+    }
+    return Result::Ok(tl::catmull_rom_track(times, points, mode))
+}
+
+fn parse_catmull_path_line(line_no: Int, line: String) -> Result<tl::CatmullRomPathTrack, String> {
+    let bars = split(line, "|")
+    if len(bars) != 2 {
+        return Result::Err(
+            "line " + from_int(line_no) + ": catmull_path needs one '|' between times and points",
+        )
+    }
+    let head = tokens_of(bars[0])
+    if len(head) < 4 {
+        return Result::Err(
+            "line " + from_int(line_no) +
+                ": catmull_path expects: catmull_path <name> <LoopMode> <t> ... | <x> <y> <z> ; ...",
+        )
+    }
+    let mode = loop_at(head[2], line_no)?
+    var times: List<Float> = []
+    var k = 3
+    while k < len(head) {
+        let t = float_field(head[k], line_no, "spline time")?
+        if len(times) > 0 && t < times[len(times) - 1] {
+            return Result::Err(
+                "line " + from_int(line_no) + ": catmull_path '" + head[1] +
+                    "' times must be non-decreasing",
+            )
+        }
+        push(times, t)
+        k = k + 1
+    }
+    var points: List<m::Vec3> = []
+    let parts = split(bars[1], ";")
+    var p = 0
+    while p < len(parts) {
+        let fields = tokens_of(parts[p])
+        if len(fields) > 0 {
+            if len(fields) != 3 {
+                return Result::Err(
+                    "line " + from_int(line_no) + ": catmull_path '" + head[1] +
+                        "' point needs 3 values: <x> <y> <z>",
+                )
+            }
+            let x = float_field(fields[0], line_no, "x")?
+            let y = float_field(fields[1], line_no, "y")?
+            let z = float_field(fields[2], line_no, "z")?
+            push(points, m::vec3(x, y, z))
+        }
+        p = p + 1
+    }
+    if len(points) != len(times) {
+        return Result::Err(
+            "line " + from_int(line_no) + ": catmull_path '" + head[1] +
+                "' needs the same number of points and times, got " +
+                from_int(len(points)) +
+                " points and " +
+                from_int(len(times)) +
+                " times",
+        )
+    }
+    return Result::Ok(tl::catmull_rom_path_track(times, points, mode))
+}
+
+fn parse_clip(text: String) -> Result<Clip, String> {
+    let lines = split(text, "\n")
+    var header = false
+    var has_duration = false
+    var name = "clip"
+    var duration = 0.0
+    var scalars: List<tl::ScalarTrack> = []
+    var vectors: List<tl::Vec3Track> = []
+    var lists: List<tl::ListTrack> = []
+    var handles: List<tl::HandleTrack> = []
+    var beziers: List<tl::BezierTrack> = []
+    var bezier_paths: List<tl::BezierPathTrack> = []
+    var catmulls: List<tl::CatmullRomTrack> = []
+    var catmull_paths: List<tl::CatmullRomPathTrack> = []
+    var scalar_names: List<String> = []
+    var vector_names: List<String> = []
+    var list_names: List<String> = []
+    var handle_names: List<String> = []
+    var bezier_names: List<String> = []
+    var bezier_path_names: List<String> = []
+    var catmull_names: List<String> = []
+    var catmull_path_names: List<String> = []
+    var events: List<tl::TimelineEvent> = []
+    var i = 0
+    while i < len(lines) {
+        let line_no = i + 1
+        let line = trim(lines[i])
+        if len(line) == 0 || starts_with(line, "#") {
+            i = i + 1
+            continue
+        }
+        if !header {
+            if line != "velanim 1" {
+                return track_error(line_no, "expected 'velanim 1' header, got '" + line + "'")
+            }
+            header = true
+            i = i + 1
+            continue
+        }
+        let head = tokens_of(line)
+        if len(head) == 0 {
+            i = i + 1
+            continue
+        }
+        let record = head[0]
+        if record == "name" {
+            if len(head) != 2 {
+                return track_error(line_no, "name expects one word")
+            }
+            name = head[1]
+        } else if record == "duration" {
+            if len(head) != 2 {
+                return track_error(line_no, "duration expects one number")
+            }
+            let d = float_field(head[1], line_no, "duration")?
+            if d <= 0.0 {
+                return track_error(line_no, "duration must be greater than 0")
+            }
+            duration = d
+            has_duration = true
+        } else if record == "scalar" {
+            let parsed = parse_scalar_line(line_no, line)?
+            push(scalars, parsed)
+            push(scalar_names, head[1])
+        } else if record == "vec3" {
+            let parsed = parse_vec3_line(line_no, line)?
+            push(vectors, parsed)
+            push(vector_names, head[1])
+        } else if record == "list" {
+            let parsed = parse_list_line(line_no, line)?
+            push(lists, parsed)
+            push(list_names, head[1])
+        } else if record == "handle" {
+            let parsed = parse_handle_line(line_no, line)?
+            push(handles, parsed)
+            push(handle_names, head[1])
+        } else if record == "bezier" {
+            let parsed = parse_bezier_scalar_line(line_no, line)?
+            push(beziers, parsed)
+            push(bezier_names, head[1])
+        } else if record == "bezier_path" {
+            let parsed = parse_bezier_path_line(line_no, line)?
+            push(bezier_paths, parsed)
+            push(bezier_path_names, head[1])
+        } else if record == "catmull" {
+            let parsed = parse_catmull_scalar_line(line_no, line)?
+            push(catmulls, parsed)
+            push(catmull_names, head[1])
+        } else if record == "catmull_path" {
+            let parsed = parse_catmull_path_line(line_no, line)?
+            push(catmull_paths, parsed)
+            push(catmull_path_names, head[1])
+        } else if record == "event" {
+            if len(head) != 3 {
+                return track_error(line_no, "event expects: event <time> <name>")
+            }
+            let t = float_field(head[1], line_no, "event time")?
+            push(events, tl::event(t, head[2]))
+        } else {
+            return track_error(line_no, "unknown record '" + record + "'")
+        }
+        i = i + 1
+    }
+    if !header {
+        return Result::Err("line 1: empty clip, expected 'velanim 1' header")
+    }
+    if !has_duration {
+        return Result::Err("clip is missing a duration line")
+    }
+    return Result::Ok(
+        Clip {
+            name: name,
+            duration: duration,
+            scene: tl::scene_ext(
+                scalars,
+                vectors,
+                lists,
+                handles,
+                beziers,
+                bezier_paths,
+                catmulls,
+                catmull_paths,
+            ),
+            events: events,
+            scalar_names: scalar_names,
+            vector_names: vector_names,
+            list_names: list_names,
+            handle_names: handle_names,
+            bezier_names: bezier_names,
+            bezier_path_names: bezier_path_names,
+            catmull_names: catmull_names,
+            catmull_path_names: catmull_path_names,
+        },
+    )
+}
+
+fn clip_name_at(names: List<String>, index: Int, prefix: String) -> String {
+    if index < len(names) {
+        return names[index]
+    }
+    return prefix + from_int(index)
+}
+
+fn spline_times_text(times: List<Float>) -> String {
+    var parts: List<String> = []
+    var i = 0
+    while i < len(times) {
+        push(parts, from_float(times[i]))
+        i = i + 1
+    }
+    return join(parts, " ")
+}
+
+fn write_clip(c: Clip) -> String {
+    var lines: List<String> = []
+    push(lines, "velanim 1")
+    push(lines, "name " + c.name)
+    push(lines, "duration " + from_float(c.duration))
+    var i = 0
+    while i < len(c.scene.scalar_tracks) {
+        let tr = c.scene.scalar_tracks[i]
+        var parts: List<String> = []
+        push(
+            parts,
+            "scalar " + clip_name_at(c.scalar_names, i, "scalar") + " " + easing_name(tr.easing) +
+                " " +
+                loop_name(tr.loop_mode),
+        )
+        var k = 0
+        while k < len(tr.keys) {
+            push(parts, from_float(tr.keys[k].time) + " " + from_float(tr.keys[k].value))
+            k = k + 1
+        }
+        push(lines, join(parts, " ; "))
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.vector_tracks) {
+        let tr = c.scene.vector_tracks[i]
+        var parts: List<String> = []
+        push(
+            parts,
+            "vec3 " + clip_name_at(c.vector_names, i, "vec3") + " " + easing_name(tr.easing) + " " +
+                loop_name(tr.loop_mode),
+        )
+        var k = 0
+        while k < len(tr.keys) {
+            push(
+                parts,
+                from_float(tr.keys[k].time) + " " + from_float(tr.keys[k].value.x) + " " +
+                    from_float(tr.keys[k].value.y) +
+                    " " +
+                    from_float(tr.keys[k].value.z),
+            )
+            k = k + 1
+        }
+        push(lines, join(parts, " ; "))
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.list_tracks) {
+        let tr = c.scene.list_tracks[i]
+        var parts: List<String> = []
+        push(
+            parts,
+            "list " + clip_name_at(c.list_names, i, "list") + " " + easing_name(tr.easing) + " " +
+                loop_name(tr.loop_mode),
+        )
+        var k = 0
+        while k < len(tr.keys) {
+            var row = from_float(tr.keys[k].time)
+            var j = 0
+            while j < len(tr.keys[k].value) {
+                row = row + " " + from_float(tr.keys[k].value[j])
+                j = j + 1
+            }
+            push(parts, row)
+            k = k + 1
+        }
+        push(lines, join(parts, " ; "))
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.handle_tracks) {
+        let tr = c.scene.handle_tracks[i]
+        var parts: List<String> = []
+        push(
+            parts,
+            "handle " + clip_name_at(c.handle_names, i, "handle") + " " + loop_name(tr.loop_mode),
+        )
+        var k = 0
+        while k < len(tr.keys) {
+            let key = tr.keys[k]
+            push(
+                parts,
+                from_float(key.time) + " " + from_float(key.value) + " " + from_float(key.out_x) +
+                    " " +
+                    from_float(key.out_y) +
+                    " " +
+                    from_float(key.in_x) +
+                    " " +
+                    from_float(key.in_y),
+            )
+            k = k + 1
+        }
+        push(lines, join(parts, " ; "))
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.bezier_tracks) {
+        let tr = c.scene.bezier_tracks[i]
+        var parts: List<String> = []
+        var k = 0
+        while k < len(tr.points) {
+            push(parts, from_float(tr.points[k]))
+            k = k + 1
+        }
+        push(
+            lines,
+            "bezier " + clip_name_at(c.bezier_names, i, "bezier") + " " + loop_name(tr.loop_mode) +
+                " " +
+                spline_times_text(tr.times) +
+                " | " +
+                join(parts, " ; "),
+        )
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.bezier_paths) {
+        let tr = c.scene.bezier_paths[i]
+        var parts: List<String> = []
+        var k = 0
+        while k < len(tr.points) {
+            let p = tr.points[k]
+            push(parts, from_float(p.x) + " " + from_float(p.y) + " " + from_float(p.z))
+            k = k + 1
+        }
+        push(
+            lines,
+            "bezier_path " + clip_name_at(c.bezier_path_names, i, "bezier_path") + " " +
+                loop_name(tr.loop_mode) +
+                " " +
+                spline_times_text(tr.times) +
+                " | " +
+                join(parts, " ; "),
+        )
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.catmull_tracks) {
+        let tr = c.scene.catmull_tracks[i]
+        var parts: List<String> = []
+        var k = 0
+        while k < len(tr.points) {
+            push(parts, from_float(tr.points[k]))
+            k = k + 1
+        }
+        push(
+            lines,
+            "catmull " + clip_name_at(c.catmull_names, i, "catmull") + " " + loop_name(tr.loop_mode) +
+                " " +
+                spline_times_text(tr.times) +
+                " | " +
+                join(parts, " ; "),
+        )
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.scene.catmull_paths) {
+        let tr = c.scene.catmull_paths[i]
+        var parts: List<String> = []
+        var k = 0
+        while k < len(tr.points) {
+            let p = tr.points[k]
+            push(parts, from_float(p.x) + " " + from_float(p.y) + " " + from_float(p.z))
+            k = k + 1
+        }
+        push(
+            lines,
+            "catmull_path " + clip_name_at(c.catmull_path_names, i, "catmull_path") + " " +
+                loop_name(tr.loop_mode) +
+                " " +
+                spline_times_text(tr.times) +
+                " | " +
+                join(parts, " ; "),
+        )
+        i = i + 1
+    }
+    i = 0
+    while i < len(c.events) {
+        push(lines, "event " + from_float(c.events[i].time) + " " + c.events[i].name)
+        i = i + 1
+    }
+    return join(lines, "\n") + "\n"
+}
+
+/// Message for bad clip text, or "" when the text parses. Parses once for the check.
+fn parse_error(text: String) -> String {
+    let msg = match parse_clip(text) {
+        Result::Ok(_) => "",
+        Result::Err(e) => e,
+    }
+    return msg
+}
