@@ -60,7 +60,10 @@
     <!-- 01 HERO -->
     <section class="hero" id="top" aria-labelledby="hero-title">
       <div class="hero-stage" aria-hidden="true">
-        <img class="hero-poster" id="heroPoster" src="assets/hero-sculpture.webp" alt="" width="1600" height="1000" decoding="async">
+        <picture>
+          <source media="(max-width:820px)" srcset="assets/hero-sculpture-390.webp">
+          <img class="hero-poster" id="heroPoster" src="assets/hero-sculpture.webp" alt="" width="1600" height="1000" decoding="async">
+        </picture>
         <canvas id="hero-canvas" tabindex="-1"></canvas>
       </div>
       <div class="hero-shade" aria-hidden="true"></div>
@@ -474,6 +477,8 @@
         <p class="kicker Text text-small color-fg-muted">01 / Run in your browser</p>
         <h2 class="display" id="title-calculator">Small things, <em>compiled.</em></h2>
         <p class="lead">Eleven small Velith programs, compiled to WebAssembly and running in this page. Start with two numbers, then open the index for the rest.</p>
+        <p class="lab-plate"><span>Stage 01 · <b>Calculator</b></span><span>demos/calculator.vel · 22 lines · Wasm 4,784 B</span></p>
+        <p class="lab-craft"><b>The detail</b>calc(a, op, b) does add, subtract, multiply and divide on Float values inside Wasm and returns the string the page prints.</p>
 
 
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/calculator.vel">calculator.vel source</a> · <a href="calculator.html">share this demo</a></p>
@@ -526,6 +531,8 @@
         <p class="kicker Text text-small color-fg-muted">02 / Money</p>
         <h2 class="display" id="title-interest">Let money <em>grow.</em></h2>
         <p class="lead">Compound interest turns a starting amount into a final amount, one year at a time.</p>
+        <p class="lab-plate"><span>Stage 02 · <b>Interest</b></span><span>demos/interest.vel · 32 lines · Wasm 5,279 B</span></p>
+        <p class="lab-craft"><b>The detail</b>compound(principal, rate, years) and round2 do the money maths in Velith, so the page reads a finished string from Wasm.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/interest.vel">interest.vel source</a> · <a href="interest.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -572,6 +579,8 @@
         <p class="kicker Text text-small color-fg-muted">03 / Chance</p>
         <h2 class="display" id="title-rps">Rock, paper, <em>scissors.</em></h2>
         <p class="lead">Pick a move. The computer's move comes from the clock and one rule in the program.</p>
+        <p class="lab-plate"><span>Stage 03 · <b>Rock paper scissors</b></span><span>demos/rps.vel · 36 lines · Wasm 5,483 B</span></p>
+        <p class="lab-craft"><b>The detail</b>play(player, seed) takes a hidden Seed argument, so the same seed and move give the same match every time.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/rps.vel">rps.vel source</a> · <a href="rps.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -612,6 +621,8 @@
         <p class="kicker Text text-small color-fg-muted">04 / Search</p>
         <h2 class="display" id="title-guess">Find the <em>secret.</em></h2>
         <p class="lead">Guess a number from 1 to 100. The program says higher, lower or right.</p>
+        <p class="lab-plate"><span>Stage 04 · <b>Guess the number</b></span><span>demos/guess.vel · 16 lines · Wasm 4,843 B</span></p>
+        <p class="lab-craft"><b>The detail</b>guess(n) compares one number against the target inside Wasm and returns the hint text with no page-side logic.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/guess.vel">guess.vel source</a> · <a href="guess.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -648,6 +659,8 @@
         <p class="kicker Text text-small color-fg-muted">05 / Strings</p>
         <h2 class="display" id="title-text">Type. Count. <em>Shout.</em></h2>
         <p class="lead">A real String goes into Wasm and comes back with its byte length and a new voice.</p>
+        <p class="lab-plate"><span>Stage 05 · <b>Text tool</b></span><span>demos/text.vel · 10 lines · Wasm 4,924 B</span></p>
+        <p class="lab-craft"><b>The detail</b>describe(text) inspects the string in Wasm; the page only passes the text in and shows the answer.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/text.vel">text.vel source</a> · <a href="text.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -684,6 +697,8 @@
         <p class="kicker Text text-small color-fg-muted">06 / Maths</p>
         <h2 class="display" id="title-collatz">Count the <em>steps.</em></h2>
         <p class="lead">The Collatz rule halves even numbers and triples odd ones until a number reaches 1. Wasm does the work.</p>
+        <p class="lab-plate"><span>Stage 06 · <b>Collatz steps</b></span><span>demos/collatz.vel · 23 lines · Wasm 4,938 B</span></p>
+        <p class="lab-craft"><b>The detail</b>collatz(n) walks the whole sequence and counts the steps inside Wasm, then formats the report as text.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/collatz.vel">collatz.vel source</a> · <a href="collatz.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -721,6 +736,8 @@
         <p class="kicker Text text-small color-fg-muted">07 / Lists</p>
         <h2 class="display" id="title-stats">Lists that <em>grow.</em></h2>
         <p class="lead">A list of squares is built, pushed to, returned from a function and read with for in Wasm memory.</p>
+        <p class="lab-plate"><span>Stage 07 · <b>Square list</b></span><span>demos/stats.vel · 42 lines · Wasm 5,859 B</span></p>
+        <p class="lab-craft"><b>The detail</b>squares, sum and summarize build a List<Int> in Velith and return the full report in one call.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/stats.vel">stats.vel source</a> · <a href="stats.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -757,6 +774,8 @@
         <p class="kicker Text text-small color-fg-muted">08 / Structs and enums</p>
         <h2 class="display" id="title-shapes">Match the <em>shape.</em></h2>
         <p class="lead">A struct holds width and height. An enum holds one shape. Match picks the branch and binds its values.</p>
+        <p class="lab-plate"><span>Stage 08 · <b>Shape match</b></span><span>demos/shapes.vel · 50 lines · Wasm 6,633 B</span></p>
+        <p class="lab-craft"><b>The detail</b>Box, the Shape enum and match compute every area and description inside Wasm.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/shapes.vel">shapes.vel source</a> · <a href="shapes.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -801,6 +820,8 @@
         <p class="kicker Text text-small color-fg-muted">09 / Memory</p>
         <h2 class="display" id="title-alloc">Allocate, <em>free, reuse.</em></h2>
         <p class="lead">The loop makes a string and a list each time. The Wasm heap frees them at scope end and reuses the blocks, so memory stays flat.</p>
+        <p class="lab-plate"><span>Stage 09 · <b>Alloc loop</b></span><span>demos/alloc.vel · 28 lines · Wasm 5,606 B</span></p>
+        <p class="lab-craft"><b>The detail</b>work(n) and stress(n) run the allocation loop in Wasm; the page shows the real call time.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/alloc.vel">alloc.vel source</a> · <a href="alloc.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -837,6 +858,8 @@
         <p class="kicker Text text-small color-fg-muted">10 / Multi-file program</p>
         <h2 class="display" id="title-ledger">Many files, <em>one ledger.</em></h2>
         <p class="lead">This demo imports <a href="demos/format.vel">format.vel</a> and <a href="demos/mathx.vel">mathx.vel</a>, then uses nested functions, an <code>if</code> expression and string interpolation.</p>
+        <p class="lab-plate"><span>Stage 10 · <b>Ledger report</b></span><span>demos/ledger.vel · 27 lines · Wasm 6,217 B</span></p>
+        <p class="lab-craft"><b>The detail</b>report(n) computes the ledger figures and formats the whole report in Wasm.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/ledger.vel">ledger.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/format.vel">format.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">mathx.vel</a> · <a href="ledger.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -874,6 +897,8 @@
         <p class="kicker Text text-small color-fg-muted">11 / Tensor training</p>
         <h2 class="display" id="title-train">Learn XOR, <em>live.</em></h2>
         <p class="lead">This demo imports <code>tensor</code> and <code>nn</code> from the standard library. A 2-4-1 network trains with reverse-mode autodiff and SGD in Wasm, then the checkpoints play back as loss falls.</p>
+        <p class="lab-plate"><span>Stage 11 · <b>Train XOR</b></span><span>demos/train.vel · 76 lines · Wasm 36,499 B</span></p>
+        <p class="lab-craft"><b>The detail</b>A tiny XOR network trains in Wasm and returns per-step loss checkpoints; the page plots the real checkpoints.</p>
         <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/train.vel">train.vel source</a> · <a href="train.html">share this demo</a></p>
         <p class="demo-hint" data-output></p>
         <div class="workspace">
@@ -951,43 +976,75 @@
             </div>
           </article>
 
-          <div class="show-pair">
-            <article class="show-card rv">
-              <figure class="show-fig">
-                <img src="assets/showcase-studio.webp" alt="Animation studio page: three scene choices, a live WebGL preview of glowing shards, camera keys, colour and glow controls, and a recorded clips gallery." width="1440" height="900" loading="lazy" decoding="async">
-                <figcaption><b>Live WebGL</b><span>studio.wasm</span></figcaption>
-              </figure>
-              <p class="kicker">02 / Graphics workbench</p>
-              <h3>Animation studio</h3>
-              <p>Three real Velith scenes share one fixed-step clock: up to 2,400 point-sprite shards, Bezier camera keys, colour and glow knobs, plus 8 s WebM recording and in-page GIF export.</p>
-              <div class="show-stats">
-                <div class="show-stat"><b>4,967</b><span>Source lines</span></div>
-                <div class="show-stat"><b>6 files</b><span>Velith + stdlib</span></div>
-                <div class="show-stat"><b>WebGL</b><span>Built in Velith</span></div>
+          <div class="stage-scenes">
+            <article class="stage-scene rv">
+              <div class="stage-media">
+                <video class="stage-video" data-src="assets/studio-sunset-loop.webm" poster="assets/stage-sunset-poster.webp" muted loop playsinline preload="none" aria-label="Sunset crystal: a real Velith studio scene of glowing shards rising around a crystal core"></video>
+                <p class="stage-scale"><span>Real Velith render · studio.wasm</span><span><b>8 s</b> · 240 frames · 615 × 380 px</span></p>
               </div>
-              <div class="show-links">
-                <a class="mini-btn" href="studio.html" data-cursor="Open">Open studio ↗</a>
-                <a class="mini-btn" href="studio-gallery.html" data-cursor="Browse">Recorded clips ↗</a>
-                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel" target="_blank" rel="noopener">Source ↗</a>
+              <div class="stage-copy">
+                <p class="kicker">02 / Studio scene — Sunset crystal</p>
+                <h3>Sunset crystal</h3>
+                <p>What it is: the first of three real Velith studio scenes. Up to 2,400 point-sprite shards rise on a spring, orbit a crystal core and pass a 1.8 s latch. Every vertex is computed in Wasm each frame.</p>
+                <p class="stage-detail"><b>The detail</b><span>The 8 s loop is recorded from the same fixed-step 1/60 s clock the page runs: 240 frames at 30 fps into 1,062,140 bytes of VP9. No server and no screen recorder.</span></p>
+                <div class="show-links">
+                  <a class="mini-btn" href="studio.html#sunset" data-cursor="Play">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#sunset" data-cursor="Watch">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel" target="_blank" rel="noopener">studio.vel ↗</a>
+                </div>
               </div>
             </article>
 
-            <article class="show-card rv" style="--d:100ms">
-              <figure class="show-fig">
-                <img src="assets/showcase-tide.webp" alt="Ember tide page: a live WebGL field of glowing lantern shards rising over a dark sea with a beacon." width="1440" height="900" loading="lazy" decoding="async">
-                <figcaption><b>Live WebGL</b><span>tide.wasm</span></figcaption>
-              </figure>
-              <p class="kicker">03 / Graphics demo</p>
-              <h3>Ember tide</h3>
-              <p>Up to 1,800 glowing point-sprite lanterns rise on a spring cascade while the camera follows a curved orbit. Its radius comes from the fixed-point sampler proved in <code>std::timeline</code>.</p>
-              <div class="show-stats">
-                <div class="show-stat"><b>3,147</b><span>Source lines</span></div>
-                <div class="show-stat"><b>4 files</b><span>Velith + stdlib</span></div>
-                <div class="show-stat"><b>Proofs</b><span>Fixed-point bounds</span></div>
+            <article class="stage-scene rv">
+              <div class="stage-media">
+                <video class="stage-video" data-src="assets/studio-rain-loop.webm" poster="assets/stage-rain-poster.webp" muted loop playsinline preload="none" aria-label="Cold night rain: a real Velith studio scene of thin blue shards falling through a slow drift"></video>
+                <p class="stage-scale"><span>Real Velith render · studio_rain.wasm</span><span><b>8 s</b> · 240 frames · 615 × 380 px</span></p>
               </div>
-              <div class="show-links">
-                <a class="mini-btn" href="tide.html" data-cursor="Open">Open tide ↗</a>
-                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel" target="_blank" rel="noopener">Source ↗</a>
+              <div class="stage-copy">
+                <p class="kicker">03 / Studio scene — Cold night rain</p>
+                <h3>Cold night rain</h3>
+                <p>What it is: a second compiled Velith scene with thin blue shards falling through a slow high drift. The scene swaps in without a page reload and keeps the same fixed-step clock.</p>
+                <p class="stage-detail"><b>The detail</b><span>The loop holds 240 frames in 1,831,181 bytes of WebM. The in-page GIF export keeps 100 frames at 320 px and 12.5 fps on a fixed 216-colour cube.</span></p>
+                <div class="show-links">
+                  <a class="mini-btn" href="studio.html#rain" data-cursor="Play">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#rain" data-cursor="Watch">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel" target="_blank" rel="noopener">studio_rain.vel ↗</a>
+                </div>
+              </div>
+            </article>
+
+            <article class="stage-scene rv">
+              <div class="stage-media">
+                <video class="stage-video" data-src="assets/studio-ember-loop.webm" poster="assets/stage-ember-poster.webp" muted loop playsinline preload="none" aria-label="Warm ember ring: a real Velith studio scene of a glowing ember ring on a tight close orbit"></video>
+                <p class="stage-scale"><span>Real Velith render · studio_ember.wasm</span><span><b>8 s</b> · 240 frames · 615 × 380 px</span></p>
+              </div>
+              <div class="stage-copy">
+                <p class="kicker">04 / Studio scene — Warm ember ring</p>
+                <h3>Warm ember ring</h3>
+                <p>What it is: a warm ember ring on a tight close orbit, driven by the same fixed-step 1/60 s clock and Bezier camera keys as the other two scenes.</p>
+                <p class="stage-detail"><b>The detail</b><span>The palette blend weight is computed each frame by a fixed-point sampler proved in <code>std::timeline</code>. The loop is 791,188 bytes of WebM at 615 × 380 px.</span></p>
+                <div class="show-links">
+                  <a class="mini-btn" href="studio.html#ember" data-cursor="Play">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#ember" data-cursor="Watch">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel" target="_blank" rel="noopener">studio_ember.vel ↗</a>
+                </div>
+              </div>
+            </article>
+
+            <article class="stage-scene rv">
+              <div class="stage-media">
+                <img class="stage-still" src="assets/showcase-tide.webp" alt="Ember tide page: a live WebGL field of glowing lantern shards rising over a dark sea with a beacon." width="1440" height="900" loading="lazy" decoding="async">
+                <p class="stage-scale"><span>Real Velith render · tide.wasm</span><span><b>1,800</b> lanterns · WebGL point sprites</span></p>
+              </div>
+              <div class="stage-copy">
+                <p class="kicker">05 / Graphics demo — Ember tide</p>
+                <h3>Ember tide</h3>
+                <p>What it is: a live WebGL demo where up to 1,800 glowing point-sprite lanterns rise on a spring cascade while the camera follows a curved orbit over a dark sea.</p>
+                <p class="stage-detail"><b>The detail</b><span>The camera radius comes from the fixed-point sampler proved in <code>std::timeline</code>. Source: 3,147 lines across four Velith files.</span></p>
+                <div class="show-links">
+                  <a class="mini-btn" href="tide.html" data-cursor="Open">Open tide ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel" target="_blank" rel="noopener">tide.vel ↗</a>
+                </div>
               </div>
             </article>
           </div>
@@ -998,7 +1055,7 @@
               <figcaption><b>Native server + Wasm guest</b><span>chat.html · local server</span></figcaption>
             </figure>
             <div class="show-meta">
-              <p class="kicker">04 / Native server + web client</p>
+              <p class="kicker">06 / Native server + web client</p>
               <h3>Chat app + server</h3>
               <p>An account-backed chat with rooms, persisted history and WebSockets. The server runs natively; the docs page is a real Wasm guest client that states honestly when it cannot reach a server on GitHub Pages.</p>
               <div class="show-stats">
@@ -1172,7 +1229,7 @@
       </nav>
       <div class="foot-base">
         <span>© 2026 Velith contributors · MIT License · <a href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" style="color:inherit">GitHub</a> · <a href="https://github.com/opencodepers/velith/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener" style="color:inherit">Contributing</a></span>
-        <span>Velith v0.78.0 · Site v0.78.1</span>
+        <span>Velith v0.78.0 · Site v0.78.2</span>
       </div>
     </div>
   </footer>

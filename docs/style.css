@@ -869,6 +869,11 @@ a:not([class]):hover{color:var(--fgColor-accent)}
   --vel-steel:#292D34;
   --vel-titanium:#B9BEC8;
   --vel-ice:#F1F3F7;
+  --vel-pink:#FF5C9A;
+  --vel-gutter:clamp(20px,4.4vw,64px);
+  --vel-col-gap:clamp(16px,2.4vw,32px);
+  --vel-max:1480px;
+  --vel-base:8px;
   --vel-rule:color-mix(in srgb, var(--vel-fg) 14%, transparent);
   --vel-rule-strong:color-mix(in srgb, var(--vel-fg) 30%, transparent);
   --top-h:64px;
@@ -998,7 +1003,7 @@ html[data-color-mode="light"][data-light-theme="light"]{
 
 /* Base canvas and typography. */
 html{background:var(--vel-bg);scrollbar-color:var(--vel-steel) transparent}
-body{background:var(--vel-bg);background-image:none;color:var(--vel-fg);font:400 15.5px/1.65 var(--fontStack-sansSerif);letter-spacing:0}
+body{background:var(--vel-bg);background-image:none;color:var(--vel-fg);font:400 15.5px/1.55 var(--fontStack-sansSerif);letter-spacing:0}
 ::selection{background:var(--vel-ice);color:var(--vel-void)}
 html[data-color-mode="light"] ::selection{background:var(--vel-void);color:var(--vel-ice)}
 a{color:var(--fgColor-link)}
@@ -1030,7 +1035,7 @@ h1,h2,h3,h4{font-family:var(--fontStack-sansSerifDisplay);font-weight:600;letter
 .display em{font-style:normal;font-weight:300;color:var(--vel-titanium)}
 html[data-color-mode="light"] .display em{color:var(--vel-fg-soft)}
 .kicker,.Text.kicker{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 18px;font:500 10px/1.5 var(--fontStack-monospace);letter-spacing:.2em;text-transform:uppercase;color:var(--vel-titanium)}
-.kicker::before{content:"";flex:none;width:26px;height:1px;background:var(--vel-fg)}
+.kicker::before{content:"";flex:none;width:26px;height:1px;background:var(--vel-pink)}
 .lead{margin:0 0 14px;max-width:66ch;font-size:clamp(15.5px,1.3vw,18.5px);line-height:1.6;color:var(--vel-fg-soft)}
 .lead code,.tool-page .lead code{color:var(--vel-fg);font-family:var(--fontStack-monospace);font-size:.88em}
 .built{margin:0 0 14px;font:500 9.5px/1.9 var(--fontStack-monospace);letter-spacing:.13em;text-transform:uppercase;color:var(--vel-fg-dim)}
@@ -1091,7 +1096,7 @@ input[type="range"].anim-scrub{accent-color:var(--vel-fg)}
 .c-kw{color:var(--vel-ice);font-weight:600}.c-fn{color:var(--vel-ice)}.c-str{color:var(--vel-titanium)}.c-cm{color:color-mix(in srgb, var(--vel-ice) 48%, var(--vel-code-bg))}.c-num{color:var(--vel-titanium)}
 
 /* Rail: a numbered table of contents. */
-.shell{max-width:1440px}
+.shell{max-width:var(--vel-max)}
 .rail{padding:34px 22px 28px 26px;border-right:1px solid var(--vel-rule);background:transparent}
 .rail-head{padding:0;margin:0 0 16px;gap:8px;min-width:0}
 .rail-head .Text{font:500 9.5px/1.4 var(--fontStack-monospace);letter-spacing:.2em;text-transform:uppercase;color:var(--vel-fg-soft)}
@@ -1157,18 +1162,29 @@ html.leaving body{opacity:0;transition:opacity .14s ease}
 .read-progress{position:fixed;left:0;top:0;width:100%;height:2px;z-index:70;pointer-events:none;background:transparent}
 .read-progress i{display:block;height:100%;width:100%;transform-origin:0 50%;transform:scaleX(0);background:var(--vel-ice)}
 
+/* v0.78.2: shared site grid — same side gutter, column gap and 8 px baseline
+   as the home page, on every inner tool page. */
+.top{padding-left:var(--vel-gutter);padding-right:var(--vel-gutter);min-height:64px}
+main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line-height:1.55}
+.tool-page .display{margin-bottom:24px}
+.tool-page .kicker{margin-bottom:16px}
+.tool-page .breadcrumb{margin-bottom:24px}
+.tool-page .lead{margin-bottom:16px}
+.rail{padding:32px 24px 24px}
+.art-head{padding-top:8px}
+
 /* Live art pages: the Wasm canvas is the hero plate, notes sit below it. */
 .art-head{padding-top:2px}
 .art-head .display{max-width:22ch}
-.art-workbench{padding:18px;background:var(--vel-surface);border:1px solid var(--vel-rule-strong);border-radius:2px;margin-bottom:18px}
+.art-workbench{padding:var(--base-size-24);background:var(--vel-surface);border:1px solid var(--vel-rule-strong);border-radius:2px;margin-bottom:var(--base-size-24)}
 .art-workbench .tool-head{margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--vel-rule)}
 .art-workbench .gl-stage,.art-workbench .flow-stage,.art-workbench .orbit-stage{border:1px solid var(--vel-rule);border-radius:2px;overflow:hidden;background:var(--vel-art)}
 .art-workbench canvas#studio-canvas,.art-workbench canvas#motion-canvas,.art-workbench canvas#tide-canvas,.art-workbench canvas#anim-canvas,.art-workbench canvas#glfield-canvas,.art-workbench canvas#gl-canvas,.art-workbench canvas#orbit-canvas,.art-workbench canvas#flow-canvas{height:clamp(340px,50svh,560px)}
 .art-workbench .anim-controls,.art-workbench .studio-controls{border-top:1px solid var(--vel-rule);margin-top:12px;padding:12px 0 2px}
 .art-workbench > p:last-child{margin-bottom:0}
-.art-editorial{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:18px;align-items:start;margin-bottom:18px}
+.art-editorial{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);column-gap:var(--vel-col-gap);gap:var(--vel-col-gap);align-items:start;margin-bottom:var(--base-size-24)}
 .art-editorial > *{min-width:0;margin:0}
-.tool-page > .tool-card.Box{margin-bottom:18px}
+.tool-page > .tool-card.Box{margin-bottom:var(--base-size-24)}
 .plate{position:relative;overflow:hidden;background:var(--vel-art);border:1px solid var(--vel-rule-strong);min-width:0}
 .plate canvas,.plate img{display:block;width:100%;height:auto}
 .plate-cap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding:10px 14px;border-top:1px solid var(--vel-rule);background:var(--vel-art);color:var(--vel-titanium);font:500 8.5px/1.5 var(--fontStack-monospace);letter-spacing:.16em;text-transform:uppercase}
@@ -1193,7 +1209,7 @@ html.leaving body{opacity:0;transition:opacity .14s ease}
   .rail-feature .rf-title{font:600 18px/1 var(--fontStack-sansSerifDisplay);letter-spacing:-.02em}
 }
 @media (max-width:520px){
-  .top{padding:0 14px}
+  .top{padding:0 var(--vel-gutter)}
   .brand b{font-size:20px}
   .brand small{display:none}
   .display{font-size:clamp(38px,11.6vw,58px)}

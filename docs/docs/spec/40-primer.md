@@ -1,6 +1,6 @@
 # 40. Primer site rebuild (v0.68.1, documentation-site patch)
 
-> Current site release: v0.78.1 (spec 45, immersive front page). Primer from
+> Current site release: v0.78.2 (spec 45, immersive front page and shared grid). Primer from
 > v0.68.1 remains the base for all inner pages and the design-system showcase;
 > the front page now uses its own CHROME layer and home stylesheet.
 
