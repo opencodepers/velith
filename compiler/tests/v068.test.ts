@@ -151,7 +151,7 @@ fn main() {
 });
 
 test("v0.69 WebGL field demo, mat4 additions, version and spec mirrors are consistent", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.72.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.73.0");
   for (const path of ["demos/glfield.vel", "docs/glfield.html", "docs/demos/glfield.wasm", "docs/demos/glfield.vel", "stdlib/mat4.vel"]) {
     assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), `${path} exists`);
   }
@@ -182,6 +182,6 @@ test("v0.69 WebGL field demo, mat4 additions, version and spec mirrors are consi
   }
   assert.ok(read("README.md").includes("glfield.html"), "README links glfield.html");
   assert.ok(read("PROGRESS.md").includes("glfield"), "PROGRESS mentions glfield");
-  assert.ok(read("CHANGELOG.md").includes("## [0.72.0] - 2026-12-24"), "CHANGELOG has 0.72.0");
+  assert.ok(read("CHANGELOG.md").includes("## [0.73.0] - 2026-12-24"), "CHANGELOG has 0.73.0");
   assert.ok(read("DECISIONS.md").includes("D-0127") && read("DECISIONS.md").includes("D-0128"), "DECISIONS has D-0127/D-0128");
 });
