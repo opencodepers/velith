@@ -28,11 +28,11 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
 
   // version everywhere
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.75.1");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.75.1"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.75.1"'));
-  assert.ok(read("scripts/install.sh").includes("0.75.1"));
-  assert.ok(read("scripts/install.ps1").includes("0.75.1"));
+  assert.equal(pkg.version, "0.76.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.76.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.76.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.76.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.76.0"));
 
   // web module entries and compiler wiring
   const web = read("compiler/src/web.ts");
@@ -114,7 +114,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   // canvas docs page and spec mirror
   const canvasHtml = read("docs/canvas.html");
   for (const needle of [
-    "Canvas and animation", "v0.75.1", "web::canvas", "canvas_resize", "animation_start",
+    "Canvas and animation", "v0.76.0", "web::canvas", "canvas_resize", "animation_start",
     "frame_elapsed", "frame_count", "blit_pixels", "read_pixels", "E0401",
     "No WebGL", "no shaders", "no offscreen workers", "no audio", "what is not done yet",
     "demos/flow.vel", "418 drawing operations", "16.3 ms", "17 ms", "59 fps", "style.css", 'class="rail"',
@@ -145,7 +145,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
     assert.ok(demoChecks.includes(needle), `check_demos.mjs contains ${needle}`);
   }
   assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1469"));
-  assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 426"), true);
+  assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 431"), true);
 
   // benchmarks: eight tasks, identical outputs, graphics tasks present, Wasm ran
   const benchSrc = read("docs/benchmarks-data.js");
@@ -180,15 +180,15 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   // docs, decisions, counts, gallery
   for (const file of ["README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
     const text = read(file);
-    assert.ok(text.includes("v0.75.1") || text.includes("0.75.1"), `${file} mentions 0.75.1`);
+    assert.ok(text.includes("v0.76.0") || text.includes("0.76.0"), `${file} mentions 0.76.0`);
   }
   assert.ok(read("DECISIONS.md").includes("D-0119") && read("DECISIONS.md").includes("D-0120"));
-  assert.ok(read("CHANGELOG.md").includes("## [0.75.1] - 2026-12-24"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.75.1)"));
+  assert.ok(read("CHANGELOG.md").includes("## [0.76.0] - 2026-12-24"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.76.0)"));
   assert.ok(read("README.md").includes("Canvas drawing and animation (v0.64.0)"));
-  assert.ok(read("TASKS.md").includes("Release v0.75.1"));
+  assert.ok(read("TASKS.md").includes("Release v0.76.0"));
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.75.1"));
+  assert.ok(builtData.includes("0.76.0"));
   const builtJson = JSON.parse(builtData.slice(builtData.indexOf("=") + 1).replace(/;\s*$/, "").trim());
   const flowEntry = builtJson.entries.find((e: { id: string }) => e.id === "flow");
   assert.ok(flowEntry, "gallery has flow entry");

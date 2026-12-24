@@ -30,7 +30,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.75.1",
+  version: "0.76.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -41,6 +41,7 @@ const report = {
   vaoBench: null,
   animation: null,
   motion: null,
+  studio: null,
   fpsGuard: null,
   drawSpeed: null,
   selfTest: null,
@@ -258,6 +259,30 @@ function assertTidePage(checks, state, metrics) {
   checks.ok(metrics && metrics.meanLuma > 10, "tide: canvas is not near black", { meanLuma: metrics && metrics.meanLuma, floor: 10 });
 }
 
+function assertStudioPage(checks, state, metrics) {
+  checks.ok(state.hasWebgl, "studio: WebGL context exists on the live canvas", state.contextType || null);
+  checks.ok(state.status.includes("Studio ready"), "studio: page reports ready", { status: state.status });
+  checks.ok(/^WebGL point sprites$/.test(state.stPath || ""), "studio: path text names the live point-sprite path", { stPath: state.stPath });
+  const inst = (state.stInst || "").match(/^(\d+) \/ 2400 inst$/);
+  checks.ok(!!inst && Number(inst[1]) >= 1440 && Number(inst[1]) <= 2400, "studio: page reports an adaptive draw count at or above 60% of the 2400-shard capacity", { stInst: state.stInst, floor: 1440 });
+  checks.ok(/^\d+x\d+ px @ \d+(\.\d+)?x$/.test(state.stRes || ""), "studio: HUD shows backing-store resolution and DPR", { stRes: state.stRes });
+  { const sw = state.canvasWidth / Math.max(1, state.canvasCssWidth), sh = state.canvasHeight / Math.max(1, state.canvasCssHeight); const dpr = state.devicePixelRatio || 1; const need = Math.max(0.9, dpr); checks.ok(sw >= need - 0.001 && sh >= need - 0.001, "studio: sharpness floor backing store >= 0.9x CSS and >= 1x DPR", { backing: [state.canvasWidth, state.canvasHeight], css: [state.canvasCssWidth, state.canvasCssHeight], dpr, ratio: [sw, sh], need }); }
+  const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
+  const fps = (state.fpsText || "").match(/^(\d+)$/);
+  checks.ok(!!ms && Number(ms[1]) > 0, "studio: frame time is a real measured number in ms", { msText: state.msText });
+  checks.ok(!!fps && Number(fps[1]) > 0, "studio: fps is a real measured number", { fpsText: state.fpsText });
+  checks.ok(/^(\d+(\.\d+)?) ms$/.test(state.stCpu || ""), "studio: CPU pack and upload time is shown", { stCpu: state.stCpu });
+  checks.ok(/^(off|on @ \d+(\.\d+)? s)$/.test(state.stLatch || ""), "studio: latch readout starts as off or a fired time", { stLatch: state.stLatch });
+  checks.ok(/^\d+(\.\d+)? s$/.test(state.stTime || ""), "studio: clock time is shown", { stTime: state.stTime });
+  checks.ok(/blend w \d+ \/ 1000 .*spring \d+ \/ \d+ landed .*step \d+ .*glow \d+% .*cam keys \d+\/\d+/.test(state.stValues || ""), "studio: fixed-point blend weight, spring, steps, glow and camera keys are shown", { stValues: state.stValues });
+  checks.ok(/^Live state on this frame: fixed-step 1\/60 s clock at step \d+ \(t \d+(\.\d+)? s\); blend weight \d+ in 0\.\.1000; spring landed \d+ of \d+ drawn shards; latch (off|on @\d+(\.\d+)?s)\. Not covered by proof: Float rounding, camera path shape and WebGL pixels \(tested only\)\.$/.test(state.stLive || ""), "studio: live proof-state line is honest and names the uncovered parts", { stLive: state.stLive });
+  checks.ok((state.stProof || "").startsWith("true|") && state.stProof.includes("The running fixed-point sampler stays inside its key bounds") && state.stProof.includes("prove stdlib/animproof.vel demos/studio.vel") && state.stProof.includes("28 animation theorems, 203 steps"), "studio: generated proof block names the running primitives and its own prove capture", { proof: (state.stProof || "").slice(0, 200) });
+  checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "studio: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
+  checks.ok(metrics && metrics.distinctColors >= 28, "studio: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
+  checks.ok(metrics && metrics.nonBackgroundFraction >= 0.08, "studio: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.08 });
+  checks.ok(metrics && metrics.meanLuma > 10, "studio: canvas is not near black", { meanLuma: metrics && metrics.meanLuma, floor: 10 });
+}
+
 function assertMotionMotion(checks, m) {
   checks.ok(m.playingDiff > 0.01, "motion: pixels differ between two sampled times while playing", { playingDiff: m.playingDiff, floor: 0.01 });
   checks.ok(m.timeChanged, "motion: clock time advances while playing", { before: m.timeBefore, after: m.timeAfter });
@@ -311,6 +336,7 @@ function selfTest() {
   assertFixedStep(checks, { modeA: "frame delta", modeB: "frame delta", timeA: "1 s", timeB: "2 s", stateA: "playing", stateB: "playing", deltaA: 16, deltaB: 16, framesA: 10, framesB: 10, diff: { diffFraction: 0.4 } });
   assertMotionPage(checks, { hasWebgl: false, contextType: null, status: "not ready", moInst: "100 inst", moPath: "--", msText: "-- ms", fpsText: "--", moCpu: "--", moState: "stopped", moTime: "--", moLatch: "broken", moValues: "wave --", moBlendVal: "Blend --", moRes: "1x1 px @ 1x" }, blankMetrics);
   assertTidePage(checks, { hasWebgl: false, contextType: null, status: "not ready", tiPath: "--", msText: "-- ms", fpsText: "--", tiCpu: "--", tiLatch: "broken", tiTime: "--", tiInst: "1 / 1801 inst", tiValues: "blend --", tideProof: "", tiRes: "1x1 px @ 1x" }, blankMetrics);
+  assertStudioPage(checks, { hasWebgl: false, contextType: null, status: "not ready", stPath: "--", msText: "-- ms", fpsText: "--", stCpu: "--", stLatch: "broken", stTime: "--", stInst: "1 / 2400 inst", stValues: "blend --", stLive: "", stProof: "", stRes: "1x1 px @ 1x" }, blankMetrics);
   assertMotionMotion(checks, { playingDiff: 0, timeChanged: false, pausedTimeSame: false, pausedDiff: 0.3, scrubTimeChanged: false, scrubDiff: 0, latchOffAtOne: "on @ 2 s", latchOnAtLater: "off", latchStayed: false, latchDiff: 0, blendDiff: 0, blendEnd: "Blend 0%", valuesAtBlendEnd: "blend 0" });
   assertMotionBench(checks, { reps: 1, objects: 10, perObjectMs: 0, packedMs: 5 });
   assertMotionBench(checks, { reps: 24, objects: 10000, perObjectMs: 10, packedMs: 20 });
@@ -399,6 +425,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
       if (pagePath === "anim.html") return t.includes("Animation ready") && t.includes("clips grid.velanim and bloom.velanim loaded via fetch");
       if (pagePath === "motion.html") return t.includes("Motion ready") && t.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch");
       if (pagePath === "tide.html") return t.includes("Tide ready");
+      if (pagePath === "studio.html") return t.includes("Studio ready");
       return true;
     }, 30000);
     // Give the animation loop time to write real measured frame stats.
@@ -421,7 +448,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         }
       } catch (e) { contextType = "error: " + (e && e.message ? e.message : String(e)); }
       return {
-        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps") || text("mo-fps") || text("ti-fps"),
+        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps") || text("mo-fps") || text("ti-fps") || text("st-fps"),
         countText: text("gf-count"), pathText: text("gf-path"),
         texText: text("gf-tex"), objectsText: text("gf-objects"), pixelText: text("gf-pixel"),
         animInst: text("an-inst"), animPath: text("an-path"), animTime: text("an-time"),
@@ -432,6 +459,9 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         tiInst: text("ti-inst"), tiRes: text("ti-res"), tiPath: text("ti-path"), tiTime: text("ti-time"),
         tiValues: text("ti-values"), tiLatch: text("ti-latch"), tiCpu: text("ti-cpu"),
         tideProof: (() => { const m = document.querySelector('[data-proof-block="tide"]'); return m ? m.getAttribute("data-proof-rendered") + "|" + (m.textContent || "") : ""; })(),
+        stInst: text("st-inst"), stRes: text("st-res"), stPath: text("st-path"), stTime: text("st-time"),
+        stValues: text("st-values"), stLatch: text("st-latch"), stCpu: text("st-cpu"), stLive: text("st-proof-live"), stState: text("st-state"),
+        stProof: (() => { const m = document.querySelector('[data-proof-block="studio"]'); return m ? m.getAttribute("data-proof-rendered") + "|" + (m.textContent || "") : ""; })(),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
         canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
@@ -455,6 +485,9 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     } else if (pagePath === "tide.html") {
       assertTidePage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
+    } else if (pagePath === "studio.html") {
+      assertStudioPage(checks, { ...state, status: statusText }, metrics);
+      checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
     } else {
       assertCubePage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
@@ -463,7 +496,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     const shotName = `${pagePath.replace(/\.html$/, "")}-${viewport.width}.png`;
     await page.screenshot({ path: join(outDir, shotName), fullPage: false });
     result.screenshots.push(shotName);
-    if (pagePath === "anim.html" || pagePath === "motion.html" || pagePath === "tide.html") {
+    if (pagePath === "anim.html" || pagePath === "motion.html" || pagePath === "tide.html" || pagePath === "studio.html") {
       // Canonical full-page screenshots are kept in the repo for review.
       // Full-page capture from the top shows the title, canvas and controls together.
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -473,6 +506,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
       result.screenshots.push(fullName);
       copyFileSync(join(outDir, fullName), join(shotsDir, `${prefix}-${viewport.width}.png`));
       result.repoScreenshot = `tools/screenshots/${prefix}-${viewport.width}.png`;
+      if (pagePath === "studio.html") copyFileSync(join(outDir, fullName), join(root, "docs", "assets", `studio-${viewport.width}.png`));
     }
     const canvasShot = await page.$(canvasSelector);
     if (canvasShot) {
@@ -866,6 +900,217 @@ async function animationTest(browser, base) {
   return out;
 }
 
+async function studioTest(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
+  page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+  const checks = new Checks("studio");
+  const out = { status: "FAIL", checks: null, initial: null, controls: null, consoleErrors, pageErrors };
+  const read = async () => await page.evaluate(() => {
+    const text = (id) => (document.getElementById(id)?.textContent || "").trim();
+    const val = (id) => document.getElementById(id)?.value || "";
+    return {
+      status: text("st-status"), time: text("st-time"), state: text("st-state"), inst: text("st-inst"), ms: text("st-ms"), fps: text("st-fps"),
+      play: text("st-play").replace(/^\d+\s*/, ""), speed: text("st-speed").replace(/^\d+\s*/, ""), scrubVal: text("st-scrub-val"),
+      colourVal: text("st-colour-val"), glowVal: text("st-glow-val"), countVal: text("st-count-val"), camVal: text("st-cam-val"), camBVal: text("st-cam-b-val"),
+      values: text("st-values"), latch: text("st-latch"), live: text("st-proof-live"), share: text("st-share"),
+      scrub: val("st-scrub"), colour: val("st-colour"), glow: val("st-glow"), count: val("st-count"), camA: val("st-cam-a"), camB: val("st-cam-b"),
+    };
+  });
+  const setRange = async (id, value) => {
+    await page.$eval(id, (el, v) => { el.value = String(v); el.dispatchEvent(new Event("input", { bubbles: true })); }, value);
+  };
+  try {
+    await page.goto(base + "/studio.html", { waitUntil: "load", timeout: 45000 });
+    await waitForText(page, "#st-status", (t) => t.includes("Studio ready"), 30000);
+    await page.waitForFunction(() => /^\d+(\.\d+)? ms$/.test((document.getElementById("st-ms")?.textContent || "").trim()), null, { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(700);
+    const initial = await read();
+    out.initial = initial;
+    checks.ok(/^playing /.test(initial.state), "studio: starts playing", { state: initial.state });
+    checks.ok(initial.play === "Pause", "studio: play button shows Pause while playing", { play: initial.play });
+    checks.ok(initial.speed === "Speed 1x", "studio: speed starts at 1x", { speed: initial.speed });
+    checks.ok(/^\d+(\.\d+)? s \/ 8 s$/.test(initial.scrubVal), "studio: scrub label shows seconds of the 8 s loop", { scrubVal: initial.scrubVal });
+    checks.ok(initial.colourVal === "45%" && initial.glowVal === "55%" && initial.countVal === "2000", "studio: knob labels start at their real values", { colourVal: initial.colourVal, glowVal: initial.glowVal, countVal: initial.countVal });
+    checks.ok(initial.camVal === "A 35 · B 70", "studio: camera key label shows both keys", { camVal: initial.camVal });
+
+    const shotA = await canvasShot(page, "#studio-canvas");
+    await page.waitForFunction((prev) => (document.getElementById("st-time")?.textContent || "").trim() !== prev, initial.time, { timeout: 12000 });
+    await page.waitForTimeout(450);
+    const playing = await read();
+    const shotB = await canvasShot(page, "#studio-canvas");
+    const playingDiff = (await pixelDiff(page, shotA, shotB)).diffFraction;
+    checks.ok(playingDiff > 0.01, "studio: pixels differ between two sampled times while playing", { playingDiff, floor: 0.01 });
+    checks.ok(playing.time !== initial.time, "studio: clock time advances while playing", { before: initial.time, after: playing.time });
+
+    await page.click("#st-play");
+    await waitForText(page, "#st-state", (t) => /^paused /.test(t), 10000);
+    await page.waitForTimeout(350);
+    const p1 = await read();
+    const shotP1 = await canvasShot(page, "#studio-canvas");
+    await page.waitForTimeout(600);
+    const p2 = await read();
+    const shotP2 = await canvasShot(page, "#studio-canvas");
+    const pausedDiff = (await pixelDiff(page, shotP1, shotP2)).diffFraction;
+    checks.ok(p1.play === "Play", "studio: play button shows Play while paused", { play: p1.play });
+    checks.ok(p1.time === p2.time, "studio: clock time does not move while paused", { before: p1.time, after: p2.time });
+    checks.ok(pausedDiff === 0, "studio: paused clock draws the same pixels", { pausedDiff });
+
+    await page.click("#st-reset");
+    await page.waitForTimeout(180);
+    const afterReset = await read();
+    checks.ok(afterReset.latch === "off", "studio: reset clears the latch", { latch: afterReset.latch });
+    checks.ok(afterReset.scrubVal === "0 s / 8 s" && afterReset.scrub === "0", "studio: reset rewinds scrub and label", { scrubVal: afterReset.scrubVal, scrub: afterReset.scrub });
+    await page.click("#st-play");
+    await waitForText(page, "#st-state", (t) => /^paused /.test(t), 10000);
+
+    await setRange("#st-scrub", 100);
+    await page.waitForFunction(() => {
+      const t = parseFloat(document.getElementById("st-time")?.textContent || "NaN");
+      return Math.abs(t - 1.0) < 0.03;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const s1 = await read();
+    const shotS1 = await canvasShot(page, "#studio-canvas");
+    checks.ok(s1.latch === "off", "studio: latch is off at 1.0 s before the spark at 1.8 s", { latch: s1.latch });
+    checks.ok(/blend w 450 \/ 1000/.test(s1.values), "studio: colour knob at 45% produces fixed blend weight 450 / 1000", { values: s1.values });
+    await setRange("#st-scrub", 220);
+    await page.waitForFunction(() => {
+      const t = parseFloat(document.getElementById("st-time")?.textContent || "NaN");
+      return Math.abs(t - 2.2) < 0.03;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const s2 = await read();
+    const shotS2 = await canvasShot(page, "#studio-canvas");
+    const scrubDiff = (await pixelDiff(page, shotS1, shotS2)).diffFraction;
+    checks.ok(s2.latch === "on @ 1.8 s", "studio: latch fires at the 1.8 s spark and reports its fired time", { latch: s2.latch });
+    checks.ok(scrubDiff > 0.01, "studio: scrubbing changes the clock time and the pixels", { scrubDiff, floor: 0.01 });
+    await setRange("#st-scrub", 600);
+    await page.waitForFunction(() => {
+      const t = parseFloat(document.getElementById("st-time")?.textContent || "NaN");
+      return Math.abs(t - 6.0) < 0.03;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const s3 = await read();
+    checks.ok(s3.latch === "on @ 1.8 s", "studio: latch stays on after later scrubbing", { latch: s3.latch });
+
+    await page.click("#st-reset");
+    await page.waitForTimeout(150);
+    await page.click("#st-play");
+    await waitForText(page, "#st-state", (t) => /^paused /.test(t), 10000);
+    await setRange("#st-scrub", 400);
+    await page.waitForFunction(() => {
+      const t = parseFloat(document.getElementById("st-time")?.textContent || "NaN");
+      return Math.abs(t - 4.0) < 0.03;
+    }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    const baseShot = await canvasShot(page, "#studio-canvas");
+
+    await setRange("#st-colour", 0);
+    await waitForText(page, "#st-colour-val", (t) => t === "0%", 5000);
+    await page.waitForFunction(() => /blend w 0 \/ 1000/.test(document.getElementById("st-values")?.textContent || ""), null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotHue0 = await canvasShot(page, "#studio-canvas");
+    const colourFromBase = (await pixelDiff(page, baseShot, shotHue0)).diffFraction;
+    checks.ok(colourFromBase > 0.01, "studio: colour knob changes the pixels at the same clock time", { colourFromBase, floor: 0.01 });
+    await setRange("#st-colour", 100);
+    await waitForText(page, "#st-colour-val", (t) => t === "100%", 5000);
+    await page.waitForFunction(() => /blend w 1000 \/ 1000/.test(document.getElementById("st-values")?.textContent || ""), null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotHue100 = await canvasShot(page, "#studio-canvas");
+    const colourDiff = (await pixelDiff(page, shotHue0, shotHue100)).diffFraction;
+    checks.ok(colourDiff > 0.02, "studio: colour knob spans dusk to dawn through the proved blend weight", { colourDiff, floor: 0.02 });
+
+    await setRange("#st-glow", 0);
+    await waitForText(page, "#st-glow-val", (t) => t === "0%", 5000);
+    await page.waitForFunction(() => /glow 0%/.test(document.getElementById("st-values")?.textContent || ""), null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotGlow0 = await canvasShot(page, "#studio-canvas");
+    await setRange("#st-glow", 100);
+    await waitForText(page, "#st-glow-val", (t) => t === "100%", 5000);
+    await page.waitForFunction(() => /glow 100%/.test(document.getElementById("st-values")?.textContent || ""), null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotGlow100 = await canvasShot(page, "#studio-canvas");
+    const glowDiff = (await pixelDiff(page, shotGlow0, shotGlow100)).diffFraction;
+    checks.ok(glowDiff > 0.01, "studio: glow knob changes the pixels at the same clock time", { glowDiff, floor: 0.01 });
+
+    await setRange("#st-count", 1440);
+    await waitForText(page, "#st-count-val", (t) => t === "1440", 5000);
+    await page.waitForFunction(() => (document.getElementById("st-inst")?.textContent || "").trim() === "1440 / 2400 inst", null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotCount1440 = await canvasShot(page, "#studio-canvas");
+    await setRange("#st-count", 2400);
+    await waitForText(page, "#st-count-val", (t) => t === "2400", 5000);
+    await page.waitForFunction(() => (document.getElementById("st-inst")?.textContent || "").trim() === "2400 / 2400 inst", null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotCount2400 = await canvasShot(page, "#studio-canvas");
+    const countDiff = (await pixelDiff(page, shotCount1440, shotCount2400)).diffFraction;
+    checks.ok(countDiff > 0.002, "studio: shard count changes the drawn pixels", { countDiff, floor: 0.002 });
+
+    await setRange("#st-cam-a", 100);
+    await waitForText(page, "#st-cam-val", (t) => t === "A 100 · B 70", 5000);
+    await page.waitForFunction(() => /cam keys 100\/70/.test(document.getElementById("st-values")?.textContent || ""), null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotCamA = await canvasShot(page, "#studio-canvas");
+    const camADiff = (await pixelDiff(page, shotCount2400, shotCamA)).diffFraction;
+    checks.ok(camADiff > 0.005, "studio: camera key A changes the pixels at the same clock time", { camADiff, floor: 0.005 });
+    await setRange("#st-cam-b", 0);
+    await waitForText(page, "#st-cam-b-val", (t) => t === "B 0", 5000);
+    await page.waitForFunction(() => /cam keys 100\/0/.test(document.getElementById("st-values")?.textContent || ""), null, { timeout: 5000 });
+    await page.waitForTimeout(220);
+    const shotCamB = await canvasShot(page, "#studio-canvas");
+    const camBDiff = (await pixelDiff(page, shotCamA, shotCamB)).diffFraction;
+    checks.ok(camBDiff > 0.005, "studio: camera key B changes the pixels at the same clock time", { camBDiff, floor: 0.005 });
+    checks.ok((await read()).values.includes("cam keys 100/0"), "studio: HUD reports both camera keys", {});
+
+    await page.click("#st-speed");
+    await waitForText(page, "#st-speed", (t) => t === "Speed 2x", 5000);
+    await page.click("#st-speed");
+    await waitForText(page, "#st-speed", (t) => t === "Speed 0.5x", 5000);
+    await page.click("#st-speed");
+    await waitForText(page, "#st-speed", (t) => t === "Speed 1x", 5000);
+    checks.ok((await read()).speed === "Speed 1x", "studio: speed button cycles 1x, 2x, 0.5x and back", {});
+
+    const realSource = readFileSync(join(docs, "demos", "studio.vel"), "utf8");
+    await page.evaluate(() => {
+      window.__copied = null;
+      window.__opened = [];
+      try {
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: (t) => { window.__copied = t; return Promise.resolve(); } }, configurable: true });
+      } catch (e) {}
+      window.open = (u) => { window.__opened.push(String(u)); return null; };
+    });
+    await page.click("#st-copy");
+    await page.waitForFunction(() => window.__copied !== null || /^Copied demos\/studio\.vel/.test((document.getElementById("st-share")?.textContent || "").trim()), null, { timeout: 10000 });
+    const copied = await page.evaluate(() => window.__copied);
+    const shareAfterCopy = (await read()).share;
+    checks.ok(copied === realSource || /^Copied demos\/studio\.vel \(\d+ characters\) from the running page\.$/.test(shareAfterCopy), "studio: copy Velith source copies the real demos/studio.vel text", { copiedMatches: copied === realSource, share: shareAfterCopy });
+    await page.click("#st-open");
+    await page.waitForFunction(() => window.__opened.length > 0, null, { timeout: 10000 });
+    const opened = await page.evaluate(() => window.__opened[0] || "");
+    let openedSource = "";
+    try {
+      const m = opened.match(/^playground\.html\?source=([^&]+)&run=1$/);
+      if (m) openedSource = Buffer.from(decodeURIComponent(m[1]).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+    } catch (e) {}
+    checks.ok(opened.startsWith("playground.html?source=") && opened.endsWith("&run=1") && openedSource === realSource, "studio: open in playground passes the real source and run=1", { opened: opened.slice(0, 80), matches: openedSource === realSource });
+
+    checks.ok(consoleErrors.length === 0, "studio: no console errors", consoleErrors);
+    checks.ok(pageErrors.length === 0, "studio: no uncaught page exceptions", pageErrors);
+    out.controls = { playingDiff, scrubDiff, colourDiff, glowDiff, countDiff, camADiff, camBDiff, pausedDiff, timeChanged: playing.time !== initial.time, latch: s2.latch };
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  await context.close();
+  return out;
+}
+
 async function fixedStepTest(browser, base) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -1157,12 +1402,12 @@ async function measureRafFps(page, windowMs) {
           frames: n,
           avgMs: Math.round(avg * 100) / 100,
           fps: avg > 0 ? Math.round((1000 / avg) * 10) / 10 : 0,
-          hudMs: text("mo-ms") || text("ti-ms"),
-          hudFps: text("mo-fps") || text("ti-fps"),
-          inst: text("mo-inst") || text("ti-inst"),
-          res: text("mo-res") || text("ti-res"),
+          hudMs: text("mo-ms") || text("ti-ms") || text("st-ms"),
+          hudFps: text("mo-fps") || text("ti-fps") || text("st-fps"),
+          inst: text("mo-inst") || text("ti-inst") || text("st-inst"),
+          res: text("mo-res") || text("ti-res") || text("st-res"),
           dpr: window.devicePixelRatio || 1,
-          canvas: (() => { const c = document.getElementById("motion-canvas") || document.getElementById("tide-canvas"); return c ? [c.width, c.height, c.clientWidth, c.clientHeight] : null; })(),
+          canvas: (() => { const c = document.getElementById("motion-canvas") || document.getElementById("tide-canvas") || document.getElementById("studio-canvas"); return c ? [c.width, c.height, c.clientWidth, c.clientHeight] : null; })(),
         });
       }
     }
@@ -1174,7 +1419,7 @@ async function fpsGuard(browser, base) {
   const checks = new Checks("fps-guard");
   const out = { status: "FAIL", checks: null, samples: {} };
   try {
-    for (const [pagePath, statusId, ready] of [["motion.html", "mo-status", "Motion ready"], ["tide.html", "ti-status", "Tide ready"]]) {
+    for (const [pagePath, statusId, ready] of [["motion.html", "mo-status", "Motion ready"], ["tide.html", "ti-status", "Tide ready"], ["studio.html", "st-status", "Studio ready"]]) {
       for (const width of [1440, 390]) {
         const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1 });
         const page = await context.newPage();
@@ -1259,6 +1504,7 @@ async function main() {
       ["anim.html", "an-ms", "an-status", "#anim-canvas"],
       ["motion.html", "mo-ms", "mo-status", "#motion-canvas"],
       ["tide.html", "ti-ms", "ti-status", "#tide-canvas"],
+      ["studio.html", "st-ms", "st-status", "#studio-canvas"],
     ]) {
       report.pages[pagePath] = [];
       for (const vp of viewports) {
@@ -1307,6 +1553,16 @@ async function main() {
       for (const c of report.fpsGuard.checks ? report.fpsGuard.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
       if (report.fpsGuard.error) console.log("  ERROR: " + report.fpsGuard.error.split("\n")[0]);
     }
+    report.studio = await studioTest(browser, base);
+    console.log("Studio controls, proof state and share actions @ 1440px: " + report.studio.status);
+    if (report.studio.status !== "PASS") {
+      for (const c of report.studio.checks ? report.studio.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.studio.error) console.log("  ERROR: " + report.studio.error.split("\n")[0]);
+    }
+    if (report.studio.controls) {
+      const sc = report.studio.controls;
+      console.log(`Studio diffs: playing ${(sc.playingDiff * 100).toFixed(2)}%, scrub ${(sc.scrubDiff * 100).toFixed(2)}%, colour ${(sc.colourDiff * 100).toFixed(2)}%, glow ${(sc.glowDiff * 100).toFixed(2)}%, count ${(sc.countDiff * 100).toFixed(2)}%, cam A ${(sc.camADiff * 100).toFixed(2)}%, cam B ${(sc.camBDiff * 100).toFixed(2)}%`);
+    }
     report.fixedStep = await fixedStepTest(browser, base);
     console.log("Fixed-step pixel identity: " + report.fixedStep.status + (report.fixedStep.diff ? ` (${report.fixedStep.diff.diffPixels} differing pixels, 30 ms x ${report.fixedStep.framesA} frames vs 50 ms x ${report.fixedStep.framesB} frames)` : ""));
     if (report.fixedStep.status !== "PASS") {
@@ -1314,7 +1570,7 @@ async function main() {
       if (report.fixedStep.error) console.log("  ERROR: " + report.fixedStep.error.split("\n")[0]);
     }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 10 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.fpsGuard.status === "PASS" && report.fixedStep.status === "PASS";
+    const allPass = allPages.length === 12 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.studio.status === "PASS" && report.fpsGuard.status === "PASS" && report.fixedStep.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

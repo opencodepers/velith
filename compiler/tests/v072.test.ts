@@ -525,7 +525,7 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
     "Catmull-Rom",
     "WebGL point sprites",
     "point sprites",
-    "v0.75.1",
+    "v0.76.0",
     "390",
     'class="rail"',
     "style.css",
@@ -567,7 +567,7 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
 test("v0.72 harness checks motion, anim blend, full-page screenshots, keeps FAIL self-test and expects 8 pages", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.75.1"',
+    'version: "0.76.0"',
     "assertAnimPage",
     "assertAnimMotion",
     "assertFixedStep",
@@ -578,7 +578,7 @@ test("v0.72 harness checks motion, anim blend, full-page screenshots, keeps FAIL
     "parseUploadBench",
     "motionTest",
     '["motion.html", "mo-ms", "mo-status", "#motion-canvas"]',
-    "allPages.length === 10",
+    "allPages.length === 12",
     'report.motion.status === "PASS"',
     "an-blend",
     "Blend 100%",
@@ -668,14 +668,14 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
     assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
   const changelog = read("CHANGELOG.md");
   assert.ok(
-    changelog.includes("## [0.75.1] - 2026-12-24") &&
+    changelog.includes("## [0.76.0] - 2026-12-24") &&
       changelog.includes("std::clip") &&
       changelog.includes("10,000"),
   );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
     assert.ok(
-      read(page).includes("v0.75.1") && read(page).includes("std::clip"),
-      `${page} mentions v0.75.1 and std::clip`,
+      read(page).includes("v0.76.0") && read(page).includes("std::clip"),
+      `${page} mentions v0.76.0 and std::clip`,
     );
   }
   const bench = read("docs/benchmarks.html");
@@ -685,7 +685,7 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
     "1.82x",
     "1.83x",
     "480,000",
-    "v0.75.1",
+    "v0.76.0",
     "per-object",
     "packed",
   ]) {
@@ -693,8 +693,8 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
   }
   const built = read("docs/built-data.js");
   assert.ok(
-    built.includes('"version": "0.75.1"') && built.includes('"entryCount": 33'),
-    "built data is 0.75.1 with 33 entries",
+    built.includes('"version": "0.76.0"') && built.includes('"entryCount": 34'),
+    "built data is 0.76.0 with 34 entries",
   );
   assert.ok(
     built.includes('"id": "anim"') &&
@@ -704,7 +704,7 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
   );
   for (const idx of ["docs/spec/README.md", "docs/docs/spec/README.md"]) {
     assert.ok(
-      read(idx).includes("Timeline animation in v0.75.1") &&
+      read(idx).includes("Timeline animation in v0.76.0") &&
         read(idx).includes("[41-animation.md](41-animation.md)"),
       `${idx} row updated`,
     );
@@ -715,19 +715,19 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
   }
 });
 
-test("v0.72 version metadata is 0.75.1 and check scripts expect it", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.75.1");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.75.1"'));
+test("v0.72 version metadata is 0.76.0 and check scripts expect it", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.76.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.76.0"'));
   assert.ok(
-    read("editors/vscode/package.json").includes('"version": "0.75.1"'),
+    read("editors/vscode/package.json").includes('"version": "0.76.0"'),
   );
   assert.ok(
-    read("scripts/install.sh").includes("0.75.1") &&
-      read("scripts/install.ps1").includes("0.75.1"),
+    read("scripts/install.sh").includes("0.76.0") &&
+      read("scripts/install.ps1").includes("0.76.0"),
   );
   assert.ok(
     read("scripts/check_site.mjs").includes(
-      'package.json", "utf8")).version === "0.75.1"',
+      'package.json", "utf8")).version === "0.76.0"',
     ),
   );
 });
