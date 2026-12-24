@@ -355,13 +355,13 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
     "mo-latch-reset", "mo-bench", "mo-bench-stats", "mo-ms", "mo-fps", "mo-cpu", "mo-time", "mo-inst",
     "mo-path", "mo-state", "mo-latch", "mo-values", "clips/motion_a.velanim", "clips/motion_b.velanim",
     "demos/motion.wasm", "clip::parse_clip", "tl::blend_scene", "tl::latch", "Bezier", "Catmull-Rom",
-    "WebGL 2", "fallback", "v0.72", "390", 'class="rail"', "style.css", "primer-theme.js", "anim.html", "glfield.html",
+    "WebGL 2", "fallback", "v0.74", "390", 'class="rail"', "style.css", "primer-theme.js", "anim.html", "glfield.html",
   ]) {
     assert.ok(motionHtml.includes(needle), `motion.html contains ${needle}`);
   }
   assert.ok(!motionHtml.includes('href="motion.html"'), "motion.html does not link itself from the rail");
   const css = read("docs/style.css");
-  assert.ok(css.includes("#anim-canvas, #motion-canvas{display:block;") && css.includes("  #anim-canvas, #motion-canvas{height:300px}"), "motion canvas shares the responsive canvas CSS");
+  assert.ok(css.includes("#anim-canvas, #motion-canvas, #tide-canvas{display:block;") && css.includes("  #anim-canvas, #motion-canvas, #tide-canvas{height:300px}"), "motion canvas shares the responsive canvas CSS");
   assert.ok(css.includes(".anim-stage .gl-hud{position:static;"), "motion HUD uses the static below-canvas treatment");
   for (const shot of ["tools/screenshots/anim-1440.png", "tools/screenshots/anim-390.png", "tools/screenshots/motion-1440.png", "tools/screenshots/motion-390.png"]) {
     const bytes = readFileSync(new URL(`../../${shot}`, import.meta.url));
@@ -374,9 +374,9 @@ test("v0.72 stdlib clip module, clip files, anim and motion demos and pages are 
 test("v0.72 harness checks motion, anim blend, full-page screenshots, keeps FAIL self-test and expects 8 pages", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.73.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
+    'version: "0.74.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
     "assertMotionPage", "assertMotionMotion", "assertMotionBench", "parseUploadBench", "motionTest",
-    '["motion.html", "mo-ms", "mo-status", "#motion-canvas"]', "allPages.length === 8",
+    '["motion.html", "mo-ms", "mo-status", "#motion-canvas"]', "allPages.length === 10",
     'report.motion.status === "PASS"', "an-blend", "Blend 100%", "mo-blend", "mo-latch-reset",
     "clips grid.velanim and bloom.velanim loaded via fetch", "clips motion_a.velanim and motion_b.velanim loaded via fetch",
     "latchOffAtOne", "latchOnAtLater", "latchStayed", "latchDiff", "blendDiff", "report.drawSpeed",
@@ -410,27 +410,27 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0139:", "D-0140:", "D-0141:", "D-0142:"]) assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.73.0] - 2026-12-24") && changelog.includes("std::clip") && changelog.includes("10,000"));
+  assert.ok(changelog.includes("## [0.74.0] - 2026-12-24") && changelog.includes("std::clip") && changelog.includes("10,000"));
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.73.0") && read(page).includes("std::clip"), `${page} mentions v0.73.0 and std::clip`);
+    assert.ok(read(page).includes("v0.74.0") && read(page).includes("std::clip"), `${page} mentions v0.74.0 and std::clip`);
   }
   const bench = read("docs/benchmarks.html");
-  for (const needle of ["bench_timeline.mjs", "benchmarks/timeline.vel", "1.82x", "1.83x", "480,000", "v0.73.0", "per-object", "packed"]) {
+  for (const needle of ["bench_timeline.mjs", "benchmarks/timeline.vel", "1.82x", "1.83x", "480,000", "v0.74.0", "per-object", "packed"]) {
     assert.ok(bench.includes(needle), `benchmarks page contains ${needle}`);
   }
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.73.0"') && built.includes('"entryCount": 32'), "built data is 0.73.0 with 32 entries");
+  assert.ok(built.includes('"version": "0.74.0"') && built.includes('"entryCount": 33'), "built data is 0.74.0 with 33 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes('"id": "motion"') && built.includes("motion.html"), "built data has anim and motion entries");
   for (const idx of ["docs/spec/README.md", "docs/docs/spec/README.md"]) {
-    assert.ok(read(idx).includes("Timeline animation in v0.73.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
+    assert.ok(read(idx).includes("Timeline animation in v0.74.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
     assert.ok(read(idx).includes("[42-clips-and-motion.md](42-clips-and-motion.md)"), `${idx} lists chapter 42`);
   }
 });
 
-test("v0.72 version metadata is 0.73.0 and check scripts expect it", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.73.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.73.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.73.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.73.0") && read("scripts/install.ps1").includes("0.73.0"));
-  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.73.0"'));
+test("v0.72 version metadata is 0.74.0 and check scripts expect it", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.74.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.74.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.74.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.74.0") && read("scripts/install.ps1").includes("0.74.0"));
+  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.74.0"'));
 });

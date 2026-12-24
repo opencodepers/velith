@@ -1459,6 +1459,13 @@
         var cssH = Number(st.el.clientHeight) || (Number(st.el.height) / dpr) || 150;
         var w = Math.max(1, Math.round(cssW * dpr));
         var h = Math.max(1, Math.round(cssH * dpr));
+        // Optional per-canvas backing-store budget (v0.74): keeps fill rate bounded on phones.
+        var maxPix = st.el.getAttribute ? Number(st.el.getAttribute("data-max-pixels")) || 0 : 0;
+        if (maxPix > 0 && w * h > maxPix) {
+          var budgetScale = Math.sqrt(maxPix / (w * h));
+          w = Math.max(1, Math.round(w * budgetScale));
+          h = Math.max(1, Math.round(h * budgetScale));
+        }
         if (st.el.width !== w) st.el.width = w;
         if (st.el.height !== h) st.el.height = h;
         st.gl.viewport(0, 0, w, h);

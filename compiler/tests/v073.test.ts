@@ -22,8 +22,8 @@ function runExplain(args: string[]) {
 
 test("v0.73 animation proofs check and keep the 18 maths theorems green", () => {
   const anim = provePaths([join(root, "stdlib/animproof.vel")]);
-  assert.equal(anim.theorems.length, 23);
-  assert.equal(anim.totalSteps, 169);
+  assert.equal(anim.theorems.length, 28);
+  assert.equal(anim.totalSteps, 203);
   const names = anim.theorems.map((t) => t.name);
   for (const n of [
     "clock_never_backwards",
@@ -50,8 +50,8 @@ test("v0.73 animation proofs check and keep the 18 maths theorems green", () => 
     join(root, "demos/mathx.vel"),
     join(root, "examples/animproof.vel"),
   ]);
-  assert.equal(all.theorems.length, 44);
-  assert.equal(all.totalSteps, 360);
+  assert.equal(all.theorems.length, 49);
+  assert.equal(all.totalSteps, 394);
   // The original maths library and demo are unchanged.
   const old = provePaths([join(root, "stdlib/mathproof.vel"), join(root, "demos/mathx.vel")]);
   assert.equal(old.theorems.length, 18);
@@ -59,10 +59,10 @@ test("v0.73 animation proofs check and keep the 18 maths theorems green", () => 
 
   const human = runProve(["../stdlib/animproof.vel"]);
   assert.equal(human.status, 0, human.stderr);
-  assert.match(human.stdout, /checked 23 theorem\(s\), 169 step\(s\)/);
+  assert.match(human.stdout, /checked 28 theorem\(s\), 203 step\(s\)/);
   const animExplain = runExplain(["--check", "../stdlib/animproof.vel"]);
   assert.equal(animExplain.status, 0, animExplain.stderr);
-  assert.match(animExplain.stdout, /animproof\.explain\.txt: 256 claims, 23 theorem\(s\)/);
+  assert.match(animExplain.stdout, /animproof\.explain\.txt: 309 claims, 28 theorem\(s\)/);
   const exampleExplain = runExplain(["--check", "../examples/animproof.vel"]);
   assert.equal(exampleExplain.status, 0, exampleExplain.stderr);
   assert.match(exampleExplain.stdout, /animproof\.explain\.txt: 26 claims, 3 theorem\(s\)/);
@@ -91,7 +91,7 @@ test("v0.73 demo proof data is generated from checker results", () => {
     for (const t of p.theorems) assert.ok(names.has(t.name), `${p.id}: ${t.name} is in checker output`);
   }
   assert.ok(data.capture.command.includes("stdlib/animproof.vel"));
-  assert.match(data.capture.summary, /checked 26 theorem\(s\), 180 step\(s\)/);
+  assert.match(data.capture.summary, /checked 31 theorem\(s\), 214 step\(s\)/);
   assert.ok(data.capture.lines.some((l: string) => l.includes("clock_never_backwards")));
   assert.ok(data.testedOnly.length >= 3, "tested-only claims are listed");
 });
@@ -224,7 +224,7 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
     assert.equal(read(rel), read(rel.replace("docs/spec/", "docs/docs/spec/")), rel + " mirror matches");
   }
   const spec43 = read("docs/spec/43-animation-proofs.md");
-  for (const needle of ["stdlib/animproof.vel", "examples/animproof.vel", "23 theorems, 169 steps", "44 theorems, 360 steps", "D-0143", "D-0146", "proven vs only-tested", "2347"]) {
+  for (const needle of ["stdlib/animproof.vel", "examples/animproof.vel", "28 theorems, 203 steps", "49 theorems, 394 steps", "D-0143", "D-0146", "proven vs only-tested", "2347"]) {
     assert.ok(spec43.includes(needle), "spec 43 covers " + needle);
   }
   assert.ok(read("docs/spec/38-proofs.md").includes("## 38.11 v0.73 additions: animation proofs"));
@@ -235,21 +235,21 @@ test("v0.73 specs, demo blocks, package wiring and release notes are wired", () 
     }
   }
   const proofs = read("docs/proofs.html");
-  for (const needle of ["Real animation checker output", "Animation promises: proven and only tested", "26 theorems, 180 steps", "44 theorems, 360 steps", "stdlib/animproof", "only tested"]) {
+  for (const needle of ["Real animation checker output", "Animation and running fixed-point promises: proven and only tested", "31 theorems, 214 steps", "49 theorems, 394 steps", "stdlib/animproof", "only tested"]) {
     assert.ok(proofs.includes(needle), "proofs page covers " + needle);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
   assert.ok(pkg.scripts.prove.includes("animproof.vel") && pkg.scripts.explain.includes("animproof.vel"));
   assert.ok(pkg.scripts["test:proof"].includes("v073.test.ts"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.73.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.74.0"));
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0143:", "D-0144:", "D-0145:", "D-0146:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.73.0] - 2026-12-24") && changelog.includes("animproof.vel") && changelog.includes("44 theorems, 360 steps"));
+  assert.ok(changelog.includes("## [0.74.0] - 2026-12-24") && changelog.includes("animproof.vel") && changelog.includes("44 theorems, 360 steps"));
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.73.0"), page + " mentions v0.73.0");
+    assert.ok(read(page).includes("v0.74.0"), page + " mentions v0.74.0");
   }
-  assert.ok(read("CHANGELOG.md").includes("## [0.73.0]"), "CHANGELOG has 0.73.0 heading");
+  assert.ok(read("CHANGELOG.md").includes("## [0.74.0]"), "CHANGELOG has 0.74.0 heading");
   const built = read("docs/built-data.js");
-  assert.ok((built.includes('"version": "0.73.0"') || built.includes('"version":"0.73.0"')) && built.includes('"entryCount": 32'), "built data is 0.73.0 with 32 entries");
+  assert.ok((built.includes('"version": "0.74.0"') || built.includes('"version":"0.74.0"')) && built.includes('"entryCount": 33'), "built data is 0.74.0 with 33 entries");
 });

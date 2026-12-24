@@ -135,7 +135,7 @@ fn main() {
 });
 
 test("v0.67 WebGL docs, version, spec mirror and demo files are consistent", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.73.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.74.0");
   for (const path of ["stdlib/mat4.vel", "demos/gl.vel", "docs/gl.html", "docs/demos/gl.wasm", "docs/demos/gl.vel"]) {
     assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), `${path} exists`);
   }

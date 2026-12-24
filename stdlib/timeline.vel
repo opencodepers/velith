@@ -11,6 +11,7 @@
 // shorter input length.
 import std::math as math
 import std::mat4 as m
+import std::animproof as ap
 
 /// Easing curves. Pass one to a track constructor.
 enum Easing {
@@ -147,6 +148,24 @@ fn ease_in_out(t: Float) -> Float {
     }
     let u = -2.0 * t + 2.0
     return 1.0 - u * u / 2.0
+}
+
+/// Real fixed-point scalar core (v0.74): clamp a raw weight to 0..scale.
+/// The integer clamp is fixed_weight in std::animproof, proven to stay in range
+/// for Nat inputs; negative inputs are clamped to 0 here as well.
+fn fixed_blend_weight(raw: Int, scale: Int) -> Int {
+    return ap::fixed_weight(raw, scale)
+}
+
+/// Real fixed-point scalar core (v0.74): interpolate lo..lo+span by weight/scale.
+/// The integer numerator is fixed_scalar_num in std::animproof, proven to stay
+/// between lo*scale and (lo+span)*scale for Nat inputs with weight <= scale.
+/// Float conversion and division rounding are tested, not proved.
+fn fixed_scalar_sample(lo: Int, span: Int, weight: Int, scale: Int) -> Float {
+    if scale <= 0 {
+        return float(lo)
+    }
+    return float(ap::fixed_scalar_num(lo, span, weight, scale)) / float(scale)
 }
 
 fn spring(t: Float) -> Float {

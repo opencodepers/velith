@@ -30,7 +30,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.73.0",
+  version: "0.74.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -41,6 +41,7 @@ const report = {
   vaoBench: null,
   animation: null,
   motion: null,
+  fpsGuard: null,
   drawSpeed: null,
   selfTest: null,
   misses: [],
@@ -212,7 +213,8 @@ function assertMotionPage(checks, state, metrics) {
   checks.ok(state.hasWebgl, "motion: WebGL context exists on the live canvas", state.contextType || null);
   checks.ok(state.status.includes("Motion ready"), "motion: page reports ready", { status: state.status });
   checks.ok(state.status.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch and parsed by std::clip"), "motion: both clip files loaded and parsed at runtime", { status: state.status });
-  checks.ok(state.moInst === "10000 inst", "motion: page reports 10000 instances", { moInst: state.moInst });
+  const moInstMatch = (state.moInst || "").match(/^(\d+) \/ 10000 inst$/);
+  checks.ok(!!moInstMatch && Number(moInstMatch[1]) >= 800 && Number(moInstMatch[1]) <= 10000, "motion: page reports an adaptive draw count inside the 10000-shard field", { moInst: state.moInst });
   checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.moPath || "") && /(WebGL|ANGLE|fallback)/.test(state.moPath || ""), "motion: path text names the live path", { moPath: state.moPath });
   if ((state.moPath || "").includes("WebGL 2")) checks.ok(state.contextType === "webgl2", "motion: WebGL2 path matches a live WebGL2 context", { contextType: state.contextType });
   const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
@@ -223,12 +225,33 @@ function assertMotionPage(checks, state, metrics) {
   checks.ok(/^(playing|paused) /.test(state.moState || ""), "motion: state readout names clock state, speed and loop", { moState: state.moState });
   checks.ok(/^\d+(\.\d+)? s$/.test(state.moTime || ""), "motion: clock time is shown", { moTime: state.moTime });
   checks.ok(/^(off|on @ \d+(\.\d+)? s)$/.test(state.moLatch || ""), "motion: latch readout starts as off or a fired time", { moLatch: state.moLatch });
-  checks.ok(/wave .*twist .*breath .*hue .*pulse .*orbit .*latch .*blend/.test(state.moValues || ""), "motion: sampled clip values are shown", { moValues: state.moValues });
+  checks.ok(/wave .*twist .*breath .*hue .*pulse .*orbit .*fixed w .*lift .*latch .*blend/.test(state.moValues || ""), "motion: sampled clip and fixed-point values are shown", { moValues: state.moValues });
   checks.ok(state.moBlendVal === "Blend 0%", "motion: blend slider starts at 0%", { moBlendVal: state.moBlendVal });
   checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "motion: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
   checks.ok(metrics && metrics.distinctColors >= 28, "motion: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
   checks.ok(metrics && metrics.nonBackgroundFraction >= 0.08, "motion: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.08 });
   checks.ok(metrics && metrics.meanLuma > 10, "motion: canvas is not near black", { meanLuma: metrics && metrics.meanLuma, floor: 10 });
+}
+
+function assertTidePage(checks, state, metrics) {
+  checks.ok(state.hasWebgl, "tide: WebGL context exists on the live canvas", state.contextType || null);
+  checks.ok(state.status.includes("Tide ready"), "tide: page reports ready", { status: state.status });
+  checks.ok(/^(WebGL 2 native instancing|ANGLE instancing|fallback draw loop)/.test(state.tiPath || "") && /(WebGL|ANGLE|fallback)/.test(state.tiPath || ""), "tide: path text names the live path", { tiPath: state.tiPath });
+  const inst = (state.tiInst || "").match(/^(\d+) \/ 1801 inst$/);
+  checks.ok(!!inst && Number(inst[1]) >= 700 && Number(inst[1]) <= 1801, "tide: page reports an adaptive draw count inside the 1801-lantern field", { tiInst: state.tiInst });
+  const ms = (state.msText || "").match(/^(\d+(?:\.\d+)?) ms$/);
+  const fps = (state.fpsText || "").match(/^(\d+)$/);
+  checks.ok(!!ms && Number(ms[1]) > 0, "tide: frame time is a real measured number in ms", { msText: state.msText });
+  checks.ok(!!fps && Number(fps[1]) > 0, "tide: fps is a real measured number", { fpsText: state.fpsText });
+  checks.ok(/^(\d+(?:\.\d+)?) ms$/.test(state.tiCpu || ""), "tide: CPU pack and upload time is shown", { tiCpu: state.tiCpu });
+  checks.ok(/^(off|on @ \d+(\.\d+)? s)$/.test(state.tiLatch || ""), "tide: latch readout starts as off or a fired time", { tiLatch: state.tiLatch });
+  checks.ok(/^\d+(\.\d+)? s$/.test(state.tiTime || ""), "tide: clock time is shown", { tiTime: state.tiTime });
+  checks.ok(/blend .*fixed w .*radius .*spring .*latch/.test(state.tiValues || ""), "tide: crossfade, fixed-point, spring and latch values are shown", { tiValues: state.tiValues });
+  checks.ok((state.tideProof || "").startsWith("true|") && state.tideProof.includes("fixed_sampler_bounds") && state.tideProof.includes("prove stdlib/animproof.vel demos/tide.vel"), "tide: generated proof block names the running fixed sampler and its own prove capture", { proof: (state.tideProof || "").slice(0, 180) });
+  checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "tide: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
+  checks.ok(metrics && metrics.distinctColors >= 28, "tide: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
+  checks.ok(metrics && metrics.nonBackgroundFraction >= 0.08, "tide: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.08 });
+  checks.ok(metrics && metrics.meanLuma > 10, "tide: canvas is not near black", { meanLuma: metrics && metrics.meanLuma, floor: 10 });
 }
 
 function assertMotionMotion(checks, m) {
@@ -283,6 +306,7 @@ function selfTest() {
   assertAnimMotion(checks, { playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25, scrubTimeChanged: false, scrubValuesChanged: false, scrubDiff: 0, scrubPausedAfter: true });
   assertFixedStep(checks, { modeA: "frame delta", modeB: "frame delta", timeA: "1 s", timeB: "2 s", stateA: "playing", stateB: "playing", deltaA: 16, deltaB: 16, framesA: 10, framesB: 10, diff: { diffFraction: 0.4 } });
   assertMotionPage(checks, { hasWebgl: false, contextType: null, status: "not ready", moInst: "100 inst", moPath: "--", msText: "-- ms", fpsText: "--", moCpu: "--", moState: "stopped", moTime: "--", moLatch: "broken", moValues: "wave --", moBlendVal: "Blend --" }, blankMetrics);
+  assertTidePage(checks, { hasWebgl: false, contextType: null, status: "not ready", tiPath: "--", msText: "-- ms", fpsText: "--", tiCpu: "--", tiLatch: "broken", tiTime: "--", tiInst: "1 / 1801 inst", tiValues: "blend --", tideProof: "" }, blankMetrics);
   assertMotionMotion(checks, { playingDiff: 0, timeChanged: false, pausedTimeSame: false, pausedDiff: 0.3, scrubTimeChanged: false, scrubDiff: 0, latchOffAtOne: "on @ 2 s", latchOnAtLater: "off", latchStayed: false, latchDiff: 0, blendDiff: 0, blendEnd: "Blend 0%", valuesAtBlendEnd: "blend 0" });
   assertMotionBench(checks, { reps: 1, objects: 10, perObjectMs: 0, packedMs: 5 });
   assertMotionBench(checks, { reps: 24, objects: 10000, perObjectMs: 10, packedMs: 20 });
@@ -370,6 +394,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
       if (!(t.length > 0 && !/^Loading /.test(t))) return false;
       if (pagePath === "anim.html") return t.includes("Animation ready") && t.includes("clips grid.velanim and bloom.velanim loaded via fetch");
       if (pagePath === "motion.html") return t.includes("Motion ready") && t.includes("clips motion_a.velanim and motion_b.velanim loaded via fetch");
+      if (pagePath === "tide.html") return t.includes("Tide ready");
       return true;
     }, 30000);
     // Give the animation loop time to write real measured frame stats.
@@ -392,7 +417,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         }
       } catch (e) { contextType = "error: " + (e && e.message ? e.message : String(e)); }
       return {
-        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps") || text("mo-fps"),
+        status: text(statusId), msText: text(msId), fpsText: text("gf-fps") || text("gl-fps") || text("an-fps") || text("mo-fps") || text("ti-fps"),
         countText: text("gf-count"), pathText: text("gf-path"),
         texText: text("gf-tex"), objectsText: text("gf-objects"), pixelText: text("gf-pixel"),
         animInst: text("an-inst"), animPath: text("an-path"), animTime: text("an-time"),
@@ -400,6 +425,9 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         animMode: text("an-mode"), animEvent: text("an-event"),
         moInst: text("mo-inst"), moPath: text("mo-path"), moTime: text("mo-time"), moState: text("mo-state"),
         moValues: text("mo-values"), moLatch: text("mo-latch"), moCpu: text("mo-cpu"), moBlendVal: text("mo-blend-val"),
+        tiInst: text("ti-inst"), tiPath: text("ti-path"), tiTime: text("ti-time"),
+        tiValues: text("ti-values"), tiLatch: text("ti-latch"), tiCpu: text("ti-cpu"),
+        tideProof: (() => { const m = document.querySelector('[data-proof-block="tide"]'); return m ? m.getAttribute("data-proof-rendered") + "|" + (m.textContent || "") : ""; })(),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
         canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
@@ -419,6 +447,9 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     } else if (pagePath === "motion.html") {
       assertMotionPage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
+    } else if (pagePath === "tide.html") {
+      assertTidePage(checks, { ...state, status: statusText }, metrics);
+      checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
     } else {
       assertCubePage(checks, { ...state, status: statusText }, metrics);
       checks.ok(state.scrollWidth <= state.innerWidth + 1, "no horizontal overflow at viewport", { scrollWidth: state.scrollWidth, innerWidth: state.innerWidth });
@@ -427,7 +458,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
     const shotName = `${pagePath.replace(/\.html$/, "")}-${viewport.width}.png`;
     await page.screenshot({ path: join(outDir, shotName), fullPage: false });
     result.screenshots.push(shotName);
-    if (pagePath === "anim.html" || pagePath === "motion.html") {
+    if (pagePath === "anim.html" || pagePath === "motion.html" || pagePath === "tide.html") {
       // Canonical full-page screenshots are kept in the repo for review.
       // Full-page capture from the top shows the title, canvas and controls together.
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -1106,6 +1137,61 @@ async function motionTest(browser, base) {
   return out;
 }
 
+async function measureRafFps(page, windowMs) {
+  return await page.evaluate((windowMs) => new Promise((resolve) => {
+    const text = (id) => (document.getElementById(id)?.textContent || "").trim();
+    const times = [];
+    const start = performance.now();
+    function tick(ts) {
+      times.push(ts);
+      if (ts - start < windowMs) requestAnimationFrame(tick);
+      else {
+        const n = times.length - 1;
+        const avg = n > 0 ? (times[times.length - 1] - times[0]) / n : 0;
+        resolve({
+          frames: n,
+          avgMs: Math.round(avg * 100) / 100,
+          fps: avg > 0 ? Math.round((1000 / avg) * 10) / 10 : 0,
+          hudMs: text("mo-ms") || text("ti-ms"),
+          hudFps: text("mo-fps") || text("ti-fps"),
+          inst: text("mo-inst") || text("ti-inst"),
+          canvas: (() => { const c = document.getElementById("motion-canvas") || document.getElementById("tide-canvas"); return c ? [c.width, c.height, c.clientWidth, c.clientHeight] : null; })(),
+        });
+      }
+    }
+    requestAnimationFrame(tick);
+  }), windowMs);
+}
+
+async function fpsGuard(browser, base) {
+  const checks = new Checks("fps-guard");
+  const out = { status: "FAIL", checks: null, samples: {} };
+  try {
+    for (const [pagePath, statusId, ready] of [["motion.html", "mo-status", "Motion ready"], ["tide.html", "ti-status", "Tide ready"]]) {
+      for (const width of [1440, 390]) {
+        const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1 });
+        const page = await context.newPage();
+        await page.goto(base + "/" + pagePath, { waitUntil: "load", timeout: 45000 });
+        await waitForText(page, "#" + statusId, (t) => t.includes(ready), 30000);
+        await page.waitForTimeout(1800);
+        const sample = await measureRafFps(page, 2000);
+        const key = pagePath + "-" + width;
+        out.samples[key] = sample;
+        checks.ok(sample.frames >= 10, pagePath + ": real rAF sampling collected frames at " + width + "px", sample);
+        checks.ok(sample.fps >= 50, pagePath + " @ " + width + "px: real rAF average holds at least 50 fps", sample);
+        checks.ok(sample.avgMs <= 20.0, pagePath + " @ " + width + "px: real rAF average frame time stays within 20 ms", sample);
+        await context.close();
+      }
+    }
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  return out;
+}
+
 async function main() {
   const st = selfTest();
   report.selfTest = st;
@@ -1149,6 +1235,7 @@ async function main() {
       ["gl.html", "gl-ms", "gl-status", "#gl-canvas"],
       ["anim.html", "an-ms", "an-status", "#anim-canvas"],
       ["motion.html", "mo-ms", "mo-status", "#motion-canvas"],
+      ["tide.html", "ti-ms", "ti-status", "#tide-canvas"],
     ]) {
       report.pages[pagePath] = [];
       for (const vp of viewports) {
@@ -1190,6 +1277,13 @@ async function main() {
       const mm = report.motion.motion;
       console.log(`Motion diffs: playing ${(mm.playingDiff * 100).toFixed(2)}%, paused ${mm.pausedDiff}, scrub ${(mm.scrubDiff * 100).toFixed(2)}%, latch same-time ${(mm.latchDiff * 100).toFixed(2)}%, blend same-time ${(mm.blendDiff * 100).toFixed(2)}%; latch ${mm.latchOffAtOne} -> ${mm.latchOnAtLater} -> ${mm.latchLater}`);
     }
+    report.fpsGuard = await fpsGuard(browser, base);
+    console.log("FPS regression guard (real rAF avg over 2 s): " + report.fpsGuard.status);
+    if (report.fpsGuard.samples) for (const k of Object.keys(report.fpsGuard.samples)) { const v = report.fpsGuard.samples[k]; console.log(`  ${k}: ${v.avgMs.toFixed(2)} ms / ${v.fps} fps rAF (HUD ${v.hudMs}, ${v.hudFps} fps, ${v.inst}, canvas ${v.canvas ? v.canvas.slice(0,2).join("x") : "?"})`); }
+    if (report.fpsGuard.status !== "PASS") {
+      for (const c of report.fpsGuard.checks ? report.fpsGuard.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.fpsGuard.error) console.log("  ERROR: " + report.fpsGuard.error.split("\n")[0]);
+    }
     report.fixedStep = await fixedStepTest(browser, base);
     console.log("Fixed-step pixel identity: " + report.fixedStep.status + (report.fixedStep.diff ? ` (${report.fixedStep.diff.diffPixels} differing pixels, 30 ms x ${report.fixedStep.framesA} frames vs 50 ms x ${report.fixedStep.framesB} frames)` : ""));
     if (report.fixedStep.status !== "PASS") {
@@ -1197,7 +1291,7 @@ async function main() {
       if (report.fixedStep.error) console.log("  ERROR: " + report.fixedStep.error.split("\n")[0]);
     }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 8 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.fixedStep.status === "PASS";
+    const allPass = allPages.length === 10 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.fpsGuard.status === "PASS" && report.fixedStep.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

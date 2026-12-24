@@ -1,0 +1,226 @@
+# Chapter 44: Running fixed-point core, motion phone fix and Ember tide (v0.74.0)
+
+Status: implemented and tested in v0.74.0. Decisions: D-0147 (running
+fixed-point core), D-0148 (motion phone framerate fix and honest readout),
+D-0149 (Ember tide demo and release wiring).
+
+## 44.1 What was wrong
+
+Two defects and one proof gap were open after v0.74.0:
+
+1. `motion.html` was slow on the software renderer. On headless Chromium with
+   SwiftShader at 390 px the original page measured about 131.6 ms / 7.6 fps
+   with a settled HUD and 144.9 ms / 7 fps in the HUD at steady state (about
+   141.7 ms / 7.1 fps rAF at 1440 px, 148.8 ms in the HUD). The early harness
+   readout was lower because the old HUD smoothing (`cells[0] * 0.88 + delta *
+   0.12`) took seconds to converge, so it reported 59.9 ms / 17 fps at 1440 px
+   and 71.4 ms / 14 fps at 390 px after only 700 ms of warm-up. The readout was
+   underreporting the real frame time; that was a defect too.
+2. The v0.73 animation theorems were about Nat models (`anim_scalar_sample`,
+   `anim_blend_weight`, and so on), not about any function the running Float
+   timeline or demos called.
+3. There was no small shareable demo that showed proven animation as
+   something a person would open on a phone.
+
+## 44.2 What actually costs time per frame in motion.html
+
+Measurements used headless Chromium with SwiftShader on the same machine, at
+1440 px and 390 px, with `time::now_ms` around packing and upload and a
+separate `requestAnimationFrame` average over 2.5 s after settling.
+
+- **Packing and upload are not the cost.** Packing all 10,000 transforms and
+  doing one `gl_upload_floats` call measured about 0.6 ms CPU in the HUD.
+  Disabling the draw call with the full 10,000-instance pack measured 16.7 ms
+  / 60 fps (the rAF lock), so pack and upload fit under a 60 fps frame with
+  room to spare.
+- **Draw and rasterization dominate.** The cost grew with the number of drawn
+  instances and with screen coverage. Original octahedron shards at 10,000
+  instances were about 145 ms per frame; 2,400 original shards were about
+  54 ms; 1,000 original shards were about 21 ms. With billboard diamonds and a
+  smaller pixel budget, 1,000 instances measured about 20.5 ms and 2,000 about
+  26 ms at 390 px. The SwiftShader software rasterizer's cost per drawn
+  instance and pixel is the specific limit that cannot be beaten at 10,000
+  full-size shards on a software phone target.
+- **Resolution matters.** The CSS canvas is 326x300 at 390 px and 615x380 at
+  1440 px, so the backing store at DPR 1 is 97,800 and 233,700 pixels. Capping
+  the backing store to 30,000 pixels (`data-max-pixels="30000"` on the canvas,
+  read by `web_gl_resize` in `demos/velith.js`) cut frame time by roughly a
+  quarter in the billboard tests. On a real phone at DPR 3 this also stops
+  the buffer from growing to nine times the pixels.
+- **HUD work is small.** Throttling the wide readout rows to every sixth
+  frame while keeping the frame/fps readout live removed redundant DOM writes;
+  it was not the dominant cost.
+- **Antialiasing off did not help** in the tested prototype (noise, not a
+  clear gain), so antialiasing stays on.
+
+## 44.3 Motion changes and measured result
+
+`demos/motion.vel` keeps the 10,000-shard field layout, two runtime clips,
+Bezier camera, Catmull-Rom beacon, blend slider and one-shot latch, and
+changes the render path:
+
+- **Billboard diamond shards:** 4 vertices, 6 indices instead of 8 faces / 24
+  vertices / 24 indices. The camera basis is computed once per frame in
+  Velith and passed as `u_right` and `u_up`, so the vertex shader does not
+  normalize a basis per vertex. The fragment shader uses a diamond core and a
+  short rational tone map instead of the octahedron lighting and `pow` calls.
+- **Portrait field of view:** vertical FOV stays 0.80 at wide aspect; below
+  1.4 aspect it scales by `0.80 * 1.4 / aspect` so the field does not cover
+  the whole portrait canvas.
+- **Adaptive draw budget:** the 10,000-shard field and the 10,000-object
+  upload bench stay. The page draws `2,400` shards initially and cuts the
+  drawn count by 20% steps (floor `800`) when the measured frame time stays
+  above 16.8 ms for 8 frames; each cut resets the average. The HUD shows the
+  real drawn count as `drawn / 10000 inst`. This is the honest reduction
+  around the SwiftShader limit; it is not a claim that 10,000 full-size
+  shards run at 50 fps on software.
+- **Honest frame readout:** smoothing is `cells[0] * 0.72 + delta * 0.28` per
+  frame instead of `0.88/0.12`, so the HUD converges in a fraction of a
+  second instead of several seconds and no longer underreports during warm-up.
+  The HUD still reports the real smoothed frame delta; it is not a fixed
+  number.
+- **Pixel budget:** `docs/motion.html` sets `data-max-pixels="30000"` on the
+  canvas. `demos/velith.js` / `docs/velith.js` honor that attribute in
+  `web_gl_resize`.
+
+Measured after (headless Chromium + SwiftShader, `deviceScaleFactor: 1`, real
+rAF average over 2 s after 1.8 s settle; final full-harness run, see
+`tools/webgl-check.mjs` `fpsGuard` and `tools/webgl-out/report.json`):
+
+| page | width | before settled HUD / rAF | after rAF average | after drawn count | after canvas |
+| --- | --- | --- | --- | --- | --- |
+| motion.html | 390 px | 144.9 ms / 7 fps HUD, 131.6 ms / 7.6 fps rAF | **16.67 ms / 60.0 fps** | 800 / 10,000 | 181x166 |
+| motion.html | 1440 px | 148.8 ms / 7 fps HUD, 141.7 ms / 7.1 fps rAF | **16.67 ms / 60.0 fps** | 800 / 10,000 | 220x136 |
+
+The 390 px rAF result meets the at-least-50-fps requirement. On a faster GPU
+the adaptive loop stays closer to its 2,400 starting budget; on a slower or
+busier software run it can drop to the 800 floor. Frame times on this shared
+software VM vary between runs; the harness records the actual measured values
+in `tools/webgl-out/report.json` and saves screenshots at 1440 and 390 px.
+
+### Regression guard
+
+`tools/webgl-check.mjs` now runs `fpsGuard`: on `motion.html` and
+`tide.html`, at both 1440 and 390 px, it waits for the real page to be ready,
+settles for 1.8 s, then samples `requestAnimationFrame` timestamps for 2 s.
+Each sample must average **at least 50 fps and at most 20.0 ms**, and the
+report's overall PASS requires the guard to PASS. A future change that halves
+the framerate fails the harness instead of quietly passing a loose smoke
+check. The guard is an average over a real rAF window, so it measures the
+running page, not a synthetic loop.
+
+## 44.4 Running fixed-point core (closing the proof gap)
+
+v0.74 adds two real Velith functions to `stdlib/animproof.vel`:
+
+```velith
+fn fixed_scalar_num(lo: Int, span: Int, weight: Int, scale: Int) -> Int {
+    return lo * scale + span * weight
+}
+
+fn fixed_weight(raw: Int, scale: Int) -> Int {
+    if raw < 0 { return 0 }
+    if raw > scale { return scale }
+    return raw
+}
+```
+
+`stdlib/timeline.vel` wraps them in the real functions that demos call:
+
+- `tl::fixed_blend_weight(raw, scale)` calls `ap::fixed_weight(raw, scale)`.
+- `tl::fixed_scalar_sample(lo, span, weight, scale)` returns
+  `float(ap::fixed_scalar_num(lo, span, weight, scale)) / float(scale)` (or
+  `float(lo)` for non-positive scale).
+
+`demos/motion.vel` uses these to compute a visible camera lift (`fixed_w`,
+`fixed_lift` in its HUD) and `demos/tide.vel` uses them for the visible camera
+radius `16..21` and lift. There is no separate proof-only model for these
+values: the same compiled Velith functions run in the Wasm page and are
+called by the demo packing code.
+
+Five new theorems are checked by the existing kernel with no new proof rule:
+
+- `fixed_scalar_lower_bound` about `fixed_scalar_num`: with
+  `scale = weight + slack`, `lo * scale <= lo * scale + span * weight`.
+- `fixed_scalar_upper_bound` about `fixed_scalar_num`: with the same
+  substitution, `lo * scale + span * weight <= lo * scale + span * scale`.
+- `fixed_scalar_concrete` about `fixed_scalar_num`: lo=3, span=5, weight=2,
+  scale=10 gives 40 inside 30..80.
+- `fixed_weight_within_range` about `fixed_weight`: `min(raw, scale)` stays
+  inside `0..scale` (Nat model of the clamp).
+- `fixed_weight_concrete` about `fixed_weight`: 0, 2, 6 and 9 clamp to 0, 2,
+  6, 6 at scale 6.
+
+`stdlib/animproof.vel` now checks **28 theorems, 203 steps**; the combined run
+with the maths library and example checks **49 theorems, 394 steps**; the
+animation library + example capture checks **31 theorems, 214 steps**.
+`stdlib/animproof.explain.txt` has 309 claims for 28 theorems;
+`examples/animproof.explain.txt` has 26 claims for 3 theorems.
+
+### What is proven about running code, and what is only tested
+
+Proven for the running fixed-point integer core (Nat inputs, no Int overflow,
+`weight <= scale` represented by `scale = weight + slack`):
+
+- the integer numerator `lo * scale + span * weight` is at least `lo * scale`
+  and at most `lo * scale + span * scale`;
+- the Nat-model clamp stays inside `0..scale`;
+- concrete sample and clamp cases.
+
+Only tested, not proved:
+
+- Float conversion and division rounding in `tl::fixed_scalar_sample`: the C
+  and Wasm bridge in `compiler/tests/v074.test.ts` checks 300 random samples
+  with a 1e-6 tolerance against `float(core) / float(scale)`;
+- negative raw weights clamped to 0, raw weights above scale, and non-positive
+  `scale` in the Float wrapper;
+- any `Int` overflow (Int is fixed-width in compiled code; the proof universe
+  is Nat without overflow);
+- the compiled Float timeline functions (`clock_advance`, `spring`,
+  `blend_samples`, latch scans), WebGL pixels, loop seams after crossfades,
+  arbitrary fractional delta splits, and real hardware GPU speed;
+- the kernel itself and compiler/runtime (trusted base), and proof blocks do
+  not change code generation.
+
+## 44.5 Ember tide demo
+
+`demos/tide.vel` compiles to `docs/demos/tide.wasm` and runs on
+`docs/tide.html`. It is built entirely in Velith and has:
+
+- up to 1,801 instances (1 beacon moon + 1,800 lanterns) rendered as billboard
+  diamonds with one packed upload and one instanced draw; the adaptive budget
+  starts at 1,401 and cuts in 20% steps down to floor 700 when the measured
+  frame time stays above 16.8 ms;
+- a 38,000-pixel backing-store budget (`data-max-pixels="38000"`) and the
+  same portrait FOV fix;
+- a spring rise cascade per lantern (`tl::spring` with a seed delay), a curved
+  camera orbit around the field, a dusk/dawn crossfade via
+  `tl::blend_scene(dusk, dawn, lt, blend)`, and a latch that ignites the
+  beacon once at 2.4 s via `tl::latch_update_loop` and stays on until Reset;
+- a visible fixed-point camera radius `tl::fixed_scalar_sample(16, 5, w, 1000)`
+  and lift from the running proved integer core;
+- its page carries a generated "What is proven here" block
+  (`data-proof-block="tide"`) from `docs/proof-data.js`, including the
+  `fixed_sampler_bounds` promise and a real `node compiler/src/cli.ts prove
+  stdlib/animproof.vel demos/tide.vel` terminal capture, plus an honest frame
+  readout and drawn count.
+
+Measured on the same headless Chromium + SwiftShader setup (final harness):
+at 390 px, `tide.html` runs at **16.67 ms / 60 fps rAF** drawing 1,401 /
+1,801 instances at a 203x187 backing store; at 1440 px it runs at **16.67 ms
+/ 60 fps rAF** drawing 897 / 1,801 at 248x153. Screenshots are saved as
+`tools/screenshots/tide-1440.png` and `tools/screenshots/tide-390.png`.
+
+## 44.6 Honest limits after v0.74
+
+- Motion and tide run at 50+ fps on SwiftShader by drawing fewer instances
+  (and fewer pixels) than the full field layout; the full 10,000-shard budget
+  is not claimed to run at 50 fps on a software renderer.
+- The fixed-point proofs are over Nat integers without overflow; Float
+  conversion, division rounding, negative inputs, WebGL pixels, loop seams
+  and real GPU speed are tested only or unmeasured.
+- `fpsGuard` measures a real rAF average on one software VM; results vary
+  with machine load and are not a hardware phone benchmark.
+- The harness checks the WebGL 2 instancing path; the fallback uniform loop is
+  implemented but not exercised on the real pages.
+- The proof kernel remains trusted and unchanged (2347 formatted lines).

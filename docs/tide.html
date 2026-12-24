@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ember tide · Velith</title>
+  <meta name="description" content="Ember tide: a field of glowing lanterns rising on a spring cascade over a dark sea, with a curved camera orbit, a latch that ignites once, dusk-to-dawn crossfade and a proven fixed-point sampler. Built entirely in Velith.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("velith-theme"); } catch (e) {}
+      var mode = t === "light" ? "light" : "dark";
+      var el = document.documentElement;
+      el.setAttribute("data-theme", mode);
+      el.setAttribute("data-color-mode", mode);
+      el.setAttribute("data-dark-theme", "dark");
+      el.setAttribute("data-light-theme", "light");
+      el.style.colorScheme = mode;
+    })();
+  </script>
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the demo</a>
+
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>ember tide</small>
+    </a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="motion.html">Spiral motion</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="anim.html">Timeline animation</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+        <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="rail" aria-label="Ember tide controls">
+      <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">2</span></div>
+      <nav class="NavList" aria-label="Ember tide controls"><ul class="ActionListWrap">
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="ti-play" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="ti-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Reset</span></button></li>
+      </ul></nav>
+      <div class="rail-foot">
+        Watch the lantern tide rise, the camera orbit and the beacon latch ignite once at 2.4 s. Reset rewinds the clock and clears the latch.<br>
+        <a href="motion.html">Spiral motion (v0.74)</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">Demos</a><br>
+        <a href="built.html">Built with Velith</a> · <a href="https://github.com/opencodepers/velith">GitHub</a>
+      </div>
+    </aside>
+
+    <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Ember tide.</li></ol></nav>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.74</p>
+      <h1 class="display">A tide of lanterns, <em>on a proven clock.</em></h1>
+      <p class="lead">This page runs <code>tide.wasm</code>, built entirely in Velith from <code>demos/tide.vel</code>. A spiral field of up to 1,800 glowing billboard lanterns rises in a spring cascade over a dark sea. The camera orbits on a curved path whose radius comes from the running fixed-point sampler in <code>std::timeline</code>, two timeline scenes crossfade dusk into dawn, and a stateful latch ignites the beacon once at 2.4 s and keeps it lit. The adaptive draw budget starts at 1,401 instances and cuts work in 20% steps when the measured frame time leaves the 50 fps budget.</p>
+      <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel">tide.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/timeline.vel">stdlib/timeline.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/animproof.vel">stdlib/animproof.vel</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
+
+      <div class="tool-grid app-layout">
+        <section class="tool-card Box" aria-labelledby="ti-title">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="ti-title">Lantern tide on a curved camera orbit</span>
+            <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm · v0.74</span>
+          </div>
+          <div class="gl-stage anim-stage">
+            <canvas id="tide-canvas" data-max-pixels="38000" aria-label="Ember tide: glowing lanterns rising in a spiral over a dark sea, with a beacon moon, drawn by Velith through WebGL"></canvas>
+            <div class="gl-hud" aria-live="off">
+              <span>frame <b id="ti-ms">-- ms</b></span>
+              <span><b id="ti-fps">-- fps</b></span>
+              <span>cpu <b id="ti-cpu">-- ms</b></span>
+              <span>t <b id="ti-time">0 s</b></span>
+              <span><b id="ti-inst">1401 / 1801 inst</b></span>
+              <span><b id="ti-path">--</b></span>
+              <span>latch <b id="ti-latch">off</b></span>
+            </div>
+          </div>
+          <div class="anim-controls">
+            <span class="app-meta" id="ti-values" aria-live="off">blend -- · fixed w -- · radius -- · spring -- · latch --</span>
+            <span class="app-meta">Spring cascade, curved camera orbit, crossfade and latch are computed in Velith every frame. The frame time and CPU time are measured from real clocks, not fixed numbers.</span>
+          </div>
+          <p id="ti-status" class="label app-meta" aria-live="polite">Loading tide.wasm...</p>
+          <p class="app-hint"><b>Share it:</b> open this page on a phone. The canvas keeps a 38,000-pixel backing-store budget and an adaptive instance budget so the tide stays smooth at 390 px; the HUD shows the exact drawn count, frame time and fps. The <b>latch</b> fires once at 2.4 s and stays on; <b>Reset</b> rewinds it. The camera radius 16..21 is sampled by the proved fixed-point core <code>fixed_scalar_num</code>, not by a Float model.</p>
+        </section>
+
+        <aside class="tool-card Box app-side" aria-labelledby="ti-how">
+          <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+            <span class="label Label Label--secondary" id="ti-how">What runs where</span>
+            <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
+          </div>
+          <ul class="app-notes">
+            <li><b>Velith computes:</b> the lantern beds, billboard geometry, shaders, camera orbit, spring rise, dusk/dawn crossfade, event latch, fixed-point sampler, every packed instance and draw call, UI events and the readout. <code>std::timeline</code>, <code>std::mat4</code>, <code>std::animproof</code> and <code>std::math</code> are pure Velith and also run on the native backend.</li>
+            <li><b>Camera moves:</b> the eye orbits on a curved path around the lantern bed; the orbit radius is <code>tl::fixed_scalar_sample(16, 5, w, 1000)</code>, with <code>w = tl::fixed_blend_weight(raw, 1000)</code> from the real proved core. A small lift term also raises the lanterns.</li>
+            <li><b>Springs:</b> every lantern rises with <code>tl::spring</code> at a delay seeded by its position, so the field blooms in a cascade with a slight overshoot before settling.</li>
+            <li><b>Latch fires once:</b> <code>tl::latch_update_loop</code> watches the <code>ignite</code> event at 2.4 s. The latch records <code>fired_at</code> and stays on across later frames and loop wraps; the shader turns the beacon warm and the pages brighten. <code>Reset</code> clears it.</li>
+            <li><b>Crossfade:</b> <code>tl::blend_scene(dusk, dawn, lt, blend)</code> blends palette, light and scalar tracks while the clock loops every 10 s; the clear colour and every lantern colour follow the blended palette.</li>
+            <li><b>Adaptive phone budget:</b> one 4-vertex billboard geometry, one packed upload and one instanced draw per frame. The draw count starts at 1,401 of 1,801 and falls in 20% steps when the honest measured frame time stays over 16.8 ms; the HUD always shows the real drawn count.</li>
+          </ul>
+          <p class="app-hint"><b>What only a real browser can check:</b> shader compilation, rendered pixels, real frame rate, layout at 390 px and real input events. <code>tools/webgl-check.mjs</code> loads this page in headless Chromium with SwiftShader (software rendering), compares paused frames, scrubs and resets, and checks layout at 1440 and 390 px. Software frame times on one machine are not hardware GPU speed.</p>
+        </aside>
+      </div>
+
+      <section class="tool-card Box gl-code" aria-labelledby="ti-api-title">
+        <div class="tool-head Subhead d-flex items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ti-api-title">How the tide scene is built in v0.74</span>
+          <span class="meta Text text-small color-fg-muted">fixed-point · spring · crossfade · latch · billboard · adaptive budget</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>Real sampler:</b> <code>tl::fixed_blend_weight(raw, 1000)</code> calls <code>ap::fixed_weight</code> in <code>stdlib/animproof.vel</code>; <code>tl::fixed_scalar_sample(lo, span, w, 1000)</code> calls <code>ap::fixed_scalar_num</code>. The camera radius and lantern lift are computed from those values and are visible in the scene and HUD.</li>
+          <li><b>Proven integer core:</b> the theorems <code>fixed_scalar_lower_bound</code>, <code>fixed_scalar_upper_bound</code>, <code>fixed_scalar_concrete</code>, <code>fixed_weight_within_range</code> and <code>fixed_weight_concrete</code> are checked by the existing kernel over Nat inputs for the exact arithmetic in those two functions. Negative inputs, Int overflow and Float conversion/division rounding are tested, not proved.</li>
+          <li><b>Spring cascade:</b> <code>tl::spring(clamp((t - seed * 1.1) / 1.6, 0, 1.25))</code> scales each lantern's height and size; the first lanterns appear at t = 0 and later ones bloom after their delay.</li>
+          <li><b>Crossfade and latch:</b> <code>tl::blend_scene(dusk, dawn, lt, blend)</code> gives the nine-float palette and light; <code>tl::event_strength(events, lt, 0.5)</code> adds the 2.4 s ignite flash; <code>tl::latch_update_loop</code> keeps the latch on until reset.</li>
+          <li><b>Adaptive draw budget:</b> the page sets <code>data-max-pixels="38000"</code> on the canvas, and <code>demos/velith.js</code> caps the backing store to that pixel budget. The Wasm loop measures real frame deltas, cuts the drawn instance count in 20% steps when the average stays above 16.8 ms, and reports the honest drawn count and frame time.</li>
+        </ul>
+        <pre class="code-block"><code>import std::timeline as tl
+// Running fixed-point core: proven integer bounds, used for the visible camera.
+let raw_w = int(math::round((math::sin(tc * 0.45) * 0.5 + 0.5) * 1150.0))
+let fixed_w = tl::fixed_blend_weight(raw_w, 1000)
+let cam_r = tl::fixed_scalar_sample(16, 5, fixed_w, 1000)
+let fixed_lift = tl::fixed_scalar_sample(0, 10, fixed_w, 1000)
+// Spring rise, crossfade and one-shot latch over the 10 s loop.
+let spr = tl::spring(clamp((tc - seed * 1.1) / 1.6, 0.0, 1.25))
+let sample = tl::blend_scene(dusk, dawn, lt, blend)
+latch = tl::latch_update_loop(latch, events, prev_t, t, true, 10.0)
+// One packed list and one instanced draw for the adaptive lantern count.
+web::gl_upload_floats(ctx, res[5], packed)
+web::gl_draw_indexed_instanced(ctx, res[4], 6, draw_counts[0])</code></pre>
+        <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the demo itself is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
+      </section>
+
+      <section class="tool-card Box" id="tide-proof" aria-labelledby="ti-proof-title">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="ti-proof-title">What is proven here</span>
+          <span class="meta Text text-small color-fg-muted">machine-checked promises · proven vs only tested · generated from velith prove</span>
+        </div>
+        <div data-proof-block="tide" class="proof-block">
+          <p class="app-hint">Loading proof data from docs/proof-data.js...</p>
+          <noscript>This block is generated from velith prove output; enable JavaScript or run node compiler/src/cli.ts prove stdlib/animproof.vel demos/tide.vel with the repo.</noscript>
+        </div>
+      </section>
+
+      <footer class="foot d-flex flex-items-center flex-justify-between">
+        <span>velith ember tide · prose that runs</span>
+        <span><a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="glfield.html">Instanced field</a> · <a href="gl.html">Lit cube</a> · <a href="flow.html">Flow field</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="proof-data.js"></script>
+  <script src="proof-render.js"></script>
+  <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var status = document.getElementById("ti-status");
+      var initial = status.textContent;
+      function fail(kind) {
+        status.textContent = kind === "load" ? "The ember tide demo did not load. Reload the page to try again." : "The ember tide demo stopped. Reload the page to try again.";
+        status.setAttribute("data-state", "error");
+      }
+      fetch("demos/tide.wasm")
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          var program = Velith.instantiate(bytes, null, { document: document });
+          program.run("main");
+          if (status.textContent === initial) status.textContent = "tide.wasm running · tide loop started by Velith";
+        })
+        .catch(function () { fail("load"); });
+    })();
+  </script>
+</body>
+</html>

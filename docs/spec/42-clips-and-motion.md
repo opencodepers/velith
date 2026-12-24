@@ -1,4 +1,4 @@
-# 42. Clip files, crossfades, event latches, packed uploads and motion (v0.73.0)
+# 42. Clip files, crossfades, event latches, packed uploads and motion (v0.74.0)
 
 This chapter documents the v0.72 additions: the `velanim 1` text clip format
 and its `std::clip` parser/writer, scene crossfades and stateful event latches
@@ -198,7 +198,7 @@ Decisions D-0139 (clip format), D-0140 (scene crossfades and event latches),
 D-0141 (packed per-instance upload) and D-0142 (motion page and harness) record
 the v0.72 choices.
 
-## 42.8 Final v0.73.0 measured run
+## 42.8 Final v0.74.0 measured run
 
 Values below come from the final `node tools/webgl-check.mjs` run in headless
 Chromium with SwiftShader software rendering on one shared VM, and from
@@ -260,3 +260,24 @@ Final run values (2026-12-24, headless Chromium + SwiftShader, one VM):
   full-page screenshots; there is no automatic per-element overlap detector.
 - Automated browser checks need Chromium system libraries outside the repo;
   other environments print SKIP instead of a silent pass.
+
+## 42.13 v0.74 motion phone fix and honest numbers
+
+The v0.72 motion page was about 145 ms per frame on SwiftShader at both 1440
+and 390 px in steady state (the first 700 ms HUD read 59.9 ms / 17 fps and
+71.4 ms / 14 fps because the old 0.88/0.12 smoothing had not converged).
+v0.74 replaces the 24-vertex octahedron with a 4-vertex, 6-index billboard
+diamond using a per-frame `u_right`/`u_up` camera basis, simplifies the
+fragment shader, scales vertical FOV for portrait, caps the canvas backing
+store with `data-max-pixels="30000"` in `web_gl_resize`, cuts the drawn count
+in 20% adaptive steps from 2,400 to a floor of 800 when the smoothed frame
+time stays above 16.8 ms, and speeds HUD convergence with 0.72/0.28
+smoothing. The field layout and upload bench remain 10,000 shards/objects; the
+HUD shows the real drawn count (`drawn / 10000 inst`). Measured after on
+headless Chromium + SwiftShader: 390 px 16.67 ms / 60 fps rAF (800 drawn,
+181x166 buffer), 1440 px 16.67 ms / 60 fps rAF (800 drawn, 220x136 buffer).
+`tools/webgl-check.mjs` `fpsGuard` requires a real rAF average of at least 50
+fps and at most 20 ms at both widths for motion and tide. The cost findings
+(pack and upload about 0.6 ms; draw/raster dominates; SwiftShader per-instance
+and fill cost is the unbeatable limit at 10,000 full-size shards) and all
+honest limits are in chapter 44.

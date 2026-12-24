@@ -6,12 +6,12 @@ window.VELITH_PROOF_DATA = {
   "kernel": "stdlib/proof.vel",
   "kernelLines": 2347,
   "totals": {
-    "theorems": 44,
-    "steps": 360
+    "theorems": 49,
+    "steps": 394
   },
   "animation": {
-    "theorems": 26,
-    "steps": 180
+    "theorems": 31,
+    "steps": 214
   },
   "files": [
     {
@@ -21,8 +21,8 @@ window.VELITH_PROOF_DATA = {
     },
     {
       "file": "stdlib/animproof.vel",
-      "theorems": 23,
-      "steps": 169
+      "theorems": 28,
+      "steps": 203
     },
     {
       "file": "demos/mathx.vel",
@@ -152,162 +152,197 @@ window.VELITH_PROOF_DATA = {
       "name": "anim_add_zero_right",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 76,
+      "line": 97,
       "steps": 5
     },
     {
       "name": "anim_add_succ_right",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 88,
+      "line": 109,
       "steps": 8
     },
     {
       "name": "anim_add_comm",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 107,
+      "line": 128,
       "steps": 13
     },
     {
       "name": "anim_add_assoc",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 131,
+      "line": 152,
       "steps": 9
     },
     {
       "name": "anim_mul_distrib",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 153,
+      "line": 174,
       "steps": 35
     },
     {
       "name": "clock_never_backwards",
       "about": "anim_clock_step",
       "file": "stdlib/animproof.vel",
-      "line": 202,
+      "line": 223,
       "steps": 7
     },
     {
       "name": "clock_fixed_within_duration",
       "about": "anim_fixed_time",
       "file": "stdlib/animproof.vel",
-      "line": 222,
+      "line": 243,
       "steps": 9
     },
     {
       "name": "clock_fixed_concrete",
       "about": "anim_fixed_time",
       "file": "stdlib/animproof.vel",
-      "line": 244,
+      "line": 265,
       "steps": 5
     },
     {
       "name": "scalar_lower_bound",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 255,
+      "line": 276,
       "steps": 3
     },
     {
       "name": "scalar_upper_bound",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 269,
+      "line": 290,
       "steps": 14
     },
     {
       "name": "scalar_concrete",
       "about": "anim_scalar_sample",
       "file": "stdlib/animproof.vel",
-      "line": 293,
+      "line": 314,
       "steps": 5
     },
     {
       "name": "spring_lands_on_key",
       "about": "anim_spring_sample",
       "file": "stdlib/animproof.vel",
-      "line": 304,
+      "line": 325,
       "steps": 2
     },
     {
       "name": "spring_concrete_end",
       "about": "anim_spring_sample",
       "file": "stdlib/animproof.vel",
-      "line": 316,
+      "line": 337,
       "steps": 1
     },
     {
       "name": "min_le_right",
       "about": "anim_blend_weight",
       "file": "stdlib/animproof.vel",
-      "line": 322,
+      "line": 343,
       "steps": 9
     },
     {
       "name": "blend_weight_within_range",
       "about": "anim_blend_weight",
       "file": "stdlib/animproof.vel",
-      "line": 344,
+      "line": 365,
       "steps": 5
     },
     {
       "name": "blend_weight_concrete",
       "about": "anim_blend_weight",
       "file": "stdlib/animproof.vel",
-      "line": 357,
+      "line": 378,
       "steps": 7
     },
     {
       "name": "latch_stays_on",
       "about": "anim_latch_state",
       "file": "stdlib/animproof.vel",
-      "line": 369,
+      "line": 390,
       "steps": 2
     },
     {
       "name": "latch_state_cases",
       "about": "anim_latch_state",
       "file": "stdlib/animproof.vel",
-      "line": 378,
+      "line": 399,
       "steps": 7
     },
     {
       "name": "latch_fires_at_most_once",
       "about": "anim_latch_fires",
       "file": "stdlib/animproof.vel",
-      "line": 390,
+      "line": 411,
       "steps": 2
     },
     {
       "name": "latch_fires_concrete",
       "about": "anim_latch_fires",
       "file": "stdlib/animproof.vel",
-      "line": 400,
+      "line": 421,
       "steps": 5
     },
     {
       "name": "samples_split_concrete",
       "about": "anim_fixed_split_count",
       "file": "stdlib/animproof.vel",
-      "line": 411,
+      "line": 432,
       "steps": 9
     },
     {
       "name": "samples_split_order",
       "about": "anim_fixed_count",
       "file": "stdlib/animproof.vel",
-      "line": 426,
+      "line": 447,
       "steps": 3
     },
     {
       "name": "samples_split_grouping",
       "about": "anim_fixed_count",
       "file": "stdlib/animproof.vel",
-      "line": 437,
+      "line": 458,
       "steps": 4
+    },
+    {
+      "name": "fixed_scalar_lower_bound",
+      "about": "fixed_scalar_num",
+      "file": "stdlib/animproof.vel",
+      "line": 472,
+      "steps": 3
+    },
+    {
+      "name": "fixed_scalar_upper_bound",
+      "about": "fixed_scalar_num",
+      "file": "stdlib/animproof.vel",
+      "line": 485,
+      "steps": 14
+    },
+    {
+      "name": "fixed_scalar_concrete",
+      "about": "fixed_scalar_num",
+      "file": "stdlib/animproof.vel",
+      "line": 509,
+      "steps": 5
+    },
+    {
+      "name": "fixed_weight_within_range",
+      "about": "fixed_weight",
+      "file": "stdlib/animproof.vel",
+      "line": 519,
+      "steps": 5
+    },
+    {
+      "name": "fixed_weight_concrete",
+      "about": "fixed_weight",
+      "file": "stdlib/animproof.vel",
+      "line": 532,
+      "steps": 7
     },
     {
       "name": "leq_n_add",
@@ -353,7 +388,8 @@ window.VELITH_PROOF_DATA = {
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 7,
       "theorems": [
@@ -361,7 +397,7 @@ window.VELITH_PROOF_DATA = {
           "name": "clock_never_backwards",
           "about": "anim_clock_step",
           "file": "stdlib/animproof.vel",
-          "line": 202,
+          "line": 223,
           "steps": 7
         }
       ]
@@ -373,7 +409,8 @@ window.VELITH_PROOF_DATA = {
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 14,
       "theorems": [
@@ -381,14 +418,14 @@ window.VELITH_PROOF_DATA = {
           "name": "clock_fixed_within_duration",
           "about": "anim_fixed_time",
           "file": "stdlib/animproof.vel",
-          "line": 222,
+          "line": 243,
           "steps": 9
         },
         {
           "name": "clock_fixed_concrete",
           "about": "anim_fixed_time",
           "file": "stdlib/animproof.vel",
-          "line": 244,
+          "line": 265,
           "steps": 5
         }
       ]
@@ -396,11 +433,12 @@ window.VELITH_PROOF_DATA = {
     {
       "id": "scalar_bounds",
       "label": "Sampled scalar stays inside the min and max of its key values for non-overshooting easings",
-      "scope": "Scaled integer sample model; range check is scale = weight + slack, so 0 <= weight <= scale. Float key sampling is only tested.",
+      "scope": "Nat model of the scaled integer sample: range check is scale = weight + slack, so 0 <= weight <= scale. The running fixed-point integer core is covered by fixed_sampler_bounds; Float key sampling is only tested.",
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 22,
       "theorems": [
@@ -408,22 +446,70 @@ window.VELITH_PROOF_DATA = {
           "name": "scalar_lower_bound",
           "about": "anim_scalar_sample",
           "file": "stdlib/animproof.vel",
-          "line": 255,
+          "line": 276,
           "steps": 3
         },
         {
           "name": "scalar_upper_bound",
           "about": "anim_scalar_sample",
           "file": "stdlib/animproof.vel",
-          "line": 269,
+          "line": 290,
           "steps": 14
         },
         {
           "name": "scalar_concrete",
           "about": "anim_scalar_sample",
           "file": "stdlib/animproof.vel",
-          "line": 293,
+          "line": 314,
           "steps": 5
+        }
+      ]
+    },
+    {
+      "id": "fixed_sampler_bounds",
+      "label": "The running fixed-point sampler stays inside its key bounds and clamps weight in range",
+      "scope": "Running integer core fixed_scalar_num and fixed_weight in stdlib/animproof.vel, called by std::timeline fixed_scalar_sample and fixed_blend_weight and used by motion.vel and tide.vel for the visible camera lift and camera radius. Proven for Nat inputs with weight <= scale (scale = weight + slack) and clamp 0..scale; negative inputs, Int overflow and Float conversion/division rounding are only tested.",
+      "status": "proven",
+      "applies": [
+        "motion",
+        "tide"
+      ],
+      "steps": 34,
+      "theorems": [
+        {
+          "name": "fixed_scalar_lower_bound",
+          "about": "fixed_scalar_num",
+          "file": "stdlib/animproof.vel",
+          "line": 472,
+          "steps": 3
+        },
+        {
+          "name": "fixed_scalar_upper_bound",
+          "about": "fixed_scalar_num",
+          "file": "stdlib/animproof.vel",
+          "line": 485,
+          "steps": 14
+        },
+        {
+          "name": "fixed_scalar_concrete",
+          "about": "fixed_scalar_num",
+          "file": "stdlib/animproof.vel",
+          "line": 509,
+          "steps": 5
+        },
+        {
+          "name": "fixed_weight_within_range",
+          "about": "fixed_weight",
+          "file": "stdlib/animproof.vel",
+          "line": 519,
+          "steps": 5
+        },
+        {
+          "name": "fixed_weight_concrete",
+          "about": "fixed_weight",
+          "file": "stdlib/animproof.vel",
+          "line": 532,
+          "steps": 7
         }
       ]
     },
@@ -434,7 +520,8 @@ window.VELITH_PROOF_DATA = {
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 3,
       "theorems": [
@@ -442,14 +529,14 @@ window.VELITH_PROOF_DATA = {
           "name": "spring_lands_on_key",
           "about": "anim_spring_sample",
           "file": "stdlib/animproof.vel",
-          "line": 304,
+          "line": 325,
           "steps": 2
         },
         {
           "name": "spring_concrete_end",
           "about": "anim_spring_sample",
           "file": "stdlib/animproof.vel",
-          "line": 316,
+          "line": 337,
           "steps": 1
         }
       ]
@@ -461,7 +548,8 @@ window.VELITH_PROOF_DATA = {
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 21,
       "theorems": [
@@ -469,21 +557,21 @@ window.VELITH_PROOF_DATA = {
           "name": "min_le_right",
           "about": "anim_blend_weight",
           "file": "stdlib/animproof.vel",
-          "line": 322,
+          "line": 343,
           "steps": 9
         },
         {
           "name": "blend_weight_within_range",
           "about": "anim_blend_weight",
           "file": "stdlib/animproof.vel",
-          "line": 344,
+          "line": 365,
           "steps": 5
         },
         {
           "name": "blend_weight_concrete",
           "about": "anim_blend_weight",
           "file": "stdlib/animproof.vel",
-          "line": 357,
+          "line": 378,
           "steps": 7
         }
       ]
@@ -495,7 +583,8 @@ window.VELITH_PROOF_DATA = {
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 16,
       "theorems": [
@@ -503,28 +592,28 @@ window.VELITH_PROOF_DATA = {
           "name": "latch_stays_on",
           "about": "anim_latch_state",
           "file": "stdlib/animproof.vel",
-          "line": 369,
+          "line": 390,
           "steps": 2
         },
         {
           "name": "latch_state_cases",
           "about": "anim_latch_state",
           "file": "stdlib/animproof.vel",
-          "line": 378,
+          "line": 399,
           "steps": 7
         },
         {
           "name": "latch_fires_at_most_once",
           "about": "anim_latch_fires",
           "file": "stdlib/animproof.vel",
-          "line": 390,
+          "line": 411,
           "steps": 2
         },
         {
           "name": "latch_fires_concrete",
           "about": "anim_latch_fires",
           "file": "stdlib/animproof.vel",
-          "line": 400,
+          "line": 421,
           "steps": 5
         }
       ]
@@ -536,7 +625,8 @@ window.VELITH_PROOF_DATA = {
       "status": "proven",
       "applies": [
         "motion",
-        "anim"
+        "anim",
+        "tide"
       ],
       "steps": 16,
       "theorems": [
@@ -544,21 +634,21 @@ window.VELITH_PROOF_DATA = {
           "name": "samples_split_concrete",
           "about": "anim_fixed_split_count",
           "file": "stdlib/animproof.vel",
-          "line": 411,
+          "line": 432,
           "steps": 9
         },
         {
           "name": "samples_split_order",
           "about": "anim_fixed_count",
           "file": "stdlib/animproof.vel",
-          "line": 426,
+          "line": 447,
           "steps": 3
         },
         {
           "name": "samples_split_grouping",
           "about": "anim_fixed_count",
           "file": "stdlib/animproof.vel",
-          "line": 437,
+          "line": 458,
           "steps": 4
         }
       ]
@@ -566,53 +656,93 @@ window.VELITH_PROOF_DATA = {
   ],
   "testedOnly": [
     {
-      "text": "The compiled Float timeline functions (clock_advance, fixed_clock_advance, sample_scalar_keys, spring, blend_samples, latch_update_event, latch_update_loop) are compared with reference models on 300 random samples on C and Wasm.",
-      "source": "compiler/tests/v073.test.ts"
+      "text": "The compiled Float timeline functions (clock_advance, fixed_clock_advance, sample_scalar_keys, spring, blend_samples, latch_update_event, latch_update_loop) and the running fixed-point wrappers fixed_scalar_sample / fixed_blend_weight are compared with reference models on 300 random samples on C and Wasm.",
+      "source": "compiler/tests/v074.test.ts"
     },
     {
-      "text": "General arbitrary fractional delta splits at every step size; the proofs cover whole-step counts plus the five concrete fractional splits listed above.",
-      "source": "compiler/tests/v073.test.ts"
+      "text": "Float division rounding and conversion in fixed_scalar_sample, negative raw weights clamped to 0, and Int overflow in fixed_scalar_num; the kernel proofs cover Nat inputs with weight <= scale only.",
+      "source": "compiler/tests/v074.test.ts"
     },
     {
       "text": "WebGL rendering and real-browser checks for blend, latch, fixed-step pixels and frame timing in headless Chromium with SwiftShader.",
       "source": "tools/webgl-check.mjs"
     },
     {
-      "text": "Int overflow, negative Int inputs and Float rounding are outside the Nat proof universe.",
+      "text": "WebGL pixels, loop seams after crossfades, arbitrary fractional delta splits and real hardware GPU speed are only tested or unmeasured; Int overflow, negative Int inputs and Float rounding are outside the Nat proof universe.",
       "source": "docs/spec/38-proofs.md"
     }
   ],
   "capture": {
     "command": "node compiler/src/cli.ts prove stdlib/animproof.vel examples/animproof.vel",
     "lines": [
-      "stdlib/animproof.vel:76: anim_add_zero_right about anim_scalar_sample - 5 steps, 12.306 ms",
-      "stdlib/animproof.vel:88: anim_add_succ_right about anim_scalar_sample - 8 steps, 10.894 ms",
-      "stdlib/animproof.vel:107: anim_add_comm about anim_scalar_sample - 13 steps, 12.314 ms",
-      "stdlib/animproof.vel:131: anim_add_assoc about anim_scalar_sample - 9 steps, 8.097 ms",
-      "stdlib/animproof.vel:153: anim_mul_distrib about anim_scalar_sample - 35 steps, 30.276 ms",
-      "stdlib/animproof.vel:202: clock_never_backwards about anim_clock_step - 7 steps, 5.658 ms",
-      "stdlib/animproof.vel:222: clock_fixed_within_duration about anim_fixed_time - 9 steps, 7.654 ms",
-      "stdlib/animproof.vel:244: clock_fixed_concrete about anim_fixed_time - 5 steps, 9.200 ms",
-      "stdlib/animproof.vel:255: scalar_lower_bound about anim_scalar_sample - 3 steps, 5.875 ms",
-      "stdlib/animproof.vel:269: scalar_upper_bound about anim_scalar_sample - 14 steps, 15.891 ms",
-      "stdlib/animproof.vel:293: scalar_concrete about anim_scalar_sample - 5 steps, 13.713 ms",
-      "stdlib/animproof.vel:304: spring_lands_on_key about anim_spring_sample - 2 steps, 8.246 ms",
-      "stdlib/animproof.vel:316: spring_concrete_end about anim_spring_sample - 1 steps, 8.941 ms",
-      "stdlib/animproof.vel:322: min_le_right about anim_blend_weight - 9 steps, 9.768 ms",
-      "stdlib/animproof.vel:344: blend_weight_within_range about anim_blend_weight - 5 steps, 7.805 ms",
-      "stdlib/animproof.vel:357: blend_weight_concrete about anim_blend_weight - 7 steps, 9.459 ms",
-      "stdlib/animproof.vel:369: latch_stays_on about anim_latch_state - 2 steps, 6.946 ms",
-      "stdlib/animproof.vel:378: latch_state_cases about anim_latch_state - 7 steps, 9.528 ms",
-      "stdlib/animproof.vel:390: latch_fires_at_most_once about anim_latch_fires - 2 steps, 8.878 ms",
-      "stdlib/animproof.vel:400: latch_fires_concrete about anim_latch_fires - 5 steps, 10.009 ms",
-      "stdlib/animproof.vel:411: samples_split_concrete about anim_fixed_split_count - 9 steps, 20.879 ms",
-      "stdlib/animproof.vel:426: samples_split_order about anim_fixed_count - 3 steps, 10.116 ms",
-      "stdlib/animproof.vel:437: samples_split_grouping about anim_fixed_count - 4 steps, 11.365 ms",
-      "examples/animproof.vel:25: example_clock_never_backwards about anim_example_clock_step - 7 steps, 12.716 ms",
-      "examples/animproof.vel:45: example_spring_lands_on_key about anim_example_spring_sample - 2 steps, 12.834 ms",
-      "examples/animproof.vel:57: example_latch_stays_on about anim_example_latch_state - 2 steps, 10.808 ms",
-      "checked 26 theorem(s), 180 step(s); checker 290.2 ms, kernel compile 162.7 ms"
+      "stdlib/animproof.vel:97: anim_add_zero_right about anim_scalar_sample - 5 steps, 11.941 ms",
+      "stdlib/animproof.vel:109: anim_add_succ_right about anim_scalar_sample - 8 steps, 10.009 ms",
+      "stdlib/animproof.vel:128: anim_add_comm about anim_scalar_sample - 13 steps, 12.497 ms",
+      "stdlib/animproof.vel:152: anim_add_assoc about anim_scalar_sample - 9 steps, 8.097 ms",
+      "stdlib/animproof.vel:174: anim_mul_distrib about anim_scalar_sample - 35 steps, 29.810 ms",
+      "stdlib/animproof.vel:223: clock_never_backwards about anim_clock_step - 7 steps, 5.841 ms",
+      "stdlib/animproof.vel:243: clock_fixed_within_duration about anim_fixed_time - 9 steps, 7.216 ms",
+      "stdlib/animproof.vel:265: clock_fixed_concrete about anim_fixed_time - 5 steps, 8.971 ms",
+      "stdlib/animproof.vel:276: scalar_lower_bound about anim_scalar_sample - 3 steps, 5.820 ms",
+      "stdlib/animproof.vel:290: scalar_upper_bound about anim_scalar_sample - 14 steps, 15.179 ms",
+      "stdlib/animproof.vel:314: scalar_concrete about anim_scalar_sample - 5 steps, 13.735 ms",
+      "stdlib/animproof.vel:325: spring_lands_on_key about anim_spring_sample - 2 steps, 8.598 ms",
+      "stdlib/animproof.vel:337: spring_concrete_end about anim_spring_sample - 1 steps, 6.369 ms",
+      "stdlib/animproof.vel:343: min_le_right about anim_blend_weight - 9 steps, 9.742 ms",
+      "stdlib/animproof.vel:365: blend_weight_within_range about anim_blend_weight - 5 steps, 7.853 ms",
+      "stdlib/animproof.vel:378: blend_weight_concrete about anim_blend_weight - 7 steps, 8.639 ms",
+      "stdlib/animproof.vel:390: latch_stays_on about anim_latch_state - 2 steps, 6.774 ms",
+      "stdlib/animproof.vel:399: latch_state_cases about anim_latch_state - 7 steps, 9.929 ms",
+      "stdlib/animproof.vel:411: latch_fires_at_most_once about anim_latch_fires - 2 steps, 8.131 ms",
+      "stdlib/animproof.vel:421: latch_fires_concrete about anim_latch_fires - 5 steps, 9.995 ms",
+      "stdlib/animproof.vel:432: samples_split_concrete about anim_fixed_split_count - 9 steps, 21.250 ms",
+      "stdlib/animproof.vel:447: samples_split_order about anim_fixed_count - 3 steps, 9.811 ms",
+      "stdlib/animproof.vel:458: samples_split_grouping about anim_fixed_count - 4 steps, 11.565 ms",
+      "stdlib/animproof.vel:472: fixed_scalar_lower_bound about fixed_scalar_num - 3 steps, 11.645 ms",
+      "stdlib/animproof.vel:485: fixed_scalar_upper_bound about fixed_scalar_num - 14 steps, 20.798 ms",
+      "stdlib/animproof.vel:509: fixed_scalar_concrete about fixed_scalar_num - 5 steps, 26.766 ms",
+      "stdlib/animproof.vel:519: fixed_weight_within_range about fixed_weight - 5 steps, 12.650 ms",
+      "stdlib/animproof.vel:532: fixed_weight_concrete about fixed_weight - 7 steps, 14.346 ms",
+      "examples/animproof.vel:25: example_clock_never_backwards about anim_example_clock_step - 7 steps, 15.382 ms",
+      "examples/animproof.vel:45: example_spring_lands_on_key about anim_example_spring_sample - 2 steps, 14.013 ms",
+      "examples/animproof.vel:57: example_latch_stays_on about anim_example_latch_state - 2 steps, 12.947 ms",
+      "checked 31 theorem(s), 214 step(s); checker 376.3 ms, kernel compile 156.5 ms"
     ],
-    "summary": "checked 26 theorem(s), 180 step(s); checker 290.2 ms, kernel compile 162.7 ms"
+    "summary": "checked 31 theorem(s), 214 step(s); checker 376.3 ms, kernel compile 156.5 ms"
+  },
+  "tideCapture": {
+    "command": "node compiler/src/cli.ts prove stdlib/animproof.vel demos/tide.vel",
+    "lines": [
+      "stdlib/animproof.vel:97: anim_add_zero_right about anim_scalar_sample - 5 steps, 14.696 ms",
+      "stdlib/animproof.vel:109: anim_add_succ_right about anim_scalar_sample - 8 steps, 13.665 ms",
+      "stdlib/animproof.vel:128: anim_add_comm about anim_scalar_sample - 13 steps, 11.017 ms",
+      "stdlib/animproof.vel:152: anim_add_assoc about anim_scalar_sample - 9 steps, 8.740 ms",
+      "stdlib/animproof.vel:174: anim_mul_distrib about anim_scalar_sample - 35 steps, 32.991 ms",
+      "stdlib/animproof.vel:223: clock_never_backwards about anim_clock_step - 7 steps, 6.035 ms",
+      "stdlib/animproof.vel:243: clock_fixed_within_duration about anim_fixed_time - 9 steps, 7.689 ms",
+      "stdlib/animproof.vel:265: clock_fixed_concrete about anim_fixed_time - 5 steps, 9.621 ms",
+      "stdlib/animproof.vel:276: scalar_lower_bound about anim_scalar_sample - 3 steps, 6.746 ms",
+      "stdlib/animproof.vel:290: scalar_upper_bound about anim_scalar_sample - 14 steps, 15.786 ms",
+      "stdlib/animproof.vel:314: scalar_concrete about anim_scalar_sample - 5 steps, 14.339 ms",
+      "stdlib/animproof.vel:325: spring_lands_on_key about anim_spring_sample - 2 steps, 8.269 ms",
+      "stdlib/animproof.vel:337: spring_concrete_end about anim_spring_sample - 1 steps, 10.027 ms",
+      "stdlib/animproof.vel:343: min_le_right about anim_blend_weight - 9 steps, 9.682 ms",
+      "stdlib/animproof.vel:365: blend_weight_within_range about anim_blend_weight - 5 steps, 9.506 ms",
+      "stdlib/animproof.vel:378: blend_weight_concrete about anim_blend_weight - 7 steps, 8.697 ms",
+      "stdlib/animproof.vel:390: latch_stays_on about anim_latch_state - 2 steps, 6.727 ms",
+      "stdlib/animproof.vel:399: latch_state_cases about anim_latch_state - 7 steps, 10.510 ms",
+      "stdlib/animproof.vel:411: latch_fires_at_most_once about anim_latch_fires - 2 steps, 9.420 ms",
+      "stdlib/animproof.vel:421: latch_fires_concrete about anim_latch_fires - 5 steps, 10.573 ms",
+      "stdlib/animproof.vel:432: samples_split_concrete about anim_fixed_split_count - 9 steps, 22.216 ms",
+      "stdlib/animproof.vel:447: samples_split_order about anim_fixed_count - 3 steps, 10.690 ms",
+      "stdlib/animproof.vel:458: samples_split_grouping about anim_fixed_count - 4 steps, 12.136 ms",
+      "stdlib/animproof.vel:472: fixed_scalar_lower_bound about fixed_scalar_num - 3 steps, 12.770 ms",
+      "stdlib/animproof.vel:485: fixed_scalar_upper_bound about fixed_scalar_num - 14 steps, 22.371 ms",
+      "stdlib/animproof.vel:509: fixed_scalar_concrete about fixed_scalar_num - 5 steps, 29.003 ms",
+      "stdlib/animproof.vel:519: fixed_weight_within_range about fixed_weight - 5 steps, 14.167 ms",
+      "stdlib/animproof.vel:532: fixed_weight_concrete about fixed_weight - 7 steps, 15.039 ms",
+      "checked 28 theorem(s), 203 step(s); checker 363.1 ms, kernel compile 149.9 ms"
+    ],
+    "summary": "checked 28 theorem(s), 203 step(s); checker 363.1 ms, kernel compile 149.9 ms"
   }
 };

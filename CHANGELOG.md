@@ -7,6 +7,32 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-24
+
+Motion holds 50+ fps on a software phone, the running fixed-point core is partly proved and used by real demos, and a new Ember tide demo ships with its own proof block and capture.
+
+### Added
+
+- `stdlib/animproof.vel`: running functions `fixed_scalar_num` and `fixed_weight` with five new kernel-checked theorems (`fixed_scalar_lower_bound`, `fixed_scalar_upper_bound`, `fixed_scalar_concrete`, `fixed_weight_within_range`, `fixed_weight_concrete`). Now 28 theorems, 203 steps; combined run 49 theorems, 394 steps; library + example capture 31 theorems, 214 steps; `stdlib/animproof.explain.txt` 309 claims.
+- `stdlib/timeline.vel`: real wrappers `fixed_blend_weight` and `fixed_scalar_sample` around the proved integer core; used by `demos/motion.vel` for visible camera lift and `demos/tide.vel` for visible camera radius and lift.
+- `demos/tide.vel` -> `docs/tide.html`: Ember tide built entirely in Velith, with up to 1,801 billboard lanterns, spring rise cascade, curved camera orbit, latch ignite once at 2.4 s, dusk/dawn crossfade, adaptive draw budget, generated "What is proven here" block including `fixed_sampler_bounds`, its own real `prove stdlib/animproof.vel demos/tide.vel` terminal capture and honest frame readout.
+- `tools/webgl-check.mjs`: `fpsGuard` samples real rAF timestamps over 2 s on motion and tide at 1440 and 390 px and requires at least 50 fps and at most 20 ms; tide page checks; 10 page-view runs; full-page screenshots `tools/screenshots/tide-{1440,390}.png`; harness version 0.74.0.
+- `compiler/tests/v074.test.ts`: 4 tests for fixed-point proofs and updated counts, a false fixed bound rejected with P004, a 300-sample C/Wasm bridge over the real wrappers (testing rounding, clamp and bounds), and motion/tide/proof-data/docs/built-data/version wiring.
+- Spec chapter 44 + mirror, sections 38.12, 42.13 and 43.8, proofs page v0.74 running-core promise and regenerated capture; DECISIONS D-0147 to D-0149.
+
+### Changed
+
+- `motion.vel` / `motion.html`: 4-vertex, 6-index billboard diamonds with per-frame `u_right`/`u_up` camera basis, simpler fragment shader, portrait FOV fix, `data-max-pixels="30000"` backing-store cap in `demos/velith.js` / `docs/velith.js`, adaptive draw budget 2,400 -> floor 800 in 20% steps above 16.8 ms, honest 0.72/0.28 frame smoothing, throttled wide HUD rows, and fixed-point camera lift. Field layout and upload bench stay 10,000; HUD shows the real drawn count.
+- Built data at 0.74.0 (33 entries) with the Ember tide entry; docs index links tide; version 0.74.0 across compiler, editor package, installers and docs.
+- Measured before -> after on headless Chromium + SwiftShader (final harness): motion 390 px 131.6 ms / 7.6 fps rAF (settled HUD 144.9 ms / 7 fps) -> 16.67 ms / 60 fps rAF drawing 800 / 10,000 at 181x166; motion 1440 px 141.7 ms / 7.1 fps rAF (settled HUD 148.8 ms / 7 fps) -> 16.67 ms / 60 fps rAF drawing 800 / 10,000 at 220x136; tide 390 px 16.67 ms / 60 fps rAF drawing 1,401 / 1,801 at 203x187; tide 1440 px 16.67 ms / 60 fps rAF drawing 897 / 1,801 at 248x153. Final harness upload bench 1,039 ms per-object vs 43 ms packed; motion diffs playing 8.94%, paused 0, scrub 20.74%, latch same-time 20.02%, blend same-time 21.41%; fixed-step 0 differing pixels.
+- Cost findings: packing all 10,000 transforms plus one upload measured about 0.6 ms CPU; draw/rasterization dominates; SwiftShader per-instance and fill cost is the unbeatable limit at 10,000 full-size shards, so the adaptive budget and pixel cap reduce work around it.
+
+### Limits
+
+- Proven about running code: Nat integer bounds of `fixed_scalar_num` and the Nat-model clamp of `fixed_weight`, used by the Float wrappers. Only tested or assumed: Float conversion and division rounding, negative raw weights, non-positive scale, Int overflow, compiled Float timeline functions, WebGL pixels, loop seams, arbitrary fractional delta splits and real hardware GPU speed.
+- Motion and tide reach 50+ fps on SwiftShader by lowering the drawn count and backing-store resolution; the full 10,000-shard layout is not claimed at 50 fps on software. `fpsGuard` numbers come from one shared software VM and vary with load.
+- Kernel remains trusted at 2347 lines with no new proof rules; proof blocks do not change code generation.
+
 ## [0.73.0] - 2026-12-24
 
 Machine-checked animation promises, plain-text explanations and proof blocks generated from real checker data on the animation demos.
@@ -2721,7 +2747,7 @@ needed.
 - Spec chapters 02, 03, 04, 07 and 10 document the v0.20 changes.
 - Version bumped to 0.20.0.
 
-## [0.19.0] - 2026-12-22
+## [0.16.8] - 2026-12-22
 
 Closes the remaining language limits on both C and Wasm back ends: tuples and
 destructuring, collection equality/hash, user struct keys, first-class
@@ -2754,7 +2780,7 @@ functions and Wasm cycle collection.
   structs/enums and host-created strings are tracked by the Wasm collector.
 - Spec chapters 02, 03, 04, 12, 17 and 18 document the new semantics and remove
   the old limits that no longer apply.
-- Version bumped to 0.19.0.
+- Version bumped to 0.16.8.
 
 ## [0.18.0] - 2026-12-22
 

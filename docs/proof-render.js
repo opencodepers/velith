@@ -30,7 +30,7 @@
             data.animation.theorems +
             " animation theorems, " +
             data.animation.steps +
-            " steps in the capture below). Proven means checked by the kernel over the Nat integer models in stdlib/animproof.vel. The compiled Float timeline code, WebGL pixels and arbitrary fractional deltas are only tested.",
+            " steps in the capture below). Proven means checked by the kernel over the Nat integer models and the running fixed-point integer core (fixed_scalar_num, fixed_weight) in stdlib/animproof.vel. The Float conversion and division rounding, negative inputs, Int overflow, WebGL pixels, loop seams and arbitrary fractional deltas are only tested.",
         ),
       );
 
@@ -65,10 +65,11 @@
       }
       mount.appendChild(tested);
 
+      var cap = page === "tide" && data.tideCapture ? data.tideCapture : data.capture;
       var details = el("details", "proof-capture");
-      details.appendChild(el("summary", "", "Terminal capture: " + data.capture.command));
+      details.appendChild(el("summary", "", "Terminal capture: " + cap.command));
       var pre = el("pre", "code-block");
-      var code = el("code", "", data.capture.lines.join("\n"));
+      var code = el("code", "", cap.lines.join("\n"));
       pre.appendChild(code);
       details.appendChild(pre);
       mount.appendChild(details);
