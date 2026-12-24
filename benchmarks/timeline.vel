@@ -1,0 +1,72 @@
+// Timeline sampling benchmark: per-object sample_track calls vs one
+// sample_track_batch call for the same N phase-shifted instances.
+// Build with: velith build benchmarks/timeline.vel -o benchmarks/build/timeline_vel
+// Run scripts/bench_timeline.mjs to build, run native and Wasm and collect numbers.
+import std::timeline as tl
+import std::time as time
+
+fn main() {
+    var keys: List<tl::Keyframe> = []
+    push(keys, tl::key(0.0, 0.0))
+    push(keys, tl::key(1.0, 10.0))
+    push(keys, tl::key(2.0, 0.0))
+    push(keys, tl::key(3.0, 6.0))
+    let track = tl::scalar_track(keys, tl::Easing::Cubic, tl::LoopMode::Loop)
+    let count = 12000
+    let reps = 40
+    var times: List<Float> = []
+    var i = 0
+    while i < count {
+        push(times, 2.3 + float(i) * 0.011 - 1.0)
+        i = i + 1
+    }
+    // Warm up both paths once so the first-call allocation is not timed.
+    var warm_single = 0.0
+    i = 0
+    while i < count {
+        warm_single = warm_single + tl::sample_track(track, times[i])
+        i = i + 1
+    }
+    var warm_batch: List<Float> = []
+    tl::sample_track_batch(track, times, warm_batch)
+    var warm_batch_sum = 0.0
+    i = 0
+    while i < count {
+        warm_batch_sum = warm_batch_sum + warm_batch[i]
+        i = i + 1
+    }
+    var single_sum = 0.0
+    let t0 = time::now_ms
+    var rep = 0
+    while rep < reps {
+        var j = 0
+        while j < count {
+            single_sum = single_sum + tl::sample_track(track, times[j])
+            j = j + 1
+        }
+        rep = rep + 1
+    }
+    let single_ms = time::now_ms - t0
+    var batch_sum = 0.0
+    let t1 = time::now_ms
+    rep = 0
+    while rep < reps {
+        var out: List<Float> = []
+        tl::sample_track_batch(track, times, out)
+        var j = 0
+        while j < count {
+            batch_sum = batch_sum + out[j]
+            j = j + 1
+        }
+        rep = rep + 1
+    }
+    let batch_ms = time::now_ms - t1
+    let sum_diff = single_sum - batch_sum
+    var abs_diff = sum_diff
+    if abs_diff < 0.0 {
+        abs_diff = -abs_diff
+    }
+    print(
+        "timeline count={count} reps={reps} samples={count * reps} single_ms={single_ms} batch_ms={batch_ms} single_sum_diff={abs_diff} warm_single={warm_single} warm_batch={warm_batch_sum}",
+    )
+}

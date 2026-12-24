@@ -787,7 +787,12 @@ a:not([class]):hover{color:var(--fgColor-accent)}
 .anim-controls label{font:500 10px/1.2 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; color:var(--fgColor-muted)}
 .anim-scrub{flex:1 1 160px; min-width:0; width:100%; max-width:100%; accent-color:var(--fgColor-accent)}
 .anim-controls .app-meta{flex:1 1 100%; min-width:0; overflow-wrap:anywhere}
+.anim-stage .gl-hud{position:static; left:auto; bottom:auto; border:0; border-top:1px solid var(--borderColor-default); border-radius:0; background:transparent; max-width:none; padding:8px 14px; gap:5px 12px}
+.anim-switches{display:flex; flex-wrap:wrap; gap:8px; min-width:0}
+.anim-switches .Button{min-width:0}
 @media (max-width:520px){
   #anim-canvas{height:300px}
   .anim-controls{padding:10px}
+  .anim-stage .gl-hud{padding:8px 10px; gap:5px 10px; font-size:9px}
+  .anim-switches{gap:6px}
 }

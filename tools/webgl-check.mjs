@@ -30,7 +30,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.70.0",
+  version: "0.71.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -171,6 +171,9 @@ function assertAnimPage(checks, state, metrics) {
   checks.ok(/^(playing|paused) /.test(state.animState || ""), "animation: state readout names clock state, speed and loop", { animState: state.animState });
   checks.ok(/^\d+(\.\d+)? s$/.test(state.animTime || ""), "animation: clock time is shown", { animTime: state.animTime });
   checks.ok(/wave .*twist .*breath .*hue .*pulse .*lift/.test(state.animValues || ""), "animation: sampled timeline values are shown", { animValues: state.animValues });
+  checks.ok(/seq .*handle/.test(state.animValues || ""), "animation: sequence accent and per-key handle values are shown", { animValues: state.animValues });
+  checks.ok(state.animMode === "frame delta", "animation: clock mode starts as frame delta", { animMode: state.animMode });
+  checks.ok(state.animEvent === "none", "animation: event readout starts at none", { animEvent: state.animEvent });
   checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "animation: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
   checks.ok(metrics && metrics.distinctColors >= 28, "animation: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
   checks.ok(metrics && metrics.nonBackgroundFraction >= 0.1, "animation: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.1 });
@@ -188,6 +191,14 @@ function assertAnimMotion(checks, m) {
   checks.ok(m.scrubValuesChanged, "animation: scrubbing changes sampled timeline values", { before: m.scrubValuesBefore, after: m.scrubValuesAfter });
   checks.ok(m.scrubDiff > 0.01, "animation: scrubbing changes the frame pixels", { scrubDiff: m.scrubDiff, floor: 0.01 });
   checks.ok(!m.scrubPausedAfter, "animation: clock stays paused after scrubbing", { state: m.scrubState });
+}
+
+function assertFixedStep(checks, f) {
+  checks.ok(f.modeA === "fixed 1/60" && f.modeB === "fixed 1/60", "fixed step: both runs report fixed 1/60 mode", { modeA: f.modeA, modeB: f.modeB });
+  checks.ok(f.timeA === "2.4 s" && f.timeB === "2.4 s", "fixed step: both runs reach the same clock time", { timeA: f.timeA, timeB: f.timeB });
+  checks.ok(/^paused /.test(f.stateA || "") && /^paused /.test(f.stateB || ""), "fixed step: both runs are paused for the comparison", { stateA: f.stateA, stateB: f.stateB });
+  checks.ok(f.deltaA === 30 && f.deltaB === 50 && f.framesA === 80 && f.framesB === 48, "fixed step: the two runs use different frame delta sizes and frame counts", { deltaA: f.deltaA, deltaB: f.deltaB, framesA: f.framesA, framesB: f.framesB });
+  checks.ok(!!f.diff && f.diff.diffFraction === 0, "fixed step: different frame deltas at the same time draw identical pixels", { diff: f.diff && f.diff.diffFraction });
 }
 
 function parseVaoStats(text) {
@@ -208,12 +219,13 @@ function selfTest() {
   const blankMetrics = { width: 780, height: 600, distinctColors: 1, nonBackgroundFraction: 0, meanLuma: 8 };
   assertFieldPage(checks, wrongState, blankMetrics);
   assertCubePage(checks, { hasWebgl: false, contextType: null, status: "not ready", msText: "-- ms" }, blankMetrics);
-  assertAnimPage(checks, { hasWebgl: false, contextType: null, status: "not ready", animInst: "1200 inst", animPath: "--", msText: "-- ms", fpsText: "--", animState: "stopped", animTime: "--", animValues: "wave --" }, blankMetrics);
+  assertAnimPage(checks, { hasWebgl: false, contextType: null, status: "not ready", animInst: "1200 inst", animPath: "--", msText: "-- ms", fpsText: "--", animState: "stopped", animTime: "--", animValues: "wave --", animMode: "unknown", animEvent: "burst" }, blankMetrics);
   assertAnimMotion(checks, { playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25, scrubTimeChanged: false, scrubValuesChanged: false, scrubDiff: 0, scrubPausedAfter: true });
+  assertFixedStep(checks, { modeA: "frame delta", modeB: "frame delta", timeA: "1 s", timeB: "2 s", stateA: "playing", stateB: "playing", deltaA: 16, deltaB: 16, framesA: 10, framesB: 10, diff: { diffFraction: 0.4 } });
   const vaoChecks = new Checks("self-test-vao");
   vaoChecks.ok(parseVaoStats("VAO bench, 400 draws/frame: off 0 ms, on 0 ms.") !== null, "self-test: zero VAO timings rejected");
   const failed = checks.items.filter((i) => !i.pass).length;
-  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas, stopped animation and zero VAO timings)", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
+  const result = { feeder: "deliberately wrong values (4000 inst, -- ms, no post, blank canvas, stopped animation, wrong fixed-step values and zero VAO timings)", expected: "FAIL", observed: failed > 0 && vaoChecks.items.every((i) => !i.pass) ? "FAIL" : "PASS", failedAssertions: failed, totalAssertions: checks.items.length, passed: failed > 0 && vaoChecks.items.every((i) => !i.pass) };
   return result;
 }
 
@@ -314,6 +326,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         texText: text("gf-tex"), objectsText: text("gf-objects"), pixelText: text("gf-pixel"),
         animInst: text("an-inst"), animPath: text("an-path"), animTime: text("an-time"),
         animState: text("an-state"), animValues: text("an-values"), animMs: text("an-ms"), animFps: text("an-fps"),
+        animMode: text("an-mode"), animEvent: text("an-event"),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
         canvasWidth: canvas ? canvas.width : 0, canvasHeight: canvas ? canvas.height : 0,
@@ -469,13 +482,50 @@ async function contextLossTest(browser, base) {
 async function canvasShot(page, selector) {
   const el = await page.$(selector);
   if (!el) throw new Error("canvas not found: " + selector);
-  // Compare the scene area above the HUD overlay; HUD frame-time text changes
-  // every few frames even when the WebGL scene is paused and identical.
-  const box = await el.boundingBox();
-  if (!box) throw new Error("canvas has no box: " + selector);
-  return await page.screenshot({
-    clip: { x: box.x, y: box.y, width: box.width, height: Math.max(40, Math.floor(box.height * 0.72)) },
-  });
+  // Screenshot the canvas element itself, then crop the top 72% (the scene
+  // area above the HUD overlay; HUD frame-time text changes every few frames
+  // even when the WebGL scene is paused and identical). Element capture does
+  // not depend on page scroll, unlike a page.screenshot clip.
+  const raw = await el.screenshot();
+  const b64 = await page.evaluate(async ({ png }) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + png;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = Math.max(40, Math.floor(img.height * 0.72));
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return c.toDataURL("image/png").split(",")[1];
+  }, { png: raw.toString("base64") });
+  return Buffer.from(b64, "base64");
+}
+
+async function measureFrameCadence(page, windowMs) {
+  return await page.evaluate(async (ms) => {
+    const start = performance.now();
+    let last = start;
+    let frames = 0;
+    const deltas = [];
+    await new Promise((resolve) => {
+      function tick() {
+        const now = performance.now();
+        if (now - start >= ms) {
+          resolve();
+          return;
+        }
+        frames++;
+        deltas.push(now - last);
+        last = now;
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    });
+    const wall = performance.now() - start;
+    const sorted = deltas.slice(1).sort((a, b) => a - b);
+    const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+    return { frames, wallMs: wall, avgMs: wall / Math.max(1, frames), medianMs: median, fps: frames / (wall / 1000) };
+  }, windowMs);
 }
 
 async function pixelDiff(page, a, b) {
@@ -514,6 +564,9 @@ async function readAnimState(page) {
       path: text("an-path"), state: text("an-state"), values: text("an-values"),
       playText: text("an-play"), loopText: text("an-loop"), speedText: text("an-speed"),
       loopPressed: document.getElementById("an-loop")?.getAttribute("aria-pressed") || "",
+      mode: text("an-mode"), event: text("an-event"),
+      stepText: text("an-step"), stepPressed: document.getElementById("an-step")?.getAttribute("aria-pressed") || "",
+      countText: text("an-count"), countPressed: document.getElementById("an-count")?.getAttribute("aria-pressed") || "",
       scrub: document.getElementById("an-scrub")?.value || "",
     };
   });
@@ -527,7 +580,7 @@ async function animationTest(browser, base) {
   page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
   page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
   const checks = new Checks("animation");
-  const out = { status: "FAIL", checks: null, motion: null, initial: null, paused: null, scrub: null, controls: null, consoleErrors, pageErrors };
+  const out = { status: "FAIL", checks: null, motion: null, initial: null, paused: null, scrub: null, controls: null, counts: null, newControls: null, consoleErrors, pageErrors };
   try {
     await page.goto(base + "/anim.html", { waitUntil: "load", timeout: 45000 });
     await waitForText(page, "#an-status", (t) => t.includes("Animation ready"), 30000);
@@ -619,8 +672,134 @@ async function animationTest(browser, base) {
     checks.ok(loopOn.loopText === "Loop: on" && loopOn.loopPressed === "true", "loop button switches loop on", { loopText: loopOn.loopText, pressed: loopOn.loopPressed });
     checks.ok(speedFast.speedText === "Speed 2x", "speed button steps 1x to 2x", { speedText: speedFast.speedText });
     checks.ok(speedSlow.speedText === "Speed 0.25x", "speed button steps 2x to 0.25x", { speedText: speedSlow.speedText });
+    // New v0.71 controls: fixed-step switch.
+    await page.click("#an-step");
+    await waitForText(page, "#an-mode", (t) => t === "fixed 1/60", 10000);
+    const stepOn = await readAnimState(page);
+    await page.click("#an-step");
+    await waitForText(page, "#an-mode", (t) => t === "frame delta", 10000);
+    const stepOff = await readAnimState(page);
+    // Event readout: scrub back to 4.2 s fires the named event sweep.
+    await page.$eval("#an-scrub", (el) => { el.value = "420"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await waitForText(page, "#an-event", (t) => t.includes("sweep"), 10000);
+    const eventState = await readAnimState(page);
+    const eventDiff = await pixelDiff(page, shotS2, await canvasShot(page, "#anim-canvas"));
+    // Count switch: 2,400 -> 10,000 and back, with honest measurements at each.
+    // Let the smoothed HUD settle, then measure real requestAnimationFrame
+    // cadence for 2.5 s at each count so the comparison does not depend on one
+    // stale smoothed value.
+    await page.waitForTimeout(800);
+    const cadence2400 = await measureFrameCadence(page, 2500);
+    const beforeCount = await readAnimState(page);
+    const count2400Metrics = await sampleCanvas(page, "#anim-canvas");
+    await page.click("#an-count");
+    await waitForText(page, "#an-inst", (t) => t === "10000 inst", 10000);
+    await page.waitForTimeout(1200);
+    const cadence10000 = await measureFrameCadence(page, 2500);
+    const count10000 = await readAnimState(page);
+    const count10000Metrics = await sampleCanvas(page, "#anim-canvas");
+    await page.click("#an-count");
+    await waitForText(page, "#an-inst", (t) => t === "2400 inst", 10000);
+    const countBack = await readAnimState(page);
+    out.newControls = { stepOn, stepOff, eventState, beforeCount, cadence2400, cadence10000, count2400Metrics, count10000, count10000Metrics, countBack };
+    out.counts = {
+      n2400: { ms: beforeCount.ms, fps: beforeCount.fps, raf: cadence2400, metrics: count2400Metrics, state: beforeCount.state },
+      n10000: { ms: count10000.ms, fps: count10000.fps, raf: cadence10000, metrics: count10000Metrics, state: count10000.state },
+    };
+    checks.ok(stepOn.stepText === "Fixed step: on" && stepOn.stepPressed === "true" && stepOn.mode === "fixed 1/60", "fixed-step button switches the clock to fixed 1/60 mode", { stepText: stepOn.stepText, pressed: stepOn.stepPressed, mode: stepOn.mode });
+    checks.ok(stepOff.stepText === "Fixed step: off" && stepOff.stepPressed === "false" && stepOff.mode === "frame delta", "fixed-step button switches back to frame delta mode", { stepText: stepOff.stepText, pressed: stepOff.stepPressed, mode: stepOff.mode });
+    checks.ok(eventState.event.includes("sweep"), "named event sweep fires when the clock crosses 4.2 s", { event: eventState.event });
+    checks.ok(eventDiff.diffFraction > 0.005, "named event flash changes the frame pixels", { diff: eventDiff.diffFraction });
+    checks.ok(count2400Metrics && count2400Metrics.distinctColors >= 28, "count 2,400: canvas is not blank", count2400Metrics);
+    checks.ok(count10000.inst === "10000 inst" && count10000.countText === "Count: 10,000" && count10000.countPressed === "true", "count button switches to 10,000 instanced cubes", { inst: count10000.inst, countText: count10000.countText, pressed: count10000.countPressed });
+    checks.ok(count10000Metrics && count10000Metrics.distinctColors >= 20 && count10000Metrics.nonBackgroundFraction >= 0.1, "count 10,000: canvas draws the batched cube field", count10000Metrics);
+    checks.ok(/^\d+(\.\d+)? ms$/.test(count10000.ms) && Number(count10000.ms.split(" ")[0]) > 0, "count 10,000: frame time is a real measured number in ms", { ms: count10000.ms, fps: count10000.fps });
+    checks.ok(cadence2400.frames > 0 && cadence2400.avgMs > 0 && cadence10000.frames > 0 && cadence10000.avgMs > 0, "both counts measure real rAF frame cadence", { n2400: cadence2400, n10000: cadence10000 });
+    checks.ok(cadence10000.avgMs > cadence2400.avgMs, "10,000 cubes take longer per frame than 2,400 cubes on this renderer", { avgMs2400: cadence2400.avgMs, avgMs10000: cadence10000.avgMs });
+    checks.ok(countBack.inst === "2400 inst" && countBack.countText === "Count: 2,400" && countBack.countPressed === "false", "count button switches back to 2,400 cubes", { inst: countBack.inst, countText: countBack.countText, pressed: countBack.countPressed });
     checks.ok(consoleErrors.length === 0, "animation: no console errors", consoleErrors);
     checks.ok(pageErrors.length === 0, "animation: no uncaught page exceptions", pageErrors);
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  await context.close();
+  return out;
+}
+
+async function fixedStepTest(browser, base) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
+  page.on("pageerror", (err) => pageErrors.push(String(err && err.stack ? err.stack : err)));
+  const checks = new Checks("fixed-step");
+  const out = { status: "FAIL", checks: null, modeA: null, modeB: null, timeA: null, timeB: null, stateA: null, stateB: null, deltaA: 30, deltaB: 50, framesA: 80, framesB: 48, diff: null, metrics: null, consoleErrors, pageErrors };
+  try {
+    // Inject a manual requestAnimationFrame queue so the harness can deliver
+    // exact frame deltas (30 ms vs 50 ms) that sum to the same elapsed time.
+    await page.addInitScript(() => {
+      window.__rafQueue = [];
+      window.__rafSeq = 1;
+      window.__pumpNow = 0;
+      window.requestAnimationFrame = function (cb) {
+        const id = window.__rafSeq++;
+        window.__rafQueue.push({ id, cb });
+        return id;
+      };
+      window.cancelAnimationFrame = function (id) {
+        window.__rafQueue = window.__rafQueue.filter((item) => item.id !== id);
+      };
+      window.__pumpFrame = function (deltaMs) {
+        window.__pumpNow += deltaMs;
+        const queue = window.__rafQueue;
+        window.__rafQueue = [];
+        for (const item of queue) item.cb(window.__pumpNow);
+        return window.__rafQueue.length;
+      };
+    });
+    await page.goto(base + "/anim.html", { waitUntil: "load", timeout: 45000 });
+    await waitForText(page, "#an-status", (t) => t.includes("Animation ready"), 30000);
+    await page.click("#an-step");
+    await waitForText(page, "#an-mode", (t) => t === "fixed 1/60", 10000);
+    // One warm-up frame lets the loop set its previous timestamp; its delta is
+    // zero. After that each pumped frame delivers exactly the chosen delta.
+    await page.evaluate(() => { window.__pumpFrame(0); });
+    // Run A: 80 frames x 30 ms = 2.4 s elapsed -> 144 fixed steps.
+    await page.click("#an-reset");
+    await page.evaluate(() => { for (let i = 0; i < 80; i++) window.__pumpFrame(30); });
+    await page.evaluate(() => { for (let i = 0; i < 6; i++) window.__pumpFrame(0); });
+    await page.waitForFunction(() => (document.getElementById("an-time")?.textContent || "").trim() === "2.4 s", null, { timeout: 10000 });
+    await page.click("#an-play");
+    await page.evaluate(() => { for (let i = 0; i < 6; i++) window.__pumpFrame(0); });
+    const a = await readAnimState(page);
+    const shotA = await canvasShot(page, "#anim-canvas");
+    out.modeA = a.mode;
+    out.timeA = a.time;
+    out.stateA = a.state;
+    out.metrics = await sampleCanvas(page, "#anim-canvas");
+    // Run B: reset, then 48 frames x 50 ms = 2.4 s elapsed -> 144 fixed steps.
+    await page.click("#an-reset");
+    await page.evaluate(() => { for (let i = 0; i < 48; i++) window.__pumpFrame(50); });
+    await page.evaluate(() => { for (let i = 0; i < 6; i++) window.__pumpFrame(0); });
+    await page.waitForFunction(() => (document.getElementById("an-time")?.textContent || "").trim() === "2.4 s", null, { timeout: 10000 });
+    await page.click("#an-play");
+    await page.evaluate(() => { for (let i = 0; i < 6; i++) window.__pumpFrame(0); });
+    const b = await readAnimState(page);
+    const shotB = await canvasShot(page, "#anim-canvas");
+    out.modeB = b.mode;
+    out.timeB = b.time;
+    out.stateB = b.state;
+    out.diff = await pixelDiff(page, shotA, shotB);
+    out.runA = a;
+    out.runB = b;
+    assertFixedStep(checks, out);
+    checks.ok(out.metrics && out.metrics.distinctColors >= 20, "fixed step: the compared canvas frame is not blank", out.metrics);
+    checks.ok(consoleErrors.length === 0, "fixed step: no console errors", consoleErrors);
+    checks.ok(pageErrors.length === 0, "fixed step: no uncaught page exceptions", pageErrors);
     out.checks = checks.result();
     out.status = out.checks.pass ? "PASS" : "FAIL";
   } catch (e) {
@@ -698,8 +877,19 @@ async function main() {
       for (const c of report.animation.checks ? report.animation.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
       if (report.animation.error) console.log("  ERROR: " + report.animation.error.split("\n")[0]);
     }
+    if (report.animation.counts) {
+      const c24 = report.animation.counts.n2400;
+      const c10 = report.animation.counts.n10000;
+      console.log(`Animation counts @ 1440px (HUD / rAF avg over 2.5 s): 2,400 -> ${c24.ms} / ${c24.fps} fps HUD, ${c24.raf.avgMs.toFixed(1)} ms / ${c24.raf.fps.toFixed(1)} fps rAF; 10,000 -> ${c10.ms} / ${c10.fps} fps HUD, ${c10.raf.avgMs.toFixed(1)} ms / ${c10.raf.fps.toFixed(1)} fps rAF`);
+    }
+    report.fixedStep = await fixedStepTest(browser, base);
+    console.log("Fixed-step pixel identity: " + report.fixedStep.status + (report.fixedStep.diff ? ` (${report.fixedStep.diff.diffPixels} differing pixels, 30 ms x ${report.fixedStep.framesA} frames vs 50 ms x ${report.fixedStep.framesB} frames)` : ""));
+    if (report.fixedStep.status !== "PASS") {
+      for (const c of report.fixedStep.checks ? report.fixedStep.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.fixedStep.error) console.log("  ERROR: " + report.fixedStep.error.split("\n")[0]);
+    }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 6 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS";
+    const allPass = allPages.length === 6 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.fixedStep.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

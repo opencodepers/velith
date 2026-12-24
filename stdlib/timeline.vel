@@ -1,7 +1,10 @@
-// Velith standard library: timeline (v0.70).
+// Velith standard library: timeline (v0.71).
 // Keyframes, easing curves, scalar/vec3/list interpolation, looping,
-// ping-pong, a global clock and whole-scene sampling. Pure Velith, so it
-// runs on both the native and Wasm backends.
+// ping-pong, per-key cubic-bezier handles, cubic Bezier and Catmull-Rom
+// spline tracks, a frame clock, a deterministic fixed-step clock, sequences
+// and groups with delays, named events, scene reverse/speed playback and a
+// batched track sampler. Pure Velith, so it runs on both the native and Wasm
+// backends.
 //
 // Times are seconds. Keyframes in one track must be in non-decreasing time
 // order. Tracks with no keys sample to zero; lists interpolate up to the
@@ -63,12 +66,22 @@ struct Scene {
     scalar_tracks: List<ScalarTrack>,
     vector_tracks: List<Vec3Track>,
     list_tracks: List<ListTrack>,
+    handle_tracks: List<HandleTrack>,
+    bezier_tracks: List<BezierTrack>,
+    bezier_paths: List<BezierPathTrack>,
+    catmull_tracks: List<CatmullRomTrack>,
+    catmull_paths: List<CatmullRomPathTrack>,
 }
 
 struct SceneSample {
     scalars: List<Float>,
     vectors: List<m::Vec3>,
     lists: List<List<Float>>,
+    handles: List<Float>,
+    bezier_scalars: List<Float>,
+    bezier_paths: List<m::Vec3>,
+    catmull_scalars: List<Float>,
+    catmull_paths: List<m::Vec3>,
 }
 
 /// Global animation clock. `delta` is the scaled time added on the last
@@ -330,10 +343,19 @@ fn sample_list_track(track: ListTrack, t: Float) -> List<Float> {
 
 /// Empty scene with no tracks.
 fn empty_scene() -> Scene {
-    return Scene { scalar_tracks: [], vector_tracks: [], list_tracks: [] }
+    return Scene {
+        scalar_tracks: [],
+        vector_tracks: [],
+        list_tracks: [],
+        handle_tracks: [],
+        bezier_tracks: [],
+        bezier_paths: [],
+        catmull_tracks: [],
+        catmull_paths: [],
+    }
 }
 
-/// Scene from ordered track lists. Samples keep track order.
+/// Scene from ordered scalar, vec3 and list track lists. Samples keep track order.
 fn scene(
     scalar_tracks: List<ScalarTrack>,
     vector_tracks: List<Vec3Track>,
@@ -343,6 +365,35 @@ fn scene(
         scalar_tracks: scalar_tracks,
         vector_tracks: vector_tracks,
         list_tracks: list_tracks,
+        handle_tracks: [],
+        bezier_tracks: [],
+        bezier_paths: [],
+        catmull_tracks: [],
+        catmull_paths: [],
+    }
+}
+
+/// Scene with every track kind: scalar, vec3, list, per-key handles, scalar
+/// and vec3 cubic Bezier splines, and scalar and vec3 Catmull-Rom splines.
+fn scene_ext(
+    scalar_tracks: List<ScalarTrack>,
+    vector_tracks: List<Vec3Track>,
+    list_tracks: List<ListTrack>,
+    handle_tracks: List<HandleTrack>,
+    bezier_tracks: List<BezierTrack>,
+    bezier_paths: List<BezierPathTrack>,
+    catmull_tracks: List<CatmullRomTrack>,
+    catmull_paths: List<CatmullRomPathTrack>,
+) -> Scene {
+    return Scene {
+        scalar_tracks: scalar_tracks,
+        vector_tracks: vector_tracks,
+        list_tracks: list_tracks,
+        handle_tracks: handle_tracks,
+        bezier_tracks: bezier_tracks,
+        bezier_paths: bezier_paths,
+        catmull_tracks: catmull_tracks,
+        catmull_paths: catmull_paths,
     }
 }
 
@@ -366,7 +417,46 @@ fn sample_scene(s: Scene, t: Float) -> SceneSample {
         push(lists, sample_list_track(s.list_tracks[i], t))
         i = i + 1
     }
-    return SceneSample { scalars: scalars, vectors: vectors, lists: lists }
+    var handles: List<Float> = []
+    i = 0
+    while i < len(s.handle_tracks) {
+        push(handles, sample_handle_track(s.handle_tracks[i], t))
+        i = i + 1
+    }
+    var bezier_scalars: List<Float> = []
+    i = 0
+    while i < len(s.bezier_tracks) {
+        push(bezier_scalars, sample_bezier_track(s.bezier_tracks[i], t))
+        i = i + 1
+    }
+    var bezier_paths: List<m::Vec3> = []
+    i = 0
+    while i < len(s.bezier_paths) {
+        push(bezier_paths, sample_bezier_path_track(s.bezier_paths[i], t))
+        i = i + 1
+    }
+    var catmull_scalars: List<Float> = []
+    i = 0
+    while i < len(s.catmull_tracks) {
+        push(catmull_scalars, sample_catmull_rom_track(s.catmull_tracks[i], t))
+        i = i + 1
+    }
+    var catmull_paths: List<m::Vec3> = []
+    i = 0
+    while i < len(s.catmull_paths) {
+        push(catmull_paths, sample_catmull_rom_path_track(s.catmull_paths[i], t))
+        i = i + 1
+    }
+    return SceneSample {
+        scalars: scalars,
+        vectors: vectors,
+        lists: lists,
+        handles: handles,
+        bezier_scalars: bezier_scalars,
+        bezier_paths: bezier_paths,
+        catmull_scalars: catmull_scalars,
+        catmull_paths: catmull_paths,
+    }
 }
 
 /// New clock at time 0, playing at `speed` (1.0 = normal).
@@ -456,4 +546,851 @@ fn clock_time_at(clock: Clock, duration: Float) -> Float {
         return clock.time - math::floor(clock.time / duration) * duration
     }
     return clock.time
+}
+
+// ---------------------------------------------------------------------------
+// v0.71: per-key cubic-bezier handles, spline tracks, clocks, composition,
+// events, playback and batched sampling.
+// ---------------------------------------------------------------------------
+/// Scalar key with outgoing and incoming cubic-bezier easing handles.
+/// Between two keys the curve is cubic-bezier(out_x, out_y, in_x, in_y) using
+/// the left key's outgoing handle and the right key's incoming handle; the
+/// value is interpolated linearly by the resulting eased progress. Handle x
+/// values are clamped to [0, 1]; y values may overshoot.
+struct HandleKey {
+    time: Float,
+    value: Float,
+    out_x: Float,
+    out_y: Float,
+    in_x: Float,
+    in_y: Float,
+}
+
+struct HandleTrack {
+    keys: List<HandleKey>,
+    loop_mode: LoopMode,
+}
+
+fn handle_key(
+    time: Float,
+    value: Float,
+    out_x: Float,
+    out_y: Float,
+    in_x: Float,
+    in_y: Float,
+) -> HandleKey {
+    return HandleKey {
+        time: time,
+        value: value,
+        out_x: out_x,
+        out_y: out_y,
+        in_x: in_x,
+        in_y: in_y,
+    }
+}
+
+fn handle_track(keys: List<HandleKey>, loop_mode: LoopMode) -> HandleTrack {
+    return HandleTrack { keys: keys, loop_mode: loop_mode }
+}
+
+fn bezier_axis(a: Float, b: Float, s: Float) -> Float {
+    let r = 1.0 - s
+    return 3.0 * r * r * s * a + 3.0 * r * s * s * b + s * s * s
+}
+
+/// Cubic-bezier easing from (0,0) to (1,1) with handles (x1,y1) and (x2,y2).
+/// Solves x(s)=u with 40 fixed bisection steps, then returns y(s).
+/// Deterministic on every machine; input u is clamped to [0, 1].
+fn cubic_bezier_ease(x1: Float, y1: Float, x2: Float, y2: Float, u_in: Float) -> Float {
+    let u = clamp_time(u_in, 0.0, 1.0)
+    let cx1 = clamp_time(x1, 0.0, 1.0)
+    let cx2 = clamp_time(x2, 0.0, 1.0)
+    var lo = 0.0
+    var hi = 1.0
+    var i = 0
+    while i < 40 {
+        let mid = (lo + hi) * 0.5
+        if bezier_axis(cx1, cx2, mid) < u {
+            lo = mid
+        } else {
+            hi = mid
+        }
+        i = i + 1
+    }
+    return bezier_axis(y1, y2, (lo + hi) * 0.5)
+}
+
+/// Sample scalar keys whose segments use per-key cubic-bezier handles.
+fn sample_handle_keys(keys: List<HandleKey>, t: Float) -> Float {
+    let n = len(keys)
+    if n == 0 {
+        return 0.0
+    }
+    if t <= keys[0].time {
+        return keys[0].value
+    }
+    if t >= keys[n - 1].time {
+        return keys[n - 1].value
+    }
+    var i = 0
+    while i + 1 < n {
+        let a = keys[i]
+        let b = keys[i + 1]
+        if t < b.time {
+            let span = b.time - a.time
+            if span <= 0.0 {
+                return b.value
+            }
+            let u = (t - a.time) / span
+            let k = cubic_bezier_ease(a.out_x, a.out_y, b.in_x, b.in_y, u)
+            return a.value + (b.value - a.value) * k
+        }
+        if t == b.time {
+            return b.value
+        }
+        i = i + 1
+    }
+    return keys[n - 1].value
+}
+
+fn sample_handle_track(track: HandleTrack, t: Float) -> Float {
+    let n = len(track.keys)
+    if n == 0 {
+        return 0.0
+    }
+    let duration = track.keys[n - 1].time - track.keys[0].time
+    let local = resolve_time(t - track.keys[0].time, duration, track.loop_mode)
+    return sample_handle_keys(track.keys, track.keys[0].time + local)
+}
+
+/// Scalar cubic Bezier spline track. `points` holds 4 control points per
+/// segment; `times` holds one boundary time per segment end plus the start
+/// (len(points) / 4 + 1 times). Points are set once on the track.
+struct BezierTrack {
+    times: List<Float>,
+    points: List<Float>,
+    loop_mode: LoopMode,
+}
+
+fn bezier_track(times: List<Float>, points: List<Float>, loop_mode: LoopMode) -> BezierTrack {
+    return BezierTrack { times: times, points: points, loop_mode: loop_mode }
+}
+
+fn bezier_eval(a: Float, b: Float, c: Float, d: Float, u_in: Float) -> Float {
+    let u = clamp_time(u_in, 0.0, 1.0)
+    let r = 1.0 - u
+    return r * r * r * a + 3.0 * r * r * u * b + 3.0 * r * u * u * c + u * u * u * d
+}
+
+fn bezier_control(points: List<Float>, index: Int) -> Float {
+    if index < 0 || index >= len(points) {
+        return 0.0
+    }
+    return points[index]
+}
+
+fn sample_bezier_track(track: BezierTrack, t: Float) -> Float {
+    var segs = len(track.points) / 4
+    if segs <= 0 || len(track.times) < 2 {
+        return 0.0
+    }
+    if len(track.times) < segs + 1 {
+        segs = len(track.times) - 1
+    }
+    if segs <= 0 {
+        return 0.0
+    }
+    let first = track.times[0]
+    let last = track.times[segs]
+    let duration = last - first
+    let local = resolve_time(t - first, duration, track.loop_mode)
+    let lt = first + local
+    var s = 0
+    while s + 1 < segs && lt > track.times[s + 1] {
+        s = s + 1
+    }
+    if s >= segs {
+        s = segs - 1
+    }
+    let span = track.times[s + 1] - track.times[s]
+    var u = 1.0
+    if span > 0.0 {
+        u = clamp_time((lt - track.times[s]) / span, 0.0, 1.0)
+    }
+    let b = s * 4
+    return bezier_eval(
+        bezier_control(track.points, b),
+        bezier_control(track.points, b + 1),
+        bezier_control(track.points, b + 2),
+        bezier_control(track.points, b + 3),
+        u,
+    )
+}
+
+/// Vec3 cubic Bezier spline path track. `points` holds 4 control points per
+/// segment; `times` holds segment boundary times + 1. Control points are set
+/// per track, so a moving camera or object follows the spline path.
+struct BezierPathTrack {
+    times: List<Float>,
+    points: List<m::Vec3>,
+    loop_mode: LoopMode,
+}
+
+fn bezier_path_track(
+    times: List<Float>,
+    points: List<m::Vec3>,
+    loop_mode: LoopMode,
+) -> BezierPathTrack {
+    return BezierPathTrack { times: times, points: points, loop_mode: loop_mode }
+}
+
+fn bezier_vec3_eval(p0: m::Vec3, p1: m::Vec3, p2: m::Vec3, p3: m::Vec3, u_in: Float) -> m::Vec3 {
+    let u = clamp_time(u_in, 0.0, 1.0)
+    let r = 1.0 - u
+    let a = r * r * r
+    let b = 3.0 * r * r * u
+    let c = 3.0 * r * u * u
+    let d = u * u * u
+    return m::Vec3 {
+        x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+        y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
+        z: a * p0.z + b * p1.z + c * p2.z + d * p3.z,
+    }
+}
+
+fn bezier_path_point(points: List<m::Vec3>, index: Int) -> m::Vec3 {
+    if index < 0 || index >= len(points) {
+        return m::vec3(0.0, 0.0, 0.0)
+    }
+    return points[index]
+}
+
+fn sample_bezier_path_track(track: BezierPathTrack, t: Float) -> m::Vec3 {
+    var segs = len(track.points) / 4
+    if segs <= 0 || len(track.times) < 2 {
+        return m::vec3(0.0, 0.0, 0.0)
+    }
+    if len(track.times) < segs + 1 {
+        segs = len(track.times) - 1
+    }
+    if segs <= 0 {
+        return m::vec3(0.0, 0.0, 0.0)
+    }
+    let first = track.times[0]
+    let last = track.times[segs]
+    let duration = last - first
+    let local = resolve_time(t - first, duration, track.loop_mode)
+    let lt = first + local
+    var s = 0
+    while s + 1 < segs && lt > track.times[s + 1] {
+        s = s + 1
+    }
+    if s >= segs {
+        s = segs - 1
+    }
+    let span = track.times[s + 1] - track.times[s]
+    var u = 1.0
+    if span > 0.0 {
+        u = clamp_time((lt - track.times[s]) / span, 0.0, 1.0)
+    }
+    let b = s * 4
+    return bezier_vec3_eval(
+        bezier_path_point(track.points, b),
+        bezier_path_point(track.points, b + 1),
+        bezier_path_point(track.points, b + 2),
+        bezier_path_point(track.points, b + 3),
+        u,
+    )
+}
+
+/// Scalar Catmull-Rom spline track. `points` are the key points you set on the
+/// track; the curve passes through every point at its `times` value. The
+/// four-point basis uses duplicated end points at the two ends.
+struct CatmullRomTrack {
+    times: List<Float>,
+    points: List<Float>,
+    loop_mode: LoopMode,
+}
+
+fn catmull_rom_track(
+    times: List<Float>,
+    points: List<Float>,
+    loop_mode: LoopMode,
+) -> CatmullRomTrack {
+    return CatmullRomTrack { times: times, points: points, loop_mode: loop_mode }
+}
+
+fn catmull_scalar_eval(a: Float, b: Float, c: Float, d: Float, u_in: Float) -> Float {
+    let u = clamp_time(u_in, 0.0, 1.0)
+    let u2 = u * u
+    let u3 = u2 * u
+    return 0.5 *
+        (2.0 * b + (-a + c) * u + (2.0 * a - 5.0 * b + 4.0 * c - d) * u2 + (-a + 3.0 * b - 3.0 * c + d) * u3)
+}
+
+fn list_float_at(points: List<Float>, index: Int) -> Float {
+    if index < 0 || index >= len(points) {
+        return 0.0
+    }
+    return points[index]
+}
+
+fn sample_catmull_rom_track(track: CatmullRomTrack, t: Float) -> Float {
+    var n = len(track.points)
+    if n == 0 {
+        return 0.0
+    }
+    if n == 1 || len(track.times) < 2 {
+        return track.points[0]
+    }
+    if len(track.times) < n {
+        n = len(track.times)
+    }
+    if n < 2 {
+        return track.points[0]
+    }
+    let first = track.times[0]
+    let last = track.times[n - 1]
+    let duration = last - first
+    let local = resolve_time(t - first, duration, track.loop_mode)
+    let lt = first + local
+    var s = 0
+    while s + 2 < n && lt > track.times[s + 1] {
+        s = s + 1
+    }
+    if s >= n - 1 {
+        s = n - 2
+    }
+    let span = track.times[s + 1] - track.times[s]
+    var u = 1.0
+    if span > 0.0 {
+        u = clamp_time((lt - track.times[s]) / span, 0.0, 1.0)
+    }
+    let i0 = s - 1
+    var i3 = s + 2
+    if i3 >= n {
+        i3 = n - 1
+    }
+    return catmull_scalar_eval(
+        list_float_at(track.points, i0),
+        list_float_at(track.points, s),
+        list_float_at(track.points, s + 1),
+        list_float_at(track.points, i3),
+        u,
+    )
+}
+
+/// Vec3 Catmull-Rom spline path track. The curve passes through every point
+/// you set on the track at the matching time.
+struct CatmullRomPathTrack {
+    times: List<Float>,
+    points: List<m::Vec3>,
+    loop_mode: LoopMode,
+}
+
+fn catmull_rom_path_track(
+    times: List<Float>,
+    points: List<m::Vec3>,
+    loop_mode: LoopMode,
+) -> CatmullRomPathTrack {
+    return CatmullRomPathTrack { times: times, points: points, loop_mode: loop_mode }
+}
+
+fn catmull_vec3_eval(p0: m::Vec3, p1: m::Vec3, p2: m::Vec3, p3: m::Vec3, u_in: Float) -> m::Vec3 {
+    return m::Vec3 {
+        x: catmull_scalar_eval(p0.x, p1.x, p2.x, p3.x, u_in),
+        y: catmull_scalar_eval(p0.y, p1.y, p2.y, p3.y, u_in),
+        z: catmull_scalar_eval(p0.z, p1.z, p2.z, p3.z, u_in),
+    }
+}
+
+fn sample_catmull_rom_path_track(track: CatmullRomPathTrack, t: Float) -> m::Vec3 {
+    var n = len(track.points)
+    if n == 0 {
+        return m::vec3(0.0, 0.0, 0.0)
+    }
+    if n == 1 || len(track.times) < 2 {
+        return track.points[0]
+    }
+    if len(track.times) < n {
+        n = len(track.times)
+    }
+    if n < 2 {
+        return track.points[0]
+    }
+    let first = track.times[0]
+    let last = track.times[n - 1]
+    let duration = last - first
+    let local = resolve_time(t - first, duration, track.loop_mode)
+    let lt = first + local
+    var s = 0
+    while s + 2 < n && lt > track.times[s + 1] {
+        s = s + 1
+    }
+    if s >= n - 1 {
+        s = n - 2
+    }
+    let span = track.times[s + 1] - track.times[s]
+    var u = 1.0
+    if span > 0.0 {
+        u = clamp_time((lt - track.times[s]) / span, 0.0, 1.0)
+    }
+    let i0 = s - 1
+    var i3 = s + 2
+    if i3 >= n {
+        i3 = n - 1
+    }
+    return catmull_vec3_eval(
+        bezier_path_point(track.points, i0),
+        bezier_path_point(track.points, s),
+        bezier_path_point(track.points, s + 1),
+        bezier_path_point(track.points, i3),
+        u,
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Fixed-step clock: deterministic steps for the same elapsed time.
+// ---------------------------------------------------------------------------
+/// Clock that only advances in whole `step` seconds. `steps` is the number of
+/// whole steps taken on the last advance and `total_steps` is the running
+/// count. `time` always equals total_steps * step, so two machines that
+/// receive the same total elapsed time get the same time and samples even
+/// when their frame deltas differ.
+struct FixedClock {
+    step: Float,
+    time: Float,
+    accumulator: Float,
+    steps: Int,
+    total_steps: Int,
+}
+
+fn fixed_clock_new(step: Float) -> FixedClock {
+    var s = step
+    if s <= 0.0 {
+        s = 1.0 / 60.0
+    }
+    return FixedClock { step: s, time: 0.0, accumulator: 0.0, steps: 0, total_steps: 0 }
+}
+
+/// Advance by delta seconds, taking every whole step that fits. Leftover time
+/// stays in `accumulator` for the next call. Negative deltas are ignored.
+fn fixed_clock_advance(clock: FixedClock, delta_seconds: Float) -> FixedClock {
+    var d = delta_seconds
+    if d < 0.0 {
+        d = 0.0
+    }
+    let acc = clock.accumulator + d
+    var n = int(math::floor((acc + 0.0000001) / clock.step))
+    var rest = acc - float(n) * clock.step
+    if rest < 0.0 {
+        rest = 0.0
+    }
+    let total = clock.total_steps + n
+    return FixedClock {
+        step: clock.step,
+        time: float(total) * clock.step,
+        accumulator: rest,
+        steps: n,
+        total_steps: total,
+    }
+}
+
+/// Report how many steps `delta_seconds` would take without changing the clock.
+fn fixed_clock_steps(clock: FixedClock, delta_seconds: Float) -> Int {
+    let next = fixed_clock_advance(clock, delta_seconds)
+    return next.steps
+}
+
+/// Seek to the nearest whole step. Used by scrub controls.
+fn fixed_clock_seek(clock: FixedClock, t: Float) -> FixedClock {
+    var target = t
+    if target < 0.0 {
+        target = 0.0
+    }
+    let n = int(math::floor(target / clock.step + 0.5))
+    return FixedClock {
+        step: clock.step,
+        time: float(n) * clock.step,
+        accumulator: 0.0,
+        steps: 0,
+        total_steps: n,
+    }
+}
+
+/// Wrap the fixed-step time for a looping playback; otherwise keep it.
+fn fixed_clock_time_at(clock: FixedClock, duration: Float, looping: Bool) -> Float {
+    if duration <= 0.0 {
+        return 0.0
+    }
+    if looping {
+        return clock.time - math::floor(clock.time / duration) * duration
+    }
+    return clock.time
+}
+
+// ---------------------------------------------------------------------------
+// Composition: sequences and groups with delays, events, reverse and speed.
+// ---------------------------------------------------------------------------
+/// One timed scene part. `delay` is the wait before the part starts, in
+/// sequence mode it adds to the previous part, in group mode it offsets the
+/// part from the group start. `duration` is the part's local play range.
+struct ScenePart {
+    scene: Scene,
+    delay: Float,
+    duration: Float,
+}
+
+/// Parts played one after another: part i starts after the previous part ends
+/// plus its own delay.
+struct Sequence {
+    parts: List<ScenePart>,
+}
+
+/// Parts played together: every part starts at its own delay from time zero.
+struct Group {
+    parts: List<ScenePart>,
+}
+
+fn part(scene: Scene, delay: Float, duration: Float) -> ScenePart {
+    return ScenePart { scene: scene, delay: delay, duration: duration }
+}
+
+fn sequence(parts: List<ScenePart>) -> Sequence {
+    return Sequence { parts: parts }
+}
+
+fn group(parts: List<ScenePart>) -> Group {
+    return Group { parts: parts }
+}
+
+fn part_delay(d: Float) -> Float {
+    if d < 0.0 {
+        return 0.0
+    }
+    return d
+}
+
+fn part_duration(d: Float) -> Float {
+    if d < 0.0 {
+        return 0.0
+    }
+    return d
+}
+
+/// Total sequence time: sum of every part delay plus duration.
+fn sequence_duration(seq: Sequence) -> Float {
+    var total = 0.0
+    var i = 0
+    while i < len(seq.parts) {
+        total = total + part_delay(seq.parts[i].delay) + part_duration(seq.parts[i].duration)
+        i = i + 1
+    }
+    return total
+}
+
+/// Total group time: the latest part end (delay + duration).
+fn group_duration(grp: Group) -> Float {
+    var total = 0.0
+    var i = 0
+    while i < len(grp.parts) {
+        let end = part_delay(grp.parts[i].delay) + part_duration(grp.parts[i].duration)
+        if end > total {
+            total = end
+        }
+        i = i + 1
+    }
+    return total
+}
+
+fn sample_part_clamped(p: ScenePart, local: Float) -> SceneSample {
+    var t = local
+    if t < 0.0 {
+        t = 0.0
+    }
+    if t > p.duration {
+        t = p.duration
+    }
+    if p.duration <= 0.0 {
+        t = 0.0
+    }
+    return sample_scene(p.scene, t)
+}
+
+/// Sample a sequence at time t. Each part samples its own scene at a local
+/// time clamped to [0, duration]; before the part starts it shows its scene
+/// at 0, after it ends it holds its final sample. Result order matches parts.
+fn sample_sequence(seq: Sequence, t: Float) -> List<SceneSample> {
+    var out: List<SceneSample> = []
+    var start = 0.0
+    var i = 0
+    while i < len(seq.parts) {
+        let p = seq.parts[i]
+        start = start + part_delay(p.delay)
+        push(out, sample_part_clamped(p, t - start))
+        start = start + part_duration(p.duration)
+        i = i + 1
+    }
+    return out
+}
+
+/// Sample a group at time t. The local time of each part is t - delay,
+/// clamped to [0, duration]. Result order matches parts.
+fn sample_group(grp: Group, t: Float) -> List<SceneSample> {
+    var out: List<SceneSample> = []
+    var i = 0
+    while i < len(grp.parts) {
+        let p = grp.parts[i]
+        push(out, sample_part_clamped(p, t - part_delay(p.delay)))
+        i = i + 1
+    }
+    return out
+}
+
+/// Named event at a timeline time.
+struct TimelineEvent {
+    name: String,
+    time: Float,
+}
+
+fn event(time: Float, name: String) -> TimelineEvent {
+    return TimelineEvent { name: name, time: time }
+}
+
+/// Events exactly at time t (within one microsecond tolerance).
+fn events_at(events: List<TimelineEvent>, t: Float) -> List<String> {
+    var out: List<String> = []
+    var i = 0
+    while i < len(events) {
+        if math::abs(events[i].time - t) <= 0.000001 {
+            push(out, events[i].name)
+        }
+        i = i + 1
+    }
+    return out
+}
+
+/// Fire named events crossed between `from` and `to`. Forward (to >= from)
+/// returns events with from < time <= to in time order. Reverse (to < from)
+/// returns events with to <= time < from in reverse time order. Equal times
+/// fire nothing, so a paused clock never repeats an event.
+fn events_between(events: List<TimelineEvent>, from: Float, to: Float) -> List<String> {
+    var out: List<String> = []
+    let n = len(events)
+    let forward = to >= from
+    if forward {
+        var i = 0
+        while i < n {
+            let ev = events[i]
+            if ev.time > from + 0.0000001 && ev.time <= to + 0.0000001 {
+                push(out, ev.name)
+            }
+            i = i + 1
+        }
+    } else {
+        var i = n - 1
+        while i >= 0 {
+            let ev = events[i]
+            if ev.time < from - 0.0000001 && ev.time >= to - 0.0000001 {
+                push(out, ev.name)
+            }
+            i = i - 1
+        }
+    }
+    return out
+}
+
+/// Time-based event envelope in [0, 1] for a visible effect. Returns the
+/// strongest value among events in [t - decay, t]: 1 just after the event,
+/// falling linearly to 0 at decay seconds after it. Deterministic for a time t
+/// and independent of frame deltas.
+fn event_strength(events: List<TimelineEvent>, t: Float, decay: Float) -> Float {
+    if decay <= 0.0 {
+        return 0.0
+    }
+    var strength = 0.0
+    var i = 0
+    while i < len(events) {
+        let dt = t - events[i].time
+        if dt >= 0.0 && dt < decay {
+            let s = 1.0 - dt / decay
+            if s > strength {
+                strength = s
+            }
+        }
+        i = i + 1
+    }
+    return strength
+}
+
+/// Map a raw playback time t to scene time with speed and reverse.
+/// reverse plays the scene from its end back to 0. Does not clamp or wrap.
+fn playback_time(t: Float, duration: Float, speed: Float, reverse: Bool) -> Float {
+    var u = t * speed
+    if reverse {
+        u = duration - u
+    }
+    return u
+}
+
+fn sample_sequence_dir(seq: Sequence, t: Float, speed: Float, reverse: Bool) -> List<SceneSample> {
+    let total = sequence_duration(seq)
+    let u = playback_time(t, total, speed, reverse)
+    return sample_sequence(seq, clamp_time(u, 0.0, total))
+}
+
+fn sample_group_dir(grp: Group, t: Float, speed: Float, reverse: Bool) -> List<SceneSample> {
+    let total = group_duration(grp)
+    let u = playback_time(t, total, speed, reverse)
+    return sample_group(grp, clamp_time(u, 0.0, total))
+}
+
+/// Whole-scene player with speed and reverse. `looping` wraps the mapped
+/// time over the scene duration; otherwise it clamps to [0, duration].
+struct ScenePlayer {
+    scene: Scene,
+    duration: Float,
+    speed: Float,
+    reverse: Bool,
+    looping: Bool,
+}
+
+fn scene_player(scene: Scene, duration: Float, speed: Float, looping: Bool) -> ScenePlayer {
+    return ScenePlayer {
+        scene: scene,
+        duration: duration,
+        speed: speed,
+        reverse: false,
+        looping: looping,
+    }
+}
+
+fn player_set_speed(p: ScenePlayer, speed: Float) -> ScenePlayer {
+    return ScenePlayer {
+        scene: p.scene,
+        duration: p.duration,
+        speed: speed,
+        reverse: p.reverse,
+        looping: p.looping,
+    }
+}
+
+fn player_set_reverse(p: ScenePlayer, reverse: Bool) -> ScenePlayer {
+    return ScenePlayer {
+        scene: p.scene,
+        duration: p.duration,
+        speed: p.speed,
+        reverse: reverse,
+        looping: p.looping,
+    }
+}
+
+fn player_toggle_reverse(p: ScenePlayer) -> ScenePlayer {
+    return player_set_reverse(p, !p.reverse)
+}
+
+fn player_set_loop(p: ScenePlayer, looping: Bool) -> ScenePlayer {
+    return ScenePlayer {
+        scene: p.scene,
+        duration: p.duration,
+        speed: p.speed,
+        reverse: p.reverse,
+        looping: looping,
+    }
+}
+
+fn player_time(p: ScenePlayer, t: Float) -> Float {
+    let u = playback_time(t, p.duration, p.speed, p.reverse)
+    if p.duration <= 0.0 {
+        return 0.0
+    }
+    if p.looping {
+        return u - math::floor(u / p.duration) * p.duration
+    }
+    return clamp_time(u, 0.0, p.duration)
+}
+
+/// Sample a whole scene with its player speed, reverse and loop settings.
+fn sample_player(p: ScenePlayer, t: Float) -> SceneSample {
+    return sample_scene(p.scene, player_time(p, t))
+}
+
+// ---------------------------------------------------------------------------
+// Batched sampling: one call fills a list for N instances sharing a track.
+// ---------------------------------------------------------------------------
+/// Append base + offsets[i] for every offset. Used to build phase-shifted
+/// sample times for a batched track call.
+fn batch_times(base: Float, offsets: List<Float>, out: List<Float>) {
+    var i = 0
+    while i < len(offsets) {
+        push(out, base + offsets[i])
+        i = i + 1
+    }
+}
+
+/// Append one sample per time for a scalar track in one pass. The track keys,
+/// easing, duration and loop mode are read once before the loop, which is
+/// cheaper than calling sample_track separately for every object that shares
+/// the track. Output order matches the times list.
+fn sample_track_batch(track: ScalarTrack, times: List<Float>, out: List<Float>) {
+    let count = len(times)
+    let n = len(track.keys)
+    if n == 0 {
+        var z = 0
+        while z < count {
+            push(out, 0.0)
+            z = z + 1
+        }
+        return
+    }
+    let keys = track.keys
+    let easing = track.easing
+    let mode = track.loop_mode
+    let base = keys[0].time
+    let last = keys[n - 1].time
+    let span = last - base
+    var i = 0
+    while i < count {
+        let local = resolve_time(times[i] - base, span, mode)
+        let t = base + local
+        var value = 0.0
+        if t <= base {
+            value = keys[0].value
+        } else if t >= last {
+            value = keys[n - 1].value
+        } else {
+            var k = 0
+            var found = false
+            while k + 1 < n && !found {
+                let a = keys[k]
+                let b = keys[k + 1]
+                if t < b.time {
+                    let seg = b.time - a.time
+                    if seg <= 0.0 {
+                        value = b.value
+                    } else {
+                        let u = (t - a.time) / seg
+                        value = a.value + (b.value - a.value) * ease(easing, u)
+                    }
+                    found = true
+                } else if t == b.time {
+                    value = b.value
+                    found = true
+                }
+                k = k + 1
+            }
+            if !found {
+                value = keys[n - 1].value
+            }
+        }
+        push(out, value)
+        i = i + 1
+    }
+}
+
+/// Convenience form that allocates and returns the filled list.
+fn sample_track_batch_new(track: ScalarTrack, times: List<Float>) -> List<Float> {
+    var out: List<Float> = []
+    sample_track_batch(track, times, out)
+    return out
 }

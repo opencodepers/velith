@@ -7,6 +7,31 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-23
+
+Splines, per-key cubic-bezier handles, a deterministic fixed-step clock,
+delayed sequences/groups, named events, reverse and speed playback, batched
+sampling with a benchmark, and a rebuilt animation demo with 10,000 cubes.
+
+### Added
+
+- `stdlib/timeline.vel`: per-key cubic-bezier handles (`handle_key`, `handle_track`, `cubic_bezier_ease`, `sample_handle_track`); scalar and vec3 cubic Bezier and Catmull-Rom spline tracks with control points set per track; `scene_ext` and extended `SceneSample`; `FixedClock` (`fixed_clock_new`, `fixed_clock_advance`, `fixed_clock_steps`, `fixed_clock_seek`, `fixed_clock_time_at`); delayed `Sequence`/`Group` (`part`, `sequence`, `group`, `sample_sequence`, `sample_group`, `sequence_duration`, `group_duration`, direction-aware sampling); named events (`event`, `events_at`, `events_between`, `event_strength`); scene player and reverse/speed (`scene_player`, `player_set_speed`, `player_set_reverse`, `player_toggle_reverse`, `sample_player`, `playback_time`); batched sampling (`batch_times`, `sample_track_batch`, `sample_track_batch_new`). Existing easings and v0.70 API unchanged.
+- `compiler/tests/v071.test.ts`: 11 tests on native C and Wasm covering handles and exact easings, splines/keys/clamp, fixed-clock determinism and sample identity under different frame deltas, sequences/groups/reverse/speed/player, events, batch equals per-object for 600 instances, and docs/demo/harness/spec/version wiring.
+- `benchmarks/timeline.vel` and `scripts/bench_timeline.mjs`: per-object vs batched sampling over 480,000 samples; native median 60 ms vs 33 ms (1.82x), Wasm 141 ms vs 77 ms (1.83x), equal checksums.
+- `demos/anim.vel` -> `docs/anim.html`: Bezier camera path, Catmull-Rom beacon path, handle track, two-part sequence with 0.8 s delay, burst/sweep/pulse event flash, batched per-instance wave values, Fixed step switch, Count switch between 2,400 and 10,000 cubes; HUD below canvas on phones.
+
+### Changed
+
+- `tools/webgl-check.mjs`: checks the new controls, event readout, count switch, real rAF cadence at 2,400 and 10,000 cubes, and a synthetic-rAF fixed-step pixel-identity test (80x30 ms vs 48x50 ms at 2.4 s); keeps the FAIL self-test. Final SwiftShader run PASS: 10,000 cubes 115.3 ms/8.7 fps, 2,400 cubes 40.2 ms/24.9 fps, fixed step 0 differing pixels of 168,510, 390 px layout has HUD below canvas.
+- Docs, spec chapter 41 + mirror, built data, README/PROGRESS/TASKS, version 0.71.0.
+
+### Limits
+
+- Software rendering on one VM only; hardware GPU speed is still unmeasured.
+- 10,000 cubes are slow on SwiftShader and stay a selectable count; fallback draw loop was not exercised in a real browser.
+- Fixed-step test supplies frame timestamps through a manual rAF queue, compares the scene area without the HUD, and anim context loss is not fired.
+- Per-key handles are scalar only; Bezier/Catmull-Rom have the limits recorded in spec chapter 41.
+
 ## [0.70.0] - 2026-12-23
 
 A timeline animation system in the standard library, a real animated WebGL
