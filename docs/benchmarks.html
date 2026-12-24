@@ -161,7 +161,7 @@
     </section>
 
     <section class="bm-card Box" aria-labelledby="bm-timeline-title">
-      <h2 id="bm-timeline-title">Timeline sampling: per-object vs batched (v0.75.0)</h2>
+      <h2 id="bm-timeline-title">Timeline sampling: per-object vs batched (v0.75.1)</h2>
       <p>Source <code>benchmarks/timeline.vel</code>, runner <code>scripts/bench_timeline.mjs</code>. One scalar track with Cubic easing and loop mode samples 12,000 phase-shifted instances 40 times = 480,000 samples per path; both paths produce the same checksum. <code>sample_track</code> calls the per-object path; <code>sample_track_batch</code> reads the track once and fills a list in one pass. The benchmark measures sampling only and excludes GPU upload and drawing.</p>
       <ul>
         <li><strong>Native C, median of 5 runs:</strong> per-object 60 ms (runs 60, 62, 60, 60, 96 ms, about 8,000 samples/ms); batched 33 ms (runs 33, 33, 33, 34, 34 ms, about 14,545 samples/ms) -> <strong>1.82x</strong> faster batched.</li>
@@ -171,7 +171,7 @@
     </section>
 
     <section class="bm-card Box" aria-labelledby="bm-packed-title">
-      <h2 id="bm-packed-title">Packed transform upload vs per-object uniform calls (v0.75.0)</h2>
+      <h2 id="bm-packed-title">Packed transform upload vs per-object uniform calls (v0.75.1)</h2>
       <p>Source <code>demos/motion.vel</code> upload bench (<code>mo-bench</code>, inside the browser page), run by <code>tools/webgl-check.mjs</code>. It times 24 passes of the old per-object style path (4 uniform calls per object for 10,000 objects = 960,000 host calls in total) against 24 passes of one packed <code>gl_upload_floats</code> call of 100,000 floats (400 KB per pass, 9.6 MB in total) to a separate buffer, using <code>std::time::now_ms</code>. It measures host CPU command time without drawing and does not measure GPU execution.</p>
       <ul>
         <li><strong>Per-object uniform calls:</strong> 1845 ms for 24 passes (measured in the final harness run).</li>

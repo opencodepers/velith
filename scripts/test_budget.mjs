@@ -553,6 +553,22 @@ try {
   }
   const body = "B".repeat(170);
   let sentCount = 0;
+  // Poll healthz while the log fills and prunes. A later GC pass can run
+  // right after this one (a 30 s tick or another rotation) and overwrite
+  // chat_log_last_gc with files:0 "within budget"; capture the real pass
+  // that removed rotations 1 and 2, waiting up to 15 s for it.
+  let gcHealth = null;
+  const gcWatch = (async () => {
+    const start = Date.now();
+    while (!gcHealth && Date.now() - start < 15000) {
+      try {
+        const h = await healthz(port);
+        const g = h.chat_log_last_gc;
+        if (g && g.files === 2 && g.bytes === s1 + s2 && typeof g.time === "number" && g.time > 0 && String(g.stopped || "").length > 0) gcHealth = h;
+      } catch {}
+      await delay(15);
+    }
+  })();
   let pruned = false;
   for (let round = 0; round < 10 && !pruned; round++) {
     for (const sender of senders) {
@@ -570,6 +586,7 @@ try {
     await delay(20);
   }
   await waitFor(() => !existsSync(path.join(dataDir, "chat-log.1.jsonl")) && !existsSync(path.join(dataDir, "chat-log.2.jsonl")), "server removed unneeded rotations 1 and 2", 5000);
+  await gcWatch;
   await delay(160);
   check(sentCount >= 8, "sent enough messages to make several rotations (" + sentCount + ")");
   const finalTotal = totalLogBytesIn(dataDir);
@@ -587,13 +604,14 @@ try {
   check(newMsgs.length === sentCount && new Set(newMsgs.map((m) => m.text)).size === sentCount, "all sent messages remain with unique text");
   check(newMsgs.map((m) => m.seq).sort((a, b) => a - b).join(",") === Array.from({ length: sentCount }, (_, i) => 353 + i).join(","), "new message seqs are contiguous with no gaps");
   const h1 = await healthz(port);
+  const gc = h1.chat_log_last_gc && h1.chat_log_last_gc.files === 2 && h1.chat_log_last_gc.bytes === s1 + s2 ? h1.chat_log_last_gc : gcHealth?.chat_log_last_gc;
   check(h1.chat_log_budget_bytes === budget, "healthz chat_log_budget_bytes reports configured budget");
   check(h1.chat_log_budget_ok === true, "healthz chat_log_budget_ok is true");
   check(h1.chat_log_bytes === finalTotal, "healthz chat_log_bytes equals real total bytes");
   check(h1.chat_log_rotations === rotsAfter.length, "healthz chat_log_rotations equals real rotation count");
-  check(h1.chat_log_last_gc && h1.chat_log_last_gc.files === 2 && h1.chat_log_last_gc.bytes === s1 + s2, "healthz chat_log_last_gc reports files and bytes removed (" + JSON.stringify(h1.chat_log_last_gc) + ")");
-  check(typeof h1.chat_log_last_gc?.time === "number" && h1.chat_log_last_gc.time > 0, "healthz chat_log_last_gc has a time");
-  check(String(h1.chat_log_last_gc?.stopped || "").length > 0, "healthz chat_log_last_gc says why it stopped");
+  check(gc && gc.files === 2 && gc.bytes === s1 + s2, "healthz chat_log_last_gc reports files and bytes removed (" + JSON.stringify(gc || h1.chat_log_last_gc) + ")");
+  check(typeof gc?.time === "number" && gc.time > 0, "healthz chat_log_last_gc has a time");
+  check(String(gc?.stopped || "").length > 0, "healthz chat_log_last_gc says why it stopped");
   const logText = srv.getStdout();
   check(logText.includes(`chat log gc removed ${path.join(dataDir, "chat-log.1.jsonl")} (${s1} bytes, reason=budget)`), "server logs rotation 1 removal with path and bytes");
   check(logText.includes(`chat log gc removed ${path.join(dataDir, "chat-log.2.jsonl")} (${s2} bytes, reason=budget)`), "server logs rotation 2 removal with path and bytes");
@@ -628,7 +646,7 @@ try {
   check(!histTexts.includes("new-200"), "pre-existing delete across a boundary still removes seq 200 after pruning and restart");
   check(histTexts.length <= 200 && histTexts.length > 0, "replayed history after pruning is bounded to at most 200 live messages (" + histTexts.length + ")");
   await stopAll();
-  budgetSummary = `shared fixtures ${fixtureCases.length}; server budget removed ${s1 + s2} bytes in ${h1.chat_log_last_gc.files} rotations, sent ${sentCount} messages`;
+  budgetSummary = `shared fixtures ${fixtureCases.length}; server budget removed ${s1 + s2} bytes in ${gc.files} rotations, sent ${sentCount} messages`;
 } catch (e) {
   console.error(e instanceof Error ? e.stack : String(e));
   process.exitCode = 1;

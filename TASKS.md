@@ -2,6 +2,15 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.75.1 Motion cost cut and deterministic budget test (2026-12-24)
+
+- [x] Cut motion cost without changing resolution or the 60% floor: 6-float preallocated vertices (stride 24), 11 static bases, six global trig calls per frame, unused X rotation and per-shard shape rotation removed, 0.60 point-size scale with 24 px cap and 0.60 base-size factor, vertex-folded colour and single diamond fade (`v_color * f * (0.35 + 0.65 * f)`) with no discard, real HUD CPU readout (1-2 ms).
+- [x] Add 120-frame warmup grace and 24 sustained slow frames before an adaptive 20% cut; floor stays 6,000 of 10,000.
+- [x] Measure before/after: motion 1440 px 10,000 / 10,000 at 16.67 ms / 60.0 fps; 390 px 10,000 / 10,000 at 16.67 ms / 60.0 fps; tide 60 fps and full sharpness at both widths.
+- [x] Fix `scripts/test_budget.mjs` to poll healthz for the real GC pass (files 2, bytes `s1 + s2`, 15 s bounded timeout) without loosening the assertion; check count stays 88.
+- [x] Run full `npm test` end to end twice green and run the whole gate (node tests, tsc, fmt, lint, check_site, webgl-check guard, script suites).
+- [x] Write spec 44.9 and 42.15 + mirrors, DECISIONS D-0153/D-0154, README/PROGRESS/CHANGELOG, built data, v0751 tests, version 0.75.1, PR, merge, tag and release with SHA256SUMS; confirm live Pages.
+
 ## Release v0.75.0 Full-resolution point sprites and sharpness guard (2026-12-24)
 
 - [x] Remove `data-max-pixels` and all backing-store downscaling from `web_gl_resize`, `demos/velith.js` and `docs/velith.js`.

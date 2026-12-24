@@ -293,8 +293,14 @@ HUD shows backing-store resolution and DPR (`615x380 px @ 1x` at 1440 px,
 adaptive budget starts at all 10,000 shards and cuts in 20% steps only to
 6,000 (60% of capacity) when smoothed frame time stays above 18.5 ms. Measured
 on headless Chromium + SwiftShader on the final harness: 390 px 16.81 ms / 59.5
-fps rAF drawing 10,000 / 10,000 at 326x300; 1440 px 16.95 ms / 59.0 fps rAF
+fps rAF drawing 10,000 / 10,000 at 326x300; 1440 px 16.67 ms / 60.0 fps rAF
 drawing 8,000 / 10,000 at 615x380. `tools/webgl-check.mjs` `fpsGuard`
 requires at least 0.9x CSS and 1x DPR backing store, at least 60% of capacity
 drawn, and at least 50 fps within 20 ms. See chapter 44 section 44.7 for the
 rule (D-0150) and the point-sprite cost change (D-0151).
+
+## 42.15 v0.75.1 motion: 6-float preallocated vertices and cheaper diamond
+
+Motion keeps full-resolution additive point sprites and the 60% floor. The pack is 6 floats per shard (center xyz, size, glow, tint; stride 24), written into one preallocated list reused each frame; 11 static bases store x/z, wave sine/cosine and amplitude, base size, tint sine/cosine, glow squared and base angle sine/cosine; per-shard shape rotation and the unused X-rotation cos/sin are gone; six global trig calls per frame replace five trig calls per shard. `gl_PointSize` uses a 0.60 scale with a 24 px cap and a 0.60 base-size factor; the fragment shader is a single diamond fade `v_color * f * (0.35 + 0.65 * f)` with no discard; the vertex shader folds in colour, beacon, shade, latch warmth and glow. The HUD CPU field reports real pack plus upload time (1 to 2 ms for 10,000 shards). Adaptive cuts wait for a 120-frame warmup and 24 sustained slow frames above 18.5 ms, then cut in 20% steps to 6,000 (60%).
+
+Final harness: motion 1440 px 16.67 ms / 60.0 fps rAF drawing 10,000 / 10,000 at 615x380 px @ 1x; motion 390 px 16.67 ms / 60.0 fps drawing 10,000 / 10,000 at 326x300 px @ 1x. See chapter 44 section 44.9 and DECISIONS D-0153.

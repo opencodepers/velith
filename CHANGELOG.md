@@ -7,6 +7,24 @@ Velith follows [Semantic Versioning](https://semver.org/) from v0.1.0.
 
 ## [Unreleased]
 
+## [0.75.1] - 2026-12-24
+
+Motion cost cut at full resolution and a deterministic chat-log budget test.
+
+### Changed
+
+- **motion.html cost cut, no resolution or floor change.** Keep the D-0150 sharpness rule and 60% floors. Pack 6 floats per shard (center xyz, size, glow, tint; stride 24, was 10 floats / 40 bytes) into one preallocated list reused each frame; precompute 11 static bases once (x/z, wave sine/cosine and amplitude, base size, tint sine/cosine, glow squared, base angle sine/cosine); drop the unused X-rotation cos/sin/tween and per-shard shape rotation; replace five trig calls per shard (50,000 calls) with six global trig calls per frame. Use a 0.60 point-size scale with a 24 px cap and a 0.60 base-size factor (was 1.05 / 64 and 0.72), fold colour, beacon, shade, latch warmth and glow into the vertex shader, and reduce the fragment shader to one diamond fade `v_color * f * (0.35 + 0.65 * f)` with no discard, no texture and no extra pass. Fix the HUD CPU field to report real pack plus upload time (1 to 2 ms for 10,000 shards; v0.75.0 left it at 0). The adaptive budget still starts at 10,000 and cuts 20% steps to 6,000 (60%), but ignores the first 120 warmup frames and needs 24 sustained slow frames above 18.5 ms before a cut. The spiral now rotates rigidly with the camera path instead of twisting each shard at its own rate.
+- **Measured on headless Chromium + SwiftShader, deviceScaleFactor 1, final harness (each fps next to backing store and drawn count):** motion 1440 px **16.67 ms / 60.0 fps rAF drawing 10,000 / 10,000 at 615x380 px @ 1x** (user saw 49 fps / 20.2 ms at 6,000 in v0.75.0); motion 390 px **16.67 ms / 60.0 fps drawing 10,000 / 10,000 at 326x300 px @ 1x** (user saw 52 fps / 19.1 ms at 6,000); tide 1440 px 16.67 ms / 60 fps (1,441 / 1,801 at 615x380 px @ 1x); tide 390 px 16.67 ms / 60 fps (1,801 / 1,801 at 326x300 px @ 1x). Motion no longer needs the floor at either width; sharpness and 60% draw-floor guard still pass.
+
+### Fixed
+
+- **test_budget.mjs timing flake.** A later rotation or 30 s GC pass could overwrite `chat_log_last_gc` with files 0 / bytes 0 "within budget" before the old fixed 160 ms delay read healthz. The test now polls healthz while messages fill and prune (15 ms interval, 15 s bounded timeout) and captures the pass that removed rotations 1 and 2 (files 2, bytes `s1 + s2`); the assertion still requires exactly those values and check count stays 88. Full `npm test` passes end to end twice.
+- **test_rsasign wrong-key rejection.** The random second RSA key can have a smaller modulus than the first key's signature, so `rsa_pss_verify_sha256` can reject on representative range instead of returning `false`; the probe now treats that explicit rejection as rejection and the check still requires the wrong key to be refused. Check count stays 79.
+
+### Wiring
+
+- Spec chapter 44 section 44.9 and chapter 42 section 42.15 plus mirrors; DECISIONS D-0153 (motion cost cut) and D-0154 (budget test poll); README/PROGRESS/TASKS; built data 33 entries at 0.75.1; `compiler/tests/v0751.test.ts`; version 0.75.1; PR, tag v0.75.1 and release with SHA256SUMS.
+
 ## [0.75.0] - 2026-12-24
 
 Full-resolution point-sprite rendering and a two-part sharpness/framerate guard replace v0.74's downscaled 60 fps claim.
