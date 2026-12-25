@@ -70,7 +70,7 @@ test("v0.82.0 studio page has working controls, live proof state and share actio
     "<canvas id=\"studio-canvas\"",
     'demos/studio.wasm',
     'Velith.instantiate(',
-    "Velith.instantiate(bytes, null, { document: document })",
+    "Velith.instantiate(bytes, null, { document: document, requestAnimationFrame: studioRaf.request, cancelAnimationFrame: studioRaf.cancel })",
     'program.run("main")',
     'data-proof-block="studio"',
     '<script src="proof-data.js"></script>',
