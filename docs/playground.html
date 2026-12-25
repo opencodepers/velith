@@ -68,7 +68,7 @@
           <button id="pg-delete" class="btn ghost pg-small" type="button" data-vc="button" data-variant="secondary">Delete</button>
         </div>
         <label class="sr-only" for="pg-source">Velith source code for the current file</label>
-        <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="pg-status" data-vc="field"></textarea>
+        <textarea id="pg-source" class="pg-editor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Velith source code for the current file" aria-describedby="pg-status pg-announce" data-vc="field"></textarea>
         <div class="actions">
           <button id="pg-run" class="btn accent Button Button--primary" type="button" data-vc="button" data-variant="primary">Run</button>
           <button id="pg-reset" class="btn ghost Button Button--secondary" type="button" data-vc="button" data-variant="secondary">Reset project</button>
@@ -79,13 +79,14 @@
       <section class="tool-card Box pg-out-card" aria-labelledby="pg-out-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="pg-out-title" data-vc="badge" data-variant="neutral">Output</span>
-          <span class="meta Text text-small color-fg-muted" id="pg-status" role="status" aria-live="polite">Ready.</span>
+          <span class="meta Text text-small color-fg-muted" id="pg-status" role="status" aria-live="polite" aria-atomic="true">Ready.</span>
         </div>
-        <pre id="pg-output" class="pg-output" tabindex="0" aria-label="Program output"></pre>
+        <pre id="pg-output" class="pg-output" tabindex="0" role="log" aria-label="Program output" aria-live="polite"></pre>
+        <span id="pg-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
         <div id="pg-error" class="pg-error flash flash-error" role="alert" hidden></div>
         <div class="pg-live-wrap">
           <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">DOM target</span>
-          <p id="playground-live" class="pg-live">No DOM program has run yet.</p>
+          <p id="playground-live" class="pg-live" tabindex="0" role="region" aria-label="DOM target output">No DOM program has run yet.</p>
         </div>
         <p class="app-hint">Ready projects come from the repository examples. <code>import name</code> reads <code>name.vel</code> in this project first, then the bundled <code>tensor</code>, <code>nn</code> and <code>json</code> standard library (also available as <code>std::json</code>); <code>import web</code> uses the DOM, browser storage, <code>web::fetch</code> callbacks and timers; output from callbacks appears as it arrives. Errors show a file, line and column; click one to jump there. The project saves in this browser.</p>
       </section>
@@ -93,7 +94,7 @@
 
     <footer class="foot d-flex flex-items-center flex-justify-between">
       <span>velith playground · prose that runs</span>
-      <span><a href="sheets.html">Velith Sheets</a> · <a href="app.html">Tasks app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+      <span><a href="sheets.html">Velith Sheets</a> · <a href="app.html">Tasks app</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a> · <a href="design-system.html#keyboard-map">Keyboard map</a></span>
     </footer>
   </main>
 

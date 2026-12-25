@@ -365,3 +365,74 @@ browser run.
 
 Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader
 still wait on 25tonsna.
+
+## 45.14 Keyboard and screen-reader slice
+
+Every interactive area is operable without a mouse and announces its state
+through polite live regions. No look changes for a mouse user.
+
+### Playground (`playground.html`, `playground.js`)
+
+- Tab order is ready projects, file tabs, entry select, file name, Add, Rename,
+  Delete, source editor, Run, Reset, output, DOM target. Project/file buttons
+  are native buttons with `aria-pressed`.
+- The editor keeps two-space Tab indentation. `Escape` then `Tab` releases the
+  editor, and `Shift+Tab` leaves it. Status text says how to leave. At 200% zoom
+  (720 px and 512 px CSS width) the grid reflows to one column and the editor
+  stays inside the viewport with no sideways scroll.
+- `Ctrl+Enter` / `Cmd+Enter` or Run compiles and runs. `#pg-announce` is
+  `role="status" aria-live="polite" aria-atomic="true"`. Success announces
+  “Run finished, exit 0, output N lines in M ms.” Compile errors announce
+  “Compile failed at main.vel line L, column C: message”; runtime errors include
+  line and column when reported. `#pg-error` stays `role="alert"`, output is a
+  focusable `role="log"`, and the DOM target is a focusable named region.
+
+### Studio (`studio.html`, outer accessibility layer)
+
+- Play/Pause, Speed, Reset, sliders (scrub, colour, glow, shards, camera keys),
+  scene, format, audio and Record are native controls in keyboard order.
+- The canvas has `role="img"`, a text alternative naming the scene and saying
+  what changes over time, and `aria-describedby="st-canvas-desc"`; the label and
+  description update when the scene changes.
+- `#st-a11y-live` is a polite atomic status region. It announces playback
+  paused/playing, speed changes, scene changes and recording start, progress
+  every 30 frames, encoding, saved and failure. Recording progress has
+  `aria-valuetext` (“N of 240 frames”); `#st-rec-status` is a described-by text
+  field with `aria-live="off"` so the 30 fps Wasm updates do not flood a screen
+  reader. The Wasm scene source is unchanged.
+
+### Lab demos and built-with pages
+
+- Lab rail buttons are native buttons with `aria-current`; number keys still
+  switch demos outside fields. `#lab-live` announces “Demo started: name.”,
+  “Demo stopped: old. Demo started: new.”, “Demo finished: name.” and training
+  start/stop. Forms use native controls and move focus to invalid fields.
+- Built-with rail buttons are native buttons. `#built-live` announces
+  “Built example shown: name.” when the detail changes, in addition to the
+  polite detail region. Focus rings are visible in all three themes.
+
+### Keyboard map and guards
+
+`design-system.html#keyboard-map` lists keys and results per area, and every
+documentation footer (plus the start, learn, home and design-system footers)
+links to it. `scripts/check_site.mjs` adds automatic guards: every form control
+and focusable non-control has an accessible name; required live regions and
+their roles exist on `index`, `playground`, `studio` and `built`; no inline
+mouse-only handler exists; no native link/button is removed from the tab order
+except roving tabs; required keyboard-run, escape, announcement, canvas-alt,
+progress-text and keyboard-map strings exist; and playground zoom reflow rules
+exist. Check counts: `check_site` 9,102 checks; `check_demos` 1,469 assertions.
+
+### Verified locally and remaining limit
+
+Local browser keyboard tests confirmed playground run (“Run finished, exit 0,
+output 7 lines in 14 ms.”), compile error announcement with file, line and
+column (“Compile failed at main.vel line 2, column 11”), Escape then Tab leaving
+the editor, reflow at 720 and 512 px, studio pause/speed/scene announcements,
+record progress text and `aria-valuetext`, Lab start/stop/finish/training
+announcements, and built-with entry announcements. Live checks at 1440, 1024
+and 390 px in dark, light and high-contrast on home, playground, studio and a
+docs page showed no console errors and no sideways scroll.
+
+A real screen reader (NVDA, VoiceOver or TalkBack) and a real phone still wait
+on 25tonsna, as does hardware-GPU frame rate at pixel ratio 1.

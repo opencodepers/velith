@@ -65,10 +65,11 @@
         <section class="tool-card Box" aria-labelledby="st-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="st-title" data-vc="badge" data-variant="neutral">Animation studio workbench</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · <span data-velith-version>v0.80.0</span></span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · <span data-velith-version>v0.81.0</span></span>
           </div>
           <div class="gl-stage anim-stage">
-            <canvas id="studio-canvas" aria-label="Animation studio: a live Velith scene of glowing point-sprite shards with a fixed-step clock, spring motion, a moving camera and an igniting core, drawn by Velith through WebGL"></canvas>
+            <canvas id="studio-canvas" role="img" aria-label="Animation studio scene: Sunset crystal. The scene changes over time: over the 8 second loop the camera moves, shards spring into place, glow and colour change, and the core ignites at 1.8 seconds." aria-describedby="st-canvas-desc">Animation studio scene: Sunset crystal. The scene changes over time: the camera moves, shards spring into place, and the core ignites at 1.8 seconds.</canvas>
+            <p id="st-canvas-desc" class="sr-only">Scene: Sunset crystal. Over the 8 second loop the scene changes over time: the camera moves along a Bezier path, the shards spring into place, the colour and glow controls change the light, and the core ignites at 1.8 seconds.</p>
             <div class="gl-hud" aria-live="off">
               <span>frame <b id="st-ms">-- ms</b></span>
               <span><b id="st-fps">-- fps</b></span>
@@ -129,9 +130,9 @@
             </select>
           </div>
           <div class="st-rec-row">
-            <button class="Button Button--primary Button--small" id="st-record" type="button" data-vc="button" data-variant="primary">Record 8 s loop</button>
-            <progress data-vc="progress" class="st-progress" id="st-rec-progress" max="240" value="0" aria-label="Recording progress: frames captured of 240"></progress>
-            <span class="app-meta" id="st-rec-status" aria-live="polite">No recording yet. Choose a scene, a format (WebM or MP4) and sound, then record the 8 s loop.</span>
+            <button class="Button Button--primary Button--small" id="st-record" type="button" aria-describedby="st-rec-status" data-vc="button" data-variant="primary">Record 8 s loop</button>
+            <progress data-vc="progress" class="st-progress" id="st-rec-progress" max="240" value="0" aria-label="Recording progress: frames captured of 240" aria-valuetext="0 of 240 frames"></progress>
+            <span class="app-meta" id="st-rec-status" aria-live="off">No recording yet. Choose a scene, a format (WebM or MP4) and sound, then record the 8 s loop.</span>
             <span class="app-meta">File size <b id="st-rec-size">0 B</b></span>
           </div>
           <div class="st-rec-row st-gif-row">
@@ -143,7 +144,8 @@
             <span class="app-meta" id="st-values" aria-live="off">blend -- · spring -- · step -- · glow -- · cam keys --</span>
             <span class="app-meta">The fixed-step clock, spring motion, Bezier camera path, fixed-point blend weight, latch and packed vertices are computed in Velith every frame. Frame and CPU times come from real clocks, not fixed numbers.</span>
           </div>
-          <p id="st-status" class="label app-meta" aria-live="polite">Loading studio.wasm...</p>
+          <p id="st-a11y-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+          <p id="st-status" class="label app-meta" aria-live="polite" aria-atomic="true">Loading studio.wasm...</p>
           <p class="app-hint"><b>Share it:</b> open this page on a phone or a desktop. The canvas never shrinks below CSS pixels or the device pixel ratio (measured live on this page: <b id="st-hint-size">measuring…</b>). The adaptive budget never falls below 1,440 of 2,400 shards (60%). Every control changes what you see. The scene selector swaps the compiled Velith Wasm program without a page reload; switching is blocked while a recording runs.</p>
           <p class="app-hint"><b>What the recorder does:</b> it asks the canvas for a stream with <code>canvas.captureStream(0)</code>, draws 240 frames at clock times 0, 1/30, 2/30 ... 239/30 s from the same fixed-step clock, and calls <code>requestFrame()</code> once per frame. MediaRecorder encodes those frames at the full canvas backing resolution (at 1x that is the live measured canvas size shown in the share hint above and in the HUD; at 2x it is twice that size. The share hint reads the canvas rectangle each time the window changes, so it always shows the current size instead of a fixed example), with no watermark and no browser UI, into a WebM container or an MP4 container (format selector). When sound is on, the page renders the selected scene's 8 s stereo soundtrack with <code>studio-sound.js</code>, plays it through Web Audio into a media stream destination, adds that audio track to the canvas stream and starts it together with the recorder, so the file has a real Opus audio track beside the VP9 video. Progress and file size update from real recorded bytes while it runs. If the browser lacks <code>captureStream</code>, <code>requestFrame</code> or the chosen MediaRecorder format, the page shows a clear <code>Cannot record:</code> error and no file is produced. <b>What it does not do:</b> the soundtrack is a synthesized pad per scene, not a microphone recording and not licensed music; the MP4 holds VP9 video and Opus audio, not H.264 or AAC, so players that lack VP9/Opus in MP4 may not open it; GIF export is always silent; MediaRecorder timestamps use real time, so a stalling tab can make the clip run longer than 8 s even though the program still captures every fixed-step frame in order; there is no server-side encoding; the first and last frames fade to the background so the loop seam is clean, not a hard cut, and the soundtrack uses the same 0..0.45 s fade in and fade out to 7.80 s.</p>
           <p class="app-hint"><b>What the GIF export does:</b> during the 8 s recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio (GIF has no sound track, even when the recorded clip has one). GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio in GIF, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
@@ -183,7 +185,7 @@
 
       <section class="tool-card Box gl-code" aria-labelledby="st-api-title" data-vc="card">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-api-title" data-vc="badge" data-variant="neutral">How the studio scenes are built in v0.80.0</span>
+          <span class="label Label Label--secondary" id="st-api-title" data-vc="badge" data-variant="neutral">How the studio scenes are built in v0.81.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM/MP4 recorder · Opus soundtrack</span>
         </div>
         <ul class="app-notes">
@@ -238,7 +240,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith animation studio · prose that runs</span>
-        <span><a href="studio.html">Animation studio</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="studio.html">Animation studio</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="playground.html">Playground</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a> · <a href="design-system.html#keyboard-map">Keyboard map</a></span>
       </footer>
     </main>
   </div>
@@ -291,7 +293,20 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
       var currentProgram = null;
       var loadToken = 0;
       var sourceToken = 0;
+      var canvasDesc = document.getElementById("st-canvas-desc");
+      var a11yLive = document.getElementById("st-a11y-live");
       window.__studioLastGif = null;
+      function announceSt(text) {
+        if (!a11yLive) return;
+        a11yLive.textContent = "";
+        setTimeout(function () { a11yLive.textContent = text; }, 20);
+      }
+      function describeCanvas(name) {
+        var sc = SCENES[name] || SCENES.sunset;
+        var label = "Animation studio scene: " + sc.label + ". The scene changes over time: over the 8 second loop the camera moves along a Bezier path, shards spring into place, the colour and glow controls change the light, and the core ignites at 1.8 seconds.";
+        canvas.setAttribute("aria-label", label);
+        if (canvasDesc) canvasDesc.textContent = "Scene: " + sc.label + ". Over the 8 second loop the scene changes over time: the camera moves, shards spring into place, the colour and glow controls change the light, and the core ignites at 1.8 seconds.";
+      }
       function fail(kind, detail) {
         status.textContent = (kind === "load" ? "The animation studio scene did not load. " : "The animation studio stopped. ") + (detail ? String(detail) + ". " : "") + "Reload the page or pick another scene to try again.";
         status.setAttribute("data-state", "error");
@@ -735,6 +750,7 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         resetGifState();
         sceneSelect.value = name;
         sceneVal.textContent = SCENES[name].label;
+        describeCanvas(name);
         setShareForScene(name);
         refreshSourcePanel(name);
         if (window.history && history.replaceState) {
@@ -766,6 +782,70 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         if (SCENES[h]) initial = h;
       } catch (e) {}
       loadScene(initial, true);
+      /* Screen-reader state and progress text for play, speed, scene and recording. */
+      var playBtn = document.getElementById("st-play");
+      var speedBtn = document.getElementById("st-speed");
+      var recBtn = document.getElementById("st-record");
+      var recProg = document.getElementById("st-rec-progress");
+      var recStatus = document.getElementById("st-rec-status");
+      if (playBtn && typeof MutationObserver === "function") {
+        var lastPlay = playBtn.textContent.trim();
+        new MutationObserver(function () {
+          var txt = playBtn.textContent.trim();
+          if (txt === lastPlay) return;
+          lastPlay = txt;
+          announceSt(/^Play/i.test(txt) ? "Playback paused." : "Playback playing.");
+        }).observe(playBtn, { childList: true, characterData: true, subtree: true });
+      }
+      if (speedBtn && typeof MutationObserver === "function") {
+        var lastSpeed = speedBtn.textContent.trim();
+        new MutationObserver(function () {
+          var txt = speedBtn.textContent.trim();
+          if (txt === lastSpeed) return;
+          lastSpeed = txt;
+          announceSt("Playback speed " + txt.replace(/^Speed\s*/i, "") + ".");
+        }).observe(speedBtn, { childList: true, characterData: true, subtree: true });
+      }
+      if (sceneSelect) sceneSelect.addEventListener("change", function () {
+        setTimeout(function () {
+          describeCanvas(sceneSelect.value);
+          announceSt("Scene changed to " + sceneVal.textContent + ".");
+        }, 0);
+      });
+      if (recBtn && recProg && recStatus && typeof MutationObserver === "function") {
+        var lastRecFrame = -1, lastRecPhase = "";
+        var onRecUpdate = function () {
+          var val = parseInt(recProg.value || "0", 10) || 0;
+          var statusText = (recStatus.textContent || "").trim();
+          var btnText = (recBtn.textContent || "").trim();
+          recProg.setAttribute("aria-valuetext", val + " of 240 frames" + (/^Recording/i.test(btnText) ? ", recording" : ""));
+          var phase = "";
+          if (/^Recording/i.test(statusText) || /^Recording/i.test(btnText)) phase = "recording";
+          else if (/^Encoding|^Finishing/i.test(statusText) || /^Finishing/i.test(btnText)) phase = "encoding";
+          else if (/^Saved/i.test(statusText)) phase = "saved";
+          else if (/failed|Cannot record/i.test(statusText)) phase = "error";
+          if (phase === "recording") {
+            if (lastRecPhase !== "recording") { lastRecFrame = -1; announceSt("Recording started, 0 of 240 frames."); }
+            if (val >= lastRecFrame + 30 || (val === 240 && lastRecFrame < 240)) {
+              lastRecFrame = val;
+              var secs = (val / 30).toFixed(1).replace(/\.0$/, "");
+              announceSt("Recording " + val + " of 240 frames, " + secs + " of 8 seconds.");
+            }
+          } else if (phase === "encoding" && lastRecPhase !== "encoding") {
+            announceSt("Recording finished capturing 240 frames. Encoding the clip.");
+          } else if (phase === "saved" && lastRecPhase !== "saved") {
+            announceSt("Recording saved. " + statusText);
+          } else if (phase === "error" && lastRecPhase !== "error") {
+            announceSt("Recording failed. " + statusText);
+          }
+          lastRecPhase = phase;
+        };
+        var recObserver = new MutationObserver(onRecUpdate);
+        recObserver.observe(recBtn, { childList: true, characterData: true, subtree: true });
+        recObserver.observe(recStatus, { childList: true, characterData: true, subtree: true });
+        recObserver.observe(recProg, { attributes: true, attributeFilter: ["value"] });
+        onRecUpdate();
+      }
     })();
   </script>
   <script src="frontage.js"></script>

@@ -48,7 +48,7 @@
 
   <div class="mobile-menu" id="mobileMenu" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Site menu" data-vc="dialog">
     <div class="mm-top">
-      <span class="logo" aria-hidden="true">Velith <span data-velith-version="slash">/ v0.80.0</span></span>
+      <span class="logo" aria-hidden="true">Velith <span data-velith-version="slash">/ v0.81.0</span></span>
       <button class="mm-close" id="menuClose" type="button" data-vc="button" data-variant="secondary">Close ×</button>
     </div>
     <nav class="mm-nav" aria-label="Mobile">
@@ -422,7 +422,7 @@
           <div class="pg-term">
             <div class="pg-term-head">
               <span>Output</span>
-              <span class="pg-state" id="pgState" data-state="idle"><i aria-hidden="true"></i><span id="pgStateTxt">Loading compiler</span></span>
+              <span class="pg-state" id="pgState" role="status" aria-live="polite" aria-atomic="true" data-state="idle"><i aria-hidden="true"></i><span id="pgStateTxt">Loading compiler</span></span>
             </div>
             <pre class="pg-out" id="pgOut" tabindex="0" role="log" aria-label="Program output" data-lenis-prevent></pre>
             <div class="pg-foot"><span id="pgFootStatus">Compiler loads as you reach this section.</span><span>Ctrl / ⌘ + Enter runs</span></div>
@@ -439,6 +439,7 @@
             <span class="plus" aria-hidden="true">+</span>
           </summary>
 <div class="lab-shell">
+<p id="lab-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true">Lab ready.</p>
 <aside class="rail lab-rail" aria-label="Demo list">
           <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Contents</span><span class="Counter CounterLabel">11</span></div>
           <nav class="NavList" aria-label="Demos"><ul class="ActionListWrap">
@@ -1122,7 +1123,7 @@
               <span class="step-n">01</span>
               <div>
                 <h3>Install</h3>
-                <p>The installer downloads the <span data-velith-version>v0.80.0</span> release archive and prints the PATH line. The toolchain needs Node.js 24 or newer; a C compiler such as <code>clang</code> or <code>gcc</code> is optional for native builds.</p>
+                <p>The installer downloads the <span data-velith-version>v0.81.0</span> release archive and prints the PATH line. The toolchain needs Node.js 24 or newer; a C compiler such as <code>clang</code> or <code>gcc</code> is optional for native builds.</p>
                 <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
                 <div class="cmd"><code>velith --version</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
                 <p class="cmd-out">→ velith 0.76.0</p>
@@ -1192,6 +1193,7 @@
         <div class="foot-col">
           <h3>Language</h3>
           <ul>
+            <li><a href="design-system.html#keyboard-map">Keyboard map</a></li>
             <li><a href="start.html">Start guide</a></li>
             <li><a href="learn.html">Learn Velith</a></li>
             <li><a href="#playground">Playground</a></li>

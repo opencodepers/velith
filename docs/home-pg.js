@@ -230,20 +230,29 @@
     foot.textContent = "Edited. Press Run or Ctrl / ⌘ + Enter.";
   });
   code.addEventListener("scroll", syncScroll, { passive: true });
+  var tabEscape = false;
   code.addEventListener("keydown", function (ev) {
-    if (ev.key === "Tab" && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    if (ev.key === "Escape") {
+      tabEscape = true;
+      foot.textContent = "Editor escape on. Press Tab to leave the editor.";
+    } else if (ev.key === "Tab" && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !tabEscape) {
       ev.preventDefault();
       var st = code.selectionStart, en = code.selectionEnd;
       code.value = code.value.slice(0, st) + "  " + code.value.slice(en);
       code.selectionStart = code.selectionEnd = st + 2;
       paint();
       setState(compilerReady ? "ready" : "idle", "Edited");
+      foot.textContent = "Inserted two spaces. Press Escape then Tab to leave the editor.";
+    } else if (ev.key === "Tab") {
+      tabEscape = false;
     } else if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
       ev.preventDefault();
       loadCompiler();
       runNow();
     }
   });
+  code.addEventListener("blur", function () { tabEscape = false; });
+  code.addEventListener("focus", function () { tabEscape = false; });
   code.addEventListener("focus", function () { if (!compilerReady && !loading) loadCompiler(); }, { once: true });
 
   loadExample("hello", false);

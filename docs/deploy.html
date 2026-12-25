@@ -490,7 +490,7 @@ chat server stopped</code></div>
       <section class="tool-card Box" id="tests" aria-labelledby="tests-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="tests-title" data-vc="badge" data-variant="neutral">Tests covering the server</span>
-          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.80.0</span> sweep</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong>Accounts, CSRF, lifecycle and lockout:</strong> <code>npm --prefix compiler run test:auth</code> (205 checks) covers PBKDF2 vectors, wrong password, tampered hash, unknown record formats, rehash-on-login, 256-bit session tokens and CSRF tokens, expiry, token guessing, per-IP and per-username lockout, malformed forms, CSRF rejection (missing/wrong/cross-session/after rotation), HTML escaping and XSS attempts, change password / logout everywhere / delete account, std/io lock held and released, two-process shared sessions, lock-held fail-closed behavior, restart with accounts/sessions/history, and HTTP lockout (401,401,401,401,429 with Retry-After 900).</li>
@@ -516,7 +516,7 @@ chat server stopped</code></div>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith docs · prose that runs</span>
-        <span><a href="serve.html">velith serve</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="ws.html">WebSockets</a> · <a href="chat.html">Chat app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="serve.html">velith serve</a> · <a href="https.html">HTTPS client</a> · <a href="https-server.html">HTTPS server</a> · <a href="ws.html">WebSockets</a> · <a href="chat.html">Chat app</a> · <a href="playground.html">Playground</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a> · <a href="design-system.html#keyboard-map">Keyboard map</a></span>
       </footer>
     </main>
   </div>

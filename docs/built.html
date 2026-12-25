@@ -68,10 +68,11 @@
         <p class="built">Source, lines and compiled sizes are read from the repository by <code>scripts/build_built.mjs</code>, not typed by hand.</p>
       </div>
       <div id="built-detail" aria-live="polite"></div>
+      <p id="built-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith guide · prose that runs</span>
-        <span><a href="made.html">Made page</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="sheets.html">Sheets</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="made.html">Made page</a> · <a href="studio-gallery.html">Studio gallery</a> · <a href="start.html">Start</a> · <a href="learn.html">Learn</a> · <a href="sheets.html">Sheets</a> · <a href="index.html">Demos</a> · <a href="https://github.com/opencodepers/velith">Source</a> · <a href="design-system.html#keyboard-map">Keyboard map</a></span>
       </footer>
     </main>
   </div>
@@ -125,7 +126,12 @@
         return li;
       }
 
-      function renderEntry(id) {
+            var liveEl = document.getElementById("built-live");
+      function announceBuilt(text) {
+        if (!liveEl) return;
+        liveEl.textContent = text;
+      }
+function renderEntry(id) {
         var index = 0;
         var entry = null;
         data.entries.forEach(function (item, i) {
@@ -223,6 +229,7 @@
           renderEntry(entry.id);
         });
         nav.appendChild(btn);
+        announceBuilt("Built example shown: " + entry.name + ".");
       });
 
       var initial = location.hash ? location.hash.slice(1) : data.entries[0].id;

@@ -546,9 +546,37 @@
         </div></div>
       </section>
 
+      <section class="ds-section" id="keyboard-map" aria-labelledby="keyboard-map-title">
+        <div class="Subhead"><h2 class="Subhead-heading" id="keyboard-map-title">Keyboard map</h2><div class="Subhead-description">Every interactive area works without a mouse. Tab and Shift+Tab move between native controls; Enter or Space activates a button; arrow keys change selects and sliders. Screen-reader summaries are announced through polite live regions.</div></div>
+        <div class="Box"><div class="Box-body">
+          <div class="table-wrap">
+            <table data-vc="table">
+              <thead><tr><th scope="col">Area</th><th scope="col">Key</th><th scope="col">What it does</th><th scope="col">Screen reader</th></tr></thead>
+              <tbody>
+                <tr><td>All pages</td><td><code>Tab</code> / <code>Shift+Tab</code></td><td>Move forward or back through links, buttons, fields, selects, sliders and focusable output.</td><td>Each control announces its name, role and state. The skip link moves to <code>main</code>.</td></tr>
+                <tr><td>All pages</td><td><code>Enter</code> / <code>Space</code></td><td>Activate a link or button; open a select list.</td><td>Pressed and selected states are announced.</td></tr>
+                <tr><td>All pages</td><td><code>Arrow keys</code>, <code>Home</code>, <code>End</code></td><td>Choose an option in a select or change a range slider; move between tabs on the home code card.</td><td>The selected option, slider value and active tab are read.</td></tr>
+                <tr><td>Header / design system</td><td><code>Enter</code> / <code>Space</code> on theme control</td><td>Change theme with the header select or the three design-system buttons.</td><td>Pressed state of the theme buttons is read; the design-system token table updates.</td></tr>
+                <tr><td>Home Lab demos</td><td><code>Tab</code> to rail, then <code>Enter</code> / <code>Space</code>; <code>1</code>-<code>9</code>, <code>0</code></td><td>Switch demo from the rail or with number keys when focus is not in a field.</td><td>Announces “Demo started: name.” On a switch: “Demo stopped: old. Demo started: new.”</td></tr>
+                <tr><td>Home Lab demos</td><td><code>Enter</code> in a form, or <code>Tab</code> to Run; Reset button</td><td>Run or reset the selected demo. Fields show inline errors and receive focus.</td><td>Announces “Demo started: name.” then “Demo finished: name.” or “Demo stopped: name. Fix the marked field, then run again.” Training demos announce started and stopped.</td></tr>
+                <tr><td>Playground</td><td><code>Tab</code> order</td><td>Ready projects → file tabs → Entry select → file name → Add, Rename, Delete → source editor → Run → Reset → output → DOM target.</td><td>Project and file buttons are native buttons with pressed state. Output and the DOM target are focusable.</td></tr>
+                <tr><td>Playground editor</td><td><code>Tab</code>; <code>Escape</code> then <code>Tab</code>; <code>Shift+Tab</code></td><td><code>Tab</code> inserts two spaces. Press <code>Escape</code> then <code>Tab</code> to leave the editor. <code>Shift+Tab</code> also leaves.</td><td>The status line says how to leave the editor after inserting spaces.</td></tr>
+                <tr><td>Playground</td><td><code>Ctrl+Enter</code> or <code>Cmd+Enter</code>; <code>Enter</code> / <code>Space</code> on Run</td><td>Compile and run the current project from any focus position.</td><td>Polite live region: “Run finished, exit 0, output N lines…”. Errors announce the file, line and column, for example “Compile failed at main.vel line 2, column 4…”</td></tr>
+                <tr><td>Playground errors</td><td><code>Tab</code> to an error item, <code>Enter</code> / <code>Space</code></td><td>Jump to the file, line and column of that error in the editor.</td><td>Each error button names the file, line, column and message.</td></tr>
+                <tr><td>Studio rail and stage</td><td><code>Tab</code> to Play/Pause, Speed, Reset; <code>Enter</code> / <code>Space</code></td><td>Pause or play the loop, cycle speed (0.5x, 1x, 2x), reset the clock and knobs.</td><td>Announces “Playback paused.”, “Playback playing.”, “Playback speed 1x.” and scene changes.</td></tr>
+                <tr><td>Studio sliders and selects</td><td><code>Arrow keys</code>, <code>Home</code>, <code>End</code></td><td>Scrub time 0-8 s, set colour, glow, shards, camera keys, scene, format and sound.</td><td>Each has a label and accessible name; the canvas text alternative names the scene and describes what changes over time.</td></tr>
+                <tr><td>Studio recording</td><td><code>Tab</code> to Record, <code>Enter</code> / <code>Space</code></td><td>Record the 8 s loop after choosing format and sound.</td><td>Record button text and progress value are text. Polite live region announces start, every 30 frames, encoding and “Recording saved”.</td></tr>
+                <tr><td>Built with Velith</td><td><code>Tab</code> through the rail, <code>Enter</code> / <code>Space</code></td><td>Show a repository entry. Details and live links follow in the main area.</td><td>Announces “Built example shown: name.” and the detail region updates politely.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Theme, tokens and focus rings use the same three-theme token values. Focus outlines remain visible in dark, light and high contrast.</p>
+        </div></div>
+      </section>
+
       <footer class="foot d-flex flex-items-center flex-justify-between">
         <span>velith design system · primer + frontage · site release <span data-velith-version="site">v0.78.2</span> (Primer baseline v0.68.1)</span>
-        <span><a href="index.html">Demos</a> · <a href="spec/45-immersive.md">Spec 45</a> · <a href="spec/40-primer.md">Spec 40</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
+        <span><a href="#keyboard-map">Keyboard map</a> · <a href="index.html">Demos</a> · <a href="spec/45-immersive.md">Spec 45</a> · <a href="spec/40-primer.md">Spec 40</a> · <a href="https://github.com/opencodepers/velith">Source</a></span>
       </footer>
     </main>
   </div>
