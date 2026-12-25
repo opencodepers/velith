@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-dark-theme="dark" data-light-theme="light" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="theme.js"></script>
+  <title>Enums and match · Velith</title>
+  <meta name="description" content="Velith v0.82 enums and match guide: declare plain and recursive enums, match every variant, see the real completeness errors E0322 and E0301, and run the real treefold.vel program in the browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
+  <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
+<link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
+  <link rel="stylesheet" href="vendor/primer-primitives.css">
+  <link rel="stylesheet" href="vendor/primer.css">
+  <link rel="stylesheet" href="vendor/primer-view-components.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the guide</a>
+  <header class="top Header" role="banner">
+    <a class="brand Header-link" href="index.html" aria-label="Velith home">
+      <svg class="octicon octicon-mark-github" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z" fill="currentColor"/>
+        <circle cx="27.2" cy="24.4" r="2.2" fill="var(--fgColor-accent)"/>
+      </svg>
+      <b>velith</b>
+      <small>enums and match</small>
+    </a>
+    <div class="top-right d-flex flex-items-center flex-justify-end">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="learn.html" data-vc="button" data-variant="quiet">Learn</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html?preset=treefold&amp;run=1" data-vc="button" data-variant="quiet">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md" data-vc="button" data-variant="quiet">Spec</a>
+      <select id="themeSelect" class="theme-select" data-theme-select data-vc="select" aria-label="Theme"><option value="dark">Dark</option><option value="light">Light</option><option value="high-contrast">High contrast</option></select>
+    </div>
+  </header>
+
+  <main id="main" class="tool-page container-xl" tabindex="-1">
+    <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Enums and match.</li></ol></nav>
+    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.82.0</span></p>
+    <h1 class="display">Enums that nest, <em>matches that close.</em></h1>
+    <p class="lead">Velith v0.82 adds recursive enums, direct and mutual, on both the C and WebAssembly back ends. A <code>match</code> must name every variant of its enum exactly once: the compiler checks missing arms, the wrong enum, the binding count and the type of every arm.</p>
+    <p class="built">Built in Velith. <a href="playground.html?preset=treefold&amp;run=1">Run treefold.vel in the playground</a> · <a href="learn.html">Learn Velith</a> · <a href="language-v019.html">Language v0.19</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
+
+    <div class="tool-grid app-layout">
+      <section class="tool-card Box" aria-labelledby="en1-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en1-title" data-vc="badge" data-variant="neutral">01 / Declare an enum and match it</span><span class="meta Text text-small color-fg-muted">enum · match</span></div>
+        <p>An enum has one or more variants. A variant has zero or more positional values, written <code>Name(Type, ...)</code>. <code>Name::Variant</code> makes a value, and <code>match</code> picks the arm for the variant it holds. Each arm names one variant and binds its payload; every variant must appear once.</p>
+        <pre class="code-block"><code>enum Shape {
+    Circle(Int),
+    Rect(Int, Int),
+}
+
+fn area(s: Shape) -&gt; Int {
+    return match s {
+        Shape::Circle(r) =&gt; 3 * r * r,
+        Shape::Rect(w, h) =&gt; w * h,
+    }
+}
+
+fn main() {
+    let shapes: List&lt;Shape&gt; = [Shape::Circle(2), Shape::Rect(3, 4)]
+    for s in shapes {
+        print("area=" + from_int(area(s)))
+    }
+}</code></pre>
+        <pre class="code-block" aria-label="Shape output"><code>area=12
+area=12</code></pre>
+        <p><a href="playground.html?preset=struct&amp;run=1">Run an enum and match preset in the playground</a></p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en2-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en2-title" data-vc="badge" data-variant="neutral">02 / Recursive enums</span><span class="meta Text text-small color-fg-muted">v0.82 · direct and mutual</span></div>
+        <p>A variant can hold the enum itself, directly like <code>enum Tree { Leaf, Node(Int, Tree, Tree) }</code>, or through another enum. Both forms compile to native C and to WebAssembly. In C a recursive enum field is a boxed pointer; in Wasm it is an i32 heap pointer. Enums behave as values: copy and drop follow the whole tree. A struct that contains itself by value is still E0320; recursive enums are the allowed form.</p>
+        <pre class="code-block"><code>enum A { End, B(B) }
+enum B { End, A(A) }
+
+fn depth(a: A) -&gt; Int {
+    return match a {
+        A::End =&gt; 0,
+        A::B(b) =&gt; 1 + depth2(b),
+    }
+}
+
+fn depth2(b: B) -&gt; Int {
+    return match b {
+        B::End =&gt; 0,
+        B::A(a) =&gt; 1 + depth(a),
+    }
+}
+
+fn main() {
+    let x = A::B(B::A(A::End))
+    print(from_int(depth(x)))
+}</code></pre>
+        <pre class="code-block" aria-label="Mutual recursion output"><code>2</code></pre>
+        <p class="app-hint">Two enums that refer to each other work the same way as one enum that refers to itself. The same program prints <code>2</code> on native C and on Wasm.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en3-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en3-title" data-vc="badge" data-variant="neutral">03 / Real example: examples/treefold.vel</span><span class="meta Text text-small color-fg-muted">v0.82 · C and Wasm</span></div>
+        <p>This is the full <code>examples/treefold.vel</code> program. It builds a four-node tree with labels 1, 2, 3 and 4, counts the nodes, folds the labels, mirrors the tree by swapping the left and right children at each node, and prints the measured values. It prints the same line on native C and WebAssembly.</p>
+        <pre class="code-block"><code id="enum-source">// Velith recursive enum example (v0.82).
+// Builds a binary tree with the recursive enum Tree, folds it to count nodes
+// and sum labels, mirrors it with pattern matching, and prints the results.
+enum Tree {
+    Leaf,
+    Node(Int, Tree, Tree),
+}
+
+// Count the nodes in a Tree.
+fn tree_size(t: Tree) -&gt; Int {
+    return match t {
+        Tree::Leaf =&gt; 0,
+        Tree::Node(_, l, r) =&gt; 1 + (tree_size(l) + tree_size(r)),
+    }
+}
+
+// Fold the Tree to the sum of its labels.
+fn tree_fold(t: Tree) -&gt; Int {
+    return match t {
+        Tree::Leaf =&gt; 0,
+        Tree::Node(v, l, r) =&gt; v + (tree_fold(l) + tree_fold(r)),
+    }
+}
+
+// Mirror the Tree by swapping the left and right children at each Node.
+fn tree_mirror(t: Tree) -&gt; Tree {
+    return match t {
+        Tree::Leaf =&gt; Tree::Leaf,
+        Tree::Node(v, l, r) =&gt; Tree::Node(v, tree_mirror(r), tree_mirror(l)),
+    }
+}
+
+// Build a small tree, fold it, mirror it, and print the measured values.
+fn main() {
+    let t = Tree::Node(
+        1,
+        Tree::Node(2, Tree::Leaf, Tree::Node(4, Tree::Leaf, Tree::Leaf)),
+        Tree::Node(3, Tree::Leaf, Tree::Leaf),
+    )
+    let folded = tree_fold(t)
+    let mirrored = tree_mirror(t)
+    print(
+        "tree size " + from_int(tree_size(t)) + " fold " + from_int(folded) + " mirrored fold " +
+            from_int(tree_fold(mirrored)),
+    )
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="enum-run" type="button" data-vc="button" data-variant="primary">Run treefold.vel</button>
+          <a class="btn ghost Button Button--secondary" href="playground.html?preset=treefold&amp;run=1" data-vc="button" data-variant="secondary">Open in playground</a>
+        </div>
+        <p id="enum-status" class="label app-meta" role="status" aria-live="polite">Loading the browser compiler...</p>
+        <pre class="code-block" aria-label="treefold.vel real output"><code id="enum-output" aria-live="polite">tree size 4 fold 10 mirrored fold 10</code></pre>
+        <p class="app-hint">The output above is the real line printed by <code>examples/treefold.vel</code> on native C and WebAssembly. Press <strong>Run treefold.vel</strong> to compile the source shown here with the real compiler bundle and run the Wasm build in this page, or open the same program as the playground preset.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en4-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en4-title" data-vc="badge" data-variant="neutral">04 / What the completeness check catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0301</span></div>
+        <p><code>match</code> is checked for completeness. Every variant must appear exactly once, each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.82.0.</p>
+        <p><strong>Missing arm (E0322).</strong> A <code>match</code> on <code>Tree</code> that names only <code>Tree::Leaf</code> fails:</p>
+        <pre class="code-block" aria-label="Missing arm error"><code>error[E0322]: `match` does not cover `Tree::Node`
+ --&gt; missing.vel:4:5
+  |
+4 |     match t {
+  |     ^^^^^
+  = help: add an arm for `Tree::Node`</code></pre>
+        <p><strong>Wrong enum (E0322).</strong> A pattern from another enum, here <code>Colour::Red</code> matched against a <code>Tree</code>, fails:</p>
+        <pre class="code-block" aria-label="Wrong enum error"><code>error[E0322]: pattern `Colour::Red` does not match an enum of type `Tree`
+ --&gt; wrongenum.vel:7:9
+  |
+7 |         Colour::Red =&gt; 1,
+  |         ^^^^^^
+  = help: use `Tree::...` here</code></pre>
+        <p><strong>Wrong binding count (E0322).</strong> <code>Tree::Node</code> carries three values, so a pattern with two bindings fails:</p>
+        <pre class="code-block" aria-label="Wrong binding count error"><code>error[E0322]: pattern `Tree::Node` needs 3 bindings, but 2 were given
+ --&gt; wrongbind.vel:6:9
+  |
+6 |         Tree::Node(v, l) =&gt; 1,
+  |         ^^^^
+  = help: write `Tree::Node(x1, x2, x3)`</code></pre>
+        <p><strong>Wrong arm type (E0301).</strong> Every arm must return the same type. An <code>Int</code> arm and a <code>String</code> arm in one <code>match</code> fail:</p>
+        <pre class="code-block" aria-label="Wrong arm type error"><code>error[E0301]: type mismatch: expected `Int`, found `String`
+ --&gt; wrongtype.vel:6:32
+  |
+6 |         Tree::Node(v, l, r) =&gt; "node",
+  |                                ^
+  = help: all arms of a `match` must have the same type</code></pre>
+        <p>A variant that appears twice has its own E0322 message too: <code>variant `Tree::Leaf` is already covered by an earlier arm</code>. Every variant must appear exactly once.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en5-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en5-title" data-vc="badge" data-variant="neutral">05 / Not supported yet</span><span class="meta Text text-small color-fg-muted">honest limits</span></div>
+        <p><strong>Guards, nested patterns and <code>_</code> wildcards are not supported yet.</strong> A <code>match</code> arm is one variant name with simple bindings and one expression. There is no guard condition on an arm, no pattern inside a payload, and no wildcard arm. The plain <code>_</code> payload slot in <code>treefold.vel</code> (<code>Tree::Node(_, l, r)</code>) is the only ignore form; it skips that one field.</p>
+        <p>Other limits of enum values in v0.82: they cannot be compared with <code>==</code> or printed with <code>print</code> directly (use <code>match</code>), and a <code>match</code> value needs a known enum type, so annotate the variable or the function return type when the type would otherwise be inferred.</p>
+        <p class="app-hint">Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02 syntax</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">spec 03 types</a>. The proof atlas records the v0.82 compiled-enum Tree proofs on <a href="proofs.html">proofs.html</a>; the earlier language guide is <a href="language-v019.html">language-v019.html</a>.</p>
+      </section>
+    </div>
+
+    <p class="app-hint">Outputs on this page come from the v0.82.0 compiler runs of <code>examples/treefold.vel</code> and the examples in this guide on native C and WebAssembly. The Run button uses the same browser compiler bundle and Wasm loader as the playground. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>.</p>
+
+    <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="learn.html">Learn</a> · <a href="language-v019.html">Language v0.19</a> · <a href="playground.html?preset=treefold&amp;run=1">Playground</a> · <a href="design-system.html#keyboard-map">Keyboard map</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
+  </main>
+  <script src="playground-compiler.js"></script>
+  <script src="velith.js"></script>
+  <script src="primer-theme.js"></script>
+  <script>
+    (function () {
+      Velith.initTheme();
+      var sourceEl = document.getElementById("enum-source");
+      var runBtn = document.getElementById("enum-run");
+      var statusEl = document.getElementById("enum-status");
+      var outputEl = document.getElementById("enum-output");
+      var wasm = null;
+      function run() {
+        if (!wasm) return;
+        var lines = [];
+        var now = function () {
+          return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        };
+        var start = now();
+        try {
+          var program = Velith.instantiate(wasm, function (line) { lines.push(line); }, {});
+          program.run("main");
+        } catch (err) {
+          statusEl.textContent = "The program stopped: " + (err && err.message ? err.message : String(err));
+          return;
+        }
+        var ms = Math.max(1, Math.round(now() - start));
+        outputEl.textContent = lines.length ? lines.join("\n") : "(The program finished and printed nothing.)";
+        statusEl.textContent = "Run finished, exit 0, output " + lines.length + (lines.length === 1 ? " line" : " lines") + " in " + ms + " ms.";
+      }
+      runBtn.addEventListener("click", run);
+      function boot() {
+        if (!window.VelithPlayground || typeof window.VelithPlayground.compileProject !== "function" || !window.Velith || typeof window.Velith.instantiate !== "function") {
+          statusEl.textContent = "The browser compiler did not load. Reload the page to try again.";
+          return;
+        }
+        var result = window.VelithPlayground.compileProject([{ name: "main.vel", source: sourceEl.textContent }], "main.vel");
+        if (!result || !result.ok || !result.wasm) {
+          statusEl.textContent = "Compile failed: " + ((result && (result.message || result.error)) || "unknown error");
+          return;
+        }
+        wasm = result.wasm;
+        run();
+      }
+      boot();
+    })();
+  </script>
+</body>
+</html>

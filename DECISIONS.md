@@ -2,6 +2,11 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0184: Enums guide owns v0.82 documentation and Site label moves to 0.82.0 (docs site v0.82.0)
+
+The language release v0.82.0 already shipped; the docs site now documents it without changing the language repo's source. `docs/language-enums.html` is the canonical guide for enums and `match`: it shows plain and recursive/mutual enums, the real `velith check` messages for `E0322` and `E0301`, the honest limits (no guards, nested patterns or `_` wildcard arms; `_` only as an ignored payload slot as in `treefold.vel`), and the real `examples/treefold.vel` program and output. The docs `title`/`kicker` and spec/40 current-release header now read v0.82.0 because the task required every current release label to read v0.82.0; `docs/site-version.js` `SITE_RELEASE` is 0.82.0 so the home footer reads `Velith v0.82.0 · Site v0.82.0` and the design-system frontage labels match. Historical prose (v0.78.1/v0.78.2 frontage history) stays historical.
+The example runs in the page with `VelithPlayground.compileProject` and `Velith.instantiate` (same Wasm path as the playground and learn page), and the playground also has a `treefold` preset for `?preset=treefold&run=1`; `docs/playground-compiler.js` is rebuilt from the v0.82.0 compiler and the demo bundle ceiling moves from 1.2 MB to 1.6 MB with that reason recorded. `check_site` walks all `docs/*.html` files, so the new page joins that list automatically and adds explicit guards for the page content, links and run wiring; `check_demos` pins the fourteenth preset and 1,471 assertions.
+
 ## D-0183: Deterministic hardening and budget tests without lowering floors (v0.82.0)
 
 Date: 2026-12-25. Status: accepted. Spec in `docs/spec/38-proofs.md` section 38.14.

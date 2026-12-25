@@ -662,6 +662,17 @@ ok(spec44Text.includes("about 610x380 px @ 1x at 1440 px and 288-298x300 px @ 1x
 const wideproofText = fs.readFileSync(path.join(root, "stdlib", "wideproof.vel"), "utf8");
 const treefoldText = fs.readFileSync(path.join(root, "examples", "treefold.vel"), "utf8");
 ok(treefoldText.includes("enum Tree") && treefoldText.includes("Node(Int, Tree, Tree)") && treefoldText.includes("tree_fold") && treefoldText.includes("tree_mirror") && treefoldText.includes("mirrored fold"), "examples/treefold.vel", "recursive enum Tree example is missing");
+const enumPage = fs.readFileSync(path.join(docs, "language-enums.html"), "utf8");
+ok(enumPage.includes("data-velith-version") && enumPage.includes("enum Shape") && enumPage.includes("enum Tree") && enumPage.includes("enum A {") && enumPage.includes("Node(Int, Tree, Tree)"), "docs/language-enums.html", "enums guide is missing the plain, recursive or mutual enum examples");
+ok(enumPage.includes("tree size 4 fold 10 mirrored fold 10") && enumPage.includes("examples/treefold.vel") && enumPage.includes("tree_mirror") && enumPage.includes("id=\"enum-source\""), "docs/language-enums.html", "enums guide does not show the real treefold.vel program and output");
+for (const needle of ["E0322", "E0301", "`match` does not cover `Tree::Node`", "pattern `Colour::Red` does not match an enum of type `Tree`", "pattern `Tree::Node` needs 3 bindings, but 2 were given", "type mismatch: expected `Int`, found `String`", "all arms of a `match` must have the same type", "Guards, nested patterns and <code>_</code> wildcards are not supported yet."]) {
+  ok(enumPage.includes(needle), "docs/language-enums.html", "enums guide is missing the real error text or limit: " + needle);
+}
+ok(enumPage.includes('id="enum-run"') && enumPage.includes("VelithPlayground.compileProject") && enumPage.includes("Velith.instantiate") && enumPage.includes('src="playground-compiler.js"') && enumPage.includes('src="velith.js"'), "docs/language-enums.html", "enums guide Run button is not wired to the real browser compiler and Wasm loader");
+ok(enumPage.includes("playground.html?preset=treefold&amp;run=1") && /treefold/.test(fs.readFileSync("scripts/build_playground.mjs", "utf8")), "docs/language-enums.html", "enums guide does not link the treefold playground preset");
+ok(/href="language-enums\.html"/.test(fs.readFileSync(path.join(docs, "index.html"), "utf8")), "docs/index.html", "language footer or page list does not link language-enums.html");
+ok(/href="language-enums\.html"/.test(fs.readFileSync(path.join(docs, "learn.html"), "utf8")), "docs/learn.html", "learn page does not link language-enums.html");
+ok(fs.readFileSync(path.join(docs, "playground-compiler.js"), "utf8").includes("Recursive enum Tree"), "docs/playground-compiler.js", "browser compiler bundle is missing the treefold preset (rebuild scripts/build_playground.mjs)");
 ok(wideproofText.includes("enum Tree {") && wideproofText.includes("proof wide_tree_size_mirror about tmirror") && wideproofText.includes("fn tmirror(t: Tree) -> Tree") && !wideproofText.includes("wide_tree_model"), "stdlib/wideproof.vel", "Tree proofs are not on the compiled enum and model functions");
 ok(fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("checkTreeModelBridge") && fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("Tree model bridge"), "compiler/src/proof.ts", "Tree model bridge check is missing");
 ok(fs.existsSync(path.join(root, "compiler/tests/v082.test.ts")) && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("missing arms") && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("Tree model bridge rejects drift"), "compiler/tests/v082.test.ts", "v0.82 tests are missing");
@@ -992,7 +1003,7 @@ const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "u
 const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
 ok(siteVersion === packageVersion, "docs/site-version.js", `version source ${siteVersion} disagrees with compiler package version ${packageVersion}`);
 ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
-ok(siteFrontage === "0.78.2", "docs/site-version.js", "site frontage release changed without updating the version audit");
+ok(siteFrontage === "0.82.0", "docs/site-version.js", "current site release label must read 0.82.0");
 ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
 ok(builtData && builtData.version === siteVersion && galleryVersion === siteVersion, "docs/site-version.js", "generated data versions disagree with the version source");
 const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");

@@ -2,6 +2,13 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Site patch: enums and match guide for v0.82.0 (2026-12-25)
+
+- [x] Add `docs/language-enums.html` (Primer language page): plain enum, recursive and mutual enums, complete `match`, real `E0322`/`E0301` messages from `velith check`, plain statement that guards, nested patterns and `_` wildcards are not supported yet, real `examples/treefold.vel` source and output `tree size 4 fold 10 mirrored fold 10`.
+- [x] Rebuild `docs/playground-compiler.js` from the v0.82.0 compiler; add the `treefold` playground preset; wire the page Run button to compile the shown source and run Wasm; link the page from the home language footer, home page list, `language-v019.html` and `learn.html`.
+- [x] Move every current release label to v0.82.0 (`docs/site-version.js` `SITE_RELEASE`, home and design-system Site labels, spec 40 header + mirror) and update `check_site`/`check_demos`/`doc_counts` guards.
+- [x] Checks: `check_site` 9,277 checks, `check_demos` 1,471 assertions, phone sweep 57 files at 390 and 320 px with no overflow, new page viewed at 1440 and 390 px, Run button and playground preset both print the real output. PR opened, merge left to the closer.
+
 ## Release v0.82.0 Recursive enums and compiled Tree proofs (2026-12-25)
 
 - [x] Allow recursive enums in the type checker (direct and mutual enum cycles; struct cycles by value remain E0320), keep `match` completeness and error checks (missing arm E0322, wrong enum E0322, binding count E0322, wrong arm type E0301; no guards/nested patterns).
