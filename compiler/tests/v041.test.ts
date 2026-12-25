@@ -94,7 +94,7 @@ test("v0.41 HTTPS module, CA bundle, TLS gaps and Wasm E0401 are wired", () => {
 
 test("v0.41 https page, CLI transcript, live suite, docs and spec are wired", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:https"], "node ../scripts/test_https.mjs");
   assert.match(pkg.scripts.test, /test_https\.mjs/);
 
@@ -175,7 +175,7 @@ test("v0.41 https page, CLI transcript, live suite, docs and spec are wired", ()
   assert.match(decisions, /## D-0065: HTTPS in std\/http/);
   assert.ok(decisions.indexOf("## D-0065:") < decisions.indexOf("## D-0064:"));
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.82.0"), "built-data version is 0.48.0");
+  assert.ok(builtData.includes("0.83.0"), "built-data version is 0.48.0");
   assert.ok(builtData.includes("stdlib/ca-bundle.pem") && builtData.includes("scripts/test_https.mjs"));
   for (const [fn, needles] of Object.entries({
     "06-modules.md": ["https_get_default", "ca-bundle.pem", "test:https", "no HTTP/2"],

@@ -224,16 +224,16 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
 
   // Tests and release wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:smtp"], "node ../scripts/test_smtp.mjs");
   assert.equal(pkg.scripts["test:email"], "node ../scripts/test_email.mjs");
   for (const s of ["test_smtp.mjs", "test_email.mjs", "test_2fa.mjs"]) {
     assert.ok(pkg.scripts.test.includes(s), `npm test includes ${s}`);
   }
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is 0.82.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.83.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
   for (const script of ["scripts/test_smtp.mjs", "scripts/test_email.mjs"]) {
     const text = read(script);
     for (const needle of ["signup", "verify", "reset"]) {
@@ -257,6 +257,6 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
   for (const d of ["D-0076", "D-0077", "D-0078"]) {
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
-  assert.ok(read("docs/built-data.js").includes("0.82.0"), "built-data version is 0.82.0");
+  assert.ok(read("docs/built-data.js").includes("0.83.0"), "built-data version is 0.83.0");
   assert.ok(read("docs/start.html").includes("v0.82.0"), "start page is v0.82.0");
 });

@@ -169,13 +169,13 @@ test("v0.46 accounts, cookies, forms, auth, chat accounts and release wiring", (
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:auth"], "node ../scripts/test_auth.mjs");
   assert.ok(pkg.scripts.test.includes("test_auth.mjs"), "npm test includes test_auth.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
   const authTest = read("scripts/test_auth.mjs");
   for (const needle of ["test:auth", "E0401", "pbkdf2-sha256$210000", "Retry-After", "unknown algorithm", "200:200", "SIGKILL", "rehashed for olduser", "X-Forwarded-Proto"]) {
     assert.ok(authTest.includes(needle), `test_auth.mjs contains ${needle}`);
@@ -203,7 +203,7 @@ test("v0.46 accounts, cookies, forms, auth, chat accounts and release wiring", (
     assert.ok(spec22.includes(needle), `spec chapter 22 contains ${needle}`);
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.82.0"), "built-data version is 0.48.0");
+  assert.ok(builtData.includes("0.83.0"), "built-data version is 0.48.0");
   assert.ok(read("docs/start.html").includes("v0.82.0"), "start page is v0.48.0");
   assert.ok(authPage.includes("v0.82.0"), "auth page is v0.48.0");
 });

@@ -121,13 +121,13 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
 
   // Tests and wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:security"], "node ../scripts/test_security.mjs");
   assert.ok(pkg.scripts.test.includes("test_security.mjs"), "npm test includes test_security.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
   const securityTest = read("scripts/test_security.mjs");
   for (const needle of [
     "--https-redirect",
@@ -151,6 +151,6 @@ test("v0.48 security headers, shared rate limits, moderation and release wiring"
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.48.0");
   assert.ok(read("PROGRESS.md").includes("v0.48.0: safe for the public internet"), "PROGRESS records v0.48 work");
   assert.ok(read("DECISIONS.md").includes("## D-0072:"), "DECISIONS records D-0072");
-  assert.ok(read("docs/built-data.js").includes("0.82.0"), "built-data version is 0.48.0");
+  assert.ok(read("docs/built-data.js").includes("0.83.0"), "built-data version is 0.48.0");
   assert.ok(read("docs/start.html").includes("v0.82.0"), "start page is v0.48.0");
 });

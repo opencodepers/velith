@@ -24,11 +24,11 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
 
   // version everywhere
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.equal(pkg.version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
 
   // engine
   const more = read("compiler/src/editor_more.ts");
@@ -213,5 +213,5 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
   assert.ok(decisions.includes("## D-0117:") && decisions.includes("## D-0118:"));
   assert.ok(decisions.includes("D-0118: Shared LSP suite count 203 and Node test count 351"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version":"0.82.0"') || built.includes('"version": "0.82.0"'), "built-data version is 0.82.0");
+  assert.ok(built.includes('"version":"0.83.0"') || built.includes('"version": "0.83.0"'), "built-data version is 0.83.0");
 });

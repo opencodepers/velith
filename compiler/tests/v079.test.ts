@@ -288,14 +288,14 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.82.0"') && built.includes('"entryCount": 34'), "built data is 0.82.0 with 34 entries");
-  assert.ok(built.includes("four real Velith scenes") && built.includes("median-cut adaptive palettes") && built.includes("read-only highlighted scene source panel"), "built data studio entry describes v0.82.0");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0") && read("scripts/install.ps1").includes("0.82.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.82.0"));
+  assert.ok(built.includes('"version": "0.83.0"') && built.includes('"entryCount": 34'), "built data is 0.83.0 with 34 entries");
+  assert.ok(built.includes("four real Velith scenes") && built.includes("median-cut adaptive palettes") && built.includes("read-only highlighted scene source panel"), "built data studio entry describes v0.83.0");
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0") && read("scripts/install.ps1").includes("0.83.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.83.0"));
   for (const page of ["docs/studio.html", "docs/start.html", "docs/studio-gallery.html"])
     assert.ok(read(page).includes("0.82.0"), page + " is at 0.82.0");
-  assert.ok(gallery().version === "0.82.0" && gallery().entryCount === 4, "studio gallery renders generated 0.82.0 data with four scenes");
+  assert.ok(gallery().version === "0.83.0" && gallery().entryCount === 4, "studio gallery renders generated 0.82.0 data with four scenes");
 });

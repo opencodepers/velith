@@ -169,14 +169,14 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
   }
   assert.ok(read("docs/index.html").includes("chat.html"), "index links chat.html");
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:ws"], "node ../scripts/test_ws.mjs");
   assert.ok(pkg.scripts.test.includes("test_ws.mjs"), "npm test includes test_ws.mjs");
   const driver = read("compiler/src/driver.ts");
-  assert.ok(driver.includes('VERSION = "0.82.0"'), "driver VERSION is 0.48.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"), "install.sh version is 0.48.0");
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"), "install.ps1 version is 0.48.0");
+  assert.ok(driver.includes('VERSION = "0.83.0"'), "driver VERSION is 0.48.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"), "install.sh version is 0.48.0");
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"), "install.ps1 version is 0.48.0");
 
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.44.0] - 2026-12-22"), "CHANGELOG has 0.44.0 section");
@@ -211,7 +211,7 @@ test("v0.44 WebSockets, chat app, browser APIs and release wiring", () => {
     }
   }
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.82.0"), "built-data.js version is 0.48.0");
+  assert.ok(builtData.includes("0.83.0"), "built-data.js version is 0.48.0");
   assert.ok(builtData.includes('"chat"'), "built-data.js has the chat entry");
   assert.ok(read("docs/start.html").includes("v0.82.0"), "start page is v0.48.0");
 

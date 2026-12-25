@@ -117,16 +117,16 @@ test("v0.57 log rotation, replay across rotations, chat-gc and rendered-page cla
     assert.ok(rotation.includes(needle), `test_rotation.mjs covers ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:claims"], "node ../scripts/test_claims.mjs");
   assert.equal(pkg.scripts["test:rotation"], "node ../scripts/test_rotation.mjs");
   assert.ok(pkg.scripts.test.includes("test_claims.mjs"), "npm test includes test_claims");
   assert.ok(pkg.scripts.test.includes("test_rotation.mjs"), "npm test includes test_rotation");
   assert.ok(pkg.scripts.test.includes("test_rotation.mjs && node ../scripts/test_budget.mjs && node ../scripts/test_dkim.mjs"), "test_rotation and test_budget run before dkim");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is 0.82.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.83.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
 
   // Docs: version, measured growth honesty and gc limits.
   for (const file of ["docs/chat.html", "docs/deploy.html", "docs/auth.html", "docs/ws.html"]) {
@@ -213,6 +213,6 @@ test("v0.57 log rotation, replay across rotations, chat-gc and rendered-page cla
 
   // Built data is rebuilt for this version.
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version":"0.82.0"') || built.includes('"version": "0.82.0"'), "built-data version 0.82.0");
+  assert.ok(built.includes('"version":"0.83.0"') || built.includes('"version": "0.83.0"'), "built-data version 0.83.0");
   assert.ok(built.includes("chat-gc"), "built-data chat description mentions chat-gc");
 });
