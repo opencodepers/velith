@@ -353,7 +353,7 @@ the tokens); every listed shared component (`button, field, select, toggle,
 badge, card` and the new `table, tabs, dialog, tooltip, progress, breadcrumb`)
 must be used by at least one real page; every page must load `docs/theme.js`
 before CSS and have a theme switcher; and pagination must stay unbuilt.
-`docs/check_site` check count: 8,801 checks, all passing.
+`docs/check_site` check count: 8,807 checks, all passing.
 
 ### Live verification and remaining limit
 

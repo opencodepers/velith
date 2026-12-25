@@ -93,7 +93,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A folder, on the web.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / velith serve · <span data-velith-version>v0.80.0</span></p>
+      <p class="kicker Text text-small color-fg-muted">Docs / velith serve · <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">A folder, <em>on the web.</em></h1>
       <p class="lead">Velith can now serve a local folder as a real website with one command. <code>velith serve [dir]</code> returns files with the right Content-Type, ETag, Last-Modified, conditional 304, HEAD, single byte ranges and optional gzip. Add <code>--tls</code> and it makes a local certificate with the same code path as <code>velith cert</code>, prints the leaf SHA-256 and the exact <code>--cacert</code> command. The HTTP and HTTPS servers in <code>std/http</code> also handle several requests on one connection now, with keep-alive on by default.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/serve.ts">compiler/src/serve.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_serve.mjs">scripts/test_serve.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/transcript.txt">examples/serve-site/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/index.html">examples/serve-site/index.html</a></p>
@@ -255,7 +255,7 @@ HTTP/1.1 400 Bad Request
       <section class="tool-card Box" id="not" aria-labelledby="not-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="not-title" data-vc="badge" data-variant="neutral">What it is NOT</span>
-          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.80.0</span> limits</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> limits</span>
         </div>
         <ul class="app-notes">
           <li><strong>Local only:</strong> the default host is <code>127.0.0.1</code>. It is for local development and trying a site, not public internet hosting. There is no privilege drop, no rate limiting, no TLS hardening for the public internet and no process manager.</li>

@@ -906,15 +906,15 @@ html[data-color-mode="light"][data-light-theme="light"]{
   --vel-bg:var(--v-color-light-bg);
   --vel-surface:var(--v-color-light-surface);
   --vel-surface-2:var(--v-color-light-surface-2);
-  --vel-fg:var(--v-color-void);
-  --vel-fg-soft:color-mix(in srgb, var(--v-color-void) 74%, var(--v-color-light-bg));
-  --vel-fg-dim:color-mix(in srgb, var(--v-color-void) 58%, var(--v-color-light-bg));
-  --vel-accent:var(--v-color-void);
+  --vel-fg:var(--v-color-ice);
+  --vel-fg-soft:color-mix(in srgb, var(--v-color-ice) 74%, var(--v-color-light-bg));
+  --vel-fg-dim:color-mix(in srgb, var(--v-color-ice) 58%, var(--v-color-light-bg));
+  --vel-accent:var(--v-color-ice);
   --vel-accent-ink:var(--v-color-light-bg);
   --vel-quiet-fg:var(--v-color-light-quiet);
-  --vel-art:var(--v-color-void);
-  --vel-code-bg:var(--v-color-ink);
-  --vel-code-fg:var(--v-color-ice);
+  --vel-art:var(--v-color-ice);
+  --vel-code-bg:var(--v-color-code);
+  --vel-code-fg:var(--v-color-light-surface);
 }
 
 /* Primer token remap: real Primer controls keep working in the new palette. */
