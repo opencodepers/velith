@@ -10,6 +10,7 @@ import { buildBuiltData, builtDataJs } from "./built_data.mjs";
 import { buildProofData, proofDataJs } from "./build_proof_data.mjs";
 import { buildStudioGalleryData, studioGalleryDataJs, checkStudioGallery } from "./studio_gallery_data.mjs";
 import { EXPECTED_SUITE_CHECKS } from "./doc_counts.mjs";
+import { runShareChecks } from "./check_share_links.mjs";
 
 const docs = "docs";
 const files = fs.readdirSync(docs).filter((f) => f.endsWith(".html")).sort();
@@ -1704,6 +1705,12 @@ ok(spec40 === mirror40, "docs/docs/spec/40-primer.md", "40-primer.md mirror is n
 for (const needle of ["@primer/primitives", "@primer/css", "@primer/view-components", "@primer/octicons", "11.10.1", "22.3.5", "0.54.0", "19.44.0", "docs/vendor/", "v0.68.1", "check_site.mjs", "390", "51 pages"]) {
   ok(spec40.includes(needle), "docs/spec/40-primer.md", "Primer spec is missing " + needle);
 }
+
+runShareChecks(ok, fs, path, docs);
+for (const needle of ["45.15 Share links, recording end-to-end and keyboard-map box", "8,000\n  characters", "Link copied", "1,265,694 B", "1,256,779 B", "7.977 s", "table-wrap-full", "visibilitychange"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing 45.15 needle " + needle);
+}
+ok(fs.readFileSync("docs/docs/spec/45-immersive.md", "utf8") === spec45, "docs/docs/spec/45-immersive.md", "45-immersive.md mirror is not byte-identical");
 
 if (failures.length) {
   console.error(`site check FAILED: ${failures.length} failure(s), ${checks} checks`);

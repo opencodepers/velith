@@ -19,6 +19,9 @@
   var sourceEl = document.getElementById("pg-source");
   var metaEl = document.getElementById("pg-meta");
   var runEl = document.getElementById("pg-run");
+  var shareEl = document.getElementById("pg-share");
+  var shareRowEl = document.getElementById("pg-share-row");
+  var shareFieldEl = document.getElementById("pg-share-field");
   var resetEl = document.getElementById("pg-reset");
   var outputEl = document.getElementById("pg-output");
   var errorEl = document.getElementById("pg-error");
@@ -464,6 +467,64 @@
     saveProject();
   }
 
+  function shareBase() {
+    return String(window.location.href || "").split("#")[0].split("?")[0];
+  }
+
+  function hideShareField() {
+    if (shareRowEl) shareRowEl.hidden = true;
+  }
+
+  function copyShareLink(url) {
+    function copied() {
+      hideShareField();
+      setStatus("Share link copied to the clipboard.");
+      announce("Link copied");
+    }
+    function fallback() {
+      if (!shareRowEl || !shareFieldEl) {
+        setStatus("Clipboard was blocked. Copy the link from the address bar.");
+        announce("Clipboard blocked. Copy the link from the address bar.");
+        return;
+      }
+      shareFieldEl.value = url;
+      shareRowEl.hidden = false;
+      try { shareFieldEl.focus(); shareFieldEl.select(); } catch (e) {}
+      setStatus("Clipboard was blocked. Copy the share link from the text field.");
+      announce("Clipboard blocked. The share link is in a text field.");
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        navigator.clipboard.writeText(url).then(copied, fallback);
+      } catch (e) {
+        fallback();
+      }
+    } else {
+      fallback();
+    }
+  }
+
+  function shareProject() {
+    if (!window.VelithShare || typeof window.VelithShare.buildProjectLink !== "function") {
+      hideShareField();
+      setStatus("Sharing is not available on this page. Reload to try again.");
+      announce("Sharing is not available. Reload to try again.");
+      return;
+    }
+    var result = window.VelithShare.buildProjectLink(shareBase(), {
+      entry: state.entry,
+      active: state.active,
+      files: state.files,
+    });
+    if (!result.ok) {
+      hideShareField();
+      setStatus(result.error || "This project cannot be put in a share link.");
+      announce(result.error || "This project cannot be put in a share link.");
+      return;
+    }
+    copyShareLink(result.url);
+  }
+
   presetGroupEl.textContent = "";
   renderPresets();
   entryEl.addEventListener("change", function () {
@@ -478,6 +539,7 @@
   renameEl.addEventListener("click", renameFile);
   deleteEl.addEventListener("click", deleteFile);
   runEl.addEventListener("click", run);
+  if (shareEl) shareEl.addEventListener("click", shareProject);
   resetEl.addEventListener("click", function () {
     var index = presetIndex(state.presetId);
     loadPreset(index >= 0 ? index : 0, true);
@@ -527,6 +589,10 @@
   var qPreset = query ? query.get("preset") : null;
   var qRun = query ? query.get("run") : null;
   var qSource = query ? query.get("source") : null;
+  var hashShared = null;
+  if (window.VelithShare && typeof window.VelithShare.parseProjectHash === "function") {
+    try { hashShared = window.VelithShare.parseProjectHash(window.location.hash || ""); } catch (e) { hashShared = { ok: false, error: "This shared link is not valid." }; }
+  }
   var sharedSource = null;
   if (qSource) {
     try {
@@ -540,7 +606,27 @@
       sharedSource = null;
     }
   }
-  if (sharedSource !== null) {
+  var startupError = "";
+  if (hashShared && !hashShared.ok) {
+    var shareLimit = (window.VelithShare && window.VelithShare.MAX_PAYLOAD) || 8000;
+    startupError = hashShared.tooBig
+      ? "This share link is too large to open. The limit is " + shareLimit + " characters, so the saved project was loaded."
+      : "This share link is not valid, so the saved project was loaded.";
+  }
+  if (hashShared && hashShared.ok) {
+    var sharedProject = hashShared.project;
+    state.presetId = "";
+    state.entry = sharedProject.entry;
+    state.active = sharedProject.active;
+    state.files = copyFiles(sharedProject.files);
+    state.modified = true;
+    clearOutput();
+    clearDomTarget();
+    renderAll();
+    setStatus("Opened the shared project from the link. Press Run or edit it.");
+    announce("Shared project loaded. Press Run.");
+    if (qRun === "1") run();
+  } else if (sharedSource !== null) {
     state.presetId = "";
     state.entry = "main.vel";
     state.active = "main.vel";
@@ -553,7 +639,7 @@
     if (qRun === "1") run();
   } else if (qPreset && presetIndex(qPreset) >= 0) {
     loadPreset(presetIndex(qPreset), false);
-    if (qRun === "1") run();
+    if (qRun === "1" && !startupError) run();
   } else if (!restoreProject()) {
     if (PRESETS.length > 0) {
       loadPreset(0, false);
@@ -564,5 +650,9 @@
   } else {
     renderAll();
     setStatus("Restored your saved project. Press Run.");
+  }
+  if (startupError) {
+    setStatus(startupError);
+    announce(startupError);
   }
 })();
