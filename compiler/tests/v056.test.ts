@@ -184,8 +184,8 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
   }
   const readme = read("README.md");
   assert.ok(readme.includes("v0.82.0"), "README is v0.82.0");
-  assert.ok(readme.includes("Multi-process chat, shared log and file bus (v0.56.0)"), "README lists v0.56 work");
-  assert.ok(readme.includes("Honest limits:"), "README states limits");
+  assert.ok(read("CHANGELOG.md").includes("Multi-process chat on one machine"), "CHANGELOG lists v0.56 work");
+  assert.ok(readme.includes("Known limits:"), "README states limits");
   const progress = read("PROGRESS.md");
   assert.ok(progress.includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");
   assert.ok(progress.includes("### v0.56.0: Multi-process chat, shared log and file bus"), "PROGRESS lists v0.82.0");

@@ -256,7 +256,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
   assert.ok(read("CHANGELOG.md").includes("## [0.51.0] - 2026-12-23"), "CHANGELOG keeps 0.51.0");
   assert.equal((read("CHANGELOG.md").match(/## \[0\.53\.0\]/g) || []).length, 1, "CHANGELOG has one 0.59.0 entry");
   assert.ok(read("README.md").includes("v0.82.0"), "README is v0.82.0");
-  assert.ok(read("README.md").includes("Hardening for the chat server (v0.52.0)"), "README describes v0.52 work");
+  assert.ok(read("CHANGELOG.md").includes("Hardening release for the chat server"), "CHANGELOG describes v0.52 work");
   assert.ok(read("TASKS.md").includes("v0.52.0 Hardening"), "TASKS records v0.52 work");
   assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS records Release v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");

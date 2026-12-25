@@ -201,7 +201,7 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
   assert.ok(read("CHANGELOG.md").includes("## [0.59.0] - 2026-12-23"), "CHANGELOG has 0.59.0");
   assert.ok(read("CHANGELOG.md").includes("## [0.50.0] - 2026-12-22"), "CHANGELOG keeps 0.50.0");
   assert.ok(read("README.md").includes("v0.82.0"), "README is v0.82.0");
-  assert.ok(read("README.md").includes("Operations for the chat server (v0.51.0)"), "README describes v0.51 work");
+  assert.ok(read("CHANGELOG.md").includes("Operations release for the chat server"), "CHANGELOG describes v0.51 work");
   assert.ok(read("TASKS.md").includes("v0.51.0 Operations"), "TASKS records v0.51 work");
   assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS records Release v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");

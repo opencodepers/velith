@@ -194,8 +194,10 @@ test("v0.63 workspace symbols, quick fixes, inlay hints, VS Code providers and d
     assert.ok(s.includes("v0.63 workspace symbols, quick fixes and inlay hints"), `${rel} updated`);
   }
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.82.0") && readme.includes("203 assertions"));
-  assert.ok(readme.includes("Workspace symbols, quick fixes and inlay hints (v0.63.0)"));
+  assert.ok(readme.includes("v0.82.0"));
+  const changelogNow = read("CHANGELOG.md");
+  assert.ok(changelogNow.includes("203 assertions"));
+  assert.ok(changelogNow.includes("Workspace symbols, quick fixes and inlay hints"));
   const progress = read("PROGRESS.md");
   assert.ok(progress.includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(progress.includes("### v0.63.0: Workspace symbols, quick fixes and inlay hints"));

@@ -283,7 +283,7 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("1,663,491") && changelog.includes("3,042,936") && changelog.includes("1,649,872"));
   assert.ok(read("README.md").startsWith("# Velith") || read("README.md").includes("# Velith"));
-  assert.ok(read("README.md").includes("## What works today (v0.82.0)") && read("README.md").includes("Scenes as code you can change v0.79.0"));
+  assert.ok(read("README.md").includes("## What works today (v0.82.0)") && read("CHANGELOG.md").includes("Scenes as code you can change") && read("CHANGELOG.md").includes("## [0.79.0] - 2026-12-24"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes("v0.79.0 is \"scenes as code you can change\""));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));

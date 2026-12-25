@@ -261,7 +261,7 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("sitePhoneTest") && changelog.includes("1,196,600") && changelog.includes("Opus soundtrack") && changelog.includes("211 checks"), "CHANGELOG records v0.82.0");
   const readme = read("README.md");
-  assert.ok(readme.includes("## What works today (v0.82.0)") && readme.includes("Studio with sound and MP4 v0.80.0") && readme.includes("sitePhoneTest"), "README records v0.82.0");
+  assert.ok(readme.includes("## What works today (v0.82.0)") && changelog.includes("Studio with sound and MP4") && changelog.includes("sitePhoneTest"), "README and CHANGELOG record v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes('v0.80.0 is "studio with sound and MP4"'), "PROGRESS records v0.82.0");
   assert.ok(read("TASKS.md").includes("## Release v0.80.0 Studio with sound and MP4 (2026-12-25)"), "TASKS records v0.82.0");
   const built = read("docs/built-data.js");
