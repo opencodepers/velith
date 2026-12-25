@@ -2,6 +2,16 @@
 
 Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
+## Release v0.82.0 Recursive enums and compiled Tree proofs (2026-12-25)
+
+- [x] Allow recursive enums in the type checker (direct and mutual enum cycles; struct cycles by value remain E0320), keep `match` completeness and error checks (missing arm E0322, wrong enum E0322, binding count E0322, wrong arm type E0301; no guards/nested patterns).
+- [x] Generate recursive enums on both back ends: C boxes recursive enum payload fields as forward-declared heap pointers with constructors, pattern borrow, clone/drop/trace/eq/hash and recursive constructor/matching/try support; Wasm uses its existing i32 heap-pointer enum layout checked on both targets.
+- [x] Add `examples/treefold.vel` (builds a four-node tree, folds to size 4 and sum 10, mirrors it, prints `tree size 4 fold 10 mirrored fold 10` on C and Wasm) and `compiler/tests/v082.test.ts` (7 Node tests, 465 total) including missing arm, wrong arm type, wrong enum, binding count, mutual recursion, struct recursion rejection, bridge P013 negatives, explanation check and depths 0..8 C/Wasm runtime bridge.
+- [x] Move Tree proofs onto the compiled enum: `stdlib/wideproof.vel` declares `enum Tree` and real `tsize`/`tsum`/`tmirror`, both Tree theorems `about tmirror`; add the P013 Tree model bridge in `compiler/src/proof.ts`; regenerate and re-check `stdlib/wideproof.explain.txt` (109 claims, 10 theorems; 62 theorems / 467 steps across six files).
+- [x] Fix flaky tests deterministically without lowering floors: `scripts/test_hardening.mjs` retries closed local sockets and reads the body in the retry (72 checks); `scripts/test_budget.mjs` polls until all sent messages persist with unique text (88 checks).
+- [x] Update docs (`docs/proofs.html`, spec 38.14 + 38.9 + mirror, spec 02/03 + mirrors, spec index, README, PROGRESS, DECISIONS D-0180 to D-0183, CHANGELOG), labels/version 0.82.0, built data 34 entries at 0.82.0, pinned counts; run full gate twice (`npm test` twice, check_site, check_studio_pack, check_demos, phone sweep at 390/320 px, prove/explain --check).
+- [x] Release v0.82.0: PR, merge, tag v0.82.0, GitHub release with tar.gz, zip and SHA256SUMS; verify each asset 200 and live Pages with cache-busting and phone sweep.
+
 ## Release v0.81.0 Proof checker reach (2026-12-25)
 
 - [x] Widen the proof universe: parser proof types `Bool`, `Int`, `Tree` and negative literals; kernel type checks, fixed reductions and two rules (`bool_cases`, `tree_induction`); no new axiom or trusted hole; `stdlib/proof.vel` 2347 -> 2970 formatted lines.

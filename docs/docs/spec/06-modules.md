@@ -235,7 +235,7 @@ remains X25519/P-256. `std::sig` adds P-384 verification helpers. Wasm still
 gives E0401 for TLS networking and `std/net` calls.
 
 `scripts/test_https.mjs` (`npm run test:https`, also in `npm test`, native
-only) runs live public positives (example.com, api.github.com JSON, chunked
+only) runs live public positives (example.com, jsonplaceholder JSON, chunked
 server, redirect chain), pin/empty-trust/downgrade checks and badssl.com
 refusals, and skips plainly when offline or when a host is unreachable. Limits:
 no HTTP/2, no P-384/P-521 TLS key exchange, no revocation (CRL/OCSP), no IPv6

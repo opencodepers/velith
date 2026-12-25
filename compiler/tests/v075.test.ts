@@ -1,4 +1,4 @@
-// v0.81.0 tests: full-resolution point sprites, sharpness floor and 60% draw floor.
+// v0.82.0 tests: full-resolution point sprites, sharpness floor and 60% draw floor.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import test from "node:test";
 const root = join(import.meta.dirname, "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
-test("v0.81.0 runtime and both demos use point sprites and never shrink the canvas", () => {
+test("v0.82.0 runtime and both demos use point sprites and never shrink the canvas", () => {
   const web = read("compiler/src/web.ts");
   assert.ok(
     web.includes(
@@ -84,10 +84,10 @@ test("v0.81.0 runtime and both demos use point sprites and never shrink the canv
   assert.equal(read("docs/demos/tide.vel"), read("demos/tide.vel"));
 });
 
-test("v0.81.0 webgl-check has the two-part sharpness and framerate guard with printed reasons", () => {
+test("v0.82.0 webgl-check has the two-part sharpness and framerate guard with printed reasons", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.81.0"',
+    'version: "0.82.0"',
     "sharpness floor, backing store is at least 0.9x CSS pixels",
     "sharpness floor, backing store is at least 1x device pixel ratio",
     "sharpness floor combined",
@@ -121,7 +121,7 @@ test("v0.81.0 webgl-check has the two-part sharpness and framerate guard with pr
   }
 });
 
-test("v0.81.0 spec, decisions, docs and version are wired", () => {
+test("v0.82.0 spec, decisions, docs and version are wired", () => {
   const spec = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(
     spec,
@@ -155,40 +155,40 @@ test("v0.81.0 spec, decisions, docs and version are wired", () => {
   assert.ok(decisions.includes("never buy frame time by shrinking the canvas"));
   const changelog = read("CHANGELOG.md");
   assert.ok(
-    changelog.includes("## [0.81.0] - 2026-12-25") &&
+    changelog.includes("## [0.82.0] - 2026-12-25") &&
       changelog.includes("sharpness floor") &&
       changelog.includes("1,801 / 1,801"),
   );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"])
     assert.ok(
-      read(page).includes("v0.81.0") && read(page).includes("point sprites"),
-      page + " mentions v0.81.0 and point sprites",
+      read(page).includes("v0.82.0") && read(page).includes("point sprites"),
+      page + " mentions v0.82.0 and point sprites",
     );
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.81.0)"));
-  assert.ok(read("TASKS.md").includes("Release v0.81.0"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
+  assert.ok(read("TASKS.md").includes("Release v0.82.0"));
   const built = read("docs/built-data.js");
   assert.ok(
-    (built.includes('"version": "0.81.0"') ||
-      built.includes('"version":"0.81.0"')) &&
+    (built.includes('"version": "0.82.0"') ||
+      built.includes('"version":"0.82.0"')) &&
       built.includes('"entryCount": 34'),
-    "built data is 0.81.0 with 34 entries",
+    "built data is 0.82.0 with 34 entries",
   );
   assert.ok(built.includes("point-sprite") && built.includes("60% floor"));
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.81.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.81.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
   assert.ok(
-    read("editors/vscode/package.json").includes('"version": "0.81.0"'),
+    read("editors/vscode/package.json").includes('"version": "0.82.0"'),
   );
   assert.ok(
-    read("scripts/install.sh").includes("0.81.0") &&
-      read("scripts/install.ps1").includes("0.81.0"),
+    read("scripts/install.sh").includes("0.82.0") &&
+      read("scripts/install.ps1").includes("0.82.0"),
   );
   assert.ok(
-    read("scripts/check_site.mjs").includes("compiler version must be 0.81.0"),
+    read("scripts/check_site.mjs").includes("compiler version must be 0.82.0"),
   );
 });
 
-test("v0.81.0 HUD shows resolution and drawn count and adaptive floors stay at 60%", () => {
+test("v0.82.0 HUD shows resolution and drawn count and adaptive floors stay at 60%", () => {
   const motion = read("demos/motion.vel");
   const tide = read("demos/tide.vel");
   assert.ok(

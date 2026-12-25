@@ -217,7 +217,7 @@ const VENDOR_FILES = [
   "LICENSE.primer-primitives", "LICENSE.primer-css", "LICENSE.primer-view-components", "octicons/LICENSE", "README.md",
 ];
 const VENDOR_VERSIONS = { primitives: "11.10.1", css: "22.3.5", viewComponents: "0.54.0", octicons: "19.44.0" };
-const SITE_RELEASE = "0.81.0";
+const SITE_RELEASE = "0.82.0";
 const HOME_PALETTE = ["#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A"];
 const ALLOWED_SITE_HEX = new Set([
   ...HOME_PALETTE, "#E9E6DE",
@@ -656,11 +656,17 @@ ok(studioHtml.includes('id="st-hint-size"') && /function paintHintSize\(\)/.test
 const spec44Text = fs.readFileSync(path.join(docs, "spec", "44-running-fixed-point-and-tide.md"), "utf8");
 ok(spec44Text.includes("about 610x380 px @ 1x at 1440 px and 288-298x300 px @ 1x at 390 px") && spec44Text.includes("The page share hint (`#st-hint-size`) reads the measured canvas rectangle live"), "docs/spec/44-running-fixed-point-and-tide.md", "spec 44 does not state the measured responsive studio canvas range");
 const wideproofText = fs.readFileSync(path.join(root, "stdlib", "wideproof.vel"), "utf8");
+const treefoldText = fs.readFileSync(path.join(root, "examples", "treefold.vel"), "utf8");
+ok(treefoldText.includes("enum Tree") && treefoldText.includes("Node(Int, Tree, Tree)") && treefoldText.includes("tree_fold") && treefoldText.includes("tree_mirror") && treefoldText.includes("mirrored fold"), "examples/treefold.vel", "recursive enum Tree example is missing");
+ok(wideproofText.includes("enum Tree {") && wideproofText.includes("proof wide_tree_size_mirror about tmirror") && wideproofText.includes("fn tmirror(t: Tree) -> Tree") && !wideproofText.includes("wide_tree_model"), "stdlib/wideproof.vel", "Tree proofs are not on the compiled enum and model functions");
+ok(fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("checkTreeModelBridge") && fs.readFileSync(path.join(root, "compiler/src/proof.ts"), "utf8").includes("Tree model bridge"), "compiler/src/proof.ts", "Tree model bridge check is missing");
+ok(fs.existsSync(path.join(root, "compiler/tests/v082.test.ts")) && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("missing arms") && fs.readFileSync(path.join(root, "compiler/tests/v082.test.ts"), "utf8").includes("Tree model bridge rejects drift"), "compiler/tests/v082.test.ts", "v0.82 tests are missing");
 const walletproofText = fs.readFileSync(path.join(root, "examples", "walletproof.vel"), "utf8");
 ok(wideproofText.includes("forall b: Bool. not(not(b)) == b") && wideproofText.includes("forall t: Tree. tsize(tmirror(t)) == tsize(t)") && wideproofText.includes("forall a: Int. forall b: Int. isub(iadd(a, b), b) == a"), "stdlib/wideproof.vel", "widened Bool, Int or Tree example proof is missing");
 ok(walletproofText.includes("wallet_roundtrip_restores") && walletproofText.includes("wallet start") , "examples/walletproof.vel", "wallet proof example is missing");
 const proofsHtml = fs.readFileSync(path.join(docs, "proofs.html"), "utf8");
 ok(proofsHtml.includes("v0.81.0") && proofsHtml.includes("bool_cases") && proofsHtml.includes("tree_induction") && proofsHtml.includes("walletproof.vel") && proofsHtml.includes("wideproof.vel") && proofsHtml.includes("stdlib/wideproof.explain.txt"), "docs/proofs.html", "proofs page does not record the v0.81 widened universe and examples");
+ok(proofsHtml.includes("v0.82.0") && proofsHtml.includes("recursive enum") && proofsHtml.includes("compiled enum") && proofsHtml.includes("examples/treefold.vel"), "docs/proofs.html", "proofs page does not record the v0.82 recursive enums and compiled-enum Tree proofs");
 for (const [wasmName, velName, label] of [["studio", "studio", "sunset"], ["studio_rain", "studio_rain", "rain"], ["studio_ember", "studio_ember", "ember"], ["studio_orbit", "studio_orbit", "orbit"]]) {
   ok(existsSyncSafe(path.join(docs, "demos", `${wasmName}.wasm`)), `docs/demos/${wasmName}.wasm`, `studio ${label} wasm missing`);
   ok(existsSyncSafe(path.join(docs, "demos", `${velName}.vel`)), `docs/demos/${velName}.vel`, `studio ${label} source copy missing`);
@@ -1454,9 +1460,9 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.81.0 is the current compiler and docs release; v0.78.2 is the latest home-site release.
-ok(SITE_RELEASE === "0.81.0", "scripts/check_site.mjs", "site release constant is not 0.81.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.81.0", "compiler/package.json", "compiler version must be 0.81.0 for this release");
+// v0.82.0 is the current compiler and docs release; v0.78.2 is the latest home-site release.
+ok(SITE_RELEASE === "0.82.0", "scripts/check_site.mjs", "site release constant is not 0.82.0");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.82.0", "compiler/package.json", "compiler version must be 0.82.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");

@@ -604,6 +604,7 @@ class Checker {
 
   private checkTypeCycles(): void {
     const state = new Map<string, number>(); // 1 = visiting, 2 = done
+    const stack: string[] = [];
     const edges = (name: string): { type: Type; pos: Pos }[] => {
       const st = this.structs.get(name);
       if (st) return st.fields.map((f) => ({ type: f.type, pos: f.pos }));
@@ -617,17 +618,27 @@ class Checker {
     };
     const visit = (name: string, startPos?: Pos): void => {
       state.set(name, 1);
+      stack.push(name);
       for (const e of edges(name)) {
         const t = resolve(e.type);
         if (t.kind === "Struct" || t.kind === "Enum") {
           const next = t.name;
           const s = state.get(next);
           if (s === 1) {
-            throw err("E0320", `type \`${next}\` contains itself by value`, startPos ?? e.pos, next.length, `use \`List<${next}>\` to make a recursive type`);
+            const cycle = stack.slice(stack.indexOf(next));
+            const hasStruct = cycle.some((n) => this.structs.has(n));
+            if (!hasStruct) {
+              // Recursive enums are allowed: enum payloads are tagged and
+              // recursive enum fields are boxed pointers in both back ends.
+              continue;
+            }
+            const bad = cycle.find((n) => this.structs.has(n)) ?? next;
+            throw err("E0320", `type \`${bad}\` contains itself by value`, startPos ?? e.pos, bad.length, `use \`List<${bad}>\` to make a recursive type, or use an enum for a recursive shape`);
           }
           if (s === undefined) visit(next, startPos ?? e.pos);
         }
       }
+      stack.pop();
       state.set(name, 2);
     };
     for (const name of this.typeNames.keys()) {

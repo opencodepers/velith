@@ -1,4 +1,4 @@
-// v0.81.0 tests: synthesized studio soundtrack, WebM/MP4 format and sound
+// v0.82.0 tests: synthesized studio soundtrack, WebM/MP4 format and sound
 // controls, committed MP4 clips with Opus audio, and the phone-width guard.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -22,7 +22,7 @@ function soundModule(): any {
   return mod;
 }
 
-test("v0.81.0 studio soundtrack renders deterministic 8 s stereo 48 kHz PCM with peak 0.5 and a clean seam", () => {
+test("v0.82.0 studio soundtrack renders deterministic 8 s stereo 48 kHz PCM with peak 0.5 and a clean seam", () => {
   const sound = soundModule();
   assert.deepEqual(sound.SCENES, ["sunset", "rain", "ember", "orbit"], "four scene soundtracks exist");
   assert.equal(sound.SAMPLE_RATE, 48000);
@@ -74,7 +74,7 @@ test("v0.81.0 studio soundtrack renders deterministic 8 s stereo 48 kHz PCM with
   assert.ok(src.includes("No samples, no microphone, no network"), "sound module states its honest scope");
 });
 
-test("v0.81.0 studio format and sound controls are wired through the compiler and all four scenes", () => {
+test("v0.82.0 studio format and sound controls are wired through the compiler and all four scenes", () => {
   const html = read("docs/studio.html");
   assert.ok(/id="st-format"[\s\S]*?<option value="webm" selected>[\s\S]*?<option value="mp4">/.test(html), "format selector defaults to WebM and offers MP4");
   assert.ok(/id="st-audio"[\s\S]*?<option value="on" selected>[\s\S]*?<option value="off">/.test(html), "sound selector defaults to on and offers off");
@@ -128,7 +128,7 @@ test("v0.81.0 studio format and sound controls are wired through the compiler an
   }
 });
 
-test("v0.81.0 committed WebM and MP4 clips carry real Opus audio and the pure Node checks pass", () => {
+test("v0.82.0 committed WebM and MP4 clips carry real Opus audio and the pure Node checks pass", () => {
   const data = gallery();
   assert.equal(data.entryCount, 4);
   const expected: Record<string, { webm: number; mp4: number; gif: number; wf: number; mf: number }> = {
@@ -181,10 +181,10 @@ test("v0.81.0 committed WebM and MP4 clips carry real Opus audio and the pure No
   assert.ok(pack.stdout.includes("211 checks across 4 WebM clips, 4 MP4 clips (with audio), 4 GIF clips and the generated studio gallery"), "pack check reports 211 checks with MP4 audio: " + pack.stdout);
 });
 
-test("v0.81.0 harness and check_site guard MP4 audio, phone width and honest limits", () => {
+test("v0.82.0 harness and check_site guard MP4 audio, phone width and honest limits", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.81.0"',
+    'version: "0.82.0"',
     "async function sitePhoneTest(browser, base)",
     "report.phoneWidth = await sitePhoneTest(browser, base)",
     'report.phoneWidth.status === "PASS"',
@@ -205,8 +205,8 @@ test("v0.81.0 harness and check_site guard MP4 audio, phone width and honest lim
     assert.ok(harness.includes(needle), "webgl-check has " + needle);
   const site = read("scripts/check_site.mjs");
   for (const needle of [
-    'const SITE_RELEASE = "0.81.0";',
-    'compiler version must be 0.81.0',
+    'const SITE_RELEASE = "0.82.0";',
+    'compiler version must be 0.82.0',
     '"st-format", "st-audio"',
     "studio format and sound selectors are missing or do not default to WebM with sound on",
     "studio page does not load studio-sound.js for the scene soundtrack",
@@ -223,7 +223,7 @@ test("v0.81.0 harness and check_site guard MP4 audio, phone width and honest lim
   assert.ok(ds.includes(".ds-main .Label{white-space:normal; overflow-wrap:anywhere; max-width:100%}"), "design-system wraps Primer labels on small screens");
 });
 
-test("v0.81.0 spec, decisions, docs, built data and version are wired", () => {
+test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   const spec44 = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(spec44, read("docs/docs/spec/44-running-fixed-point-and-tide.md"), "spec 44 mirror matches");
   for (const needle of [
@@ -259,21 +259,21 @@ test("v0.81.0 spec, decisions, docs, built data and version are wired", () => {
   for (const id of ["D-0170:", "D-0171:", "D-0172:", "D-0173:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   assert.ok(decisions.includes("createMediaStreamDestination") && decisions.includes("sitePhoneTest") && decisions.includes("isom"), "DECISIONS records audio wiring, MP4 and the phone guard");
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("sitePhoneTest") && changelog.includes("1,196,600") && changelog.includes("Opus soundtrack") && changelog.includes("211 checks"), "CHANGELOG records v0.81.0");
+  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("sitePhoneTest") && changelog.includes("1,196,600") && changelog.includes("Opus soundtrack") && changelog.includes("211 checks"), "CHANGELOG records v0.82.0");
   const readme = read("README.md");
-  assert.ok(readme.includes("## What works today (v0.81.0)") && readme.includes("Studio with sound and MP4 v0.80.0") && readme.includes("sitePhoneTest"), "README records v0.81.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.81.0)") && read("PROGRESS.md").includes('v0.80.0 is "studio with sound and MP4"'), "PROGRESS records v0.81.0");
-  assert.ok(read("TASKS.md").includes("## Release v0.80.0 Studio with sound and MP4 (2026-12-25)"), "TASKS records v0.81.0");
+  assert.ok(readme.includes("## What works today (v0.82.0)") && readme.includes("Studio with sound and MP4 v0.80.0") && readme.includes("sitePhoneTest"), "README records v0.82.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes('v0.80.0 is "studio with sound and MP4"'), "PROGRESS records v0.82.0");
+  assert.ok(read("TASKS.md").includes("## Release v0.80.0 Studio with sound and MP4 (2026-12-25)"), "TASKS records v0.82.0");
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.81.0"') && built.includes('"entryCount": 34'), "built data is 0.81.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.82.0"') && built.includes('"entryCount": 34'), "built data is 0.82.0 with 34 entries");
   assert.ok(built.includes("113,341") || built.includes("113341"), "built data lists the rebuilt orbit wasm size");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.81.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.81.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.81.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.81.0") && read("scripts/install.ps1").includes("0.81.0"));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.82.0") && read("scripts/install.ps1").includes("0.82.0"));
   for (const page of ["docs/index.html", "docs/studio.html", "docs/studio-gallery.html", "docs/start.html"])
-    assert.ok(read(page).includes("0.81.0"), page + " is at 0.81.0");
-  assert.equal(gallery().version, "0.81.0");
+    assert.ok(read(page).includes("0.82.0"), page + " is at 0.82.0");
+  assert.equal(gallery().version, "0.82.0");
   assert.ok(read("docs/studio-gallery.html").includes("Download MP4") && read("docs/studio-gallery.html").includes("not H.264 or AAC"), "gallery page shows MP4 downloads and honest codec limits");
   assert.ok(read("docs/studio.html").includes("studio-sound.js") && read("docs/studio.html").includes("st-format"), "studio page embeds the new recorder controls");
 });

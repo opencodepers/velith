@@ -126,7 +126,7 @@ test("v0.81 docs and studio hint record the widened universe and live canvas siz
     assert.ok(spec.includes(needle), `spec 38 mentions ${needle}`);
   }
   const html = read("docs/proofs.html");
-  for (const needle of ["v0.81.0", "bool_cases", "tree_induction", "Tree", "walletproof.vel", "wideproof.vel", "wallet_roundtrip_restores"]) {
+  for (const needle of ["v0.82.0", "bool_cases", "tree_induction", "Tree", "walletproof.vel", "wideproof.vel", "wallet_roundtrip_restores"]) {
     assert.ok(html.includes(needle), `proofs page mentions ${needle}`);
   }
   const studio = read("docs/studio.html");

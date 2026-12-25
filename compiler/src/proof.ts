@@ -409,6 +409,152 @@ function kernelFailure(err: KernelErr, proof: ProofInfo, loaded: LoadedProject):
   });
 }
 
+// ---- compiled enum Tree bridge (v0.82) ----
+// When a proof file declares `enum Tree { Leaf, Node(Int, Tree, Tree) }`, a Tree proof
+// is checked against that compiled enum only if the file's model functions have the
+// exact recursion equations that the kernel uses. This is a finite syntactic check by
+// the checker; the compiler type-checks and compiles the same functions.
+
+const TREE_MODEL_FNS = new Set(["tsize", "tsum", "tmirror"]);
+
+function collectTermFns(t: ProofTerm, out: Set<string>): void {
+  if (t.kind !== "app") return;
+  out.add(t.fn);
+  for (const a of t.args) collectTermFns(a, out);
+}
+
+function collectFormulaFns(f: ProofFormula, fns: Set<string>, types: Set<string>): void {
+  if (f.kind === "eq") {
+    collectTermFns(f.left, fns);
+    collectTermFns(f.right, fns);
+  } else if (f.kind === "and" || f.kind === "imp") {
+    collectFormulaFns(f.left, fns, types);
+    collectFormulaFns(f.right, fns, types);
+  } else {
+    types.add(f.typeName);
+    collectFormulaFns(f.body, fns, types);
+  }
+}
+
+function proofSpecUsesTree(proof: ProofInfo): { fns: Set<string>; usesTree: boolean } {
+  const fns = new Set<string>();
+  const types = new Set<string>();
+  const visit = (items: ProofBlockItem[]): void => {
+    for (const item of items) {
+      if (item.kind === "proof_assume") collectFormulaFns(item.formula, fns, types);
+      if (item.kind === "proof_step") {
+        collectFormulaFns(item.formula, fns, types);
+        if (item.witness) collectTermFns(item.witness, fns);
+        if (item.block) visit(item.block);
+      }
+    }
+  };
+  collectFormulaFns(proof.decl.goal, fns, types);
+  visit(proof.decl.steps);
+  const needed = new Set<string>();
+  for (const n of fns) if (TREE_MODEL_FNS.has(n)) needed.add(n);
+  const usesTree = types.has("Tree") || fns.has("leaf") || fns.has("node") || needed.size > 0;
+  return { fns: needed, usesTree };
+}
+
+function astIdent(e: any, name?: string): boolean {
+  return !!e && e.kind === "ident" && (name === undefined || e.name === name);
+}
+
+function astInt(e: any, value: string): boolean {
+  return !!e && e.kind === "int" && String(e.value) === value;
+}
+
+function astCall(e: any, fn: string, args: string[]): boolean {
+  return !!e && e.kind === "call" && e.callee === fn && e.args?.length === args.length && e.args.every((a: any, i: number) => astIdent(a, args[i]));
+}
+
+function astPlus(e: any, left: (e: any) => boolean, right: (e: any) => boolean): boolean {
+  return !!e && e.kind === "binary" && e.op === "+" && left(e.left) && right(e.right);
+}
+
+function treeBridgeFail(proof: ProofInfo, message: string, expected: string, pos?: { file?: string; line?: number; col?: number }): never {
+  throw new ProofError({
+    code: "P013",
+    theorem: proof.decl.name.name,
+    message: `Tree model bridge: ${message}`,
+    expected,
+    file: pos?.file ?? proof.file,
+    line: pos?.line ?? proof.line,
+    col: pos?.col ?? proof.col,
+  });
+}
+
+function checkTreeModelBridge(loaded: LoadedProject, proof: ProofInfo): void {
+  const usage = proofSpecUsesTree(proof);
+  if (!usage.usesTree) return;
+  const file = loaded.files.find((f) => f.path === proof.file);
+  if (!file) return;
+  const enumDecl = file.program.items.find((it) => it.kind === "enum" && it.name.name === "Tree");
+  // Files with no enum Tree keep the v0.81 kernel-model behaviour.
+  if (!enumDecl || enumDecl.kind !== "enum") return;
+  const variants = enumDecl.variants;
+  const leaf = variants.find((v) => v.name.name === "Leaf");
+  const node = variants.find((v) => v.name.name === "Node");
+  const shapeOk = variants.length === 2 && !!leaf && leaf.fields.length === 0 && !!node &&
+    node.fields.length === 3 && node.fields[0]!.name === "Int" && node.fields[0]!.args.length === 0 &&
+    node.fields[1]!.name === "Tree" && node.fields[1]!.args.length === 0 &&
+    node.fields[2]!.name === "Tree" && node.fields[2]!.args.length === 0;
+  if (!shapeOk) {
+    treeBridgeFail(proof, "enum Tree does not have the kernel shape Leaf | Node(Int, Tree, Tree)", "enum Tree { Leaf, Node(Int, Tree, Tree) }", enumDecl.pos);
+  }
+  const fnByName = new Map<string, FnDecl>();
+  for (const it of file.program.items) if (it.kind === "fn" && !it.test) fnByName.set(it.name.name, it);
+  for (const name of usage.fns) {
+    const fn = fnByName.get(name);
+    if (!fn) {
+      treeBridgeFail(proof, `the proof uses the Tree model function ${name}(), but the file has no compiled fn ${name}`, `fn ${name} on the declared enum Tree next to the proof`, proof.decl.about.pos);
+    }
+    if (fn.typeParams.length > 0 || fn.params.length !== 1 || fn.params[0]!.type.name !== "Tree") {
+      treeBridgeFail(proof, `fn ${name} does not take one Tree argument`, `fn ${name}(t: Tree)`, fn.pos);
+    }
+    const wantRet = name === "tmirror" ? "Tree" : "Int";
+    if (!fn.returnType || fn.returnType.name !== wantRet || fn.returnType.args.length > 0) {
+      treeBridgeFail(proof, `fn ${name} does not return ${wantRet}`, `fn ${name}(t: Tree) -> ${wantRet}`, fn.pos);
+    }
+    const stmts = fn.body.stmts;
+    const ret = stmts.length === 1 ? stmts[0] : null;
+    const m = ret && ret.kind === "return" && ret.value && ret.value.kind === "match" ? ret.value : null;
+    const param = fn.params[0]!.name.name;
+    if (!m || !astIdent(m.scrutinee, param) || m.arms.length !== 2) {
+      treeBridgeFail(proof, `fn ${name} does not have one match over ${param} with exactly two arms`, `return match ${param} { Tree::Leaf => ..., Tree::Node(...) => ... }`, fn.pos);
+    }
+    const leafArm = m.arms.find((a: any) => a.pattern.enumName.name === "Tree" && a.pattern.variant.name === "Leaf");
+    const nodeArm = m.arms.find((a: any) => a.pattern.enumName.name === "Tree" && a.pattern.variant.name === "Node");
+    if (!leafArm || !nodeArm || leafArm.pattern.bindings.length !== 0 || nodeArm.pattern.bindings.length !== 3) {
+      treeBridgeFail(proof, `fn ${name} arms do not match Tree::Leaf and Tree::Node with three bindings`, "Tree::Leaf with 0 bindings and Tree::Node with 3 bindings", fn.pos);
+    }
+    const leafBodyOk = name === "tmirror"
+      ? leafArm.body && leafArm.body.kind === "variant" && leafArm.body.enumName === "Tree" && leafArm.body.variant.name === "Leaf" && leafArm.body.args.length === 0
+      : astInt(leafArm.body, "0");
+    if (!leafBodyOk) {
+      treeBridgeFail(proof, `fn ${name} has the wrong Tree::Leaf arm`, name === "tmirror" ? "Tree::Leaf => Tree::Leaf" : "Tree::Leaf => 0", leafArm.pos);
+    }
+    const b = nodeArm.pattern.bindings.map((x: any) => x.name);
+    if (!b[1] || b[1] === "_" || !b[2] || b[2] === "_") {
+      treeBridgeFail(proof, `fn ${name} must bind both children of Tree::Node`, "Tree::Node(label, left, right)", nodeArm.pos);
+    }
+    const body = nodeArm.body;
+    if (name === "tsize") {
+      const ok = astPlus(body, (e) => astInt(e, "1"), (e) => astPlus(e, (x) => astCall(x, "tsize", [b[1]]), (x) => astCall(x, "tsize", [b[2]])));
+      if (!ok) treeBridgeFail(proof, "fn tsize does not match the kernel equation tsize(Node(_, l, r)) = 1 + (tsize(l) + tsize(r))", "Tree::Node(_, l, r) => 1 + (tsize(l) + tsize(r))", nodeArm.pos);
+    } else if (name === "tsum") {
+      const ok = (!b[0] || b[0] === "_") ? false : astPlus(body, (e) => astIdent(e, b[0]), (e) => astPlus(e, (x) => astCall(x, "tsum", [b[1]]), (x) => astCall(x, "tsum", [b[2]])));
+      if (!ok) treeBridgeFail(proof, "fn tsum does not match the kernel equation tsum(Node(v, l, r)) = v + (tsum(l) + tsum(r))", "Tree::Node(v, l, r) => v + (tsum(l) + tsum(r))", nodeArm.pos);
+    } else if (name === "tmirror") {
+      const bodyOk = body && body.kind === "variant" && body.enumName === "Tree" && body.variant.name === "Node" &&
+        body.args.length === 3 && (!b[0] || b[0] === "_" ? false : astIdent(body.args[0], b[0])) &&
+        astCall(body.args[1], "tmirror", [b[2]]) && astCall(body.args[2], "tmirror", [b[1]]);
+      if (!bodyOk) treeBridgeFail(proof, "fn tmirror does not match the kernel equation tmirror(Node(v, l, r)) = Node(v, tmirror(r), tmirror(l))", "Tree::Node(v, l, r) => Tree::Node(v, tmirror(r), tmirror(l))", nodeArm.pos);
+    }
+  }
+}
+
 export function checkProject(loaded: LoadedProject): CheckedProject {
   const theorems: TheoremChecked[] = [];
   const premises: { name: string; goal: unknown }[] = [];
@@ -416,6 +562,7 @@ export function checkProject(loaded: LoadedProject): CheckedProject {
   let totalMs = 0;
   let totalSteps = 0;
   for (const proof of loaded.proofs) {
+    checkTreeModelBridge(loaded, proof);
     const cert = {
       declared: loaded.declared,
       premises,

@@ -284,8 +284,12 @@ fn main() {
 - A struct value is copied on assignment, argument passing and return. A
   change through one copy does not change another copy.
 - A struct can contain another struct, an enum or a `List`. A struct cannot
-  contain itself by value (error E0320); use `List<Node>` for recursive
-  types.
+  contain itself by value (error E0320); use `List<Node>` for a recursive
+  struct. A recursive enum is allowed (v0.82): `enum Tree { Leaf, Node(Int,
+  Tree, Tree) }`, including mutual recursion between enums. An enum field
+  whose type is a recursive enum is a boxed pointer in C and an i32 heap
+  pointer in Wasm; enum values still behave as values (clone/drop copy the
+  tree).
 - Structs cannot be compared with `==` or printed with `print` yet. Compare
   fields instead.
 - A struct can have methods: `fn (p: Point) len() -> Float { ... }`, called as
@@ -322,9 +326,13 @@ fn area(s: Shape) -> Float {
   ignores that slot and does not bind; it may appear several times
   (`Shape::Rect(_, _)`).
 - `match` must cover every variant of the enum exactly once (exhaustive
-  check, error E0322). `_` wildcards are planned.
-- All arms must have the same type. `match` arms are single expressions;
-  use a function call for a longer body.
+  check, error E0322 for a missing arm). A pattern with the wrong enum name
+  (for example `Colour::Red` matched against a `Tree`) is E0322, and a
+  pattern with the wrong number of bindings is E0322. `_` wildcards are
+  planned; there are no guards or nested patterns.
+- All arms must have the same type (error E0301 when one arm returns a
+  `String` and another returns an `Int`). `match` arms are single
+  expressions; use a function call for a longer body.
 - The scrutinee must have a known enum type. If the type comes from a
   function with an inferred return type, annotate the variable or declare
   the return type of the function.

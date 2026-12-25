@@ -596,6 +596,17 @@ try {
   check(existsSync(path.join(dataDir, "chat-log.3.jsonl")), "needed rotation 3 is kept");
   check(existsSync(path.join(dataDir, "chat-log.jsonl")), "active file is kept");
   check(rotsAfter.filter((n) => Number(n.split(".")[1]) >= 4).length >= 3, "several new rotations were created (" + rotsAfter.join(", ") + ")");
+  // The sender writes frames asynchronously; wait for the server to persist every
+  // sent message instead of assuming a fixed delay is enough. The assertions below
+  // still require the exact sent count and unique text.
+  await waitFor(() => {
+    try {
+      const recs = readAllRecordsIn(dataDir).records.filter((r) => r.type === "message" && r.seq > 352);
+      return recs.length >= sentCount && new Set(recs.map((m) => m.text)).size >= sentCount;
+    } catch {
+      return false;
+    }
+  }, "all sent messages persisted with unique text", 5000);
   const all = readAllRecordsIn(dataDir);
   const seqs = all.records.map((r) => r.seq);
   check(all.bad.length === 0, "no corrupt log lines: " + all.bad.join(", "));

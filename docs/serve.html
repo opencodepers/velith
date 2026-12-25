@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>velith serve · Static files over local HTTP or HTTPS</title>
-  <meta name="description" content="velith serve in v0.81.0: point Velith at a folder and serve static files over HTTP or HTTPS with ETag, Last-Modified, Range, optional gzip, safe paths, keep-alive and automatic local certificates. Includes the flags table, real transcript, screenshot, tests and an honest what-it-is-not list.">
+  <meta name="description" content="velith serve in v0.82.0: point Velith at a folder and serve static files over HTTP or HTTPS with ETag, Last-Modified, Range, optional gzip, safe paths, keep-alive and automatic local certificates. Includes the flags table, real transcript, screenshot, tests and an honest what-it-is-not list.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
@@ -107,7 +107,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">A folder, on the web.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / velith serve · <span data-velith-version>v0.81.0</span></p>
+      <p class="kicker Text text-small color-fg-muted">Docs / velith serve · <span data-velith-version>v0.82.0</span></p>
       <h1 class="display">A folder, <em>on the web.</em></h1>
       <p class="lead">Velith can now serve a local folder as a real website with one command. <code>velith serve [dir]</code> returns files with the right Content-Type, ETag, Last-Modified, conditional 304, HEAD, single byte ranges and optional gzip. Add <code>--tls</code> and it makes a local certificate with the same code path as <code>velith cert</code>, prints the leaf SHA-256 and the exact <code>--cacert</code> command. The HTTP and HTTPS servers in <code>std/http</code> also handle several requests on one connection now, with keep-alive on by default.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/serve.ts">compiler/src/serve.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_serve.mjs">scripts/test_serve.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/transcript.txt">examples/serve-site/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/index.html">examples/serve-site/index.html</a></p>
@@ -269,7 +269,7 @@ HTTP/1.1 400 Bad Request
       <section class="tool-card Box" id="not" aria-labelledby="not-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="not-title" data-vc="badge" data-variant="neutral">What it is NOT</span>
-          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> limits</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.82.0</span> limits</span>
         </div>
         <ul class="app-notes">
           <li><strong>Local only:</strong> the default host is <code>127.0.0.1</code>. It is for local development and trying a site, not public internet hosting. There is no privilege drop, no rate limiting, no TLS hardening for the public internet and no process manager.</li>

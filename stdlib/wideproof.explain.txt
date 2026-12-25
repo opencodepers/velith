@@ -25,183 +25,183 @@ Function wide_add_nat (line 35)
   Signature: fn wide_add_nat(a: Int, b: Int) -> Int
   What it does: No description comment in source.
   Code SHA-256: 38e8a284f762c6d9568de6cace78f372d6a8a15e91a0e303ddb3ca44c8ad10f4
-Function wide_tree_model (line 40)
-  Signature: fn wide_tree_model(t: Int) -> Int
-  What it does: Kernel Tree model marker: Velith has no recursive enum yet.
-  Code SHA-256: 2b816f013cc0e75e7536fc0bf770b1d36fddd1e145c4241b98873f678a6e8d6a
+Function tmirror (line 63)
+  Signature: fn tmirror(t: Tree) -> Tree
+  What it does: Mirror a compiled enum Tree: swap the left and right children at every Node.
+  Code SHA-256: c80ec5e47076bc9b2d6c53b2a85f1bbcddd217a5182b2fccfd4b2e5d90689cb0
 
-Theorem wide_not_not (line 45), about wide_not
-  Checked: 3 steps in 4.093 ms
+Theorem wide_not_not (line 71), about wide_not
+  Checked: 3 steps in 0.938 ms
   Promise: forall b: Bool. not(not(b)) == b
-  Step case_true (line 47): not(not(true)) == true
+  Step case_true (line 73): not(not(true)) == true
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step case_false (line 48): not(not(false)) == false
+  Step case_false (line 74): not(not(false)) == false
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step main (line 49): forall b: Bool. not(not(b)) == b
+  Step main (line 75): forall b: Bool. not(not(b)) == b
     What it relies on: rule `bool_cases` (case split on a Bool value from the cited true and false facts); case_true, case_false
 
-Theorem wide_and_true (line 53), about wide_and
-  Checked: 2 steps in 0.700 ms
+Theorem wide_and_true (line 79), about wide_and
+  Checked: 2 steps in 0.808 ms
   Promise: forall b: Bool. andb(b, true) == b
-  Step main (line 55): forall b: Bool. andb(b, true) == b
+  Step main (line 81): forall b: Bool. andb(b, true) == b
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step main>body (line 57): andb(b, true) == b
+  Step main>body (line 83): andb(b, true) == b
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
 
-Theorem wide_int_sub_self (line 62), about wide_isub
-  Checked: 2 steps in 4.486 ms
+Theorem wide_int_sub_self (line 88), about wide_isub
+  Checked: 2 steps in 0.850 ms
   Promise: forall x: Int. isub(x, x) == 0
-  Step main (line 64): forall x: Int. isub(x, x) == 0
+  Step main (line 90): forall x: Int. isub(x, x) == 0
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step main>body (line 66): isub(x, x) == 0
+  Step main>body (line 92): isub(x, x) == 0
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
 
-Theorem wide_int_add_neg (line 71), about wide_iadd
-  Checked: 2 steps in 0.938 ms
+Theorem wide_int_add_neg (line 97), about wide_iadd
+  Checked: 2 steps in 0.978 ms
   Promise: forall x: Int. iadd(x, ineg(x)) == 0
-  Step main (line 73): forall x: Int. iadd(x, ineg(x)) == 0
+  Step main (line 99): forall x: Int. iadd(x, ineg(x)) == 0
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step main>body (line 75): iadd(x, ineg(x)) == 0
+  Step main>body (line 101): iadd(x, ineg(x)) == 0
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
 
-Theorem wide_int_cancel (line 80), about wide_isub
-  Checked: 2 steps in 4.287 ms
+Theorem wide_int_cancel (line 106), about wide_isub
+  Checked: 2 steps in 1.101 ms
   Promise: forall a: Int. forall b: Int. isub(iadd(a, b), b) == a
-  Step main (line 82): forall a: Int. forall b: Int. isub(iadd(a, b), b) == a
+  Step main (line 108): forall a: Int. forall b: Int. isub(iadd(a, b), b) == a
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step main>body (line 85): isub(iadd(a, b), b) == a
+  Step main>body (line 111): isub(iadd(a, b), b) == a
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
 
-Theorem wide_int_literal (line 90), about wide_iadd
-  Checked: 1 steps in 0.861 ms
+Theorem wide_int_literal (line 116), about wide_iadd
+  Checked: 1 steps in 0.963 ms
   Promise: iadd(-3, 5) == 2
-  Step main (line 92): iadd(-3, 5) == 2
+  Step main (line 118): iadd(-3, 5) == 2
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
 
-Theorem wide_add_succ_right (line 96), about wide_add_nat
-  Checked: 8 steps in 11.869 ms
+Theorem wide_add_succ_right (line 122), about wide_add_nat
+  Checked: 8 steps in 7.744 ms
   Promise: forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
-  Step base (line 98): forall s2: Nat. add(0, succ(s2)) == succ(add(0, s2))
+  Step base (line 124): forall s2: Nat. add(0, succ(s2)) == succ(add(0, s2))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step base>body (line 100): add(0, succ(s2)) == succ(add(0, s2))
+  Step base>body (line 126): add(0, succ(s2)) == succ(add(0, s2))
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step (line 102): forall s1: Nat. (forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))) -> (forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)))
+  Step step (line 128): forall s1: Nat. (forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))) -> (forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2)))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step step>inner (line 105): forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))
+  Step step>inner (line 131): forall s2: Nat. add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step step>inner>ihs (line 107): add(s1, succ(s2)) == succ(add(s1, s2))
+  Step step>inner>ihs (line 133): add(s1, succ(s2)) == succ(add(s1, s2))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); ih
-  Step step>inner>marker (line 108): succ(add(s1, succ(s2))) == succ(add(s1, succ(s2)))
+  Step step>inner>marker (line 134): succ(add(s1, succ(s2))) == succ(add(s1, succ(s2)))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>inner>body (line 109): add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))
+  Step step>inner>body (line 135): add(succ(s1), succ(s2)) == succ(add(succ(s1), s2))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); ihs, marker
-  Step main (line 112): forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
+  Step main (line 138): forall s1: Nat. forall s2: Nat. add(s1, succ(s2)) == succ(add(s1, s2))
     What it relies on: rule `nat_induction` (natural-number induction from the cited base and step facts); base, step
 
-Theorem wide_add_comm (line 116), about wide_add_nat
-  Checked: 13 steps in 8.866 ms
+Theorem wide_add_comm (line 142), about wide_add_nat
+  Checked: 13 steps in 5.696 ms
   Promise: forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
-  Step base (line 118): forall c2: Nat. add(0, c2) == add(c2, 0)
+  Step base (line 144): forall c2: Nat. add(0, c2) == add(c2, 0)
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step base>az (line 120): add(c2, 0) == c2
+  Step base>az (line 146): add(c2, 0) == c2
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step base>body (line 121): add(0, c2) == add(c2, 0)
+  Step base>body (line 147): add(0, c2) == add(c2, 0)
     What it relies on: rule `sym` (the cited equality reversed); az
-  Step step (line 123): forall c1: Nat. (forall c2: Nat. add(c1, c2) == add(c2, c1)) -> (forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1)))
+  Step step (line 149): forall c1: Nat. (forall c2: Nat. add(c1, c2) == add(c2, c1)) -> (forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1)))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step step>inner (line 126): forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1))
+  Step step>inner (line 152): forall c2: Nat. add(succ(c1), c2) == add(c2, succ(c1))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step step>inner>ihc (line 128): add(c1, c2) == add(c2, c1)
+  Step step>inner>ihc (line 154): add(c1, c2) == add(c2, c1)
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); ih
-  Step step>inner>asr1 (line 129): forall s2: Nat. add(c2, succ(s2)) == succ(add(c2, s2))
+  Step step>inner>asr1 (line 155): forall s2: Nat. add(c2, succ(s2)) == succ(add(c2, s2))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); wide_add_succ_right
-  Step step>inner>asr (line 130): add(c2, succ(c1)) == succ(add(c2, c1))
+  Step step>inner>asr (line 156): add(c2, succ(c1)) == succ(add(c2, c1))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); asr1
-  Step step>inner>marker (line 131): succ(add(c1, c2)) == succ(add(c1, c2))
+  Step step>inner>marker (line 157): succ(add(c1, c2)) == succ(add(c1, c2))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>inner>t2 (line 132): succ(add(c1, c2)) == succ(add(c2, c1))
+  Step step>inner>t2 (line 158): succ(add(c1, c2)) == succ(add(c2, c1))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); ihc, marker
-  Step step>inner>t3 (line 133): succ(add(c2, c1)) == add(c2, succ(c1))
+  Step step>inner>t3 (line 159): succ(add(c2, c1)) == add(c2, succ(c1))
     What it relies on: rule `sym` (the cited equality reversed); asr
-  Step step>inner>body (line 134): add(succ(c1), c2) == add(c2, succ(c1))
+  Step step>inner>body (line 160): add(succ(c1), c2) == add(c2, succ(c1))
     What it relies on: rule `trans` (chaining two cited equalities); t2, t3
-  Step main (line 137): forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
+  Step main (line 163): forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
     What it relies on: rule `nat_induction` (natural-number induction from the cited base and step facts); base, step
 
-Theorem wide_tree_size_mirror (line 141), about wide_tree_model
-  Checked: 17 steps in 11.953 ms
+Theorem wide_tree_size_mirror (line 167), about tmirror
+  Checked: 17 steps in 9.830 ms
   Promise: forall t: Tree. tsize(tmirror(t)) == tsize(t)
-  Step base (line 143): tsize(tmirror(leaf())) == tsize(leaf())
+  Step base (line 169): tsize(tmirror(leaf())) == tsize(leaf())
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step (line 144): forall n: Nat. forall l: Tree. forall r: Tree. tsize(tmirror(l)) == tsize(l) -> tsize(tmirror(r)) == tsize(r) -> tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r))
+  Step step (line 170): forall n: Nat. forall l: Tree. forall r: Tree. tsize(tmirror(l)) == tsize(l) -> tsize(tmirror(r)) == tsize(r) -> tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step step>red (line 150): tsize(tmirror(node(n, l, r))) == succ(add(tsize(tmirror(r)), tsize(tmirror(l))))
+  Step step>red (line 176): tsize(tmirror(node(n, l, r))) == succ(add(tsize(tmirror(r)), tsize(tmirror(l))))
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step>marker1 (line 151): succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) == succ(add(tsize(tmirror(r)), tsize(tmirror(l))))
+  Step step>marker1 (line 177): succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) == succ(add(tsize(tmirror(r)), tsize(tmirror(l))))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>s1 (line 152): succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(tmirror(l))))
+  Step step>s1 (line 178): succ(add(tsize(tmirror(r)), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(tmirror(l))))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); ihr, marker1
-  Step step>marker2 (line 153): succ(add(tsize(r), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(tmirror(l))))
+  Step step>marker2 (line 179): succ(add(tsize(r), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(tmirror(l))))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>s2 (line 154): succ(add(tsize(r), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(l)))
+  Step step>s2 (line 180): succ(add(tsize(r), tsize(tmirror(l)))) == succ(add(tsize(r), tsize(l)))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); ihl, marker2
-  Step step>s3a (line 155): tsize(tmirror(node(n, l, r))) == succ(add(tsize(r), tsize(tmirror(l))))
+  Step step>s3a (line 181): tsize(tmirror(node(n, l, r))) == succ(add(tsize(r), tsize(tmirror(l))))
     What it relies on: rule `trans` (chaining two cited equalities); red, s1
-  Step step>s3 (line 156): tsize(tmirror(node(n, l, r))) == succ(add(tsize(r), tsize(l)))
+  Step step>s3 (line 182): tsize(tmirror(node(n, l, r))) == succ(add(tsize(r), tsize(l)))
     What it relies on: rule `trans` (chaining two cited equalities); s3a, s2
-  Step step>comm1 (line 157): forall c2: Nat. add(tsize(r), c2) == add(c2, tsize(r))
+  Step step>comm1 (line 183): forall c2: Nat. add(tsize(r), c2) == add(c2, tsize(r))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); wide_add_comm
-  Step step>comm2 (line 158): add(tsize(r), tsize(l)) == add(tsize(l), tsize(r))
+  Step step>comm2 (line 184): add(tsize(r), tsize(l)) == add(tsize(l), tsize(r))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); comm1
-  Step step>marker3 (line 159): succ(add(tsize(r), tsize(l))) == succ(add(tsize(r), tsize(l)))
+  Step step>marker3 (line 185): succ(add(tsize(r), tsize(l))) == succ(add(tsize(r), tsize(l)))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>s4 (line 160): succ(add(tsize(r), tsize(l))) == succ(add(tsize(l), tsize(r)))
+  Step step>s4 (line 186): succ(add(tsize(r), tsize(l))) == succ(add(tsize(l), tsize(r)))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); comm2, marker3
-  Step step>s5 (line 161): tsize(tmirror(node(n, l, r))) == succ(add(tsize(l), tsize(r)))
+  Step step>s5 (line 187): tsize(tmirror(node(n, l, r))) == succ(add(tsize(l), tsize(r)))
     What it relies on: rule `trans` (chaining two cited equalities); s3, s4
-  Step step>rhs (line 162): succ(add(tsize(l), tsize(r))) == tsize(node(n, l, r))
+  Step step>rhs (line 188): succ(add(tsize(l), tsize(r))) == tsize(node(n, l, r))
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step>body (line 163): tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r))
+  Step step>body (line 189): tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r))
     What it relies on: rule `trans` (chaining two cited equalities); s5, rhs
-  Step main (line 165): forall t: Tree. tsize(tmirror(t)) == tsize(t)
+  Step main (line 191): forall t: Tree. tsize(tmirror(t)) == tsize(t)
     What it relies on: rule `tree_induction` (binary-tree induction from the cited leaf and node facts); base, step
 
-Theorem wide_tree_sum_mirror (line 169), about wide_tree_model
-  Checked: 17 steps in 9.065 ms
+Theorem wide_tree_sum_mirror (line 195), about tmirror
+  Checked: 17 steps in 6.585 ms
   Promise: forall t: Tree. tsum(tmirror(t)) == tsum(t)
-  Step base (line 171): tsum(tmirror(leaf())) == tsum(leaf())
+  Step base (line 197): tsum(tmirror(leaf())) == tsum(leaf())
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step (line 172): forall n: Nat. forall l: Tree. forall r: Tree. tsum(tmirror(l)) == tsum(l) -> tsum(tmirror(r)) == tsum(r) -> tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r))
+  Step step (line 198): forall n: Nat. forall l: Tree. forall r: Tree. tsum(tmirror(l)) == tsum(l) -> tsum(tmirror(r)) == tsum(r) -> tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r))
     What it relies on: rule `intro` (introducing the block's given variables and assumptions); no cited facts
-  Step step>lhs (line 178): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(tmirror(r)), tsum(tmirror(l))))
+  Step step>lhs (line 204): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(tmirror(r)), tsum(tmirror(l))))
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step>markerA (line 179): add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) == add(n, add(tsum(tmirror(r)), tsum(tmirror(l))))
+  Step step>markerA (line 205): add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) == add(n, add(tsum(tmirror(r)), tsum(tmirror(l))))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>a1 (line 180): add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(tmirror(l))))
+  Step step>a1 (line 206): add(n, add(tsum(tmirror(r)), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(tmirror(l))))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); ihr, markerA
-  Step step>markerB (line 181): add(n, add(tsum(r), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(tmirror(l))))
+  Step step>markerB (line 207): add(n, add(tsum(r), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(tmirror(l))))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>a2 (line 182): add(n, add(tsum(r), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(l)))
+  Step step>a2 (line 208): add(n, add(tsum(r), tsum(tmirror(l)))) == add(n, add(tsum(r), tsum(l)))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); ihl, markerB
-  Step step>a3a (line 183): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(r), tsum(tmirror(l))))
+  Step step>a3a (line 209): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(r), tsum(tmirror(l))))
     What it relies on: rule `trans` (chaining two cited equalities); lhs, a1
-  Step step>a3 (line 184): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(r), tsum(l)))
+  Step step>a3 (line 210): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(r), tsum(l)))
     What it relies on: rule `trans` (chaining two cited equalities); a3a, a2
-  Step step>comm1 (line 185): forall c2: Nat. add(tsum(r), c2) == add(c2, tsum(r))
+  Step step>comm1 (line 211): forall c2: Nat. add(tsum(r), c2) == add(c2, tsum(r))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); wide_add_comm
-  Step step>comm2 (line 186): add(tsum(r), tsum(l)) == add(tsum(l), tsum(r))
+  Step step>comm2 (line 212): add(tsum(r), tsum(l)) == add(tsum(l), tsum(r))
     What it relies on: rule `forall_elim` (instantiating a cited forall with the given witness); comm1
-  Step step>markerC (line 187): add(n, add(tsum(r), tsum(l))) == add(n, add(tsum(r), tsum(l)))
+  Step step>markerC (line 213): add(n, add(tsum(r), tsum(l))) == add(n, add(tsum(r), tsum(l)))
     What it relies on: rule `refl` (a reflexive equality, checked by reducing both sides); no cited facts
-  Step step>a4 (line 188): add(n, add(tsum(r), tsum(l))) == add(n, add(tsum(l), tsum(r)))
+  Step step>a4 (line 214): add(n, add(tsum(r), tsum(l))) == add(n, add(tsum(l), tsum(r)))
     What it relies on: rule `subst` (replacing one occurrence of one side of the cited equality); comm2, markerC
-  Step step>a5 (line 189): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(l), tsum(r)))
+  Step step>a5 (line 215): tsum(tmirror(node(n, l, r))) == add(n, add(tsum(l), tsum(r)))
     What it relies on: rule `trans` (chaining two cited equalities); a3, a4
-  Step step>rhs (line 190): add(n, add(tsum(l), tsum(r))) == tsum(node(n, l, r))
+  Step step>rhs (line 216): add(n, add(tsum(l), tsum(r))) == tsum(node(n, l, r))
     What it relies on: rule `reduce` (both sides reduce to the same term using the kernel definitions); no cited facts
-  Step step>body (line 191): tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r))
+  Step step>body (line 217): tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r))
     What it relies on: rule `trans` (chaining two cited equalities); a5, rhs
-  Step main (line 193): forall t: Tree. tsum(tmirror(t)) == tsum(t)
+  Step main (line 219): forall t: Tree. tsum(tmirror(t)) == tsum(t)
     What it relies on: rule `tree_induction` (binary-tree induction from the cited leaf and node facts); base, step
 
 Claims (machine-checked; do not edit by hand)
@@ -215,8 +215,8 @@ Claim code wide_iadd: 4d3017a7defba3e17583600cd38aa792317a516e1ee7d85ab27928ad4b
 Claim description wide_iadd: No description comment in source.
 Claim code wide_add_nat: 38e8a284f762c6d9568de6cace78f372d6a8a15e91a0e303ddb3ca44c8ad10f4
 Claim description wide_add_nat: No description comment in source.
-Claim code wide_tree_model: 2b816f013cc0e75e7536fc0bf770b1d36fddd1e145c4241b98873f678a6e8d6a
-Claim description wide_tree_model: Kernel Tree model marker: Velith has no recursive enum yet.
+Claim code tmirror: c80ec5e47076bc9b2d6c53b2a85f1bbcddd217a5182b2fccfd4b2e5d90689cb0
+Claim description tmirror: Mirror a compiled enum Tree: swap the left and right children at every Node.
 Claim about wide_not_not: wide_not
 Claim proof wide_not_not: checked 3 steps
 Claim promise wide_not_not: forall b: Bool. not(not(b)) == b
@@ -274,7 +274,7 @@ Claim step wide_add_comm/step>inner>t2: rule subst uses ihc, marker formula succ
 Claim step wide_add_comm/step>inner>t3: rule sym uses asr formula succ(add(c2, c1)) == add(c2, succ(c1))
 Claim step wide_add_comm/step>inner>body: rule trans uses t2, t3 formula add(succ(c1), c2) == add(c2, succ(c1))
 Claim step wide_add_comm/main: rule nat_induction uses base, step formula forall c1: Nat. forall c2: Nat. add(c1, c2) == add(c2, c1)
-Claim about wide_tree_size_mirror: wide_tree_model
+Claim about wide_tree_size_mirror: tmirror
 Claim proof wide_tree_size_mirror: checked 17 steps
 Claim promise wide_tree_size_mirror: forall t: Tree. tsize(tmirror(t)) == tsize(t)
 Claim step wide_tree_size_mirror/base: rule reduce uses - formula tsize(tmirror(leaf())) == tsize(leaf())
@@ -294,7 +294,7 @@ Claim step wide_tree_size_mirror/step>s5: rule trans uses s3, s4 formula tsize(t
 Claim step wide_tree_size_mirror/step>rhs: rule reduce uses - formula succ(add(tsize(l), tsize(r))) == tsize(node(n, l, r))
 Claim step wide_tree_size_mirror/step>body: rule trans uses s5, rhs formula tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r))
 Claim step wide_tree_size_mirror/main: rule tree_induction uses base, step formula forall t: Tree. tsize(tmirror(t)) == tsize(t)
-Claim about wide_tree_sum_mirror: wide_tree_model
+Claim about wide_tree_sum_mirror: tmirror
 Claim proof wide_tree_sum_mirror: checked 17 steps
 Claim promise wide_tree_sum_mirror: forall t: Tree. tsum(tmirror(t)) == tsum(t)
 Claim step wide_tree_sum_mirror/base: rule reduce uses - formula tsum(tmirror(leaf())) == tsum(leaf())
