@@ -163,7 +163,7 @@ test("v0.49 Argon2id, TOTP two-factor auth, QR, readable docs tables and release
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
-  const table = authPage.slice(authPage.indexOf('<table class="stack-mobile">'), authPage.indexOf("</table>", authPage.indexOf('<table class="stack-mobile">')));
+  const table = authPage.slice(authPage.indexOf('<table class="stack-mobile"'), authPage.indexOf("</table>", authPage.indexOf('<table class="stack-mobile"')));
   const tdCount = (table.match(/<td\b/g) || []).length;
   const labelCount = (table.match(/<td data-label="[^"]+"/g) || []).length;
   assert.ok(tdCount === 24 && labelCount === 24, `auth stack-mobile table labels every body cell (${labelCount}/${tdCount})`);

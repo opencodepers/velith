@@ -152,7 +152,7 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
   ]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
-  const emailTables = emailPage.match(/<table class="stack-mobile">[\s\S]*?<\/table>/g) || [];
+  const emailTables = emailPage.match(/<table class="stack-mobile"[^>]*>[\s\S]*?<\/table>/g) || [];
   assert.equal(emailTables.length, 2, "docs/email.html has two stack-mobile tables");
   for (const table of emailTables) {
     assert.ok(/<thead\b/.test(table), "email table has a thead");
@@ -176,7 +176,7 @@ test("v0.50 std/smtp, email verification/reset/change email, encrypted TOTP secr
   ]) {
     assert.ok(authPage.includes(needle), `docs/auth.html contains ${needle}`);
   }
-  const authTable = authPage.slice(authPage.indexOf('<table class="stack-mobile">'), authPage.indexOf("</table>", authPage.indexOf('<table class="stack-mobile">')));
+  const authTable = authPage.slice(authPage.indexOf('<table class="stack-mobile"'), authPage.indexOf("</table>", authPage.indexOf('<table class="stack-mobile"')));
   const authTd = (authTable.match(/<td\b/g) || []).length;
   const authLabels = (authTable.match(/<td data-label="[^"]+"/g) || []).length;
   assert.ok(authTd === 24 && authLabels === 24, `auth stack-mobile table labels every body cell (${authLabels}/${authTd})`);

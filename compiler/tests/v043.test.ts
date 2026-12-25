@@ -90,7 +90,9 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
 
   const style = read("docs/style.css");
   assert.ok(style.includes(".tool-page .code-block code"), "style.css has a more specific code-block code colour");
-  assert.ok(style.includes("#E9E6DE"), "style.css uses the light code text colour");
+  assert.ok(/\.tool-page \.code-block code\{color:var\(--vel-code-fg\)\}/.test(style), "style.css uses the themed code text colour token");
+  const tokens = read("docs/tokens.css");
+  assert.ok(tokens.includes("--v-color-light-surface:#F5F6F8") && tokens.includes("--v-color-code:#DDE1E8"), "tokens.css defines the light code text and background tokens");
   const checkSite = read("scripts/check_site.mjs");
   for (const needle of ["contrastRatio", "codeBlockContrast", "4.5"]) {
     assert.ok(checkSite.includes(needle), `check_site.mjs contains ${needle}`);

@@ -133,7 +133,7 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
   ]) {
     assert.ok(ops.includes(needle), `docs/ops.html contains ${needle}`);
   }
-  const opsTables = ops.match(/<table class="stack-mobile">[\s\S]*?<\/table>/g) || [];
+  const opsTables = ops.match(/<table class="stack-mobile"[^>]*>[\s\S]*?<\/table>/g) || [];
   assert.equal(opsTables.length, 2, "docs/ops.html has two stack-mobile tables");
   for (const table of opsTables) {
     assert.ok(/<thead\b/.test(table), "ops table has a thead");

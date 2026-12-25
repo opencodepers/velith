@@ -253,7 +253,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
     assert.ok(ops.includes(needle), `docs/ops.html contains ${needle}`);
   }
   for (const [file, html] of [["auth.html", authPage], ["ops.html", ops], ["email.html", read("docs/email.html")]]) {
-    const tables = html.match(/<table class="stack-mobile">[\s\S]*?<\/table>/g) || [];
+    const tables = html.match(/<table class="stack-mobile"[^>]*>[\s\S]*?<\/table>/g) || [];
     assert.ok(tables.length >= 1, `${file} has stack-mobile tables`);
     for (const table of tables) {
       const tds = table.match(/<td\b[^>]*>/g) || [];

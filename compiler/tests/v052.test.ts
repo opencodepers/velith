@@ -197,7 +197,7 @@ test("v0.52 verified gate, breach passwords, mail leases, bounces, Origin checks
     ["auth", authPage, 1],
     ["email", emailPage, 2],
   ] as const) {
-    const tables = page.match(/<table class="stack-mobile">[\s\S]*?<\/table>/g) || [];
+    const tables = page.match(/<table class="stack-mobile"[^>]*>[\s\S]*?<\/table>/g) || [];
     assert.equal(tables.length, expected, `docs/${name}.html has ${expected} stack-mobile table(s)`);
     for (const table of tables) {
       assert.ok(/<thead\b/.test(table), `${name} table has a thead`);

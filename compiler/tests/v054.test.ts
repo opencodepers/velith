@@ -170,7 +170,7 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
   ]) {
     assert.ok(emailPage.includes(needle), `docs/email.html contains ${needle}`);
   }
-  const emailTables = emailPage.match(/<table class="stack-mobile">[\s\S]*?<\/table>/g) || [];
+  const emailTables = emailPage.match(/<table class="stack-mobile"[^>]*>[\s\S]*?<\/table>/g) || [];
   assert.equal(emailTables.length, 2, "docs/email.html still has two stack-mobile tables");
   for (const table of emailTables) {
     const tds = table.match(/<td\b[^>]*>/g) || [];
