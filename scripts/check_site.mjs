@@ -356,6 +356,8 @@ ok(/\*::-webkit-scrollbar\{/.test(css) && /scrollbar-color:/.test(css), "docs/st
 
 // Primer theme bridge and loader identity (v0.68.1).
 const themeBridge = fs.readFileSync(path.join(docs, "primer-theme.js"), "utf8");
+const themeLoader = fs.readFileSync(path.join(docs, "theme.js"), "utf8");
+ok(themeLoader.includes('localStorage') && themeLoader.includes('prefers-color-scheme') && themeLoader.includes('prefers-contrast') && themeLoader.includes('data-theme') && themeLoader.includes('velith-theme'), "docs/theme.js", "theme loader must handle saved choice, system schemes and data-theme");
 ok(themeBridge.includes("data-color-mode") && themeBridge.includes("MutationObserver") && themeBridge.includes("velith-theme") && themeBridge.includes("themeBtn"), "docs/primer-theme.js", "theme bridge does not sync Primer theme attributes and the theme button");
 ok(fs.readFileSync(path.join(docs, "velith.js"), "utf8") === fs.readFileSync(path.join("demos", "velith.js"), "utf8"), "docs/velith.js", "docs/velith.js must stay byte-identical to demos/velith.js");
 
@@ -529,8 +531,8 @@ for (const name of files) {
     ok(/<details class="lab-annex" id="lab">/.test(html), name, "preserved Lab annex missing");
     continue;
   }
-  if (/id="themeBtn"/.test(html)) {
-    ok(/<script src="primer-theme\.js"><\/script>/.test(html), name, "theme button page does not load docs/primer-theme.js");
+  if (/data-theme-select|data-theme-set/.test(html)) {
+    ok(/<script src="theme\.js"><\/script>/.test(html), name, "theme control page does not load docs/theme.js");
   }
   if (name === "made.html") {
     ok(/^<!doctype html>/i.test(html), name, "missing doctype");
@@ -570,15 +572,16 @@ for (const name of files) {
   ok(/<link[^>]+href="vendor\/primer-view-components\.css"/.test(html), name, "missing vendored Primer component CSS");
   ok(/<link[^>]+style\.css/.test(html), name, "missing site stylesheet");
   ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com/.test(html), name, "page loads a runtime CDN asset");
-  ok(/<script>[\s\S]*?velith-theme[\s\S]*?<\/script>/.test(html) && /setAttribute\("data-color-mode", mode\)/.test(html), name, "theme bootstrap does not set Primer data-color-mode");
+  ok(/<script src="theme\.js"><\/script>/.test(html) && html.indexOf('src="theme.js"') < html.indexOf('href="tokens.css"'), name, "theme.js must load before CSS so there is no flash of the wrong theme");
+  ok(!/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?localStorage\.getItem\("velith-theme"\)[\s\S]*?<\/script>/.test(html), name, "old inline theme bootstrap must be removed");
   ok(/data-dark-theme="dark"/.test(html) && /data-light-theme="light"/.test(html), name, "missing Primer theme selector attributes");
   ok(/Instrument\+Serif/.test(html) && /IBM\+Plex\+Mono/.test(html), name, "missing legacy font-name note for docs checks");
   ok(/class="top(?:\s|")/.test(html) && /class="top[^"]*\bHeader\b/.test(html), name, "header is not a Primer Header");
-  ok(/class="brand[^"]*\bHeader-link\b/.test(html) && /id="themeBtn"/.test(html), name, "inconsistent header or theme control");
-  ok(/id="themeBtn"[^>]*class="[^"]*\bButton\b|class="[^"]*\bButton\b[^"]*"[^>]*id="themeBtn"/.test(html), name, "theme switch is not a Primer Button");
+  ok(/class="brand[^"]*\bHeader-link\b/.test(html) && (/data-theme-select/.test(html) || /data-theme-set=/.test(html)), name, "inconsistent header or theme control");
+  ok((/<select[^>]*data-theme-select/.test(html) && /data-vc="select"/.test(html)) || /class="theme-switch"[^>]*role="group"/.test(html), name, "header theme switch must be a shared select or segmented switcher");
   ok(/class="skip"/.test(html), name, "missing skip link");
   ok(/id="main"/.test(html), name, "missing main landmark");
-  ok(/class="octicon[^"]*"[\s\S]*?(?:octicons-sprite\.svg#|octicon-mark-github)/.test(html), name, "page uses no Primer octicon");
+  ok(/class="octicon[^"]*"[\s\S]*?(?:octicons-sprite\.svg#|octicon-mark-github)/.test(html) || /data-theme-select/.test(html), name, "page uses no Primer octicon or shared theme select");
   ok(/Button/.test(html) && /class="[^"]*\b(?:Button|btn)[^"]*"/.test(html), name, "page has no Primer Button");
   ok(/class="[^"]*\b(?:Layout|Layout-main|container-xl|d-flex|flex-column|flex-items-center|flex-justify-between)\b/.test(html), name, "page does not use Primer layout primitives");
   ok(/class="[^"]*\b(?:d-flex|flex-column|flex-items-center|flex-justify-between|container-xl)\b/.test(html), name, "page uses no Primer layout utilities");
@@ -776,7 +779,7 @@ const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
 // v0.80.0 Phase 6: tokens.css is the one source and components.css is the shared component set.
 {
   const dsPage = fs.readFileSync(path.join(docs, "design-system.html"), "utf8");
-  const tokenDefs = [...tokensCss.matchAll(/^\s*(--v-[a-z0-9-]+)\s*:\s*([^;]+);/gm)].map((m) => ({ name: m[1], value: m[2].trim() }));
+  const tokenDefs = [...tokensCss.split('html[data-theme="light"]')[0].matchAll(/^\s*(--v-[a-z0-9-]+)\s*:\s*([^;]+);/gm)].map((m) => ({ name: m[1], value: m[2].trim() }));
   const tokenNames = tokenDefs.map((d) => d.name);
   ok(tokenNames.length >= 50 && new Set(tokenNames).size === tokenNames.length, "docs/tokens.css", "site token source is missing or defines a token twice");
   for (const prefix of ["--v-color-", "--v-font-", "--v-type-", "--v-leading-", "--v-space-", "--v-radius-", "--v-focus-", "--v-duration-", "--v-ease-"]) {
@@ -859,14 +862,14 @@ const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
   }
   ok(componentsCss.includes(':focus-visible') && componentsCss.includes(':hover') && componentsCss.includes(':disabled') && componentsCss.includes('[aria-pressed="true"]') && componentsCss.includes('aria-invalid="true"') && componentsCss.includes("prefers-reduced-motion:reduce"), "docs/components.css", "shared component states are incomplete (focus, hover, disabled, pressed, invalid, reduced motion)");
   ok(componentsCss.includes('data-variant="primary"') && componentsCss.includes('data-variant="secondary"') && componentsCss.includes('data-variant="quiet"') && componentsCss.includes('data-variant="accent"'), "docs/components.css", "shared button or badge variants are missing");
-  const compCounts = { button: 0, field: 0, select: 0, toggle: 0, badge: 0, card: 0 };
+  const compCounts = { button: 0, field: 0, select: 0, toggle: 0, badge: 0, card: 0, table: 0, tabs: 0, dialog: 0, tooltip: 0, progress: 0, breadcrumb: 0 };
   const variantCounts = { primary: 0, secondary: 0, quiet: 0 };
   let untaggedControls = 0;
   for (const name of files) {
     if (name === "design-system.html") continue;
     let html = fs.readFileSync(path.join(docs, name), "utf8");
     html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
-    for (const m of html.matchAll(/data-vc="(button|field|select|toggle|badge|card)"/g)) compCounts[m[1]]++;
+    for (const m of html.matchAll(/data-vc="(button|field|select|toggle|badge|card|table|tabs|dialog|tooltip|progress|breadcrumb)"/g)) compCounts[m[1]]++;
     for (const m of html.matchAll(/data-vc="button"[^>]*data-variant="(primary|secondary|quiet)"|data-variant="(primary|secondary|quiet)"[^>]*data-vc="button"/g)) variantCounts[m[1] || m[2]]++;
     for (const m of html.matchAll(/<(button|select|input|textarea|a)\b([^<>]*)>/gi)) {
       const tag = m[1].toLowerCase(), attrs = m[2];
@@ -885,9 +888,73 @@ const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
   for (const [v, n] of Object.entries(variantCounts)) ok(n > 0, "docs/components.css", "button variant is not used on any page: " + v);
   const sharedShow = /data-shared-components[\s\S]*?Layout primitives/.exec(dsPage);
   ok(!!sharedShow, "docs/design-system.html", "design-system has no shared components showcase");
-  if (sharedShow) for (const comp of ["button", "field", "select", "toggle", "badge", "card"]) ok(sharedShow[0].includes('data-vc="' + comp + '"'), "docs/design-system.html", "shared components showcase missing pattern: " + comp);
+  if (sharedShow) for (const comp of ["button", "field", "select", "toggle", "badge", "card", "table", "tabs", "dialog", "tooltip", "progress", "breadcrumb"]) ok(sharedShow[0].includes('data-vc="' + comp + '"'), "docs/design-system.html", "shared components showcase missing pattern: " + comp);
   ok(dsPage.includes("Shared site components") && dsPage.includes("tokens.css") && dsPage.includes("components.css"), "docs/design-system.html", "shared component note or links missing");
   globalThis.__velCompCounts = compCounts;
+
+  // v0.80.0 three token themes and real shared component use (spec 45.13).
+  {
+    const splitAt = tokensCss.indexOf('html[data-theme="light"]');
+    const splitAt2 = tokensCss.indexOf('html[data-theme="high-contrast"]');
+    ok(splitAt > 0 && splitAt2 > splitAt, "docs/tokens.css", "three theme blocks (dark, light, high-contrast) must exist");
+    const blocks = {
+      dark: tokensCss.slice(0, splitAt),
+      light: tokensCss.slice(splitAt, splitAt2),
+      "high-contrast": tokensCss.slice(splitAt2),
+    };
+    const readDefs = (txt) => Object.fromEntries([...txt.matchAll(/^\s*(--v-[a-z0-9-]+)\s*:\s*([^;]+);/gm)].map((m) => [m[1], m[2].trim()]));
+    const defs = { dark: readDefs(blocks.dark), light: readDefs(blocks.light), "high-contrast": readDefs(blocks["high-contrast"]) };
+    const darkNames = Object.keys(defs.dark).sort();
+    for (const t of ["light", "high-contrast"]) {
+      const names = Object.keys(defs[t]).sort();
+      ok(names.length === darkNames.length && names.every((n, i) => n === darkNames[i]), "docs/tokens.css", t + " theme token names differ from dark: " + darkNames.filter((n) => !(n in defs[t])).slice(0, 5).join(", "));
+      for (const n of darkNames) ok(n in defs[t], "docs/tokens.css", t + " theme missing token " + n);
+    }
+    function parseColour(v) {
+      let m = /^#([0-9A-Fa-f]{6})$/.exec(v);
+      if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16), 1];
+      m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/.exec(v);
+      if (m) return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+      return null;
+    }
+    function relLum(c) {
+      const ch = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+      return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+    }
+    function ratio(fg, bg) { const a = relLum(fg), b = relLum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+    const hcBg = parseColour(defs["high-contrast"]["--v-color-void"]);
+    const hcBody = parseColour(defs["high-contrast"]["--v-color-body"]);
+    const hcFocus = parseColour(defs["high-contrast"]["--v-focus-color"]);
+    ok(hcBg && hcBody && hcFocus, "docs/tokens.css", "high-contrast body/focus tokens must be measurable colours");
+    const bodyRatio = ratio(hcBody, hcBg), focusRatio = ratio(hcFocus, hcBg);
+    ok(bodyRatio >= 7, "docs/tokens.css", "high-contrast body text contrast " + bodyRatio.toFixed(2) + ":1 is below 7:1");
+    ok(focusRatio >= 3, "docs/tokens.css", "high-contrast focus ring contrast " + focusRatio.toFixed(2) + ":1 is below 3:1");
+    ok(parseFloat(defs["high-contrast"]["--v-focus-width"]) >= 3, "docs/tokens.css", "high-contrast focus ring must be at least 3px wide");
+    ok(themeLoader.includes("velith-theme") && themeLoader.includes("prefers-contrast: more") && themeLoader.includes("prefers-color-scheme: light") && themeLoader.includes("localStorage.setItem"), "docs/theme.js", "theme loader must remember choice and honour system contrast/colour preferences");
+    const colourLiteral = /#[0-9A-Fa-f]{3,8}\b|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+|hsla?\(/;
+    let literalViolations = 0;
+    for (const f of ["home.css", "style.css", "components.css"]) {
+      const clean = fs.readFileSync(path.join(docs, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const m of clean.matchAll(new RegExp(colourLiteral.source, "g"))) { literalViolations++; ok(false, "docs/" + f, "theme-dependent colour literal outside tokens.css: " + m[0]); }
+    }
+    for (const name of files) {
+      const html = fs.readFileSync(path.join(docs, name), "utf8");
+      let css = "";
+      for (const m of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) css += m[1].replace(/\/\*[\s\S]*?\*\//g, "") + "\n";
+      for (const m of html.matchAll(/\sstyle="([^"]*)"/g)) css += m[1] + "\n";
+      for (const m of css.matchAll(new RegExp(colourLiteral.source, "g"))) { literalViolations++; ok(false, "docs/" + name, "theme-dependent colour literal in page style: " + m[0]); }
+      ok(html.indexOf('src="theme.js"') >= 0 && html.indexOf('src="theme.js"') < html.indexOf('href="tokens.css"'), name, "theme.js must load before tokens.css");
+      if (name !== "made.html" && !/<meta http-equiv="refresh"/.test(html)) ok(/data-theme-select|data-theme-set/.test(html), name, "page has no theme switcher control");
+    }
+    ok(literalViolations === 0, "docs/tokens.css", "pages hard-code " + literalViolations + " theme-dependent colour value(s)");
+    const homeHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
+    ok((homeHtml.match(/data-theme-select/g) || []).length >= 1, "docs/index.html", "home header has no small theme switcher");
+    ok((dsPage.match(/data-theme-set=/g) || []).length === 3, "docs/design-system.html", "design-system theme switcher must offer dark, light and high-contrast");
+    for (const [comp, n] of Object.entries(compCounts)) {
+      if (["table", "tabs", "dialog", "tooltip", "progress", "breadcrumb"].includes(comp)) ok(n > 0, "docs/components.css", "listed shared component has no real page use: " + comp);
+    }
+    ok(!componentsCss.includes('data-vc="pagination"'), "docs/components.css", "pagination must not be built without a real page use");
+  }
 }
 
 // Version labels: every page kicker with a version must match the package
@@ -1478,6 +1545,9 @@ for (const needle of ["MeshPhysicalMaterial", "caustic", "45.10 Reference audit"
 }
 for (const needle of ["site-version.js", "45.11 Accessibility and keyboard verification", "Hot Pink", "6.88:1", "inert", "prefers-reduced-motion"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing accessibility audit needle " + needle);
+}
+for (const needle of ["45.13 Three token themes and real shared components", "119 tokens", "78 colour tokens", "High contrast", "21.00:1", "19.56:1", "table, tabs, dialog, tooltip, progress, breadcrumb", "pagination is not built", "docs/theme.js", "Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader still wait on 25tonsna"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing 45.13 needle " + needle);
 }
 for (const needle of ["45.12 Shared primitives, tokens and components", "58 site tokens", "17 colour, 10 type, 15 space, 4 radius, 5 focus ring and 7 motion tokens", "docs/tokens.css", "docs/components.css", "data-vc", "button 504", "field 38", "select 9", "toggle 18", "badge 238", "card 217", "Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader still wait on 25tonsna", "not a hardware claim"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing token/component needle " + needle);

@@ -279,3 +279,89 @@ components, three design systems or product-wide accessibility.
 | Look preserved | The site must look the same, only built from shared parts | Shared visual rules are scoped to `body:not(.home-chrome)` so the home keeps its original `home.css` look; inner pages keep their `style.css` look. A live-versus-local computed-style diff at 1440 px covered home buttons, nav call to action, menu, tabs, playground, selects, fields, labels and cards: 0 property differences. Inner pages `start`, `sheets`, `built`, `design-system`, `crypto` and `wordfreq` also had 0 differences on their checked controls. The design-system Primer showcase and all previous accessibility checks stay green. |
 | Version and accessibility keep green | Prior Phase 6 slices | `docs/site-version.js` still feeds every printed version label (55 labels) and section 45.11 checks continue to pass: landmarks, heading order, image alt text, canvas marks, mobile dialog focus trap, contrast and reduced motion. `check_site` 8,449 checks green; `check_demos` 1,469 assertions green. |
 | Limits and what waits on 25tonsna | Honest scope of this table | Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader still wait on 25tonsna. A clean table here is not a hardware claim. Also open: the remaining Phase 6 items (50 components and 3 design systems, product-wide accessibility beyond this site), dynamic canvas content inside Wasm demos is checked for labels only, and the 2,080 spreadsheet grid cell inputs in `sheets.html` are Wasm grid cells, not shared field controls. |
+
+## 45.13 Three token themes and real shared components
+
+This section records the three token themes and the shared components added in
+this slice. It is guarded by `scripts/check_site.mjs` and checked live at 1440,
+1024 and 390 px in all three themes.
+
+### Three themes from one token set
+
+`docs/tokens.css` is still the only token source. It now has **119 tokens**
+(**78 colour tokens** and 41 non-colour tokens) and three blocks with the same
+119 token names: `:root, html[data-theme="dark"]`, `html[data-theme="light"]`
+and `html[data-theme="high-contrast"]`. A theme is only a swap of values on
+`<html data-theme="...">`; no page changes its rules. Dark keeps all original
+values, including the home palette.
+
+| Theme | `data-theme` | Canvas `--v-color-void` | Body text `--v-color-body` | Primary text `--v-color-ice` | Focus ring | Focus width | Body text contrast | Focus ring contrast | Pink accent contrast |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Dark (original) | `dark` | `#08090B` | `rgba(241,243,247,.72)` | `#F1F3F7` | `var(--v-color-ice)` | 2px | 9.33:1 measured (17.93:1 primary text) | 17.93:1 | 6.88:1 |
+| Light | `light` | `#ECEEF2` | `rgba(8,9,11,.74)` | `#08090B` | `#08090B` | 2px | 8.32:1 measured (17.15:1 primary text) | 17.15:1 | 5.76:1 |
+| High contrast | `high-contrast` | `#000000` | `#FFFFFF` | `#FFFFFF` | `#FFFF00` | 3px | **21.00:1 measured** (passes 7:1) | **19.56:1 measured** (passes 3:1) | 9.55:1 |
+
+Contrast is WCAG relative-luminance contrast of the token values in
+`docs/tokens.css`; body text with alpha is composited over `--v-color-void`.
+The high-contrast theme passes **7:1 for body text** and **3:1 for focus rings**
+with measured values 21.00:1 and 19.56:1.
+
+Theme selection lives in `docs/theme.js`, loaded synchronously in `<head>`
+before CSS so a page never flashes the wrong theme. It saves the choice in
+`localStorage["velith-theme"]` (values `dark`, `light`, `high-contrast`), and
+on a first visit honours `prefers-contrast: more` (high contrast) then
+`prefers-color-scheme: light` (light), otherwise dark. It keeps
+`data-color-mode` in sync for Primer. The small switcher is a shared select in
+the home header/mobile menu and every documentation header; the design-system
+page has the full three-button switcher.
+
+### Shared components with real page use
+
+Every listed component is styled in `docs/components.css` from tokens and uses
+the shared `data-vc` markup pattern. Count and page use (design-system showcase
+examples are not counted as page use):
+
+| Component | Real page use | Notes |
+| --- | --- | --- |
+| button | site-wide (existing) | unchanged pattern |
+| field | forms site-wide (existing) | unchanged pattern |
+| select | theme switcher and forms (existing pattern) | shared select now used by theme switcher |
+| toggle | existing pages and design-system theme buttons | unchanged pattern |
+| badge | site-wide (existing) | unchanged pattern |
+| card | site-wide (existing) | unchanged pattern |
+| table | 12 pages: `anchors`, `auth`, `benchmarks`, `crypto`, `design-system`, `email`, `https`, `money`, `ops`, `serve`, `signatures`, `tls` | existing hand-built tables tagged `data-vc="table"` and styled by shared tokens |
+| tabs | `index.html` (home source code tabs) | `role="tablist"` wrapper `data-vc="tabs"`, four `role="tab"` buttons |
+| dialog | `index.html` (mobile menu), `sheets.html` (CSV panel) | `role="dialog"` panels tagged `data-vc="dialog"` |
+| tooltip | `sheets.html` (four toolbar controls: bold, italic, align, number format) | native `title` replaced by shared `data-vc="tooltip"` + `data-tip` |
+| progress | `studio.html` (recording progress), `start.html` (learning-path bar) | native `<progress>` and `role="progressbar"` both tagged `data-vc="progress"` |
+| breadcrumb | 40 documentation pages | existing breadcrumb nav tagged `data-vc="breadcrumb"` |
+
+Components named in the request but **not built**: **pagination is not built**
+because no current page has paginated content that uses it; the shared
+component rule says a component with no real use on the site is not added.
+No other new component had a real hand-built use left.
+
+### Guards and checks
+
+`scripts/check_site.mjs` keeps all earlier checks and adds: the three theme
+blocks must exist and every token used by one theme must exist in all three;
+all tokens listed in the design-system table must exist and be used; no CSS
+file or inline page style may contain a theme-dependent colour literal
+(`#hex`, `rgb/rgba`, `hsl/hsla`) outside `docs/tokens.css`; high-contrast body
+contrast must be at least 7:1 and focus contrast at least 3:1 (measured from
+the tokens); every listed shared component (`button, field, select, toggle,
+badge, card` and the new `table, tabs, dialog, tooltip, progress, breadcrumb`)
+must be used by at least one real page; every page must load `docs/theme.js`
+before CSS and have a theme switcher; and pagination must stay unbuilt.
+`docs/check_site` check count: 8,801 checks, all passing.
+
+### Live verification and remaining limit
+
+Live checks at 1440, 1024 and 390 px in dark, light and high-contrast on the
+home page, a documentation page, the playground and the design-system page
+showed no console errors and no sideways scroll. Theme button, saved choice,
+first-visit system preference and no-flash loader were exercised in the same
+browser run.
+
+Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader
+still wait on 25tonsna.

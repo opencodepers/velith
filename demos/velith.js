@@ -2457,22 +2457,24 @@
     return Promise.resolve(legacyCopy(text));
   }
 
-  /** Bind the dark/light theme switch on tool pages that do not call boot(). */
+  /** Theme is owned by theme.js (three token themes, saved choice, first-visit preference). */
   function initTheme() {
+    if (window.VelithTheme) { window.VelithTheme.apply(window.VelithTheme.get(), false); return; }
     var docEl = document.documentElement;
     var themeBtn = document.getElementById("themeBtn");
     var themeTxt = document.getElementById("themeTxt");
     function applyTheme(t) {
       docEl.setAttribute("data-theme", t);
-      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : "Light";
-      if (themeBtn) themeBtn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
+      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : t === "light" ? "Light" : "High contrast";
+      if (themeBtn) themeBtn.setAttribute("aria-label", "Switch theme");
     }
     var savedTheme = null;
     try { savedTheme = localStorage.getItem("velith-theme"); } catch (e) {}
-    applyTheme(savedTheme === "light" ? "light" : "dark");
+    applyTheme(savedTheme === "light" ? "light" : savedTheme === "high-contrast" ? "high-contrast" : "dark");
     if (themeBtn) {
       themeBtn.addEventListener("click", function () {
-        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        var cur = docEl.getAttribute("data-theme");
+        var next = cur === "dark" ? "light" : cur === "light" ? "high-contrast" : "dark";
         applyTheme(next);
         try { localStorage.setItem("velith-theme", next); } catch (e) {}
       });
@@ -2830,25 +2832,13 @@
       }
     }
 
-    // theme switch, saved in localStorage
+    // Theme is owned by theme.js; bind the legacy header control through it.
     var themeBtn = document.getElementById("themeBtn");
     var themeTxt = document.getElementById("themeTxt");
-
-    function applyTheme(t) {
-      docEl.setAttribute("data-theme", t);
-      if (themeTxt) themeTxt.textContent = t === "dark" ? "Dark" : "Light";
-      if (themeBtn) themeBtn.setAttribute("aria-label", t === "dark" ? "Switch to light theme" : "Switch to dark theme");
-    }
-
-    var savedTheme = null;
-    try { savedTheme = localStorage.getItem("velith-theme"); } catch (e) {}
-    applyTheme(savedTheme === "light" ? "light" : "dark");
-    if (themeBtn) {
+    if (themeBtn && window.VelithTheme) {
       themeBtn.addEventListener("click", function () {
-        var next = docEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
-        applyTheme(next);
-        try { localStorage.setItem("velith-theme", next); } catch (e) {}
-        toast(next === "light" ? "Light theme on" : "Dark theme on");
+        window.VelithTheme.cycle();
+        if (toastEl) toast((window.VelithTheme.LABEL[window.VelithTheme.get()] || "Dark") + " theme on");
       });
     }
 

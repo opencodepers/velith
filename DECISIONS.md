@@ -5035,3 +5035,4 @@ Date: 2026-12-25. Status: accepted. Spec in `docs/spec/45-immersive.md` section 
   a real screen reader still wait on 25tonsna. Sheet grid cells stay Wasm grid
   inputs, not shared fields; the remaining Phase 6 components and design
   systems stay open.
+- D-0174: Three themes are value swaps on html[data-theme] from one 120-token source; theme.js loads before CSS; pagination is not built because no page needs it.

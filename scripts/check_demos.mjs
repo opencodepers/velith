@@ -575,7 +575,7 @@ function load(name) {
     const wordfreqHtml = readFileSync(join(root, "docs", "wordfreq.html"), "utf8");
     for (const needle of [
       "wordfreq.wasm", "wordfreq-text", "wordfreq-run", "wordfreq-reset", "wordfreq-output",
-      "wordfreq.vel source", "style.css", "velith.js", "Velith.initTheme()", "velith-theme",
+      "wordfreq.vel source", "style.css", "velith.js", "Velith.initTheme()", "theme.js",
       "M5.6 4.5h6.6L16 15.1", 'href="index.html"', 'href="playground.html"', 'href="budget.html"',
       "Map&lt;String, Int&gt;", "Set&lt;String&gt;",
     ]) {
@@ -701,7 +701,7 @@ function load(name) {
       "id=\"weather-humidity\"", "id=\"weather-wind\"", "id=\"weather-error\"", "id=\"weather-status\"",
       "id=\"city-berlin\"", "id=\"city-tokyo\"", "id=\"city-new-york\"",
       "class=\"rail\"", "demos/weather.wasm", "weather.vel source", "style.css", "velith.js",
-      "Velith.initTheme()", "velith-theme", "Velith.instantiate(bytes, null, { document: document })",
+      "Velith.initTheme()", "theme.js", "Velith.instantiate(bytes, null, { document: document })",
       "M5.6 4.5h6.6L16 15.1", "href=\"index.html\"", "href=\"budget.html\"", "Open-Meteo",
     ]) {
       assert.ok(weatherHtml.includes(needle), `weather.html contains ${needle}`);
@@ -733,7 +733,7 @@ function load(name) {
       "id=\"expense-list\"", "id=\"budget-total\"", "id=\"budget-count\"", "id=\"expense-empty\"",
       "id=\"filter-all\"", "id=\"filter-food\"", "id=\"filter-home\"", "id=\"filter-travel\"", "id=\"filter-other\"",
       "id=\"reset-expenses\"", "class=\"rail\"", "demos/budget.wasm", "budget.vel source", "style.css", "velith.js",
-      "Velith.initTheme()", "velith-theme", "Velith.instantiate(bytes, null, { document: document })",
+      "Velith.initTheme()", "theme.js", "Velith.instantiate(bytes, null, { document: document })",
       "M5.6 4.5h6.6L16 15.1", "href=\"index.html\"", "href=\"app.html\"",
     ]) {
       assert.ok(budgetHtml.includes(needle), `budget.html contains ${needle}`);
@@ -767,7 +767,7 @@ function load(name) {
     "velith.js",
     "style.css",
     "Velith.initTheme()",
-    "velith-theme",
+    "theme.js",
     "tasks.vel source",
     "M5.6 4.5h6.6L16 15.1",
   ]) {
@@ -904,7 +904,7 @@ function load(name) {
     "id=\"savings-start\"", "id=\"savings-monthly\"", "id=\"savings-rate\"", "id=\"savings-months\"",
     "id=\"savings-calc\"", "id=\"savings-rows\"", "id=\"savings-final\"", "id=\"money-status\"",
     "id=\"money-clock\"", "id=\"money-reset\"", "class=\"rail\"", "demos/money.wasm",
-    "money.vel source", "style.css", "velith.js", "Velith.initTheme()", "velith-theme",
+    "money.vel source", "style.css", "velith.js", "Velith.initTheme()", "theme.js",
     "Velith.instantiate(bytes, null, { document: document })", "M5.6 4.5h6.6L16 15.1",
     "href=\"index.html\"", "href=\"built.html\"", "href=\"budget.html\"",
   ]) {
@@ -1161,7 +1161,7 @@ function load(name) {
     "demos/sheets.wasm", "id=\"sheet-grid\"", "id=\"sheet-formula\"", "id=\"sheet-status\"",
     "id=\"sheet-new\"", "id=\"sheet-undo\"", "id=\"sheet-redo\"", "id=\"sheet-copy\"", "id=\"sheet-paste\"",
     "id=\"sheet-export\"", "id=\"sheet-import\"", "demos/sheets.vel", "style.css", "velith.js",
-    "Velith.initTheme()", "velith-theme", "Instrument+Serif", "IBM+Plex+Mono", "velith-theme",
+    "Velith.initTheme()", "theme.js", "Instrument+Serif", "IBM+Plex+Mono", "theme.js",
     "M5.6 4.5h6.6L16 15.1", "Not yet:", "overflow: auto", "position: sticky", "100dvh", "overflow: hidden", "resize: vertical",
     "grid-template-columns: 46px repeat(26, 88px)", "::-webkit-scrollbar", "@media (max-width: 760px)",
     "href=\"index.html\"", "href=\"playground.html\"", "aria-label=\"About Velith Sheets\"",
@@ -1342,12 +1342,12 @@ function load(name) {
     "id=\"pg-error\"",
     "id=\"pg-status\"",
     "id=\"playground-live\"",
-    "id=\"themeBtn\"",
+    "data-theme-select",
     "playground-compiler.js",
     "playground.js",
     "velith.js",
     "style.css",
-    "velith-theme",
+    "theme.js",
     "M5.6 4.5h6.6L16 15.1",
     "import tensor",
     "role=\"group\" aria-label=\"Project files\"",
@@ -1919,7 +1919,7 @@ for (const needle of [
     "1.2.0-rc.1",
     "style.css",
     "Velith.initTheme()",
-    "velith-theme",
+    "theme.js",
     "var(--accent)",
     "var(--mono)",
     "animation:rise",

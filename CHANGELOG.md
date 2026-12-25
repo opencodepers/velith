@@ -4158,3 +4158,4 @@ First release. Early development; the language core is experimental.
 [0.3.0]: https://github.com/opencodepers/velith/releases/tag/v0.3.0
 [0.2.0]: https://github.com/opencodepers/velith/releases/tag/v0.2.0
 [0.1.0]: https://github.com/opencodepers/velith/releases/tag/v0.1.0
+- 2026-12-25: Three token themes (dark, light, high-contrast) in docs/tokens.css with docs/theme.js loader and header/design-system switchers; added shared table, tabs, dialog, tooltip, progress and breadcrumb with real page uses; guards and spec 45.13.

@@ -1,9 +1,11 @@
-/* VELITH — one source for site tokens.
-   Every colour, type stack and size, space step, radius, focus ring and
-   UI motion value used by the home page, the inner pages, the shared
-   components and the design-system page is declared here once.
-   Section 45.12 of spec/45-immersive.md records the token table. */
-:root{
+/* VELITH — one source for site tokens and the three themes.
+   Dark is the current site look and keeps the original values.
+   Light and High contrast use the same token names with new values.
+   Every token used by any theme exists in all three blocks below.
+   Theme is selected on <html data-theme="dark|light|high-contrast">. */
+
+/* Theme: Dark (default, original values) */
+:root, html[data-theme="dark"]{
   /* Colour */
   --v-color-void:#08090B;
   --v-color-graphite:#17191E;
@@ -22,19 +24,80 @@
   --v-color-light-surface:#F5F6F8;
   --v-color-light-surface-2:#E0E3E9;
   --v-color-light-quiet:#3B414B;
-
-  /* Type */
+  --v-color-ice-a042:rgba(241,243,247,.42);
+  --v-color-ice-a07:rgba(241,243,247,.7);
+  --v-color-shade-01:#59616D;
+  --v-color-light-05:#E8EBF1;
+  --v-color-ink-a058:rgba(8,9,11,.58);
+  --v-color-ice-a036:rgba(241,243,247,.36);
+  --v-color-ice-a01:rgba(241,243,247,.1);
+  --v-color-deep-01:#050608;
+  --v-color-ink-a005:rgba(8,9,11,.05);
+  --v-color-ink-a028:rgba(8,9,11,.28);
+  --v-color-ink-a096:rgba(8,9,11,.96);
+  --v-color-ink-a06:rgba(8,9,11,.6);
+  --v-color-ice-a086:rgba(241,243,247,.86);
+  --v-color-ink-a065:rgba(8,9,11,.65);
+  --v-color-ice-a016:rgba(241,243,247,.16);
+  --v-color-ice-a022:rgba(241,243,247,.22);
+  --v-color-titanium-a0055:rgba(185,190,200,.055);
+  --v-color-black-a042:rgba(0,0,0,.42);
+  --v-color-ice-a004:rgba(241,243,247,.04);
+  --v-color-ice-a006:rgba(241,243,247,.06);
+  --v-color-titanium-a032:rgba(185,190,200,.32);
+  --v-color-titanium-a046:rgba(185,190,200,.46);
+  --v-color-metal-01:#E2E5EB;
+  --v-color-metal-02:#D6DBE4;
+  --v-color-metal-03:#AEB6C3;
+  --v-color-deep-02:#101319;
+  --v-color-deep-03:#0E1015;
+  --v-color-deep-04:#2B3038;
+  --v-color-mid-01:#8A93A0;
+  --v-color-shade-02:#5E6672;
+  --v-color-shade-03:#40464F;
+  --v-color-shade-04:#3B424D;
+  --v-color-mid-02:#7A8494;
+  --v-color-deep-05:#30353E;
+  --v-color-titanium-a007:rgba(185,190,200,.07);
+  --v-color-black-a045:rgba(0,0,0,.45);
+  --v-color-titanium-a028:rgba(185,190,200,.28);
+  --v-color-titanium-a05:rgba(185,190,200,.5);
+  --v-color-black-a04:rgba(0,0,0,.4);
+  --v-color-titanium-a016:rgba(185,190,200,.16);
+  --v-color-titanium-a01:rgba(185,190,200,.1);
+  --v-color-shade-05:#5B6370;
+  --v-color-ink-a045:rgba(8,9,11,.45);
+  --v-color-ice-a078:rgba(241,243,247,.78);
+  --v-color-ink-a056:rgba(8,9,11,.56);
+  --v-color-ink-a004:rgba(8,9,11,.04);
+  --v-color-ink-a026:rgba(8,9,11,.26);
+  --v-color-deep-06:#030405;
+  --v-color-deep-07:#020203;
+  --v-color-pink-a03:rgba(255,92,154,.3);
+  --v-color-pink-a012:rgba(255,92,154,.12);
+  --v-color-ink-a042:rgba(8,9,11,.42);
+  --v-color-ink-a002:rgba(8,9,11,.02);
+  --v-color-ink-a055:rgba(8,9,11,.55);
+  --v-color-ink-a097:rgba(8,9,11,.97);
+  --v-color-black-a02:rgba(0,0,0,.2);
+  --v-color-metal-04:#E9E6DE;
+  --v-color-black-a055:rgba(0,0,0,.55);
+  --v-color-deep-a072:rgba(4,5,7,.72);
+  --v-color-head-bg:transparent;
+  --v-color-head-stuck:rgba(8,9,11,.72);
+  /* Type family */
   --v-font-display:"Space Grotesk","Inter",ui-sans-serif,system-ui,sans-serif;
   --v-font-body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --v-font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* Type scale */
   --v-type-2xs:8.5px;
   --v-type-xs:10px;
   --v-type-sm:12.5px;
   --v-type-base:16px;
   --v-type-lede:clamp(16px,1.3vw,19px);
+  /* Leading */
   --v-leading-body:1.6;
   --v-leading-code:1.72;
-
   /* Space */
   --v-space-1:4px;
   --v-space-2:8px;
@@ -46,25 +109,17 @@
   --v-space-8:40px;
   --v-space-9:48px;
   --v-space-10:64px;
-  --v-gutter:clamp(20px,4.4vw,64px);
-  --v-col-gap:clamp(16px,2.4vw,32px);
-  --v-max-width:1480px;
-  --v-baseline:8px;
-  --v-top-h:68px;
-
   /* Radius */
   --v-radius-none:0;
   --v-radius-sm:2px;
   --v-radius-md:4px;
   --v-radius-full:50%;
-
   /* Focus ring */
   --v-focus-color:var(--v-color-ice);
   --v-focus-width:2px;
   --v-focus-offset:4px;
   --v-focus-offset-inner:3px;
   --v-focus-ring:var(--v-focus-width) solid var(--v-focus-color);
-
   /* UI motion */
   --v-duration-instant:0s;
   --v-duration-fast:150ms;
@@ -72,5 +127,278 @@
   --v-duration-slow:350ms;
   --v-duration-reveal:900ms;
   --v-duration-reveal-long:1200ms;
+  /* Easing */
   --v-ease-out:cubic-bezier(.16,1,.3,1);
+  /* Layout */
+  --v-gutter:clamp(20px,4.4vw,64px);
+  --v-col-gap:clamp(16px,2.4vw,32px);
+  --v-max-width:1480px;
+  --v-baseline:8px;
+  --v-top-h:68px;
+}
+
+/* Theme: Light */
+html[data-theme="light"]{
+  /* Colour */
+  --v-color-void:#ECEEF2;
+  --v-color-graphite:#E0E3E9;
+  --v-color-steel:#B9BEC8;
+  --v-color-titanium:#3B414B;
+  --v-color-ice:#08090B;
+  --v-color-pink:#B4124F;
+  --v-color-ink:#F1F3F7;
+  --v-color-code:#1A1E26;
+  --v-color-surface:#F5F6F8;
+  --v-color-line:rgba(8,9,11,.16);
+  --v-color-line-strong:rgba(8,9,11,.32);
+  --v-color-body:rgba(8,9,11,.74);
+  --v-color-dim:#3B414B;
+  --v-color-light-bg:#ECEEF2;
+  --v-color-light-surface:#F5F6F8;
+  --v-color-light-surface-2:#E0E3E9;
+  --v-color-light-quiet:#3B414B;
+  --v-color-ice-a042:rgba(8,9,11,.42);
+  --v-color-ice-a07:rgba(8,9,11,.7);
+  --v-color-shade-01:#E0E3E9;
+  --v-color-light-05:#08090B;
+  --v-color-ink-a058:rgba(236,238,242,.58);
+  --v-color-ice-a036:rgba(8,9,11,.36);
+  --v-color-ice-a01:rgba(8,9,11,.1);
+  --v-color-deep-01:#F5F6F8;
+  --v-color-ink-a005:rgba(236,238,242,.05);
+  --v-color-ink-a028:rgba(236,238,242,.28);
+  --v-color-ink-a096:rgba(236,238,242,.96);
+  --v-color-ink-a06:rgba(236,238,242,.6);
+  --v-color-ice-a086:rgba(8,9,11,.86);
+  --v-color-ink-a065:rgba(236,238,242,.65);
+  --v-color-ice-a016:rgba(8,9,11,.16);
+  --v-color-ice-a022:rgba(8,9,11,.22);
+  --v-color-titanium-a0055:rgba(8,9,11,.055);
+  --v-color-black-a042:rgba(0,0,0,.42);
+  --v-color-ice-a004:rgba(8,9,11,.04);
+  --v-color-ice-a006:rgba(8,9,11,.06);
+  --v-color-titanium-a032:rgba(8,9,11,.32);
+  --v-color-titanium-a046:rgba(8,9,11,.46);
+  --v-color-metal-01:#11151C;
+  --v-color-metal-02:#11151C;
+  --v-color-metal-03:#11151C;
+  --v-color-deep-02:#F5F6F8;
+  --v-color-deep-03:#F5F6F8;
+  --v-color-deep-04:#ECEEF2;
+  --v-color-mid-01:#4B5563;
+  --v-color-shade-02:#E0E3E9;
+  --v-color-shade-03:#E0E3E9;
+  --v-color-shade-04:#E0E3E9;
+  --v-color-mid-02:#4B5563;
+  --v-color-deep-05:#ECEEF2;
+  --v-color-titanium-a007:rgba(8,9,11,.07);
+  --v-color-black-a045:rgba(0,0,0,.45);
+  --v-color-titanium-a028:rgba(8,9,11,.28);
+  --v-color-titanium-a05:rgba(8,9,11,.5);
+  --v-color-black-a04:rgba(0,0,0,.4);
+  --v-color-titanium-a016:rgba(8,9,11,.16);
+  --v-color-titanium-a01:rgba(8,9,11,.1);
+  --v-color-shade-05:#E0E3E9;
+  --v-color-ink-a045:rgba(236,238,242,.45);
+  --v-color-ice-a078:rgba(8,9,11,.78);
+  --v-color-ink-a056:rgba(236,238,242,.56);
+  --v-color-ink-a004:rgba(236,238,242,.04);
+  --v-color-ink-a026:rgba(236,238,242,.26);
+  --v-color-deep-06:#F5F6F8;
+  --v-color-deep-07:#F5F6F8;
+  --v-color-pink-a03:rgba(180,18,79,.3);
+  --v-color-pink-a012:rgba(180,18,79,.12);
+  --v-color-ink-a042:rgba(236,238,242,.42);
+  --v-color-ink-a002:rgba(236,238,242,.02);
+  --v-color-ink-a055:rgba(236,238,242,.55);
+  --v-color-ink-a097:rgba(236,238,242,.97);
+  --v-color-black-a02:rgba(0,0,0,.2);
+  --v-color-metal-04:#11151C;
+  --v-color-black-a055:rgba(0,0,0,.55);
+  --v-color-deep-a072:rgba(236,238,242,.72);
+  --v-color-head-bg:rgba(236,238,242,.92);
+  --v-color-head-stuck:rgba(236,238,242,.95);
+  /* Type family */
+  --v-font-display:"Space Grotesk","Inter",ui-sans-serif,system-ui,sans-serif;
+  --v-font-body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --v-font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* Type scale */
+  --v-type-2xs:8.5px;
+  --v-type-xs:10px;
+  --v-type-sm:12.5px;
+  --v-type-base:16px;
+  --v-type-lede:clamp(16px,1.3vw,19px);
+  /* Leading */
+  --v-leading-body:1.6;
+  --v-leading-code:1.72;
+  /* Space */
+  --v-space-1:4px;
+  --v-space-2:8px;
+  --v-space-3:12px;
+  --v-space-4:16px;
+  --v-space-5:20px;
+  --v-space-6:24px;
+  --v-space-7:32px;
+  --v-space-8:40px;
+  --v-space-9:48px;
+  --v-space-10:64px;
+  /* Radius */
+  --v-radius-none:0;
+  --v-radius-sm:2px;
+  --v-radius-md:4px;
+  --v-radius-full:50%;
+  /* Focus ring */
+  --v-focus-color:#08090B;
+  --v-focus-width:2px;
+  --v-focus-offset:4px;
+  --v-focus-offset-inner:3px;
+  --v-focus-ring:var(--v-focus-width) solid var(--v-focus-color);
+  /* UI motion */
+  --v-duration-instant:0s;
+  --v-duration-fast:150ms;
+  --v-duration-base:200ms;
+  --v-duration-slow:350ms;
+  --v-duration-reveal:900ms;
+  --v-duration-reveal-long:1200ms;
+  /* Easing */
+  --v-ease-out:cubic-bezier(.16,1,.3,1);
+  /* Layout */
+  --v-gutter:clamp(20px,4.4vw,64px);
+  --v-col-gap:clamp(16px,2.4vw,32px);
+  --v-max-width:1480px;
+  --v-baseline:8px;
+  --v-top-h:68px;
+}
+
+/* Theme: High contrast */
+html[data-theme="high-contrast"]{
+  /* Colour */
+  --v-color-void:#000000;
+  --v-color-graphite:#000000;
+  --v-color-steel:#FFFFFF;
+  --v-color-titanium:#FFFFFF;
+  --v-color-ice:#FFFFFF;
+  --v-color-pink:#FF8AB5;
+  --v-color-ink:#000000;
+  --v-color-code:#FFFFFF;
+  --v-color-surface:#000000;
+  --v-color-line:#FFFFFF;
+  --v-color-line-strong:#FFFFFF;
+  --v-color-body:#FFFFFF;
+  --v-color-dim:#FFFFFF;
+  --v-color-light-bg:#000000;
+  --v-color-light-surface:#000000;
+  --v-color-light-surface-2:#000000;
+  --v-color-light-quiet:#FFFFFF;
+  --v-color-ice-a042:rgba(255,255,255,.42);
+  --v-color-ice-a07:rgba(255,255,255,.7);
+  --v-color-shade-01:#000000;
+  --v-color-light-05:#FFFFFF;
+  --v-color-ink-a058:rgba(0,0,0,.58);
+  --v-color-ice-a036:rgba(255,255,255,.36);
+  --v-color-ice-a01:rgba(255,255,255,.1);
+  --v-color-deep-01:#000000;
+  --v-color-ink-a005:rgba(0,0,0,.05);
+  --v-color-ink-a028:rgba(0,0,0,.28);
+  --v-color-ink-a096:rgba(0,0,0,.96);
+  --v-color-ink-a06:rgba(0,0,0,.6);
+  --v-color-ice-a086:rgba(255,255,255,.86);
+  --v-color-ink-a065:rgba(0,0,0,.65);
+  --v-color-ice-a016:rgba(255,255,255,.16);
+  --v-color-ice-a022:rgba(255,255,255,.22);
+  --v-color-titanium-a0055:rgba(255,255,255,.055);
+  --v-color-black-a042:rgba(0,0,0,.42);
+  --v-color-ice-a004:rgba(255,255,255,.04);
+  --v-color-ice-a006:rgba(255,255,255,.06);
+  --v-color-titanium-a032:rgba(255,255,255,.32);
+  --v-color-titanium-a046:rgba(255,255,255,.46);
+  --v-color-metal-01:#FFFFFF;
+  --v-color-metal-02:#FFFFFF;
+  --v-color-metal-03:#FFFFFF;
+  --v-color-deep-02:#000000;
+  --v-color-deep-03:#000000;
+  --v-color-deep-04:#000000;
+  --v-color-mid-01:#FFFFFF;
+  --v-color-shade-02:#FFFFFF;
+  --v-color-shade-03:#000000;
+  --v-color-shade-04:#000000;
+  --v-color-mid-02:#FFFFFF;
+  --v-color-deep-05:#000000;
+  --v-color-titanium-a007:rgba(255,255,255,.07);
+  --v-color-black-a045:rgba(0,0,0,.45);
+  --v-color-titanium-a028:rgba(255,255,255,.28);
+  --v-color-titanium-a05:rgba(255,255,255,.5);
+  --v-color-black-a04:rgba(0,0,0,.4);
+  --v-color-titanium-a016:rgba(255,255,255,.16);
+  --v-color-titanium-a01:rgba(255,255,255,.1);
+  --v-color-shade-05:#FFFFFF;
+  --v-color-ink-a045:rgba(0,0,0,.45);
+  --v-color-ice-a078:rgba(255,255,255,.78);
+  --v-color-ink-a056:rgba(0,0,0,.56);
+  --v-color-ink-a004:rgba(0,0,0,.04);
+  --v-color-ink-a026:rgba(0,0,0,.26);
+  --v-color-deep-06:#000000;
+  --v-color-deep-07:#000000;
+  --v-color-pink-a03:rgba(255,138,181,.3);
+  --v-color-pink-a012:rgba(255,138,181,.12);
+  --v-color-ink-a042:rgba(0,0,0,.42);
+  --v-color-ink-a002:rgba(0,0,0,.02);
+  --v-color-ink-a055:rgba(0,0,0,.55);
+  --v-color-ink-a097:rgba(0,0,0,.97);
+  --v-color-black-a02:rgba(0,0,0,.2);
+  --v-color-metal-04:#FFFFFF;
+  --v-color-black-a055:rgba(0,0,0,.55);
+  --v-color-deep-a072:rgba(0,0,0,.72);
+  --v-color-head-bg:#000000;
+  --v-color-head-stuck:#000000;
+  /* Type family */
+  --v-font-display:"Space Grotesk","Inter",ui-sans-serif,system-ui,sans-serif;
+  --v-font-body:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --v-font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  /* Type scale */
+  --v-type-2xs:8.5px;
+  --v-type-xs:10px;
+  --v-type-sm:12.5px;
+  --v-type-base:16px;
+  --v-type-lede:clamp(16px,1.3vw,19px);
+  /* Leading */
+  --v-leading-body:1.6;
+  --v-leading-code:1.72;
+  /* Space */
+  --v-space-1:4px;
+  --v-space-2:8px;
+  --v-space-3:12px;
+  --v-space-4:16px;
+  --v-space-5:20px;
+  --v-space-6:24px;
+  --v-space-7:32px;
+  --v-space-8:40px;
+  --v-space-9:48px;
+  --v-space-10:64px;
+  /* Radius */
+  --v-radius-none:0;
+  --v-radius-sm:2px;
+  --v-radius-md:4px;
+  --v-radius-full:50%;
+  /* Focus ring */
+  --v-focus-color:#FFFF00;
+  --v-focus-width:3px;
+  --v-focus-offset:4px;
+  --v-focus-offset-inner:3px;
+  --v-focus-ring:var(--v-focus-width) solid var(--v-focus-color);
+  /* UI motion */
+  --v-duration-instant:0s;
+  --v-duration-fast:150ms;
+  --v-duration-base:200ms;
+  --v-duration-slow:350ms;
+  --v-duration-reveal:900ms;
+  --v-duration-reveal-long:1200ms;
+  /* Easing */
+  --v-ease-out:cubic-bezier(.16,1,.3,1);
+  /* Layout */
+  --v-gutter:clamp(20px,4.4vw,64px);
+  --v-col-gap:clamp(16px,2.4vw,32px);
+  --v-max-width:1480px;
+  --v-baseline:8px;
+  --v-top-h:68px;
 }
