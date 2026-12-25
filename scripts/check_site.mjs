@@ -1713,6 +1713,18 @@ for (const needle of ["45.12 Shared primitives, tokens and components", "58 site
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");
 ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/docs/spec/README.md", "spec mirror index does not list 45-immersive.md");
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
+const readmeText = fs.readFileSync("README.md", "utf8");
+const readmeFlat = readmeText.replace(/^\s*>\s?/gm, "").replace(/\s+/g, " ");
+ok(/Status: early development[^\n]*v0\.82\.0/.test(readmeText) && readmeText.includes("25 December 2026"), "README.md", "README status header does not name v0.82.0 and its release date");
+ok(!readmeText.includes("v0.71.0"), "README.md", "README still carries the stale v0.71.0 status");
+ok(readmeText.includes("https://github.com/opencodepers/velith/releases") && readmeText.includes("[CHANGELOG](CHANGELOG.md)"), "README.md", "README header does not link releases and CHANGELOG");
+ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree size 4 fold 10 mirrored fold 10"), "README.md", "README does not show the runnable recursive enum example and its real output");
+for (const needle of ["https://opencodepers.github.io/velith/playground.html", "https://opencodepers.github.io/velith/learn.html", "scripts/install.sh | bash"]) {
+  ok(readmeText.includes(needle), "README.md", "README Try it section is missing " + needle);
+}
+for (const needle of ["no general enum induction", "no nested patterns or wildcards", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done"]) {
+  ok(readmeFlat.includes(needle), "README.md", "README status limits are missing " + needle);
+}
 for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {
   ok(fs.existsSync(rel), rel, "Primer spec or vendor README is missing");
 }

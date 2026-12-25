@@ -672,7 +672,7 @@ test("v0.72 spec, decisions, benchmark docs, built data and release notes are wi
       changelog.includes("std::clip") &&
       changelog.includes("10,000"),
   );
-  for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
+  for (const page of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"]) {
     assert.ok(
       read(page).includes("v0.82.0") && read(page).includes("std::clip"),
       `${page} mentions v0.82.0 and std::clip`,

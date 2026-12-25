@@ -229,7 +229,7 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0"));
   assert.ok(read("README.md").includes("## What works today (v0.82.0)"));
-  assert.ok(read("README.md").includes("studio.html") && read("README.md").includes("Animation studio"));
+  assert.ok(read("CHANGELOG.md").includes("studio.html") && read("CHANGELOG.md").includes("Animation studio"));
   const index = read("docs/index.html");
   assert.ok(index.includes('href="studio.html"'), "index rail/footer links the studio");
   assert.ok(index.includes("Animation studio"), "index features the studio");

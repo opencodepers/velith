@@ -291,7 +291,7 @@ test("v0.71 spec chapter 41, mirrors, decisions and release notes are wired", ()
   assert.ok(changelog.includes("not hardware GPU speed") && changelog.includes("51.64%"));
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0133:") && decisions.includes("## D-0134:"), "DECISIONS has D-0133/D-0134");
-  assert.ok(read("README.md").includes("v0.82.0") && read("README.md").includes("stdlib/timeline.vel"));
+  assert.ok(read("README.md").includes("v0.82.0") && read("CHANGELOG.md").includes("stdlib/timeline.vel"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes("anim.html"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0") && read("TASKS.md").includes("stdlib/timeline.vel"));
   const built = read("docs/built-data.js");

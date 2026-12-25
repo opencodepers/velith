@@ -222,8 +222,8 @@ test("v0.54 DKIM signing, verifier, suppression and deliverability wiring", () =
   assert.ok(changelog.includes("## [0.53.0] - 2026-12-23"), "CHANGELOG keeps 0.53.0");
   const readme = read("README.md");
   assert.ok(readme.includes("v0.82.0"), "README is current v0.82.0");
-  assert.ok(readme.includes("DKIM signing and suppression (v0.54.0)"), "README lists v0.54.0 work");
-  assert.ok(readme.includes("Passkeys, audit hash chain and email-change warning (v0.53.0)"), "README keeps the v0.53.0 history entry");
+  assert.ok(changelog.includes("stdlib/dkim.vel") && changelog.includes("ed25519-sha256"), "CHANGELOG lists v0.54.0 work");
+  assert.ok(changelog.includes("Passkeys (WebAuthn)"), "CHANGELOG keeps the v0.53.0 history entry");
   assert.ok(read("TASKS.md").includes("Release v0.54.0"), "TASKS records Release v0.54.0");
   assert.ok(read("TASKS.md").includes("Release v0.53.0"), "TASKS keeps Release v0.53.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");

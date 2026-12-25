@@ -214,7 +214,7 @@ test("v0.58 server-enforced chat-log budget, retention, shared needed rule and d
   for (const needle of ["--log-max-total-bytes", "--log-retain-days", "chat-log.gc.lock", "examples/chat-server/chatlog.vel", "8 crafted fixtures", "13,884 bytes in 2 rotations"]) {
     assert.ok(decisions.includes(needle), `DECISIONS states ${needle}`);
   }
-  for (const file of ["README.md", "PROGRESS.md", "TASKS.md"]) {
+  for (const file of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"]) {
     const doc = read(file);
     assert.ok(doc.includes("0.82.0"), `${file} is v0.82.0`);
     for (const needle of ["--log-max-total-bytes", "chat-log.gc.lock", "chatlog.vel", "13,884"]) {

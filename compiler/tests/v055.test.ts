@@ -193,7 +193,7 @@ test("v0.55 RSA signing, RSA DKIM/certificates, stale-docs guard and release wir
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.55.0] - 2026-12-23"), "CHANGELOG has 0.55.0");
   assert.ok(changelog.includes("## [0.54.0] - 2026-12-23"), "CHANGELOG keeps 0.54.0");
-  assert.ok(read("README.md").includes("RSA signing, stale-docs guard and RSA DKIM/certificates (v0.55.0)"), "README lists v0.55 work");
+  assert.ok(changelog.includes("RSA signing in `std/sig`") && changelog.includes("rsa_sign_pkcs1_v1_5"), "CHANGELOG lists v0.55 work");
   assert.ok(read("PROGRESS.md").includes("### v0.55.0: RSA signing, RSA DKIM/certificates and stale-docs guard"), "PROGRESS lists v0.55.0");
   assert.ok(read("TASKS.md").includes("v0.55.0 RSA signing") && read("TASKS.md").includes("Release v0.55.0"), "TASKS records v0.55 work and release");
   assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is current");

@@ -152,5 +152,5 @@ test("v0.60 compact Merkle-chunk audit anchors v2, proofs, mixed ledger, server 
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("v0.60.0 Compact Merkle-chunk audit anchors"));
   assert.ok(read("docs/built-data.js").includes("audit-anchors.jsonl"));
-  assert.ok(read("README.md").includes("v0.82.0") && read("README.md").includes("Compact Merkle-chunk audit anchors"));
+  assert.ok(read("README.md").includes("v0.82.0") && read("CHANGELOG.md").includes("Compact Merkle-chunk audit anchors"));
 });
