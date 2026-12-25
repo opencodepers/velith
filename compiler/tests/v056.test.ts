@@ -86,13 +86,13 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
     assert.ok(cluster.includes(needle), `test_cluster.mjs contains ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:cluster"], "node ../scripts/test_cluster.mjs");
   assert.ok(pkg.scripts.test.includes("test_persist.mjs && node ../scripts/test_cluster.mjs &&"), "npm test includes test_cluster after test_persist");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is 0.82.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.83.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
 
   // Docs: version, multi-process wording, nginx sticky vs non-sticky, and honest limits.
   const chatHtml = read("docs/chat.html");
@@ -194,6 +194,6 @@ test("v0.56 multi-process chat: shared append-only log, file bus, health, tests,
   assert.ok(tasks.includes("v0.56.0 Multi-process chat, shared log and file bus"), "TASKS records v0.56 work");
   assert.ok(tasks.includes("Release v0.56.0"), "TASKS records Release v0.56.0");
   assert.ok(tasks.includes("Release v0.55.0"), "TASKS keeps Release v0.55.0");
-  assert.ok(read("docs/built-data.js").includes("0.82.0"), "built-data is v0.82.0");
+  assert.ok(read("docs/built-data.js").includes("0.83.0"), "built-data is v0.83.0");
   assert.ok(read("docs/built-data.js").includes("chat-log.jsonl"), "built-data describes the chat log");
 });

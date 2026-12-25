@@ -184,13 +184,13 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
 
   // Tests and release wiring.
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["test:ops"], "node ../scripts/test_ops.mjs");
   assert.ok(pkg.scripts.test.includes("test_ops.mjs"), "npm test includes test_ops.mjs");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is 0.82.0");
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is 0.83.0");
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
   const opsTest = read("scripts/test_ops.mjs");
   for (const needle of ["tokens.json", "mailq.json", "audit.jsonl", "participants", "hr", "admin/2fa-reset", "account/sessions", "rotate", "pending"]) {
     if (["participants", "hr", "rotate"].includes(needle)) continue;
@@ -209,6 +209,6 @@ test("v0.51 shared tokens, mail queue, audit log, sessions, admin 2FA reset and 
   for (const d of ["D-0079", "D-0080", "D-0081", "D-0082"]) {
     assert.ok(read("DECISIONS.md").includes(`## ${d}:`), `DECISIONS records ${d}`);
   }
-  assert.ok(read("docs/built-data.js").includes("0.82.0"), "built-data version is 0.82.0");
+  assert.ok(read("docs/built-data.js").includes("0.83.0"), "built-data version is 0.83.0");
   assert.ok(read("docs/start.html").includes("v0.82.0"), "start page is v0.82.0");
 });

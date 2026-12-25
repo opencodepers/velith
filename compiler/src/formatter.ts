@@ -186,9 +186,11 @@ function formatBindPattern(p: BindPattern): string {
 }
 
 function formatPattern(p: Pattern): string {
-  const base = `${p.enumName.name}::${p.variant.name}`;
-  if (p.bindings.length === 0) return base;
-  return `${base}(${p.bindings.map((b) => b.name).join(", ")})`;
+  if (p.kind === "wildcard") return "_";
+  if (p.kind === "binding") return p.name.name;
+  const base = `${p.enumName ? `${p.enumName.name}::` : ""}${p.variant.name}`;
+  if (p.fields.length === 0) return base;
+  return `${base}(${p.fields.map(formatPattern).join(", ")})`;
 }
 
 /**
@@ -792,7 +794,13 @@ class Formatter {
 
   private formatArm(arm: MatchArm, level: number): string[] {
     const pad = indent(level);
-    const prefix = `${formatPattern(arm.pattern)} => `;
+    let guard = "";
+    if (arm.guard) {
+      const flat = flatExpr(arm.guard, 0, "none", true);
+      if (flat !== null) guard = ` if ${flat}`;
+      else guard = ` if ${this.formatExprLines(arm.guard, level, pad.length, 0, "none", true).map((l) => l.trim()).join(" ")}`;
+    }
+    const prefix = `${formatPattern(arm.pattern)}${guard} => `;
     const body = this.formatExprLines(arm.body, level, pad.length + prefix.length, 0, "none", false);
     body[0] = `${pad}${prefix}${body[0]}`;
     body[body.length - 1] += ",";

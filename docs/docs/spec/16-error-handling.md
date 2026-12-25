@@ -18,8 +18,11 @@ elements, local annotations and `match` scrutinees.
 
 - Construction infers the payload type from context, and a declared type
   (`let r: Result<Int, String> = ...`) fixes both type arguments.
-- Patterns in `match` accept the short and qualified forms. `match` must
-  still cover both variants (E0322 otherwise).
+- Patterns in `match` accept the short and qualified forms, wildcards and
+  nested patterns. `match` must still cover both variants with unguarded
+  arms (E0322 otherwise); guarded arms do not count toward coverage. A
+  runtime match with no matching arm stops with `panic: no match arm
+  matched` on C and Wasm.
 - Both types are monomorphized per concrete argument list: `Result<Int,
   String>` becomes `Result__Int__String`, `Option<Int>` becomes `Option__Int`.
   Struct fields, list elements and function signatures all use the same

@@ -1,9 +1,9 @@
 // IR builder: lowers the checked AST to typed IR, resolving generics by monomorphization.
 
-import type { Block, Expr, IfStmt, Stmt } from "./ast.ts";
+import type { Block, Expr, IfStmt, Pattern, Stmt } from "./ast.ts";
 import type { CheckResult, FnSig } from "./checker.ts";
 import type { Pos } from "./diagnostics.ts";
-import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrStmt, IrStruct, IrType } from "./ir.ts";
+import type { IrBlock, IrEnum, IrExpr, IrFunction, IrMatchArm, IrModule, IrPattern, IrStmt, IrStruct, IrType } from "./ir.ts";
 import { CRYPTO_FUNCTIONS, cryptoExportName } from "./crypto.ts";
 import { NET_FUNCTIONS, netExportName } from "./net.ts";
 import { TENSOR_PREFIX } from "./tensor.ts";
@@ -134,6 +134,20 @@ class IrBuilder {
     const info = this.res.enums.get(irName);
     if (!info) throw new Error(`internal error: unknown enum ${irName}`);
     return { base: info.name, variants: info.variants.map((v) => ({ name: v.name, fields: v.fields })) };
+  }
+
+  private irPattern(pattern: Pattern, expected: IrType, subst: Map<string, Type>): IrPattern {
+    if (pattern.kind === "wildcard") return { kind: "wildcard", type: expected };
+    if (pattern.kind === "binding") return { kind: "binding", name: pattern.name.name, type: expected };
+    const info = this.enumShape(expected);
+    const variantIndex = info.variants.findIndex((v) => v.name === pattern.variant.name);
+    if (variantIndex < 0) throw new Error(`internal error: unknown variant ${pattern.variant.name} in ${expected}`);
+    const v = info.variants[variantIndex]!;
+    const fields = pattern.fields.map((f, k) => {
+      const ft = this.irType(v.fields[k]!, subst);
+      return this.irPattern(f, ft, subst);
+    });
+    return { kind: "variant", type: expected, variant: v.name, variantIndex, fields };
   }
 
   private matchPattern(pattern: Type, actual: Type, out: Map<string, Type>): void {
@@ -444,8 +458,22 @@ class IrBuilder {
       scrutinee: base,
       scrutineeType: exprType(base),
       arms: [
-        { variant: okVariant, variantIndex: 0, bindings: [{ name: bindName, type: resultType }], body: okVar },
-        { variant: errVariant, variantIndex: 1, bindings: isOption ? [] : [{ name: bindName, type: errType }], body: panicExpr },
+        {
+          pattern: { kind: "variant", type: exprType(base), variant: okVariant, variantIndex: 0, fields: [{ kind: "binding", name: bindName, type: resultType }] },
+          guard: null,
+          body: okVar,
+        },
+        {
+          pattern: {
+            kind: "variant",
+            type: exprType(base),
+            variant: errVariant,
+            variantIndex: 1,
+            fields: isOption ? [] : [{ kind: "binding", name: bindName, type: errType }],
+          },
+          guard: null,
+          body: panicExpr,
+        },
       ],
       type: resultType,
       pos: e.pos,
@@ -479,7 +507,17 @@ class IrBuilder {
     const outT = outBase.kind === "Enum" && outBase.args.length > 0 ? this.irTypeFrom(outBase.args[0]!) : resultType;
     const outE = outBase.kind === "Enum" && outBase.args.length > 1 ? this.irTypeFrom(outBase.args[1]!) : bindE;
     const pos = e.pos;
-    const arm = (variant: string, variantIndex: number, bindings: { name: string; type: IrType }[], body: IrExpr) => ({ variant, variantIndex, bindings, body });
+    const arm = (variant: string, variantIndex: number, bindings: { name: string; type: IrType }[], body: IrExpr): IrMatchArm => ({
+      pattern: {
+        kind: "variant",
+        type: scrutT,
+        variant,
+        variantIndex,
+        fields: bindings.map((b) => (b.name === "_" ? { kind: "wildcard", type: b.type } : { kind: "binding", name: b.name, type: b.type })),
+      },
+      guard: null,
+      body,
+    });
     const xName = `__or_${this.freshBind++}`;
     const errBindName = `__or_e_${this.freshBind++}`;
     const xVar: IrExpr = { kind: "var", name: xName, type: bindT, pos };
@@ -487,7 +525,7 @@ class IrBuilder {
     const boolLit = (value: boolean): IrExpr => ({ kind: "bool", value, pos });
     const neverName = `__or_none_${this.freshBind++}`;
     const neverVar: IrExpr = { kind: "var", name: neverName, type: "Unit", pos };
-    const finish = (arms: { variant: string; variantIndex: number; bindings: { name: string; type: IrType }[]; body: IrExpr }[]): IrExpr => ({
+    const finish = (arms: IrMatchArm[]): IrExpr => ({
       kind: "match",
       scrutinee: base,
       scrutineeType: scrutT,
@@ -962,13 +1000,11 @@ class IrBuilder {
       case "match": {
         const scrutinee = this.expr(e.scrutinee, subst);
         const scrutineeType = exprType(scrutinee);
-        const info = this.enumShape(scrutineeType);
-        const arms: IrMatchArm[] = e.arms.map((arm) => {
-          const vIndex = info.variants.findIndex((v) => v.name === arm.pattern.variant.name);
-          const v = info.variants[vIndex]!;
-          const bindings = arm.pattern.bindings.map((b, k) => ({ name: b.name, type: this.irType(v.fields[k]!, subst) }));
-          return { variant: v.name, variantIndex: vIndex, bindings, body: this.expr(arm.body, subst) };
-        });
+        const arms: IrMatchArm[] = e.arms.map((arm) => ({
+          pattern: this.irPattern(arm.pattern, scrutineeType, subst),
+          guard: arm.guard ? this.expr(arm.guard, subst) : null,
+          body: this.expr(arm.body, subst),
+        }));
         return { kind: "match", scrutinee, scrutineeType, arms, type: this.exprType(e, subst), pos: e.pos };
       }
       case "try": {

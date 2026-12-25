@@ -88,11 +88,11 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
   }
 
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0"));
-  assert.ok(read("scripts/install.ps1").includes("0.82.0"));
+  assert.equal(pkg.version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0"));
+  assert.ok(read("scripts/install.ps1").includes("0.83.0"));
 
   const spec = read("docs/spec/36-audit-witness.md");
   assert.equal(spec, read("docs/docs/spec/36-audit-witness.md"), "spec 36 mirror matches");
@@ -163,5 +163,5 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
   assert.ok(read("CHANGELOG.md").includes("## [0.60.0] - 2026-12-23"), "CHANGELOG keeps 0.60.0");
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0113:") && decisions.includes("## D-0114:"), "DECISIONS has D-0113 and D-0114");
-  assert.ok(read("docs/built-data.js").includes("0.82.0"), "built-data version is 0.82.0");
+  assert.ok(read("docs/built-data.js").includes("0.83.0"), "built-data version is 0.83.0");
 });

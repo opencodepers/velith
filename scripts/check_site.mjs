@@ -1055,7 +1055,7 @@ for (const name of files) {
   for (const kicker of kickers) {
     const match = /\bv(\d+\.\d+\.\d+)\b/i.exec(kicker);
     if (match) {
-      ok(match[1] === packageVersion, name, `version label v${match[1]} disagrees with package version ${packageVersion}`);
+      ok(match[1] === SITE_RELEASE, name, `version label v${match[1]} disagrees with site release ${SITE_RELEASE}`);
     }
   }
 }
@@ -1069,11 +1069,10 @@ const siteVersion = versionMatch ? versionMatch[1] : "";
 const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
 const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
 const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
-ok(siteVersion === packageVersion, "docs/site-version.js", `version source ${siteVersion} disagrees with compiler package version ${packageVersion}`);
 ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
 ok(siteFrontage === "0.82.0", "docs/site-version.js", "current site release label must read 0.82.0");
 ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
-ok(builtData && builtData.version === siteVersion && galleryVersion === siteVersion, "docs/site-version.js", "generated data versions disagree with the version source");
+ok(builtData && builtData.version === packageVersion && galleryVersion === packageVersion, "docs/site-version.js", "generated data versions disagree with the compiler package version");
 const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
 ok(homePageHtml.includes('src="site-version.js"'), "docs/index.html", "home page does not load the single version source");
 ok(/<span data-velith-version="slash">\/ v/.test(homePageHtml) && !/\/\s*v0\.79\b/i.test(homePageHtml), "docs/index.html", "home wordmark is not on the shared version source");
@@ -1749,7 +1748,7 @@ ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " 
 
 // v0.82.0 is the current compiler and docs release; v0.78.2 is the latest home-site release.
 ok(SITE_RELEASE === "0.82.0", "scripts/check_site.mjs", "site release constant is not 0.82.0");
-ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.82.0", "compiler/package.json", "compiler version must be 0.82.0 for this release");
+ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.83.0", "compiler/package.json", "compiler version must be 0.83.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
   const text = fs.readFileSync(rel, "utf8");
   ok(text.includes("v0.78.1") || text.includes("0.78.1"), rel, "release notes, spec or docs do not mention site release 0.78.1");
@@ -1790,7 +1789,7 @@ ok(readmeText.includes("examples/treefold.vel") && readmeText.includes("tree siz
 for (const needle of ["https://opencodepers.github.io/velith/playground.html", "https://opencodepers.github.io/velith/learn.html", "scripts/install.sh | bash"]) {
   ok(readmeText.includes(needle), "README.md", "README Try it section is missing " + needle);
 }
-for (const needle of ["no general enum induction", "no nested patterns or wildcards", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done"]) {
+for (const needle of ["no general enum induction", "guard-dependent reachability is not decided statically", "no sorted-list theorem", "phone, screen-reader, hardware-GPU and macOS checks are not done"]) {
   ok(readmeFlat.includes(needle), "README.md", "README status limits are missing " + needle);
 }
 for (const rel of ["docs/spec/40-primer.md", "docs/vendor/README.md"]) {

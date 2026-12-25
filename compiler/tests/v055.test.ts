@@ -80,7 +80,7 @@ test("v0.55 RSA signing, RSA DKIM/certificates, stale-docs guard and release wir
 
   // test suite wiring.
   const pkg = read("compiler/package.json");
-  assert.ok(pkg.includes('"version": "0.82.0"'), "compiler package is current");
+  assert.ok(pkg.includes('"version": "0.83.0"'), "compiler package is current");
   assert.ok(pkg.includes('"test:rsasign": "node ../scripts/test_rsasign.mjs"'), "package.json has test:rsasign");
   assert.ok(pkg.includes("node ../scripts/test_rsasign.mjs"), "npm test includes test_rsasign");
   const rsasign = read("scripts/test_rsasign.mjs");
@@ -196,7 +196,7 @@ test("v0.55 RSA signing, RSA DKIM/certificates, stale-docs guard and release wir
   assert.ok(changelog.includes("RSA signing in `std/sig`") && changelog.includes("rsa_sign_pkcs1_v1_5"), "CHANGELOG lists v0.55 work");
   assert.ok(read("PROGRESS.md").includes("### v0.55.0: RSA signing, RSA DKIM/certificates and stale-docs guard"), "PROGRESS lists v0.55.0");
   assert.ok(read("TASKS.md").includes("v0.55.0 RSA signing") && read("TASKS.md").includes("Release v0.55.0"), "TASKS records v0.55 work and release");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'), "driver VERSION is current");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'), "driver VERSION is current");
   for (const p of ["docs/spec/29-passkeys-audit-chain.md", "docs/spec/30-dkim-suppression.md"]) {
     assert.ok(read(p).includes("(v0.54.0)") || read(p).includes("(v0.53.0)"), `${p} keeps historical version title`);
   }

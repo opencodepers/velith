@@ -25,7 +25,7 @@ const read = (rel: string) =>
 
 test("v0.31 version labels match the package version and built-data carries it", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   const extPkg = JSON.parse(read("editors/vscode/package.json"));
   assert.equal(extPkg.version, pkg.version);
   const builtDataText = read("docs/built-data.js");

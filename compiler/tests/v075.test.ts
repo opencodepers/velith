@@ -87,7 +87,7 @@ test("v0.82.0 runtime and both demos use point sprites and never shrink the canv
 test("v0.82.0 webgl-check has the two-part sharpness and framerate guard with printed reasons", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.82.0"',
+    'version: "0.83.0"',
     "sharpness floor, backing store is at least 0.9x CSS pixels",
     "sharpness floor, backing store is at least 1x device pixel ratio",
     "sharpness floor combined",
@@ -169,23 +169,23 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
   assert.ok(read("TASKS.md").includes("Release v0.82.0"));
   const built = read("docs/built-data.js");
   assert.ok(
-    (built.includes('"version": "0.82.0"') ||
-      built.includes('"version":"0.82.0"')) &&
+    (built.includes('"version": "0.83.0"') ||
+      built.includes('"version":"0.83.0"')) &&
       built.includes('"entryCount": 34'),
     "built data is 0.82.0 with 34 entries",
   );
   assert.ok(built.includes("point-sprite") && built.includes("60% floor"));
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
   assert.ok(
-    read("editors/vscode/package.json").includes('"version": "0.82.0"'),
+    read("editors/vscode/package.json").includes('"version": "0.83.0"'),
   );
   assert.ok(
-    read("scripts/install.sh").includes("0.82.0") &&
-      read("scripts/install.ps1").includes("0.82.0"),
+    read("scripts/install.sh").includes("0.83.0") &&
+      read("scripts/install.ps1").includes("0.83.0"),
   );
   assert.ok(
-    read("scripts/check_site.mjs").includes("compiler version must be 0.82.0"),
+    read("scripts/check_site.mjs").includes("compiler version must be 0.83.0"),
   );
 });
 

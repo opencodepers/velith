@@ -1155,32 +1155,80 @@ export class Parser {
   }
 
   private parsePattern(): Pattern {
+    const tok = this.peek();
+    if (tok.kind === "ident" && tok.text === "_") {
+      this.advance();
+      return { kind: "wildcard", pos: this.posOf(tok) };
+    }
+    return this.parseTopPattern();
+  }
+
+  private parseTopPattern(): Extract<Pattern, { kind: "variant" }> {
     const first = this.expectIdent("an enum name");
-    let variant: Ident = first;
-    let enumIdent: Ident;
     const shortEnum = VARIANT_CONSTRUCTORS[first.name];
     if (this.check("::") || !shortEnum) {
-      this.expect("::", "`::` after the enum name", "write a pattern as `Enum::Variant` or `Enum::Variant(x, y)`; `Ok`, `Err`, `Some` and `None` also work without `Result::` or `Option::`");
-      let next = this.expectIdent("a variant name");
-      const names = [first.name, next.name];
-      while (this.check("::")) {
-        this.advance();
-        next = this.expectIdent("a variant name");
-        names.push(next.name);
-      }
-      variant = next;
-      enumIdent = { name: names.slice(0, -1).join("::"), pos: first.pos, endCol: first.endCol };
-    } else {
-      enumIdent = { name: shortEnum, pos: first.pos, endCol: first.endCol };
+      const parsed = this.parseVariantTail(first);
+      return { kind: "variant", ...parsed, fields: this.parsePatternFields(), pos: parsed.enumName.pos };
     }
-    const bindings: Ident[] = [];
+    const fields = this.parsePatternFields();
+    return {
+      kind: "variant",
+      enumName: { name: shortEnum, pos: first.pos, endCol: first.endCol },
+      variant: first,
+      fields,
+      pos: first.pos,
+    };
+  }
+
+  private parseVariantTail(first: Ident): { enumName: Ident; variant: Ident } {
+    this.expect("::", "`::` after the enum name", "write a pattern as `Enum::Variant` or `Enum::Variant(x, y)`; `Ok`, `Err`, `Some` and `None` also work without `Result::` or `Option::`");
+    let next = this.expectIdent("a variant name");
+    const names = [first.name, next.name];
+    while (this.check("::")) {
+      this.advance();
+      next = this.expectIdent("a variant name");
+      names.push(next.name);
+    }
+    return {
+      enumName: { name: names.slice(0, -1).join("::"), pos: first.pos, endCol: first.endCol },
+      variant: next,
+    };
+  }
+
+  private parseNestedPattern(): Pattern {
+    const tok = this.peek();
+    if (tok.kind === "ident" && tok.text === "_") {
+      this.advance();
+      return { kind: "wildcard", pos: this.posOf(tok) };
+    }
+    if (tok.kind !== "ident") {
+      throw err("E0202", `expected a pattern, found ${describe(tok.kind, tok.text)}`, this.posOf(tok), Math.max(1, tok.text.length));
+    }
+    if (this.peek(1).kind === "::") {
+      const first = this.expectIdent("an enum name");
+      const parsed = this.parseVariantTail(first);
+      return { kind: "variant", ...parsed, fields: this.parsePatternFields(), pos: parsed.enumName.pos };
+    }
+    if (this.peek(1).kind === "(") {
+      const name = this.expectIdent("a variant name");
+      return { kind: "variant", enumName: null, variant: name, fields: this.parsePatternFields(), pos: name.pos };
+    }
+    const name = this.expectIdent("a pattern");
+    if (/^[A-Z]/.test(name.name) || VARIANT_CONSTRUCTORS[name.name]) {
+      return { kind: "variant", enumName: null, variant: name, fields: [], pos: name.pos };
+    }
+    return { kind: "binding", name, pos: name.pos };
+  }
+
+  private parsePatternFields(): Pattern[] {
+    const fields: Pattern[] = [];
     if (this.check("(")) {
       this.advance();
       this.skipNewlines();
       if (!this.check(")")) {
         for (;;) {
           this.skipNewlines();
-          bindings.push(this.expectIdent("a binding name"));
+          fields.push(this.parseNestedPattern());
           this.skipNewlines();
           if (this.match(",")) {
             this.skipNewlines();
@@ -1190,9 +1238,9 @@ export class Parser {
           break;
         }
       }
-      this.expect(")", "`)` to close the pattern bindings");
+      this.expect(")", "`)` to close the pattern fields");
     }
-    return { enumName: enumIdent, variant, bindings, pos: enumIdent.pos };
+    return fields;
   }
 
   private parseMatch(): Expr {
@@ -1208,10 +1256,17 @@ export class Parser {
       }
       const pattern = this.parsePattern();
       this.skipNewlines();
-      this.expect("=>", "`=>` after the pattern", "write an arm as `Enum::Variant => result`");
+      let guard: Expr | undefined;
+      if (this.check("if")) {
+        this.advance();
+        this.skipNewlines();
+        guard = this.parseExpr();
+        this.skipNewlines();
+      }
+      this.expect("=>", "`=>` after the pattern", "write an arm as `Enum::Variant => result` or `Enum::Variant if cond => result`");
       this.skipNewlines();
       const body = this.parseExpr();
-      arms.push({ pattern, body, pos: pattern.pos });
+      arms.push({ pattern, guard, body, pos: pattern.pos });
       this.skipNewlines();
       if (this.check("}")) break;
       if (this.check(",")) {

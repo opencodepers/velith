@@ -2,7 +2,7 @@
 
 import { C_RUNTIME } from "./c_runtime.ts";
 import { err } from "./diagnostics.ts";
-import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
+import type { IrBlock, IrExpr, IrFunction, IrMatchArm, IrModule, IrPattern, IrStmt, IrType } from "./ir.ts";
 import { exprType, isFnType, isListType, listElemType, isMapType, isSetType, keyKindOf, parseFnType } from "./ir.ts";
 
 function cType(t: IrType): string {
@@ -495,41 +495,102 @@ class CFunction {
     return { c: `(${left.c} ${op} ${right.c})`, type: e.type };
   }
 
+  private cEnumFields(type: IrType, variantName: string): IrType[] {
+    const en = this.mod.enums.find((x) => x.name === type);
+    const v = en?.variants.find((x) => x.name === variantName);
+    if (!v) throw new Error(`internal error: cannot find variant ${type}::${variantName}`);
+    return v.fields;
+  }
+
+  private cFieldExpr(base: string, variantName: string, k: number, fieldType: IrType): string {
+    const raw = `(${base}).data.v_${variantName}._${k}`;
+    return this.recEnums.has(fieldType) ? `(*(${raw}))` : raw;
+  }
+
+  private cPatternTest(p: IrPattern, base: string): string {
+    if (p.kind === "wildcard" || p.kind === "binding") return "true";
+    const fields = this.cEnumFields(p.type, p.variant);
+    const parts = [`(${base}).tag == ${p.variantIndex}`];
+    for (let k = 0; k < p.fields.length; k++) {
+      const f = p.fields[k]!;
+      if (f.kind !== "variant") continue;
+      const ft = fields[k]!;
+      parts.push(this.cPatternTest(f, this.cFieldExpr(base, p.variant, k, ft)));
+    }
+    return `(${parts.join(" && ")})`;
+  }
+
+  private cPatternBindings(p: IrPattern, base: string, out: { name: string; type: IrType; expr: string }[]): void {
+    if (p.kind === "wildcard") return;
+    if (p.kind === "binding") {
+      out.push({ name: p.name, type: p.type, expr: base });
+      return;
+    }
+    const fields = this.cEnumFields(p.type, p.variant);
+    for (let k = 0; k < p.fields.length; k++) {
+      const ft = fields[k]!;
+      this.cPatternBindings(p.fields[k]!, this.cFieldExpr(base, p.variant, k, ft), out);
+    }
+  }
+
   match(e: Extract<IrExpr, { kind: "match" }>): Val {
     const scrut = this.expr(e.scrutinee);
     let res: Val | null = null;
     if (e.type !== "Unit") {
       res = isManaged(e.type) ? this.zeroTemp(e.type) : this.primTemp(e.type, cZero(e.type));
     }
-    this.emit(`switch (${scrut.c}.tag) {`);
-    this.indent++;
+    const matched = this.temp();
+    this.emit(`bool ${matched} = false;`);
     for (const arm of e.arms) {
-      this.emit(`case ${arm.variantIndex}: {`);
+      const test = this.cPatternTest(arm.pattern, scrut.c);
+      this.emit(`if (!${matched} && ${test}) {`);
       this.indent++;
       this.pushVarScope();
-      this.pushFrame();
-      for (let k = 0; k < arm.bindings.length; k++) {
-        const b = arm.bindings[k]!;
+      const binds: { name: string; type: IrType; expr: string }[] = [];
+      this.cPatternBindings(arm.pattern, scrut.c, binds);
+      for (const b of binds) {
         if (b.name === "_") continue;
         const cname = this.bind(b.name);
-        const ref = this.recEnums.has(b.type) ? `*(${scrut.c}.data.v_${arm.variant}._${k})` : `${scrut.c}.data.v_${arm.variant}._${k};`;
-        this.emit(`${cType(b.type)} ${cname} = ${ref}${this.recEnums.has(b.type) ? ";" : ""}`);
+        this.emit(`${cType(b.type)} ${cname} = ${b.expr};`);
       }
-      const val = this.expr(arm.body);
-      if (res !== null) {
-        this.emit(`${res.c} = ${val.c};`);
-        this.transferVal(val);
+      if (arm.guard) {
+        this.pushFrame();
+        const cond = this.expr(arm.guard);
+        const g = this.temp();
+        this.emit(`bool ${g} = ${cond.c};`);
+        this.dropVal(cond);
+        this.popFrame();
+        this.emit(`if (${g}) {`);
+        this.indent++;
+        this.pushFrame();
+        const val = this.expr(arm.body);
+        if (res !== null) {
+          this.emit(`${res.c} = ${val.c};`);
+          this.transferVal(val);
+        } else {
+          this.dropVal(val);
+        }
+        this.popFrame();
+        this.emit(`${matched} = true;`);
+        this.indent--;
+        this.emit("}");
       } else {
-        this.dropVal(val);
+        this.pushFrame();
+        const val = this.expr(arm.body);
+        if (res !== null) {
+          this.emit(`${res.c} = ${val.c};`);
+          this.transferVal(val);
+        } else {
+          this.dropVal(val);
+        }
+        this.popFrame();
+        this.emit(`${matched} = true;`);
       }
-      this.popFrame();
       this.popVarScope();
-      this.emit("break;");
       this.indent--;
       this.emit("}");
     }
-    this.indent--;
-    this.emit("}");
+    this.emit(`if (!${matched}) { vel_panic("no match arm matched"); }`);
     this.dropVal(scrut);
     return res ?? { c: "((void)0)", type: "Unit" };
   }
@@ -1899,7 +1960,10 @@ function rejectWebProgram(mod: IrModule): void {
         return;
       case "match":
         visitExpr(e.scrutinee);
-        for (const arm of e.arms) visitExpr(arm.body);
+        for (const arm of e.arms) {
+          if (arm.guard) visitExpr(arm.guard);
+          visitExpr(arm.body);
+        }
         return;
       case "index":
         visitExpr(e.base);

@@ -15,9 +15,10 @@ from one codebase.
 > - Tools: `velith fmt`, `lint`, `test`, `prove` and `explain`, a language
 >   server, a package manager, a browser playground and a format-and-run studio.
 > - Known limits: proofs cover Nat, Bool, Int and a Tree model only (no general
->   enum induction, no sorted-list theorem); `match` has no nested patterns or
->   wildcards; machine overflow is unproved; phone, screen-reader, hardware-GPU
->   and macOS checks are not done.
+>   enum induction, no sorted-list theorem); `match` guards do not count toward
+>   exhaustiveness and guard-dependent reachability is not decided statically;
+>   machine overflow is unproved; phone, screen-reader, hardware-GPU and macOS
+>   checks are not done.
 >
 > [All releases](https://github.com/opencodepers/velith/releases) · [CHANGELOG](CHANGELOG.md)
 

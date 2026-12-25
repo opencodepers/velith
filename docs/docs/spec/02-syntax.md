@@ -90,8 +90,8 @@ primary     = INT | FLOAT | "true" | "false" | STRING | IDENT
             | IDENT "{" [ field_inits ] "}"            (* struct literal *)
             | "[" [ args ] "]"                         (* list literal *)
             | match_expr ;
-match_expr  = "match" expr "{" { pattern "=>" expr } "}" ;
-pattern     = IDENT { "::" IDENT } [ "(" [ IDENT { "," IDENT } ] ")" ] ;
+match_expr  = "match" expr "{" { pattern [ "if" expr ] "=>" expr } "}" ;
+pattern     = "_" | IDENT { "::" IDENT } [ "(" [ pattern { "," pattern } ] ")" ] ;
 field_inits = IDENT ":" expr { "," IDENT ":" expr } [ "," ] ;
 ```
 
@@ -320,19 +320,38 @@ fn area(s: Shape) -> Float {
 - `Name::Variant` creates a value; `Name::Variant(a, b)` creates one with
   payload values. `Name::Empty()` with empty parentheses is the same as
   `Name::Empty`.
-- `match value { Pattern => result, ... }` is an expression. Every arm names
-  one variant: `Name::Variant` or `Name::Variant(x, y)`. Bindings are
-  immutable and exist only in the arm. Inside a variant payload pattern `_`
-  ignores that slot and does not bind; it may appear several times
-  (`Shape::Rect(_, _)`).
-- `match` must cover every variant of the enum exactly once (exhaustive
-  check, error E0322 for a missing arm). A pattern with the wrong enum name
+- `match value { Pattern => result, ... }` is an expression. An arm is
+  `Pattern => result` or `Pattern if guard => result`. Top-level arms are a
+  variant pattern (`Name::Variant`, `Name::Variant(x, y)`, or the short
+  forms `Some`, `None`, `Ok`, `Err`) or the wildcard `_`; `_` matches any
+  value and binds nothing.
+- Patterns nest inside variant payloads: `Tree::Node(n, Tree::Leaf, _)` and
+  `Some(Tree::Node(_, Tree::Leaf, Tree::Leaf))`. In a nested position, `_`
+  is a wildcard, a lowercase identifier is a binding, and an uppercase or
+  short-constructor name is a variant resolved from the payload type;
+  `Name::Variant` also works when qualified. Bindings are immutable, exist
+  only in that arm (including its guard), and work the same at any depth.
+- A guard is any `Bool` expression after `if` and may use the arm's
+  bindings and outer values; a non-`Bool` guard is E0301. Arms are tried in
+  source order; a failed guard falls through to later arms.
+- Exhaustiveness is checked over the unguarded arms only: a guarded arm
+  does not cover a case on its own, so a later unguarded arm must cover it
+  (missing case is E0322 with a witness such as
+  `Tree::Node(_, Tree::Node(_, _, _), _)`). An arm already covered by earlier
+  unguarded arms is E0322 (unreachable). A pattern with the wrong enum name
   (for example `Colour::Red` matched against a `Tree`) is E0322, and a
-  pattern with the wrong number of bindings is E0322. `_` wildcards are
-  planned; there are no guards or nested patterns.
+  nested pattern with the wrong payload type, unknown variant or wrong
+  binding count is E0322. A duplicate binding name in one pattern is E0315.
+- Guard reachability is a deliberate limit: the checker does not evaluate
+  guard conditions, so a guarded arm never makes a later arm unreachable on
+  its own (a guarded arm followed by an identical unguarded arm is allowed).
+  An arm whose reachability depends on a guard failing is not reported.
 - All arms must have the same type (error E0301 when one arm returns a
   `String` and another returns an `Int`). `match` arms are single
   expressions; use a function call for a longer body.
+- At runtime, if no arm matches (for example an unchecked IR match with no
+  arms), the program stops with `panic: no match arm matched` on both C and
+  Wasm. Exhaustively checked source matches always reach an unguarded arm.
 - The scrutinee must have a known enum type. If the type comes from a
   function with an inferred return type, annotate the variable or declare
   the return type of the function.

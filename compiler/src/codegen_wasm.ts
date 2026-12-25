@@ -18,7 +18,7 @@
 // See docs/spec/04-memory.md.
 
 import { err } from "./diagnostics.ts";
-import type { IrBlock, IrExpr, IrFunction, IrModule, IrStmt, IrType } from "./ir.ts";
+import type { IrBlock, IrExpr, IrFunction, IrMatchArm, IrModule, IrPattern, IrStmt, IrType } from "./ir.ts";
 import { exprType, isFnType, listElemType, isMapType, isSetType, mapTypeParts, setElemType, keyKindOf, parseFnType } from "./ir.ts";
 import { WEB_CALLBACK_OPS, WEB_FUNCTION_ORDER, WEB_FUNCTIONS, webImportName } from "./web.ts";
 
@@ -2565,15 +2565,21 @@ function rejectUnsupported(mod: IrModule): void {
         ensure(e.type, e.pos);
         checkExpr(e.expr);
         return;
-      case "match":
+      case "match": {
         ensure(e.scrutineeType, e.pos);
         ensure(e.type, e.pos);
+        const checkPattern = (p: IrPattern): void => {
+          ensure(p.type, e.pos);
+          if (p.kind === "variant") for (const f of p.fields) checkPattern(f);
+        };
         checkExpr(e.scrutinee);
         for (const arm of e.arms) {
-          for (const b of arm.bindings) ensure(b.type, e.pos);
+          checkPattern(arm.pattern);
+          if (arm.guard) checkExpr(arm.guard);
           checkExpr(arm.body);
         }
         return;
+      }
       case "list":
         ensure(e.type, e.pos);
         ensure(e.elemType, e.pos);
@@ -3324,6 +3330,79 @@ class WasmFunction {
     throw new Error(`internal error: Wasm binary operator ${op} on ${t}`);
   }
 
+  private emitWasmArmBody(arm: IrMatchArm, res: number | null): void {
+    const bodyType = exprType(arm.body);
+    this.expr(arm.body);
+    if (res === null) {
+      if (bodyType !== "Unit") {
+        if (this.isHeap(bodyType)) this.dropTop(bodyType);
+        else this.op(0x1a);
+      }
+    } else {
+      this.setLocal(res);
+    }
+  }
+
+  private wasmFieldAddr(ptr: number, k: number): void {
+    this.getLocal(ptr);
+    const off = SLOT * (1 + k);
+    if (off !== 0) {
+      this.i32(off);
+      this.op(0x6a);
+    }
+  }
+
+  private wasmPatternTest(p: IrPattern, ptr: number): void {
+    if (p.kind === "wildcard" || p.kind === "binding") {
+      this.i32(1);
+      return;
+    }
+    this.getLocal(ptr);
+    this.w.load32(0);
+    this.i32(p.variantIndex);
+    this.op(0x46);
+    this.ifResult(I32);
+    let first = true;
+    p.fields.forEach((field, k) => {
+      if (field.kind !== "variant") return;
+      const child = this.declareTemp(field.type);
+      this.wasmFieldAddr(ptr, k);
+      this.w.load32(0);
+      this.setLocal(child);
+      this.wasmPatternTest(field, child);
+      if (!first) this.op(0x71);
+      first = false;
+    });
+    if (first) this.i32(1);
+    this.elseOp();
+    this.i32(0);
+    this.end();
+  }
+
+  private wasmBindPattern(p: IrPattern, ptr: number): void {
+    if (p.kind !== "variant") return;
+    p.fields.forEach((field, k) => {
+      if (field.kind === "wildcard") return;
+      if (field.kind === "binding") {
+        this.wasmFieldAddr(ptr, k);
+        if (this.isHeap(field.type)) {
+          this.w.load32(0);
+          this.cloneTop(field.type);
+        } else {
+          this.emitLoadAt(field.type);
+        }
+        const idx = this.bindVar(field.name, field.type);
+        this.setLocal(idx);
+        return;
+      }
+      const child = this.declareTemp(field.type);
+      this.wasmFieldAddr(ptr, k);
+      this.w.load32(0);
+      this.setLocal(child);
+      this.wasmBindPattern(field, child);
+    });
+  }
+
   match(e: Extract<IrExpr, { kind: "match" }>): void {
     this.expr(e.scrutinee);
     const scrut = this.declareTemp(e.scrutineeType);
@@ -3332,54 +3411,35 @@ class WasmFunction {
     if (e.type !== "Unit") {
       res = this.declareTemp(e.type);
     }
-    this.op(0x02, 0x40); // result block
+    this.blockVoid();
     for (const arm of e.arms) {
-      this.getLocal(scrut);
-      this.w.load32(0);
-      this.op(0x41);
-      this.w.sleb(BigInt(arm.variantIndex), 32);
-      this.op(0x46);
+      this.wasmPatternTest(arm.pattern, scrut);
+      const matches = this.declareTemp("Bool");
+      this.setLocal(matches);
+      this.getLocal(matches);
       this.ifVoid();
       this.pushScope();
-      for (let k = 0; k < arm.bindings.length; k++) {
-        const b = arm.bindings[k]!;
-        if (b.name === "_") continue;
-        this.getLocal(scrut);
-        const off = SLOT * (1 + k);
-        if (this.isHeap(b.type)) {
-          this.w.load32(off);
-          this.cloneTop(b.type);
-        } else {
-          if (off !== 0) {
-            this.op(0x41);
-            this.w.sleb(BigInt(off), 32);
-            this.op(0x6a);
-          }
-          this.emitLoadAt(b.type);
-        }
-        const idx = this.bindVar(b.name, b.type);
-        this.setLocal(idx);
-      }
-      const bodyType = exprType(arm.body);
-      this.expr(arm.body);
-      if (res === null) {
-        if (bodyType !== "Unit") {
-          if (this.isHeap(bodyType)) this.dropTop(bodyType);
-          else this.op(0x1a);
-        }
+      this.wasmBindPattern(arm.pattern, scrut);
+      if (arm.guard) {
+        this.expr(arm.guard);
+        this.ifVoid();
+        this.emitWasmArmBody(arm, res);
+        this.releaseScope();
+        this.br(2);
+        this.end();
         this.releaseScope();
         this.popScope();
-        this.op(0x0c);
-        this.w.uleb(1);
       } else {
-        this.setLocal(res);
+        this.emitWasmArmBody(arm, res);
         this.releaseScope();
         this.popScope();
-        this.op(0x0c);
-        this.w.uleb(1);
+        this.br(1);
       }
       this.end();
     }
+    this.i32(this.ctx.literalPtr("no match arm matched"));
+    this.callImport("panic");
+    this.op(0x00);
     this.end();
     this.getLocal(scrut);
     this.dropTop(e.scrutineeType);
@@ -6153,15 +6213,23 @@ export function generateWasm(mod: IrModule, options: WasmOptions = {}): Uint8Arr
         visitType(e.type);
         scanExpr(e.expr);
         return;
-      case "match":
+      case "match": {
         visitType(e.scrutineeType);
         visitType(e.type);
+        const scanPattern = (p: IrPattern): void => {
+          visitType(p.type);
+          if (p.kind === "variant") for (const f of p.fields) scanPattern(f);
+        };
+        usesPanic = true;
+        addLiteral("no match arm matched");
         scanExpr(e.scrutinee);
         for (const arm of e.arms) {
-          for (const b of arm.bindings) visitType(b.type);
+          scanPattern(arm.pattern);
+          if (arm.guard) scanExpr(arm.guard);
           scanExpr(arm.body);
         }
         return;
+      }
       case "list":
         visitType(e.type);
         visitType(e.elemType);

@@ -184,7 +184,7 @@ test("v0.82.0 committed WebM and MP4 clips carry real Opus audio and the pure No
 test("v0.82.0 harness and check_site guard MP4 audio, phone width and honest limits", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.82.0"',
+    'version: "0.83.0"',
     "async function sitePhoneTest(browser, base)",
     "report.phoneWidth = await sitePhoneTest(browser, base)",
     'report.phoneWidth.status === "PASS"',
@@ -206,7 +206,7 @@ test("v0.82.0 harness and check_site guard MP4 audio, phone width and honest lim
   const site = read("scripts/check_site.mjs");
   for (const needle of [
     'const SITE_RELEASE = "0.82.0";',
-    'compiler version must be 0.82.0',
+    'compiler version must be 0.83.0',
     '"st-format", "st-audio"',
     "studio format and sound selectors are missing or do not default to WebM with sound on",
     "studio page does not load studio-sound.js for the scene soundtrack",
@@ -265,15 +265,15 @@ test("v0.82.0 spec, decisions, docs, built data and version are wired", () => {
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)") && read("PROGRESS.md").includes('v0.80.0 is "studio with sound and MP4"'), "PROGRESS records v0.82.0");
   assert.ok(read("TASKS.md").includes("## Release v0.80.0 Studio with sound and MP4 (2026-12-25)"), "TASKS records v0.82.0");
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.82.0"') && built.includes('"entryCount": 34'), "built data is 0.82.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.83.0"') && built.includes('"entryCount": 34'), "built data is 0.83.0 with 34 entries");
   assert.ok(built.includes("113,341") || built.includes("113341"), "built data lists the rebuilt orbit wasm size");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.82.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.82.0") && read("scripts/install.ps1").includes("0.82.0"));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.83.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.83.0") && read("scripts/install.ps1").includes("0.83.0"));
   for (const page of ["docs/index.html", "docs/studio.html", "docs/studio-gallery.html", "docs/start.html"])
     assert.ok(read(page).includes("0.82.0"), page + " is at 0.82.0");
-  assert.equal(gallery().version, "0.82.0");
+  assert.equal(gallery().version, "0.83.0");
   assert.ok(read("docs/studio-gallery.html").includes("Download MP4") && read("docs/studio-gallery.html").includes("not H.264 or AAC"), "gallery page shows MP4 downloads and honest codec limits");
   assert.ok(read("docs/studio.html").includes("studio-sound.js") && read("docs/studio.html").includes("st-format"), "studio page embeds the new recorder controls");
 });

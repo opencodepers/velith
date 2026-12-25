@@ -13,6 +13,7 @@ import type {
   IntLit,
   MatchArm,
   Param,
+  Pattern,
   Program,
   Stmt,
   TypeExpr,
@@ -118,6 +119,10 @@ export interface CheckResult {
   callTypeArgs: Map<Expr, Type[]>;
   /** Local variables that must live in a shared heap cell for mutable closures. */
   boxedLocals: Map<FnSig, Set<string>>;
+  /** Resolved type of each match pattern binding node. */
+  patternBindings: Map<Pattern, Type>;
+  /** Resolved enum name of each variant pattern node. */
+  patternEnums: Map<Pattern, string>;
 }
 
 export interface Binding {
@@ -150,6 +155,17 @@ type Constraint =
 interface FnContext {
   sig: FnSig;
   loopDepth: number;
+}
+
+type MatchPat =
+  | { kind: "wild"; pos: Pos }
+  | { kind: "variant"; enumName: string; variantIndex: number; variantName: string; fields: MatchPat[]; pos: Pos };
+
+function formatMatchPat(p: MatchPat, nested = false): string {
+  if (p.kind === "wild") return "_";
+  const base = `${p.enumName}::${p.variantName}`;
+  if (p.fields.length === 0 || (!nested && p.fields.every((f) => f.kind === "wild"))) return base;
+  return `${base}(${p.fields.map((f) => formatMatchPat(f, true)).join(", ")})`;
 }
 
 export const BUILTINS = new Set([
@@ -208,6 +224,8 @@ class Checker {
   private pendingKeyChecks: { t: Type; pos: Pos; owner: "Map" | "Set" }[] = [];
   private lambdaCount = 0;
   private ctx: FnContext | null = null;
+  private patternBindings = new Map<Pattern, Type>();
+  private patternEnums = new Map<Pattern, string>();
 
   private allowNoMain: boolean;
 
@@ -382,6 +400,8 @@ class Checker {
       builtinValues: this.builtinValues,
       fieldCalls: this.fieldCalls,
       methods: this.methods,
+      patternBindings: this.patternBindings,
+      patternEnums: this.patternEnums,
     };
   }
 
@@ -1491,22 +1511,195 @@ class Checker {
     if (s.kind !== "Enum") {
       throw err("E0322", `\`match\` needs an enum value, found \`${typeToString(s)}\``, e.scrutinee.pos, 1, "match works on enum values only");
     }
-    const info = this.specializeEnum(s);
     if (e.arms.length === 0) {
       throw err("E0322", "`match` needs at least one arm", e.pos, 5);
     }
-    const seen = new Set<string>();
+    const previous: MatchPat[][] = [];
     const result = freshVar();
     for (const arm of e.arms) {
-      this.checkArm(arm, s.name, info, seen, result);
+      const seen = new Set<string>();
+      const bindings: { pattern: Extract<Pattern, { kind: "binding" }>; type: Type }[] = [];
+      const npat = this.checkMatchPattern(arm.pattern, s, bindings, seen);
+      if (!this.matchUseful(previous, [npat], [s])) {
+        const top = npat.kind === "variant" ? npat : null;
+        const fullyCovered = top !== null && previous.some((row) => {
+          const first = row[0];
+          if (first && first.kind === "variant" && first.enumName === top.enumName && first.variantName === top.variantName && first.fields.every((f) => f.kind === "wild")) return true;
+          return false;
+        });
+        if (top && fullyCovered) {
+          throw err("E0322", `variant \`${top.enumName}::${top.variantName}\` is already covered by an earlier arm`, top.pos, top.enumName.length);
+        }
+        const hasWild = previous.some((row) => row[0]?.kind === "wild");
+        if (hasWild) {
+          throw err("E0322", "arm is unreachable: an earlier `_` arm already covers every value", arm.pattern.pos, 1, "remove this arm or change the earlier `_` arm");
+        }
+        throw err("E0322", `arm is unreachable: pattern \`${formatMatchPat(npat)}\` is already covered by earlier arms`, arm.pattern.pos, 1, "remove this arm or change an earlier pattern or guard");
+      }
+      this.scopes.push(new Map());
+      for (const b of bindings) this.bind(b.pattern.name.name, { type: b.type, mutable: false });
+      if (arm.guard) {
+        const gt = this.checkExpr(arm.guard);
+        this.unify(BOOL, gt, arm.guard.pos, "a match guard must be `Bool`");
+      }
+      const bt = this.checkExpr(arm.body, resolve(result).kind === "Var" ? undefined : result);
+      this.scopes.pop();
+      this.unify(result, bt, arm.body.pos, "all arms of a `match` must have the same type");
+      if (!arm.guard) previous.push([npat]);
     }
-    const missing = info.variants.filter((v) => !seen.has(v.name));
-    if (missing.length > 0) {
-      const display = typeToString(s);
-      const list = missing.map((v) => `\`${display}::${v.name}\``).join(", ");
-      throw err("E0322", `\`match\` does not cover ${list}`, e.pos, 5, `add ${missing.length === 1 ? "an arm" : "arms"} for ${list}`);
+    const missing = this.findMissing(previous, [s]);
+    if (missing && missing.length > 0) {
+      const witness = formatMatchPat(missing[0]!);
+      throw err("E0322", `\`match\` does not cover \`${witness}\``, e.pos, 5, `add an arm for \`${witness}\``);
     }
     return result;
+  }
+
+  private checkMatchPattern(
+    pattern: Pattern,
+    expected: Type,
+    bindings: { pattern: Extract<Pattern, { kind: "binding" }>; type: Type }[],
+    seen: Set<string>,
+  ): MatchPat {
+    if (pattern.kind === "wildcard") return { kind: "wild", pos: pattern.pos };
+    if (pattern.kind === "binding") {
+      const name = pattern.name.name;
+      const type = resolve(expected);
+      this.checkNoBuiltinName(name, pattern.name.pos, "a binding name");
+      if (seen.has(name)) {
+        throw err("E0315", `binding \`${name}\` is given more than once`, pattern.name.pos, name.length, "give each binding a different name");
+      }
+      seen.add(name);
+      this.patternBindings.set(pattern, type);
+      bindings.push({ pattern, type });
+      return { kind: "wild", pos: pattern.pos };
+    }
+    const exp = resolve(expected);
+    if (exp.kind !== "Enum") {
+      if (exp.kind === "Var") {
+        throw err("E0322", `cannot match pattern \`${pattern.variant.name}\` on a value whose type is not known yet`, pattern.pos, 1, "add a type annotation so the payload type is known");
+      }
+      throw err("E0322", `pattern \`${pattern.variant.name}\` needs an enum value, found \`${typeToString(exp)}\``, pattern.pos, 1, "match nested patterns against enum payloads only");
+    }
+    const enumName = exp.name;
+    const info = this.specializeEnum(exp);
+    if (pattern.enumName) {
+      const declared = pattern.enumName.name;
+      if (declared !== enumName) {
+        const k = this.typeNames.get(declared);
+        if (k === undefined) {
+          throw err("E0322", `cannot find enum \`${declared}\``, pattern.enumName.pos, declared.length);
+        }
+        throw err("E0322", `pattern \`${declared}::${pattern.variant.name}\` does not match an enum of type \`${enumName}\``, pattern.pos, declared.length, `use \`${enumName}::...\` here`);
+      }
+    }
+    const variantIndex = info.variants.findIndex((x) => x.name === pattern.variant.name);
+    if (variantIndex < 0) {
+      throw err("E0322", `enum \`${enumName}\` has no variant \`${pattern.variant.name}\``, pattern.variant.pos, pattern.variant.name.length, `variants of \`${enumName}\`: ${this.variantNames(enumName)}`);
+    }
+    const v = info.variants[variantIndex]!;
+    if (pattern.fields.length !== v.fields.length) {
+      const n = v.fields.length;
+      throw err(
+        "E0322",
+        `pattern \`${enumName}::${v.name}\` needs ${n} ${n === 1 ? "binding" : "bindings"}, but ${pattern.fields.length} ${pattern.fields.length === 1 ? "was" : "were"} given`,
+        pattern.pos,
+        enumName.length,
+        n === 0 ? `write \`${enumName}::${v.name}\` without parentheses` : `write \`${enumName}::${v.name}(${v.fields.map((_, k) => `x${k + 1}`).join(", ")})\``,
+      );
+    }
+    this.patternEnums.set(pattern, enumName);
+    const fields = pattern.fields.map((f, k) => this.checkMatchPattern(f, v.fields[k]!, bindings, seen));
+    return { kind: "variant", enumName, variantIndex, variantName: v.name, fields, pos: pattern.pos };
+  }
+
+  private specializeMatchRows(rows: MatchPat[][], enumName: string, variantName: string, arity: number): MatchPat[][] {
+    const out: MatchPat[][] = [];
+    for (const row of rows) {
+      const head = row[0];
+      if (!head) continue;
+      if (head.kind === "wild") {
+        out.push([...Array.from({ length: arity }, () => ({ kind: "wild" as const, pos: head.pos })), ...row.slice(1)]);
+      } else if (head.enumName === enumName && head.variantName === variantName) {
+        out.push([...head.fields, ...row.slice(1)]);
+      }
+    }
+    return out;
+  }
+
+  private matchUseful(rows: MatchPat[][], vec: MatchPat[], types: Type[]): boolean {
+    if (rows.length === 0) return true;
+    if (vec.length === 0) return false;
+    const q = vec[0]!;
+    const qs = vec.slice(1);
+    const t = resolve(types[0]!);
+    const ts = types.slice(1);
+    if (q.kind === "variant") {
+      const exp = t;
+      if (exp.kind !== "Enum") throw new Error("internal error: match usefulness on a non-enum pattern");
+      const info = this.specializeEnum(exp);
+      const v = info.variants.find((x) => x.name === q.variantName);
+      if (!v) throw new Error(`internal error: unknown variant ${q.variantName}`);
+      const spec = this.specializeMatchRows(rows, q.enumName, q.variantName, v.fields.length);
+      return this.matchUseful(spec, [...q.fields, ...qs], [...v.fields, ...ts]);
+    }
+    if (t.kind !== "Enum") {
+      const def = rows.filter((r) => r[0]?.kind === "wild").map((r) => r.slice(1));
+      return this.matchUseful(def, qs, ts);
+    }
+    const info = this.specializeEnum(t);
+    const present = new Set<string>();
+    for (const row of rows) {
+      const head = row[0];
+      if (head?.kind === "variant") present.add(head.variantName);
+    }
+    if (present.size < info.variants.length) {
+      const def = rows.filter((r) => r[0]?.kind === "wild").map((r) => r.slice(1));
+      return this.matchUseful(def, qs, ts);
+    }
+    for (const v of info.variants) {
+      const spec = this.specializeMatchRows(rows, t.name, v.name, v.fields.length);
+      const wildVec: MatchPat[] = v.fields.map((_, k) => ({ kind: "wild", pos: rows[0]?.[0]?.pos ?? { file: "<internal>", line: 0, col: 0, offset: 0 } }));
+      if (this.matchUseful(spec, [...wildVec, ...qs], [...v.fields, ...ts])) return true;
+    }
+    return false;
+  }
+
+  private findMissing(rows: MatchPat[][], types: Type[]): MatchPat[] | null {
+    if (rows.length === 0) {
+      const pos: Pos = { file: "<internal>", line: 0, col: 0, offset: 0 };
+      return types.map(() => ({ kind: "wild", pos }));
+    }
+    if (types.length === 0) return null;
+    const t = resolve(types[0]!);
+    const ts = types.slice(1);
+    if (rows.every((r) => r[0]?.kind === "wild")) {
+      const def = rows.map((r) => r.slice(1));
+      const sub = this.findMissing(def, ts);
+      if (!sub) return null;
+      const pos: Pos = rows[0]?.[0]?.pos ?? { file: "<internal>", line: 0, col: 0, offset: 0 };
+      return [{ kind: "wild", pos }, ...sub];
+    }
+    if (t.kind === "Enum") {
+      const info = this.specializeEnum(t);
+      for (let vi = 0; vi < info.variants.length; vi++) {
+        const v = info.variants[vi]!;
+        const spec = this.specializeMatchRows(rows, t.name, v.name, v.fields.length);
+        const sub = this.findMissing(spec, [...v.fields, ...ts]);
+        if (!sub) continue;
+        const pos = rows[0]?.[0]?.pos ?? { file: "<internal>", line: 0, col: 0, offset: 0 };
+        return [
+          { kind: "variant", enumName: t.name, variantIndex: vi, variantName: v.name, fields: sub.slice(0, v.fields.length), pos },
+          ...sub.slice(v.fields.length),
+        ];
+      }
+      return null;
+    }
+    const def = rows.filter((r) => r[0]?.kind === "wild").map((r) => r.slice(1));
+    const sub = this.findMissing(def, ts);
+    if (!sub) return null;
+    const pos: Pos = rows[0]?.[0]?.pos ?? { file: "<internal>", line: 0, col: 0, offset: 0 };
+    return [{ kind: "wild", pos }, ...sub];
   }
 
   private checkTry(e: Extract<Expr, { kind: "try" }>): Type {
@@ -1538,54 +1731,6 @@ class Checker {
       this.unify(ret.args[1]!, operand.args[1]!, e.pos, `\`?\` returns the error from \`${opDisplay}\`; the error type must match the return type \`${typeToString(ret)}\``, 1);
     }
     return resolve(operand.args[0] ?? freshVar());
-  }
-
-  private checkArm(
-    arm: MatchArm,
-    enumName: string,
-    info: EnumInfo,
-    seen: Set<string>,
-    result: Type,
-  ): void {
-    const p = arm.pattern;
-    if (p.enumName.name !== enumName) {
-      const k = this.typeNames.get(p.enumName.name);
-      if (k === undefined) {
-        throw err("E0322", `cannot find enum \`${p.enumName.name}\``, p.enumName.pos, p.enumName.name.length);
-      }
-      throw err("E0322", `pattern \`${p.enumName.name}::${p.variant.name}\` does not match an enum of type \`${enumName}\``, p.pos, p.enumName.name.length, `use \`${enumName}::...\` here`);
-    }
-    const v = info.variants.find((x) => x.name === p.variant.name);
-    if (!v) {
-      throw err("E0322", `enum \`${enumName}\` has no variant \`${p.variant.name}\``, p.variant.pos, p.variant.name.length, `variants of \`${enumName}\`: ${this.variantNames(enumName)}`);
-    }
-    if (seen.has(v.name)) {
-      throw err("E0322", `variant \`${enumName}::${v.name}\` is already covered by an earlier arm`, p.pos, enumName.length);
-    }
-    seen.add(v.name);
-    if (p.bindings.length !== v.fields.length) {
-      const n = v.fields.length;
-      throw err(
-        "E0322",
-        `pattern \`${enumName}::${v.name}\` needs ${n} ${n === 1 ? "binding" : "bindings"}, but ${p.bindings.length} ${p.bindings.length === 1 ? "was" : "were"} given`,
-        p.pos,
-        enumName.length,
-        n === 0 ? `write \`${enumName}::${v.name}\` without parentheses` : `write \`${enumName}::${v.name}(${v.fields.map((_, k) => `x${k + 1}`).join(", ")})\``,
-      );
-    }
-    this.scopes.push(new Map());
-    for (let k = 0; k < p.bindings.length; k++) {
-      const b = p.bindings[k]!;
-      if (b.name === "_") continue;
-      this.checkNoBuiltinName(b.name, b.pos, "a binding name");
-      if (p.bindings.slice(0, k).some((x) => x.name === b.name)) {
-        throw err("E0315", `binding \`${b.name}\` is given more than once`, b.pos, b.name.length, "give each binding a different name");
-      }
-      this.bind(b.name, { type: v.fields[k]!, mutable: false });
-    }
-    const bt = this.checkExpr(arm.body, resolve(result).kind === "Var" ? undefined : result);
-    this.scopes.pop();
-    this.unify(result, bt, arm.body.pos, "all arms of a `match` must have the same type");
   }
 
   private checkList(e: Extract<Expr, { kind: "list" }>, expected: Type | undefined): Type {

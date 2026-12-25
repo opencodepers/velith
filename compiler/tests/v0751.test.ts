@@ -151,28 +151,28 @@ test("v0.82.0 spec, decisions, docs, version and built data are wired", () => {
   assert.ok(read("README.md").includes("## What works today (v0.82.0)"));
   const built = read("docs/built-data.js");
   assert.ok(
-    built.includes('"version": "0.82.0"') && built.includes('"entryCount": 34'),
+    built.includes('"version": "0.83.0"') && built.includes('"entryCount": 34'),
     "built data is 0.82.0 with 34 entries",
   );
   assert.ok(
     built.includes("6-float preallocated vertices") &&
       built.includes("0.60 point-size scale"),
   );
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
   assert.ok(
-    read("editors/vscode/package.json").includes('"version": "0.82.0"'),
+    read("editors/vscode/package.json").includes('"version": "0.83.0"'),
   );
   assert.ok(
-    read("scripts/install.sh").includes("0.82.0") &&
-      read("scripts/install.ps1").includes("0.82.0"),
+    read("scripts/install.sh").includes("0.83.0") &&
+      read("scripts/install.ps1").includes("0.83.0"),
   );
   assert.ok(
-    read("scripts/check_site.mjs").includes("compiler version must be 0.82.0"),
+    read("scripts/check_site.mjs").includes("compiler version must be 0.83.0"),
   );
   const harness = read("tools/webgl-check.mjs");
   assert.ok(
-    harness.includes('version: "0.82.0"') &&
+    harness.includes('version: "0.83.0"') &&
       harness.includes("0.9x CSS") &&
       harness.includes("60% of scene capacity") &&
       harness.includes("at least 50 fps"),

@@ -215,7 +215,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   );
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.82.0"',
+    'version: "0.83.0"',
     "async function fpsGuard",
     "real rAF average holds at least 50 fps",
     "avgMs <= 20.0",
@@ -345,8 +345,8 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   // Built data entry for tide, index and spec wiring.
   const built = read("docs/built-data.js");
   assert.ok(
-    (built.includes('"version": "0.82.0"') ||
-      built.includes('"version":"0.82.0"')) &&
+    (built.includes('"version": "0.83.0"') ||
+      built.includes('"version":"0.83.0"')) &&
       built.includes('"entryCount": 34'),
     "built data is 0.82.0 with 34 entries",
   );
@@ -394,7 +394,7 @@ test("v0.82.0 motion fix, tide demo, proof data, docs and release wiring are pre
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
     assert.ok(read(page).includes("v0.82.0"), page + " mentions v0.82.0");
   }
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.82.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.82.0"'));
-  assert.ok(read("scripts/check_site.mjs").includes('version === "0.82.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.83.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.83.0"'));
+  assert.ok(read("scripts/check_site.mjs").includes('version === "0.83.0"'));
 });

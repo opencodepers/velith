@@ -524,9 +524,15 @@ function checkTreeModelBridge(loaded: LoadedProject, proof: ProofInfo): void {
     if (!m || !astIdent(m.scrutinee, param) || m.arms.length !== 2) {
       treeBridgeFail(proof, `fn ${name} does not have one match over ${param} with exactly two arms`, `return match ${param} { Tree::Leaf => ..., Tree::Node(...) => ... }`, fn.pos);
     }
-    const leafArm = m.arms.find((a: any) => a.pattern.enumName.name === "Tree" && a.pattern.variant.name === "Leaf");
-    const nodeArm = m.arms.find((a: any) => a.pattern.enumName.name === "Tree" && a.pattern.variant.name === "Node");
-    if (!leafArm || !nodeArm || leafArm.pattern.bindings.length !== 0 || nodeArm.pattern.bindings.length !== 3) {
+    if (m.arms.some((a: any) => a.guard)) {
+      treeBridgeFail(proof, `fn ${name} must not use match guards in the Tree bridge`, "unguarded Tree::Leaf and Tree::Node arms", fn.pos);
+    }
+    const isTreePattern = (a: any, variant: string): boolean => a.pattern.kind === "variant" && a.pattern.enumName?.name === "Tree" && a.pattern.variant.name === variant;
+    const leafArm = m.arms.find((a: any) => isTreePattern(a, "Leaf"));
+    const nodeArm = m.arms.find((a: any) => isTreePattern(a, "Node"));
+    const leafFields = leafArm && leafArm.pattern.kind === "variant" ? leafArm.pattern.fields : [];
+    const nodeFields = nodeArm && nodeArm.pattern.kind === "variant" ? nodeArm.pattern.fields : [];
+    if (!leafArm || !nodeArm || leafFields.length !== 0 || nodeFields.length !== 3 || nodeFields.some((f: any) => f.kind !== "binding" && f.kind !== "wildcard")) {
       treeBridgeFail(proof, `fn ${name} arms do not match Tree::Leaf and Tree::Node with three bindings`, "Tree::Leaf with 0 bindings and Tree::Node with 3 bindings", fn.pos);
     }
     const leafBodyOk = name === "tmirror"
@@ -535,7 +541,7 @@ function checkTreeModelBridge(loaded: LoadedProject, proof: ProofInfo): void {
     if (!leafBodyOk) {
       treeBridgeFail(proof, `fn ${name} has the wrong Tree::Leaf arm`, name === "tmirror" ? "Tree::Leaf => Tree::Leaf" : "Tree::Leaf => 0", leafArm.pos);
     }
-    const b = nodeArm.pattern.bindings.map((x: any) => x.name);
+    const b = nodeFields.map((x: any) => (x.kind === "binding" ? x.name.name : undefined));
     if (!b[1] || b[1] === "_" || !b[2] || b[2] === "_") {
       treeBridgeFail(proof, `fn ${name} must bind both children of Tree::Node`, "Tree::Node(label, left, right)", nodeArm.pos);
     }
