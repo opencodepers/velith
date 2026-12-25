@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -39,14 +41,14 @@
       <small>budget app</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="app.html">Tasks app</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="weather.html">Weather</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="todo.html">Todo CLI</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="app.html" data-vc="button" data-variant="quiet">Tasks app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="weather.html" data-vc="button" data-variant="quiet">Weather</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="todo.html" data-vc="button" data-variant="quiet">Todo CLI</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -57,19 +59,19 @@
       <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">5</span></div>
       <nav class="NavList" aria-label="Filter expenses by category"><ul class="ActionListWrap">
         
-<li class="ActionListItem ActionListItem--navActive"><button type="button" class="rail-btn ActionListContent" id="filter-all" data-filter="All" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>All</span></button></li>
+<li class="ActionListItem ActionListItem--navActive"><button type="button" class="rail-btn ActionListContent" id="filter-all" data-filter="All" aria-current="true" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>All</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-food" data-filter="Food" aria-current="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Food</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-food" data-filter="Food" aria-current="false" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Food</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-home" data-filter="Home" aria-current="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Home</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-home" data-filter="Home" aria-current="false" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Home</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-travel" data-filter="Travel" aria-current="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Travel</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-travel" data-filter="Travel" aria-current="false" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Travel</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-other" data-filter="Other" aria-current="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Other</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" id="filter-other" data-filter="Other" aria-current="false" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Other</span></button></li>
 
       </ul></nav>
       <div class="rail-foot">
@@ -89,24 +91,24 @@
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/budget.vel">budget.vel source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
-        <section class="tool-card Box app-card" aria-labelledby="expense-title">
+        <section class="tool-card Box app-card" aria-labelledby="expense-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="expense-title">Expenses</span>
+            <span class="label Label Label--secondary" id="expense-title" data-vc="badge" data-variant="neutral">Expenses</span>
             <span class="meta Text text-small color-fg-muted">Wasm + DOM</span>
           </div>
           <div class="budget-form">
             <div class="budget-fields">
               <div class="budget-field">
                 <label for="expense-label">What</label>
-                <input class="budget-input" id="expense-label" type="text" placeholder="Coffee, rent, ..." autocomplete="off" maxlength="80">
+                <input class="budget-input" id="expense-label" type="text" placeholder="Coffee, rent, ..." autocomplete="off" maxlength="80" data-vc="field">
               </div>
               <div class="budget-field">
                 <label for="expense-amount">Amount</label>
-                <input class="budget-input" id="expense-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="16" aria-describedby="budget-status">
+                <input class="budget-input" id="expense-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" maxlength="16" aria-describedby="budget-status" data-vc="field">
               </div>
               <div class="budget-field">
                 <label for="expense-category">Category</label>
-                <select id="expense-category">
+                <select id="expense-category" data-vc="select">
                   <option value="Food">Food</option>
                   <option value="Home">Home</option>
                   <option value="Travel">Travel</option>
@@ -114,14 +116,14 @@
                 </select>
               </div>
               <div class="budget-field budget-field-btn">
-                <button id="add-expense" class="btn accent Button Button--primary" type="button">Add expense</button>
-                <button id="reset-expenses" class="btn ghost Button Button--secondary" type="button">Reset</button>
+                <button id="add-expense" class="btn accent Button Button--primary" type="button" data-vc="button" data-variant="primary">Add expense</button>
+                <button id="reset-expenses" class="btn ghost Button Button--secondary" type="button" data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </div>
           </div>
           <p id="budget-status" class="label app-meta" aria-live="polite">Loading budget.wasm...</p>
           <div class="budget-summary">
-            <span class="label Label Label--secondary">Total</span>
+            <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Total</span>
             <strong id="budget-total">$0.00</strong>
             <span id="budget-count" class="budget-count">No expenses yet</span>
           </div>
@@ -130,9 +132,9 @@
           <p class="app-hint">Expenses are stored in this browser's storage under <code>velith-budget-expenses-v1</code>. Add an expense, filter with the rail, delete a row, or use Reset to clear them. The list and totals redraw after each change.</p>
         </section>
 
-        <aside class="tool-card Box app-side" aria-labelledby="how-title">
+        <aside class="tool-card Box app-side" aria-labelledby="how-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="how-title">Totals by category</span>
+            <span class="label Label Label--secondary" id="how-title" data-vc="badge" data-variant="neutral">Totals by category</span>
             <span class="meta Text text-small color-fg-muted">Browser storage</span>
           </div>
           <ul class="budget-cats">

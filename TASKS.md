@@ -37,7 +37,15 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Images and canvas: every img alt; every canvas marked; home `#hero-canvas` explicit `aria-hidden="true"`; 390 px poster path leaves h1, buttons, nav and main outside `aria-hidden`; no sideways scroll.
 - [x] Accent contrast computed (Hot Pink `#FF5C9A` on Void 6.88:1, Graphite 6.07:1, Dark Steel 4.77:1; dark/light focus ring 17.93/17.15:1) and guarded; reduced motion hides the hero canvas, stops Lenis, disables animations and jumps scroll on home and inner pages.
 - [x] Spec 45 + mirror section 45.11 table with area, checks and results; CHANGELOG, PROGRESS, DECISIONS D-0172 and `check_site` guards; `check_site` 8,312 checks green and `check_demos` 1,469 assertions green.
-- [ ] Hardware-GPU DPR 1, real-phone and screen-reader software checks (not available in this environment); remaining Phase 6 items: shared primitives and design tokens, 50 components and 3 design systems.
+- [ ] Hardware-GPU DPR 1, real-phone and screen-reader software checks (not available in this environment); remaining Phase 6 items: 50 components and 3 design systems, product-wide accessibility beyond this site slice.
+
+## Tokens, shared components and Phase 6 slice 2 (2026-12-25, docs site on v0.80.0)
+
+- [x] One token source `docs/tokens.css`: 58 tokens (17 colour, 10 type, 15 space, 4 radius, 5 focus ring, 7 motion); `home.css` and `style.css` keep aliases only; all 56 HTML pages load `tokens.css` then `components.css` before page CSS; design-system token table shows 58/58 live values and where each token is used.
+- [x] Shared components `docs/components.css`: button (primary, secondary, quiet), field, select, toggle, badge and card; one `data-vc` + `data-variant` markup pattern on 504 buttons (47 primary, 148 secondary, 309 quiet), 38 fields, 9 selects, 18 toggles, 238 badges and 217 cards on site pages, plus tagged JS-created buttons and a 12-instance design-system showcase; focus, hover, disabled, pressed, invalid and reduced-motion states.
+- [x] `check_site` guards: token source/load order, hard-coded token-covered colours or spacing (0 violations), unused design-system tokens (0), missing token rows, component selectors/states, untagged static controls (0). `check_site` 8,449 checks green; `check_demos` 1,469 assertions green.
+- [x] Look preserved: home computed-style diff at 1440 px against the pre-change live site is 0 for checked controls; inner pages start, sheets, built, design-system, crypto and wordfreq show 0 differences; spec 45.12 + mirror, CHANGELOG, PROGRESS and DECISIONS D-0173 updated.
+- [ ] Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader still wait on 25tonsna; remaining Phase 6 items: 50 components and 3 design systems, product-wide accessibility beyond the site slice.
 
 ## Hero glass, caustics and in-scene haze (2026-12-25, docs site on v0.79.0)
 

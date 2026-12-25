@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -39,14 +41,14 @@
       <small>serve</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https-server.html">HTTPS server</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html" data-vc="button" data-variant="primary">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html" data-vc="button" data-variant="quiet">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https-server.html" data-vc="button" data-variant="quiet">HTTPS server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html" data-vc="button" data-variant="quiet">WebSockets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -110,9 +112,9 @@
       <p class="lead">Velith can now serve a local folder as a real website with one command. <code>velith serve [dir]</code> returns files with the right Content-Type, ETag, Last-Modified, conditional 304, HEAD, single byte ranges and optional gzip. Add <code>--tls</code> and it makes a local certificate with the same code path as <code>velith cert</code>, prints the leaf SHA-256 and the exact <code>--cacert</code> command. The HTTP and HTTPS servers in <code>std/http</code> also handle several requests on one connection now, with keep-alive on by default.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/serve.ts">compiler/src/serve.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/cert.ts">compiler/src/cert.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_serve.mjs">scripts/test_serve.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/transcript.txt">examples/serve-site/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/serve-site/index.html">examples/serve-site/index.html</a></p>
 
-      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="overview-title">What works in v0.75.0</span>
+          <span class="label Label Label--secondary" id="overview-title" data-vc="badge" data-variant="neutral">What works in v0.75.0</span>
           <span class="meta Text text-small color-fg-muted">local static server + keep-alive</span>
         </div>
         <ul class="app-notes">
@@ -123,9 +125,9 @@
         </ul>
       </section>
 
-      <section class="tool-card Box" id="commands" aria-labelledby="commands-title">
+      <section class="tool-card Box" id="commands" aria-labelledby="commands-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="commands-title">Serve the example in three commands</span>
+          <span class="label Label Label--secondary" id="commands-title" data-vc="badge" data-variant="neutral">Serve the example in three commands</span>
           <span class="meta Text text-small color-fg-muted">from the repository root</span>
         </div>
         <div class="code-block"><code>cd examples/serve-site
@@ -138,9 +140,9 @@ curl --cacert .velith/cert.pem https://localhost:8443/</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="flags" aria-labelledby="flags-title">
+      <section class="tool-card Box" id="flags" aria-labelledby="flags-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="flags-title">Flags</span>
+          <span class="label Label Label--secondary" id="flags-title" data-vc="badge" data-variant="neutral">Flags</span>
           <span class="meta Text text-small color-fg-muted">all optional</span>
         </div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="velith serve flags">
@@ -165,9 +167,9 @@ curl --cacert .velith/cert.pem https://localhost:8443/</code></div>
         <p class="app-hint">Unknown flags and bad values fail with a clear diagnostic. <code>--wasm</code> / <code>--target wasm</code> fail with <code>E0401</code>: <code>velith serve</code> needs native sockets.</p>
       </section>
 
-      <section class="tool-card Box" id="keepalive" aria-labelledby="keepalive-title">
+      <section class="tool-card Box" id="keepalive" aria-labelledby="keepalive-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="keepalive-title">What keep-alive changed</span>
+          <span class="label Label Label--secondary" id="keepalive-title" data-vc="badge" data-variant="neutral">What keep-alive changed</span>
           <span class="meta Text text-small color-fg-muted">std/http plain + HTTPS</span>
         </div>
         <ul class="app-notes">
@@ -180,9 +182,9 @@ curl --cacert .velith/cert.pem https://localhost:8443/</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="paths" aria-labelledby="paths-title">
+      <section class="tool-card Box" id="paths" aria-labelledby="paths-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="paths-title">Path safety rules</span>
+          <span class="label Label Label--secondary" id="paths-title" data-vc="badge" data-variant="neutral">Path safety rules</span>
           <span class="meta Text text-small color-fg-muted">refuse before reading</span>
         </div>
         <ul class="app-notes">
@@ -194,9 +196,9 @@ curl --cacert .velith/cert.pem https://localhost:8443/</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="responses" aria-labelledby="responses-title">
+      <section class="tool-card Box" id="responses" aria-labelledby="responses-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="responses-title">Static responses, caching, ranges and gzip</span>
+          <span class="label Label Label--secondary" id="responses-title" data-vc="badge" data-variant="neutral">Static responses, caching, ranges and gzip</span>
           <span class="meta Text text-small color-fg-muted">HTTP/1.1</span>
         </div>
         <ul class="app-notes">
@@ -208,9 +210,9 @@ curl --cacert .velith/cert.pem https://localhost:8443/</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="proof" aria-labelledby="proof-title">
+      <section class="tool-card Box" id="proof" aria-labelledby="proof-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="proof-title">Screenshot and real transcript</span>
+          <span class="label Label Label--secondary" id="proof-title" data-vc="badge" data-variant="neutral">Screenshot and real transcript</span>
           <span class="meta Text text-small color-fg-muted">2026-12-22</span>
         </div>
         <p class="app-hint"><code>examples/serve-site/</code> served by <code>velith serve . --port 8443 --tls --gzip</code> and loaded in a real browser: the page, stylesheet, script, vector image and <code>tiny.wasm</code> all came from the local HTTPS server. The script validates the Wasm module and updates the status pill in the screenshot.</p>
@@ -252,9 +254,9 @@ HTTP/1.1 400 Bad Request
         </ul>
       </section>
 
-      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="tests-title">Tests</span>
+          <span class="label Label Label--secondary" id="tests-title" data-vc="badge" data-variant="neutral">Tests</span>
           <span class="meta Text text-small color-fg-muted">npm run test:serve</span>
         </div>
         <ul class="app-notes">
@@ -264,9 +266,9 @@ HTTP/1.1 400 Bad Request
         </ul>
       </section>
 
-      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+      <section class="tool-card Box" id="not" aria-labelledby="not-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="not-title">What it is NOT</span>
+          <span class="label Label Label--secondary" id="not-title" data-vc="badge" data-variant="neutral">What it is NOT</span>
           <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.80.0</span> limits</span>
         </div>
         <ul class="app-notes">
