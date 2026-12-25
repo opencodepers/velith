@@ -6,7 +6,7 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 
 - [x] Widen the proof universe: parser proof types `Bool`, `Int`, `Tree` and negative literals; kernel type checks, fixed reductions and two rules (`bool_cases`, `tree_induction`); no new axiom or trusted hole; `stdlib/proof.vel` 2347 -> 2970 formatted lines.
 - [x] Add `stdlib/wideproof.vel` (10 theorems, 67 steps): Bool `wide_not_not`/`wide_and_true`, Int `wide_int_sub_self`/`wide_int_add_neg`/`wide_int_cancel`/`wide_int_literal`, local Nat helpers, Tree `wide_tree_size_mirror`/`wide_tree_sum_mirror`; generate `stdlib/wideproof.explain.txt` (109 claims).
-- [x] Add the honest end-to-end example application `examples/walletproof.vel` (3 real Velith functions, 3 checked properties, 3 theorems / 6 steps), run it, and generate `examples/walletproof.explain.txt` (21 claims) with plain-text explanations of each function; add `compiler/tests/v081.test.ts` (5 tests, 456 total) with negative cases and two 120-sample C/Wasm bridges.
+- [x] Add the honest end-to-end example application `examples/walletproof.vel` (3 real Velith functions, 3 checked properties, 3 theorems / 6 steps), run it, and generate `examples/walletproof.explain.txt` (21 claims) with plain-text explanations of each function; add `compiler/tests/v081.test.ts` (5 tests, 457 total) with negative cases and two 120-sample C/Wasm bridges.
 - [x] Fix stale studio hint text: remove fixed canvas examples from `docs/studio.html`; state the live measured responsive range in spec 44 + mirror; guard the live hint and range in `check_site.mjs`.
 - [x] Update docs (`docs/proofs.html`, spec 38.13 + mirror, spec README, README, PROGRESS, DECISIONS D-0174 to D-0177, CHANGELOG), built data 34 entries at 0.81.0, version 0.81.0, pinned test counts; run full gate twice (`npm test` twice, check_site, check_studio_pack, phone sweep, prove/explain, demos).
 - [x] Release v0.81.0: PR, merge, tag v0.81.0, GitHub release with tar.gz, zip and SHA256SUMS; verify live Pages and release assets with cache-busting.
@@ -37,6 +37,15 @@ Status: `[ ]` open, `[x]` done, `[~]` in progress, `[!]` blocked.
 - [x] Correct spec 45 + mirror, CHANGELOG and PROGRESS to the fresh 2026-12-25 fps measurement and the v0.79.0 release constant; add `check_site` guards for the custom-page grid, the live studio hint and the fresh fps numbers.
 - [x] Take the Phase 6 site slice of "Accessibility and visual checks": skip links, landmarks, heading order, alt text, accessible control names, focus rings, reduced-motion behaviour, 320/390 overflow and phone tap targets across home and inner pages (product-wide accessibility remains open under Phase 6).
 - [ ] Verify hardware-GPU fps at pixel ratio 1 and speed on a real phone (not available in this environment).
+
+## Hero glass, caustics and in-scene haze (2026-12-25, docs site on v0.79.0)
+
+- [x] Close ref-01: add a faceted `MeshPhysicalMaterial` glass body and five instanced glass shards with a custom 0.22-scale screen-space refraction target refreshed every 10 frames and two studio highlights (built-in Three transmission measured 16 fps at 0.4219 and was rejected), plus an additive caustic `ShaderMaterial` light pattern on the plinth top.
+- [x] Close ref-05: add coloured haze inside the WebGL scene (compact additive vertex-alpha cyan-pink glow mesh behind the sculpture, coloured `FogExp2(0x27364d, 0.06)` and dark blue `scene.background`), not a CSS overlay; keep the black stage and Hot Pink accent.
+- [x] Hold the measured frame rate: raise the adaptive DPR floor from 0.42 to 0.5625 and require two consecutive slow 12-frame windows before any drop; final live eight-sample 1.7 s run at 1440 px read 60 fps on all eight samples at 0.5625 (60, 60, 60, 60, 60, 60, 60, 60), 1024 px read 60 on all three samples at 0.5625, no console errors.
+- [x] Keep gutters, phone fit and Primer: 390 px home shows `assets/hero-sculpture-390.webp` with canvas opacity 0 and no sideways scroll; `start.html` gutter reads 20 px at 390 px and 63.36 px at 1440 px with no overflow; no Primer component or CSS changed.
+- [x] Update spec 45 + mirror with the glass/caustics/haze hero description, measured runs and section 45.10 reference audit table (ref-01 and ref-05 now full matches; ref-02, ref-03 and ref-04 full matches), plus CHANGELOG, PROGRESS, DECISIONS D-0171 and `check_site` guards for the glass, caustic, haze, DPR floor and fresh fps strings.
+- [ ] Take the next Phase 6 item (product-wide accessibility and visual checks beyond the site slice) — not started; this pass used the turn capacity.
 
 ## Release v0.78.2 Accent, staged showcases, shared grid and faster hero (2026-12-24, docs site)
 

@@ -7,7 +7,10 @@ from v0.68.1 (spec 40) stays in place on every inner page. v0.78.1 shipped
 the first version of this page; v0.78.2 adds one accent colour, staged black
 showcases, one shared grid, a cheaper hero and a phone composition of its own.
 v0.79.0 adds the fourth real studio scene (Slow orbit) to the showcase and
-re-measures the live hero on 2026-12-25.
+re-measures the live hero on 2026-12-25. The same day's hero pass closes the
+two partial references: a glass body and shards with physical refraction and
+ground caustics (ref-01), and coloured haze inside the 3D scene (ref-05);
+section 45.10 records the reference audit.
 
 ## 45.1 Brief and scope
 
@@ -46,7 +49,7 @@ The page has nine sections in brief order:
 
 | # | id | Content |
 | --- | --- | --- |
-| 01 | `top` | full-screen hero: 3D metal sculpture, VELITH wordmark with a hot-pink period, "Beyond the Syntax", actions, scroll hint |
+| 01 | `top` | full-screen hero: 3D chrome sculpture with a glass body and shards, caustic light on the plinth, coloured haze in the scene, VELITH wordmark with a hot-pink period, "Beyond the Syntax", actions, scroll hint |
 | 02 | `philosophy` | "Built for what comes next." — performance, expressiveness, versatility |
 | 03 | `language` | "A new way to think about code." — code window with tabs, highlighting, copy and run |
 | 04 | `architecture` | "Engineered from the inside out." — compiler, types, C, Wasm, runtime, proofs |
@@ -66,14 +69,27 @@ chrome halo, a graphite monolith, a plinth and slabs over a dark floor.
 
 The scene responds to pointer and scroll. The chrome halo and inlay reflect a
 six-face canvas cube map through Phong materials; the plinth and slabs are
-Phong and the floor and light bars are unlit, so no PBR pass is used. The
-scene is deliberately cheap: one directional light (no hemisphere or rim
-light), no antialiasing, no tone mapping (the page has no post-processing
-passes), a 22 × 84 torus for the halo, a 10 × 56 torus for the second ring, a
-28-segment plinth, four slabs (no ceiling slab) and 120 dust points.
+Phong and the floor and light bars are unlit. A faceted glass body and five
+instanced glass shards use `MeshPhysicalMaterial` (ior 1.5, roughness 0.05)
+with `onBeforeCompile`: they replace Three's built-in transmission pass with a
+small screen-space refraction target (0.22 scale, refreshed every 10 frames
+from layer 1) and two studio highlights, and they drop the unused physical
+light chunks. An additive `ShaderMaterial` on a 2.86-radius, 40-segment circle
+above the plinth draws a caustic light pattern from two beating sine webs.
+Coloured haze lives inside the scene: a compact additive vertex-alpha glow
+mesh (8 × 4, layer 1) behind the sculpture, a coloured `FogExp2(0x27364d,
+0.06)` and dark blue `scene.background` `0x0a0d14`; no CSS gradient supplies
+the haze. The built-in Three transmission pass measured 16 fps at pixel ratio
+0.4219 and was not used. The scene is deliberately cheap: one directional
+light (no hemisphere or rim light), no antialiasing, no tone mapping (the
+page has no post-processing passes), a 14 × 52 torus for the halo, a 6 × 34
+torus for the second ring, an 18-segment plinth (13 for the second tier), four
+instanced slabs (no ceiling slab), four instanced light rods and 120 dust
+points.
 
-The pixel ratio starts at up to 1 and drops by 25% steps to a 0.42 floor when
-a 12-frame window averages over 23.5 ms. The loop stops when the hero is
+The pixel ratio starts at up to 1 and drops by 25% steps to a 0.5625 floor
+only after two consecutive 12-frame windows average over 23.5 ms, so the
+measured 0.5625 ratio holds at 1440 px. The loop stops when the hero is
 off-screen or the tab is hidden, resumes on return, and a lost WebGL context
 falls back to the still image.
 
@@ -189,8 +205,9 @@ accessible controls and images, five showcase stages, eleven Lab panels with
 present Wasm and source files, real Lab plates and craft cases, and
 `home-data.js` sources byte-matched against the repository files. It also
 requires the palette values, grid tokens and self-hosted fonts in `home.css`,
-the frontage assets and licences, this spec with its mirror, and pins the site
-release constant to `0.79.0`.
+the glass refraction material, caustic shader and in-scene haze wiring in
+`home-hero.js`, the 0.5625 DPR floor, the frontage assets and licences, this
+spec with its mirror, and pins the site release constant to `0.79.0`.
 
 Browser checks at 1440, 1024 and 390 px confirm the hero renders live on
 desktop, the phone poster shows on a phone, no page scrolls sideways, the real
@@ -202,13 +219,26 @@ loop reports paused and resumes at the top.
 
 Measured in the same streamed preview browser on the live site on 2026-12-25
 (compiler and site release v0.79.0, which carries the v0.78.2 hero): v0.78.1
-ran 19–21 fps at pixel ratio 0.55. At 1440 px repeated eight-sample 1.7 s runs
-read 51–60 fps at pixel ratio 0.5625: the first live run read 60, 60, 60, 51,
-55, 60, 55 and 55 fps, and the post-patch run read 60, 60, 60, 60, 60, 60, 60
-and 55 fps (seven of eight at 60). At 1024 px runs read 55–60 fps at pixel
-ratio 0.75–0.5625: one eight-sample run reached 60 fps on all eight samples at
-0.5625 after settling, and a short post-patch run read 55 fps on each of three
-samples at 0.75. The loop does not drop to the 0.42 floor. A hardware-GPU
-measure at pixel ratio 1 was not available in this environment. The earlier
-v0.78.2 note said 48–60 fps; that was a single run, so the spec now carries
-the 2026-12-25 repeated runs instead.
+ran 19–21 fps at pixel ratio 0.55. Before this hero pass, repeated eight-sample
+1.7 s runs at 1440 px read 51–60 fps at pixel ratio 0.5625: the first run read
+60, 60, 60, 51, 55, 60, 55 and 55 fps, and the post-patch run read 60, 60, 60,
+60, 60, 60, 60 and 55 fps (seven of eight at 60). After the glass, caustics and
+haze landed, the final live eight-sample 1.7 s run at 1440 px read 60 fps on
+all eight samples at pixel ratio 0.5625 (60, 60, 60, 60, 60, 60, 60, 60) with
+no console errors, and a 1024 px run read 60 fps on all three samples at 0.5625. Earlier runs while the custom refraction target, additive haze and
+caustic pass were tuned read 45–60 fps at 0.5625 in the shared software
+renderer; the floor is now 0.5625, so the loop does not drop to the 0.4219
+step anymore. At 390 px the canvas stays dark (opacity 0) and the phone poster
+`assets/hero-sculpture-390.webp` shows with no sideways scroll.
+A hardware-GPU measure at pixel ratio 1 was
+not available in this environment.
+
+## 45.10 Reference audit (2026-12-25, after glass, caustics and haze)
+
+| Ref | Reference element | Before | After | Evidence |
+| --- | --- | --- | --- | --- |
+| ref-01 | Product-lit 3D: glass and caustic light on the ground plate | Partly: chrome metal only | Full match | Faceted glass body and five instanced glass shards use `MeshPhysicalMaterial` (ior 1.5) with a screen-space refraction target of the scene behind them and two studio highlights; an additive caustic `ShaderMaterial` draws moving light webs on the plinth top; final live run read 60 fps on all eight samples at pixel ratio 0.5625. |
+| ref-02 | Brutalist display type: heavy caps, thin rules, tiny tracked labels, one hot-pink accent | Full match | Full match | VELITH wordmark and oversized section headings in Space Grotesk, hairline rules and tiny tracked labels, Hot Pink `#FF5C9A` once per screen. |
+| ref-03 | Swiss grid: 12 columns, shared gutters, strong left alignment | Full match | Full match | Shared grid tokens (`--gutter`, `--col-gap`, 1480 px maximum, 8 px base) on home and inner pages; 63.36 px gutter at 1440 px and 20 px at 390 px; spec pages stay raw markdown. |
+| ref-04 | Black stage, pink detail labels, tiny scale lines | Full match | Full match | Five staged black showcase clips and Lab plates, Hot Pink detail labels, tiny scale lines (frame count, size, bytes). |
+| ref-05 | Full-bleed 3D landscape with the title inside the atmosphere | Partly: flat black stage, no coloured haze | Full match | Coloured haze lives inside the WebGL scene: a compact additive cyan-pink vertex-alpha glow mesh behind the sculpture, coloured `FogExp2(0x27364d, 0.06)` and dark blue background; the title and actions sit over the live scene; no CSS haze overlay. |
