@@ -48,7 +48,7 @@ function start(renderer) {
      textured full-screen backdrop dropped the software renderer below the
      frame budget, so the backdrop uses interpolated vertex colour only. */
   function makeHazeBackdrop() {
-    const geo = new THREE.PlaneGeometry(11, 5.5, 10, 5);
+    const geo = new THREE.PlaneGeometry(8, 4, 8, 4);
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 4);
     const cyan = new THREE.Color(0x2a7898);
@@ -58,9 +58,9 @@ function start(renderer) {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      const w1 = Math.max(0, 1 - Math.hypot((x + 2.7) / 3.6, (y - 0.6) / 2.2)) * 0.7;
-      const w2 = Math.max(0, 1 - Math.hypot((x - 2.4) / 3.4, (y - 0.1) / 2.1)) * 0.64;
-      const w3 = Math.max(0, 1 - Math.hypot((x - 0.1) / 1.9, (y - 0.4) / 1.4)) * 0.2;
+      const w1 = Math.max(0, 1 - Math.hypot((x + 1.9) / 2.4, (y - 0.45) / 1.5)) * 0.9;
+      const w2 = Math.max(0, 1 - Math.hypot((x - 1.7) / 2.3, (y - 0.05) / 1.45)) * 0.85;
+      const w3 = Math.max(0, 1 - Math.hypot((x - 0.05) / 1.2, (y - 0.3) / 0.9)) * 0.22;
       const total = w1 + w2 + w3;
       if (total > 0) {
         c.setRGB(
@@ -71,11 +71,11 @@ function start(renderer) {
       } else {
         c.setRGB(0, 0, 0);
       }
-      const low = Math.max(0, Math.min(1, (y + 2.2) / 2.8));
+      const low = Math.max(0, Math.min(1, (y + 1.6) / 2.0));
       colors[i * 4] = c.r;
       colors[i * 4 + 1] = c.g;
       colors[i * 4 + 2] = c.b;
-      colors[i * 4 + 3] = Math.min(1, total) * (0.35 + 0.65 * low);
+      colors[i * 4 + 3] = Math.min(1, total * 1.25) * (0.5 + 0.5 * low);
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
     const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, fog: false, depthWrite: false });
@@ -444,7 +444,7 @@ function start(renderer) {
     camera.position.z += (pull - camera.position.z) * 0.06;
     camera.lookAt(0.08 + mx * 0.14, 0.04 - my * 0.07, 0);
 
-    if (refractTick % 6 === 0) {
+    if (refractTick % 10 === 0) {
       glassGroup.visible = false;
       camera.layers.set(1);
       renderer.setRenderTarget(refractRT);
