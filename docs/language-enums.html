@@ -40,9 +40,9 @@
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap" data-vc="breadcrumb"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Enums and match.</li></ol></nav>
-    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.82.0</span></p>
+    <p class="kicker Text text-small color-fg-muted">Guide / Language · <span data-velith-version>v0.83.0</span></p>
     <h1 class="display">Enums that nest, <em>matches that close.</em></h1>
-    <p class="lead">Velith v0.82 adds recursive enums, direct and mutual, on both the C and WebAssembly back ends. A <code>match</code> must name every variant of its enum exactly once: the compiler checks missing arms, the wrong enum, the binding count and the type of every arm.</p>
+    <p class="lead">Velith v0.82 adds recursive enums, direct and mutual, and v0.83 adds <code>_</code> wildcards at any depth, nested payload patterns and <code>if</code> guards on both the C and WebAssembly back ends. A <code>match</code> must cover every value with unguarded arms: the compiler checks missing nested cases, the wrong enum, the binding count, duplicate bindings and the type of every guard and arm.</p>
     <p class="built">Built in Velith. <a href="playground.html?preset=treefold&amp;run=1">Run treefold.vel in the playground</a> · <a href="learn.html">Learn Velith</a> · <a href="language-v019.html">Language v0.19</a> · <a href="index.html">back to demos</a> · <a href="https://github.com/opencodepers/velith">GitHub</a></p>
 
     <div class="tool-grid app-layout">
@@ -160,7 +160,7 @@ fn main() {
 
       <section class="tool-card Box" aria-labelledby="en4-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en4-title" data-vc="badge" data-variant="neutral">04 / What the completeness check catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0301</span></div>
-        <p><code>match</code> is checked for completeness. Every variant must appear exactly once, each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.82.0.</p>
+        <p><code>match</code> is checked for completeness over its unguarded arms. Each pattern must use the enum of the matched value, each pattern must bind the right number of payload values, and every arm must return one type. The messages and help lines below come from <code>velith check</code> in v0.83.0.</p>
         <p><strong>Missing arm (E0322).</strong> A <code>match</code> on <code>Tree</code> that names only <code>Tree::Leaf</code> fails:</p>
         <pre class="code-block" aria-label="Missing arm error"><code>error[E0322]: `match` does not cover `Tree::Node`
  --&gt; missing.vel:4:5
@@ -189,24 +189,181 @@ fn main() {
 6 |         Tree::Node(v, l, r) =&gt; "node",
   |                                ^
   = help: all arms of a `match` must have the same type</code></pre>
-        <p>A variant that appears twice has its own E0322 message too: <code>variant `Tree::Leaf` is already covered by an earlier arm</code>. Every variant must appear exactly once.</p>
+        <p>An arm whose value is already covered by earlier unguarded arms is E0322 too (unreachable); see section 08 for the nested and wildcard forms.</p>
       </section>
 
       <section class="tool-card Box" aria-labelledby="en5-title" data-vc="card">
-        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en5-title" data-vc="badge" data-variant="neutral">05 / Not supported yet</span><span class="meta Text text-small color-fg-muted">honest limits</span></div>
-        <p><strong>Guards, nested patterns and <code>_</code> wildcards are not supported yet.</strong> A <code>match</code> arm is one variant name with simple bindings and one expression. There is no guard condition on an arm, no pattern inside a payload, and no wildcard arm. The plain <code>_</code> payload slot in <code>treefold.vel</code> (<code>Tree::Node(_, l, r)</code>) is the only ignore form; it skips that one field.</p>
-        <p>Other limits of enum values in v0.82: they cannot be compared with <code>==</code> or printed with <code>print</code> directly (use <code>match</code>), and a <code>match</code> value needs a known enum type, so annotate the variable or the function return type when the type would otherwise be inferred.</p>
-        <p class="app-hint">Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02 syntax</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">spec 03 types</a>. The proof atlas records the v0.82 compiled-enum Tree proofs on <a href="proofs.html">proofs.html</a>; the earlier language guide is <a href="language-v019.html">language-v019.html</a>.</p>
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en5-title" data-vc="badge" data-variant="neutral">05 / Wildcards and _ arms</span><span class="meta Text text-small color-fg-muted">v0.83 · any depth</span></div>
+        <p><code>_</code> ignores a value in any pattern position, including nested payload slots. At the top of an arm, <code>_ =&gt; expr</code> matches any remaining value and binds nothing. It covers the remaining cases, so a later arm after <code>_</code> is unreachable E0322.</p>
+        <pre class="code-block"><code id="wild-source">enum Tree { Leaf, Node(Int, Tree, Tree) }
+enum Colour { Red, Green, Blue }
+
+fn kind(t: Tree) -&gt; String {
+    return match t {
+        Tree::Leaf =&gt; "leaf",
+        Tree::Node(n, Tree::Leaf, _) =&gt; "left leaf " + from_int(n),
+        Tree::Node(_, _, _) =&gt; "branch",
+    }
+}
+
+fn colour(c: Colour) -&gt; String {
+    return match c {
+        Colour::Red =&gt; "red",
+        _ =&gt; "other",
+    }
+}
+
+fn main() {
+    print(kind(Tree::Leaf))
+    print(kind(Tree::Node(7, Tree::Leaf, Tree::Leaf)))
+    print(kind(Tree::Node(2, Tree::Node(1, Tree::Leaf, Tree::Leaf), Tree::Leaf)))
+    print(colour(Colour::Red))
+    print(colour(Colour::Blue))
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="wild-run" type="button" data-run data-source="wild-source" data-output="wild-output" data-status="wild-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run wildcard example</button>
+        </div>
+        <p id="wild-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile and run this example.</p>
+        <pre class="code-block" aria-label="Wildcard example real output"><code id="wild-output" aria-live="polite">leaf
+left leaf 7
+branch
+red
+other</code></pre>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en6-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en6-title" data-vc="badge" data-variant="neutral">06 / Nested patterns</span><span class="meta Text text-small color-fg-muted">v0.83 · bindings at any depth</span></div>
+        <p>A pattern can look inside a payload: <code>Tree::Node(n, Tree::Node(m, Tree::Leaf, Tree::Leaf), Tree::Leaf)</code> and <code>Some(Node(n, Leaf, Leaf))</code> both match and bind <code>n</code> and <code>m</code>. Short constructors <code>Some</code>, <code>None</code>, <code>Ok</code> and <code>Err</code> work in patterns too, and bindings exist only in that arm and its guard.</p>
+        <pre class="code-block"><code id="nested-source">enum Tree { Leaf, Node(Int, Tree, Tree) }
+
+fn pick(t: Tree) -&gt; String {
+    return match t {
+        Tree::Node(n, Tree::Node(m, Tree::Leaf, Tree::Leaf), Tree::Leaf) =&gt;
+            "pair " + from_int(n) + "," + from_int(m),
+        Tree::Node(n, _, _) =&gt; "node " + from_int(n),
+        Tree::Leaf =&gt; "leaf",
+    }
+}
+
+fn nested_option(t: Tree) -&gt; String {
+    return match Option::Some(t) {
+        Some(Node(n, Leaf, Leaf)) =&gt; "pair " + from_int(n),
+        Some(Node(n, _, _)) =&gt; "node " + from_int(n),
+        Some(Leaf) =&gt; "leaf",
+        None =&gt; "none",
+    }
+}
+
+fn main() {
+    print(pick(Tree::Node(3, Tree::Node(4, Tree::Leaf, Tree::Leaf), Tree::Leaf)))
+    print(pick(Tree::Node(1, Tree::Leaf, Tree::Leaf)))
+    print(nested_option(Tree::Node(9, Tree::Leaf, Tree::Leaf)))
+    print(nested_option(Tree::Leaf))
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="nested-run" type="button" data-run data-source="nested-source" data-output="nested-output" data-status="nested-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run nested example</button>
+        </div>
+        <p id="nested-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile and run this example.</p>
+        <pre class="code-block" aria-label="Nested pattern example real output"><code id="nested-output" aria-live="polite">pair 3,4
+node 1
+pair 9
+leaf</code></pre>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en7-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en7-title" data-vc="badge" data-variant="neutral">07 / Guards</span><span class="meta Text text-small color-fg-muted">v0.83 · fall through in source order</span></div>
+        <p>A guard is <code>Pattern if cond =&gt; expr</code>, where <code>cond</code> is a <code>Bool</code> expression. A guard runs only after its pattern matches and can use the arm's bindings. A failed guard falls through to later arms; an unguarded fallback is still required for completeness.</p>
+        <pre class="code-block"><code id="guard-source">enum Tree { Leaf, Node(Int, Tree, Tree) }
+
+fn check(n: Int) -&gt; Bool {
+    print("check " + from_int(n))
+    return n &gt; 10
+}
+
+fn classify(t: Tree) -&gt; String {
+    return match t {
+        Tree::Node(n, _, _) if check(n) =&gt; "big " + from_int(n),
+        Tree::Node(n, Tree::Leaf, _) if n == 0 =&gt; "zero-left",
+        Tree::Node(n, _, _) =&gt; "small " + from_int(n),
+        Tree::Leaf =&gt; "leaf",
+    }
+}
+
+fn main() {
+    print(classify(Tree::Node(20, Tree::Leaf, Tree::Leaf)))
+    print(classify(Tree::Node(5, Tree::Leaf, Tree::Leaf)))
+    print(classify(Tree::Node(0, Tree::Leaf, Tree::Leaf)))
+    print(classify(Tree::Leaf))
+}</code></pre>
+        <div class="actions">
+          <button class="btn accent Button Button--primary" id="guard-run" type="button" data-run data-source="guard-source" data-output="guard-output" data-status="guard-status" data-entry="main.vel" data-vc="button" data-variant="primary">Run guard example</button>
+        </div>
+        <p id="guard-status" class="label app-meta" role="status" aria-live="polite">Ready. Press Run to compile and run this example.</p>
+        <pre class="code-block" aria-label="Guard example real output"><code id="guard-output" aria-live="polite">check 20
+big 20
+check 5
+small 5
+check 0
+zero-left
+leaf</code></pre>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en8-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en8-title" data-vc="badge" data-variant="neutral">08 / What the pattern checker catches</span><span class="meta Text text-small color-fg-muted">E0322 · E0315 · E0301</span></div>
+        <p>These messages come from <code>velith check</code> in v0.83.0. Exhaustiveness covers all unguarded arms. A guarded arm never counts toward completeness on its own.</p>
+        <p><strong>Missing nested case (E0322).</strong> Covering only <code>Tree::Node(n, Tree::Leaf, _)</code> leaves every node with a non-leaf left child uncovered. The witness names the missing shape:</p>
+        <pre class="code-block" aria-label="Missing nested case error"><code>error[E0322]: `match` does not cover `Tree::Node(_, Tree::Node(_, _, _), _)`
+ --&gt; missing.vel:3:12
+  |
+3 |     return match t {
+  |            ^^^^^
+  = help: add an arm for `Tree::Node(_, Tree::Node(_, _, _), _)`</code></pre>
+        <p><strong>Guard-only coverage (E0322).</strong> A guarded <code>Tree::Node</code> arm does not cover the variant. A later unguarded arm is still required:</p>
+        <pre class="code-block" aria-label="Guard-only coverage error"><code>error[E0322]: `match` does not cover `Tree::Node`
+ --&gt; guardcover.vel:3:12
+  |
+3 |     return match t {
+  |            ^^^^^
+  = help: add an arm for `Tree::Node`</code></pre>
+        <p><strong>Duplicate binding (E0315).</strong> The same name cannot bind twice in one pattern, even at different depths:</p>
+        <pre class="code-block" aria-label="Duplicate binding error"><code>error[E0315]: binding `x` is given more than once
+ --&gt; dup.vel:4:34
+  |
+4 |         Tree::Node(x, Tree::Node(x, _, _), _) =&gt; x,
+  |                                  ^
+  = help: give each binding a different name</code></pre>
+        <p><strong>Non-Bool guard (E0301).</strong> A guard must have type <code>Bool</code>:</p>
+        <pre class="code-block" aria-label="Non-Bool guard error"><code>error[E0301]: type mismatch: expected `Bool`, found `Int`
+ --&gt; badguard.vel:4:32
+  |
+4 |         Tree::Node(n, _, _) if n =&gt; n,
+  |                                ^
+  = help: a match guard must be `Bool`</code></pre>
+        <p>An arm already covered by earlier unguarded arms is E0322 too: after a <code>_</code> arm, the next arm reports <code>arm is unreachable: an earlier `_` arm already covers every value</code>; after an earlier nested pattern, it reports <code>arm is unreachable: pattern `Tree::Node(_, Tree::Leaf, _)` is already covered by earlier arms</code>.</p>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en9-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en9-title" data-vc="badge" data-variant="neutral">09 / Runtime stop when no arm matches</span><span class="meta Text text-small color-fg-muted">C and Wasm · panic</span></div>
+        <p>If a <code>match</code> reaches runtime with no matching arm, the C back end prints <code>panic: no match arm matched</code> and exits non-zero, and the Wasm back end throws the same message. Checked source matches always reach an unguarded arm, so this is a compiler safety net; the v0.83 test removes the arms from valid IR and asserts the exact C panic and Wasm throw.</p>
+        <pre class="code-block" aria-label="No match arm matched runtime stop"><code>panic: no match arm matched</code></pre>
+      </section>
+
+      <section class="tool-card Box" aria-labelledby="en10-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between"><span class="label Label Label--secondary" id="en10-title" data-vc="badge" data-variant="neutral">10 / Honest limits</span><span class="meta Text text-small color-fg-muted">what is not decided statically</span></div>
+        <p><strong>Guard reachability is not decided statically.</strong> The checker does not evaluate guard conditions. A guarded arm never makes a later arm unreachable on its own, and an identical unguarded arm after a guarded one is accepted. An arm reachable only when a guard fails is not reported unreachable.</p>
+        <p>Other limits of enum values in v0.83: they cannot be compared with <code>==</code> or printed with <code>print</code> directly (use <code>match</code>), and a <code>match</code> value needs a known enum type, so annotate the variable or the function return type when the type would otherwise be inferred. The proof bridge rejects guarded arms with <code>P013</code> and still needs simple, unguarded <code>Tree::Leaf</code> and <code>Tree::Node</code> arms.</p>
+        <p class="app-hint">Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02 syntax</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">spec 03 types</a>. The proof atlas records the compiled-enum Tree proofs and the P013 bridge on <a href="proofs.html">proofs.html</a>; the earlier language guide is <a href="language-v019.html">language-v019.html</a>.</p>
       </section>
     </div>
 
-    <p class="app-hint">Outputs on this page come from the v0.82.0 compiler runs of <code>examples/treefold.vel</code> and the examples in this guide on native C and WebAssembly. The Run button uses the same browser compiler bundle and Wasm loader as the playground. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>.</p>
+    <p class="app-hint">Outputs on this page come from the v0.83.0 compiler runs of <code>examples/treefold.vel</code> and the examples in this guide on native C and WebAssembly. Each Run button compiles the source shown with the same browser compiler bundle and Wasm loader as the playground, then prints the real output and status in labelled polite regions. Full rules are in <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/02-syntax.md">spec 02</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md">03</a>.</p>
 
     <footer class="foot d-flex flex-items-center flex-justify-between"><span>velith demos · prose that runs</span><span><a href="index.html">Demos</a> · <a href="learn.html">Learn</a> · <a href="language-v019.html">Language v0.19</a> · <a href="playground.html?preset=treefold&amp;run=1">Playground</a> · <a href="design-system.html#keyboard-map">Keyboard map</a> · <a href="https://github.com/opencodepers/velith">Source</a></span></footer>
   </main>
   <script src="playground-compiler.js"></script>
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
+  <script src="runnable.js"></script>
   <script>
     (function () {
       Velith.initTheme();

@@ -4,7 +4,7 @@ Velith is a fast, readable and safe programming language for apps, websites,
 AI training and heavy maths. It compiles to native code and to WebAssembly
 from one codebase.
 
-> **Status: early development — v0.82.0, released 25 December 2026.**
+> **Status: early development — v0.83.0, released 25 December 2026.**
 >
 > - One source compiles to native C and WebAssembly, with strings, lists,
 >   structs, generic functions, modules, `Result`/`Option`, and managed memory.
@@ -390,7 +390,7 @@ Commands: `add <text...>`, `list [all|open|done]`, `done <id>`, `remove <id>`,
 `VELITH_TODO_FILE` to pick another file. Open items come first, sorted by
 title, then done items. Ids are 1-based and move down after `remove`.
 
-## What works today (v0.82.0)
+## What works today (v0.83.0)
 
 Current capabilities are listed below. Release-by-release history is in
 [CHANGELOG.md](CHANGELOG.md), newest first, one heading per version.
