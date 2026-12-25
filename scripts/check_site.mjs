@@ -339,6 +339,7 @@ ok(homeCss.includes(".section>.wrap::before") && homeCss.includes("column-gap:va
 ok(homeCss.includes(".stage-scene") && homeCss.includes(".stage-detail b{") && homeCss.includes(".lab-craft b{") && homeCss.includes(".lab-plate{"), "docs/home.css", "staged showcase or Lab stage styles are missing");
 ok(activeCss.includes("--vel-pink:#FF5C9A") && activeCss.includes("--vel-gutter:") && activeCss.includes("--vel-col-gap:") && activeCss.includes(".kicker::before{content:") && activeCss.includes("background:var(--vel-pink)}"), "docs/style.css", "inner-page accent or grid tokens are missing");
 ok(activeCss.includes("main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line-height:1.55}"), "docs/style.css", "inner tool pages do not share the home grid");
+ok(activeCss.includes("body .st-main, body .lr-main") && activeCss.includes("body .Layout-main") && activeCss.includes("body .sh-main") && activeCss.includes("body .ds-main") && activeCss.includes(".ds-main .Label"), "docs/style.css", "custom inner pages do not share the home grid");
 ok(homeHero.includes("antialias: false") && homeHero.includes("THREE.NoToneMapping") && homeHero.includes("MIN_DPR = 0.42") && homeHero.includes("maxDpr = Math.min(window.devicePixelRatio || 1, 1)"), "docs/home-hero.js", "hero cost caps (DPR, AA, tone map) are missing");
 ok((homeHero.match(/DirectionalLight/g) || []).length === 1 && !homeHero.includes("HemisphereLight") && homeHero.includes("PlaneGeometry(42, 42)"), "docs/home-hero.js", "hero light or geometry cut is missing");
 ok(homeHero.includes("paused: false") && homeHero.includes("if (!heroVisible || document.hidden)"), "docs/home-hero.js", "hero off-screen pause flag is missing");
@@ -633,6 +634,7 @@ ok(/studio-gallery\.html/.test(fs.readFileSync(path.join(docs, "index.html"), "u
 ok(/studio-gallery\.html/.test(fs.readFileSync(path.join(docs, "built.html"), "utf8")), "docs/built.html", "built page does not link studio-gallery.html");
 ok(/does not do/i.test(studioHtml) && /no audio/i.test(studioHtml) && /Cannot record/.test(studioHtml), "docs/studio.html", "studio page does not state honest recording limits and errors");
 ok(/href="tide\.html"/.test(studioHtml) && /href="motion\.html"/.test(studioHtml), "docs/studio.html", "studio rail has no links to the other GL demos");
+ok(studioHtml.includes('id="st-hint-size"') && /function paintHintSize\(\)/.test(studioHtml) && !/326x300|615x380 px @ 1x at 1440/.test(studioHtml), "docs/studio.html", "studio share hint does not show the live measured canvas size");
 for (const [wasmName, velName, label] of [["studio", "studio", "sunset"], ["studio_rain", "studio_rain", "rain"], ["studio_ember", "studio_ember", "ember"], ["studio_orbit", "studio_orbit", "orbit"]]) {
   ok(existsSyncSafe(path.join(docs, "demos", `${wasmName}.wasm`)), `docs/demos/${wasmName}.wasm`, `studio ${label} wasm missing`);
   ok(existsSyncSafe(path.join(docs, "demos", `${velName}.vel`)), `docs/demos/${velName}.vel`, `studio ${label} source copy missing`);
@@ -1193,7 +1195,7 @@ for (const [name, re] of [
 const railCount = files.filter((n) => /class="rail"/.test(fs.readFileSync(path.join(docs, n), "utf8"))).length;
 ok(railCount >= 20, "docs", "expected fixed rails on at least 20 pages; found " + railCount);
 
-// v0.79.0 is the current compiler and docs release; v0.78.2 is the latest site release.
+// v0.79.0 is the current compiler and docs release (carries the v0.78.2 site release).
 ok(SITE_RELEASE === "0.79.0", "scripts/check_site.mjs", "site release constant is not 0.79.0");
 ok(JSON.parse(fs.readFileSync("compiler/package.json", "utf8")).version === "0.79.0", "compiler/package.json", "compiler version must be 0.79.0 for this release");
 for (const rel of ["docs/design-system.html", "docs/spec/40-primer.md", "docs/spec/45-immersive.md", "README.md", "PROGRESS.md", "TASKS.md", "CHANGELOG.md", "DECISIONS.md"]) {
@@ -1211,6 +1213,7 @@ ok(spec45 === mirror45, "docs/docs/spec/45-immersive.md", "45-immersive.md mirro
 for (const needle of ["v0.78.2", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A", "Space Grotesk", "Inter", "JetBrains Mono", "Three.js", "Lenis", "home-hero.js", "home-pg.js", "playground-compiler.js", "prefers-reduced-motion", "docs/spec/45-immersive.md"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
 }
+ok(spec45.includes("60, 60, 60, 51, 55, 60, 55 and 55 fps") && spec45.includes("At 1024 px all eight samples read 60 fps"), "docs/spec/45-immersive.md", "immersive spec does not carry the fresh 2026-12-25 fps measurement");
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");
 ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/docs/spec/README.md", "spec mirror index does not list 45-immersive.md");
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
