@@ -20,10 +20,13 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to deploy guide</a>
@@ -38,14 +41,14 @@
       <small>deploy</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https-server.html">HTTPS server</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html" data-vc="button" data-variant="primary">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html" data-vc="button" data-variant="quiet">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https-server.html" data-vc="button" data-variant="quiet">HTTPS server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html" data-vc="button" data-variant="quiet">WebSockets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -101,14 +104,14 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">From your terminal to a server.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Deploy · v0.81.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Deploy · <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">From your terminal <em>to a server.</em></h1>
       <p class="lead">This guide shows three real ways to run the Velith chat server (<code>examples/chat-server/main.vel</code>) outside your laptop: a VPS with nginx and systemd, just the systemd service, or a Docker container. Every config file is in the repository under <code>deploy/</code>. The chat binary serves accounts too: signup, login, logout, an account page (change password, log out everywhere, delete account) and per-room membership. Accounts and memberships are in <code>users.json</code>; sessions and CSRF tokens are in <code>sessions.json</code> behind a file lock; chat history is an append-only <code>chat-log.jsonl</code>, with a small <code>chat-bus/</code> directory for fan-out between processes on one machine. Every state-changing form carries a hidden CSRF token, and rendered usernames, messages and rooms are HTML-escaped. The transcript below was captured from a real run with a <code>velith cert</code> certificate, curl over TLS, and a <code>wss://</code> client. nginx and Docker are not installed in the capture environment, so those rows are marked UNVERIFIED. Before exposing accounts publicly, read <a href="auth.html">Accounts and auth</a>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/deploy/nginx/velith-chat.conf">deploy/nginx/velith-chat.conf</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/systemd/velith-chat.service">deploy/systemd/velith-chat.service</a> · <a href="https://github.com/opencodepers/velith/blob/main/deploy/Dockerfile">deploy/Dockerfile</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">chat-server source</a></p>
 
-      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="overview-title">What you are deploying</span>
+          <span class="label Label Label--secondary" id="overview-title" data-vc="badge" data-variant="neutral">What you are deploying</span>
           <span class="meta Text text-small color-fg-muted">one native binary</span>
         </div>
         <ul class="app-notes">
@@ -121,9 +124,9 @@
         </ul>
       </section>
 
-      <section class="tool-card Box" id="vps" aria-labelledby="vps-title">
+      <section class="tool-card Box" id="vps" aria-labelledby="vps-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="vps-title">Path 1: VPS with nginx</span>
+          <span class="label Label Label--secondary" id="vps-title" data-vc="badge" data-variant="neutral">Path 1: VPS with nginx</span>
           <span class="meta Text text-small color-fg-muted">Debian/Ubuntu, beginner steps</span>
         </div>
         <p class="app-hint">Assumptions: a small VPS with a public IP, a domain name whose DNS A/AAAA record points at it, and root or sudo access. Replace <code>chat.example.com</code> with your domain everywhere.</p>
@@ -204,9 +207,9 @@ server {
 }</code></div>
       </section>
 
-      <section class="tool-card Box" id="systemd" aria-labelledby="systemd-title">
+      <section class="tool-card Box" id="systemd" aria-labelledby="systemd-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="systemd-title">Path 2: systemd unit</span>
+          <span class="label Label Label--secondary" id="systemd-title" data-vc="badge" data-variant="neutral">Path 2: systemd unit</span>
           <span class="meta Text text-small color-fg-muted">restarts on failure</span>
         </div>
         <div class="code-block"><code># deploy/systemd/velith-chat.service (full file is in the repo)
@@ -242,9 +245,9 @@ WantedBy=multi-user.target</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="docker" aria-labelledby="docker-title">
+      <section class="tool-card Box" id="docker" aria-labelledby="docker-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="docker-title">Path 3: Docker</span>
+          <span class="label Label Label--secondary" id="docker-title" data-vc="badge" data-variant="neutral">Path 3: Docker</span>
           <span class="meta Text text-small color-fg-muted">one image, named volume</span>
         </div>
         <div class="code-block"><code># From the repository root:
@@ -281,9 +284,9 @@ CMD ["--port", "8787", "--data", "/data"]</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="multi" aria-labelledby="multi-title">
+      <section class="tool-card Box" id="multi" aria-labelledby="multi-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="multi-title">More than one process on one machine (v0.56)</span>
+          <span class="label Label Label--secondary" id="multi-title" data-vc="badge" data-variant="neutral">More than one process on one machine (v0.56)</span>
           <span class="meta Text text-small color-fg-muted">nginx sticky or round-robin, no Redis</span>
         </div>
         <p class="app-hint">Start two or more chat-server processes on different ports with the same <code>--data</code> directory on one host, then put them in an nginx upstream. For example run <code>./velith-chat --port 8787 --data /var/lib/velith-chat</code> and <code>./velith-chat --port 8788 --data /var/lib/velith-chat</code>, then change the proxy target in <code>deploy/nginx/velith-chat.conf</code> to an upstream with both servers. Sticky sessions are optional: nginx <code>ip_hash</code> or a cookie hash keeps a browser on one process and reduces reconnect churn, but non-sticky round-robin also works. HTTP requests can go to any process because sessions, CSRF tokens and rate limits are shared files. A WebSocket stays on the process that accepted its upgrade for the life of that socket; messages and deletes are appended to <code>chat-log.jsonl</code> under a lock and published to <code>chat-bus/</code>, and every process tails the bus every 20 ms and sends to its own sockets. Captured two-process measurements: cross-process message latency 21 ms maximum locally, and a 20-message concurrent burst from both processes arrived complete with 20 unique log sequence numbers and no lost or corrupt lines.</p>
@@ -302,9 +305,9 @@ upstream velith_chat {
         </ul>
       </section>
 
-      <section class="tool-card Box" id="log-gc" aria-labelledby="log-gc-title">
+      <section class="tool-card Box" id="log-gc" aria-labelledby="log-gc-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="log-gc-title">Log rotation and chat-gc (v0.58)</span>
+          <span class="label Label Label--secondary" id="log-gc-title" data-vc="badge" data-variant="neutral">Log rotation and chat-gc (v0.58)</span>
           <span class="meta Text text-small color-fg-muted">8 MiB active · 512 MiB total budget · velith chat-gc</span>
         </div>
         <p class="app-hint">The active <code>chat-log.jsonl</code> rotates by size. Before an append would pass <code>--log-max-bytes</code> (default 8 MiB, env <code>VELITH_LOG_MAX_BYTES</code>), the writer takes <code>chat-log.jsonl.lock</code>, renames the active file to the next <code>chat-log.&lt;n&gt;.jsonl</code>, and appends the record to a fresh active file. Two processes cannot rotate at the same time because rotation happens under the same lock as appends, so <code>seq</code> keeps increasing and no append fails during rotation. On start the server replays the active file plus the newest rotations, newest first, until each room has its 200 live messages; deletes and account deletes stay in force across rotation boundaries. Measured from the real two-process rotation test (170-character messages, three senders, 24 messages, 5 rotation files): <strong>270 bytes per message</strong>, so 8 MiB holds about <strong>31,000 such messages</strong> before one rotation. Each rotation adds about 8 MiB of disk until old rotations are reclaimed.</p>
@@ -320,9 +323,9 @@ velith chat-gc --data /var/lib/velith-chat --max-total-bytes 536870912 --dry-run
         </ul>
       </section>
 
-      <section class="tool-card Box" id="log-budget" aria-labelledby="log-budget-title">
+      <section class="tool-card Box" id="log-budget" aria-labelledby="log-budget-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="log-budget-title">Server budget, retention and scheduled safety net (v0.58)</span>
+          <span class="label Label Label--secondary" id="log-budget-title" data-vc="badge" data-variant="neutral">Server budget, retention and scheduled safety net (v0.58)</span>
           <span class="meta Text text-small color-fg-muted">--log-max-total-bytes 512 MiB default · --log-retain-days 0</span>
         </div>
         <p class="app-hint">The server keeps its own disk bounded without an operator remembering to run gc. The needed-rotation rule lives in one place, <code>examples/chat-server/chatlog.vel</code>: a rotation is needed when removing it changes any room's last 200 live messages or the room/name lists. The server calls it before each removal, and <code>velith chat-gc</code> (TypeScript) mirrors it; a fixture test checks both agree on 8 crafted cases. Every removal logs <code>chat server: chat log gc removed &lt;path&gt; (&lt;bytes&gt; bytes, reason=budget|retention)</code> and writes one audit entry with event <code>chat_log_gc</code>, target path, and real bytes. Needed rotations are refused and logged once per process, not every tick.</p>
@@ -366,9 +369,9 @@ WantedBy=timers.target
         <p class="app-hint"><code>--max-total-bytes N</code> in <code>velith chat-gc</code> selects the oldest rotations until active plus remaining rotations fit N bytes, counting the active file. It applies the same needed-rotation rule and refusal as the server, prints real bytes, and exits non-zero if a selected rotation is still needed; it never deletes the active file. If the server tick prunes slower than messages arrive, this timer later removes rotations that have become old and unneeded; it cannot remove needed or recent rotations, so disk use can still exceed N while history must be kept.</p>
       </section>
 
-      <section class="tool-card Box" id="audit-anchors" aria-labelledby="audit-anchors-title">
+      <section class="tool-card Box" id="audit-anchors" aria-labelledby="audit-anchors-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="audit-anchors-title">Signed audit anchors, v2 chunks and off-machine witness (v0.61)</span>
+          <span class="label Label Label--secondary" id="audit-anchors-title" data-vc="badge" data-variant="neutral">Signed audit anchors, v2 chunks and off-machine witness (v0.61)</span>
           <span class="meta Text text-small color-fg-muted">--audit-anchor-every · --audit-witness-dir · cron/timer</span>
         </div>
         <p class="app-hint">The audit log is hash-chained and the server can sign checkpoints with Ed25519. Start it with <code>--audit-anchor-every &lt;n&gt;</code> (env <code>VELITH_AUDIT_ANCHOR_EVERY</code>, default <code>0</code> = off), <code>--audit-anchor-key /etc/velith/audit-anchor.pem</code> (or <code>--anchor-key</code> / <code>VELITH_AUDIT_ANCHOR_KEY</code>) and optionally <code>--audit-anchor-dir &lt;dir&gt;</code> (default the same <code>--data</code>). <code>--audit-anchor-format v1|v2</code> (env <code>VELITH_AUDIT_ANCHOR_FORMAT</code>, default <code>v2</code>) selects the anchor format and <code>--audit-anchor-chunk-size N</code> (env <code>VELITH_AUDIT_ANCHOR_CHUNK_SIZE</code>, default <code>64</code>, allowed <code>16/32/64/128/256</code>) selects the v2 chunk size. Every N audit writes the server appends a signed line to <code>&lt;anchor-dir&gt;/audit-anchors.jsonl</code> under a lock: v2 by default (<code>chain_id, seq, count, head, time, prev, chunk_size, chunks, root, pubkey, sig, hash</code>, no <code>hashes</code>) or v1 with <code>--audit-anchor-format v1</code> (which stores every record hash). <code>/healthz</code> adds <code>audit_anchors</code>, <code>audit_last_anchor_seq</code>, <code>audit_last_anchor_time</code>, <code>audit_last_anchor_format</code> and <code>audit_last_anchor_bytes</code>; <code>/admin</code> adds an Audit anchor section with the last anchor and verification result. An unreadable key logs once and the server keeps serving without anchoring.</p>
@@ -430,9 +433,9 @@ velith audit-verify --data /var/lib/velith-chat --anchor /srv/velith/anchors.jso
         <p class="app-hint">For the copy to be a witness it must live outside the server's write scope (another account, host or repository). If the server process can write the key and the witness/anchor directory, a compromised server can forge new lines; copy lines off-machine and ideally sign on a separate machine. Honest limits: <strong>a witness proves the log as of the time it was made; only an off-machine copy defeats someone who can rewrite the data directory, and a witness holder can withhold it.</strong> A witness solves the off-machine copy problem but not localization: it is a single Merkle root, so a mismatch cannot name the changed record; a local v2 anchor plus <code>audit-proof</code> localizes a record while staying local and grows by chunk (105,392 bytes at 100,000 records), while v1 anchors store every record hash and grow linearly. No built-in remote upload, timer anchor, key rotation or witness service. <a href="anchors.html">Signed audit anchors</a> and <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/36-audit-witness.md">spec chapter 36</a> have the full format and limits.</p>
       </section>
 
-      <section class="tool-card Box" id="transcript" aria-labelledby="transcript-title">
+      <section class="tool-card Box" id="transcript" aria-labelledby="transcript-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="transcript-title">Real end-to-end transcript</span>
+          <span class="label Label Label--secondary" id="transcript-title" data-vc="badge" data-variant="neutral">Real end-to-end transcript</span>
           <span class="meta Text text-small color-fg-muted">2026-12-22 · Ubuntu 7.0.0 x86_64</span>
         </div>
         <p class="app-hint">Captured on <code>Linux kfdkgin5b7 7.0.0-38-generic #38-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep 4 09:10:14 UTC 2026 x86_64 GNU/Linux</code> on <code>Tue Dec 22 17:41:01 UTC 2026</code>. The Velith compiler was run from the repository root as <code>node compiler/src/cli.ts</code>, which is the same command the installed <code>velith</code> wrapper calls. Full file: <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/transcript.txt">examples/chat-server/transcript.txt</a>.</p>
@@ -485,9 +488,9 @@ chat server stopped</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="files" aria-labelledby="files-title">
+      <section class="tool-card Box" id="files" aria-labelledby="files-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="files-title">Files in the repository</span>
+          <span class="label Label Label--secondary" id="files-title" data-vc="badge" data-variant="neutral">Files in the repository</span>
           <span class="meta Text text-small color-fg-muted">deploy/</span>
         </div>
         <ul class="app-notes">
@@ -498,10 +501,10 @@ chat server stopped</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="tests-title">Tests covering the server</span>
-          <span class="meta Text text-small color-fg-muted">v0.81.0 sweep</span>
+          <span class="label Label Label--secondary" id="tests-title" data-vc="badge" data-variant="neutral">Tests covering the server</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong>Accounts, CSRF, lifecycle and lockout:</strong> <code>npm --prefix compiler run test:auth</code> (205 checks) covers PBKDF2 vectors, wrong password, tampered hash, unknown record formats, rehash-on-login, 256-bit session tokens and CSRF tokens, expiry, token guessing, per-IP and per-username lockout, malformed forms, CSRF rejection (missing/wrong/cross-session/after rotation), HTML escaping and XSS attempts, change password / logout everywhere / delete account, std/io lock held and released, two-process shared sessions, lock-held fail-closed behavior, restart with accounts/sessions/history, and HTTP lockout (401,401,401,401,429 with Retry-After 900).</li>
@@ -511,9 +514,9 @@ chat server stopped</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+      <section class="tool-card Box" id="not" aria-labelledby="not-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="not-title">What it is NOT</span>
+          <span class="label Label Label--secondary" id="not-title" data-vc="badge" data-variant="neutral">What it is NOT</span>
           <span class="meta Text text-small color-fg-muted">honest limits</span>
         </div>
         <ul class="app-notes">

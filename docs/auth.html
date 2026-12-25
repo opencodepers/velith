@@ -20,10 +20,13 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to accounts and auth</a>
@@ -38,14 +41,14 @@
       <small>auth</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html">Deploy</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html">Chat app</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html">WebSockets</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html" data-vc="button" data-variant="primary">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html" data-vc="button" data-variant="quiet">Deploy</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html" data-vc="button" data-variant="quiet">Chat app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ws.html" data-vc="button" data-variant="quiet">WebSockets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -119,14 +122,14 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Who is asking?</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Accounts and auth · v0.81.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Accounts and auth · <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">Who is <em>asking?</em></h1>
       <p class="lead">v0.50 completes the account story: the chat server collects a validated lowercased email at signup and keeps accounts unverified until a single-use 24-hour link is confirmed by a CSRF-protected POST (so a mail scanner cannot consume it); <code>/forgot</code> and <code>/reset</code> add a generic, non-enumerating password reset with 60-minute single-use tokens that revoke every older session and rotate the CSRF token; a signed-in user can request a new address, which takes effect only after verification at that address. Real mail goes through <code>std/smtp</code> over implicit TLS or STARTTLS with the shipped CA bundle and hostname checks, with a file transport for tests. TOTP secrets are now AES-256-GCM encrypted at rest under a separate mode-600 key file with the account name as AAD, and plaintext secrets migrate on load. Argon2id (m=64 MiB, t=3, p=1), two-step TOTP login and recovery codes from v0.49 stay; the strict CSP and companion headers stay on every response; shared rate limits stay in <code>&lt;data&gt;/ratelimit.json</code>; admins keep their moderation page. What is still missing is listed honestly below and in the plain table.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/io.ts">compiler/src/io.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_auth.mjs">scripts/test_auth.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_security.mjs">scripts/test_security.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/23-auth.md">spec chapter 23</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/24-moderation.md">spec chapter 24</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/25-argon2-2fa.md">spec chapter 25</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/26-email-accounts-smtp.md">spec chapter 26</a> · <a href="email.html">email docs</a> · <a href="ops.html">operations docs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/27-operations.md">spec chapter 27</a></p>
 
-      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="overview-title">The account loop</span>
+          <span class="label Label Label--secondary" id="overview-title" data-vc="badge" data-variant="neutral">The account loop</span>
           <span class="meta Text text-small color-fg-muted">token, cookie, session, post</span>
         </div>
         <ul class="app-notes">
@@ -138,9 +141,9 @@
         </ul>
       </section>
 
-      <section class="tool-card Box" id="http" aria-labelledby="http-title">
+      <section class="tool-card Box" id="http" aria-labelledby="http-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="http-title">Cookies, forms and HTML escaping in std/http</span>
+          <span class="label Label Label--secondary" id="http-title" data-vc="badge" data-variant="neutral">Cookies, forms and HTML escaping in std/http</span>
           <span class="meta Text text-small color-fg-muted">real request bytes in</span>
         </div>
         <div class="code-block"><code>import std::http as http
@@ -171,9 +174,9 @@ let field = http::csrf_field("csrf_token", token)</code></div>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="csrf" aria-labelledby="csrf-title">
+      <section class="tool-card Box" id="csrf" aria-labelledby="csrf-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="csrf-title">CSRF tokens</span>
+          <span class="label Label Label--secondary" id="csrf-title" data-vc="badge" data-variant="neutral">CSRF tokens</span>
           <span class="meta Text text-small color-fg-muted">per session, rotated on login</span>
         </div>
         <div class="code-block"><code>import std::auth as auth
@@ -196,9 +199,9 @@ let new_token = auth::rotate_session(store, old_token, username, now_ms)?</code>
         </ul>
       </section>
 
-      <section class="tool-card Box" id="password" aria-labelledby="password-title">
+      <section class="tool-card Box" id="password" aria-labelledby="password-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="password-title">Passwords in std/auth</span>
+          <span class="label Label Label--secondary" id="password-title" data-vc="badge" data-variant="neutral">Passwords in std/auth</span>
           <span class="meta Text text-small color-fg-muted">Argon2id v1.3 · RFC 9106</span>
         </div>
         <div class="code-block"><code>import std::auth as auth
@@ -225,9 +228,9 @@ if check.ok {
         </ul>
       </section>
 
-      <section class="tool-card Box" id="twofactor" aria-labelledby="twofactor-title">
+      <section class="tool-card Box" id="twofactor" aria-labelledby="twofactor-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="twofactor-title">Two-factor auth, TOTP and recovery codes</span>
+          <span class="label Label Label--secondary" id="twofactor-title" data-vc="badge" data-variant="neutral">Two-factor auth, TOTP and recovery codes</span>
           <span class="meta Text text-small color-fg-muted">RFC 6238 · pure-Velith QR</span>
         </div>
         <div class="code-block"><code>import std::totp as totp
@@ -251,9 +254,9 @@ if check.ok { /* save check.step as the account's new last_step */ }</code></div
         </ul>
       </section>
 
-      <section class="tool-card Box" id="sessions" aria-labelledby="sessions-title">
+      <section class="tool-card Box" id="sessions" aria-labelledby="sessions-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="sessions-title">Sessions, file locks and two processes</span>
+          <span class="label Label Label--secondary" id="sessions-title" data-vc="badge" data-variant="neutral">Sessions, file locks and two processes</span>
           <span class="meta Text text-small color-fg-muted">sessions.json under flock</span>
         </div>
         <ul class="app-notes">
@@ -271,9 +274,9 @@ if check.ok { /* save check.step as the account's new last_step */ }</code></div
         </ul>
       </section>
 
-      <section class="tool-card Box" id="lockout" aria-labelledby="lockout-title">
+      <section class="tool-card Box" id="lockout" aria-labelledby="lockout-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="lockout-title">Login rate limit and account listing</span>
+          <span class="label Label Label--secondary" id="lockout-title" data-vc="badge" data-variant="neutral">Login rate limit and account listing</span>
           <span class="meta Text text-small color-fg-muted">5 failures / 15 minutes</span>
         </div>
         <ul class="app-notes">
@@ -286,9 +289,9 @@ if check.ok { /* save check.step as the account's new last_step */ }</code></div
         </ul>
       </section>
 
-      <section class="tool-card Box" id="chat" aria-labelledby="chat-title">
+      <section class="tool-card Box" id="chat" aria-labelledby="chat-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="chat-title">The account-backed chat server</span>
+          <span class="label Label Label--secondary" id="chat-title" data-vc="badge" data-variant="neutral">The account-backed chat server</span>
           <span class="meta Text text-small color-fg-muted">one native binary</span>
         </div>
         <ul class="app-notes">
@@ -315,9 +318,9 @@ velith build examples/chat-server/main.vel -o velith-chat
 ./velith-chat --port 8787 --data .velith-chat</code></div>
       </section>
 
-      <section class="tool-card Box" id="passkeys" aria-labelledby="passkeys-title">
+      <section class="tool-card Box" id="passkeys" aria-labelledby="passkeys-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="passkeys-title">Passkeys (WebAuthn) and the audit hash chain</span>
+          <span class="label Label Label--secondary" id="passkeys-title" data-vc="badge" data-variant="neutral">Passkeys (WebAuthn) and the audit hash chain</span>
           <span class="meta Text text-small color-fg-muted">v0.53 · ES256 · std/cbor + std/webauthn</span>
         </div>
         <div class="code-block"><code>import std::cbor as cbor
@@ -341,10 +344,10 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
         </ul>
       </section>
 
-      <section class="tool-card Box" id="protected" aria-labelledby="protected-title">
+      <section class="tool-card Box" id="protected" aria-labelledby="protected-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="protected-title">What is protected now, what is still not</span>
-          <span class="meta Text text-small color-fg-muted">plain table · v0.81.0</span>
+          <span class="label Label Label--secondary" id="protected-title" data-vc="badge" data-variant="neutral">What is protected now, what is still not</span>
+          <span class="meta Text text-small color-fg-muted">plain table · <span data-velith-version>v0.81.0</span></span>
         </div>
         <div class="table-wrap stack-wrap" tabindex="0">
           <table class="stack-mobile">
@@ -364,9 +367,9 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
         <p class="app-hint">Honest limits that remain: <strong>incoming bounces must be appended to <code>--bounce-file</code> by your transport, the local suppression list is not shared across servers, SPF and DMARC are provider/DNS setup while Velith signs DKIM with ed25519-sha256 or rsa-sha256, the breach check fails open to a small offline list when the HIBP API is unreachable, the audit log is local and hash-chained against edits but not tamper-evident against truncation of the tail, and losing the TOTP key locks out 2FA until an admin 2FA reset.</strong> The phone number story is still missing. They are still missing, not hidden behind the table.</p>
       </section>
 
-      <section class="tool-card Box" id="security" aria-labelledby="security-title">
+      <section class="tool-card Box" id="security" aria-labelledby="security-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="security-title">Security headers, CSP and HTTPS</span>
+          <span class="label Label Label--secondary" id="security-title" data-vc="badge" data-variant="neutral">Security headers, CSP and HTTPS</span>
           <span class="meta Text text-small color-fg-muted">every response, plain and HTTPS</span>
         </div>
         <ul class="app-notes">
@@ -378,9 +381,9 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
         </ul>
       </section>
 
-      <section class="tool-card Box" id="limits" aria-labelledby="limits-title">
+      <section class="tool-card Box" id="limits" aria-labelledby="limits-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="limits-title">Shared rate limits and admin moderation</span>
+          <span class="label Label Label--secondary" id="limits-title" data-vc="badge" data-variant="neutral">Shared rate limits and admin moderation</span>
           <span class="meta Text text-small color-fg-muted">ratelimit.json + /admin</span>
         </div>
         <ul class="app-notes">
@@ -400,9 +403,9 @@ velith run examples/chat-server/main.vel --data ./chat-data --admin alice --admi
 velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</code></div>
       </section>
 
-      <section class="tool-card Box" id="not" aria-labelledby="not-title">
+      <section class="tool-card Box" id="not" aria-labelledby="not-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="not-title">What is NOT protected</span>
+          <span class="label Label Label--secondary" id="not-title" data-vc="badge" data-variant="neutral">What is NOT protected</span>
           <span class="meta Text text-small color-fg-muted">honest gaps</span>
         </div>
         <ul class="app-notes">
@@ -420,9 +423,9 @@ velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</co
         </ul>
       </section>
 
-      <section class="tool-card Box" id="checklist" aria-labelledby="checklist-title">
+      <section class="tool-card Box" id="checklist" aria-labelledby="checklist-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="checklist-title">Before this faces the open internet</span>
+          <span class="label Label Label--secondary" id="checklist-title" data-vc="badge" data-variant="neutral">Before this faces the open internet</span>
           <span class="meta Text text-small color-fg-muted">plain beginner advice</span>
         </div>
         <ol class="app-notes">
@@ -439,10 +442,10 @@ velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</co
         </ol>
       </section>
 
-      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="tests-title">Tests and measured numbers</span>
-          <span class="meta Text text-small color-fg-muted">v0.81.0 sweep</span>
+          <span class="label Label Label--secondary" id="tests-title" data-vc="badge" data-variant="neutral">Tests and measured numbers</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:argon2</code> — 32 checks.</strong> RFC 9106 section 5 vectors for Argon2id/argon2i/argon2d with secret and associated data, reference argon2-cffi 25.1.0 known answers for <code>password</code>/<code>somesalt</code>, PHC encode/parse/verify, malformed records, argon2i/d verification and rehash flags, default cost m=65536 t=3 p=1, salt/hash lengths, 3-hash timing, PBKDF2 migration through <code>std/auth</code> and Wasm E0401. Captured run: 136 ms/hash average (single cold runs 176–185 ms) and 66,816 KiB peak RSS for one hash.</li>

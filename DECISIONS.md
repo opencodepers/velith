@@ -5009,3 +5009,29 @@ The v0.78.2 shared grid covered home and the 37 shared inner tool pages, but fiv
 ## D-0179: Custom low-res glass refraction, caustic shader and in-scene haze close ref-01 and ref-05 (2026-12-25)
 
 Ref-01 (glass and caustics) and ref-05 (coloured haze behind and through the hero) were the two partial references on the live site. Three's built-in `MeshPhysicalMaterial` transmission pass measured 16 fps at pixel ratio 0.4219 in the shared software renderer (it renders a full-resolution MSAA 4 target and the vendored r170 build has no `transmissionResolutionScale`), and additive sprites or a full-screen textured background cost 3–20 ms. The shipped hero keeps `MeshPhysicalMaterial` (ior 1.5, roughness 0.05) with `onBeforeCompile`: the glass samples a 0.22-scale screen-space render target of layer 1 objects refreshed every 10 frames, adds two studio highlights, and drops the unused physical light chunks. The glass body and five shards are instanced, the slabs and light rods are instanced too, and the halo/plinth segment counts were trimmed. Caustics are an additive `ShaderMaterial` on a 2.86-radius circle on the plinth top. Haze is a compact 8 × 4 additive vertex-alpha glow mesh behind the sculpture plus coloured `FogExp2(0x27364d, 0.06)` and dark blue `scene.background`; no CSS gradient supplies it. The adaptive DPR floor moved from 0.42 to 0.5625 (still stepping down from 1 or 0.75 only after two consecutive slow 12-frame windows) so the measured 1440 px ratio holds. Final live verification: 1440 px eight samples all 60 fps at 0.5625; 1024 px three samples all 60 at 0.5625; 390 px poster only with no sideways scroll; `start.html` gutter 20 px at 390 px and 63.36 px at 1440 px. Primer components and CSS were not touched. Hardware-GPU DPR 1 and real-phone speed remain open.
+
+## D-0172: One version source and verifiable accessibility slice (2026-12-25, v0.80.0 site patch)
+
+The home wordmark read `/ v0.79` while the hero meta, footer and inner-page kickers read v0.80.0 because labels were hand-typed across 56 HTML files. `docs/site-version.js` is now the one source: `window.VELITH_SITE_VERSION = { version: "0.80.0", site: "0.78.2" }`, checked against `compiler/package.json`, `docs/built-data.js`, `docs/studio-gallery-data.js` and `SITE_RELEASE` in `check_site`. Every current-release version label carries `data-velith-version` (mode full, slash, short, bare or site) and is rewritten from the source at load; the static text is the same fallback. Historical prose keeps historical release numbers. `check_site` fails if two printed labels on one page disagree, if a kicker version differs from the source, or if a page with labels does not load the source. The 390 px mobile menu became a labelled modal dialog (`role="dialog"`, `aria-modal="true"`): opening makes header, main and footer inert, moves focus to Close on the next frame, traps Tab/Shift+Tab inside the menu and restores focus to Menu on Escape; the CSS visibility transition now switches immediately on open and delays only on close. `#hero-canvas` has explicit `aria-hidden="true"`; the poster is decorative and the decorative `.hero-stage` never wraps page content, so the phone poster path hides no heading or control from assistive technology. `start.html` panel titles 2–6 are `h2` under the single `h1`; `sheets.html` top links are a `nav` landmark. Guards cover one `main#main`, header, footer, nav, skip target, one `h1`, no heading skips, img alt, canvas marks, control names, focus rings, reduced-motion gates, phone poster content, and accent contrast (Hot Pink `#FF5C9A` on Void/Graphite/Dark Steel 6.88/6.07/4.77:1). Limits: no hardware GPU, real phone or screen-reader software in this VM; dynamic Wasm canvas announcements and the other Phase 6 items stay open.
+
+## D-0173: One site token source and seven shared components (2026-12-25, v0.80.0 site patch)
+
+Date: 2026-12-25. Status: accepted. Spec in `docs/spec/45-immersive.md` section 45.12.
+
+- **One token file, aliases elsewhere.** `docs/tokens.css` defines 58 values
+  once. `home.css` and `style.css` keep their old custom property names as
+  aliases so the existing art direction does not move, and the hard-code guard
+  fails any token-covered hex or spacing literal left in page CSS or inline
+  styles.
+- **Live design-system token table.** Every token row reads its value from the
+  computed style of `:root`; a static parser cannot drift from the stylesheet.
+  The guard fails both a missing token row and a listed token no page uses.
+- **One markup pattern per component.** Shared controls use `data-vc` and
+  `data-variant` on the native element. Page and legacy classes remain as
+  context hooks so no screen changes; shared visual rules are scoped to
+  `body:not(.home-chrome)` because the home keeps its own `home.css` rules.
+  The design-system examples exercise the shared layer directly.
+- **Honest limit.** Hardware-GPU frame rate at pixel ratio 1, a real phone and
+  a real screen reader still wait on 25tonsna. Sheet grid cells stay Wasm grid
+  inputs, not shared fields; the remaining Phase 6 components and design
+  systems stay open.

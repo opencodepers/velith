@@ -20,10 +20,13 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to signed audit anchors</a>
@@ -38,14 +41,14 @@
       <small>anchors</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ops.html">Operations</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html">Deploy</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="auth.html">Accounts</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html">Chat app</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="ops.html" data-vc="button" data-variant="quiet">Operations</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="deploy.html" data-vc="button" data-variant="quiet">Deploy</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="auth.html" data-vc="button" data-variant="quiet">Accounts</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="chat.html" data-vc="button" data-variant="quiet">Chat app</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -103,15 +106,15 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Checkpoints for the audit chain.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Signed audit anchors · v0.81.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Signed audit anchors · <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">Checkpoints for the <em>audit chain.</em></h1>
       <p class="lede">The v0.53 audit log is hash-chained, but a holder of the file could cut off trailing records or replace the whole file with an older valid prefix. v0.59 added signed Ed25519 checkpoints; v0.60 adds compact <strong>format v2</strong> anchors that store a Merkle root per chunk of records and one root over the chunks (no full <code>hashes</code> list), portable one-record inclusion proofs (<code>velith audit-proof</code> and <code>audit-verify --proof</code> without reading the local log), and a mixed v1/v2 ledger so an upgrade does not break existing anchors. The local record format and all exit codes are unchanged; anchors live beside the log in <code>audit-anchors.jsonl</code>.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/audit_anchor.ts">compiler/src/audit_anchor.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/audit_verify.ts">compiler/src/audit_verify.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_anchor.mjs">scripts/test_anchor.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/35-audit-anchors.md">spec chapter 35</a> · <a href="ops.html">Operations</a> · <a href="deploy.html">Deploy guide</a></p>
 
-      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="overview-title">Overview</span>
-          <span class="meta Text text-small color-fg-muted">what changed in v0.81.0</span>
+          <span class="label Label Label--secondary" id="overview-title" data-vc="badge" data-variant="neutral">Overview</span>
+          <span class="meta Text text-small color-fg-muted">what changed in <span data-velith-version>v0.81.0</span></span>
         </div>
         <ul class="app-notes">
           <li><strong>Signed checkpoints:</strong> <code>velith audit-anchor --data &lt;dir&gt; [--key &lt;pem&gt;] [--format v1|v2] [--chunk-size N] [--out &lt;file&gt;] [--print]</code> writes one signed JSON line with sequence number, record count, head hash, chain id and timestamp. v1 stores every record hash (<code>hashes</code>) and grows linearly; v2 (the default for both the CLI and the server) stores <code>chunk_size</code>, <code>chunks</code> and <code>root</code> instead. The key comes from <code>--key</code>/<code>--anchor-key</code> or <code>VELITH_AUDIT_ANCHOR_KEY</code>; private key bytes are never printed or logged.</li>
@@ -127,9 +130,9 @@
         </ul>
       </section>
 
-      <section class="tool-card Box" id="format" aria-labelledby="format-title">
+      <section class="tool-card Box" id="format" aria-labelledby="format-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="format-title">Checkpoint format</span>
+          <span class="label Label Label--secondary" id="format-title" data-vc="badge" data-variant="neutral">Checkpoint format</span>
           <span class="meta Text text-small color-fg-muted">v1 full hashes · v2 Merkle chunks · fixed field order · Ed25519</span>
         </div>
         <p class="app-hint" style="margin-top:0">One anchor is one JSON object on one line. Fields are always written and parsed in this fixed order so the unsigned payload and the line hash are canonical. <strong>v1</strong> (v0.59) keeps every record hash; <strong>v2</strong> (v0.60) stores per-chunk Merkle roots and a root over the chunks, and <code>hashes</code> is absent.</p>
@@ -168,9 +171,9 @@ records in audit.jsonl (record hashes H1..Hn, local leaves)
         </ul>
       </section>
 
-      <section class="tool-card Box" id="commands" aria-labelledby="commands-title">
+      <section class="tool-card Box" id="commands" aria-labelledby="commands-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="commands-title">Create and verify</span>
+          <span class="label Label Label--secondary" id="commands-title" data-vc="badge" data-variant="neutral">Create and verify</span>
           <span class="meta Text text-small color-fg-muted">velith audit-anchor · audit-verify · audit-proof</span>
         </div>
         <div class="code-block"><code># Create a key pair (any Ed25519 PEM tool, for example OpenSSL)
@@ -214,9 +217,9 @@ velith audit-verify --anchor /tmp/v2-anchor.jsonl --anchor-key /secure/audit-anc
         </ul>
       </section>
 
-      <section class="tool-card Box" id="exits" aria-labelledby="exits-title">
+      <section class="tool-card Box" id="exits" aria-labelledby="exits-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="exits-title">Exit codes</span>
+          <span class="label Label Label--secondary" id="exits-title" data-vc="badge" data-variant="neutral">Exit codes</span>
           <span class="meta Text text-small color-fg-muted">distinct, tested in scripts/test_anchor.mjs</span>
         </div>
         <div class="table-wrap" tabindex="0">
@@ -235,9 +238,9 @@ velith audit-verify --anchor /tmp/v2-anchor.jsonl --anchor-key /secure/audit-anc
         </div>
       </section>
 
-      <section class="tool-card Box" id="witness" aria-labelledby="witness-title">
+      <section class="tool-card Box" id="witness" aria-labelledby="witness-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="witness-title">Off-machine witness (v0.61.0)</span>
+          <span class="label Label Label--secondary" id="witness-title" data-vc="badge" data-variant="neutral">Off-machine witness (v0.61.0)</span>
           <span class="meta Text text-small color-fg-muted">fixed 768 bytes · git or email · no local log needed for a proof</span>
         </div>
         <p class="app-hint" style="margin-top:0"><strong>Why two artifacts?</strong> A v2 anchor is localizable: it stores chunk roots so verification can name the first differing chunk and <code>audit-proof</code> can prove one record, but it still grows with the log (105,392 bytes at 100,000 records), so nobody will commit or mail it every hour. A witness solves the <strong>off-machine copy</strong> problem: it is one signed line of fixed size for the whole log, small enough to paste anywhere. It does <strong>not</strong> solve localization: a witness is one Merkle root, so a mismatch says the log changed but cannot name which record; use a local v2 anchor plus <code>audit-proof</code> for that. Together: v2 localizes while local and stays on the host; the witness gets the root off-machine. Plainly: the witness fixes off-machine copy, not localization; the v2 anchor fixes localization while it stays local.</p>
@@ -288,9 +291,9 @@ velith audit-verify --witness /tmp/witness.jsonl --proof /tmp/record-3.witness-p
 # mail variant: tail -n 1 /var/lib/velith-chat/witness/audit-witness.jsonl | mail -s "velith witness" audit-witness@example.org</code></div>
       </section>
 
-      <section class="tool-card Box" id="offmachine" aria-labelledby="offmachine-title">
+      <section class="tool-card Box" id="offmachine" aria-labelledby="offmachine-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="offmachine-title">Off-machine copy</span>
+          <span class="label Label Label--secondary" id="offmachine-title" data-vc="badge" data-variant="neutral">Off-machine copy</span>
           <span class="meta Text text-small color-fg-muted">the actual fix · server must not be able to write it</span>
         </div>
         <p class="app-hint" style="margin-top:0"><strong>A local anchor is only a speed bump.</strong> An attacker who can write the data directory can also rewrite or delete <code>audit-anchors.jsonl</code> there. What they cannot rewrite is a copy that lives where the server process has no write access: a git repository on another account, a mailbox, a ticket, a printed line, or another host. Copy each new anchor line off-machine, and verify against that copy when suspicion arises. The examples below are starting points; adapt paths and accounts to your deployment.</p>
@@ -324,9 +327,9 @@ velith audit-verify --data /var/lib/velith/chat --anchor-hash &lt;64-hex&gt; --a
         </ul>
       </section>
 
-      <section class="tool-card Box" id="server" aria-labelledby="server-title">
+      <section class="tool-card Box" id="server" aria-labelledby="server-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="server-title">Server integration</span>
+          <span class="label Label Label--secondary" id="server-title" data-vc="badge" data-variant="neutral">Server integration</span>
           <span class="meta Text text-small color-fg-muted">chat-server · /healthz · /admin</span>
         </div>
         <ul class="app-notes">
@@ -339,9 +342,9 @@ velith audit-verify --data /var/lib/velith/chat --anchor-hash &lt;64-hex&gt; --a
         </ul>
       </section>
 
-      <section class="tool-card Box" id="files" aria-labelledby="files-title">
+      <section class="tool-card Box" id="files" aria-labelledby="files-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="files-title">Files and settings</span>
+          <span class="label Label Label--secondary" id="files-title" data-vc="badge" data-variant="neutral">Files and settings</span>
           <span class="meta Text text-small color-fg-muted">data directory, anchor directory and flags</span>
         </div>
         <div class="table-wrap" tabindex="0">
@@ -369,9 +372,9 @@ velith audit-verify --data /var/lib/velith/chat --anchor-hash &lt;64-hex&gt; --a
         </div>
       </section>
 
-      <section class="tool-card Box" id="limits" aria-labelledby="limits-title">
+      <section class="tool-card Box" id="limits" aria-labelledby="limits-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="limits-title">Protected now vs not</span>
+          <span class="label Label Label--secondary" id="limits-title" data-vc="badge" data-variant="neutral">Protected now vs not</span>
           <span class="meta Text text-small color-fg-muted">honest table · stacks at 390 px</span>
         </div>
         <div class="table-wrap" tabindex="0">
@@ -391,10 +394,10 @@ velith audit-verify --data /var/lib/velith/chat --anchor-hash &lt;64-hex&gt; --a
         <p class="app-hint">Plain limit: <strong>an attacker who can write the data directory can also write the anchor or witness file there, so only an off-machine copy detects tampering.</strong> The local files still catch a naive tail cut or edit when the attacker forgets or cannot rewrite them, but they are not proof on their own. A witness solves the off-machine copy problem with a fixed 768-byte line but <strong>not</strong> localization; a local v2 anchor plus <code>audit-proof</code> localizes a record while staying local and grows by chunk (105,392 bytes at 100,000 records); v1 stores every record hash and grows linearly. A witness proves the log as of the time it was made and a witness holder can withhold it. Still missing: no built-in remote upload, witness service, anchor rotation/compaction, automatic key rotation or multi-host sharing; the audit log's single-rotation history limit remains. Merkle tree leaves are local record hashes.</p>
       </section>
 
-      <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
+      <section class="tool-card Box" id="tests" aria-labelledby="tests-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="tests-title">Tests and measured numbers</span>
-          <span class="meta Text text-small color-fg-muted">v0.81.0 sweep · 358 checks</span>
+          <span class="label Label Label--secondary" id="tests-title" data-vc="badge" data-variant="neutral">Tests and measured numbers</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> sweep · 358 checks</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:anchor</code> — 358 checks.</strong> Real files, real keys and real server processes, exact exit codes. All 178 checks from v0.59 and v0.60 are retained: OK vs anchor <code>0</code>; tail and prefix truncation <code>3</code>; first/middle/last edit divergence <code>4</code>; deleted log <code>3</code>; broken anchor chain and malformed anchor <code>6</code>; wrong key and bad signature <code>5</code>; <code>--anchor-hash</code> pasted mode; v2 anchor shape (<code>chunk_size 64</code>, no <code>hashes</code>, root over chunks), boundaries at record 65 and last partial chunk, malformed v2 <code>6</code>, <code>audit-proof</code> with no local log and tampered leaf/root failures, mixed v1 → v2 → v1 → v2 ledger, 100,000-record v2 anchor measured at <strong>105,392 bytes</strong> (1,563 chunks), server default v2, <code>--audit-anchor-chunk-size 16</code>, <code>--audit-anchor-format v1</code> and missing-key server. New v0.75.0 checks: witness fixed field order, 768-byte padding, root equal to the log and <code>prev</code> chaining; broken chain/malformed lines/wrong key/bad signature exit <code>6</code>/<code>6</code>/<code>5</code>/<code>5</code>; root diverges on first/middle/last edit with the "witness alone cannot name the changed record" message and v2 <code>audit-proof</code> pointer; prefix truncation, shorter valid prefix and deleted log exit <code>3</code>; witness proofs for first/middle/last and a one-leaf odd tree, tampered proof/wrong record/wrong witness seq exit <code>4</code>, malformed proof <code>6</code>, wrong key <code>5</code>; proof verifies with no local log; mixed v1/v2 anchors with witnesses; witness line size measured at <strong>1,000 / 100,000 / 1,000,000 records -> 768/768/768 bytes</strong> (under 1 KB, identical); server writes one witness per anchor with key fallback, <code>/healthz</code> <code>audit_last_witness_time</code>/<code>audit_last_witness_bytes</code> moving, and v1/v2 servers both verify.</li>

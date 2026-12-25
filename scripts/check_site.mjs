@@ -288,11 +288,13 @@ ok(!/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(css), "docs/style.css", "s
 for (const pat of OLD_STYLE_PATTERNS) {
   ok(!pat.test(activeCss), "docs/style.css", "active CSS still uses an old hand-rolled token or CDN: " + pat);
 }
+const tokensCss = fs.readFileSync(path.join(docs, "tokens.css"), "utf8");
+const PALETTE_TOKENS = { "#08090B": "--v-color-void", "#17191E": "--v-color-graphite", "#292D34": "--v-color-steel", "#B9BEC8": "--v-color-titanium", "#F1F3F7": "--v-color-ice", "#FF5C9A": "--v-color-pink" };
 const hexInCss = [...activeCss.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map((m) => m[0]);
 const badHex = hexInCss.filter((h) => !ALLOWED_SITE_HEX.has(h.toUpperCase()));
 ok(badHex.length === 0, "docs/style.css", "raw hex colours outside the frontage palette: " + badHex.slice(0, 5).join(", "));
 for (const hex of HOME_PALETTE) {
-  ok(activeCss.toUpperCase().includes(hex), "docs/style.css", "frontage palette colour missing from style.css: " + hex);
+  ok(tokensCss.toUpperCase().includes(hex) && activeCss.includes("var(" + PALETTE_TOKENS[hex] + ")"), "docs/tokens.css", "frontage palette colour missing from tokens.css or unused by style.css: " + hex);
 }
 
 // Immersive front page assets (v0.78.2): self-hosted type, libraries and real sources.
@@ -312,7 +314,7 @@ for (const rel of [
 }
 const homeCss = fs.readFileSync(path.join(docs, "home.css"), "utf8");
 for (const hex of HOME_PALETTE) {
-  ok(homeCss.toUpperCase().includes(hex), "docs/home.css", "palette colour missing from home.css: " + hex);
+  ok(tokensCss.toUpperCase().includes(hex) && homeCss.includes("var(" + PALETTE_TOKENS[hex] + ")"), "docs/tokens.css", "palette colour missing from tokens.css or unused by home.css: " + hex);
 }
 for (const font of ["Space Grotesk", "Inter", "JetBrains Mono"]) {
   ok(homeCss.includes('font-family:"' + font + '"'), "docs/home.css", "self-hosted @font-face missing for " + font);
@@ -334,11 +336,11 @@ ok(/prefers-reduced-motion/.test(homeHero) && /narrow/.test(homeHero) && /coarse
 ok(homeHero.includes("IntersectionObserver") && homeHero.includes("document.hidden") && homeHero.includes("webglcontextlost"), "docs/home-hero.js", "hero loop is not paused off-screen/hidden or guarded against WebGL context loss");
 ok(homePg.includes("compileProject") && homePg.includes("Velith.instantiate") && homePg.includes("playground-compiler.js"), "docs/home-pg.js", "playground is not wired to the real compiler and Wasm loader");
 // v0.78.2: Hot Pink accent once per screen, shared grid, staged clips and hero cost cuts.
-ok(homeCss.includes("--pink:#FF5C9A") && homeCss.includes("--gutter:") && homeCss.includes("--col-gap:") && homeCss.includes("--base:8px"), "docs/home.css", "home grid/accent tokens are missing");
+ok(homeCss.includes("--pink:var(--v-color-pink)") && homeCss.includes("--gutter:var(--v-gutter)") && homeCss.includes("--col-gap:var(--v-col-gap)") && homeCss.includes("--base:var(--v-baseline)"), "docs/home.css", "home grid/accent aliases do not read tokens.css");
 ok(homeCss.includes(".section>.wrap::before") && homeCss.includes("column-gap:var(--col-gap)") && homeCss.includes(".sec-label b{color:var(--pink)}") && homeCss.includes(".hero h1 .dot{color:var(--pink)}"), "docs/home.css", "home accent or 12-column guide rules are missing");
 ok(homeCss.includes(".stage-scene") && homeCss.includes(".stage-detail b{") && homeCss.includes(".lab-craft b{") && homeCss.includes(".lab-plate{"), "docs/home.css", "staged showcase or Lab stage styles are missing");
-ok(activeCss.includes("--vel-pink:#FF5C9A") && activeCss.includes("--vel-gutter:") && activeCss.includes("--vel-col-gap:") && activeCss.includes(".kicker::before{content:") && activeCss.includes("background:var(--vel-pink)}"), "docs/style.css", "inner-page accent or grid tokens are missing");
-ok(activeCss.includes("main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line-height:1.55}"), "docs/style.css", "inner tool pages do not share the home grid");
+ok(activeCss.includes("--vel-pink:var(--v-color-pink)") && activeCss.includes("--vel-gutter:var(--v-gutter)") && activeCss.includes("--vel-col-gap:var(--v-col-gap)") && activeCss.includes(".kicker::before{content:") && activeCss.includes("background:var(--vel-pink)}"), "docs/style.css", "inner-page accent or grid aliases do not read tokens.css");
+ok(/main\.tool-page\{max-width:var\(--vel-max\);padding:var\(--v-space-9\) var\(--vel-gutter\) 80px;line-height:1\.55\}/.test(activeCss), "docs/style.css", "inner tool pages do not share the home grid");
 ok(activeCss.includes("body .st-main, body .lr-main") && activeCss.includes("body .Layout-main") && activeCss.includes("body .sh-main") && activeCss.includes("body .ds-main") && activeCss.includes(".ds-main .Label"), "docs/style.css", "custom inner pages do not share the home grid");
 ok(homeHero.includes("antialias: false") && homeHero.includes("THREE.NoToneMapping") && homeHero.includes("MIN_DPR = 0.5625") && homeHero.includes("maxDpr = Math.min(window.devicePixelRatio || 1, 1)"), "docs/home-hero.js", "hero cost caps (DPR, AA, tone map) are missing");
 ok(homeHero.includes("MeshPhysicalMaterial") && homeHero.includes("onBeforeCompile") && homeHero.includes("tRefract") && homeHero.includes("uMainRes") && homeHero.includes("InstancedMesh"), "docs/home-hero.js", "hero glass refraction material or instancing is missing");
@@ -601,7 +603,7 @@ for (const name of files) {
   // Every button and input must carry a class, so nothing relies on native look.
   const tags = [...html.matchAll(/<(button|input)\b[^>]*>/g)].map((m) => m[0]);
   for (const tag of tags) {
-    ok(/\bclass="[^"]+"/.test(tag), name, `unclassed control: ${tag.slice(0, 90)}`);
+    ok(/\bclass="[^"]+"/.test(tag) || /\bdata-vc="[^"]+"/.test(tag), name, `unclassed control: ${tag.slice(0, 90)}`);
   }
 
   // Fixed pages must not scroll the page itself.
@@ -722,7 +724,7 @@ if (existsSyncSafe(path.join(docs, "studio-gallery.html"))) {
 }
 const studioGalleryCss = fs.readFileSync(path.join(docs, "style.css"), "utf8");
 ok(/\.st-gif-row\{/.test(studioGalleryCss) && /\.st-pack-grid\{/.test(studioGalleryCss) && /\.st-gallery-top\{/.test(studioGalleryCss) && /\.st-gallery-img\{/.test(studioGalleryCss), "docs/style.css", "studio GIF, share pack or gallery CSS rules are missing");
-ok(/\.st-source-panel\{/.test(studioGalleryCss) && /\.st-source-code\{/.test(studioGalleryCss) && /\.st-src-num\{/.test(studioGalleryCss) && studioGalleryCss.includes(".st-source-actions .Button{width:100%}") && studioGalleryCss.includes(".st-source-code{margin:8px 10px 0"), "docs/style.css", "studio source panel CSS rules or 390 px phone rules are missing");
+ok(/\.st-source-panel\{/.test(studioGalleryCss) && /\.st-source-code\{/.test(studioGalleryCss) && /\.st-src-num\{/.test(studioGalleryCss) && studioGalleryCss.includes(".st-source-actions .Button{width:100%}") && studioGalleryCss.includes(".st-source-code{margin:var(--v-space-2) 10px 0"), "docs/style.css", "studio source panel CSS rules or 390 px phone rules are missing");
 const galleryPhoneCss = studioGalleryCss.slice(studioGalleryCss.indexOf("@media (max-width:520px){", studioGalleryCss.indexOf("@media (max-width:520px){") + 1));
 ok(studioGalleryCss.includes(".st-gif-row .Button{width:100%}") && studioGalleryCss.includes(".st-pack-grid{grid-template-columns:1fr") && studioGalleryCss.includes(".st-gallery-top{grid-template-columns:1fr"), "docs/style.css", "studio GIF, share pack or gallery 390 px phone rules are missing");
 ok(/studio_rain\.wasm/.test(builtDataSrc) && /studio_ember\.wasm/.test(builtDataSrc) && /studio_orbit\.wasm/.test(builtDataSrc), "docs/built-data.js", "built data does not list all four studio wasm artifacts");
@@ -770,6 +772,124 @@ if (builtData) {
 }
 const packageVersion = JSON.parse(fs.readFileSync(path.join(root, "compiler", "package.json"), "utf8")).version;
 const builtHtml = fs.readFileSync(path.join(docs, "built.html"), "utf8");
+
+// v0.80.0 Phase 6: tokens.css is the one source and components.css is the shared component set.
+{
+  const dsPage = fs.readFileSync(path.join(docs, "design-system.html"), "utf8");
+  const tokenDefs = [...tokensCss.matchAll(/^\s*(--v-[a-z0-9-]+)\s*:\s*([^;]+);/gm)].map((m) => ({ name: m[1], value: m[2].trim() }));
+  const tokenNames = tokenDefs.map((d) => d.name);
+  ok(tokenNames.length >= 50 && new Set(tokenNames).size === tokenNames.length, "docs/tokens.css", "site token source is missing or defines a token twice");
+  for (const prefix of ["--v-color-", "--v-font-", "--v-type-", "--v-leading-", "--v-space-", "--v-radius-", "--v-focus-", "--v-duration-", "--v-ease-"]) {
+    ok(tokenNames.filter((n) => n.startsWith(prefix)).length > 0, "docs/tokens.css", "site token group missing: " + prefix);
+  }
+  for (const hex of HOME_PALETTE) ok(tokensCss.toUpperCase().includes(hex), "docs/tokens.css", "site palette hex missing from tokens.css: " + hex);
+  ok(tokensCss.includes("--v-color-pink:#FF5C9A") && tokensCss.includes("--v-space-8:40px") && tokensCss.includes("--v-radius-sm:2px") && tokensCss.includes("--v-focus-width:2px") && tokensCss.includes("--v-duration-base:200ms"), "docs/tokens.css", "expected token values changed without updating the token audit");
+  for (const name of files) {
+    const html = fs.readFileSync(path.join(docs, name), "utf8");
+    const iTok = html.indexOf('href="tokens.css"'), iComp = html.indexOf('href="components.css"');
+    const iPage = Math.min(...["href=\"home.css\"", "href=\"style.css\"", "href=\"vendor/"].map((s) => { const i = html.indexOf(s); return i < 0 ? Infinity : i; }));
+    ok(iTok >= 0 && iComp >= 0 && iTok < iComp && iComp < iPage, name, "page must load tokens.css, then components.css, before its page stylesheet");
+  }
+
+  // No page hard-codes a colour or a spacing value that a token already covers.
+  const tokenColourMap = new Map([...tokensCss.matchAll(/--v-color-[a-z0-9-]+\s*:\s*(#[0-9A-Fa-f]{6})\b/g)].map((m) => [m[1].toUpperCase(), m[0].trim()]));
+  const tokenSpaceMap = new Map([...tokensCss.matchAll(/--v-space-(\d+)\s*:\s*(\d+)px;/g)].map((m) => [m[2], m[0].trim()]));
+  const cssDecl = /(?<![-\w])(?:padding|margin|gap|row-gap|column-gap)(?:-(?:top|right|bottom|left))?\s*:\s*([^;}"\n]+)/g;
+  function scanHardCoded(cssText, label) {
+    const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of clean.matchAll(/#[0-9A-Fa-f]{6}\b/g)) {
+      if (tokenColourMap.has(m[0].toUpperCase())) {
+        ok(false, label, "hard-codes colour " + m[0] + " that token " + tokenColourMap.get(m[0].toUpperCase()) + " covers");
+      }
+    }
+    for (const m of clean.matchAll(cssDecl)) {
+      for (const px of m[1].matchAll(/(?<![-\w.])(\d+)px\b/g)) {
+        if (tokenSpaceMap.has(px[1])) {
+          ok(false, label, "hard-codes spacing " + px[0] + " that token " + tokenSpaceMap.get(px[1]) + " covers");
+        }
+      }
+    }
+  }
+  let hardCodedViolations = 0;
+  const beforeHard = failures.length;
+  for (const name of ["home.css", "style.css", "components.css"]) scanHardCoded(fs.readFileSync(path.join(docs, name), "utf8"), "docs/" + name);
+  for (const name of files) {
+    const html = fs.readFileSync(path.join(docs, name), "utf8");
+    let scan = "";
+    for (const m of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) scan += m[1] + "\n";
+    for (const m of html.matchAll(/\sstyle="([^"]*)"/g)) scan += m[1] + "\n";
+    scanHardCoded(scan, "docs/" + name);
+  }
+  hardCodedViolations = failures.length - beforeHard;
+  ok(hardCodedViolations === 0, "docs/tokens.css", "pages hard-code " + hardCodedViolations + " colour or spacing values that tokens.css already covers");
+
+  // Design-system token table: every token has a row with a live value, and every listed token is used by a page.
+  const dsRows = [...dsPage.matchAll(/data-token-row="(--v-[a-z0-9-]+)"[\s\S]*?data-token-value/g)].map((m) => m[1]);
+  ok(dsRows.length === tokenNames.length && tokenNames.every((n) => dsRows.includes(n)), "docs/design-system.html", "design-system token table must list every token from tokens.css once");
+  ok((dsPage.match(/data-token-value/g) || []).length >= tokenNames.length && dsPage.includes("root.getPropertyValue(name)") && dsPage.includes("data-token-row"), "docs/design-system.html", "design-system token table has no live value reader for every row");
+  let usedCode = "";
+  for (const f of ["home.css", "style.css", "components.css"]) usedCode += fs.readFileSync(path.join(docs, f), "utf8") + "\n";
+  for (const rel of fs.readdirSync(docs).filter((n) => n.endsWith(".css") && !["tokens.css", "home.css", "style.css", "components.css"].includes(n))) usedCode += fs.readFileSync(path.join(docs, rel), "utf8") + "\n";
+  for (const name of files) {
+    if (name === "design-system.html") continue;
+    const html = fs.readFileSync(path.join(docs, name), "utf8");
+    usedCode += html + "\n";
+  }
+  const tokenUsed = new Set(tokenNames.filter((n) => usedCode.includes("var(" + n + ")")));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const d of tokenDefs) {
+      if (!tokenUsed.has(d.name) && tokenNames.some((n) => tokenUsed.has(n) && new RegExp("var\\(" + d.name + "\\)").test(tokenDefs.find((x) => x.name === n).value))) {
+        tokenUsed.add(d.name); grew = true;
+      }
+    }
+  }
+  const unusedTokens = tokenNames.filter((n) => !tokenUsed.has(n));
+  ok(unusedTokens.length === 0, "docs/design-system.html", "design-system lists token(s) no page uses: " + unusedTokens.slice(0, 6).join(", "));
+  ok(dsRows.every((n) => tokenUsed.has(n)), "docs/design-system.html", "design-system lists a token that no page uses");
+  ok(dsPage.includes('href="tokens.css"') && dsPage.includes('href="components.css"'), "docs/design-system.html", "design-system page does not load tokens.css and components.css");
+  const dsPaletteStyle = [...dsPage.matchAll(/style="([^"]*)"/g)].map((m) => m[1]).join(";");
+  ok(!/#[0-9A-Fa-f]{6}/.test(dsPaletteStyle), "docs/design-system.html", "design-system palette chips hard-code hex values instead of reading tokens");
+
+  // Shared components: one data-vc pattern across every page, all seven components present.
+  const componentsCss = fs.readFileSync(path.join(docs, "components.css"), "utf8");
+  for (const comp of ["button", "field", "select", "toggle", "badge", "card"]) {
+    ok(componentsCss.includes('[data-vc="' + comp + '"]'), "docs/components.css", "shared component missing: " + comp);
+  }
+  ok(componentsCss.includes(':focus-visible') && componentsCss.includes(':hover') && componentsCss.includes(':disabled') && componentsCss.includes('[aria-pressed="true"]') && componentsCss.includes('aria-invalid="true"') && componentsCss.includes("prefers-reduced-motion:reduce"), "docs/components.css", "shared component states are incomplete (focus, hover, disabled, pressed, invalid, reduced motion)");
+  ok(componentsCss.includes('data-variant="primary"') && componentsCss.includes('data-variant="secondary"') && componentsCss.includes('data-variant="quiet"') && componentsCss.includes('data-variant="accent"'), "docs/components.css", "shared button or badge variants are missing");
+  const compCounts = { button: 0, field: 0, select: 0, toggle: 0, badge: 0, card: 0 };
+  const variantCounts = { primary: 0, secondary: 0, quiet: 0 };
+  let untaggedControls = 0;
+  for (const name of files) {
+    if (name === "design-system.html") continue;
+    let html = fs.readFileSync(path.join(docs, name), "utf8");
+    html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
+    for (const m of html.matchAll(/data-vc="(button|field|select|toggle|badge|card)"/g)) compCounts[m[1]]++;
+    for (const m of html.matchAll(/data-vc="button"[^>]*data-variant="(primary|secondary|quiet)"|data-variant="(primary|secondary|quiet)"[^>]*data-vc="button"/g)) variantCounts[m[1] || m[2]]++;
+    for (const m of html.matchAll(/<(button|select|input|textarea|a)\b([^<>]*)>/gi)) {
+      const tag = m[1].toLowerCase(), attrs = m[2];
+      if (/\bdata-vc=/.test(attrs)) continue;
+      const cls = ((/\bclass="([^"]*)"/.exec(attrs) || [])[1] || "").split(/\s+/);
+      if (tag === "a" && !cls.some((c) => ["Button", "btn", "mini-btn", "nav-cta", "pill-btn"].includes(c))) continue;
+      if (tag === "input") {
+        const typ = ((/\btype="([^"]*)"/.exec(attrs) || [])[1] || "text").toLowerCase();
+        if (["hidden", "range", "file", "checkbox", "radio", "submit", "button", "reset", "image"].includes(typ)) continue;
+      }
+      untaggedControls++;
+    }
+  }
+  ok(untaggedControls === 0, "docs/components.css", "controls outside the shared data-vc markup pattern: " + untaggedControls);
+  for (const [comp, n] of Object.entries(compCounts)) ok(n > 0, "docs/components.css", "shared component is not used on any page: " + comp);
+  for (const [v, n] of Object.entries(variantCounts)) ok(n > 0, "docs/components.css", "button variant is not used on any page: " + v);
+  const sharedShow = /data-shared-components[\s\S]*?Layout primitives/.exec(dsPage);
+  ok(!!sharedShow, "docs/design-system.html", "design-system has no shared components showcase");
+  if (sharedShow) for (const comp of ["button", "field", "select", "toggle", "badge", "card"]) ok(sharedShow[0].includes('data-vc="' + comp + '"'), "docs/design-system.html", "shared components showcase missing pattern: " + comp);
+  ok(dsPage.includes("Shared site components") && dsPage.includes("tokens.css") && dsPage.includes("components.css"), "docs/design-system.html", "shared component note or links missing");
+  globalThis.__velCompCounts = compCounts;
+}
+
 // Version labels: every page kicker with a version must match the package
 // version, and the built page must render its version from generated data.
 ok(builtData && builtData.version === packageVersion, "docs/built-data.js", `gallery version ${builtData && builtData.version} disagrees with package version ${packageVersion}`);
@@ -787,6 +907,116 @@ for (const name of files) {
   }
 }
 ok(/src="built-data\.js"/.test(builtHtml), "docs/built.html", "built page does not load built-data.js");
+
+// v0.80.0: one version source (docs/site-version.js) for every printed version label.
+const versionSrc = fs.readFileSync(path.join(docs, "site-version.js"), "utf8");
+const versionMatch = /var VERSION = "([^"]+)"/.exec(versionSrc);
+const siteReleaseMatch = /var SITE_RELEASE = "([^"]+)"/.exec(versionSrc);
+const siteVersion = versionMatch ? versionMatch[1] : "";
+const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
+const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
+const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
+ok(siteVersion === packageVersion, "docs/site-version.js", `version source ${siteVersion} disagrees with compiler package version ${packageVersion}`);
+ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
+ok(siteFrontage === "0.78.2", "docs/site-version.js", "site frontage release changed without updating the version audit");
+ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
+ok(builtData && builtData.version === siteVersion && galleryVersion === siteVersion, "docs/site-version.js", "generated data versions disagree with the version source");
+const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
+ok(homePageHtml.includes('src="site-version.js"'), "docs/index.html", "home page does not load the single version source");
+ok(/<span data-velith-version="slash">\/ v/.test(homePageHtml) && !/\/\s*v0\.79\b/i.test(homePageHtml), "docs/index.html", "home wordmark is not on the shared version source");
+ok(/data-velith-version>v[^<]+<\/span> · Native C \+ WebAssembly/.test(homePageHtml), "docs/index.html", "home hero meta version label is not marked");
+ok(/Velith <i data-velith-version="slash">/.test(homePageHtml) && /Site <span data-velith-version="site">/.test(homePageHtml), "docs/index.html", "home footer version labels are not marked");
+let versionLabelCount = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  ok(html.includes('src="site-version.js"'), name, "page does not load the single version source");
+  const labels = [...html.matchAll(/<([a-z0-9]+)([^>]*?)\sdata-velith-version(?:="([^"]*)")?([^>]*)>([\s\S]*?)<\/\1>/gi)].filter((m) => /^(span|i|b|em|strong|small)$/i.test(m[1]));
+  const seen = new Set();
+  const productVersions = new Set();
+  for (const m of labels) {
+    const mode = m[3] || "full";
+    const text = m[5].replace(/<[^>]+>/g, "").trim();
+    const expected = mode === "site" ? "v" + siteFrontage : mode === "slash" ? "/ v" + siteVersion : mode === "short" ? "v" + siteVersion.replace(/\.(\d+)$/, "") : mode === "bare" ? siteVersion : mode === "full" ? "v" + siteVersion : "";
+    ok(expected !== "" && text === expected, name, `version label "${text}" (${mode}) disagrees with the version source ${siteVersion}`);
+    seen.add(text);
+    if (mode !== "site") { const token = /(\d+\.\d+(?:\.\d+)?)/.exec(text); productVersions.add(token ? token[1] : text); }
+    versionLabelCount++;
+  }
+  for (const km of html.matchAll(/<p class="kicker[^"]*">([\s\S]*?)<\/p>/g)) {
+    const plain = km[1].replace(/<[^>]+>/g, "");
+    const token = /\bv(\d+\.\d+(?:\.\d+)?)\b/.exec(plain);
+    if (!token) continue;
+    const allowed = name === "design-system.html" ? siteFrontage : siteVersion;
+    ok(token[1] === allowed, name, `kicker version v${token[1]} disagrees with the version source ${siteVersion}`);
+  }
+  if (labels.length > 1) {
+    ok(productVersions.size <= 1, name, "two printed version labels on this page disagree: " + [...seen].join(", "));
+  }
+}
+ok(versionLabelCount >= 50, "docs/site-version.js", `expected printed version labels on the shared source, found ${versionLabelCount}`);
+ok(/window\.VELITH_SITE_VERSION/.test(builtHtml) && !/VELITH_BUILT\.version/.test(builtHtml), "docs/built.html", "built page version label does not read the single version source");
+ok(/window\.VELITH_SITE_VERSION/.test(fs.readFileSync(path.join(docs, "studio-gallery.html"), "utf8")), "docs/studio-gallery.html", "studio gallery version label does not read the single version source");
+
+// v0.80.0 Phase 6 accessibility slice: landmarks, heading order, names, alt/decorative marks, focus and reduced motion.
+const htmlBodyOnly = (html) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
+const frontage = fs.readFileSync(path.join(docs, "frontage.js"), "utf8");
+const heroStageBlock = /<div class="hero-stage"[^>]*>([\s\S]*?)<\/div>/.exec(homePageHtml);
+ok(/<canvas id="hero-canvas"[^>]*aria-hidden="true"/.test(homePageHtml), "docs/index.html", "hero canvas has no explicit decorative mark");
+ok(/<img class="hero-poster"[^>]*alt=""/.test(homePageHtml) && /<div class="hero-stage"[^>]*aria-hidden="true">/.test(homePageHtml), "docs/index.html", "hero poster is not explicitly decorative");
+ok(heroStageBlock && !/<h1\b|hero-inner|hero-actions|role="dialog"|<main\b/.test(heroStageBlock[1]), "docs/index.html", "the decorative hero stage wraps real page content");
+ok(/<div class="hero-inner"/.test(homePageHtml) && !/class="hero-inner"[^>]*aria-hidden/.test(homePageHtml), "docs/index.html", "hero content is hidden from assistive technology");
+ok(/<a class="skip" href="#main">/.test(homePageHtml) && /<main id="main" tabindex="-1">/.test(homePageHtml), "docs/index.html", "home needs a skip link and a focusable main landmark");
+ok(/<nav class="nav-desktop" aria-label="Primary">/.test(homePageHtml) && /<nav class="mm-nav" aria-label="Mobile">/.test(homePageHtml), "docs/index.html", "home navigation landmarks need labels");
+ok(/id="mobileMenu"[^>]*role="dialog" aria-modal="true" aria-label="Site menu"/.test(homePageHtml), "docs/index.html", "mobile menu is not a labelled modal dialog");
+ok(/id="pgExample"[^>]*aria-label="Example program"/.test(homePageHtml) && /id="pgCode"[^>]*aria-label="Velith source code editor"/.test(homePageHtml) && /id="pgOut"[^>]*role="log" aria-label="Program output"/.test(homePageHtml), "docs/index.html", "playground controls lack accessible names");
+ok(homeCore.includes("setMenuInert") && homeCore.includes("menuItems()") && homeCore.includes("menuClose.focus()") && homeCore.includes('ev.key === "Escape"'), "docs/home-core.js", "mobile menu does not move, trap and return keyboard focus");
+ok(/:focus-visible\{outline:var\(--v-focus-ring\);outline-offset:var\(--v-focus-offset\)\}/.test(homeCss) && /\.skip:focus\{top:14px\}/.test(homeCss), "docs/home.css", "home focus ring or skip link focus style is missing");
+ok(/:focus-visible\{outline:var\(--v-focus-ring\) !important;outline-offset:var\(--v-focus-offset-inner\) !important/.test(activeCss) && /\.skip:focus\{left:12px\}/.test(activeCss), "docs/style.css", "inner-page focus ring or skip link focus style is missing");
+ok(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]{0,900}html\{scroll-behavior:auto\}[\s\S]{0,500}animation-duration:\.001ms/.test(homeCss), "docs/home.css", "home reduced-motion block does not stop animation and scroll motion");
+ok(/if \(!reduce && typeof window\.Lenis === "function"\)/.test(homeCore) && /reduce \? "auto" : "smooth"/.test(homeCore), "docs/home-core.js", "home scroll motion is not gated on reduced motion");
+ok(/if \(reduce \|\| !\("IntersectionObserver"/.test(frontage) && /if \(reduce\) return;/.test(frontage), "docs/frontage.js", "frontage reveals or page transitions ignore reduced motion");
+ok(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]{0,400}animation-duration:\.001ms/.test(activeCss) && /@media \(prefers-reduced-motion:reduce\)\{[\s\S]{0,400}\.panel\.on\{animation:none\}/.test(activeCss), "docs/style.css", "inner-page reduced-motion blocks are missing");
+const a11yRelLum = (hex) => {
+  const h = hex.replace("#", "");
+  const f = (v) => { const c = parseInt(v, 16) / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(h.slice(0, 2)) + 0.7152 * f(h.slice(2, 4)) + 0.0722 * f(h.slice(4, 6));
+};
+const a11yContrast = (a, b) => { const la = a11yRelLum(a), lb = a11yRelLum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+for (const [fg, bg, min, label] of [["#FF5C9A", "#08090B", 4.5, "Hot Pink on Void Black"], ["#FF5C9A", "#17191E", 4.5, "Hot Pink on Graphite"], ["#FF5C9A", "#292D34", 4.5, "Hot Pink on Dark Steel"], ["#F1F3F7", "#08090B", 4.5, "Ice White on Void Black"], ["#B9BEC8", "#08090B", 4.5, "Titanium on Void Black"], ["#08090B", "#F1F3F7", 4.5, "Void Black on Ice White"], ["#08090B", "#ECEEF2", 4.5, "light-theme text on its background"]]) {
+  ok(a11yContrast(fg, bg) >= min, "docs/home.css", `contrast ${label} is ${a11yContrast(fg, bg).toFixed(2)}, needs ${min}`);
+}
+ok(homeCss.includes("--pink:var(--v-color-pink)") && homeCss.includes("--void:var(--v-color-void)") && /\.lab-panels \.btn\.accent\{background:var\(--ice\);border-color:var\(--ice\);color:var\(--void\)\}/.test(homeCss), "docs/home.css", "accent button does not pair dark ink on Ice White");
+let a11yPages = 0, a11yImages = 0, a11yCanvases = 0, a11yControls = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const body = htmlBodyOnly(html);
+  if (!/<main\b/i.test(body)) continue;
+  a11yPages++;
+  const mains = [...body.matchAll(/<main\b[^>]*>/gi)].map((m) => m[0]);
+  ok(mains.length === 1 && /id="main"/.test(mains[0]), name, "page needs one main#main landmark");
+  ok(/<header\b/i.test(body), name, "page has no banner header landmark");
+  ok(/<footer\b/i.test(body), name, "page has no contentinfo footer landmark");
+  ok(/<nav\b/i.test(body), name, "page has no nav landmark");
+  const skip = /<a class="skip"[^>]*href="#([^"]+)"/i.exec(body);
+  ok(skip && (skip[1] === "main" || new RegExp(`id="${skip[1]}"`).test(body)), name, "skip link target is missing");
+  const hs = [...body.matchAll(/<h([1-6])\b[^>]*>/gi)].map((m) => +m[1]);
+  const h1n = hs.filter((x) => x === 1).length;
+  ok(h1n === 1, name, `page needs one h1, found ${h1n}`);
+  let prev = 0, headingSkip = "";
+  for (const lvl of hs) { if (prev && lvl > prev + 1) { headingSkip = `h${prev} to h${lvl}`; break; } prev = lvl; }
+  ok(!headingSkip, name, `heading levels skip (${headingSkip})`);
+  for (const im of body.matchAll(/<img\b[^>]*>/gi)) { a11yImages++; ok(/\balt\s*=/i.test(im[0]), name, "image without alt text: " + im[0].slice(0, 60)); }
+  for (const cv of body.matchAll(/<canvas\b[^>]*>/gi)) { a11yCanvases++; ok(/\b(aria-hidden|role|aria-label)\s*=/i.test(cv[0]), name, "canvas without decorative mark or label: " + cv[0].slice(0, 60)); }
+  for (const cm of body.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+    a11yControls++;
+    const text = cm[3].replace(/<[^>]+>/g, " ").replace(/&[a-z]+;/gi, " ").trim();
+    const attrs = cm[0].slice(0, cm[0].indexOf(">") + 1);
+    const hasName = text.length > 0 || /\b(aria-label|aria-labelledby|title)\s*=/i.test(attrs) || /<img\b[^>]*\balt\s*=\s*"[^"]+"/i.test(cm[3]) || /<svg\b[^>]*\b(aria-label|role="img")/i.test(cm[3]);
+    ok(hasName, name, "control without an accessible name: " + cm[0].replace(/\s+/g, " ").slice(0, 80));
+  }
+}
+ok(a11yPages >= 40 && a11yImages >= 8 && a11yCanvases >= 8 && a11yControls >= 300, "scripts/check_site.mjs", `accessibility guard scanned only ${a11yPages} pages, ${a11yImages} images, ${a11yCanvases} canvases, ${a11yControls} controls`);
+
 ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
 ok(/class="shell[^"]*"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
 
@@ -1245,6 +1475,12 @@ for (const needle of ["v0.78.2", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F
 ok(spec45.includes("60 fps on all eight samples at pixel ratio 0.5625") && spec45.includes("60, 60, 60, 60, 60, 60, 60, 60") && spec45.includes("1024 px run read 60 fps on all three samples at 0.5625") && spec45.includes("floor is now 0.5625"), "docs/spec/45-immersive.md", "immersive spec does not carry the 2026-12-25 glass/haze live fps measurement");
 for (const needle of ["MeshPhysicalMaterial", "caustic", "45.10 Reference audit", "ref-01", "ref-05", "0.5625 floor"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
+}
+for (const needle of ["site-version.js", "45.11 Accessibility and keyboard verification", "Hot Pink", "6.88:1", "inert", "prefers-reduced-motion"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing accessibility audit needle " + needle);
+}
+for (const needle of ["45.12 Shared primitives, tokens and components", "58 site tokens", "17 colour, 10 type, 15 space, 4 radius, 5 focus ring and 7 motion tokens", "docs/tokens.css", "docs/components.css", "data-vc", "button 504", "field 38", "select 9", "toggle 18", "badge 238", "card 217", "Hardware-GPU frame rate at pixel ratio 1, a real phone and a real screen reader still wait on 25tonsna", "not a hardware claim"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing token/component needle " + needle);
 }
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");
 ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/docs/spec/README.md", "spec mirror index does not list 45-immersive.md");

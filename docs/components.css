@@ -1,0 +1,163 @@
+/* VELITH — shared components (site slice, v0.80.0).
+   Seven components, one markup pattern each (data-vc + data-variant):
+   button, field, select, toggle, badge, card.
+   Loaded on every page before home.css/style.css. The home page keeps its
+   original home.css control rules; the shared visual layer is scoped to
+   body:not(.home-chrome) so the home look does not change. Inner pages load
+   style.css after this file and keep their existing look too. Canonical
+   examples on the design-system page use this file directly.
+   Tokens come from tokens.css only. */
+
+/* Button — primary, secondary, quiet */
+:where(body:not(.home-chrome)) [data-vc="button"]{
+  appearance:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:var(--v-space-2);
+  min-height:40px;
+  padding:0 var(--v-space-4);
+  border:1px solid var(--v-color-line-strong);
+  border-radius:var(--v-radius-sm);
+  background:transparent;
+  color:var(--v-color-ice);
+  font:500 var(--v-type-xs)/1 var(--v-font-mono);
+  letter-spacing:.14em;
+  text-transform:uppercase;
+  text-decoration:none;
+  cursor:pointer;
+  transition:background var(--v-duration-base) var(--v-ease-out),color var(--v-duration-base) var(--v-ease-out),border-color var(--v-duration-base) var(--v-ease-out),transform var(--v-duration-base) var(--v-ease-out),opacity var(--v-duration-base) var(--v-ease-out);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:where([data-variant="primary"]){
+  background:var(--v-color-ice);
+  border-color:var(--v-color-ice);
+  color:var(--v-color-void);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:where([data-variant="secondary"]){
+  background:transparent;
+  border-color:var(--v-color-line-strong);
+  color:var(--v-color-ice);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:where([data-variant="quiet"]){
+  background:transparent;
+  border-color:transparent;
+  color:var(--v-color-titanium);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:hover:not(:disabled):not([aria-disabled="true"]){
+  border-color:var(--v-color-ice);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:where([data-variant="primary"]):hover:not(:disabled):not([aria-disabled="true"]){
+  background:var(--v-color-titanium);
+  border-color:var(--v-color-titanium);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:where([data-variant="secondary"]):hover:not(:disabled):not([aria-disabled="true"]){
+  background:color-mix(in srgb,var(--v-color-ice) 10%,transparent);
+  border-color:var(--v-color-ice);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:where([data-variant="quiet"]):hover:not(:disabled):not([aria-disabled="true"]){
+  background:color-mix(in srgb,var(--v-color-ice) 8%,transparent);
+  color:var(--v-color-ice);
+}
+:where(body:not(.home-chrome)) [data-vc="button"]:active:not(:disabled):not([aria-disabled="true"]){transform:translateY(1px)}
+:where(body:not(.home-chrome)) [data-vc="button"]:focus-visible{outline:var(--v-focus-ring);outline-offset:var(--v-focus-offset);box-shadow:none}
+:where(body:not(.home-chrome)) [data-vc="button"]:disabled, :where(body:not(.home-chrome)) [data-vc="button"][aria-disabled="true"]{opacity:.45;cursor:not-allowed;transform:none}
+
+/* Field — text inputs and textareas */
+:where(body:not(.home-chrome)) [data-vc="field"]{
+  min-height:36px;
+  padding:var(--v-space-2) var(--v-space-3);
+  border:1px solid var(--v-color-line-strong);
+  border-radius:var(--v-radius-sm);
+  background:var(--v-color-void);
+  color:var(--v-color-ice);
+  font:400 var(--v-type-sm)/var(--v-leading-body) var(--v-font-body);
+  transition:border-color var(--v-duration-base) var(--v-ease-out),box-shadow var(--v-duration-base) var(--v-ease-out),background var(--v-duration-base) var(--v-ease-out);
+}
+:where(body:not(.home-chrome)) textarea[data-vc="field"]{min-height:96px;line-height:var(--v-leading-code);resize:vertical}
+:where(body:not(.home-chrome)) [data-vc="field"]:hover:not(:disabled){border-color:var(--v-color-titanium)}
+:where(body:not(.home-chrome)) [data-vc="field"]:focus-visible{outline:var(--v-focus-ring);outline-offset:var(--v-focus-offset-inner);border-color:var(--v-color-ice)}
+:where(body:not(.home-chrome)) [data-vc="field"]:disabled, :where(body:not(.home-chrome)) [data-vc="field"][aria-disabled="true"]{opacity:.45;cursor:not-allowed;background:var(--v-color-graphite)}
+:where(body:not(.home-chrome)) [data-vc="field"][aria-invalid="true"]{border-color:var(--v-color-pink)}
+
+/* Select */
+:where(body:not(.home-chrome)) [data-vc="select"]{
+  min-height:36px;
+  padding:var(--v-space-2) var(--v-space-3);
+  border:1px solid var(--v-color-line-strong);
+  border-radius:var(--v-radius-sm);
+  background:var(--v-color-void);
+  color:var(--v-color-ice);
+  font:500 var(--v-type-sm)/var(--v-leading-body) var(--v-font-body);
+  cursor:pointer;
+  transition:border-color var(--v-duration-base) var(--v-ease-out),background var(--v-duration-base) var(--v-ease-out);
+}
+:where(body:not(.home-chrome)) [data-vc="select"]:hover:not(:disabled){border-color:var(--v-color-titanium)}
+:where(body:not(.home-chrome)) [data-vc="select"]:focus-visible{outline:var(--v-focus-ring);outline-offset:var(--v-focus-offset-inner);border-color:var(--v-color-ice)}
+:where(body:not(.home-chrome)) [data-vc="select"]:disabled, :where(body:not(.home-chrome)) [data-vc="select"][aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+
+/* Toggle — pressed-state button (aria-pressed) */
+:where(body:not(.home-chrome)) [data-vc="toggle"]{
+  appearance:none;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:var(--v-space-2);
+  min-height:36px;
+  padding:0 var(--v-space-3);
+  border:1px solid var(--v-color-line-strong);
+  border-radius:var(--v-radius-sm);
+  background:transparent;
+  color:var(--v-color-titanium);
+  font:500 var(--v-type-xs)/1 var(--v-font-mono);
+  letter-spacing:.13em;
+  text-transform:uppercase;
+  cursor:pointer;
+  transition:background var(--v-duration-fast) var(--v-ease-out),color var(--v-duration-fast) var(--v-ease-out),border-color var(--v-duration-fast) var(--v-ease-out);
+}
+:where(body:not(.home-chrome)) [data-vc="toggle"]:hover:not(:disabled){color:var(--v-color-ice);border-color:var(--v-color-ice)}
+:where(body:not(.home-chrome)) [data-vc="toggle"][aria-pressed="true"]{background:var(--v-color-ice);border-color:var(--v-color-ice);color:var(--v-color-void)}
+:where(body:not(.home-chrome)) [data-vc="toggle"]:focus-visible{outline:var(--v-focus-ring);outline-offset:var(--v-focus-offset);box-shadow:none}
+:where(body:not(.home-chrome)) [data-vc="toggle"]:disabled, :where(body:not(.home-chrome)) [data-vc="toggle"][aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+
+/* Badge — neutral and accent */
+:where(body:not(.home-chrome)) [data-vc="badge"]{
+  display:inline-flex;
+  align-items:center;
+  max-width:100%;
+  padding:1px var(--v-space-2);
+  border:1px solid var(--v-color-line-strong);
+  border-radius:var(--v-radius-sm);
+  background:transparent;
+  color:var(--v-color-titanium);
+  font:500 var(--v-type-2xs)/var(--v-leading-body) var(--v-font-mono);
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  overflow-wrap:anywhere;
+  transition:background var(--v-duration-fast) var(--v-ease-out),border-color var(--v-duration-fast) var(--v-ease-out),color var(--v-duration-fast) var(--v-ease-out);
+}
+:where(body:not(.home-chrome)) [data-vc="badge"]:where([data-variant="accent"]){
+  background:var(--v-color-ice);
+  border-color:var(--v-color-ice);
+  color:var(--v-color-void);
+}
+:where(body:not(.home-chrome)) [data-vc="badge"]:hover{border-color:var(--v-color-titanium)}
+
+/* Card */
+:where(body:not(.home-chrome)) [data-vc="card"]{
+  padding:var(--v-space-6);
+  border:1px solid var(--v-color-line);
+  border-radius:var(--v-radius-none);
+  background:var(--v-color-surface);
+  color:var(--v-color-ice);
+  transition:border-color var(--v-duration-slow) var(--v-ease-out),background var(--v-duration-slow) var(--v-ease-out);
+}
+:where(body:not(.home-chrome)) [data-vc="card"]:hover{border-color:var(--v-color-line-strong)}
+
+/* Reduced motion: shared controls stop moving. */
+@media (prefers-reduced-motion:reduce){
+:where(body:not(.home-chrome)) [data-vc="button"], :where(body:not(.home-chrome)) [data-vc="field"], :where(body:not(.home-chrome)) [data-vc="select"], :where(body:not(.home-chrome)) [data-vc="toggle"], :where(body:not(.home-chrome)) [data-vc="badge"], :where(body:not(.home-chrome)) [data-vc="card"]{
+    transition-duration:var(--v-duration-instant) !important;
+    animation-duration:var(--v-duration-instant) !important;
+  }
+:where(body:not(.home-chrome)) [data-vc="button"]:active:not(:disabled){transform:none}
+}

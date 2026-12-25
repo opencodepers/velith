@@ -212,6 +212,20 @@
   window.addEventListener("resize", paintScroll, { passive: true });
   paintScroll();
 
+  var menuMain = doc.getElementById("main");
+  var menuFooter = doc.querySelector("footer");
+  function setMenuInert(on) {
+    [menuMain, menuFooter, head].forEach(function (el) {
+      if (!el) return;
+      if (on) el.setAttribute("inert", "");
+      else el.removeAttribute("inert");
+    });
+  }
+  function menuItems() {
+    return Array.prototype.filter.call(menu.querySelectorAll('a[href],button:not([disabled])'), function (el) {
+      return getComputedStyle(el).visibility !== "hidden" && el.getClientRects().length > 0;
+    });
+  }
   function openMenu(open) {
     if (!menu || !menuBtn) return;
     menu.classList.toggle("open", open);
@@ -219,14 +233,29 @@
     menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
     doc.body.classList.toggle("no-scroll", open);
     if (smooth) { if (open) smooth.stop(); else smooth.start(); }
-    if (open && menuClose) menuClose.focus();
-    else if (!open) menuBtn.focus();
+    if (open) {
+      setMenuInert(true);
+      requestAnimationFrame(function () { if (menu.classList.contains("open") && menuClose) menuClose.focus(); });
+    } else {
+      setMenuInert(false);
+      menuBtn.focus();
+    }
   }
   if (menuBtn && menu) {
     menuBtn.addEventListener("click", function () { openMenu(!menu.classList.contains("open")); });
     if (menuClose) menuClose.addEventListener("click", function () { openMenu(false); });
     Array.prototype.forEach.call(menu.querySelectorAll("a"), function (a) { a.addEventListener("click", function () { openMenu(false); }); });
-    doc.addEventListener("keydown", function (ev) { if (ev.key === "Escape" && menu.classList.contains("open")) openMenu(false); });
+    doc.addEventListener("keydown", function (ev) {
+      if (!menu.classList.contains("open")) return;
+      if (ev.key === "Escape") { openMenu(false); return; }
+      if (ev.key !== "Tab") return;
+      var items = menuItems();
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      var inside = menu.contains(document.activeElement);
+      if (ev.shiftKey && (document.activeElement === first || !inside)) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && (document.activeElement === last || !inside)) { ev.preventDefault(); first.focus(); }
+    });
     window.addEventListener("resize", function () { if (window.innerWidth > 820 && menu.classList.contains("open")) openMenu(false); }, { passive: true });
   }
 

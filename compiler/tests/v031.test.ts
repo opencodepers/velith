@@ -60,7 +60,7 @@ test("v0.31 version labels match the package version and built-data carries it",
   }
   const built = read("docs/built.html");
   assert.match(built, /id="built-version"/);
-  assert.match(built, /VELITH_BUILT\.version/);
+  assert.match(built, /VELITH_SITE_VERSION\.version/);
   assert.match(
     read("scripts/check_site.mjs"),
     /disagrees with package version/,

@@ -20,10 +20,13 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to std/crypto</a>
@@ -38,12 +41,12 @@
       <small>crypto</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html">HTTP server</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--primary Button--small d-none d-lg-inline-flex" href="start.html" data-vc="button" data-variant="primary">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="server.html" data-vc="button" data-variant="quiet">HTTP server</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -86,14 +89,14 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">The pieces a TLS client stands on.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Cryptography · v0.81.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Cryptography · <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">The pieces a <em>TLS client</em> stands on.</h1>
       <p class="lead"><code>std/crypto</code> adds SHA-256, SHA-512, SHA-384, HMAC-SHA256, HMAC-SHA512, constant-time compare, base64, hex, X25519 key agreement (RFC 7748), AES-128-GCM and AES-256-GCM (NIST SP 800-38D), HKDF-SHA256 (RFC 5869), PBKDF2-HMAC-SHA256 (RFC 7914) and native operating-system random bytes, written in pure Velith where possible. Published vectors are checked on native C and Wasm by <code>npm run test:crypto</code> (207 checks) SHA-384 by <code>npm run test:x509</code> (313 checks), and the SHA-512/HMAC-SHA512 vectors by <code>npm run test:sig</code> (321 checks). These are the primitives a TLS 1.3 client needs. The handshake layer built on them is <code>std/tls</code> (v0.37 handshake, v0.38 CertificateVerify input, <a href="tls.html">read the TLS 1.3 page</a>) and signature verification is <code>std/sig</code> (v0.39.0, <a href="signatures.html">read the signatures page</a>); v0.39.0 adds <code>std/x509</code> certificate parsing, hostname/validity checks and trust-store chain verification (<a href="tls.html#x509">X.509 section</a>), and v0.40.0 adds <code>std/tls_client</code>, a real TLS 1.3 client over <code>std/net</code> verified against local Node TLS 1.3 servers (<a href="tls.html#client">client section</a>, 252 checks). There is still no <code>https://</code> in <code>std/http</code>, and this page says exactly what is in place and what is still missing.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/crypto.vel">stdlib/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_crypto.mjs">scripts/test_crypto.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/crypto.vel">demos/crypto.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/main.vel">examples/crypto/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/transcript.txt">transcript.txt</a></p>
 
-      <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
+      <section class="tool-card Box" id="overview" aria-labelledby="overview-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="overview-title">What exists now</span>
+          <span class="label Label Label--secondary" id="overview-title" data-vc="badge" data-variant="neutral">What exists now</span>
           <span class="meta Text text-small color-fg-muted">v0.39.0 · C and Wasm · random_bytes native only</span>
         </div>
         <p class="app-hint"><strong>Bytes are <code>List&lt;Int&gt;</code> with values 0..255.</strong> Velith <code>String</code> is UTF-8 text and has no raw byte-string type. <code>List&lt;Int&gt;</code> already runs on C and Wasm, carries NUL and bytes above 127 safely, and needs no new compiler type. <code>bytes_from_string</code> converts UTF-8 text to bytes; the declaration explains the choice in <code>DECISIONS.md</code> (D-0059).</p>
@@ -114,9 +117,9 @@
         <p class="app-hint"><strong>What it is for today:</strong> hashing, message authentication, API request signing, X25519 key agreement, AES-GCM authenticated encryption, HKDF key derivation and PBKDF2 password records. It is still not a TLS client. SHA-1 is deliberately left out.</p>
       </section>
 
-      <section class="tool-card Box" id="vectors" aria-labelledby="vectors-title">
+      <section class="tool-card Box" id="vectors" aria-labelledby="vectors-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="vectors-title">Published test vectors the suite checks</span>
+          <span class="label Label Label--secondary" id="vectors-title" data-vc="badge" data-variant="neutral">Published test vectors the suite checks</span>
           <span class="meta Text text-small color-fg-muted">npm run test:crypto · 207 assertions · native and Wasm</span>
         </div>
         <p class="app-hint">The constants below are copied from the published standards and hard-coded in <code>scripts/test_crypto.mjs</code>. They are not derived from the Velith implementation. A wrong implementation makes the script exit 1, and <code>npm test</code> runs it.</p>
@@ -218,60 +221,60 @@
         <p class="app-hint">The same vector program runs natively and as Wasm; the Wasm run proves the pure functions work in the browser engine too. <code>examples/crypto/transcript.txt</code> records a real native run that takes its salt from <code>random_bytes</code>.</p>
       </section>
 
-      <section class="tool-card Box" id="demo" aria-labelledby="demo-title">
+      <section class="tool-card Box" id="demo" aria-labelledby="demo-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="demo-title">Live demo: password record and API signer</span>
+          <span class="label Label Label--secondary" id="demo-title" data-vc="badge" data-variant="neutral">Live demo: password record and API signer</span>
           <span class="meta Text text-small color-fg-muted">demos/crypto.wasm · real Velith on Wasm</span>
         </div>
         <p class="app-hint"><strong>This is password hashing and API signing, not a TLS client.</strong> The password demo uses PBKDF2-HMAC-SHA256 with 2000 iterations and a 32-byte output, stored as <code>velith-pbkdf2-sha256$2000$salt$hash</code> and verified in constant time. PBKDF2-HMAC-SHA256 is a standard KDF, but 2000 iterations is a browser-demo cost and is <strong>not</strong> password-grade like Argon2; raise the iteration count for real passwords. The old v0.35 hand-rolled <code>velith-sha256$1000$salt$hash</code> format is legacy and is not accepted here. The browser build has no operating-system random source, so the salt below is a fixed, editable demo value; the native example gets its salt from <code>std::crypto::random_bytes</code> (<code>/dev/urandom</code>).</p>
         <div class="tool-grid">
-          <div class="tool-card Box">
+          <div class="tool-card Box" data-vc="card">
             <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-              <span class="label Label Label--secondary">Password hash and verify</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Password hash and verify</span>
               <span class="meta Text text-small color-fg-muted">velith-pbkdf2-sha256$2000$salt$hash</span>
             </div>
             <div class="app-add">
               <div class="budget-field">
                 <label for="pw-input">Password</label>
-                <input class="budget-input" id="pw-input" type="text" autocomplete="off" spellcheck="false" aria-describedby="pw-status">
+                <input class="budget-input" id="pw-input" type="text" autocomplete="off" spellcheck="false" aria-describedby="pw-status" data-vc="field">
               </div>
               <div class="budget-field">
                 <label for="pw-salt">Demo salt (hex, 16 bytes)</label>
-                <input class="budget-input" id="pw-salt" type="text" autocomplete="off" spellcheck="false" aria-describedby="pw-status">
+                <input class="budget-input" id="pw-salt" type="text" autocomplete="off" spellcheck="false" aria-describedby="pw-status" data-vc="field">
               </div>
               <div class="money-actions">
-                <button class="btn accent Button Button--primary" id="pw-hash" type="button">Hash password</button>
-                <button class="btn ghost Button Button--secondary" id="pw-verify" type="button">Verify</button>
+                <button class="btn accent Button Button--primary" id="pw-hash" type="button" data-vc="button" data-variant="primary">Hash password</button>
+                <button class="btn ghost Button Button--secondary" id="pw-verify" type="button" data-vc="button" data-variant="secondary">Verify</button>
               </div>
               <p class="money-result-label">Stored record</p>
               <p class="crypto-output" id="pw-record"></p>
               <p class="app-hint" id="pw-status" role="status">Loading the Velith demo...</p>
             </div>
           </div>
-          <div class="tool-card Box">
+          <div class="tool-card Box" data-vc="card">
             <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-              <span class="label Label Label--secondary">API request signer</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">API request signer</span>
               <span class="meta Text text-small color-fg-muted">HMAC-SHA256 over method + path + body</span>
             </div>
             <div class="app-add">
               <div class="budget-field">
                 <label for="sig-secret">Shared secret</label>
-                <input class="budget-input" id="sig-secret" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+                <input class="budget-input" id="sig-secret" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status" data-vc="field">
               </div>
               <div class="budget-field">
                 <label for="sig-method">Method</label>
-                <input class="budget-input" id="sig-method" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+                <input class="budget-input" id="sig-method" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status" data-vc="field">
               </div>
               <div class="budget-field">
                 <label for="sig-path">Path</label>
-                <input class="budget-input" id="sig-path" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+                <input class="budget-input" id="sig-path" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status" data-vc="field">
               </div>
               <div class="budget-field">
                 <label for="sig-body">Body</label>
-                <input class="budget-input" id="sig-body" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status">
+                <input class="budget-input" id="sig-body" type="text" autocomplete="off" spellcheck="false" aria-describedby="sig-status" data-vc="field">
               </div>
               <div class="money-actions">
-                <button class="btn accent Button Button--primary" id="sig-sign" type="button">Sign request</button>
+                <button class="btn accent Button Button--primary" id="sig-sign" type="button" data-vc="button" data-variant="primary">Sign request</button>
               </div>
               <p class="money-result-label">Signature header</p>
               <p class="crypto-output" id="sig-output"></p>
@@ -292,9 +295,9 @@ api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d
         <p class="app-hint">The salt in the native transcript changes on every run because it comes from the OS. The password hash and API signature values stay the same for the fixed inputs; the test suite checks them exactly. The demo source is <a href="demos/crypto.vel">demos/crypto.vel</a> (bundled from the same file the page runs) and the native transcript source is <a href="https://github.com/opencodepers/velith/blob/main/examples/crypto/main.vel">examples/crypto/main.vel</a>.</p>
       </section>
 
-      <section class="tool-card Box" id="limits" aria-labelledby="limits-title">
+      <section class="tool-card Box" id="limits" aria-labelledby="limits-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="limits-title">What std/crypto does not do yet</span>
+          <span class="label Label Label--secondary" id="limits-title" data-vc="badge" data-variant="neutral">What std/crypto does not do yet</span>
           <span class="meta Text text-small color-fg-muted">honest limits</span>
         </div>
         <ul class="app-notes">
@@ -309,9 +312,9 @@ api header: X-Velith-Signature: sha256=918e7325e23a9f0f4c8bca48cb45c84b99fdea28d
         </ul>
       </section>
 
-      <section class="tool-card Box" id="tls" aria-labelledby="tls-title">
+      <section class="tool-card Box" id="tls" aria-labelledby="tls-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="tls-title">TLS 1.3: handshake layer and limits</span>
+          <span class="label Label Label--secondary" id="tls-title" data-vc="badge" data-variant="neutral">TLS 1.3: handshake layer and limits</span>
           <span class="meta Text text-small color-fg-muted">std/tls · std/tls_client · std/http HTTPS v0.41</span>
         </div>
         <p class="app-hint"><strong>Velith now has a working TLS 1.3 client and real HTTPS in std/http.</strong> v0.37.0 adds <code>std/tls</code> on top of these primitives: TLS 1.3 record protection, the key schedule, handshake message and extension codecs, transcript hashing and the HelloRetryRequest special case, proved against RFC 8448 by <code>npm run test:tls</code>. v0.38.0 adds <code>std/sig</code> signature verification (Ed25519, ECDSA P-256, RSA-PSS, RSA PKCS #1 v1.5) and the CertificateVerify input helper in <code>std/tls</code>, proved by <code>npm run test:sig</code>; v0.39.0 adds <code>std/x509</code> certificate parsing and trust-store chain verification, proved by <code>npm run test:x509</code> (313 checks); v0.40.0 adds <code>std/tls_client</code>, a real TLS 1.3 client over <code>std/net</code> (252 checks since v0.41.0); v0.41.0 adds P-256 HelloRetryRequest, KeyUpdate and rekey limits, and real <code>https://</code> in <code>std/http</code> with a shipped CA bundle, pinning and live public tests (<code>npm run test:https</code>). Still open: HTTP/2, CRL/OCSP revocation, P-384/P-521 TLS key exchange, IPv6 literal hosts, proxy support and a cookie jar. See <a href="tls.html">the TLS 1.3 page</a> (including <a href="tls.html#x509">X.509</a> and <a href="tls.html#client">the client session</a>), <a href="https.html">the HTTPS client page</a> and <a href="signatures.html">the signatures page</a>.</p>

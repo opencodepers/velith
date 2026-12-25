@@ -20,10 +20,13 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body data-progress>
   <a class="skip" href="#main">Skip to the demo</a>
@@ -38,14 +41,14 @@
       <small>webgl lit cube</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="canvas.html">Canvas docs</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="orbit.html">Orbit demo</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="glfield.html">Instanced field</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="canvas.html" data-vc="button" data-variant="quiet">Canvas docs</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="orbit.html" data-vc="button" data-variant="quiet">Orbit demo</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="glfield.html" data-vc="button" data-variant="quiet">Instanced field</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -55,8 +58,8 @@
     <aside class="rail" aria-label="WebGL demo controls">
       <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">2</span></div>
       <nav class="NavList" aria-label="WebGL demo controls"><ul class="ActionListWrap">
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="gl-pause" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="gl-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Reset</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="gl-pause" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="gl-reset" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Reset</span></button></li>
       </ul></nav>
       <div class="rail-foot">
         Drag on the canvas to turn the cube. Release to let it spin.<br>
@@ -69,15 +72,15 @@
       
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">WebGL lit cube.</li></ol></nav>
       <header class="art-head">
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.69</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">Lit cube, <em>real WebGL.</em></h1>
       <p class="lead">This page runs <code>gl.wasm</code>. Velith builds the cube, compiles and links two shader programs, computes the perspective, view and rotation matrices with <code>std::mat4</code>, uploads the buffers and issues the WebGL draw calls on every frame. Pointer drag turns the cube; paused frames stay still.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/gl.vel">gl.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mat4.vel">stdlib/mat4.vel</a> · <a href="orbit.html">Orbit wireframe demo</a> · <a href="canvas.html">canvas docs</a> · <a href="index.html">back to demos</a></p>
       </header>
 
-      <section class="tool-card Box art-workbench" aria-labelledby="gl-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="gl-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="gl-title">Shaded cube with wireframe overlay</span>
+            <span class="label Label Label--secondary" id="gl-title" data-vc="badge" data-variant="neutral">Shaded cube with wireframe overlay</span>
             <span class="meta Text text-small color-fg-muted">WebGL 1 · 24 vertices · Wasm</span>
           </div>
           <div class="gl-stage">
@@ -93,9 +96,9 @@
         </section>
 
       <div class="art-editorial">
-        <aside class="tool-card Box app-side" aria-labelledby="gl-how">
+        <aside class="tool-card Box app-side" aria-labelledby="gl-how" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="gl-how">What runs where</span>
+            <span class="label Label Label--secondary" id="gl-how" data-vc="badge" data-variant="neutral">What runs where</span>
             <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
           </div>
           <ul class="app-notes">
@@ -107,9 +110,9 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, the actual rendered pixels, depth-buffer behaviour, pointer drag and real frame rate. The automated check drives <code>gl.wasm</code> against a stub WebGL context and fake clock; its numbers come from the test clock. This page is the live test.</p>
         </aside>
-        <section class="tool-card Box gl-code" aria-labelledby="gl-code-title">
+        <section class="tool-card Box gl-code" aria-labelledby="gl-code-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="gl-code-title">From gl.vel</span>
+          <span class="label Label Label--secondary" id="gl-code-title" data-vc="badge" data-variant="neutral">From gl.vel</span>
           <span class="meta Text text-small color-fg-muted">real source, abridged</span>
         </div>
         <pre class="code-block"><code>fn build_program(ctx: Int, vs_source: String, fs_source: String) -&gt; Result&lt;Int, String&gt; {

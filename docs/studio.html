@@ -20,10 +20,13 @@
     })();
   </script>
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body class="studio-page" data-progress>
   <a class="skip" href="#main">Skip to the studio</a>
@@ -38,13 +41,13 @@
       <small>animation studio</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="motion.html">Spiral motion</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="tide.html">Ember tide</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="studio-gallery.html">Studio gallery</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="motion.html" data-vc="button" data-variant="quiet">Spiral motion</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="tide.html" data-vc="button" data-variant="quiet">Ember tide</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="studio-gallery.html" data-vc="button" data-variant="quiet">Studio gallery</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -54,9 +57,9 @@
     <aside class="rail" aria-label="Animation studio controls">
       <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Studio</span><span class="Counter CounterLabel">3</span></div>
       <nav class="NavList" aria-label="Animation studio controls"><ul class="ActionListWrap">
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="st-play" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="st-speed"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Speed 1x</span></button></li>
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="st-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Reset</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="st-play" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="st-speed" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Speed 1x</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="st-reset" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Reset</span></button></li>
       </ul></nav>
       <div class="rail-foot">
         Drive the clock, scrub the 8 s loop, bend the two camera keys, move the colour and glow knobs and change the shard count. Pick one of four Velith scenes, read and edit its real source, and record the loop as a WebM file. Every control changes the Velith scene.<br>
@@ -67,16 +70,16 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Animation studio.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / v0.81.0</p>
+      <p class="kicker Text text-small color-fg-muted">Live WebGL / Built in Velith / <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">An animation studio, <em>with its maths on trial.</em></h1>
       <p class="lead">This page runs four real Velith scenes, each compiled to Wasm from its own source file: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). A fixed-step 1/60 s clock advances up to 2,400 point-sprite shards; two camera keys bend a cubic Bezier path; the colour knob drives the proved fixed-point blend weight; the glow knob shapes size and light; a one-shot latch ignites at 1.8 s. Every knob flows into Velith through the web module; Velith does the per-frame maths and the drawing. The <b>Record 8 s loop</b> button captures 240 frames at 30 fps from the same fixed-step clock into a real <code>.webm</code> or <code>.mp4</code> download at the canvas backing resolution, with no watermark and no browser UI. By default the clip carries the scene soundtrack: a deterministic 8 s stereo pad synthesized in the page (<code>studio-sound.js</code>) and encoded as Opus alongside the VP9 video. The Sound selector can turn it off. Every scene also has committed WebM, MP4 and GIF clips below, with their byte sizes shown before you click. During that recording the page also keeps 100 downsampled frames at 320 px wide and turns them into a real animated <code>.gif</code> download with its own LZW encoder in the page, at 12.5 fps.  The canvas renders at full CSS resolution with no downscale, and the adaptive draw budget cuts in 20% steps only down to a floor of 1,440 (60% of capacity) if measured frame time stays above 18.5 ms.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel">studio.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel">studio_rain.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel">studio_ember.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/studio_orbit.vel">studio_orbit.vel</a> · <a href="playground.html">Playground</a> · <a href="tide.html">Ember tide</a> · <a href="motion.html">Spiral motion</a> · <a href="anim.html">Timeline animation</a> · <a href="index.html">back to demos</a></p>
 
       <div class="tool-grid app-layout">
-        <section class="tool-card Box" aria-labelledby="st-title">
+        <section class="tool-card Box" aria-labelledby="st-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="st-title">Animation studio workbench</span>
-            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · v0.81.0</span>
+            <span class="label Label Label--secondary" id="st-title" data-vc="badge" data-variant="neutral">Animation studio workbench</span>
+            <span class="meta Text text-small color-fg-muted">WebGL point sprites · WebGL 1/2 · Wasm · <span data-velith-version>v0.81.0</span></span>
           </div>
           <div class="gl-stage anim-stage">
             <canvas id="studio-canvas" aria-label="Animation studio: a live Velith scene of glowing point-sprite shards with a fixed-step clock, spring motion, a moving camera and an igniting core, drawn by Velith through WebGL"></canvas>
@@ -95,7 +98,7 @@
           <div class="studio-controls">
             <div class="st-control st-wide">
               <label for="st-scene">Scene <b id="st-scene-val">Sunset crystal</b></label>
-              <select class="st-select" id="st-scene" aria-label="Choose one of the four Velith studio scenes">
+              <select class="st-select" id="st-scene" aria-label="Choose one of the four Velith studio scenes" data-vc="select">
                 <option value="sunset">Sunset crystal</option>
                 <option value="rain">Cold night rain</option>
                 <option value="ember">Warm ember ring</option>
@@ -129,24 +132,24 @@
           </div>
           <div class="st-rec-row st-format-row">
             <label class="app-meta" for="st-format">Format</label>
-            <select class="st-select st-select-inline" id="st-format" aria-label="Recording format">
+            <select class="st-select st-select-inline" id="st-format" aria-label="Recording format" data-vc="select">
               <option value="webm" selected>WebM · VP9 video + Opus audio</option>
               <option value="mp4">MP4 · VP9 video + Opus audio</option>
             </select>
             <label class="app-meta" for="st-audio">Sound</label>
-            <select class="st-select st-select-inline" id="st-audio" aria-label="Scene soundtrack">
+            <select class="st-select st-select-inline" id="st-audio" aria-label="Scene soundtrack" data-vc="select">
               <option value="on" selected>Scene soundtrack on</option>
               <option value="off">Silent</option>
             </select>
           </div>
           <div class="st-rec-row">
-            <button class="Button Button--primary Button--small" id="st-record" type="button">Record 8 s loop</button>
+            <button class="Button Button--primary Button--small" id="st-record" type="button" data-vc="button" data-variant="primary">Record 8 s loop</button>
             <progress class="st-progress" id="st-rec-progress" max="240" value="0" aria-label="Recording progress: frames captured of 240"></progress>
             <span class="app-meta" id="st-rec-status" aria-live="polite">No recording yet. Choose a scene, a format (WebM or MP4) and sound, then record the 8 s loop.</span>
             <span class="app-meta">File size <b id="st-rec-size">0 B</b></span>
           </div>
           <div class="st-rec-row st-gif-row">
-            <button class="Button Button--secondary Button--small" id="st-gif" type="button" disabled>Export GIF</button>
+            <button class="Button Button--secondary Button--small" id="st-gif" type="button" disabled data-vc="button" data-variant="secondary">Export GIF</button>
             <span class="app-meta" id="st-gif-status" aria-live="polite">Record the 8 s loop first. GIF export encodes 100 frames captured during that recording: 320 px wide, 12.5 fps, per-frame adaptive palette with global fallback, no audio.</span>
             <span class="app-meta">GIF size <b id="st-gif-size">--</b></span>
           </div>
@@ -160,9 +163,9 @@
           <p class="app-hint"><b>What the GIF export does:</b> during the 8 s recording, the page copies 100 canvas frames at 320 px wide (height follows the canvas aspect, for example 198 px at 1440 px @ 1x) and clock times from 0 to 7.96 s, then the <b>Export GIF</b> button encodes them in this page with its own GIF89a LZW writer. Each frame gets a per-frame adaptive palette from median cut over that frame's colours (4-bit RGB bins, up to 256 local colours), while a 256-entry global palette using a 216-colour 6x6x6 RGB cube stays in the file as the fallback. The page encodes both ways, compares the real byte sizes, downloads the smaller file for that scene and reports both sizes and whether the adaptive palette or the fixed global fallback won. The file is a real animated <code>.gif</code> download named <code>studio-sunset-loop.gif</code>, <code>studio-rain-loop.gif</code>, <code>studio-ember-loop.gif</code> or <code>studio-orbit-loop.gif</code>: 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio (GIF has no sound track, even when the recorded clip has one). GIF timing is stored in centiseconds, so players show 12.5 fps. If capture or encoding is unavailable, the page shows a clear error and no GIF file. <b>What it does not do:</b> no audio in GIF, no server-side encoding, and the reported palette trade-off is byte size versus colour accuracy on the frames actually captured.</p>
         </section>
 
-        <aside class="tool-card Box app-side" aria-labelledby="st-how">
+        <aside class="tool-card Box app-side" aria-labelledby="st-how" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="st-how">What runs where</span>
+            <span class="label Label Label--secondary" id="st-how" data-vc="badge" data-variant="neutral">What runs where</span>
             <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
           </div>
           <ul class="app-notes">
@@ -178,23 +181,23 @@
         </aside>
       </div>
 
-      <section class="tool-card Box st-source-panel" id="st-source-panel" aria-labelledby="st-source-title">
+      <section class="tool-card Box st-source-panel" id="st-source-panel" aria-labelledby="st-source-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-source-title">Scene source · <code id="st-source-path">demos/studio.vel</code></span>
+          <span class="label Label Label--secondary" id="st-source-title" data-vc="badge" data-variant="neutral">Scene source · <code id="st-source-path">demos/studio.vel</code></span>
           <span class="meta Text text-small color-fg-muted" id="st-source-meta">Loading committed .vel source...</span>
         </div>
         <div class="st-source-actions">
-          <button class="Button Button--primary Button--small" id="st-copy" type="button">Copy source</button>
-          <button class="Button Button--secondary Button--small" id="st-open" type="button">Edit in the playground</button>
+          <button class="Button Button--primary Button--small" id="st-copy" type="button" data-vc="button" data-variant="primary">Copy source</button>
+          <button class="Button Button--secondary Button--small" id="st-open" type="button" data-vc="button" data-variant="secondary">Edit in the playground</button>
           <span class="app-meta" id="st-share" aria-live="polite">Source: demos/studio.vel. Read from the committed file; Copy or open it in the playground with run=1.</span>
         </div>
         <p class="app-hint">This read-only panel below reads the real committed <code>.vel</code> file for the selected scene, shows line numbers and syntax highlighting, and updates when you switch scenes. <b>Edit in the playground</b> opens that exact source in <code>playground.html</code> with <code>run=1</code>.</p>
         <pre class="st-source-code" id="st-source-code" tabindex="0" aria-label="Read-only Velith source of the selected scene" aria-readonly="true"></pre>
       </section>
 
-      <section class="tool-card Box gl-code" aria-labelledby="st-api-title">
+      <section class="tool-card Box gl-code" aria-labelledby="st-api-title" data-vc="card">
         <div class="tool-head Subhead d-flex items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-api-title">How the studio scenes are built in v0.81.0</span>
+          <span class="label Label Label--secondary" id="st-api-title" data-vc="badge" data-variant="neutral">How the studio scenes are built in v0.81.0</span>
           <span class="meta Text text-small color-fg-muted">fixed-step clock · spring · Bezier camera · blend weight · latch · point sprites · WebM/MP4 recorder · Opus soundtrack</span>
         </div>
         <ul class="app-notes">
@@ -226,18 +229,18 @@ web::gl_draw_points(ctx, 0, draw_counts[0])</code></pre>
         <p class="app-hint">The fixed-step clock in <code>std::timeline</code> and the integer models in <code>stdlib/animproof.vel</code> are pure Velith and run on the native backend; the studio page is the same code compiled to Wasm. SwiftShader software rendering is the evidence in automated browser checks; hardware GPU speed is not measured.</p>
       </section>
 
-      <section class="tool-card Box st-pack" id="studio-pack" aria-labelledby="st-pack-title">
+      <section class="tool-card Box st-pack" id="studio-pack" aria-labelledby="st-pack-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-pack-title">Scene share pack · committed clips</span>
+          <span class="label Label Label--secondary" id="st-pack-title" data-vc="badge" data-variant="neutral">Scene share pack · committed clips</span>
           <span class="meta Text text-small color-fg-muted">WebM, MP4 and GIF per scene · byte sizes read from files</span>
         </div>
         <p class="app-hint">Take a clip away and post it. Each scene has a committed 8 s WebM loop, a committed 8 s MP4 (both with the Opus scene soundtrack) and a committed 320 px 12.5 fps silent GIF in <code>docs/assets/</code>. The download buttons show each file's real byte size before you click; sizes and clip facts come from the generated gallery data, which is built from the files on disk by <code>scripts/build_studio_gallery.mjs</code>. The live GIF export above writes the same format from the frames captured in your browser. <a href="studio-gallery.html">Open the full studio gallery</a> for still frames, sources, Wasm sizes and what each clip proves.</p>
         <div class="st-pack-grid" id="st-pack-grid"><p class="app-meta">Loading committed clip sizes from studio-gallery-data.js...</p></div>
       </section>
 
-      <section class="tool-card Box" id="studio-proof" aria-labelledby="st-proof-title">
+      <section class="tool-card Box" id="studio-proof" aria-labelledby="st-proof-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="st-proof-title">What is proven here</span>
+          <span class="label Label Label--secondary" id="st-proof-title" data-vc="badge" data-variant="neutral">What is proven here</span>
           <span class="meta Text text-small color-fg-muted">machine-checked promises · proven vs only tested · generated from velith prove</span>
         </div>
         <p class="app-meta" id="st-proof-live" aria-live="off">Live proof state: waiting for the first frame.</p>

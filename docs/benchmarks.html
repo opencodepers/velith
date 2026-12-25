@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -27,8 +29,8 @@
   <style>
     .bm-page { max-width: 1180px; }
     .bm-disclaimer {
-      margin: 16px 0 18px;
-      padding: 12px 14px;
+      margin: var(--v-space-4) 0 18px;
+      padding: var(--v-space-3) 14px;
       border: 1px solid color-mix(in srgb, var(--fgColor-attention) 55%, var(--borderColor-default));
       border-radius: var(--borderRadius-large);
       background: color-mix(in srgb, var(--fgColor-attention) 9%, var(--bgColor-muted));
@@ -39,32 +41,32 @@
     .bm-facts {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 8px;
+      gap: var(--v-space-2);
       margin: 0 0 18px;
     }
     .bm-fact {
       background: var(--bgColor-muted);
       border: 1px solid var(--borderColor-default);
       border-radius: var(--borderRadius-large);
-      padding: 10px 12px;
+      padding: 10px var(--v-space-3);
       min-width: 0;
     }
-    .bm-fact span { display: block; font: 500 9.5px/1.4 var(--fontStack-monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--fgColor-disabled); margin-bottom: 4px; }
+    .bm-fact span { display: block; font: 500 9.5px/1.4 var(--fontStack-monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--fgColor-disabled); margin-bottom: var(--v-space-1); }
     .bm-fact strong { display: block; font: 500 12px/1.4 var(--fontStack-monospace); color: var(--fgColor-default); overflow-wrap: anywhere; }
     .bm-card {
       background: var(--bgColor-muted);
       border: 1px solid var(--borderColor-default);
       border-radius: var(--borderRadius-large);
       padding: var(--base-size-16) var(--base-size-16) var(--base-size-12);
-      margin: 0 0 16px;
+      margin: 0 0 var(--v-space-4);
       min-width: 0;
       box-shadow: var(--shadow-resting-medium);
     }
-    .bm-card h2 { margin: 0 0 4px; font: 400 26px/1.1 var(--fontStack-sansSerifDisplay); letter-spacing: -.01em; }
-    .bm-card .bm-sub { margin: 0 0 12px; color: var(--fgColor-muted); font-size: 13px; line-height: 1.5; }
-    .bm-table-wrap { overflow-x: auto; margin: 0 -4px; padding: 0 4px 4px; }
+    .bm-card h2 { margin: 0 0 var(--v-space-1); font: 400 26px/1.1 var(--fontStack-sansSerifDisplay); letter-spacing: -.01em; }
+    .bm-card .bm-sub { margin: 0 0 var(--v-space-3); color: var(--fgColor-muted); font-size: 13px; line-height: 1.5; }
+    .bm-table-wrap { overflow-x: auto; margin: 0 calc(var(--v-space-1) * -1); padding: 0 var(--v-space-1) var(--v-space-1); }
     .bm-table { width: 100%; border-collapse: collapse; min-width: 780px; font-size: 12.5px; }
-    .bm-table th, .bm-table td { text-align: left; vertical-align: top; padding: 9px 8px; border-bottom: 1px solid var(--borderColor-default); }
+    .bm-table th, .bm-table td { text-align: left; vertical-align: top; padding: 9px var(--v-space-2); border-bottom: 1px solid var(--borderColor-default); }
     .bm-table th { font: 500 10px/1.4 var(--fontStack-monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--fgColor-disabled); white-space: nowrap; }
     .bm-table tr:last-child td { border-bottom: 0; }
     .bm-task { min-width: 210px; }
@@ -75,15 +77,16 @@
     .bm-out { display: block; margin-top: 5px; font: 400 10.5px/1.4 var(--fontStack-monospace); color: var(--fgColor-muted); overflow-wrap: anywhere; }
     .bm-slow { color: var(--fgColor-accent); font-weight: 500; }
     .bm-fast { color: var(--fgColor-success); font-weight: 500; }
-    .bm-notes { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.55; color: var(--fgColor-muted); }
+    .bm-notes { margin: var(--v-space-2) 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--v-space-2); font-size: 13px; line-height: 1.55; color: var(--fgColor-muted); }
     .bm-notes strong { color: var(--fgColor-default); font-weight: 600; }
     .bm-notes code { font: 500 11.5px var(--fontStack-monospace); color: var(--fgColor-default); }
-    .bm-method { margin: 0 0 8px; font-size: 12.5px; line-height: 1.6; color: var(--fgColor-muted); }
+    .bm-method { margin: 0 0 var(--v-space-2); font-size: 12.5px; line-height: 1.6; color: var(--fgColor-muted); }
     .bm-method strong { color: var(--fgColor-default); font-weight: 600; }
     .bm-empty { padding: 14px; color: var(--fgColor-danger); font: 500 12px/1.5 var(--fontStack-monospace); }
     @media (max-width: 900px) { .bm-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 520px) { .bm-facts { grid-template-columns: 1fr; } }
   </style>
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to the benchmarks</a>
@@ -98,14 +101,14 @@
       <small>benchmarks · one machine</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html">Sheets</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only" href="start.html" data-vc="button" data-variant="secondary">Start</a>
+      <a class="pill-btn wide-only" href="learn.html" data-vc="button" data-variant="secondary">Learn</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html" data-vc="button" data-variant="quiet">Sheets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -120,13 +123,13 @@
     <div class="bm-disclaimer" id="bm-disclaimer">These are one machine's numbers and not a general claim about Velith, C or Node.js.</div>
     <div class="bm-facts" id="bm-facts"></div>
 
-    <section class="bm-card Box" aria-labelledby="bm-native-title">
+    <section class="bm-card Box" aria-labelledby="bm-native-title" data-vc="card">
       <h2 id="bm-native-title">Native comparison</h2>
       <p class="bm-sub">Velith native only (compiled through the Velith driver's C backend) against C and Node.js. Runtime is the median of three whole-process runs in milliseconds; lower is faster. Build time covers one clean build. Memory is peak RSS in KiB for the whole process.</p>
       <div class="bm-table-wrap"><div id="bm-native"><div class="bm-empty">Loading benchmark data...</div></div></div>
     </section>
 
-    <section class="bm-card Box" aria-labelledby="bm-compare-title">
+    <section class="bm-card Box" aria-labelledby="bm-compare-title" data-vc="card">
       <h2 id="bm-compare-title">Before and after v0.24.0</h2>
       <p class="bm-sub">Runtime on the six original programs, same runner and method: the v0.24.0 numbers this page recorded then against this v0.66.0 run. Lower is faster. The six original Velith sources and their C/Node counterparts were not tuned this turn, so changes of a few percent are VM run-to-run noise; the v0.24.0 baseline was recorded on its own run and this VM may not be identical. Wasm is one timed <code>main()</code> call inside Node's WebAssembly engine as described above; native is the median of three whole-process runs. The two graphics benchmarks are new in v0.66.0 and have no v0.24.0 row.</p>
       <div class="bm-table-wrap"><table class="bm-table"><thead><tr><th>Task</th><th>v0.24.0 Velith native</th><th>v0.66.0 Velith native</th><th>Change</th><th>Wasm · v0.24.0</th><th>Wasm · v0.66.0</th><th>C · v0.66.0</th><th>Node · v0.66.0</th></tr></thead><tbody>
@@ -140,13 +143,13 @@
       <p class="bm-sub">No regression is hidden. Against the v0.24.0 entry, all six native tasks are slower in this v0.66.0 run: +18.9% (matmul), +15.1% (wordfreq), +18.5% (stringjoin), +4.9% (listsort), +8.2% (fib) and +17.9% (jsonparse). The six sources are byte-identical, and on the same VM the C and Node.js times also moved up against the v0.65.0 run (for example C matmul 91.63 ms to 101.83 ms and C fib 153.66 ms to 178.67 ms), so this run was 10-30% slower across languages. It is run-to-run VM variation on a shared host, not a code regression and not a claimed speedup. Wasm moved by -5.2% (matmul), +28.0% (wordfreq), +12.7% (stringjoin), -4.9% (listsort), +18.6% (fib) and +1.6% (jsonparse) on single timed runs; single-run Wasm numbers are noisier than the native median of three. The particle benchmark in v0.66.0 is the one source changed (preallocated lists and element assignment): native 60.30 ms to 27.28 ms (-54.8%) and Wasm 343.59 ms to 90.48 ms (-73.7%) against the v0.65.0 run, even though this run was slower overall. The <code>jsonparse</code> Wasm build embeds the same input bytes as a string literal because Wasm has no filesystem, so input loading differs while the parser, document and checksum match.</p>
     </section>
 
-    <section class="bm-card Box" aria-labelledby="bm-wasm-title">
+    <section class="bm-card Box" aria-labelledby="bm-wasm-title" data-vc="card">
       <h2 id="bm-wasm-title">WebAssembly, shown next to native</h2>
       <p class="bm-sub">The same Velith benchmark sources compiled to WebAssembly and run once in Node's WebAssembly engine. Wasm run time is a timed call of <code>main()</code> after compile and instantiate, so it excludes Node startup and module instantiation while native wall time includes process startup. Wasm memory is final linear memory after <code>main()</code>, not peak RSS. For <code>jsonparse</code>, the Wasm build embeds the same <code>bench_input.json</code> bytes as a string literal because Wasm has no filesystem, and drops the native-only <code>std::json_file</code> import; the parser and document are the same. All eight benchmarks, including the two new graphics ones, compiled and ran in Wasm in this run with identical checksums; if one cannot build or run in Wasm the table says so with the build error instead of hiding it. Wasm is not compared to C.</p>
       <div class="bm-table-wrap"><div id="bm-wasm"></div></div>
     </section>
 
-    <section class="bm-card Box" aria-labelledby="bm-why-title">
+    <section class="bm-card Box" aria-labelledby="bm-why-title" data-vc="card">
       <h2 id="bm-why-title">Why Velith is slower where it is</h2>
       <ul class="bm-notes">
         <li><strong>Particle update loop (updated in v0.66.0):</strong> Velith is 27.28 ms against 8.74 ms C (3.12x) and 52.20 ms Node (0.52x). In v0.66.0 the four particle lists are preallocated once and updated in place with bounds-checked list element assignment (<code>x[i] = px</code>), instead of building four new <code>List&lt;Float&gt;</code> lists with <code>push</code> every step. That cut the native time from 60.30 ms in v0.65.0 to 27.28 ms (-54.8%) and the Wasm run from 343.59 ms to 90.48 ms (-73.7%, 3.32x native), even though this whole run was slower for the unchanged programs. C and Node also got slower this run (7.51 to 8.74 ms and 42.03 to 52.20 ms), so compare the Velith gain against that VM shift. Velith is still 3.12x C: each element assignment goes through the general list helper with a bounds check, and the loop still reads four general lists. The 12,000-particle checksum matches across all three languages and Wasm.</li>
@@ -160,7 +163,7 @@
       </ul>
     </section>
 
-    <section class="bm-card Box" aria-labelledby="bm-timeline-title">
+    <section class="bm-card Box" aria-labelledby="bm-timeline-title" data-vc="card">
       <h2 id="bm-timeline-title">Timeline sampling: per-object vs batched (v0.81.0)</h2>
       <p>Source <code>benchmarks/timeline.vel</code>, runner <code>scripts/bench_timeline.mjs</code>. One scalar track with Cubic easing and loop mode samples 12,000 phase-shifted instances 40 times = 480,000 samples per path; both paths produce the same checksum. <code>sample_track</code> calls the per-object path; <code>sample_track_batch</code> reads the track once and fills a list in one pass. The benchmark measures sampling only and excludes GPU upload and drawing.</p>
       <ul>
@@ -170,7 +173,7 @@
       <p>These are single-machine measurements with wall-clock milliseconds and vary between runs. The browser demo uses the batched path for 2,400 and 10,000 instanced cubes; its SwiftShader frame times (software rendering on one VM, not hardware GPU speed) are recorded in spec chapter 41.</p>
     </section>
 
-    <section class="bm-card Box" aria-labelledby="bm-packed-title">
+    <section class="bm-card Box" aria-labelledby="bm-packed-title" data-vc="card">
       <h2 id="bm-packed-title">Packed transform upload vs per-object uniform calls (v0.81.0)</h2>
       <p>Source <code>demos/motion.vel</code> upload bench (<code>mo-bench</code>, inside the browser page), run by <code>tools/webgl-check.mjs</code>. It times 24 passes of the old per-object style path (4 uniform calls per object for 10,000 objects = 960,000 host calls in total) against 24 passes of one packed <code>gl_upload_floats</code> call of 100,000 floats (400 KB per pass, 9.6 MB in total) to a separate buffer, using <code>std::time::now_ms</code>. It measures host CPU command time without drawing and does not measure GPU execution.</p>
       <ul>
@@ -180,7 +183,7 @@
       <p>On SwiftShader software rendering the full-frame wall is rasterization, not host upload: the anim 10,000-cube rAF time stayed in the same range as v0.71 within VM noise, and frame times varied between runs. The packed path removes per-object host calls; it is not a hardware GPU speedup claim. Full run numbers are in spec chapter 42.</p>
     </section>
 
-    <section class="bm-card Box" aria-labelledby="bm-method-title">
+    <section class="bm-card Box" aria-labelledby="bm-method-title" data-vc="card">
       <h2 id="bm-method-title">Machine, flags and method</h2>
       <div id="bm-method"></div>
     </section>
