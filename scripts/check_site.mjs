@@ -341,6 +341,10 @@ ok(activeCss.includes("--vel-pink:#FF5C9A") && activeCss.includes("--vel-gutter:
 ok(activeCss.includes("main.tool-page{max-width:var(--vel-max);padding:48px var(--vel-gutter) 80px;line-height:1.55}"), "docs/style.css", "inner tool pages do not share the home grid");
 ok(activeCss.includes("body .st-main, body .lr-main") && activeCss.includes("body .Layout-main") && activeCss.includes("body .sh-main") && activeCss.includes("body .ds-main") && activeCss.includes(".ds-main .Label"), "docs/style.css", "custom inner pages do not share the home grid");
 ok(homeHero.includes("antialias: false") && homeHero.includes("THREE.NoToneMapping") && homeHero.includes("MIN_DPR = 0.5625") && homeHero.includes("maxDpr = Math.min(window.devicePixelRatio || 1, 1)"), "docs/home-hero.js", "hero cost caps (DPR, AA, tone map) are missing");
+ok(homeHero.includes("MeshPhysicalMaterial") && homeHero.includes("onBeforeCompile") && homeHero.includes("tRefract") && homeHero.includes("uMainRes") && homeHero.includes("InstancedMesh"), "docs/home-hero.js", "hero glass refraction material or instancing is missing");
+ok(homeHero.includes("ShaderMaterial") && homeHero.includes("caustic") && homeHero.includes("CircleGeometry(2.86, 40)"), "docs/home-hero.js", "hero caustic light pattern is missing");
+ok(homeHero.includes("makeHazeBackdrop") && homeHero.includes("AdditiveBlending") && homeHero.includes("FogExp2(0x27364d, 0.06)") && homeHero.includes("scene.background = new THREE.Color(0x0a0d14)") && homeHero.includes("haze: true"), "docs/home-hero.js", "hero in-scene coloured haze is missing");
+ok(homeHero.includes("if (refractTick % 10 === 0)") && homeHero.includes("if (slowRun >= 2)"), "docs/home-hero.js", "hero refraction refresh or slow-window guard is missing");
 ok((homeHero.match(/DirectionalLight/g) || []).length === 1 && !homeHero.includes("HemisphereLight") && homeHero.includes("PlaneGeometry(42, 42)"), "docs/home-hero.js", "hero light or geometry cut is missing");
 ok(homeHero.includes("paused: false") && homeHero.includes("if (!heroVisible || document.hidden)"), "docs/home-hero.js", "hero off-screen pause flag is missing");
 ok(homeCore.includes(".stage-video[data-src]") && homeCore.includes("ioClip") && homeCore.includes("else en.target.pause()"), "docs/home-core.js", "staged clips are not gated on visibility");
@@ -1230,7 +1234,10 @@ ok(spec45 === mirror45, "docs/docs/spec/45-immersive.md", "45-immersive.md mirro
 for (const needle of ["v0.78.2", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F1F3F7", "#FF5C9A", "Space Grotesk", "Inter", "JetBrains Mono", "Three.js", "Lenis", "home-hero.js", "home-pg.js", "playground-compiler.js", "prefers-reduced-motion", "docs/spec/45-immersive.md"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
 }
-ok(spec45.includes("51–60 fps at pixel ratio 0.5625") && spec45.includes("seven of eight at 60") && spec45.includes("55–60 fps at pixel"), "docs/spec/45-immersive.md", "immersive spec does not carry the fresh 2026-12-25 fps measurement");
+ok(spec45.includes("60 fps on all eight samples at pixel ratio 0.5625") && spec45.includes("60, 60, 60, 60, 60, 60, 60, 60") && spec45.includes("1024 px run read 60 fps on all three samples at 0.5625") && spec45.includes("floor is now 0.5625"), "docs/spec/45-immersive.md", "immersive spec does not carry the 2026-12-25 glass/haze live fps measurement");
+for (const needle of ["MeshPhysicalMaterial", "caustic", "45.10 Reference audit", "ref-01", "ref-05", "0.5625 floor"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
+}
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");
 ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/docs/spec/README.md", "spec mirror index does not list 45-immersive.md");
 ok(fs.readFileSync("README.md", "utf8").includes("45-immersive.md"), "README.md", "README spec list does not link 45-immersive.md");
