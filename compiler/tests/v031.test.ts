@@ -25,7 +25,7 @@ const read = (rel: string) =>
 
 test("v0.31 version labels match the package version and built-data carries it", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.81.0");
+  assert.equal(pkg.version, "0.82.0");
   const extPkg = JSON.parse(read("editors/vscode/package.json"));
   assert.equal(extPkg.version, pkg.version);
   const builtDataText = read("docs/built-data.js");
@@ -65,7 +65,7 @@ test("v0.31 version labels match the package version and built-data carries it",
     read("scripts/check_site.mjs"),
     /disagrees with package version/,
   );
-  assert.match(read("docs/start.html"), /v0\.81\.0/);
+  assert.match(read("docs/start.html"), /v0\.82\.0/);
 });
 
 test("v0.31 analysis gives completion kinds, hover types/signatures/docs and cross-file definitions", () => {
@@ -250,7 +250,7 @@ test("v0.31 server advertises intelligence and the editors page lists working fe
     assert.ok(editors.includes(text), `editors page mentions ${text}`);
   }
   assert.match(editors, /style\.css/);
-  assert.match(editors, /v0\.81\.0/);
+  assert.match(editors, /v0\.82\.0/);
   const readme = read("editors/vscode/README.md");
   assert.match(readme, /velith --version/);
   assert.match(readme, /velith\.server\.command/);

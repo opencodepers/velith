@@ -36,9 +36,35 @@ fn wide_add_nat(a: Int, b: Int) -> Int {
     return a + b
 }
 
-// Kernel Tree model marker: Velith has no recursive enum yet.
-fn wide_tree_model(t: Int) -> Int {
-    return t
+// A real recursive Velith enum. The Tree proofs in this file are checked against
+// these compiled functions through the Tree model bridge in `velith prove`.
+enum Tree {
+    Leaf,
+    Node(Int, Tree, Tree),
+}
+
+// Number of nodes in a Tree (the fold that counts nodes).
+fn tsize(t: Tree) -> Int {
+    return match t {
+        Tree::Leaf => 0,
+        Tree::Node(_, l, r) => 1 + (tsize(l) + tsize(r)),
+    }
+}
+
+// Sum of the node labels in a Tree (a fold over the compiled enum).
+fn tsum(t: Tree) -> Int {
+    return match t {
+        Tree::Leaf => 0,
+        Tree::Node(v, l, r) => v + (tsum(l) + tsum(r)),
+    }
+}
+
+// Mirror a compiled enum Tree: swap the left and right children at every Node.
+fn tmirror(t: Tree) -> Tree {
+    return match t {
+        Tree::Leaf => Tree::Leaf,
+        Tree::Node(v, l, r) => Tree::Node(v, tmirror(r), tmirror(l)),
+    }
 }
 
 // Double negation on Bool, proved by splitting on the two Bool values.
@@ -138,7 +164,7 @@ proof wide_add_comm about wide_add_nat {
 }
 
 // Mirroring a binary tree keeps its node count.
-proof wide_tree_size_mirror about wide_tree_model {
+proof wide_tree_size_mirror about tmirror {
     theorem forall t: Tree. tsize(tmirror(t)) == tsize(t)
     step base: tsize(tmirror(leaf())) == tsize(leaf()) by reduce
     step step: forall n: Nat. forall l: Tree. forall r: Tree. tsize(tmirror(l)) == tsize(l) -> tsize(tmirror(r)) == tsize(r) -> tsize(tmirror(node(n, l, r))) == tsize(node(n, l, r)) by intro {
@@ -166,7 +192,7 @@ proof wide_tree_size_mirror about wide_tree_model {
 }
 
 // Mirroring a binary tree keeps the sum of its labels.
-proof wide_tree_sum_mirror about wide_tree_model {
+proof wide_tree_sum_mirror about tmirror {
     theorem forall t: Tree. tsum(tmirror(t)) == tsum(t)
     step base: tsum(tmirror(leaf())) == tsum(leaf()) by reduce
     step step: forall n: Nat. forall l: Tree. forall r: Tree. tsum(tmirror(l)) == tsum(l) -> tsum(tmirror(r)) == tsum(r) -> tsum(tmirror(node(n, l, r))) == tsum(node(n, l, r)) by intro {

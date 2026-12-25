@@ -108,7 +108,7 @@ test("v0.69 real-browser harness covers real pixels, events, self-test, screensh
 
 test("v0.69 package scripts and normal checks wire the WebGL browser check", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.81.0");
+  assert.equal(pkg.version, "0.82.0");
   assert.equal(pkg.scripts["check:webgl"], "node ../tools/webgl-check.mjs");
   assert.ok(pkg.scripts.test.endsWith("node ../tools/webgl-check.mjs"), "npm test runs the real-browser check last");
   assert.ok(read("scripts/doc_counts.mjs").includes("demos: 1469"), "doc_counts demos count updated");
@@ -129,7 +129,7 @@ test("v0.69 spec chapter 39 and mirror document the new API, harness and honest 
   const spec = read("docs/spec/39-webgl.md");
   assert.equal(spec, read("docs/docs/spec/39-webgl.md"), "spec 39 mirror matches");
   for (const needle of [
-    "v0.81.0", "D-0131", "D-0132", "gl_api_level", "gl_has_uint_indices", "gl_upload_indices32",
+    "v0.82.0", "D-0131", "D-0132", "gl_api_level", "gl_has_uint_indices", "gl_upload_indices32",
     "gl_vertex_array", "gl_bind_vertex_array", "gl_delete_vertex_array", "gl_delete_shader",
     "gl_delete_program", "gl_object_count", "gl_framebuffer_extra", "gl_read_pixel",
     "gl_texture_image_file", "gl_texture_file_state", "tools/webgl-check.mjs", "SwiftShader",
@@ -145,17 +145,17 @@ test("v0.69 spec chapter 39 and mirror document the new API, harness and honest 
 
 test("v0.69 docs, built data, decisions and changelog mention the harness and the new limits", () => {
   const built = read("docs/built-data.js");
-  assert.ok(built.includes("0.81.0"), "built-data version 0.81.0");
+  assert.ok(built.includes("0.82.0"), "built-data version 0.82.0");
   assert.ok(built.includes("tools/webgl-check.mjs"), "built-data mentions the harness");
   assert.ok(read("scripts/built_data.mjs").includes("tools/webgl-check.mjs"), "built_data source mentions the harness");
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.81.0] - 2026-12-25"), "CHANGELOG has 0.81.0");
+  assert.ok(changelog.includes("## [0.82.0] - 2026-12-25"), "CHANGELOG has 0.82.0");
   assert.ok(changelog.includes("hardware GPU speed is unmeasured"), "CHANGELOG states the GPU limit");
   assert.ok(changelog.includes("tools/webgl-check.mjs"), "CHANGELOG names the harness");
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("D-0131") && decisions.includes("D-0132"), "DECISIONS has D-0131/D-0132");
   assert.ok(read("PROGRESS.md").includes("tools/webgl-check.mjs"), "PROGRESS mentions the harness");
-  assert.ok(read("TASKS.md").includes("Release v0.81.0"), "TASKS marks the release");
+  assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS marks the release");
   assert.ok(existsSync(new URL("../../tools/webgl-check.mjs", import.meta.url)));
 });
 

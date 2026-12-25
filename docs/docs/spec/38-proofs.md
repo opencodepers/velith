@@ -1,6 +1,6 @@
-# 38. Proofs in Velith (v0.81.0)
+# 38. Proofs in Velith (v0.82.0)
 
-Status: **Implemented** in v0.65.0 (D-0121, D-0122); widened in v0.81.0.
+Status: **Implemented** in v0.65.0 (D-0121, D-0122); widened in v0.81.0; recursive enums and compiled-enum Tree proofs in v0.82.0.
 Tests: `compiler/tests/v065.test.ts`..`v081.test.ts`.
 A proof is carried by a normal `.vel` file, checked by a kernel written in
 Velith, and re-checked in one command with `velith prove`. Explanations are
@@ -256,13 +256,20 @@ or machine arithmetic.
   allocation, bounds or aliasing.
 - No concurrency reasoning: no threads, races, atomics or async.
 - No sorting theorem (see 38.5).
-- v0.81 really checks `Bool`, `Int` and `Tree` laws, but the `Tree` proofs
-  reason about the kernel's Tree model only: Velith has no recursive enum, so
-  there is no compiled Velith tree function for the runtime bridge. The Bool
-  and Int laws are checked on compiled Velith functions by the v0.81 bridge
-  over 120 samples on C and Wasm (testing, not proof). Constant folding inside
-  the kernel uses Wasm `Int` arithmetic, so proofs do not cover literals
-  beyond 64-bit range or any machine overflow.
+- v0.81 added `Bool`, `Int` and `Tree` laws. v0.82 adds real recursive
+  enums, so the `wide_tree_size_mirror` and `wide_tree_sum_mirror` proofs in
+  `stdlib/wideproof.vel` are now checked against the compiled enum `Tree`
+  through the Tree model bridge (section 38.14): their `about` function is
+  the real `tmirror(t: Tree) -> Tree`. The bridge is a finite syntactic
+  check by `velith prove` that the source enum has the kernel shape and that
+  `tsize`, `tsum` and `tmirror` have the exact kernel recursion equations; it
+  rejects drift with P013. It is not a proof of the compiler or runtime, and
+  a Tree proof in a file that does not declare `enum Tree` still reasons
+  about the kernel model only. The Bool, Int and Tree functions are also
+  compared with reference results on samples on C and Wasm in
+  `compiler/tests/v081.test.ts` and `v082.test.ts` (testing, not proof).
+  Constant folding inside the kernel uses Wasm `Int` arithmetic, so proofs
+  do not cover literals beyond 64-bit range or any machine overflow.
 - The runtime bridge is testing, not proof.
 - Proof blocks are checked but do not alter code generation; the C/Wasm
   back ends ignore them.
@@ -372,3 +379,84 @@ counts, four negative cases (false Bool case P004, wrong Tree base P005,
 false Int equality P004, rejected `List<Int>` E0201), the explanations, and
 two 120-sample C/Wasm bridges over the compiled Bool/Int library functions
 and the actual wallet functions (testing, not proof).
+
+## 38.14 v0.82 additions: recursive enums and Tree proofs on the compiled enum
+
+v0.82 adds recursive enums to the language and moves the two Tree mirror
+proofs from the v0.81 kernel-model marker onto a compiled Velith enum.
+
+- **Syntax and type checking.** Enums can recurse directly (`enum Tree {
+  Leaf, Node(Int, Tree, Tree) }`) or mutually. The parser already accepted
+  the shape; the type checker now allows cycles whose members are all enums
+  and still rejects any cycle containing a struct by value with E0320.
+  `enum A { End, B(B) }` and `enum B { End, A(A) }` compile and run.
+- **Completeness and errors.** `match` checks that every variant is covered
+  exactly once (missing arm -> E0322 with `add an arm for Tree::Node`), that
+  a pattern names the matched enum (a `Colour::Red` arm on a `Tree` is
+  E0322), that a payload pattern has the right binding count (E0322), and
+  that every arm has the same type (wrong arm type -> E0301). What is not
+  checked: there are no guards, no nested or literal patterns, no `_` arm
+  wildcard (only `_` payload slots), and reachability/overlap is only
+  "each variant once". The checker does not prove termination or totality
+  beyond expression typing; a recursive function must still return on every
+  path (E0312).
+- **Code generation (C and Wasm).** Wasm already stores every enum payload
+  in 8-byte heap slots, so recursive fields are i32 pointers and need no
+  layout change; clone, drop, trace, equality and hashing iterate variants
+  and recurse at run time. C stores enums by value, so recursive enum fields
+  are boxed `Vel_Type*` heap pointers with forward typedefs; constructors
+  allocate boxes, patterns borrow the pointed value while the scrutinee is
+  alive, and clone/drop/trace/eq/hash recurse through the boxes. Recursive
+  enums inside structs, lists, `Option<Tree>` and mutual cycles work on both
+  back ends. The new example `examples/treefold.vel` builds a four-node tree
+  with labels 1, 2, 4, 3, folds it to size 4 and label sum 10, mirrors it and
+  prints `tree size 4 fold 10 mirrored fold 10` on both C and Wasm.
+- **Tree model bridge (P013).** `stdlib/wideproof.vel` now defines the real
+  `enum Tree { Leaf, Node(Int, Tree, Tree) }` and real functions `tsize`,
+  `tsum` and `tmirror`; `wide_tree_size_mirror` and `wide_tree_sum_mirror`
+  are `about tmirror`. When a proof file uses `Tree` terms and declares an
+  `enum Tree`, `velith prove` checks before the kernel run that the enum has
+  exactly `Leaf` and `Node(Int, Tree, Tree)`, that each used model function
+  exists with one `Tree` parameter and the expected return type, and that
+  its body is `return match` with `Tree::Leaf => 0` (or `Tree::Leaf =>
+  Tree::Leaf` for `tmirror`) and the exact kernel equation: `tsize` = `1 +
+  (tsize(l) + tsize(r))`, `tsum` = `v + (tsum(l) + tsum(r))`, `tmirror` =
+  `Node(v, tmirror(r), tmirror(l))`. A mismatch (wrong child order, wrong
+  shape, missing compiled function) fails with P013. The kernel still proves
+  the universal statement by `tree_induction`; the bridge ties that model to
+  the source functions the compiler actually compiled. Files with Tree
+  proofs but no `enum Tree` keep the v0.81 kernel-model behaviour, so older
+  examples still check, and the docs say so.
+- **Explanation and tests.** `stdlib/wideproof.explain.txt` was regenerated
+  and re-checked: 109 claims, 10 theorems; it now explains `Function tmirror`
+  and says `about tmirror` for both Tree theorems, and no longer mentions
+  `wide_tree_model`. `compiler/tests/v082.test.ts` adds 7 Node tests (465
+  Node tests total): C and Wasm example output, recursive enums in structs,
+  lists and Option, missing arm / wrong arm type / wrong enum / binding count
+  errors, mutual enum recursion and rejected struct recursion, the bridge and
+  four negative bridge cases P013, explanation drift check, and a C/Wasm
+  runtime bridge over depths 0..8 of fold/mirror (testing, not proof). The
+  six-file proof run still checks 62 theorems / 467 steps.
+- **Honest limits.** Only `Tree` has a kernel proof type and induction rule;
+  there is no generic enum induction or arbitrary-enum theorem language, no
+  `List<Tree>` lemmas, no sorted-list theorem and no general Int induction or
+  commutativity. The model bridge checks source shape and equations, not C
+  or Wasm execution, memory safety, deep recursion stack use or allocation
+  cost; recursive enum values are finite immutable trees, and a mutable
+  `List` inside an enum could still be aliased and mutated. Enum values still
+  cannot be compared with `==` or printed directly. Runtime bridges are
+  testing, not proof.
+- **Flaky test fixes (deterministic, floors unchanged).**
+  `scripts/test_hardening.mjs` now retries closed local socket failures
+  (`other side closed`, `UND_ERR_SOCKET`, `ECONNRESET`, etc.) up to five
+  times with a short backoff and reads the response body inside the retry;
+  it still runs 72 checks. `scripts/test_budget.mjs` now polls the log files
+  until every sent message is persisted with unique text (up to 5 s) instead
+  of sleeping a fixed 160 ms and hoping; the exact count and unique-text
+  assertions and the 88 checks are unchanged. The live HTTPS check
+  `scripts/test_https.mjs` no longer depends on the rate-limited
+  unauthenticated `api.github.com` endpoint (it was returning HTTP 403 on the
+  shared IP): it now checks `https://jsonplaceholder.typicode.com/todos/1` for
+  status 200, parsed JSON, `id` 1 and a non-empty title, keeping the same live
+  HTTPS, certificate-chain, chunked, redirect and badssl checks with no case
+  removed or skipped.

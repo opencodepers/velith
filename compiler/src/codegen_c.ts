@@ -140,6 +140,30 @@ interface Frame {
   slots: Slot[];
 }
 
+/** Enums that take part in a value-recursive enum cycle. In C their payloads are boxed. */
+function recursiveEnumNames(mod: IrModule): Set<string> {
+  const names = new Set(mod.enums.map((e) => e.name));
+  const edges = new Map<string, string[]>();
+  for (const en of mod.enums) {
+    const out: string[] = [];
+    for (const v of en.variants) for (const t of v.fields) if (names.has(t)) out.push(t);
+    edges.set(en.name, out);
+  }
+  const rec = new Set<string>();
+  for (const en of mod.enums) {
+    const seen = new Set<string>();
+    const stack = [...(edges.get(en.name) ?? [])];
+    while (stack.length > 0) {
+      const n = stack.pop()!;
+      if (n === en.name) { rec.add(en.name); break; }
+      if (seen.has(n)) continue;
+      seen.add(n);
+      for (const d of edges.get(n) ?? []) stack.push(d);
+    }
+  }
+  return rec;
+}
+
 class CFunction {
   fn: IrFunction;
   mod: IrModule;
@@ -151,11 +175,13 @@ class CFunction {
   scopes: Map<string, string>[] = [];
   frames: Frame[] = [];
   loopStack: number[] = [];
+  recEnums: Set<string>;
 
   constructor(fn: IrFunction, mod: IrModule, lits: CLiterals) {
     this.fn = fn;
     this.mod = mod;
     this.lits = lits;
+    this.recEnums = recursiveEnumNames(mod);
   }
 
   emit(line: string): void {
@@ -486,7 +512,8 @@ class CFunction {
         const b = arm.bindings[k]!;
         if (b.name === "_") continue;
         const cname = this.bind(b.name);
-        this.emit(`${cType(b.type)} ${cname} = ${scrut.c}.data.v_${arm.variant}._${k};`);
+        const ref = this.recEnums.has(b.type) ? `*(${scrut.c}.data.v_${arm.variant}._${k})` : `${scrut.c}.data.v_${arm.variant}._${k};`;
+        this.emit(`${cType(b.type)} ${cname} = ${ref}${this.recEnums.has(b.type) ? ";" : ""}`);
       }
       const val = this.expr(arm.body);
       if (res !== null) {
@@ -1574,10 +1601,12 @@ class CFunction {
         this.emit(`if (${inner.c}.tag == 1) {`);
         this.indent++;
         const retName = cType(this.fn.returnType).replace(/^Vel_/, "");
+        const boxed = this.recEnums.has(e.type);
         if (e.enumKind === "result") {
           this.emitCleanupFrames(0, inner.slot);
           this.emit("vel_cycle_maybe_collect();");
-          this.emit(`return vel_make_${retName}_Err(${inner.c}.data.v_Err._0);`);
+          const errPayload = boxed ? `*(${inner.c}.data.v_Err._0)` : `${inner.c}.data.v_Err._0`;
+          this.emit(`return vel_make_${retName}_Err(${errPayload});`);
         } else {
           this.emitCleanupFrames(0);
           this.emit("vel_cycle_maybe_collect();");
@@ -1585,7 +1614,8 @@ class CFunction {
         }
         this.indent--;
         this.emit("}");
-        const payload = e.enumKind === "result" ? `${inner.c}.data.v_Ok._0` : `${inner.c}.data.v_Some._0`;
+        const rawPayload = e.enumKind === "result" ? `${inner.c}.data.v_Ok._0` : `${inner.c}.data.v_Some._0`;
+        const payload = boxed ? `*(${rawPayload})` : rawPayload;
         const res = isManaged(e.type) ? this.cloneTemp(e.type, payload) : this.primTemp(e.type, payload);
         this.dropVal(inner);
         return res;
@@ -1986,9 +2016,10 @@ function emitStructOps(st: { name: string; fields: { name: string; type: IrType 
   out.push(`static const Vel_TypeOps vel_ops_${id} = { (int64_t)sizeof(${t}), vel_clone_${id}, vel_drop_${id}, vel_trace_${id}, vel_eq_${id}, vel_hash_${id} };`);
 }
 
-function emitEnumOps(en: { name: string; variants: { name: string; fields: IrType[] }[] }, out: string[]): void {
+function emitEnumOps(en: { name: string; variants: { name: string; fields: IrType[] }[] }, out: string[], recEnums: Set<string>): void {
   const id = cId(en.name);
   const t = `Vel_${en.name}`;
+  const isBoxed = (t: IrType): boolean => recEnums.has(t);
   out.push(`static void vel_clone_${id}(void* dst_v, const void* src_v) {`);
   out.push(`    ${t}* dst = (${t}*)dst_v;`);
   out.push(`    const ${t}* src = (const ${t}*)src_v;`);
@@ -1999,7 +2030,17 @@ function emitEnumOps(en: { name: string; variants: { name: string; fields: IrTyp
     if (v.fields.length === 0) continue;
     out.push(`    case ${k}: {`);
     for (let i = 0; i < v.fields.length; i++) {
-      out.push(`        vel_ops_clone(&${opsSym(v.fields[i]!)}, &(dst->data.v_${v.name}._${i}), &(src->data.v_${v.name}._${i}));`);
+      const ft = v.fields[i]!;
+      const ops = opsSym(ft);
+      if (isBoxed(ft)) {
+        const box = `box_${v.name}_${i}`;
+        out.push(`        ${cType(ft)}* ${box} = (${cType(ft)}*)VEL_ALLOC(sizeof(${cType(ft)}));`);
+        out.push(`        if (!${box}) vel_oom();`);
+        out.push(`        vel_ops_clone(&${ops}, ${box}, src->data.v_${v.name}._${i});`);
+        out.push(`        dst->data.v_${v.name}._${i} = ${box};`);
+      } else {
+        out.push(`        vel_ops_clone(&${ops}, &(dst->data.v_${v.name}._${i}), &(src->data.v_${v.name}._${i}));`);
+      }
     }
     out.push("        break;");
     out.push("    }");
@@ -2015,7 +2056,13 @@ function emitEnumOps(en: { name: string; variants: { name: string; fields: IrTyp
     if (v.fields.length === 0) continue;
     out.push(`    case ${k}: {`);
     for (let i = 0; i < v.fields.length; i++) {
-      out.push(`        vel_ops_drop(&${opsSym(v.fields[i]!)}, &(v->data.v_${v.name}._${i}));`);
+      const ft = v.fields[i]!;
+      const ops = opsSym(ft);
+      if (isBoxed(ft)) {
+        out.push(`        if (v->data.v_${v.name}._${i}) { vel_ops_drop(&${ops}, v->data.v_${v.name}._${i}); VEL_FREE(v->data.v_${v.name}._${i}); }`);
+      } else {
+        out.push(`        vel_ops_drop(&${ops}, &(v->data.v_${v.name}._${i}));`);
+      }
     }
     out.push("        break;");
     out.push("    }");
@@ -2031,7 +2078,13 @@ function emitEnumOps(en: { name: string; variants: { name: string; fields: IrTyp
     if (v.fields.length === 0) continue;
     out.push(`    case ${k}: {`);
     for (let i = 0; i < v.fields.length; i++) {
-      out.push(`        vel_ops_trace(&${opsSym(v.fields[i]!)}, &(v->data.v_${v.name}._${i}), visit);`);
+      const ft = v.fields[i]!;
+      const ops = opsSym(ft);
+      if (isBoxed(ft)) {
+        out.push(`        if (v->data.v_${v.name}._${i}) vel_ops_trace(&${ops}, v->data.v_${v.name}._${i}, visit);`);
+      } else {
+        out.push(`        vel_ops_trace(&${ops}, &(v->data.v_${v.name}._${i}), visit);`);
+      }
     }
     out.push("        break;");
     out.push("    }");
@@ -2048,7 +2101,15 @@ function emitEnumOps(en: { name: string; variants: { name: string; fields: IrTyp
     const v = en.variants[k]!;
     out.push(`    case ${k}: {`);
     for (let i = 0; i < v.fields.length; i++) {
-      out.push(`        if (!vel_ops_eq(&${opsSym(v.fields[i]!)}, &(a->data.v_${v.name}._${i}), &(b->data.v_${v.name}._${i}))) return false;`);
+      const ft = v.fields[i]!;
+      const ops = opsSym(ft);
+      if (isBoxed(ft)) {
+        const ap = `a->data.v_${v.name}._${i}`;
+        const bp = `b->data.v_${v.name}._${i}`;
+        out.push(`        if (!${ap} || !${bp}) { if (${ap} != ${bp}) return false; } else if (!vel_ops_eq(&${ops}, ${ap}, ${bp})) return false;`);
+      } else {
+        out.push(`        if (!vel_ops_eq(&${ops}, &(a->data.v_${v.name}._${i}), &(b->data.v_${v.name}._${i}))) return false;`);
+      }
     }
     out.push("        break;");
     out.push("    }");
@@ -2065,7 +2126,13 @@ function emitEnumOps(en: { name: string; variants: { name: string; fields: IrTyp
     const v = en.variants[k]!;
     out.push(`    case ${k}: {`);
     for (let i = 0; i < v.fields.length; i++) {
-      out.push(`        h = vel_hash_combine(h, vel_ops_hash(&${opsSym(v.fields[i]!)}, &(v->data.v_${v.name}._${i})));`);
+      const ft = v.fields[i]!;
+      const ops = opsSym(ft);
+      if (isBoxed(ft)) {
+        out.push(`        h = vel_hash_combine(h, v->data.v_${v.name}._${i} ? vel_ops_hash(&${ops}, v->data.v_${v.name}._${i}) : 0);`);
+      } else {
+        out.push(`        h = vel_hash_combine(h, vel_ops_hash(&${ops}, &(v->data.v_${v.name}._${i})));`);
+      }
     }
     out.push("        break;");
     out.push("    }");
@@ -2108,24 +2175,27 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   out.push(C_RUNTIME.trimEnd());
   out.push("");
   const decls = orderDecls(mod);
+  const recEnums = recursiveEnumNames(mod);
+  const fieldCType = (t: IrType): string => (recEnums.has(t) ? `${cType(t)}*` : cType(t));
+  for (const d of decls) out.push(`typedef struct Vel_${d.name} Vel_${d.name};`);
   for (const d of decls) {
     if (d.kind === "struct") {
       const st = mod.structs.find((s) => s.name === d.name)!;
       const fields = st.fields.map((f) => `${cType(f.type)} f_${f.name};`).join(" ");
-      out.push(`typedef struct Vel_${st.name} { ${fields} } Vel_${st.name};`);
+      out.push(`struct Vel_${st.name} { ${fields} };`);
     } else {
       const en = mod.enums.find((e) => e.name === d.name)!;
       const hasPayload = en.variants.some((v) => v.fields.length > 0);
       if (!hasPayload) {
-        out.push(`typedef struct Vel_${en.name} { int64_t tag; } Vel_${en.name};`);
+        out.push(`struct Vel_${en.name} { int64_t tag; };`);
       } else {
-        out.push(`typedef struct Vel_${en.name} { int64_t tag; union {`);
+        out.push(`struct Vel_${en.name} { int64_t tag; union {`);
         for (const v of en.variants) {
           if (v.fields.length === 0) continue;
-          const fields = v.fields.map((t, k) => `${cType(t)} _${k};`).join(" ");
+          const fields = v.fields.map((t, k) => `${fieldCType(t)} _${k};`).join(" ");
           out.push(`    struct { ${fields} } v_${v.name};`);
         }
-        out.push(`} data; } Vel_${en.name};`);
+        out.push(`} data; };`);
       }
     }
   }
@@ -2136,7 +2206,17 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
       out.push(`static Vel_${en.name} vel_make_${en.name}_${v.name}(${params}) {`);
       out.push(`    Vel_${en.name} r;`);
       out.push(`    r.tag = ${k};`);
-      for (let i = 0; i < v.fields.length; i++) out.push(`    r.data.v_${v.name}._${i} = p${i};`);
+      for (let i = 0; i < v.fields.length; i++) {
+        const ft = v.fields[i]!;
+        if (recEnums.has(ft)) {
+          out.push(`    ${cType(ft)}* box${i} = (${cType(ft)}*)VEL_ALLOC(sizeof(${cType(ft)}));`);
+          out.push(`    if (!box${i}) vel_oom();`);
+          out.push(`    *box${i} = p${i};`);
+          out.push(`    r.data.v_${v.name}._${i} = box${i};`);
+        } else {
+          out.push(`    r.data.v_${v.name}._${i} = p${i};`);
+        }
+      }
       out.push("    return r;");
       out.push("}");
     }
@@ -2144,11 +2224,12 @@ export function generateC(mod: IrModule, entry: string = "main"): string {
   for (const fn of mod.functions) {
     if ((fn.captures?.length ?? 0) === 0) out.push(`${signature(fn)};`);
   }
+  for (const d of decls) out.push(`static const Vel_TypeOps vel_ops_${cId(d.name)};`);
   for (const d of decls) {
     if (d.kind === "struct") {
       emitStructOps(mod.structs.find((s) => s.name === d.name)!, out, mod);
     } else {
-      emitEnumOps(mod.enums.find((e) => e.name === d.name)!, out);
+      emitEnumOps(mod.enums.find((e) => e.name === d.name)!, out, recEnums);
     }
   }
   for (const fn of mod.functions) {
