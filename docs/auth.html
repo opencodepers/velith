@@ -333,7 +333,7 @@ let ok = webauthn::verify_assertion(auth_data, client_data, signature, cose_key,
       <section class="tool-card Box" id="protected" aria-labelledby="protected-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="protected-title" data-vc="badge" data-variant="neutral">What is protected now, what is still not</span>
-          <span class="meta Text text-small color-fg-muted">plain table · <span data-velith-version>v0.81.0</span></span>
+          <span class="meta Text text-small color-fg-muted">plain table · <span data-velith-version>v0.80.0</span></span>
         </div>
         <div class="table-wrap stack-wrap" tabindex="0">
           <table class="stack-mobile" data-vc="table">
@@ -431,7 +431,7 @@ velith run examples/chat-server/main.vel --https-redirect --data ./chat-data</co
       <section class="tool-card Box" id="tests" aria-labelledby="tests-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="tests-title" data-vc="badge" data-variant="neutral">Tests and measured numbers</span>
-          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.81.0</span> sweep</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.80.0</span> sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:argon2</code> — 32 checks.</strong> RFC 9106 section 5 vectors for Argon2id/argon2i/argon2d with secret and associated data, reference argon2-cffi 25.1.0 known answers for <code>password</code>/<code>somesalt</code>, PHC encode/parse/verify, malformed records, argon2i/d verification and rehash flags, default cost m=65536 t=3 p=1, salt/hash lengths, 3-hash timing, PBKDF2 migration through <code>std/auth</code> and Wasm E0401. Captured run: 136 ms/hash average (single cold runs 176–185 ms) and 66,816 KiB peak RSS for one hash.</li>
