@@ -9,8 +9,8 @@
 // prints SKIP and writes a report with status SKIP (never a silent pass).
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +31,7 @@ mkdirSync(shotsDir, { recursive: true });
 
 const report = {
   tool: "tools/webgl-check.mjs",
-  version: "0.79.0",
+  version: "0.80.0",
   startedAt: new Date().toISOString(),
   mode: baseArg ? "published" : "local-docs-static-server",
   status: "FAIL",
@@ -44,6 +44,7 @@ const report = {
   motion: null,
   studio: null,
   studioScenes: null,
+  phoneWidth: null,
   fpsGuard: null,
   drawSpeed: null,
   selfTest: null,
@@ -282,6 +283,8 @@ function assertStudioPage(checks, state, metrics) {
   checks.ok(state.stScene === "sunset" && state.stSceneVal === "Sunset crystal", "studio: scene selector starts on the sunset scene", { scene: state.stScene, label: state.stSceneVal });
   checks.ok(state.stOptions === "sunset,rain,ember,orbit", "studio: scene selector offers sunset, rain, ember and orbit", { options: state.stOptions });
   checks.ok(state.stRecord === "Record 8 s loop" && state.stRecProgress === "0" && state.stRecSize === "0 B" && /^No recording yet\./.test(state.stRecStatus || ""), "studio: recording controls start idle with honest text", { record: state.stRecord, progress: state.stRecProgress, size: state.stRecSize, status: state.stRecStatus });
+  checks.ok(state.stFormat === "webm" && state.stFormatOptions === "webm,mp4", "studio: format selector starts on WebM and offers WebM and MP4", { format: state.stFormat, options: state.stFormatOptions });
+  checks.ok(state.stAudio === "on" && state.stAudioOptions === "on,off", "studio: sound selector starts on and offers on and off", { audio: state.stAudio, options: state.stAudioOptions });
   checks.ok(metrics && metrics.width > 0 && metrics.height > 0, "studio: canvas screenshot has pixels", metrics && { width: metrics.width, height: metrics.height });
   checks.ok(metrics && metrics.distinctColors >= 28, "studio: canvas is not blank on distinct colour spread", { distinctColors: metrics && metrics.distinctColors, floor: 28 });
   checks.ok(metrics && metrics.nonBackgroundFraction >= 0.08, "studio: canvas is not blank on non-background coverage", { nonBackgroundFraction: metrics && metrics.nonBackgroundFraction, floor: 0.08 });
@@ -384,6 +387,17 @@ function rgbaDiff(a, b) {
   return { diffPixels: changed, diffFraction: n ? changed / n : 1 };
 }
 
+function audioTrackInfo(file) {
+  try {
+    const probe = execFileSync(ffTool("ffprobe"), ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,channels,sample_rate", "-of", "json", file], { encoding: "utf8", timeout: 30000 });
+    const info = JSON.parse(probe);
+    const st = info.streams && info.streams[0] ? info.streams[0] : null;
+    return st ? { codec: st.codec_name || "", channels: Number(st.channels) || 0, sampleRate: Number(st.sample_rate) || 0 } : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 function analyzeWebm(file, expectW, expectH) {
   const out = { file, error: null };
   try {
@@ -402,6 +416,17 @@ function analyzeWebm(file, expectW, expectH) {
     out.duration = Number(format.duration) || 0;
     out.format = format.format_name || "";
     out.expectedSize = [expectW, expectH];
+    const at = audioTrackInfo(file);
+    out.audio = { codec: at ? at.codec : "", channels: at ? at.channels : 0, sampleRate: at ? at.sampleRate : 0, meanDb: null, maxDb: null };
+    if (at) {
+      const ffVol = ffTool("ffmpeg");
+      const volRun = spawnSync(ffVol, ["-hide_banner", "-i", file, "-af", "volumedetect", "-vn", "-f", "null", "-"], { encoding: "utf8", timeout: 30000 });
+      const volText = String(volRun.stdout || "") + String(volRun.stderr || "");
+      const mean = /mean_volume:\s*(-?[\d.]+) dB/.exec(volText);
+      const max = /max_volume:\s*(-?[\d.]+) dB/.exec(volText);
+      out.audio.meanDb = mean ? Number(mean[1]) : null;
+      out.audio.maxDb = max ? Number(max[1]) : null;
+    }
     const probePath = ffTool("ffprobe");
     const packetCsv = execFileSync(probePath, ["-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", file], { encoding: "utf8", timeout: 30000 });
     let maxEnd = 0, lastPts = 0, firstPts = 0, packetCount = 0;
@@ -427,9 +452,10 @@ function analyzeWebm(file, expectW, expectH) {
     const grab = (sec) => execFileSync(ff, ["-v", "error", "-ss", String(sec), "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
     const first = grab(0.0);
     const mid = grab(4.0);
-    let late = grab(7.9);
-    if (late.length < out.width * out.height * 4) {
-      late = execFileSync(ff, ["-v", "error", "-sseof", "-0.01", "-i", file, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 64 * 1024 * 1024, timeout: 30000 });
+    let late = Buffer.alloc(0);
+    for (const sec of [7.9, 7.85, 7.8, 7.7]) {
+      late = grab(sec);
+      if (late.length >= out.width * out.height * 4) break;
     }
     out.first = rgbaStats(first, out.width, out.height);
     out.mid = rgbaStats(mid, out.width, out.height);
@@ -677,6 +703,7 @@ async function runPage(browser, base, pagePath, msId, statusId, viewport, canvas
         stInst: text("st-inst"), stRes: text("st-res"), stPath: text("st-path"), stTime: text("st-time"),
         stValues: text("st-values"), stLatch: text("st-latch"), stCpu: text("st-cpu"), stLive: text("st-proof-live"), stState: text("st-state"),
         stScene: val("st-scene"), stSceneVal: text("st-scene-val"), stOptions: Array.from(document.querySelectorAll("#st-scene option")).map((o) => o.value).join(","), stRecord: text("st-record"), stRecStatus: text("st-rec-status"), stRecProgress: val("st-rec-progress"), stRecSize: text("st-rec-size"),
+        stFormat: val("st-format"), stFormatOptions: Array.from(document.querySelectorAll("#st-format option")).map((o) => o.value).join(","), stAudio: val("st-audio"), stAudioOptions: Array.from(document.querySelectorAll("#st-audio option")).map((o) => o.value).join(","),
         stProof: (() => { const m = document.querySelector('[data-proof-block="studio"]'); return m ? m.getAttribute("data-proof-rendered") + "|" + (m.textContent || "") : ""; })(),
         hasWebgl, contextType,
         scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
@@ -1405,7 +1432,8 @@ async function studioTest(browser, base) {
     checks.ok(rainMetrics && rainMetrics.nonBackgroundFraction >= 0.05 && emberMetrics && emberMetrics.nonBackgroundFraction >= 0.05 && orbitMetrics && orbitMetrics.nonBackgroundFraction >= 0.05 && sunsetMetrics && sunsetMetrics.nonBackgroundFraction >= 0.08, "studio: each scene draws non-blank pixels", { rain: rainMetrics && rainMetrics.nonBackgroundFraction, ember: emberMetrics && emberMetrics.nonBackgroundFraction, orbit: orbitMetrics && orbitMetrics.nonBackgroundFraction, sunset: sunsetMetrics && sunsetMetrics.nonBackgroundFraction });
     out.scenes = { rainVsSunset, emberVsSunset, rainVsEmber, orbitVsSunset, orbitVsRain, orbitVsEmber, rain: rainMetrics, ember: emberMetrics, orbit: orbitMetrics, sunset: sunsetMetrics, noReload };
 
-    // Real 8 s WebM and GIF downloads through the browser, one scene at a time.
+    // Real 8 s WebM and MP4 downloads with the Opus soundtrack and real GIF
+    // export, one scene at a time.
     const recordScenes = [["sunset", "Sunset crystal", "demos/studio.vel"], ["rain", "Cold night rain", "demos/studio_rain.vel"], ["ember", "Warm ember ring", "demos/studio_ember.vel"], ["orbit", "Slow orbit", "demos/studio_orbit.vel"]];
     const recordings = {};
     const gifs = {};
@@ -1415,57 +1443,65 @@ async function studioTest(browser, base) {
       }
       await pauseAt(4.2);
       const dims = await page.evaluate(() => { const c = document.getElementById("studio-canvas"); return { w: c ? c.width : 0, h: c ? c.height : 0 }; });
-      const webmName = `studio-${sceneName}-loop.webm`;
-      const gifName = `studio-${sceneName}-loop.gif`;
-      const dlPromise = page.waitForEvent("download", { timeout: 45000 });
-      await page.click("#st-record");
-      await page.waitForFunction(() => document.getElementById("studio-canvas")?.getAttribute("data-recording") === "1", null, { timeout: 5000 });
-      await page.waitForFunction(() => Number(document.getElementById("st-rec-progress")?.value || 0) >= 5, null, { timeout: 10000 });
-      const recMid = await read();
-      checks.ok(/^recording 8 s loop/.test(recMid.state), "studio: recording state is shown in the HUD", { state: recMid.state });
-      checks.ok(Number(recMid.recProgress) >= 5 && Number(recMid.recProgress) <= 239, "studio: recording progress advances frame by frame", { progress: recMid.recProgress });
-      checks.ok(/^Recording \d+ \/ 240 frames · \d+(\.\d+)? s of 8 s · \d+(\.\d+)? (B|KB|MB) · \d+x\d+ px$/.test(recMid.recStatus), "studio: recording status reports frames, clock, bytes and backing resolution", { recStatus: recMid.recStatus });
-      checks.ok(/^Recording \d+ \/ 240$/.test(recMid.record), "studio: record button shows frame progress", { record: recMid.record });
-      if (sceneName === "sunset") {
-        await page.selectOption("#st-scene", "rain");
-        await page.waitForTimeout(220);
-        const blocked = await read();
-        checks.ok(blocked.scene === "sunset" && /Scene switching waits/.test(blocked.share), "studio: scene switching is blocked while recording", { scene: blocked.scene, share: blocked.share });
-      }
-      const download = await dlPromise;
-      const clipPath = join(outDir, webmName);
-      await download.saveAs(clipPath);
-      checks.ok(download.suggestedFilename() === webmName, sceneName === "sunset" ? "studio: recording downloads studio-sunset-loop.webm" : `studio: recording downloads ${webmName}`, { suggested: download.suggestedFilename() });
-      await waitForText(page, "#st-rec-status", (t) => t.startsWith(`Saved ${webmName}`), 15000);
-      const recDone = await read();
-      const recAttr = await page.$eval("#studio-canvas", (el) => el.getAttribute("data-recording"));
-      checks.ok(recDone.record === "Record 8 s loop" && recDone.recProgress === "240" && recDone.recSize !== "0 B" && new RegExp(`^Saved studio-${sceneName}-loop\\.webm · 240 frames at 30 fps · canvas \\d+x\\d+ px · \\d+(\\.\\d+)? (B|KB|MB)$`).test(recDone.recStatus), "studio: finished recording reports saved file, 240 frames and real size", { scene: sceneName, record: recDone.record, progress: recDone.recProgress, size: recDone.recSize, status: recDone.recStatus });
-      checks.ok(recAttr === "0" && /^paused /.test(recDone.state), "studio: recording unlock returns the scene to paused and idle", { recAttr, state: recDone.state });
-      const clip = analyzeWebm(clipPath, dims.w, dims.h);
-      recordings[sceneName] = { path: clipPath, download: download.suggestedFilename(), scene: sceneName, ...clip };
-      if (sceneName === "sunset") out.recording = recordings[sceneName];
-      checks.ok(clip.error === null, "studio: ffprobe and ffmpeg can read the recorded WebM", { scene: sceneName, error: clip.error });
-      if (!clip.error) {
-        checks.ok(clip.magic === "1a45dfa3", "studio: recorded file has the EBML/WebM header magic", { scene: sceneName, magic: clip.magic });
-        checks.ok(clip.size > 50000, "studio: recorded WebM is a real non-trivial file", { scene: sceneName, size: clip.size });
-        checks.ok(/^(vp9|vp8)$/.test(clip.codec), "studio: recorded WebM uses a VP8/VP9 video stream", { scene: sceneName, codec: clip.codec, format: clip.format });
-        checks.ok(clip.width === dims.w && clip.height === dims.h && dims.w > 0 && dims.h > 0, "studio: recorded WebM keeps the full canvas backing resolution", { scene: sceneName, video: [clip.width, clip.height], canvas: [dims.w, dims.h] });
-        checks.ok(clip.duration >= 7.3 && clip.duration <= 10.5, "studio: recorded WebM duration is about 8 s", { scene: sceneName, duration: clip.duration, lastPts: clip.lastPts, packets: clip.packetCount });
-        checks.ok(clip.frames >= 238 && clip.frames <= 242, "studio: recorded WebM holds 240 real video frames", { scene: sceneName, frames: clip.frames, packetCount: clip.packetCount, fps: clip.fps });
-        checks.ok(clip.mid.distinctColors >= 28 && clip.mid.nonBackgroundFraction >= 0.05 && clip.mid.meanLuma > 8, "studio: a mid-clip decoded frame is not blank", { scene: sceneName, mid: clip.mid });
-        checks.ok(clip.midVsFirst.diffFraction > 0.01, "studio: decoded frames change across the loop", { scene: sceneName, midVsFirst: clip.midVsFirst });
-        checks.ok(clip.seam.diffFraction < 0.02, "studio: first and late frames fade to the same background for a clean loop seam (at most 2%)", { scene: sceneName, seam: clip.seam });
-        checks.ok(clip.size <= 3 * 1024 * 1024, "studio: recorded clip stays at or below about 3 MB", { scene: sceneName, size: clip.size, limit: 3 * 1024 * 1024 });
-        if (clip.size <= 3 * 1024 * 1024) {
-          const committed = join(root, "docs", "assets", webmName);
-          // Keep the first committed clip to avoid binary churn between runs; the
-          // fresh recording above is still fully validated every run.
-          if (!existsSync(committed)) copyFileSync(clipPath, committed);
-          if (sceneName === "sunset") out.clipCommitted = "docs/assets/studio-sunset-loop.webm";
-          recordings[sceneName].committed = existsSync(committed) ? `docs/assets/${webmName}` : "";
+      for (const fmt of ["webm", "mp4"]) {
+        await page.selectOption("#st-format", fmt);
+        await page.selectOption("#st-audio", "on");
+        await page.waitForTimeout(80);
+        const gifName = `studio-${sceneName}-loop.gif`;
+        const fileName = `studio-${sceneName}-loop.${fmt}`;
+        const clipPath = join(outDir, fileName);
+        const dlPromise = page.waitForEvent("download", { timeout: 45000 });
+        await page.click("#st-record");
+        await page.waitForFunction(() => document.getElementById("studio-canvas")?.getAttribute("data-recording") === "1", null, { timeout: 5000 });
+        await page.waitForFunction(() => Number(document.getElementById("st-rec-progress")?.value || 0) >= 5, null, { timeout: 10000 });
+        const recMid = await read();
+        checks.ok(/^recording 8 s loop/.test(recMid.state), "studio: recording state is shown in the HUD", { state: recMid.state });
+        checks.ok(Number(recMid.recProgress) >= 5 && Number(recMid.recProgress) <= 239, "studio: recording progress advances frame by frame", { progress: recMid.recProgress });
+        checks.ok(/^Recording \d+ \/ 240 frames · \d+(\.\d+)? s of 8 s · \d+(\.\d+)? (B|KB|MB) · \d+x\d+ px$/.test(recMid.recStatus), "studio: recording status reports frames, clock, bytes and backing resolution", { recStatus: recMid.recStatus });
+        checks.ok(/^Recording \d+ \/ 240$/.test(recMid.record), "studio: record button shows frame progress", { record: recMid.record });
+        if (sceneName === "sunset" && fmt === "webm") {
+          await page.selectOption("#st-scene", "rain");
+          await page.waitForTimeout(220);
+          const blocked = await read();
+          checks.ok(blocked.scene === "sunset" && /Scene switching waits/.test(blocked.share), "studio: scene switching is blocked while recording", { scene: blocked.scene, share: blocked.share });
         }
-      }
-
+        const download = await dlPromise;
+        await download.saveAs(clipPath);
+        checks.ok(download.suggestedFilename() === fileName, `studio: recording downloads ${fileName}`, { suggested: download.suggestedFilename() });
+        await waitForText(page, "#st-rec-status", (t) => t.startsWith(`Saved ${fileName}`), 15000);
+        const recDone = await read();
+        const recAttr = await page.$eval("#studio-canvas", (el) => el.getAttribute("data-recording"));
+        checks.ok(recDone.record === "Record 8 s loop" && recDone.recProgress === "240" && recDone.recSize !== "0 B" && new RegExp(`^Saved studio-${sceneName}-loop\\.${fmt} · 240 frames at 30 fps · canvas \\d+x\\d+ px · \\d+(\\.\\d+)? (B|KB|MB) · Opus soundtrack$`).test(recDone.recStatus), "studio: finished recording reports saved file, 240 frames, real size and soundtrack", { scene: sceneName, format: fmt, record: recDone.record, progress: recDone.recProgress, size: recDone.recSize, status: recDone.recStatus });
+        checks.ok(recAttr === "0" && /^paused /.test(recDone.state), "studio: recording unlock returns the scene to paused and idle", { recAttr, state: recDone.state });
+        const clip = analyzeWebm(clipPath, dims.w, dims.h);
+        recordings[`${sceneName}-${fmt}`] = { path: clipPath, download: download.suggestedFilename(), scene: sceneName, format: fmt, ...clip };
+        if (sceneName === "sunset" && fmt === "webm") out.recording = recordings[`${sceneName}-${fmt}`];
+        checks.ok(clip.error === null, `studio: ffprobe and ffmpeg can read the recorded ${fmt.toUpperCase()}`, { scene: sceneName, format: fmt, error: clip.error });
+        if (!clip.error) {
+          const clipHead = readFileSync(clipPath).subarray(0, 12);
+const containerOk = fmt === "mp4" ? clipHead.subarray(4, 8).toString("latin1") === "ftyp" && /mp4|mov/.test(clip.format) : clipHead.subarray(0, 4).toString("hex") === "1a45dfa3" && /webm|matroska/.test(clip.format);
+          checks.ok(containerOk, `studio: recorded ${fmt.toUpperCase()} has the real container header`, { scene: sceneName, format: fmt, head: clipHead.toString("latin1").replace(/[^\x20-\x7e]/g, "."), container: clip.format });
+          checks.ok(clip.size > 50000, `studio: recorded ${fmt.toUpperCase()} is a real non-trivial file`, { scene: sceneName, format: fmt, size: clip.size });
+          checks.ok(/^(vp9|vp8)$/.test(clip.codec), `studio: recorded ${fmt.toUpperCase()} uses a VP8/VP9 video stream`, { scene: sceneName, format: fmt, codec: clip.codec, format: clip.format });
+          checks.ok(clip.width === dims.w && clip.height === dims.h && dims.w > 0 && dims.h > 0, `studio: recorded ${fmt.toUpperCase()} keeps the full canvas backing resolution`, { scene: sceneName, format: fmt, video: [clip.width, clip.height], canvas: [dims.w, dims.h] });
+          checks.ok(clip.duration >= 7.3 && clip.duration <= 10.5, `studio: recorded ${fmt.toUpperCase()} duration is about 8 s`, { scene: sceneName, format: fmt, duration: clip.duration, lastPts: clip.lastPts, packets: clip.packetCount });
+          checks.ok(clip.frames >= 238 && clip.frames <= 242, `studio: recorded ${fmt.toUpperCase()} holds 240 real video frames`, { scene: sceneName, format: fmt, frames: clip.frames, packetCount: clip.packetCount, fps: clip.fps });
+          checks.ok(clip.mid.distinctColors >= 28 && clip.mid.nonBackgroundFraction >= 0.05 && clip.mid.meanLuma > 8, `studio: a mid-clip decoded ${fmt.toUpperCase()} frame is not blank`, { scene: sceneName, format: fmt, mid: clip.mid });
+          checks.ok(clip.midVsFirst.diffFraction > 0.01, `studio: decoded ${fmt.toUpperCase()} frames change across the loop`, { scene: sceneName, format: fmt, midVsFirst: clip.midVsFirst });
+          checks.ok(clip.seam.diffFraction < 0.02, `studio: first and late ${fmt.toUpperCase()} frames fade to the same background for a clean loop seam (at most 2%)`, { scene: sceneName, format: fmt, seam: clip.seam });
+          checks.ok(clip.audio && clip.audio.codec === "opus" && clip.audio.channels === 2 && clip.audio.sampleRate === 48000, `studio: recorded ${fmt.toUpperCase()} carries a real stereo 48 kHz Opus track`, { scene: sceneName, format: fmt, audio: clip.audio });
+          checks.ok(clip.audio && clip.audio.meanDb !== null && clip.audio.meanDb > -40 && clip.audio.maxDb !== null && clip.audio.maxDb <= 0, `studio: recorded ${fmt.toUpperCase()} audio is audible and does not clip`, { scene: sceneName, format: fmt, audio: clip.audio });
+          checks.ok(clip.size <= 3 * 1024 * 1024, `studio: recorded ${fmt.toUpperCase()} clip stays at or below about 3 MB`, { scene: sceneName, format: fmt, size: clip.size, limit: 3 * 1024 * 1024 });
+          if (clip.size <= 3 * 1024 * 1024) {
+            const committed = join(root, "docs", "assets", fileName);
+            const existingAudio = existsSync(committed) ? audioTrackInfo(committed) : null;
+            const replace = !existsSync(committed) || clip.size <= Math.floor(statSync(committed).size * 0.9) || !existingAudio || existingAudio.codec !== "opus";
+            if (replace) copyFileSync(clipPath, committed);
+            if (sceneName === "sunset" && fmt === "webm") out.clipCommitted = "docs/assets/studio-sunset-loop.webm";
+            recordings[`${sceneName}-${fmt}`].committed = existsSync(committed) ? `docs/assets/${fileName}` : "";
+          }
+        }
+        if (fmt === "webm") {
       // Real GIF export from the frames captured during that recording.
       await page.waitForFunction(() => {
         const b = document.getElementById("st-gif");
@@ -1524,6 +1560,8 @@ async function studioTest(browser, base) {
             if (keepSmaller) copyFileSync(gifPath, committedGif);
           }
           gifs[sceneName].committed = existsSync(committedGif) ? `docs/assets/${gifName}` : "";
+        }
+      }
         }
       }
     }
@@ -2012,6 +2050,38 @@ async function fpsGuard(browser, base) {
   return out;
 }
 
+async function sitePhoneTest(browser, base) {
+  const checks = new Checks("site-phone");
+  const out = { status: "FAIL", checks: null, widths: {}, consoleErrors: [], pageErrors: [] };
+  try {
+    const pages = readdirSync(docs).filter((f) => f.endsWith(".html")).sort();
+    for (const width of [390, 320]) {
+      const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 700 }, deviceScaleFactor: 1 });
+      const page = await context.newPage();
+      const overflow = [];
+      for (const name of pages) {
+        try {
+          await page.goto(base + "/" + name, { waitUntil: "load", timeout: 30000 });
+          await page.waitForTimeout(name === "index.html" ? 1200 : 120);
+          const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, bw: document.body.scrollWidth, vw: window.innerWidth }));
+          if (m.sw > m.vw + 1) overflow.push({ name, sw: m.sw, bw: m.bw, vw: m.vw });
+        } catch (e) {
+          overflow.push({ name, error: String(e && e.message ? e.message : e).slice(0, 120) });
+        }
+      }
+      out.widths[width] = { pages: pages.length, overflow };
+      checks.ok(overflow.length === 0, `phone width ${width}px: every site page fits the viewport with no sideways scroll`, overflow);
+      await context.close();
+    }
+    out.checks = checks.result();
+    out.status = out.checks.pass ? "PASS" : "FAIL";
+  } catch (e) {
+    out.status = "FAIL";
+    out.error = String(e && e.stack ? e.stack : e);
+  }
+  return out;
+}
+
 async function main() {
   const st = selfTest();
   report.selfTest = st;
@@ -2121,8 +2191,8 @@ async function main() {
       else console.log(`Studio recording: ${rc.size} bytes, ${rc.codec}, ${rc.width}x${rc.height}, ${rc.frames} frames, ${rc.duration.toFixed(2)} s, seam diff ${(rc.seam.diffFraction * 100).toFixed(2)}%, mid non-bg ${(rc.mid.nonBackgroundFraction * 100).toFixed(2)}%` + (report.studio.clipCommitted ? ` · committed ${report.studio.clipCommitted}` : ""));
     }
     for (const [name, rc] of Object.entries(report.studio.recordings || {})) {
-      if (rc.error) console.log(`Studio ${name} WebM analysis error: ${rc.error}`);
-      else console.log(`Studio ${name} WebM: ${rc.size} bytes, ${rc.codec}, ${rc.width}x${rc.height}, ${rc.frames} frames, ${rc.duration.toFixed(2)} s, seam diff ${(rc.seam.diffFraction * 100).toFixed(2)}%, mid non-bg ${(rc.mid.nonBackgroundFraction * 100).toFixed(2)}%` + (rc.committed ? ` · committed ${rc.committed}` : ""));
+      if (rc.error) console.log(`Studio ${name} clip analysis error: ${rc.error}`);
+      else console.log(`Studio ${name} clip: ${rc.size} bytes, ${rc.codec}, ${rc.width}x${rc.height}, ${rc.frames} frames, ${rc.duration.toFixed(2)} s, seam diff ${(rc.seam.diffFraction * 100).toFixed(2)}%, mid non-bg ${(rc.mid.nonBackgroundFraction * 100).toFixed(2)}%, audio ${rc.audio ? rc.audio.codec + " " + rc.audio.channels + "ch " + rc.audio.sampleRate + " Hz mean " + rc.audio.meanDb + " dB max " + rc.audio.maxDb + " dB" : "none"}` + (rc.committed ? ` · committed ${rc.committed}` : ""));
     }
     for (const [name, gf] of Object.entries(report.studio.gifs || {})) {
       if (gf.error) console.log(`Studio ${name} GIF analysis error: ${gf.error}`);
@@ -2141,6 +2211,12 @@ async function main() {
       execFileSync(process.execPath, [join(root, "scripts", "build_studio_gallery.mjs")], { cwd: root, stdio: "inherit" });
       report.gallery = "rebuilt after studio screenshots";
     }
+    report.phoneWidth = await sitePhoneTest(browser, base);
+    console.log("Site phone width sweep (all docs pages @ 390 and 320px): " + report.phoneWidth.status + (report.phoneWidth.widths ? ` (${report.phoneWidth.widths[390].pages} pages at 390 px, ${report.phoneWidth.widths[320].pages} pages at 320 px)` : ""));
+    if (report.phoneWidth.status !== "PASS") {
+      for (const c of report.phoneWidth.checks ? report.phoneWidth.checks.checks : []) if (!c.pass) console.log("  FAIL: " + c.name + " " + JSON.stringify(c.detail));
+      if (report.phoneWidth.error) console.log("  ERROR: " + report.phoneWidth.error.split("\n")[0]);
+    }
     report.fixedStep = await fixedStepTest(browser, base);
     console.log("Fixed-step pixel identity: " + report.fixedStep.status + (report.fixedStep.diff ? ` (${report.fixedStep.diff.diffPixels} differing pixels, 30 ms x ${report.fixedStep.framesA} frames vs 50 ms x ${report.fixedStep.framesB} frames)` : ""));
     if (report.fixedStep.status !== "PASS") {
@@ -2148,7 +2224,7 @@ async function main() {
       if (report.fixedStep.error) console.log("  ERROR: " + report.fixedStep.error.split("\n")[0]);
     }
     const allPages = Object.values(report.pages).flat();
-    const allPass = allPages.length === 12 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.studio.status === "PASS" && report.fpsGuard.status === "PASS" && report.studioScenes.status === "PASS" && report.fixedStep.status === "PASS";
+    const allPass = allPages.length === 12 && allPages.every((p) => p.status === "PASS") && report.contextLoss.status === "PASS" && report.animation.status === "PASS" && report.motion.status === "PASS" && report.studio.status === "PASS" && report.fpsGuard.status === "PASS" && report.studioScenes.status === "PASS" && report.phoneWidth.status === "PASS" && report.fixedStep.status === "PASS";
     report.status = allPass ? "PASS" : "FAIL";
     writeReport();
     console.log("WebGL browser check: " + report.status);

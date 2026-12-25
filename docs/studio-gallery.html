@@ -58,7 +58,7 @@
         <li class="ActionListItem"><a class="rail-btn" href="#orbit"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Slow orbit</span></a></li>
       </ul></nav>
       <div class="rail-foot">
-        Take the clips away and post them. Each scene has an 8 s WebM loop and a 320 px 12.5 fps GIF, both recorded and encoded from the real Velith scene in the browser.<br>
+        Take the clips away and post them. Each scene has an 8 s WebM loop, an 8 s MP4 clip and a 320 px 12.5 fps GIF, all recorded and encoded from the real Velith scene in the browser. The WebM and MP4 carry the scene soundtrack (Opus audio); the GIF is silent.<br>
         <a href="studio.html"><strong>Animation studio</strong></a> · <a href="built.html">Built with Velith</a> · <a href="index.html">Demos</a><br>
         Sizes, frame counts and durations are read from the committed files by <code>scripts/build_studio_gallery.mjs</code>.<br>
         <span id="studio-gallery-count">Loading clip facts...</span>
@@ -67,9 +67,9 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
       <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item"><a href="studio.html">Animation studio</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Studio gallery</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Studio share pack · <span id="studio-gallery-version"></span></p>
+      <p class="kicker Text text-small color-fg-muted">Studio share pack · v0.80.0 · <span id="studio-gallery-version">v0.80.0</span></p>
       <h1 class="display">Clips you can take away, <em>from a page that runs Velith.</em></h1>
-      <p class="lead">Every committed clip below comes from one of the four real Velith studio scenes: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). Each scene has a committed WebM loop and a committed GIF, with a still frame, the scene source file, the compiled Wasm size, the real byte size and what the clip proves. Each card has a Download WebM button and a Download GIF button, with the byte size shown before you click. All numbers are generated from the files in the repository by <code>scripts/build_studio_gallery.mjs</code>; <code>scripts/check_studio_pack.mjs</code> fails when a clip is missing, has the wrong duration, has a loop seam above 2% or a gallery entry disagrees with the files on disk.</p>
+      <p class="lead">Every committed clip below comes from one of the four real Velith studio scenes: <code>demos/studio.vel</code> (sunset crystal), <code>demos/studio_rain.vel</code> (cold night rain), <code>demos/studio_ember.vel</code> (warm ember ring) and <code>demos/studio_orbit.vel</code> (slow orbit). Each scene has a committed WebM loop, a committed MP4 clip and a committed GIF, with a still frame, the scene source file, the compiled Wasm size, the real byte size and what the clip proves. The WebM and MP4 clips carry a real stereo Opus audio track: the scene soundtrack synthesized by the page (<code>studio-sound.js</code>). Each card has Download WebM, Download MP4 and Download GIF buttons, with the byte size shown before you click. All numbers are generated from the files in the repository by <code>scripts/build_studio_gallery.mjs</code>; <code>scripts/check_studio_pack.mjs</code> fails when a clip is missing, has the wrong duration, has a loop seam above 2% or a gallery entry disagrees with the files on disk.</p>
       <p class="built">Built in Velith. <a href="studio.html">Open the animation studio</a> · <a href="https://github.com/opencodepers/velith/tree/main/docs/assets">docs/assets clips</a> · <a href="built.html">Built with Velith</a> · <a href="index.html">back to demos</a></p>
 
       <div id="studio-gallery-grid" class="gallery-grid" aria-live="polite">
@@ -82,9 +82,9 @@
           <span class="meta Text text-small color-fg-muted">what the files do and do not contain</span>
         </div>
         <ul class="app-notes">
-          <li><b>No audio:</b> every WebM and GIF is picture only.</li>
-          <li><b>No MP4 and no server-side encoding:</b> WebM comes from the browser's MediaRecorder, and the GIF is written by the page's own GIF89a LZW encoder from 100 frames captured during the recording. No file is encoded on a server.</li>
-          <li><b>WebM timing comes from real time:</b> a stalling tab can make a recording run a little over 8 s. Committed clips show their real frame count and duration above, measured from the file.</li>
+          <li><b>Audio:</b> the WebM and MP4 carry a real stereo 48 kHz Opus track made by the page: a deterministic 8 s scene pad rendered by <code>studio-sound.js</code>, with the same fade in and fade out as the picture. It is a synthesized pad, not a microphone recording and not licensed music. The GIF is always silent because GIF has no sound track; <code>volumedetect</code> measures each committed clip so the pack check fails when the audio is silent or clips.</li>
+          <li><b>MP4 container, same codecs:</b> the MP4 is written by the browser MediaRecorder with VP9 video and Opus audio, not H.264 or AAC, so players that lack VP9/Opus in MP4 may not open it. No server-side encoding is used: WebM and MP4 come from MediaRecorder, and the GIF is written by the page's own GIF89a LZW encoder from 100 frames captured during the recording.</li>
+          <li><b>Clip timing comes from real time:</b> the soundtrack starts with the first recorded frame, and a stalling tab can make a recording run a little over 8 s. Committed clips show their real frame count and duration above, measured from the file, and the picture and soundtrack fade to silence before the loop point so the seam stays clean.</li>
           <p class="app-hint"><b>Measured adaptive vs fixed GIF sizes (real browser encoder, v0.79.0):</b> sunset crystal fixed global 949,059 B vs per-frame adaptive 1,649,872 B; cold night rain fixed global 1,902,440 B vs adaptive 3,042,936 B; warm ember ring fixed global 691,538 B vs adaptive 1,193,096 B; slow orbit fixed global 572,586 B vs adaptive 934,055 B. The adaptive palette uses lower colour error on every scene, but it writes a larger file for all four because it keeps up to 256 per-frame colours and 100 local palette tables instead of one coarse 216-colour cube. The page keeps the smaller file per scene, so all four committed GIFs use the fixed 256-entry global fallback palette until an adaptive encode is smaller. The page reports both byte sizes after each in-page encode.</p>
           <li><b>GIF limits:</b> 320 px wide, 100 frames, 8 cs per frame (12.5 fps), infinite loop and no audio. The live encoder tries a per-frame median-cut adaptive palette (up to 256 local colours per frame) and keeps a 256-entry global palette using a 216-colour 6x6x6 RGB cube as the fallback; it downloads the smaller file for each scene and reports both byte sizes. GIF timing is stored in centiseconds.</li>
           <li><b>Still frames and recordings come from headless Chromium with SwiftShader software rendering on one machine.</b> They are not hardware GPU speed measurements.</li>
@@ -172,9 +172,15 @@
         var webmFact = el("li", "built-fact");
         webmFact.appendChild(el("span", "k", "WebM clip"));
         var webmRow = el("div", "v", bytes(entry.webm.bytes));
-        webmRow.appendChild(el("div", "sub", entry.webm.width + "x" + entry.webm.height + " · " + entry.webm.frames + " frames · " + entry.webm.durationSeconds.toFixed(2) + " s · seam " + (entry.webm.seam.diffFraction * 100).toFixed(2) + "% · VP9/VP8 · no audio"));
+        webmRow.appendChild(el("div", "sub", entry.webm.width + "x" + entry.webm.height + " · " + entry.webm.frames + " frames · " + entry.webm.durationSeconds.toFixed(2) + " s · seam " + (entry.webm.seam.diffFraction * 100).toFixed(2) + "% · " + entry.webm.codec.toUpperCase() + " video · " + entry.webm.audio.codec.toUpperCase() + " audio " + entry.webm.audio.channels + "ch " + Math.round(entry.webm.audio.sampleRate) + " Hz · mean " + entry.webm.audio.meanDb + " dB, max " + entry.webm.audio.maxDb + " dB"));
         webmFact.appendChild(webmRow);
         facts.appendChild(webmFact);
+        var mp4Fact = el("li", "built-fact");
+        mp4Fact.appendChild(el("span", "k", "MP4 clip"));
+        var mp4Row = el("div", "v", bytes(entry.mp4.bytes));
+        mp4Row.appendChild(el("div", "sub", entry.mp4.width + "x" + entry.mp4.height + " · " + entry.mp4.frames + " frames · " + entry.mp4.durationSeconds.toFixed(2) + " s · seam " + (entry.mp4.seam.diffFraction * 100).toFixed(2) + "% · " + entry.mp4.magic + "/" + entry.mp4.brand + " container · " + entry.mp4.codec.toUpperCase() + " video · " + entry.mp4.audio.codec.toUpperCase() + " audio " + entry.mp4.audio.channels + "ch " + Math.round(entry.mp4.audio.sampleRate) + " Hz · mean " + entry.mp4.audio.meanDb + " dB, max " + entry.mp4.audio.maxDb + " dB"));
+        mp4Fact.appendChild(mp4Row);
+        facts.appendChild(mp4Fact);
         var gifFact = el("li", "built-fact");
         gifFact.appendChild(el("span", "k", "GIF clip"));
         var gifRow = el("div", "v", bytes(entry.gif.bytes));

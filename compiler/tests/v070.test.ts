@@ -262,7 +262,7 @@ test("v0.71 anim demo and page use timeline tracks, all six easings, controls an
 test("v0.71 harness checks animation motion, paused frames, scrubbing and keeps a FAIL self-test", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.79.0"', "assertAnimPage", "assertAnimMotion", "animationTest", "pixelDiff",
+    'version: "0.80.0"', "assertAnimPage", "assertAnimMotion", "animationTest", "pixelDiff",
     "playingDiff > 0.01", "pausedDiff === 0", "scrubDiff > 0.01", "scrubValuesChanged",
     "pausedTimeSame", "scrubPausedAfter", 'anim.html", "an-ms"', "tools\", \"screenshots",
     'playingDiff: 0, playingTimeChanged: false, pausedTimeSame: false, pausedDiff: 0.25',
@@ -287,24 +287,24 @@ test("v0.71 spec chapter 41, mirrors, decisions and release notes are wired", ()
     assert.ok(read(readme).includes("[41-animation.md](41-animation.md)"), `${readme} lists chapter 41`);
   }
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.79.0] - 2026-12-24"), "CHANGELOG has 0.79.0");
+  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25"), "CHANGELOG has 0.80.0");
   assert.ok(changelog.includes("not hardware GPU speed") && changelog.includes("51.64%"));
   const decisions = read("DECISIONS.md");
   assert.ok(decisions.includes("## D-0133:") && decisions.includes("## D-0134:"), "DECISIONS has D-0133/D-0134");
-  assert.ok(read("README.md").includes("v0.79.0") && read("README.md").includes("stdlib/timeline.vel"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)") && read("PROGRESS.md").includes("anim.html"));
-  assert.ok(read("TASKS.md").includes("Release v0.79.0") && read("TASKS.md").includes("stdlib/timeline.vel"));
+  assert.ok(read("README.md").includes("v0.80.0") && read("README.md").includes("stdlib/timeline.vel"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)") && read("PROGRESS.md").includes("anim.html"));
+  assert.ok(read("TASKS.md").includes("Release v0.80.0") && read("TASKS.md").includes("stdlib/timeline.vel"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'), "built data is version 0.79.0 with 31 entries");
+  assert.ok(built.includes('"version": "0.80.0"') && built.includes('"entryCount": 34'), "built data is version 0.80.0 with 31 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes("stdlib/timeline.vel"), "built data lists the animation demo and module");
 });
 
 test("v0.71 version metadata, screenshots and harness fallback coverage are in place", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0") && read("scripts/install.ps1").includes("0.79.0"));
-  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.79.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.80.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0") && read("scripts/install.ps1").includes("0.80.0"));
+  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.80.0"'));
   for (const shot of ["tools/screenshots/anim-1440.png", "tools/screenshots/anim-390.png"]) {
     const bytes = readFileSync(new URL(`../../${shot}`, import.meta.url));
     assert.ok(bytes.length > 20000, `${shot} is a real screenshot`);

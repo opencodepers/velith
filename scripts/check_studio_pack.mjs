@@ -15,4 +15,4 @@ if (result.failures.length) {
   for (const f of result.failures) console.error(`  - ${f.file}: ${f.message}`);
   process.exit(1);
 }
-console.log(`studio pack check passed: ${result.checks} checks across 4 WebM clips, 4 GIF clips and the generated studio gallery`);
+console.log(`studio pack check passed: ${result.checks} checks across 4 WebM clips, 4 MP4 clips (with audio), 4 GIF clips and the generated studio gallery`);

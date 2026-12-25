@@ -1,4 +1,4 @@
-// v0.79.0 tests: studio share pack clips, real GIF export, generated gallery,
+// v0.80.0 tests: studio share pack clips, real GIF export, generated gallery,
 // failing clip checks, harness checks and release wiring.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -16,13 +16,13 @@ function gallery(): any {
 }
 
 const EXPECTED = {
-  sunset: { webm: 1062140, gif: 949059, frames: 240 },
-  rain: { webm: 1663491, gif: 1902440, frames: 239 },
-  ember: { webm: 791188, gif: 691538, frames: 240 },
-  orbit: { webm: 814360, gif: 572586, frames: 238 },
+  sunset: { webm: 1186296, gif: 935460, frames: 240 },
+  rain: { webm: 1765685, gif: 1870730, frames: 240 },
+  ember: { webm: 882733, gif: 682355, frames: 239 },
+  orbit: { webm: 932198, gif: 567654, frames: 239 },
 };
 
-test("v0.79.0 four committed WebM clips have the recorded sizes, frame counts and durations", () => {
+test("v0.80.0 four committed WebM clips have the recorded sizes, frame counts and durations", () => {
   const data = gallery();
   assert.equal(data.entries.length, 4);
   for (const id of Object.keys(EXPECTED) as Array<keyof typeof EXPECTED>) {
@@ -36,7 +36,7 @@ test("v0.79.0 four committed WebM clips have the recorded sizes, frame counts an
     assert.equal(head, "1a45dfa3", path + " has EBML magic");
     assert.equal(entry.webm.magic, "1a45dfa3");
     assert.equal(entry.webm.codec, "V_VP9");
-    assert.equal(entry.webm.width, 615);
+    assert.equal(entry.webm.width, 610);
     assert.equal(entry.webm.height, 380);
     assert.equal(entry.webm.frames, EXPECTED[id].frames, path + " holds the recorded 238-240 frames");
     assert.ok(entry.webm.durationSeconds > 7.9 && entry.webm.durationSeconds < 8.1, path + " duration is about 8 s, got " + entry.webm.durationSeconds);
@@ -44,10 +44,10 @@ test("v0.79.0 four committed WebM clips have the recorded sizes, frame counts an
   }
   const pack = spawnSync(process.execPath, ["scripts/check_studio_pack.mjs"], { cwd: root, encoding: "utf8" });
   assert.equal(pack.status, 0, "check_studio_pack passes: " + pack.stderr);
-  assert.ok(pack.stdout.includes("studio pack check passed: 151 checks"), "pack check reports 151 checks");
+  assert.ok(pack.stdout.includes("studio pack check passed: 211 checks"), "pack check reports 211 checks");
 });
 
-test("v0.79.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loops with honest limits", () => {
+test("v0.80.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loops with honest limits", () => {
   const data = gallery();
   for (const id of Object.keys(EXPECTED) as Array<keyof typeof EXPECTED>) {
     const entry = data.entries.find((e: any) => e.id === id);
@@ -58,9 +58,9 @@ test("v0.79.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loop
     const bytes = readFileSync(join(root, path));
     assert.equal(bytes.subarray(0, 6).toString("latin1"), "GIF89a", path + " has a GIF89a header");
     assert.equal(bytes.readUInt16LE(6), 320, path + " is 320 px wide");
-    assert.equal(bytes.readUInt16LE(8), 198, path + " is 198 px tall");
+    assert.equal(bytes.readUInt16LE(8), 199, path + " is 199 px tall");
     assert.equal(entry.gif.width, 320);
-    assert.equal(entry.gif.height, 198);
+    assert.equal(entry.gif.height, 199);
     assert.equal(entry.gif.frames, 100, path + " holds 100 frames");
     assert.equal(entry.gif.delayCs, 8, path + " uses 8 cs per frame");
     assert.equal(entry.gif.fps, 12.5);
@@ -87,8 +87,9 @@ test("v0.79.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loop
     "global fallback",
     "medianCutFramePalette",
     "no audio",
-    "no MP4",
+    "not H.264 or AAC",
     "no server-side encoding",
+    "Opus soundtrack",
   ])
     assert.ok(html.includes(needle), "studio.html has " + needle);
   const host = read("docs/velith.js");
@@ -97,9 +98,9 @@ test("v0.79.0 four committed GIFs are real GIF89a 320 px 100-frame 12.5 fps loop
     assert.ok(host.includes(needle), "velith.js has " + needle);
 });
 
-test("v0.79.0 gallery data is generated from real files and the clip check fails on missing, wrong-duration and mismatched entries", () => {
+test("v0.80.0 gallery data is generated from real files and the clip check fails on missing, wrong-duration and mismatched entries", () => {
   const data = gallery();
-  assert.equal(data.version, "0.79.0");
+  assert.equal(data.version, "0.80.0");
   assert.equal(data.generatedBy, "scripts/build_studio_gallery.mjs");
   assert.equal(data.entryCount, 4);
   for (const entry of data.entries) {
@@ -111,7 +112,7 @@ test("v0.79.0 gallery data is generated from real files and the clip check fails
     assert.ok(entry.wasm.bytes > 100000);
     assert.ok(existsSync(join(root, entry.still.path)), entry.still.path + " exists");
     assert.equal(statSync(join(root, entry.still.path)).size, entry.still.bytes);
-    assert.equal(entry.downloads.length, 2);
+    assert.equal(entry.downloads.length, 3);
     for (const dl of entry.downloads) {
       assert.equal(statSync(join(root, dl.href)).size, dl.bytes, entry.id + " " + dl.kind + " download size matches disk");
       assert.ok(dl.bytes.toLocaleString("en-US").length > 0);
@@ -120,7 +121,7 @@ test("v0.79.0 gallery data is generated from real files and the clip check fails
   for (const rel of ["docs/studio.html", "docs/index.html", "docs/built.html"])
     assert.ok(read(rel).includes("studio-gallery.html"), rel + " links studio-gallery.html");
   const galleryHtml = read("docs/studio-gallery.html");
-  for (const needle of ["studio-gallery-data.js", "id=\"studio-gallery-grid\"", "Download WebM", "Download GIF", "still frame", "Scene source file", "Wasm size", "What it proves", "No audio", "no server-side encoding"])
+  for (const needle of ["studio-gallery-data.js", "id=\"studio-gallery-grid\"", "Download WebM", "Download MP4", "Download GIF", "still frame", "Scene source file", "Wasm size", "What it proves", "Opus", "No server-side encoding", "always silent"])
     assert.ok(galleryHtml.includes(needle), "studio-gallery.html has " + needle);
 
   const tmp = mkdtempSync(join(tmpdir(), "velith-v078-"));
@@ -136,7 +137,7 @@ test("v0.79.0 gallery data is generated from real files and the clip check fails
       copyFileSync(join(root, "docs", "demos", f), join(tmp, "docs", "demos", f));
     for (const id of ["sunset", "rain", "ember", "orbit"]) {
       for (const f of [`studio-${id}-1440.png`, `studio-${id}-loop.gif`]) symlinkSync(join(root, "docs", "assets", f), join(tmp, "docs", "assets", f));
-      copyFileSync(join(root, "docs", "assets", `studio-${id}-loop.webm`), join(tmp, "docs", "assets", `studio-${id}-loop.webm`));
+      for (const ext of ["webm", "mp4"]) copyFileSync(join(root, "docs", "assets", `studio-${id}-loop.${ext}`), join(tmp, "docs", "assets", `studio-${id}-loop.${ext}`));
     }
     for (const f of ["studio-gallery-data.js", "studio-gallery.html", "studio.html", "index.html", "built.html"])
       copyFileSync(join(root, "docs", f), join(tmp, "docs", f));
@@ -156,7 +157,7 @@ test("v0.79.0 gallery data is generated from real files and the clip check fails
       out.short = checkStudioGallery(root).failures.map((f) => f.message);
       writeFileSync(join(root, "docs/assets/studio-ember-loop.webm"), full);
       const dataPath = join(root, "docs/studio-gallery-data.js");
-      const dataText = readFileSync(dataPath, "utf8").replace('"bytes": 949059', '"bytes": 1');
+      const dataText = readFileSync(dataPath, "utf8").replace('"bytes": 935460', '"bytes": 1');
       const link = join(root, "docs/studio-gallery-mutated.js");
       writeFileSync(dataPath, dataText);
       out.mismatch = checkStudioGallery(root).failures.map((f) => f.message);
@@ -174,10 +175,10 @@ test("v0.79.0 gallery data is generated from real files and the clip check fails
   }
 });
 
-test("v0.79.0 browser harness records all scenes and reads the real downloaded GIF bytes", () => {
+test("v0.80.0 browser harness records all scenes and reads the real downloaded GIF bytes", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.79.0"',
+    'version: "0.80.0"',
     "function analyzeGif(file, expectW = 320)",
     "const recordScenes = [[\"sunset\", \"Sunset crystal\", \"demos/studio.vel\"], [\"rain\", \"Cold night rain\", \"demos/studio_rain.vel\"], [\"ember\", \"Warm ember ring\", \"demos/studio_ember.vel\"], [\"orbit\", \"Slow orbit\", \"demos/studio_orbit.vel\"]]",
     "await page.click(\"#st-gif\")",
@@ -189,14 +190,15 @@ test("v0.79.0 browser harness records all scenes and reads the real downloaded G
     "studio: adaptive GIF writes 100 local 256-colour palettes",
     "studio: global fallback GIF uses the 216-colour cube",
     "studio: a decoded mid-GIF frame is not blank",
-    "if (!existsSync(committed)) copyFileSync(clipPath, committed)",
+    "clip.audio && clip.audio.codec === \"opus\" && clip.audio.channels === 2 && clip.audio.sampleRate === 48000",
+    "const replace = !existsSync(committed) || clip.size <= Math.floor(statSync(committed).size * 0.9) || !existingAudio || existingAudio.codec !== \"opus\"",
     "if (!existsSync(committedGif)) {",
     "const keepSmaller = gif.size < existingSize",
   ])
     assert.ok(harness.includes(needle), "webgl-check has " + needle);
 });
 
-test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
+test("v0.80.0 spec, decisions, docs, built data and version are wired", () => {
   const spec44 = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(spec44, read("docs/docs/spec/44-running-fixed-point-and-tide.md"), "spec 44 mirror matches");
   for (const needle of [
@@ -225,20 +227,20 @@ test("v0.79.0 spec, decisions, docs, built data and version are wired", () => {
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0161:", "D-0162:", "D-0163:"]) assert.ok(decisions.includes("## " + id), "DECISIONS has " + id);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.79.0] - 2026-12-24") && changelog.includes("GIF89a") && changelog.includes("1,663,491") && changelog.includes("1,902,440"));
-  assert.ok(read("README.md").includes("## What works today (v0.79.0)"));
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-24 (v0.79.0)"));
+  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("GIF89a") && changelog.includes("1,663,491") && changelog.includes("1,902,440"));
+  assert.ok(read("README.md").includes("## What works today (v0.80.0)"));
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("scripts/doc_counts.mjs").includes("EXPECTED_NODE_TESTS = 446"));
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'), "built data is 0.79.0 with 34 entries");
+  assert.ok(built.includes('"version": "0.80.0"') && built.includes('"entryCount": 34'), "built data is 0.80.0 with 34 entries");
   assert.ok(built.includes("generated studio gallery") && built.includes("in-page GIF89a LZW encoder") && built.includes("studio_orbit.wasm"), "built data studio entry mentions the generated gallery, GIF encoder and orbit wasm");
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0") && read("scripts/install.ps1").includes("0.79.0"));
-  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.79.0"));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.80.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0") && read("scripts/install.ps1").includes("0.80.0"));
+  assert.ok(read("scripts/check_site.mjs").includes("compiler version must be 0.80.0"));
   for (const page of ["docs/studio.html", "docs/start.html"])
-    assert.ok(read(page).includes("0.79.0"), page + " is at 0.79.0");
-  assert.ok(gallery().version === "0.79.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.79.0 data");
+    assert.ok(read(page).includes("0.80.0"), page + " is at 0.80.0");
+  assert.ok(gallery().version === "0.80.0" && read("docs/studio-gallery.html").includes("studio-gallery-data.js"), "studio gallery renders generated 0.80.0 data");
 });
