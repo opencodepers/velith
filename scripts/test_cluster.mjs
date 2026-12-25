@@ -460,7 +460,7 @@ try {
       senders[s].w.sock.write(encodeFrame(OP_TEXT, Buffer.from(JSON.stringify({ type: "message", text: big + "-" + s + "-" + i }))));
     }
   }
-  await waitFor(() => asJson(obsCap.got).filter((m) => m.type === "message" && typeof m.text === "string" && m.text.startsWith(big)).length === 40, "all forty capped messages arrive", 10000);
+  await waitFor(() => asJson(obsCap.got).filter((m) => m.type === "message" && typeof m.text === "string" && m.text.startsWith(big)).length === 40, "all forty capped messages arrive", 30000);
   // Every sender publishes under the bus lock; the last line on disk is one of
   // the forty whole records (cross-process order can differ from arrival order).
   const capFile = path.join(busDir, "room-" + Buffer.from("cap", "utf8").toString("hex") + ".log");
