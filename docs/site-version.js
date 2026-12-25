@@ -1,16 +1,16 @@
 /* One source for every current-release version label printed on the site.
    Keep VERSION equal to compiler/package.json and docs/built-data.js.
    Pages mark labels with data-velith-version:
-     (none) or "full" -> v0.80.0
-     "slash"           -> / v0.80.0
+     (none) or "full" -> v0.81.0
+     "slash"           -> / v0.81.0
      "short"           -> v0.80
-     "bare"            -> 0.80.0
+     "bare"            -> 0.81.0
      "site"            -> v0.78.2 (the v0.78.2 frontage release)
    The static HTML holds the same text as a no-JS fallback; this script
    rewrites every marked label from VERSION and SITE_RELEASE at load. */
 (function () {
   "use strict";
-  var VERSION = "0.80.0";
+  var VERSION = "0.81.0";
   var SITE_RELEASE = "0.78.2";
   window.VELITH_SITE_VERSION = { version: VERSION, site: SITE_RELEASE };
   function valueFor(el) {

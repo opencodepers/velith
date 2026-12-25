@@ -1,0 +1,63 @@
+// Velith wallet proof example (v0.81).
+// A small signed-delta wallet whose safety properties are checked by the
+// kernel in stdlib/proof.vel. The proofs talk about the kernel's mathematical
+// Int model; the runtime bridge in compiler/tests/v081.test.ts compares the
+// compiled functions with that model on sample values. Proofs do not cover
+// machine overflow or the compiler itself.
+// Apply a signed delta (deposit or withdrawal) to a balance.
+fn wallet_apply(balance: Int, delta: Int) -> Int {
+    return balance + delta
+}
+
+// Undo a signed delta by subtracting it from the balance.
+fn wallet_undo(balance: Int, delta: Int) -> Int {
+    return balance - delta
+}
+
+// Apply a delta and then undo it; the result should be the starting balance.
+fn wallet_roundtrip(balance: Int, delta: Int) -> Int {
+    return wallet_undo(wallet_apply(balance, delta), delta)
+}
+
+// A zero delta leaves every balance unchanged.
+proof wallet_apply_zero about wallet_apply {
+    theorem forall b: Int. iadd(b, 0) == b
+    step main: forall b: Int. iadd(b, 0) == b by intro {
+        given b: Int
+        step body: iadd(b, 0) == b by reduce
+    }
+}
+
+// Undoing a delta is the same as adding its negation.
+proof wallet_undo_neg about wallet_undo {
+    theorem forall b: Int. forall d: Int. isub(b, d) == iadd(b, ineg(d))
+    step main: forall b: Int. forall d: Int. isub(b, d) == iadd(b, ineg(d)) by intro {
+        given b: Int
+        given d: Int
+        step body: isub(b, d) == iadd(b, ineg(d)) by reduce
+    }
+}
+
+// Applying a delta and then undoing it returns the starting balance.
+proof wallet_roundtrip_restores about wallet_roundtrip {
+    theorem forall b: Int. forall d: Int. isub(iadd(b, d), d) == b
+    step main: forall b: Int. forall d: Int. isub(iadd(b, d), d) == b by intro {
+        given b: Int
+        given d: Int
+        step body: isub(iadd(b, d), d) == b by reduce
+    }
+}
+
+// Run the wallet on sample values; proofs are checked by `velith prove`.
+fn main() {
+    let start = 100
+    let after = wallet_apply(start, 25)
+    let undone = wallet_undo(after, 25)
+    let loopback = wallet_roundtrip(start, 25)
+    print(
+        "wallet start " + from_int(start) + " after " + from_int(after) + " undo " +
+            from_int(undone) +
+            " roundtrip " +
+            from_int(loopback),
+    )
+}

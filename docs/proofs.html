@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Proofs · Velith</title>
-  <meta name="description" content="Velith proofs in v0.80.0: a small kernel written in Velith, proof syntax in .vel files, velith prove and velith explain, the maths library, animation promises with proven vs only-tested scope, real checker output and an honest list of what this does not prove.">
+  <meta name="description" content="Velith proofs in v0.81.0: a small kernel written in Velith, proof syntax in .vel files, velith prove and velith explain, the maths library, animation promises with proven vs only-tested scope, real checker output and an honest list of what this does not prove.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2308080A'/%3E%3Cpath d='M5.6 4.5h6.6L16 15.1 19.8 4.5h6.6L19.6 22.6h-7.2z' fill='%23F2EFE7'/%3E%3Ccircle cx='27.2' cy='24.4' r='2.2' fill='%23FF4B1F'/%3E%3C/svg%3E">
   <!-- Primer system font stacks replace the old Google Fonts CDN. Legacy names kept for docs checks: Instrument+Serif IBM+Plex+Mono -->
   <script>
@@ -87,7 +87,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Claims, checked.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Proofs · <span data-velith-version>v0.80.0</span></p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Proofs · <span data-velith-version>v0.81.0</span></p>
       <h1 class="display">Claims, <em>checked.</em></h1>
       <p class="lead">Velith v0.65 lets a program carry machine-checked claims next to the functions they are about, v0.73 brought the checker onto animation and v0.75 adds a running fixed-point core called by the real demos. A small proof kernel written in Velith checks every step, <code>velith prove</code> checks every theorem in one command, and <code>velith explain</code> writes a plain-text explanation and re-checks every claim in it against the code and the kernel.</p>
       <p class="built">Source: <a href="https://github.com/opencodepers/velith/blob/main/stdlib/proof.vel">stdlib/proof.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mathproof.vel">stdlib/mathproof.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/mathx.vel">demos/mathx.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/proof.ts">compiler/src/proof.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/38-proofs.md">spec chapter 38</a></p>
@@ -110,7 +110,7 @@
         <aside class="tool-card Box" aria-labelledby="syntax-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
             <span class="label Label Label--secondary" id="syntax-title" data-vc="badge" data-variant="neutral">Formula shapes</span>
-            <span class="meta Text text-small color-fg-muted">Nat and List&lt;Nat&gt; universe</span>
+            <span class="meta Text text-small color-fg-muted">Bool, Int, Tree and List&lt;Nat&gt; universe</span>
           </div>
           <ul class="app-notes">
             <li><b>Terms:</b> variables, natural literals (<code>0</code>, <code>succ(...)</code>), <code>true</code>/<code>false</code>, <code>nil</code>, <code>cons(x, xs)</code>, and function calls such as <code>add(a, b)</code>, <code>len(xs)</code>, <code>append(xs, ys)</code>, plus the v0.73 Nat helpers <code>min</code>, <code>sub</code> and <code>div</code> used by the animation model. v0.75 adds the running fixed-point functions <code>fixed_scalar_num</code> and <code>fixed_weight</code> in the same library, called by <code>std::timeline</code> <code>fixed_scalar_sample</code> and <code>fixed_blend_weight</code> and used by the real <code>motion.vel</code> and <code>tide.vel</code> demos.</li>
@@ -262,10 +262,23 @@ checked 31 theorem(s), 214 step(s); checker 376.3 ms, kernel compile 156.5 ms</c
         <p class="app-hint">This is a real run of the checker on the animation library and the example: 31 theorems, 214 steps. The combined run with the original maths library and demo checks 49 theorems, 394 steps (16/167 in <code>stdlib/mathproof.vel</code>, 28/203 in <code>stdlib/animproof.vel</code>, 2/13 in <code>demos/mathx.vel</code>, 3/11 in <code>examples/animproof.vel</code>). The same checker data generates the "What is proven here" blocks on <code>anim.html</code>, <code>motion.html</code>, <code>tide.html</code> and <code>studio.html</code> through <code>docs/proof-data.js</code>; <code>tide.html</code> and <code>studio.html</code> each carry their own <code>prove stdlib/animproof.vel demos/&lt;name&gt;.vel</code> capture (28 theorems, 203 steps), and <code>studio.html</code> adds a live proof-state line for the fixed-step clock, spring, blend weight and latch values on the current frame.</p>
       </section>
 
+            <section class="tool-card Box" id="wide" aria-labelledby="wide-title" data-vc="card">
+        <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
+          <span class="label Label Label--secondary" id="wide-title" data-vc="badge" data-variant="neutral">Widened universe and the wallet example (v0.81)</span>
+          <span class="meta Text text-small color-fg-muted">13 theorems, 73 steps · plain-text explanations</span>
+        </div>
+        <ul class="app-notes">
+          <li><b>What v0.81 checks:</b> <code>Bool</code> case splits with <code>bool_cases</code>, signed <code>Int</code> rewrite laws with <code>iadd</code>, <code>isub</code>, <code>ineg</code> and constant folding, and binary <code>Tree</code> structural induction with <code>tree_induction</code>. No axiom and no trusted hole was added; the kernel grew from 2347 to 2970 formatted lines in the same one file.</li>
+          <li><b>Reader example (<code>stdlib/wideproof.vel</code>, 10 theorems, 67 steps):</b> <code>wide_not_not</code> proves <code>forall b: Bool. not(not(b)) == b</code> by checking the true and false cases and applying <code>bool_cases</code>; <code>wide_int_cancel</code> proves <code>forall a b: Int. isub(iadd(a, b), b) == a</code> by <code>reduce</code>; <code>wide_tree_size_mirror</code> and <code>wide_tree_sum_mirror</code> prove that mirroring a tree keeps its node count and label sum by <code>tree_induction</code> with a leaf base and a node step for both subtrees. <code>stdlib/wideproof.explain.txt</code> has 109 generated claims that explain every function and step in plain text.</li>
+          <li><b>End-to-end example application (<code>examples/walletproof.vel</code>):</b> a tiny signed-delta wallet with three real Velith functions and three checked properties: <code>wallet_apply_zero</code> (<code>iadd(b, 0) == b</code>), <code>wallet_undo_neg</code> (<code>isub(b, d) == iadd(b, ineg(d))</code>) and <code>wallet_roundtrip_restores</code> (<code>isub(iadd(b, d), d) == b</code>). Running it prints <code>wallet start 100 after 125 undo 100 roundtrip 100</code>. <code>velith explain</code> writes <code>examples/walletproof.explain.txt</code> (21 claims) with the signature, plain description, source SHA-256 and proof steps of each function, and <code>velith explain --check</code> fails with P012 if the code, comment or claim changes.</li>
+          <li><b>Honest limit:</b> the <code>Tree</code> proofs cover the kernel Tree model only, because Velith has no recursive enum yet; the Bool and Int functions are also compiled to C and Wasm and compared with reference results on 120 samples in <code>compiler/tests/v081.test.ts</code> (testing, not proof). General Int induction and commutative laws are not proved yet.</li>
+        </ul>
+      </section>
+
       <section class="tool-card Box" id="kernel" aria-labelledby="kernel-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="kernel-title" data-vc="badge" data-variant="neutral">The kernel and the trusted base</span>
-          <span class="meta Text text-small color-fg-muted">stdlib/proof.vel · 2347 lines (formatted)</span>
+          <span class="meta Text text-small color-fg-muted">stdlib/proof.vel · 2970 lines (formatted)</span>
         </div>
         <ul class="app-notes">
           <li><b>One file, written in Velith:</b> <code>stdlib/proof.vel</code> is a normal Velith library compiled by the same compiler to WebAssembly and run by <code>velith prove</code>. It has no tactics engine, no search and no automation: it parses one JSON certificate and applies one named rule per step, or rejects the step.</li>

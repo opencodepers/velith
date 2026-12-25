@@ -160,6 +160,32 @@ fn is_nat_atom(a: String) -> Bool {
     return true
 }
 
+// True for an integer literal atom: digits or a leading '-' followed by digits.
+fn is_int_atom(a: String) -> Bool {
+    if len(a) == 0 {
+        return false
+    }
+    if byte_at(a, 0) == 45 {
+        if len(a) == 1 {
+            return false
+        }
+        return is_nat_atom_between(a, 1)
+    }
+    return is_nat_atom(a)
+}
+
+fn is_nat_atom_between(a: String, start: Int) -> Bool {
+    var i = start
+    while i < len(a) {
+        let b = byte_at(a, i)
+        if b < 48 || b > 57 {
+            return false
+        }
+        i = i + 1
+    }
+    return true
+}
+
 fn is_nat(s: Sexp) -> Bool {
     if !is_atom(s) {
         return false
@@ -188,6 +214,14 @@ fn mk_nil() -> Sexp {
 
 fn mk_cons(a: Sexp, b: Sexp) -> Sexp {
     return lst([atom("cons"), a, b])
+}
+
+fn mk_leaf() -> Sexp {
+    return lst([atom("leaf")])
+}
+
+fn mk_node(n: Sexp, l: Sexp, r: Sexp) -> Sexp {
+    return lst([atom("node"), n, l, r])
 }
 
 fn mk_app(name: String, a: Sexp) -> Sexp {
@@ -313,12 +347,22 @@ fn find_var(name: String, vars: List<VarBinding>) -> String {
     return "ERR:unknown variable `" + name + "`"
 }
 
+fn type_fits(got: String, want: String) -> Bool {
+    if got == want {
+        return true
+    }
+    if got == "Num" && (want == "Nat" || want == "Int") {
+        return true
+    }
+    return false
+}
+
 fn expect_ty(t: Sexp, want: String, vars: List<VarBinding>) -> String {
     let got = ty_of(t, vars)
     if is_err(got) {
         return got
     }
-    if got != want {
+    if !type_fits(got, want) {
         return "ERR:expected " + want + ", found " + got + " in `" + show_sexp(t) + "`"
     }
     return ""
@@ -344,10 +388,14 @@ fn binary_ty(t: Sexp, wa: String, wb: String, result: String, vars: List<VarBind
     return result
 }
 
+fn proof_type_ok(ty: String) -> Bool {
+    return ty == "Nat" || ty == "List<Nat>" || ty == "Bool" || ty == "Int" || ty == "Tree"
+}
+
 fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
     if is_atom(t) {
-        if is_nat_atom(as_atom(t)) {
-            return "Nat"
+        if is_int_atom(as_atom(t)) {
+            return "Num"
         }
         return find_var(as_atom(t), vars)
     }
@@ -425,6 +473,72 @@ fn ty_of(t: Sexp, vars: List<VarBinding>) -> String {
         }
         return binary_ty(t, "Nat", "List<Nat>", "List<Nat>", vars)
     }
+    if h == "leaf" {
+        if n != 0 {
+            return "ERR:leaf takes no arguments"
+        }
+        return "Tree"
+    }
+    if h == "node" {
+        if n != 3 {
+            return "ERR:node expects 3 arguments"
+        }
+        var tr = expect_ty(arg(t, 1), "Nat", vars)
+        if is_err(tr) {
+            return tr
+        }
+        tr = expect_ty(arg(t, 2), "Tree", vars)
+        if is_err(tr) {
+            return tr
+        }
+        tr = expect_ty(arg(t, 3), "Tree", vars)
+        if is_err(tr) {
+            return tr
+        }
+        return "Tree"
+    }
+    if h == "tsize" || h == "tsum" {
+        if n != 1 {
+            return "ERR:" + h + " expects 1 argument"
+        }
+        return unary_ty(t, "Tree", "Nat", vars)
+    }
+    if h == "tmirror" {
+        if n != 1 {
+            return "ERR:tmirror expects 1 argument"
+        }
+        return unary_ty(t, "Tree", "Tree", vars)
+    }
+    if h == "not" {
+        if n != 1 {
+            return "ERR:not expects 1 argument"
+        }
+        return unary_ty(t, "Bool", "Bool", vars)
+    }
+    if h == "andb" || h == "orb" {
+        if n != 2 {
+            return "ERR:" + h + " expects 2 arguments"
+        }
+        return binary_ty(t, "Bool", "Bool", "Bool", vars)
+    }
+    if h == "iadd" || h == "isub" || h == "imul" {
+        if n != 2 {
+            return "ERR:" + h + " expects 2 arguments"
+        }
+        return binary_ty(t, "Int", "Int", "Int", vars)
+    }
+    if h == "ineg" {
+        if n != 1 {
+            return "ERR:ineg expects 1 argument"
+        }
+        return unary_ty(t, "Int", "Int", vars)
+    }
+    if h == "ileq" {
+        if n != 2 {
+            return "ERR:ileq expects 2 arguments"
+        }
+        return binary_ty(t, "Int", "Int", "Bool", vars)
+    }
     return "ERR:unknown proof function `" + h + "`"
 }
 
@@ -440,7 +554,7 @@ fn check_eq_formula(f: Sexp, vars: List<VarBinding>) -> String {
     if is_err(tb) {
         return tb
     }
-    if ta != tb {
+    if !type_fits(ta, tb) && !type_fits(tb, ta) {
         return "ERR:equality type mismatch: left has type " + ta + ", right has type " + tb +
             " in `" +
             show_sexp(f) +
@@ -469,7 +583,7 @@ fn check_quantifier_formula(f: Sexp, vars: List<VarBinding>) -> String {
     if name == "" {
         return "ERR:quantifier variable name is empty"
     }
-    if ty != "Nat" && ty != "List<Nat>" {
+    if !proof_type_ok(ty) {
         return "ERR:unknown quantifier type `" + ty + "`"
     }
     push(vars, VarBinding { name: name, ty: ty })
@@ -888,13 +1002,271 @@ fn norm_leq(a: Sexp, b: Sexp) -> Sexp {
     return mk_bin("leq", x, y)
 }
 
+fn is_bool_term(s: Sexp) -> Bool {
+    return !is_atom(s) && head(s) == "bool" && len(as_list(s)) == 2
+}
+
+fn bool_value(s: Sexp) -> Bool {
+    return as_atom(arg(s, 1)) == "true"
+}
+
+fn norm_not(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_bool_term(x) {
+        if bool_value(x) {
+            return mk_bool(false)
+        }
+        return mk_bool(true)
+    }
+    if head(x) == "not" && len(as_list(x)) == 2 {
+        return arg(x, 1)
+    }
+    return mk_app("not", x)
+}
+
+fn norm_andb(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_bool_term(x) && is_bool_term(y) {
+        if bool_value(x) && bool_value(y) {
+            return mk_bool(true)
+        }
+        return mk_bool(false)
+    }
+    if is_bool_term(x) {
+        if bool_value(x) {
+            return y
+        }
+        return mk_bool(false)
+    }
+    if is_bool_term(y) {
+        if bool_value(y) {
+            return x
+        }
+        return mk_bool(false)
+    }
+    if sexp_eq(x, y) {
+        return x
+    }
+    return mk_bin("andb", x, y)
+}
+
+fn norm_orb(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_bool_term(x) && is_bool_term(y) {
+        if bool_value(x) || bool_value(y) {
+            return mk_bool(true)
+        }
+        return mk_bool(false)
+    }
+    if is_bool_term(x) {
+        if bool_value(x) {
+            return mk_bool(true)
+        }
+        return y
+    }
+    if is_bool_term(y) {
+        if bool_value(y) {
+            return mk_bool(true)
+        }
+        return x
+    }
+    if sexp_eq(x, y) {
+        return x
+    }
+    return mk_bin("orb", x, y)
+}
+
+fn is_int_lit(s: Sexp) -> Bool {
+    if is_atom(s) {
+        return is_int_atom(as_atom(s))
+    }
+    return false
+}
+
+fn int_lit_val(s: Sexp) -> Int {
+    return parse_int_or(as_atom(s), 0)
+}
+
+fn norm_iadd(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    let xl = is_int_lit(x)
+    let yl = is_int_lit(y)
+    if xl && yl {
+        return atom(from_int(int_lit_val(x) + int_lit_val(y)))
+    }
+    if yl && int_lit_val(y) == 0 {
+        return x
+    }
+    if xl && int_lit_val(x) == 0 {
+        return y
+    }
+    if head(x) == "ineg" && len(as_list(x)) == 2 && sexp_eq(arg(x, 1), y) {
+        return atom("0")
+    }
+    if head(y) == "ineg" && len(as_list(y)) == 2 && sexp_eq(arg(y, 1), x) {
+        return atom("0")
+    }
+    return mk_bin("iadd", x, y)
+}
+
+fn norm_ineg(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if is_int_lit(x) {
+        return atom(from_int(0 - int_lit_val(x)))
+    }
+    if head(x) == "ineg" && len(as_list(x)) == 2 {
+        return arg(x, 1)
+    }
+    return mk_app("ineg", x)
+}
+
+fn norm_isub(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_int_lit(x) && is_int_lit(y) {
+        return atom(from_int(int_lit_val(x) - int_lit_val(y)))
+    }
+    if sexp_eq(x, y) {
+        return atom("0")
+    }
+    if head(x) == "iadd" && len(as_list(x)) == 3 {
+        if sexp_eq(arg(x, 2), y) {
+            return arg(x, 1)
+        }
+        if sexp_eq(arg(x, 1), y) {
+            return arg(x, 2)
+        }
+    }
+    return norm_iadd(x, norm_ineg(y))
+}
+
+fn norm_imul(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_int_lit(x) && is_int_lit(y) {
+        return atom(from_int(int_lit_val(x) * int_lit_val(y)))
+    }
+    if is_int_lit(x) {
+        let n = int_lit_val(x)
+        if n == 0 {
+            return atom("0")
+        }
+        if n == 1 {
+            return y
+        }
+        if n == 0 - 1 {
+            return norm_ineg(y)
+        }
+    }
+    if is_int_lit(y) {
+        let n = int_lit_val(y)
+        if n == 0 {
+            return atom("0")
+        }
+        if n == 1 {
+            return x
+        }
+        if n == 0 - 1 {
+            return norm_ineg(x)
+        }
+    }
+    return mk_bin("imul", x, y)
+}
+
+fn norm_ileq(a: Sexp, b: Sexp) -> Sexp {
+    let x = norm_term(a)
+    let y = norm_term(b)
+    if is_int_lit(x) && is_int_lit(y) {
+        if int_lit_val(x) <= int_lit_val(y) {
+            return mk_bool(true)
+        }
+        return mk_bool(false)
+    }
+    if sexp_eq(x, y) {
+        return mk_bool(true)
+    }
+    return mk_bin("ileq", x, y)
+}
+
+fn norm_tsize(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if head(x) == "leaf" && len(as_list(x)) == 1 {
+        return atom("0")
+    }
+    if head(x) == "node" && len(as_list(x)) == 4 {
+        return norm_succ(norm_add(norm_tsize(arg(x, 2)), norm_tsize(arg(x, 3))))
+    }
+    return mk_app("tsize", x)
+}
+
+fn norm_tsum(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if head(x) == "leaf" && len(as_list(x)) == 1 {
+        return atom("0")
+    }
+    if head(x) == "node" && len(as_list(x)) == 4 {
+        return norm_add(arg(x, 1), norm_add(norm_tsum(arg(x, 2)), norm_tsum(arg(x, 3))))
+    }
+    return mk_app("tsum", x)
+}
+
+fn norm_tmirror(a: Sexp) -> Sexp {
+    let x = norm_term(a)
+    if head(x) == "leaf" && len(as_list(x)) == 1 {
+        return x
+    }
+    if head(x) == "node" && len(as_list(x)) == 4 {
+        return mk_node(norm_term(arg(x, 1)), norm_tmirror(arg(x, 3)), norm_tmirror(arg(x, 2)))
+    }
+    return mk_app("tmirror", x)
+}
+
 fn norm_term(t: Sexp) -> Sexp {
     if is_atom(t) {
         return t
     }
     let h = head(t)
-    if h == "nil" || h == "bool" {
+    if h == "nil" || h == "bool" || h == "leaf" {
         return t
+    }
+    if h == "node" {
+        return mk_node(norm_term(arg(t, 1)), norm_term(arg(t, 2)), norm_term(arg(t, 3)))
+    }
+    if h == "not" {
+        return norm_not(arg(t, 1))
+    }
+    if h == "andb" {
+        return norm_andb(arg(t, 1), arg(t, 2))
+    }
+    if h == "orb" {
+        return norm_orb(arg(t, 1), arg(t, 2))
+    }
+    if h == "iadd" {
+        return norm_iadd(arg(t, 1), arg(t, 2))
+    }
+    if h == "ineg" {
+        return norm_ineg(arg(t, 1))
+    }
+    if h == "isub" {
+        return norm_isub(arg(t, 1), arg(t, 2))
+    }
+    if h == "imul" {
+        return norm_imul(arg(t, 1), arg(t, 2))
+    }
+    if h == "ileq" {
+        return norm_ileq(arg(t, 1), arg(t, 2))
+    }
+    if h == "tsize" {
+        return norm_tsize(arg(t, 1))
+    }
+    if h == "tsum" {
+        return norm_tsum(arg(t, 1))
+    }
+    if h == "tmirror" {
+        return norm_tmirror(arg(t, 1))
     }
     if h == "succ" {
         return norm_succ(norm_term(arg(t, 1)))
@@ -1073,6 +1445,12 @@ fn sexp_from_json(j: json::Json) -> Sexp {
             return atom("0")
         }
         return nat(int(json::as_number(xs[1])))
+    }
+    if h == "int" {
+        if len(xs) < 2 {
+            return atom("0")
+        }
+        return atom(from_int(int(json::as_number(xs[1]))))
     }
     if h == "bool" {
         if len(xs) < 2 {
@@ -1562,7 +1940,7 @@ fn rule_forall_elim(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp, 
         fail(ctx, "P003", "forall_elim witness is not well-typed: " + wt, "a term of type " + ty)
         return
     }
-    if wt != ty {
+    if !type_fits(wt, ty) {
         fail(
             ctx,
             "P004",
@@ -1623,7 +2001,7 @@ fn rule_exists_intro(ctx: Ctx, formula: Sexp, uses: List<String>, witness: Sexp,
         fail(ctx, "P003", "exists_intro witness is not well-typed: " + wt, "a term of type " + ty)
         return
     }
-    if wt != ty {
+    if !type_fits(wt, ty) {
         fail(
             ctx,
             "P004",
@@ -1907,14 +2285,251 @@ fn rule_induction(ctx: Ctx, formula: Sexp, uses: List<String>, rule: String) {
     }
 }
 
+fn rule_bool_cases(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if len(uses) != 2 {
+        fail(
+            ctx,
+            "P005",
+            "bool_cases needs two facts in `using`: the true case and the false case (got " +
+                from_int(len(uses)) +
+                ")",
+            "using on_true, on_false",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let goal = norm_formula(formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(ctx, "P004", "bool_cases must prove a forall formula", "forall b: Bool. P(b)")
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    if as_atom(arg(goal, 2)) != "Bool" {
+        fail(
+            ctx,
+            "P004",
+            "bool_cases needs a forall over Bool, found " + as_atom(arg(goal, 2)),
+            "forall b: Bool. P(b)",
+        )
+        return
+    }
+    let body = arg(goal, 3)
+    let wantT = subst_formula(body, v, mk_bool(true))
+    if !formula_eq_norm(a[0], wantT) {
+        fail(
+            ctx,
+            "P005",
+            "bool_cases true case does not match the goal: expected `" + show_formula_norm(wantT) +
+                "`, got `" +
+                show_formula_norm(a[0]) +
+                "`",
+            "a fact proving " + show_formula_norm(wantT),
+        )
+        return
+    }
+    let wantF = subst_formula(body, v, mk_bool(false))
+    if !formula_eq_norm(b[0], wantF) {
+        fail(
+            ctx,
+            "P006",
+            "bool_cases false case does not match the goal: expected `" + show_formula_norm(wantF) +
+                "`, got `" +
+                show_formula_norm(b[0]) +
+                "`",
+            "a fact proving " + show_formula_norm(wantF),
+        )
+        return
+    }
+}
+
+fn rule_tree_induction(ctx: Ctx, formula: Sexp, uses: List<String>) {
+    if len(uses) != 2 {
+        fail(
+            ctx,
+            "P005",
+            "tree_induction needs two facts in `using`: the base case and the step case (got " +
+                from_int(len(uses)) +
+                ")",
+            "using base, step",
+        )
+        return
+    }
+    let a = use_formula(ctx, uses, 0)
+    if len(a) == 0 {
+        return
+    }
+    let b = use_formula(ctx, uses, 1)
+    if len(b) == 0 {
+        return
+    }
+    let goal = norm_formula(formula)
+    if head(goal) != "forall" || len(as_list(goal)) != 4 {
+        fail(ctx, "P004", "tree_induction must prove a forall formula", "forall t: Tree. P(t)")
+        return
+    }
+    let v = as_atom(arg(goal, 1))
+    let ty = as_atom(arg(goal, 2))
+    let body = arg(goal, 3)
+    if ty != "Tree" {
+        fail(
+            ctx,
+            "P004",
+            "tree_induction needs a forall over Tree, found " + ty,
+            "forall t: Tree. P(t)",
+        )
+        return
+    }
+    let baseWant = subst_formula(body, v, mk_leaf())
+    if !formula_eq_norm(a[0], baseWant) {
+        fail(
+            ctx,
+            "P005",
+            "tree_induction base case does not match the goal: expected `" +
+                show_formula_norm(baseWant) +
+                "`, got `" +
+                show_formula_norm(a[0]) +
+                "`",
+            "base fact proving " + show_formula_norm(baseWant),
+        )
+        return
+    }
+    let st = norm_formula(b[0])
+    if head(st) != "forall" || len(as_list(st)) != 4 || as_atom(arg(st, 2)) != "Nat" {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction step fact must start with `forall n: Nat.`",
+            "forall n: Nat. forall l: Tree. forall r: Tree. P(l) -> P(r) -> P(node(n, l, r))",
+        )
+        return
+    }
+    let n = as_atom(arg(st, 1))
+    if n == v {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction label variable must differ from the tree variable `" + v + "`",
+            "use a fresh name for the node label",
+        )
+        return
+    }
+    let lvl = arg(st, 3)
+    if head(lvl) != "forall" || len(as_list(lvl)) != 4 || as_atom(arg(lvl, 2)) != "Tree" {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction step fact must continue with `forall l: Tree.`",
+            "forall n: Nat. forall l: Tree. forall r: Tree. P(l) -> P(r) -> P(node(n, l, r))",
+        )
+        return
+    }
+    let l = as_atom(arg(lvl, 1))
+    if l == v || l == n {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction left variable must be fresh",
+            "use a fresh name for the left subtree",
+        )
+        return
+    }
+    let rvl = arg(lvl, 3)
+    if head(rvl) != "forall" || len(as_list(rvl)) != 4 || as_atom(arg(rvl, 2)) != "Tree" {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction step fact must continue with `forall r: Tree.`",
+            "forall n: Nat. forall l: Tree. forall r: Tree. P(l) -> P(r) -> P(node(n, l, r))",
+        )
+        return
+    }
+    let r = as_atom(arg(rvl, 1))
+    if r == v || r == n || r == l {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction right variable must be fresh",
+            "use a fresh name for the right subtree",
+        )
+        return
+    }
+    let imp1 = arg(rvl, 3)
+    if head(imp1) != "imp" || len(as_list(imp1)) != 3 {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction step fact must be an implication from the left hypothesis",
+            "P(l) -> P(r) -> P(node(n, l, r))",
+        )
+        return
+    }
+    let ihL = subst_formula(body, v, atom(l))
+    if !formula_eq_norm(arg(imp1, 1), ihL) {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction left hypothesis does not match: expected `" + show_formula_norm(ihL) +
+                "`, got `" +
+                show_formula_norm(arg(imp1, 1)) +
+                "`",
+            "the induction hypothesis for the left subtree",
+        )
+        return
+    }
+    let imp2 = arg(imp1, 2)
+    if head(imp2) != "imp" || len(as_list(imp2)) != 3 {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction step fact must continue with the right hypothesis implication",
+            "P(l) -> P(r) -> P(node(n, l, r))",
+        )
+        return
+    }
+    let ihR = subst_formula(body, v, atom(r))
+    if !formula_eq_norm(arg(imp2, 1), ihR) {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction right hypothesis does not match: expected `" + show_formula_norm(ihR) +
+                "`, got `" +
+                show_formula_norm(arg(imp2, 1)) +
+                "`",
+            "the induction hypothesis for the right subtree",
+        )
+        return
+    }
+    let conclWant = subst_formula(body, v, mk_node(atom(n), atom(l), atom(r)))
+    if !formula_eq_norm(arg(imp2, 2), conclWant) {
+        fail(
+            ctx,
+            "P006",
+            "tree_induction step conclusion does not match the node case: expected `" +
+                show_formula_norm(conclWant) +
+                "`, got `" +
+                show_formula_norm(arg(imp2, 2)) +
+                "`",
+            "the goal with " + v + " replaced by node(" + n + ", " + l + ", " + r + ")",
+        )
+        return
+    }
+}
+
 // ---- block and step handling ----
 fn handle_given(ctx: Ctx, info: BlockInfo, name: String, ty: String) {
-    if ty != "Nat" && ty != "List<Nat>" {
+    if !proof_type_ok(ty) {
         fail(
             ctx,
             "P003",
             "given variable `" + name + "` has unknown type `" + ty + "`",
-            "Nat or List<Nat>",
+            "Nat, List<Nat>, Bool, Int or Tree",
         )
         return
     }
@@ -2130,11 +2745,19 @@ fn check_rule(
         rule_induction(ctx, formula, uses, rule)
         return
     }
+    if rule == "bool_cases" {
+        rule_bool_cases(ctx, formula, uses)
+        return
+    }
+    if rule == "tree_induction" {
+        rule_tree_induction(ctx, formula, uses)
+        return
+    }
     fail(
         ctx,
         "P004",
         "unknown rule `" + rule + "`",
-        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, intro",
+        "one of: refl, reduce, unfold, sym, trans, subst, hyp, and_intro, and_left, and_right, imp_elim, forall_elim, exists_intro, exists_elim, nat_induction, list_induction, bool_cases, tree_induction, intro",
     )
 }
 
@@ -2215,7 +2838,7 @@ fn check_proof(ctx: Ctx, name: String, about: String, goal: Sexp, events: List<E
             ctx,
             "P003",
             "theorem goal is not a well-typed formula: " + terr,
-            "a closed formula over Nat, Bool and List<Nat>",
+            "a closed formula over Nat, List<Nat>, Bool, Int and Tree",
         )
         return
     }

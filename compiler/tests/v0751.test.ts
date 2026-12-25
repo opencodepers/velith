@@ -1,4 +1,4 @@
-// v0.80.0 tests: motion cost cut at full resolution and deterministic budget test.
+// v0.81.0 tests: motion cost cut at full resolution and deterministic budget test.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import test from "node:test";
 const root = join(import.meta.dirname, "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
-test("v0.80.0 motion cuts real cost without changing resolution or the 60% floor", () => {
+test("v0.81.0 motion cuts real cost without changing resolution or the 60% floor", () => {
   const motion = read("demos/motion.vel");
   for (const needle of [
     "center xyz, size, glow, tint",
@@ -78,7 +78,7 @@ test("v0.80.0 motion cuts real cost without changing resolution or the 60% floor
     assert.ok(html.includes(needle), "motion.html documents " + needle);
 });
 
-test("v0.80.0 test_budget polls for the real GC pass without loosening the check", () => {
+test("v0.81.0 test_budget polls for the real GC pass without loosening the check", () => {
   const budget = read("scripts/test_budget.mjs");
   for (const needle of [
     "let gcHealth = null;",
@@ -100,7 +100,7 @@ test("v0.80.0 test_budget polls for the real GC pass without loosening the check
   );
 });
 
-test("v0.80.0 spec, decisions, docs, version and built data are wired", () => {
+test("v0.81.0 spec, decisions, docs, version and built data are wired", () => {
   const spec = read("docs/spec/44-running-fixed-point-and-tide.md");
   assert.equal(
     spec,
@@ -138,48 +138,48 @@ test("v0.80.0 spec, decisions, docs, version and built data are wired", () => {
   );
   const changelog = read("CHANGELOG.md");
   assert.ok(
-    changelog.includes("## [0.80.0] - 2026-12-25") &&
+    changelog.includes("## [0.81.0] - 2026-12-25") &&
       changelog.includes(
         "Motion cost cut at full resolution and a deterministic chat-log budget test",
       ) &&
       changelog.includes("10,000 / 10,000"),
   );
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"])
-    assert.ok(read(page).includes("v0.80.0"), page + " mentions v0.80.0");
-  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.80.0)"));
-  assert.ok(read("TASKS.md").includes("Release v0.80.0"));
-  assert.ok(read("README.md").includes("## What works today (v0.80.0)"));
+    assert.ok(read(page).includes("v0.81.0"), page + " mentions v0.81.0");
+  assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.81.0)"));
+  assert.ok(read("TASKS.md").includes("Release v0.81.0"));
+  assert.ok(read("README.md").includes("## What works today (v0.81.0)"));
   const built = read("docs/built-data.js");
   assert.ok(
-    built.includes('"version": "0.80.0"') && built.includes('"entryCount": 34'),
-    "built data is 0.80.0 with 34 entries",
+    built.includes('"version": "0.81.0"') && built.includes('"entryCount": 34'),
+    "built data is 0.81.0 with 34 entries",
   );
   assert.ok(
     built.includes("6-float preallocated vertices") &&
       built.includes("0.60 point-size scale"),
   );
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.80.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.81.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.81.0"'));
   assert.ok(
-    read("editors/vscode/package.json").includes('"version": "0.80.0"'),
+    read("editors/vscode/package.json").includes('"version": "0.81.0"'),
   );
   assert.ok(
-    read("scripts/install.sh").includes("0.80.0") &&
-      read("scripts/install.ps1").includes("0.80.0"),
+    read("scripts/install.sh").includes("0.81.0") &&
+      read("scripts/install.ps1").includes("0.81.0"),
   );
   assert.ok(
-    read("scripts/check_site.mjs").includes("compiler version must be 0.80.0"),
+    read("scripts/check_site.mjs").includes("compiler version must be 0.81.0"),
   );
   const harness = read("tools/webgl-check.mjs");
   assert.ok(
-    harness.includes('version: "0.80.0"') &&
+    harness.includes('version: "0.81.0"') &&
       harness.includes("0.9x CSS") &&
       harness.includes("60% of scene capacity") &&
       harness.includes("at least 50 fps"),
   );
 });
 
-test("v0.80.0 keeps the sharpness guard and adaptive floor checks", () => {
+test("v0.81.0 keeps the sharpness guard and adaptive floor checks", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
     "sharpness floor, backing store is at least 0.9x CSS pixels",
