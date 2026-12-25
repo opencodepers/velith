@@ -523,7 +523,7 @@ test("v0.71 anim demo, page and screenshots use splines, delayed sequence, event
 test("v0.71 harness checks new controls, counts, fixed-step pixels and keeps the FAIL self-test", () => {
   const harness = read("tools/webgl-check.mjs");
   for (const needle of [
-    'version: "0.79.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
+    'version: "0.80.0"', "assertAnimPage", "assertAnimMotion", "assertFixedStep", "fixedStepTest",
     "pixelDiff", "playingDiff > 0.01", "pausedDiff === 0", "scrubDiff > 0.01", "pausedTimeSame",
     "scrubPausedAfter", "an-step", "an-count", "an-mode", "an-event", "__pumpFrame",
     "Fixed step: on", "Count: 10,000", "report.fixedStep", "allPass", "report.fixedStep.status === \"PASS\"",
@@ -549,25 +549,25 @@ test("v0.71 spec, decisions, benchmark docs, built data and release notes are wi
   const decisions = read("DECISIONS.md");
   for (const id of ["D-0135:", "D-0136:", "D-0137:", "D-0138:"]) assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
   const changelog = read("CHANGELOG.md");
-  assert.ok(changelog.includes("## [0.79.0] - 2026-12-24") && changelog.includes("sample_track_batch"));
+  assert.ok(changelog.includes("## [0.80.0] - 2026-12-25") && changelog.includes("sample_track_batch"));
   for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
-    assert.ok(read(page).includes("v0.79.0") && read(page).includes("sample_track_batch"), `${page} mentions v0.79.0 and batched sampling`);
+    assert.ok(read(page).includes("v0.80.0") && read(page).includes("sample_track_batch"), `${page} mentions v0.80.0 and batched sampling`);
   }
   for (const file of ["benchmarks/timeline.vel", "scripts/bench_timeline.mjs"]) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} exists`);
   const bench = read("docs/benchmarks.html");
   for (const needle of ["bench_timeline.mjs", "benchmarks/timeline.vel", "1.82x", "1.83x", "480,000"]) assert.ok(bench.includes(needle), `benchmarks page contains ${needle}`);
   const built = read("docs/built-data.js");
-  assert.ok(built.includes('"version": "0.79.0"') && built.includes('"entryCount": 34'), "built data is 0.79.0 with 32 entries");
+  assert.ok(built.includes('"version": "0.80.0"') && built.includes('"entryCount": 34'), "built data is 0.80.0 with 32 entries");
   assert.ok(built.includes('"id": "anim"') && built.includes("10,000") && built.includes("sample_track_batch"));
   for (const idx of ["docs/spec/README.md", "docs/docs/spec/README.md"]) {
-    assert.ok(read(idx).includes("Timeline animation in v0.79.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
+    assert.ok(read(idx).includes("Timeline animation in v0.71.0") && read(idx).includes("[41-animation.md](41-animation.md)"), `${idx} row updated`);
   }
 });
 
-test("v0.71 version metadata is 0.79.0 and the check scripts expect it", () => {
-  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.79.0");
-  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.79.0"'));
-  assert.ok(read("editors/vscode/package.json").includes('"version": "0.79.0"'));
-  assert.ok(read("scripts/install.sh").includes("0.79.0") && read("scripts/install.ps1").includes("0.79.0"));
-  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.79.0"'));
+test("v0.71 version metadata is 0.80.0 and the check scripts expect it", () => {
+  assert.equal(JSON.parse(read("compiler/package.json")).version, "0.80.0");
+  assert.ok(read("compiler/src/driver.ts").includes('VERSION = "0.80.0"'));
+  assert.ok(read("editors/vscode/package.json").includes('"version": "0.80.0"'));
+  assert.ok(read("scripts/install.sh").includes("0.80.0") && read("scripts/install.ps1").includes("0.80.0"));
+  assert.ok(read("scripts/check_site.mjs").includes('package.json", "utf8")).version === "0.80.0"'));
 });

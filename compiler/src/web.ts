@@ -102,12 +102,17 @@ export const WEB_FUNCTIONS: Record<string, WebSpec> = {
   animation_start: { params: ["Node", "Unit"], ret: "Unit" },
   animation_stop: { params: ["Node"], ret: "Unit" },
   // v0.77: canvas WebM recording helpers driven by the fixed-step clock.
+  // v0.80: record_config picks webm or mp4 and the scene soundtrack; record_name
+  // returns the real saved file name and record_audio reports the audio track.
+  record_config: { params: ["Node", "String", "String", "String"], ret: "Unit" },
   record_start: { params: ["Node"], ret: "Int" },
   record_frame: { params: ["Node"], ret: "Int" },
   record_stop: { params: ["Node", "String"], ret: "Unit" },
   record_bytes: { params: ["Node"], ret: "Int" },
   record_state: { params: ["Node"], ret: "Int" },
   record_error: { params: ["Node"], ret: "String" },
+  record_name: { params: ["Node"], ret: "String" },
+  record_audio: { params: ["Node"], ret: "Int" },
   frame_elapsed: { params: [], ret: "Int" },
   frame_count: { params: [], ret: "Int" },
   // v0.67: WebGL (WebGL 1) 3D drawing for Wasm builds. Integer handles name

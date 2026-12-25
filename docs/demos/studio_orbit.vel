@@ -70,7 +70,7 @@ fn loop_fade(t: Float) -> Float {
     }
     // Ember ring is large and bright: finish the fade earlier so the last
     // frames are pure background and the posted loop seam is clean.
-    var b = (7.25 - t) / 0.45
+    var b = (7.10 - t) / 0.45
     if b > 1.0 {
         b = 1.0
     }
@@ -527,6 +527,9 @@ fn main() {
             return
         }
         if rec_active[0] == 1 {
+            if rec_start_ms[0] == 0 {
+                rec_start_ms[0] = time::now_ms
+            }
             let elapsed = time::now_ms - rec_start_ms[0]
             let k = rec_frame[0]
             if elapsed * 30 >= k * 1000 {
@@ -565,7 +568,7 @@ fn main() {
                     web::set_text(web::by_id("st-record"), "Finishing...")
                     web::set_text(
                         web::by_id("st-rec-status"),
-                        "Encoding WebM and preparing the download...",
+                        "Encoding the clip and preparing the download...",
                     )
                     web::set_text(web::by_id("st-state"), "recording done · encoding")
                 }
@@ -582,14 +585,20 @@ fn main() {
             if st == 3 {
                 rec_wait[0] = 0
                 let bytes = web::record_bytes(c)
+                let nm = web::record_name(c)
+                var aud_txt = "no audio"
+                if web::record_audio(c) == 1 {
+                    aud_txt = "Opus soundtrack"
+                }
                 web::set_text(
                     web::by_id("st-rec-status"),
-                    "Saved studio-orbit-loop.webm · 240 frames at 30 fps · canvas " +
-                        str(web::canvas_width(c)) +
+                    "Saved " + nm + " · 240 frames at 30 fps · canvas " + str(web::canvas_width(c)) +
                         "x" +
                         str(web::canvas_height(c)) +
                         " px · " +
-                        size_text(bytes),
+                        size_text(bytes) +
+                        " · " +
+                        aud_txt,
                 )
                 web::set_text(web::by_id("st-rec-size"), size_text(bytes))
                 web::set_text(web::by_id("st-record"), "Record 8 s loop")
@@ -651,11 +660,17 @@ fn main() {
         if rec_active[0] == 1 || rec_wait[0] != 0 {
             return
         }
+        var fmt = web::get_value(web::by_id("st-format"))
+        if fmt == "" {
+            fmt = "webm"
+        }
+        let aud = web::get_value(web::by_id("st-audio"))
+        web::record_config(c, fmt, "orbit", aud)
         let ok = web::record_start(c)
         if ok == 0 {
             var err = web::record_error(c)
             if err == "" {
-                err = "This browser cannot record WebM video."
+                err = "This browser cannot record video."
             }
             web::set_text(web::by_id("st-rec-status"), "Cannot record: " + err)
             web::set_text(web::by_id("st-rec-size"), "0 B")
@@ -667,7 +682,7 @@ fn main() {
         rec_active[0] = 1
         rec_wait[0] = 0
         rec_frame[0] = 0
-        rec_start_ms[0] = time::now_ms
+        rec_start_ms[0] = 0
         clocks[0] = tl::fixed_clock_seek(clocks[0], 0.0)
         latches[0] = tl::latch_reset(latches[0])
         cells[1] = 0.0
