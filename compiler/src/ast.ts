@@ -315,15 +315,21 @@ export interface VariantExpr extends Node {
   called?: boolean;
 }
 
-export interface Pattern {
-  enumName: Ident;
-  variant: Ident;
-  bindings: Ident[];
-  pos: Pos;
-}
+export type Pattern =
+  | { kind: "wildcard"; pos: Pos }
+  | { kind: "binding"; name: Ident; pos: Pos }
+  | {
+      kind: "variant";
+      /** Null for an unqualified nested variant pattern resolved from the field type. */
+      enumName: Ident | null;
+      variant: Ident;
+      fields: Pattern[];
+      pos: Pos;
+    };
 
 export interface MatchArm {
   pattern: Pattern;
+  guard?: Expr;
   body: Expr;
   pos: Pos;
 }

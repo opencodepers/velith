@@ -82,11 +82,11 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
     assert.ok(serveLower.includes(needle), `serve.ts contains ${needle}`);
   }
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.ok(pkg.scripts["test:serve"] === "node ../scripts/test_serve.mjs", "package.json has test:serve");
   assert.ok(pkg.scripts.test.includes("test_serve.mjs"), "npm test includes test_serve.mjs");
   const driver = read("compiler/src/driver.ts");
-  assert.ok(driver.includes('VERSION = "0.82.0"'), "driver VERSION is 0.48.0");
+  assert.ok(driver.includes('VERSION = "0.83.0"'), "driver VERSION is 0.48.0");
 
   const style = read("docs/style.css");
   assert.ok(style.includes(".tool-page .code-block code"), "style.css has a more specific code-block code colour");
@@ -188,7 +188,7 @@ test("v0.43 keep-alive, velith serve and code-block fix are wired", () => {
   }
 
   const builtData = read("docs/built-data.js");
-  assert.ok(builtData.includes("0.82.0"), "built-data.js version is 0.48.0");
+  assert.ok(builtData.includes("0.83.0"), "built-data.js version is 0.48.0");
   const start = read("docs/start.html");
   assert.ok(start.includes("v0.82.0"), "start page is v0.48.0");
 

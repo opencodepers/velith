@@ -91,7 +91,10 @@ function eachExpr(e: IrExpr, fn: (child: IrExpr) => void): void {
       return;
     case "match":
       fn(e.scrutinee);
-      for (const arm of e.arms) fn(arm.body);
+      for (const arm of e.arms) {
+        if (arm.guard) fn(arm.guard);
+        fn(arm.body);
+      }
       return;
     case "list":
       for (const el of e.elems) fn(el);

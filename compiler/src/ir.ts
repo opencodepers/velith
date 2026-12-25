@@ -99,10 +99,14 @@ export type IrExpr =
       pos: Pos;
     };
 
+export type IrPattern =
+  | { kind: "wildcard"; type: IrType }
+  | { kind: "binding"; name: string; type: IrType }
+  | { kind: "variant"; type: IrType; variant: string; variantIndex: number; fields: IrPattern[] };
+
 export interface IrMatchArm {
-  variant: string;
-  variantIndex: number;
-  bindings: { name: string; type: IrType }[];
+  pattern: IrPattern;
+  guard: IrExpr | null;
   body: IrExpr;
 }
 

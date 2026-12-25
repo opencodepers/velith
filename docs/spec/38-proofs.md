@@ -390,16 +390,20 @@ proofs from the v0.81 kernel-model marker onto a compiled Velith enum.
   the shape; the type checker now allows cycles whose members are all enums
   and still rejects any cycle containing a struct by value with E0320.
   `enum A { End, B(B) }` and `enum B { End, A(A) }` compile and run.
-- **Completeness and errors.** `match` checks that every variant is covered
-  exactly once (missing arm -> E0322 with `add an arm for Tree::Node`), that
-  a pattern names the matched enum (a `Colour::Red` arm on a `Tree` is
-  E0322), that a payload pattern has the right binding count (E0322), and
-  that every arm has the same type (wrong arm type -> E0301). What is not
-  checked: there are no guards, no nested or literal patterns, no `_` arm
-  wildcard (only `_` payload slots), and reachability/overlap is only
-  "each variant once". The checker does not prove termination or totality
-  beyond expression typing; a recursive function must still return on every
-  path (E0312).
+- **Completeness and errors.** `match` now supports `_` wildcards, nested
+  payload patterns and `if` guards. Exhaustiveness covers all unguarded arms
+  with Maranget-style usefulness: a missing case gives E0322 with a nested
+  witness such as `Tree::Node(_, Tree::Node(_, _, _), _)`, and an arm
+  covered by earlier unguarded arms gives E0322 (unreachable). Guarded arms
+  do not count toward coverage; a guard that is not `Bool` is E0301. A
+  pattern that names the wrong enum, a payload type, variant or binding
+  count is E0322, and a duplicate binding is E0315. The checker deliberately
+  does not decide guard conditions: an arm reachable only when a guard fails
+  is not reported unreachable, and an identical unguarded arm after a guarded
+  one is accepted. The Tree proof bridge itself still requires simple,
+  unguarded `Tree::Leaf`/`Tree::Node` arms (P013 otherwise). The checker
+  does not prove termination or totality beyond expression typing; a
+  recursive function must still return on every path (E0312).
 - **Code generation (C and Wasm).** Wasm already stores every enum payload
   in 8-byte heap slots, so recursive fields are i32 pointers and need no
   layout change; clone, drop, trace, equality and hashing iterate variants

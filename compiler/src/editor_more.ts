@@ -298,7 +298,10 @@ function walkExpr(e: Expr, fn: (e: Expr) => void): void {
       return;
     case "match":
       walkExpr(e.scrutinee, fn);
-      for (const arm of e.arms) walkExpr(arm.body, fn);
+      for (const arm of e.arms) {
+        if (arm.guard) walkExpr(arm.guard, fn);
+        walkExpr(arm.body, fn);
+      }
       return;
     case "list":
       for (const it of e.elems) walkExpr(it, fn);

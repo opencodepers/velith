@@ -108,7 +108,7 @@ test("v0.69 real-browser harness covers real pixels, events, self-test, screensh
 
 test("v0.69 package scripts and normal checks wire the WebGL browser check", () => {
   const pkg = JSON.parse(read("compiler/package.json"));
-  assert.equal(pkg.version, "0.82.0");
+  assert.equal(pkg.version, "0.83.0");
   assert.equal(pkg.scripts["check:webgl"], "node ../tools/webgl-check.mjs");
   assert.ok(pkg.scripts.test.endsWith("node ../tools/webgl-check.mjs"), "npm test runs the real-browser check last");
   assert.ok(read("scripts/doc_counts.mjs").includes("demos: 1471"), "doc_counts demos count updated");
@@ -145,7 +145,7 @@ test("v0.69 spec chapter 39 and mirror document the new API, harness and honest 
 
 test("v0.69 docs, built data, decisions and changelog mention the harness and the new limits", () => {
   const built = read("docs/built-data.js");
-  assert.ok(built.includes("0.82.0"), "built-data version 0.82.0");
+  assert.ok(built.includes("0.83.0"), "built-data version 0.83.0");
   assert.ok(built.includes("tools/webgl-check.mjs"), "built-data mentions the harness");
   assert.ok(read("scripts/built_data.mjs").includes("tools/webgl-check.mjs"), "built_data source mentions the harness");
   const changelog = read("CHANGELOG.md");
