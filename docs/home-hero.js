@@ -48,10 +48,9 @@ function start(renderer) {
      textured full-screen backdrop dropped the software renderer below the
      frame budget, so the backdrop uses interpolated vertex colour only. */
   function makeHazeBackdrop() {
-    const geo = new THREE.PlaneGeometry(13, 6.5, 10, 5);
+    const geo = new THREE.PlaneGeometry(11, 5.5, 10, 5);
     const pos = geo.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
-    const base = new THREE.Color(0x08090b);
+    const colors = new Float32Array(pos.count * 4);
     const cyan = new THREE.Color(0x2a7898);
     const pink = new THREE.Color(0xf2558e);
     const ice = new THREE.Color(0x86a9c7);
@@ -59,22 +58,29 @@ function start(renderer) {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      c.copy(base);
-      const d1 = Math.hypot((x + 3.1) / 4.5, (y - 0.8) / 2.6);
-      c.lerp(cyan, Math.max(0, 1 - d1) * 0.62);
-      const d2 = Math.hypot((x - 2.9) / 4.3, (y - 0.15) / 2.4);
-      c.lerp(pink, Math.max(0, 1 - d2) * 0.58);
-      const d3 = Math.hypot((x - 0.35) / 2.2, (y - 0.7) / 1.6);
-      c.lerp(ice, Math.max(0, 1 - d3) * 0.16);
-      const low = Math.max(0, Math.min(1, (y + 2.6) / 3.2));
-      c.multiplyScalar(0.4 + 0.6 * low);
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
+      const w1 = Math.max(0, 1 - Math.hypot((x + 2.7) / 3.6, (y - 0.6) / 2.2)) * 0.7;
+      const w2 = Math.max(0, 1 - Math.hypot((x - 2.4) / 3.4, (y - 0.1) / 2.1)) * 0.64;
+      const w3 = Math.max(0, 1 - Math.hypot((x - 0.1) / 1.9, (y - 0.4) / 1.4)) * 0.2;
+      const total = w1 + w2 + w3;
+      if (total > 0) {
+        c.setRGB(
+          (cyan.r * w1 + pink.r * w2 + ice.r * w3) / total,
+          (cyan.g * w1 + pink.g * w2 + ice.g * w3) / total,
+          (cyan.b * w1 + pink.b * w2 + ice.b * w3) / total
+        );
+      } else {
+        c.setRGB(0, 0, 0);
+      }
+      const low = Math.max(0, Math.min(1, (y + 2.2) / 2.8));
+      colors[i * 4] = c.r;
+      colors[i * 4 + 1] = c.g;
+      colors[i * 4 + 2] = c.b;
+      colors[i * 4 + 3] = Math.min(1, total) * (0.35 + 0.65 * low);
     }
-    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, depthWrite: false }));
-    mesh.position.set(0.5, 2.2, -12);
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 4));
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, fog: false, depthWrite: false });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(0.5, 2.3, -11.5);
     mesh.renderOrder = 10;
     return mesh;
   }
@@ -158,6 +164,11 @@ function start(renderer) {
     shader.uniforms.tRefract = glassUniforms.tRefract;
     shader.uniforms.uMainRes = glassUniforms.uMainRes;
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D tRefract;\nuniform vec2 uMainRes;");
+    /* The glass supplies its own refraction plus two studio highlights, so the
+       physical material's light loop is dead code here; drop it for speed. */
+    for (const chunk of ["lights_physical_fragment", "lights_fragment_begin", "lights_fragment_maps", "lights_fragment_end", "aomap_fragment", "transmission_fragment"]) {
+      shader.fragmentShader = shader.fragmentShader.replace("#include <" + chunk + ">", "");
+    }
     shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", [
       "vec3 gV = normalize(vViewPosition);",
       "vec3 gN = normalize(normal);",
@@ -225,13 +236,13 @@ function start(renderer) {
   art.position.set(0.55, 0.25, 0);
   scene.add(art);
 
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.3, 16, 60), matChrome);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.3, 14, 52), matChrome);
   ring.rotation.set(1.04, -0.32, 0.26);
   ring.position.set(0.6, 0.15, 0);
   ring.layers.enable(1);
   art.add(ring);
 
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.085, 8, 40), matDarkChrome);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.085, 6, 34), matDarkChrome);
   ring2.rotation.set(0.36, 0.92, 0.42);
   ring2.position.set(0.05, 0.25, 0.5);
   ring2.layers.enable(1);
@@ -252,10 +263,10 @@ function start(renderer) {
   pier.add(slit);
   art.add(pier);
 
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.05, 3.3, 0.34, 22), matPlinth);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(3.05, 3.3, 0.34, 18), matPlinth);
   plinth.position.set(0.25, -2.55, 0);
   art.add(plinth);
-  const plinth2 = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.68, 0.18, 16), matGraphite);
+  const plinth2 = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.68, 0.18, 13), matGraphite);
   plinth2.position.set(0.25, -2.82, 0);
   art.add(plinth2);
   const plinthLine = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.011, 4, 64), matLight);
