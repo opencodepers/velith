@@ -1325,7 +1325,8 @@ function load(name) {
   checks++;
   const bundle = readFileSync(bundlePath, "utf8");
   const size = Buffer.byteLength(bundle, "utf8");
-  assert.ok(size > 40000 && size < 1200000, `playground compiler bundle stays small (${size} bytes)`);
+  // v0.82.0 ships the recursive enum compiler and proof Tree bridge in the browser bundle; the 1.2 MB ceiling was set for the v0.75.0 compiler.
+  assert.ok(size > 40000 && size < 1600000, `playground compiler bundle stays small (${size} bytes)`);
   checks++;
   for (const needle of [
     "id=\"pg-source\"",
@@ -1460,7 +1461,7 @@ function load(name) {
   }
 
   const presets = ctx.VelithPlayground.PRESETS;
-  check(presets.map((p) => p.id).join(","), "xor,dom,state,struct,modules,tensor,json,live,ws,errors,collections,sheets,numbers", "playground has the thirteen generated presets");
+  check(presets.map((p) => p.id).join(","), "xor,dom,state,treefold,struct,modules,tensor,json,live,ws,errors,collections,sheets,numbers", "playground has the fourteen generated presets");
   const presetExpected = {
     xor: [
       "epoch 0  loss 0.76540389830492",
@@ -1502,6 +1503,9 @@ function load(name) {
       "negative error: age must be zero or more",
       "fallback: 0",
       "answer: 42",
+    ],
+    treefold: [
+      "tree size 4 fold 10 mirrored fold 10",
     ],
     collections: [
       "words: 3",

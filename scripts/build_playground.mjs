@@ -53,6 +53,13 @@ const presets = [
     files: [{ name: "main.vel", source: repoFile("examples/playground/state.vel") }],
   },
   {
+    id: "treefold",
+    name: "Recursive enum Tree",
+    description: "A recursive enum Tree: count nodes, fold labels, mirror the tree and print the real results.",
+    entry: "main.vel",
+    files: [{ name: "main.vel", source: repoFile("examples/treefold.vel") }],
+  },
+  {
     id: "struct",
     name: "Struct, match, list",
     description: "A struct, an enum with match and a list of team members.",

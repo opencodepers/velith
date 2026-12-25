@@ -5,13 +5,13 @@
      "slash"           -> / v0.82.0
      "short"           -> v0.82
      "bare"            -> 0.82.0
-     "site"            -> v0.78.2 (the v0.78.2 frontage release)
+     "site"            -> v0.82.0 (the current site release)
    The static HTML holds the same text as a no-JS fallback; this script
    rewrites every marked label from VERSION and SITE_RELEASE at load. */
 (function () {
   "use strict";
   var VERSION = "0.82.0";
-  var SITE_RELEASE = "0.78.2";
+  var SITE_RELEASE = "0.82.0";
   window.VELITH_SITE_VERSION = { version: VERSION, site: SITE_RELEASE };
   function valueFor(el) {
     var mode = el.getAttribute("data-velith-version") || "full";
