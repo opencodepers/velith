@@ -779,6 +779,116 @@ for (const name of files) {
   }
 }
 ok(/src="built-data\.js"/.test(builtHtml), "docs/built.html", "built page does not load built-data.js");
+
+// v0.80.0: one version source (docs/site-version.js) for every printed version label.
+const versionSrc = fs.readFileSync(path.join(docs, "site-version.js"), "utf8");
+const versionMatch = /var VERSION = "([^"]+)"/.exec(versionSrc);
+const siteReleaseMatch = /var SITE_RELEASE = "([^"]+)"/.exec(versionSrc);
+const siteVersion = versionMatch ? versionMatch[1] : "";
+const siteFrontage = siteReleaseMatch ? siteReleaseMatch[1] : "";
+const gallerySrc = fs.readFileSync(path.join(docs, "studio-gallery-data.js"), "utf8");
+const galleryVersion = (/["']?version["']?\s*:\s*"([^"]+)"/.exec(gallerySrc) || [])[1];
+ok(siteVersion === packageVersion, "docs/site-version.js", `version source ${siteVersion} disagrees with compiler package version ${packageVersion}`);
+ok(siteVersion === SITE_RELEASE, "docs/site-version.js", "version source disagrees with SITE_RELEASE");
+ok(siteFrontage === "0.78.2", "docs/site-version.js", "site frontage release changed without updating the version audit");
+ok(/window\.VELITH_SITE_VERSION\s*=/.test(versionSrc), "docs/site-version.js", "version source does not expose VELITH_SITE_VERSION");
+ok(builtData && builtData.version === siteVersion && galleryVersion === siteVersion, "docs/site-version.js", "generated data versions disagree with the version source");
+const homePageHtml = fs.readFileSync(path.join(docs, "index.html"), "utf8");
+ok(homePageHtml.includes('src="site-version.js"'), "docs/index.html", "home page does not load the single version source");
+ok(/<span data-velith-version="slash">\/ v/.test(homePageHtml) && !/\/\s*v0\.79\b/i.test(homePageHtml), "docs/index.html", "home wordmark is not on the shared version source");
+ok(/data-velith-version>v[^<]+<\/span> · Native C \+ WebAssembly/.test(homePageHtml), "docs/index.html", "home hero meta version label is not marked");
+ok(/Velith <i data-velith-version="slash">/.test(homePageHtml) && /Site <span data-velith-version="site">/.test(homePageHtml), "docs/index.html", "home footer version labels are not marked");
+let versionLabelCount = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  ok(html.includes('src="site-version.js"'), name, "page does not load the single version source");
+  const labels = [...html.matchAll(/<([a-z0-9]+)([^>]*?)\sdata-velith-version(?:="([^"]*)")?([^>]*)>([\s\S]*?)<\/\1>/gi)].filter((m) => /^(span|i|b|em|strong|small)$/i.test(m[1]));
+  const seen = new Set();
+  const productVersions = new Set();
+  for (const m of labels) {
+    const mode = m[3] || "full";
+    const text = m[5].replace(/<[^>]+>/g, "").trim();
+    const expected = mode === "site" ? "v" + siteFrontage : mode === "slash" ? "/ v" + siteVersion : mode === "short" ? "v" + siteVersion.replace(/\.(\d+)$/, "") : mode === "bare" ? siteVersion : mode === "full" ? "v" + siteVersion : "";
+    ok(expected !== "" && text === expected, name, `version label "${text}" (${mode}) disagrees with the version source ${siteVersion}`);
+    seen.add(text);
+    if (mode !== "site") { const token = /(\d+\.\d+(?:\.\d+)?)/.exec(text); productVersions.add(token ? token[1] : text); }
+    versionLabelCount++;
+  }
+  for (const km of html.matchAll(/<p class="kicker[^"]*">([\s\S]*?)<\/p>/g)) {
+    const plain = km[1].replace(/<[^>]+>/g, "");
+    const token = /\bv(\d+\.\d+(?:\.\d+)?)\b/.exec(plain);
+    if (!token) continue;
+    const allowed = name === "design-system.html" ? siteFrontage : siteVersion;
+    ok(token[1] === allowed, name, `kicker version v${token[1]} disagrees with the version source ${siteVersion}`);
+  }
+  if (labels.length > 1) {
+    ok(productVersions.size <= 1, name, "two printed version labels on this page disagree: " + [...seen].join(", "));
+  }
+}
+ok(versionLabelCount >= 50, "docs/site-version.js", `expected printed version labels on the shared source, found ${versionLabelCount}`);
+ok(/window\.VELITH_SITE_VERSION/.test(builtHtml) && !/VELITH_BUILT\.version/.test(builtHtml), "docs/built.html", "built page version label does not read the single version source");
+ok(/window\.VELITH_SITE_VERSION/.test(fs.readFileSync(path.join(docs, "studio-gallery.html"), "utf8")), "docs/studio-gallery.html", "studio gallery version label does not read the single version source");
+
+// v0.80.0 Phase 6 accessibility slice: landmarks, heading order, names, alt/decorative marks, focus and reduced motion.
+const htmlBodyOnly = (html) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "");
+const frontage = fs.readFileSync(path.join(docs, "frontage.js"), "utf8");
+const heroStageBlock = /<div class="hero-stage"[^>]*>([\s\S]*?)<\/div>/.exec(homePageHtml);
+ok(/<canvas id="hero-canvas"[^>]*aria-hidden="true"/.test(homePageHtml), "docs/index.html", "hero canvas has no explicit decorative mark");
+ok(/<img class="hero-poster"[^>]*alt=""/.test(homePageHtml) && /<div class="hero-stage"[^>]*aria-hidden="true">/.test(homePageHtml), "docs/index.html", "hero poster is not explicitly decorative");
+ok(heroStageBlock && !/<h1\b|hero-inner|hero-actions|role="dialog"|<main\b/.test(heroStageBlock[1]), "docs/index.html", "the decorative hero stage wraps real page content");
+ok(/<div class="hero-inner"/.test(homePageHtml) && !/class="hero-inner"[^>]*aria-hidden/.test(homePageHtml), "docs/index.html", "hero content is hidden from assistive technology");
+ok(/<a class="skip" href="#main">/.test(homePageHtml) && /<main id="main" tabindex="-1">/.test(homePageHtml), "docs/index.html", "home needs a skip link and a focusable main landmark");
+ok(/<nav class="nav-desktop" aria-label="Primary">/.test(homePageHtml) && /<nav class="mm-nav" aria-label="Mobile">/.test(homePageHtml), "docs/index.html", "home navigation landmarks need labels");
+ok(/id="mobileMenu"[^>]*role="dialog" aria-modal="true" aria-label="Site menu"/.test(homePageHtml), "docs/index.html", "mobile menu is not a labelled modal dialog");
+ok(/id="pgExample"[^>]*aria-label="Example program"/.test(homePageHtml) && /id="pgCode"[^>]*aria-label="Velith source code editor"/.test(homePageHtml) && /id="pgOut"[^>]*role="log" aria-label="Program output"/.test(homePageHtml), "docs/index.html", "playground controls lack accessible names");
+ok(homeCore.includes("setMenuInert") && homeCore.includes("menuItems()") && homeCore.includes("menuClose.focus()") && homeCore.includes('ev.key === "Escape"'), "docs/home-core.js", "mobile menu does not move, trap and return keyboard focus");
+ok(/:focus-visible\{outline:2px solid var\(--ice\);outline-offset:4px\}/.test(homeCss) && /\.skip:focus\{top:14px\}/.test(homeCss), "docs/home.css", "home focus ring or skip link focus style is missing");
+ok(/:focus-visible\{outline:2px solid var\(--vel-accent\) !important;outline-offset:3px !important/.test(activeCss) && /\.skip:focus\{left:12px\}/.test(activeCss), "docs/style.css", "inner-page focus ring or skip link focus style is missing");
+ok(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]{0,900}html\{scroll-behavior:auto\}[\s\S]{0,500}animation-duration:\.001ms/.test(homeCss), "docs/home.css", "home reduced-motion block does not stop animation and scroll motion");
+ok(/if \(!reduce && typeof window\.Lenis === "function"\)/.test(homeCore) && /reduce \? "auto" : "smooth"/.test(homeCore), "docs/home-core.js", "home scroll motion is not gated on reduced motion");
+ok(/if \(reduce \|\| !\("IntersectionObserver"/.test(frontage) && /if \(reduce\) return;/.test(frontage), "docs/frontage.js", "frontage reveals or page transitions ignore reduced motion");
+ok(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]{0,400}animation-duration:\.001ms/.test(activeCss) && /@media \(prefers-reduced-motion:reduce\)\{[\s\S]{0,400}\.panel\.on\{animation:none\}/.test(activeCss), "docs/style.css", "inner-page reduced-motion blocks are missing");
+const a11yRelLum = (hex) => {
+  const h = hex.replace("#", "");
+  const f = (v) => { const c = parseInt(v, 16) / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(h.slice(0, 2)) + 0.7152 * f(h.slice(2, 4)) + 0.0722 * f(h.slice(4, 6));
+};
+const a11yContrast = (a, b) => { const la = a11yRelLum(a), lb = a11yRelLum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+for (const [fg, bg, min, label] of [["#FF5C9A", "#08090B", 4.5, "Hot Pink on Void Black"], ["#FF5C9A", "#17191E", 4.5, "Hot Pink on Graphite"], ["#FF5C9A", "#292D34", 4.5, "Hot Pink on Dark Steel"], ["#F1F3F7", "#08090B", 4.5, "Ice White on Void Black"], ["#B9BEC8", "#08090B", 4.5, "Titanium on Void Black"], ["#08090B", "#F1F3F7", 4.5, "Void Black on Ice White"], ["#08090B", "#ECEEF2", 4.5, "light-theme text on its background"]]) {
+  ok(a11yContrast(fg, bg) >= min, "docs/home.css", `contrast ${label} is ${a11yContrast(fg, bg).toFixed(2)}, needs ${min}`);
+}
+ok(homeCss.includes("--pink:#FF5C9A") && homeCss.includes("--void:#08090B") && /\.lab-panels \.btn\.accent\{background:var\(--ice\);border-color:var\(--ice\);color:var\(--void\)\}/.test(homeCss), "docs/home.css", "accent button does not pair dark ink on Ice White");
+let a11yPages = 0, a11yImages = 0, a11yCanvases = 0, a11yControls = 0;
+for (const name of files) {
+  const html = fs.readFileSync(path.join(docs, name), "utf8");
+  const body = htmlBodyOnly(html);
+  if (!/<main\b/i.test(body)) continue;
+  a11yPages++;
+  const mains = [...body.matchAll(/<main\b[^>]*>/gi)].map((m) => m[0]);
+  ok(mains.length === 1 && /id="main"/.test(mains[0]), name, "page needs one main#main landmark");
+  ok(/<header\b/i.test(body), name, "page has no banner header landmark");
+  ok(/<footer\b/i.test(body), name, "page has no contentinfo footer landmark");
+  ok(/<nav\b/i.test(body), name, "page has no nav landmark");
+  const skip = /<a class="skip"[^>]*href="#([^"]+)"/i.exec(body);
+  ok(skip && (skip[1] === "main" || new RegExp(`id="${skip[1]}"`).test(body)), name, "skip link target is missing");
+  const hs = [...body.matchAll(/<h([1-6])\b[^>]*>/gi)].map((m) => +m[1]);
+  const h1n = hs.filter((x) => x === 1).length;
+  ok(h1n === 1, name, `page needs one h1, found ${h1n}`);
+  let prev = 0, headingSkip = "";
+  for (const lvl of hs) { if (prev && lvl > prev + 1) { headingSkip = `h${prev} to h${lvl}`; break; } prev = lvl; }
+  ok(!headingSkip, name, `heading levels skip (${headingSkip})`);
+  for (const im of body.matchAll(/<img\b[^>]*>/gi)) { a11yImages++; ok(/\balt\s*=/i.test(im[0]), name, "image without alt text: " + im[0].slice(0, 60)); }
+  for (const cv of body.matchAll(/<canvas\b[^>]*>/gi)) { a11yCanvases++; ok(/\b(aria-hidden|role|aria-label)\s*=/i.test(cv[0]), name, "canvas without decorative mark or label: " + cv[0].slice(0, 60)); }
+  for (const cm of body.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+    a11yControls++;
+    const text = cm[3].replace(/<[^>]+>/g, " ").replace(/&[a-z]+;/gi, " ").trim();
+    const attrs = cm[0].slice(0, cm[0].indexOf(">") + 1);
+    const hasName = text.length > 0 || /\b(aria-label|aria-labelledby|title)\s*=/i.test(attrs) || /<img\b[^>]*\balt\s*=\s*"[^"]+"/i.test(cm[3]) || /<svg\b[^>]*\b(aria-label|role="img")/i.test(cm[3]);
+    ok(hasName, name, "control without an accessible name: " + cm[0].replace(/\s+/g, " ").slice(0, 80));
+  }
+}
+ok(a11yPages >= 40 && a11yImages >= 8 && a11yCanvases >= 8 && a11yControls >= 300, "scripts/check_site.mjs", `accessibility guard scanned only ${a11yPages} pages, ${a11yImages} images, ${a11yCanvases} canvases, ${a11yControls} controls`);
+
 ok(/id="built-nav"/.test(builtHtml) && /id="built-detail"/.test(builtHtml), "docs/built.html", "built page is missing rail or detail mount");
 ok(/class="shell[^"]*"/.test(builtHtml) && /class="rail"/.test(builtHtml), "docs/built.html", "built page is not on the one-screen rail layout");
 
@@ -1237,6 +1347,9 @@ for (const needle of ["v0.78.2", "#08090B", "#17191E", "#292D34", "#B9BEC8", "#F
 ok(spec45.includes("60 fps on all eight samples at pixel ratio 0.5625") && spec45.includes("60, 60, 60, 60, 60, 60, 60, 60") && spec45.includes("1024 px run read 60 fps on all three samples at 0.5625") && spec45.includes("floor is now 0.5625"), "docs/spec/45-immersive.md", "immersive spec does not carry the 2026-12-25 glass/haze live fps measurement");
 for (const needle of ["MeshPhysicalMaterial", "caustic", "45.10 Reference audit", "ref-01", "ref-05", "0.5625 floor"]) {
   ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing " + needle);
+}
+for (const needle of ["site-version.js", "45.11 Accessibility and keyboard verification", "Hot Pink", "6.88:1", "inert", "prefers-reduced-motion"]) {
+  ok(spec45.includes(needle), "docs/spec/45-immersive.md", "immersive spec is missing accessibility audit needle " + needle);
 }
 ok(fs.readFileSync("docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/spec/README.md", "spec index does not list 45-immersive.md");
 ok(fs.readFileSync("docs/docs/spec/README.md", "utf8").includes("45-immersive.md"), "docs/docs/spec/README.md", "spec mirror index does not list 45-immersive.md");

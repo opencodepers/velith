@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to the demo</a>
@@ -52,7 +53,7 @@
 
   <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Count the words, not the loops.</li></ol></nav>
-    <p class="kicker Text text-small color-fg-muted">Demo / Built in Velith · v0.80.0</p>
+    <p class="kicker Text text-small color-fg-muted">Demo / Built in Velith · <span data-velith-version>v0.80.0</span></p>
     <h1 class="display">Count the words, <em>not the loops.</em></h1>
     <p class="lead">This page runs <code>wordfreq.wasm</code>. It splits your text into words, counts each word in a <code>Map&lt;String, Int&gt;</code>, tracks distinct words in a <code>Set&lt;String&gt;</code>, and prints the most common words first.</p>
     <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/wordfreq.vel">wordfreq.vel source</a> · <a href="playground.html">open the playground</a> · <a href="index.html">back to demos</a></p>

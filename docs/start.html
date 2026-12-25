@@ -147,6 +147,7 @@
       .st-lead { font-size: 13.5px; }
     }
   </style>
+  <script src="site-version.js"></script>
 </head>
 <body class="start-page">
   <a class="skip" href="#main">Skip to getting started</a>
@@ -213,7 +214,7 @@ velith --version</code></pre>
 
         <section class="st-panel" data-panel="1" aria-labelledby="st-title-1">
           <p class="kicker Text text-small color-fg-muted">02 / Install · Windows</p>
-          <h1 class="st-title" id="st-title-1">Windows is <em>not tested.</em></h1>
+          <h2 class="st-title" id="st-title-1">Windows is <em>not tested.</em></h2>
           <p class="st-lead"><strong>UNVERIFIED-WINDOWS · NOT TESTED.</strong> Windows is not tested in this release, so small path or PowerShell differences may exist in the installer below. Manual zip steps are listed as a fallback.</p>
           <ul class="st-list">
             <li>Install Node.js 24 or newer from <a href="https://nodejs.org/">nodejs.org</a>.</li>
@@ -240,7 +241,7 @@ node ..\compiler\src\cli.ts run --wasm</code></pre>
 
         <section class="st-panel" data-panel="2" aria-labelledby="st-title-2">
           <p class="kicker Text text-small color-fg-muted">03 / No C compiler · Node.js only</p>
-          <h1 class="st-title" id="st-title-2">No compiler? <em>Use Wasm.</em></h1>
+          <h2 class="st-title" id="st-title-2">No compiler? <em>Use Wasm.</em></h2>
           <p class="st-lead">Every default project can run through the existing Wasm back end with only Node.js. <code>velith run --wasm</code> never calls clang or gcc and prints the same output as the native run for the <code>cli</code> and <code>lib</code> templates.</p>
           <div class="code">
             <div class="bar"><span>terminal · no C compiler needed</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
@@ -255,7 +256,7 @@ velith run --wasm -- Velith</code></pre>
 
         <section class="st-panel" data-panel="3" aria-labelledby="st-title-3">
           <p class="kicker Text text-small color-fg-muted">04 / Make a project</p>
-          <h1 class="st-title" id="st-title-3">A folder, a manifest, <em>a main.</em></h1>
+          <h2 class="st-title" id="st-title-3">A folder, a manifest, <em>a main.</em></h2>
           <p class="st-lead"><code>velith new</code> writes <code>velith.toml</code>, <code>src/main.vel</code> and a README, then prints the exact next commands.</p>
           <div class="code">
             <div class="bar"><span>terminal</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
@@ -271,7 +272,7 @@ cd hello</code></pre>
 
         <section class="st-panel" data-panel="4" aria-labelledby="st-title-4">
           <p class="kicker Text text-small color-fg-muted">05 / Run it</p>
-          <h1 class="st-title" id="st-title-4">Run the <em>program.</em></h1>
+          <h2 class="st-title" id="st-title-4">Run the <em>program.</em></h2>
           <p class="st-lead">With a C compiler, <code>velith run</code> compiles the project in <code>velith.toml</code> with the C back end and runs it right away. Without one, it falls back to Wasm with a clear note; step 3 shows the explicit <code>--wasm</code> path.</p>
           <div class="code">
             <div class="bar"><span>terminal · inside hello</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>
@@ -290,7 +291,7 @@ Hello, world! This is hello.</pre>
 
         <section class="st-panel" data-panel="5" aria-labelledby="st-title-5">
           <p class="kicker Text text-small color-fg-muted">06 / Build for the browser</p>
-          <h1 class="st-title" id="st-title-5">One language, <em>a page.</em></h1>
+          <h2 class="st-title" id="st-title-5">One language, <em>a page.</em></h2>
           <p class="st-lead">The <code>web</code> template includes an <code>index.html</code> that loads <code>dist/hello-web.wasm</code> and shows the program output. This path needs only Node.js, with or without a C compiler.</p>
           <div class="code">
             <div class="bar"><span>terminal · new web project</span><button class="copy Button Button--invisible Button--small" type="button" data-copy>Copy</button></div>

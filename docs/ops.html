@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to operations</a>
@@ -109,7 +110,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Run it like a service.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / Operations · v0.80.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / Operations · <span data-velith-version>v0.80.0</span></p>
       <h1 class="display">Run it like a <em>service.</em></h1>
       <p class="lede">v0.52 closes gaps that stopped the chat server being safe for real users: unverified accounts are gated out of chat until they confirm their email, breached passwords are rejected at signup and change/reset, the mail worker does not hold the queue lock during SMTP I/O, bounces and permanent failures are recorded with retry/drop controls, state-changing POSTs check Origin/Referer on top of CSRF, and configured admin roles are fixed on the admin page.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/auth.vel">stdlib/auth.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ops.mjs">scripts/test_ops.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/27-operations.md">spec chapter 27</a> · <a href="email.html">email docs</a> · <a href="auth.html">auth docs</a></p>
@@ -117,7 +118,7 @@
       <section class="tool-card Box" id="overview" aria-labelledby="overview-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="overview-title">Overview</span>
-          <span class="meta Text text-small color-fg-muted">what changed in v0.80.0</span>
+          <span class="meta Text text-small color-fg-muted">what changed in <span data-velith-version>v0.80.0</span></span>
         </div>
         <ul class="app-notes">
           <li><strong>Passkeys (v0.53):</strong> <code>std/cbor</code> and <code>std/webauthn</code> verify ES256 P-256 passkeys; challenges are 32 random bytes stored as hashes in the shared <code>tokens.json</code> (kinds <code>webauthn_register</code>/<code>webauthn_login</code>, 5 minutes, single use, bound to account/ceremony); public data lives in locked, atomically replaced <code>&lt;data&gt;/passkeys.json</code>. Routes: <code>/account/passkeys</code> (GET list, POST <code>register-options</code>, <code>register-finish</code>, <code>delete</code>) and <code>/login/passkey</code> (GET page, POST <code>options</code>, <code>finish</code>); the 2FA code step offers a passkey button. Account routes require CSRF, Origin, verified email and a session active within 15 minutes; deleting the last passkey warns clearly and audits <code>last=1</code>.</li>
@@ -273,7 +274,7 @@
       <section class="tool-card Box" id="tests" aria-labelledby="tests-title">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
           <span class="label Label Label--secondary" id="tests-title">Tests and measured numbers</span>
-          <span class="meta Text text-small color-fg-muted">v0.80.0 sweep</span>
+          <span class="meta Text text-small color-fg-muted"><span data-velith-version>v0.80.0</span> sweep</span>
         </div>
         <ul class="app-notes">
           <li><strong><code>npm --prefix compiler run test:ops</code> — 122 checks.</strong> Two chat binaries on one data directory prove shared tokens: A issues, B consumes, A gets 400, both see zero entries; restart keeps a pending link; concurrent A/B consume has exactly one 200; seeded 520 live + 1 expired token file is pruned and capped to 512 on load. A local controllable SMTP server returns 451, then accepts, proving retry delivery; with the server failing, a queued message survives stop/restart and is delivered after restart; permanent 550 is marked failed and never retried; the job cap drops overflow and logs it; admin <code>/admin/mailq</code> shows counts, masked recipients and last error and is admin-only. Audit: all listed events present, no passwords/tokens/bodies/full emails, admin-only escaped <code>/admin/audit</code> with a local/not-tamper-evident note. Sessions: three devices listed with families, current marker, CSRF revoke, pending 2FA dropped with revoke, password change and reset revoke others. Admin 2FA reset clears TOTP/recovery and revokes sessions; promoted user opens <code>/admin</code>; ban/unban/delete/account delete work. Rotation leaves only <code>audit.jsonl</code> and <code>audit.jsonl.1</code>. Captured summary: <code>ops: 122 checks; shared tokens, durable mail queue retry/restart/5xx/cap, audit log + admin page, per-device sessions + pending drop, admin 2FA reset + role change</code>.</li>

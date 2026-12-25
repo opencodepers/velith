@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
+  <script src="site-version.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to WebSockets</a>
@@ -100,7 +101,7 @@
 
     <main id="main" class="tool-page container-xl" tabindex="-1">
     <nav aria-label="Breadcrumb" class="breadcrumb d-flex flex-items-center flex-wrap"><ol class="d-flex flex-items-center"><li class="breadcrumb-item"><a href="index.html">Demos</a></li><li class="breadcrumb-item breadcrumb-item-selected" aria-current="page">Both sides, live.</li></ol></nav>
-      <p class="kicker Text text-small color-fg-muted">Docs / WebSockets · v0.80.0</p>
+      <p class="kicker Text text-small color-fg-muted">Docs / WebSockets · <span data-velith-version>v0.80.0</span></p>
       <h1 class="display">Both sides, <em>live.</em></h1>
       <p class="lead">A WebSocket is one long-lived TCP connection that starts as an HTTP/1.1 upgrade (<code>101 Switching Protocols</code>) and then carries small framed messages in both directions without a new request each time. Velith now has RFC 6455 in the language: <code>std/ws</code> does the handshake and frames, <code>std/http</code> upgrades sockets on its existing poll-loop server for <code>ws://</code> and <code>wss://</code>, <code>ws::connect</code> is a synchronous client with full certificate checking, and the Wasm web runtime has real browser WebSocket APIs. The proof is a two-tab chat written in Velith.</p>
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/stdlib/ws.vel">stdlib/ws.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/http.vel">stdlib/http.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel">examples/chat-server/main.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel">demos/chat.vel</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_ws.mjs">scripts/test_ws.mjs</a> · <a href="https://github.com/opencodepers/velith/blob/main/docs/spec/21-websockets.md">spec chapter 21</a></p>
