@@ -165,9 +165,13 @@ Rules:
 - `print` accepts `Int`, `Float`, `Bool` and `String` only.
 - Struct and enum names share one namespace with each other. They cannot
   reuse a built-in type name or `List`.
-- A struct or enum cannot contain itself by value (error E0320). Recursive
-  types through `List` are allowed, for example `struct Node { children:
-  List<Node> }`. An enum is an ordinary field and list element type (v0.11).
+- A struct cannot contain itself by value (error E0320). Recursive types
+  through `List` are allowed, for example `struct Node { children:
+  List<Node> }`. A recursive enum is allowed directly or through other
+  enums (v0.82), for example `enum Tree { Leaf, Node(Int, Tree, Tree) }`;
+  a cycle that contains a struct by value is still E0320. Recursive enum
+  payloads are boxed in C and heap pointers in Wasm; an enum is an ordinary
+  field and list element type (v0.11).
 - Inside a generic function a type parameter `T` is opaque. Only storing,
   passing, returning, `T` inside `List<T>`, `len`, `push` and indexing a
   `List<T>` are allowed on values that involve `T`. Operators, `print`,

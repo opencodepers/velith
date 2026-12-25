@@ -610,7 +610,7 @@ diagnostic per publish because the compiler stops at the first error.
   `VELITH_SKIP_NETWORK=1` or `VELITH_SKIP_HTTPS_NETWORK=1`, prints a table of
   URL, suite/group, cert subject, chain length, result, bytes and time, and
   marks unreachable hosts SKIP instead of passing them. Positives:
-  `https://example.com/` ("Example Domain"), `https://api.github.com/` JSON
+  `https://example.com/` ("Example Domain"), `https://jsonplaceholder.typicode.com/todos/1` JSON
   field, a chunked server and a redirect chain. Negatives: badssl.com
   expired, wrong.host, self-signed, untrusted-root and TLS 1.2-only hosts,
   plus empty trust store, HTTP downgrade redirect and wrong SPKI pin. On

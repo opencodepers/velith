@@ -1,0 +1,46 @@
+// Velith recursive enum example (v0.82).
+// Builds a binary tree with the recursive enum Tree, folds it to count nodes
+// and sum labels, mirrors it with pattern matching, and prints the results.
+enum Tree {
+    Leaf,
+    Node(Int, Tree, Tree),
+}
+
+// Count the nodes in a Tree.
+fn tree_size(t: Tree) -> Int {
+    return match t {
+        Tree::Leaf => 0,
+        Tree::Node(_, l, r) => 1 + (tree_size(l) + tree_size(r)),
+    }
+}
+
+// Fold the Tree to the sum of its labels.
+fn tree_fold(t: Tree) -> Int {
+    return match t {
+        Tree::Leaf => 0,
+        Tree::Node(v, l, r) => v + (tree_fold(l) + tree_fold(r)),
+    }
+}
+
+// Mirror the Tree by swapping the left and right children at each Node.
+fn tree_mirror(t: Tree) -> Tree {
+    return match t {
+        Tree::Leaf => Tree::Leaf,
+        Tree::Node(v, l, r) => Tree::Node(v, tree_mirror(r), tree_mirror(l)),
+    }
+}
+
+// Build a small tree, fold it, mirror it, and print the measured values.
+fn main() {
+    let t = Tree::Node(
+        1,
+        Tree::Node(2, Tree::Leaf, Tree::Node(4, Tree::Leaf, Tree::Leaf)),
+        Tree::Node(3, Tree::Leaf, Tree::Leaf),
+    )
+    let folded = tree_fold(t)
+    let mirrored = tree_mirror(t)
+    print(
+        "tree size " + from_int(tree_size(t)) + " fold " + from_int(folded) + " mirrored fold " +
+            from_int(tree_fold(mirrored)),
+    )
+}

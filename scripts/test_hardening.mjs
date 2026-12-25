@@ -86,12 +86,39 @@ function stopChat(server) {
   });
 }
 
+// A local server may close an idle keep-alive socket just as fetch sends on it.
+// Retry only closed-socket failures (before a response exists), then read the full
+// body inside the retry so a mid-body close is retried too.
+function isClosedSocketError(e) {
+  const text = String(e && (e.cause?.code || e.cause?.message || e.message) || e);
+  return /other side closed|UND_ERR_SOCKET|ECONNRESET|EPIPE|socket hang up|fetch failed/i.test(text);
+}
+
+async function localFetchText(url, init) {
+  let lastErr;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      const text = await res.text();
+      return { status: res.status, headers: res.headers, text };
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 4 && isClosedSocketError(e)) {
+        await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+
 async function getForm(base, urlPath, ip, cookie = "", ua = "Mozilla/5.0 Firefox/128.0") {
-  const res = await fetch(base + urlPath, {
+  const res = await localFetchText(base + urlPath, {
     redirect: "manual",
     headers: { connection: "close", "x-forwarded-for": ip, "user-agent": ua, ...(cookie ? { cookie } : {}) },
   });
-  const html = await res.text();
+  const html = res.text;
   const match = html.match(/name="csrf_token" value="([^"]+)"/);
   const set = res.headers.getSetCookie();
   return {
@@ -101,12 +128,11 @@ async function getForm(base, urlPath, ip, cookie = "", ua = "Mozilla/5.0 Firefox
     cookie: set.length ? set[0].split(";")[0] : cookie,
     setCookies: set,
     location: res.headers.get("location") || "",
-    res,
   };
 }
 
 async function postRaw(base, urlPath, body, ip, cookie = "", ua = "Mozilla/5.0 Firefox/128.0", extraHeaders = {}) {
-  return fetch(base + urlPath, {
+  const res = await localFetchText(base + urlPath, {
     method: "POST",
     redirect: "manual",
     headers: {
@@ -119,6 +145,7 @@ async function postRaw(base, urlPath, body, ip, cookie = "", ua = "Mozilla/5.0 F
     },
     body,
   });
+  return { status: res.status, headers: res.headers, text: async () => res.text };
 }
 
 function formBody(csrf, fields) {

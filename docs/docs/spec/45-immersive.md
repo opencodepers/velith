@@ -421,7 +421,7 @@ their roles exist on `index`, `playground`, `studio` and `built`; no inline
 mouse-only handler exists; no native link/button is removed from the tab order
 except roving tabs; required keyboard-run, escape, announcement, canvas-alt,
 progress-text and keyboard-map strings exist; and playground zoom reflow rules
-exist. Check counts: `check_site` 9,102 checks; `check_demos` 1,469 assertions.
+exist. Check counts: `check_site` 9,154 checks; `check_demos` 1,469 assertions.
 
 ### Verified locally and remaining limit
 

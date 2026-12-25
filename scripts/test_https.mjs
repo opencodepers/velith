@@ -290,8 +290,8 @@ try {
   );
 
   await positive(
-    "api.github.com JSON",
-    "https://api.github.com/",
+    "jsonplaceholder JSON",
+    "https://jsonplaceholder.typicode.com/todos/1",
     [],
     (p) => {
       if (p.status !== 200) return `status ${p.status}`;
@@ -301,8 +301,8 @@ try {
       } catch (e) {
         return "body is not JSON: " + (e && e.message ? e.message : e);
       }
-      if (typeof doc.current_user_url !== "string") return "JSON field current_user_url missing";
-      if (!doc.current_user_url.includes("github.com")) return `current_user_url=${doc.current_user_url}`;
+      if (typeof doc.id !== "number" || doc.id !== 1) return `JSON id=${doc.id}`;
+      if (typeof doc.title !== "string" || doc.title.length === 0) return "JSON title missing";
       if (p.chain < 2) return `chain length ${p.chain}`;
       return "";
     },

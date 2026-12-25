@@ -377,3 +377,27 @@ All eight clips carry Opus 2 channels at 48,000 Hz, peak between -6.0 and -5.8 d
 The proof checker gains `Bool`, `Int`, `List<Nat>` and a recursive `Tree` kernel model without a new axiom or trusted hole; `stdlib/proof.vel` grows 2347 -> 2970 formatted lines and adds `bool_cases` and `tree_induction`. `stdlib/wideproof.vel` checks 10 theorems / 67 steps, `examples/walletproof.vel` is one end-to-end example application with 3 real Velith functions and 3 checked properties (3 theorems / 6 steps), and generated explanations carry 109 and 21 claims. All six proof files check 62 theorems / 467 steps. Spec 38.13 records the universe, rules and honest limits (`Tree` covers the kernel model only because Velith has no recursive enum yet; `List<Int>`, `List<Bool>`, `List<Tree>`, sorted lists and general Int induction are not checked; machine overflow is uncovered). `compiler/tests/v081.test.ts` adds 5 tests (457 Node tests).
 
 **Studio hint text uses live numbers.** The studio recorder prose no longer quotes a fixed canvas size; it points to the live measured `#st-hint-size` (`610x380 px @ 1x` at 1440 px and `288-298x300 px @ 1x` at 390 px depending on scrollbar width) and to the HUD. The old fixed 615x380 / 326x300 examples are gone, and `scripts/check_site.mjs` rejects stale fixed sizes in `docs/studio.html` and requires this responsive range text. Version 0.81.0 across `compiler/package.json`, `compiler/src/driver.ts`, `editors/vscode/package.json`, install scripts, `tools/webgl-check.mjs` and site labels; built data 34 entries at 0.81.0; spec 38.13 and 44.15 plus mirrors; DECISIONS D-0174 to D-0177; README, PROGRESS, TASKS, CHANGELOG.
+
+## 44.16 v0.82.0 recursive enums, compiled Tree proofs and deterministic flaky tests (D-0180 to D-0183)
+
+v0.82.0 adds recursive enums on both C and WebAssembly, with completeness-checked
+`match` (E0322) and arm type checking (E0301), and a real fold example
+`examples/treefold.vel` that prints `tree size 4 fold 10 mirrored fold 10` on both
+back ends. `stdlib/wideproof.vel` declares the compiled enum `Tree` with real
+`tsize`, `tsum` and `tmirror`; both Tree mirror proofs are `about tmirror`, and
+`velith prove` checks the P013 Tree model bridge for enum shape and exact kernel
+equations before the kernel checks them by `tree_induction` (10 theorems / 67
+steps; 62 theorems / 467 steps across the six proof files). The regenerated
+`stdlib/wideproof.explain.txt` has 109 claims and names `Function tmirror` and
+`about tmirror`. `compiler/tests/v082.test.ts` adds 7 Node tests (465 total).
+`scripts/test_hardening.mjs` retries closed local sockets and reads the body
+inside the retry (72 checks, unchanged); `scripts/test_budget.mjs` polls until all
+sent messages are persisted with unique text instead of a fixed 160 ms sleep (88
+checks, unchanged). Version 0.82.0 is wired across `compiler/package.json`,
+`compiler/src/driver.ts`, `editors/vscode/package.json`, install scripts,
+`tools/webgl-check.mjs` and site labels; built data 34 entries at 0.82.0; spec
+38.14 and 44.16 plus mirrors; DECISIONS D-0180 to D-0183; README, PROGRESS,
+TASKS and CHANGELOG. Limits: the Tree bridge is a syntactic check, not a proof of
+C/Wasm execution; no general enum induction, no `List<Tree>` lemmas, no
+sorted-list theorem and no general Int induction/commutativity; enum values still
+cannot use `==` or `print` directly; runtime bridges are testing, not proof.

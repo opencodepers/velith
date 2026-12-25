@@ -751,7 +751,7 @@ The page `docs/todo.html` shows the same walkthrough as `transcript.txt`.
   `npm test`, native only) prints URL, suite/group, cert subject, chain
   length, result, bytes and time. Skips plainly when offline (`--skip-network`,
   `--offline`, `VELITH_SKIP_NETWORK=1`, `VELITH_SKIP_HTTPS_NETWORK=1`) or
-  when a host is unreachable. Positives: example.com, api.github.com JSON,
+  when a host is unreachable. Positives: example.com, jsonplaceholder JSON,
   chunked server, redirect chain. Negatives: badssl.com expired, wrong.host,
   self-signed, untrusted-root and TLS 1.2-only, plus empty trust store,
   downgrade refusal and pin mismatch. badssl.com currently refuses TLS 1.3

@@ -2,6 +2,38 @@
 
 Every design decision is recorded here with its reason. Newest on top.
 
+## D-0183: Deterministic hardening and budget tests without lowering floors (v0.82.0)
+
+Date: 2026-12-25. Status: accepted. Spec in `docs/spec/38-proofs.md` section 38.14.
+
+- **Retry only closed sockets.** `scripts/test_hardening.mjs` wraps local form fetches in a five-attempt retry for closed-socket failures and reads the whole body inside the attempt, so a socket closed between requests does not fail the suite. Every check and count stays the same (72 checks).
+- **Wait for persistence, do not sleep.** `scripts/test_budget.mjs` polls the log files until all sent messages appear with unique text (up to 5 s) before the existing exact count and unique-text assertions run. The assertion is unchanged and the suite still passes 88 checks.
+- **Give the cluster cap burst a fair wait, not a lower bar.** `scripts/test_cluster.mjs` waits up to 30 s for all 40 large capped messages to reach the observer (10 s timed out once under load); it still requires 40/40 messages and a room bus file no larger than 65,536 bytes.
+- **Accept the shared table component and themed code token in old tests.** The upstream theme/accessibility merge adds `data-vc="table"` to every `stack-mobile` table and moves code text colour to `--vel-code-fg` in `tokens.css`. The v0.43/v0.49-v0.54 tests now match `<table class="stack-mobile" ...>` and assert the token in `style.css`/`tokens.css`; they still require the same table counts, every body cell labelled, and the `check_site` 4.5:1 contrast guard. `check_site` passes 9,110 checks.
+- **Stable JSON endpoint for the live HTTPS check.** The unauthenticated `https://api.github.com/` positive case returned HTTP 403 rate-limit responses from the shared test IP. `scripts/test_https.mjs` now checks `https://jsonplaceholder.typicode.com/todos/1` for HTTP 200, valid JSON, `id` 1 and a non-empty `title`; the live HTTPS, certificate-chain, redirect, chunked and badssl checks are unchanged and no case was removed or skipped.
+
+## D-0182: Tree model bridge for proofs on the compiled enum (v0.82.0)
+
+Date: 2026-12-25. Status: accepted. Spec in `docs/spec/38-proofs.md` sections 38.9 and 38.14.
+
+- **Why a bridge:** the proof kernel is a fixed checker in `stdlib/proof.vel` with a Tree model; the v0.81 marker did not tie the proof to compiled code. v0.82 makes `velith prove` check that the proof file declares `enum Tree { Leaf, Node(Int, Tree, Tree) }` and compiled `tsize`/`tsum`/`tmirror` with the exact kernel equations before the kernel runs. Any drift fails P013 with the expected equation.
+- **What is checked and what is not:** the bridge is a finite syntactic check by the checker of enum shape, signatures and function bodies, so the kernel theorem applies to those source functions as compiled by the ordinary compiler. It is not a proof of C/Wasm execution, memory safety or recursion depth. Files with Tree proofs but no `enum Tree` keep the old kernel-model behaviour and docs say so.
+- **Explanation stays honest:** `stdlib/wideproof.explain.txt` is regenerated (109 claims, 10 theorems) and names `Function tmirror` and `about tmirror`; `velith explain --check` re-checks every claim.
+
+## D-0181: Recursive enums with boxed C payloads and Wasm pointers (v0.82.0)
+
+Date: 2026-12-25. Status: accepted. Spec in `docs/spec/02-syntax.md`, `03-types.md` and `38-proofs.md` section 38.14.
+
+- **Checker rule:** cycles made only of enums are allowed, directly or mutually; any cycle containing a struct by value stays E0320. This keeps value-size recursion well-defined while enabling real tree and list-like shapes. `match` completeness checks each variant exactly once, rejects wrong enum names and binding counts (E0322), and rejects mixed arm result types (E0301); guards and nested patterns remain unsupported.
+- **C representation:** because C enums are inline tagged structs, fields whose type is a recursive enum are boxed `Vel_Type*` pointers with forward typedefs. Constructors allocate boxes, pattern bindings borrow the boxed value while the scrutinee lives, and clone/drop/trace/eq/hash recurse through boxes; struct/list/Option and mutual enum recursion work.
+- **Wasm representation:** enum payloads were already i32 heap pointers in 8-byte slots, so recursive fields need no layout change; clone, drop, trace and GC iteration already walk variants at run time. `examples/treefold.vel` runs identically on both back ends and recursive enum values remain copyable.
+
+## D-0180: v0.82 release scope (2026-12-25, v0.82.0)
+
+Date: 2026-12-25. Status: accepted. Spec in `docs/spec/38-proofs.md` section 38.14.
+
+- v0.82 ships recursive enums end to end on C and Wasm with a real tree fold example, completeness-checked matching and error tests, Tree mirror proofs tied to the compiled enum through the P013 bridge, and deterministic fixes for the two flaky tests. No new kernel axiom or trusted hole is added; kernel stays 2970 formatted lines and the six-file proof counts stay 62 theorems / 467 steps. Limits are listed in section 38.14 and PROGRESS.
+
 ## D-0177: Studio hint reads live numbers, spec 44 states the range (v0.81.0)
 
 Date: 2026-12-25. Status: accepted. Spec in `docs/spec/44-running-fixed-point-and-tide.md`.

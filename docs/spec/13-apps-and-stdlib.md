@@ -603,7 +603,7 @@ rekey at 2^20 records by default and before the AES-GCM per-key usage limit
 (RFC 8446 section 5.5); unoffered groups/schemes/suites/versions fail closed.
 Proof: `scripts/test_tls_client.mjs` (252 checks, native only) and
 `scripts/test_https.mjs` (`npm run test:https`, native only, skip flags/env)
-with live positives (example.com, api.github.com JSON, chunked server,
+with live positives (example.com, jsonplaceholder JSON, chunked server,
 redirect chain), pin/empty-trust/downgrade checks and badssl.com refusals.
 `examples/https-get/main.vel` is the CLI demo with transcript
 `examples/https-get/transcript.txt`; `docs/https.html` documents it.
