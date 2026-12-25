@@ -350,7 +350,7 @@ function start(renderer) {
   let zBase = 9.2;
   const maxDpr = Math.min(window.devicePixelRatio || 1, 1);
   let dpr = maxDpr;
-  const MIN_DPR = 0.42;
+  const MIN_DPR = 0.5625;
   function applySize() {
     const w = stage.clientWidth || window.innerWidth;
     const h = stage.clientHeight || window.innerHeight;
