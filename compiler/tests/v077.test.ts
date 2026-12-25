@@ -207,7 +207,7 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
       changelog.includes('connection: "close"') &&
       changelog.includes("captureStream(0)"),
   );
-  assert.ok(read("README.md").includes("## What works today (v0.82.0)") && read("README.md").includes("Record 8 s loop"));
+  assert.ok(read("README.md").includes("## What works today (v0.82.0)") && read("CHANGELOG.md").includes("Record 8 s loop"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("## Release v0.79.0 Scenes as code you can change"));
   assert.ok(read("docs/index.html").includes("cold night rain") && read("docs/index.html").includes("WebM"));

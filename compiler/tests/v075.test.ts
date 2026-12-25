@@ -159,9 +159,10 @@ test("v0.82.0 spec, decisions, docs and version are wired", () => {
       changelog.includes("sharpness floor") &&
       changelog.includes("1,801 / 1,801"),
   );
-  for (const page of ["README.md", "PROGRESS.md", "TASKS.md"])
+  assert.ok(read("README.md").includes("v0.82.0"));
+  for (const page of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"])
     assert.ok(
-      read(page).includes("v0.82.0") && read(page).includes("point sprites"),
+      read(page).includes("v0.82.0") && (read(page).includes("point sprites") || read(page).includes("point-sprite")),
       page + " mentions v0.82.0 and point sprites",
     );
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));

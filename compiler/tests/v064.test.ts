@@ -144,7 +144,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   ]) {
     assert.ok(demoChecks.includes(needle), `check_demos.mjs contains ${needle}`);
   }
-  assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1469"));
+  assert.ok(demoChecks.includes("EXPECTED_SUITE_CHECKS") && read("scripts/doc_counts.mjs").includes("demos: 1471"));
   assert.equal(readFileSync(new URL("../../scripts/doc_counts.mjs", import.meta.url), "utf8").includes("EXPECTED_NODE_TESTS = 446"), true);
 
   // benchmarks: eight tasks, identical outputs, graphics tasks present, Wasm ran
@@ -185,7 +185,7 @@ test("v0.64 canvas drawing, frame animation, flow demo, graphics benchmarks and 
   assert.ok(read("DECISIONS.md").includes("D-0119") && read("DECISIONS.md").includes("D-0120"));
   assert.ok(read("CHANGELOG.md").includes("## [0.82.0] - 2026-12-25"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
-  assert.ok(read("README.md").includes("Canvas drawing and animation (v0.64.0)"));
+  assert.ok(read("README.md").includes("v0.82.0") && read("CHANGELOG.md").includes("## [0.64.0] - 2026-12-23") && read("CHANGELOG.md").includes("Canvas drawing"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0"));
   const builtData = read("docs/built-data.js");
   assert.ok(builtData.includes("0.82.0"));

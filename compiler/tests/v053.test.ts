@@ -298,7 +298,7 @@ test("v0.53 passkeys, audit hash chain, email warning and release wiring", () =>
   assert.ok(changelog.includes("## [0.52.0] - 2026-12-23"), "CHANGELOG keeps 0.52.0");
   const readme = read("README.md");
   assert.ok(readme.includes("v0.82.0"), "README is v0.82.0");
-  assert.ok(readme.includes("Passkeys, audit hash chain and email-change warning (v0.53.0)"), "README lists v0.53.0 work");
+  assert.ok(read("CHANGELOG.md").includes("Passkeys (WebAuthn)") && read("CHANGELOG.md").includes("audit-verify"), "CHANGELOG lists v0.53.0 work");
   assert.ok(read("TASKS.md").includes("Release v0.82.0"), "TASKS records Release v0.82.0");
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"), "PROGRESS is v0.82.0");
   assert.ok(read("docs/built-data.js").includes("0.82.0"), "built-data version is 0.82.0");

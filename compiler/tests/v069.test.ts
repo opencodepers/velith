@@ -111,7 +111,7 @@ test("v0.69 package scripts and normal checks wire the WebGL browser check", () 
   assert.equal(pkg.version, "0.82.0");
   assert.equal(pkg.scripts["check:webgl"], "node ../tools/webgl-check.mjs");
   assert.ok(pkg.scripts.test.endsWith("node ../tools/webgl-check.mjs"), "npm test runs the real-browser check last");
-  assert.ok(read("scripts/doc_counts.mjs").includes("demos: 1469"), "doc_counts demos count updated");
+  assert.ok(read("scripts/doc_counts.mjs").includes("demos: 1471"), "doc_counts demos count updated");
 });
 
 test("v0.69 check_demos covers Uint32 indices, VAOs, image upload, readback, deletion and the bench", () => {

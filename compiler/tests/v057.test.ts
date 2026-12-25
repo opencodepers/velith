@@ -203,7 +203,7 @@ test("v0.57 log rotation, replay across rotations, chat-gc and rendered-page cla
   for (const needle of ["--log-max-bytes", "newest-first", "velith chat-gc", "refused", "270 bytes per message"]) {
     assert.ok(decisions.includes(needle), `DECISIONS states ${needle}`);
   }
-  for (const file of ["README.md", "PROGRESS.md", "TASKS.md"]) {
+  for (const file of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"]) {
     const doc = read(file);
     assert.ok(doc.includes("0.82.0"), `${file} is v0.82.0`);
     for (const needle of ["rotation", "chat-gc", "270 bytes", "9,084"]) {

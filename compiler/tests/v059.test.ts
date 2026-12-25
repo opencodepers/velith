@@ -111,5 +111,5 @@ test("v0.59 signed audit anchors, verification exit codes, server integration an
   assert.ok(read("scripts/check_site.mjs").includes("tamper-evident without an off-machine anchor"));
   assert.ok(read("docs/built-data.js").includes("audit-anchors.jsonl"));
   const readme = read("README.md");
-  assert.ok(readme.includes("v0.82.0") && readme.includes("Signed audit anchors"));
+  assert.ok(readme.includes("v0.82.0") && read("CHANGELOG.md").includes("signed checkpoints"));
 });

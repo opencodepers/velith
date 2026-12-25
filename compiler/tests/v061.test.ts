@@ -156,7 +156,7 @@ test("v0.61 fixed-size signed audit witness, witness proofs, server fields and s
     assert.ok(ops.includes(needle), `ops.html covers ${needle}`);
   }
 
-  assert.ok(read("README.md").includes("v0.82.0") && read("README.md").includes("audit-witness"));
+  assert.ok(read("README.md").includes("v0.82.0") && read("CHANGELOG.md").includes("audit-witness"));
   assert.ok(read("PROGRESS.md").includes("Last update: 2026-12-25 (v0.82.0)"));
   assert.ok(read("TASKS.md").includes("Release v0.82.0") && read("TASKS.md").includes("v0.61.0 Fixed-size signed audit witness"));
   assert.ok(read("CHANGELOG.md").includes("## [0.61.0] - 2026-12-23"));

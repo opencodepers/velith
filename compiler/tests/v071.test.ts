@@ -550,7 +550,7 @@ test("v0.71 spec, decisions, benchmark docs, built data and release notes are wi
   for (const id of ["D-0135:", "D-0136:", "D-0137:", "D-0138:"]) assert.ok(decisions.includes(`## ${id}`), `DECISIONS has ${id}`);
   const changelog = read("CHANGELOG.md");
   assert.ok(changelog.includes("## [0.82.0] - 2026-12-25") && changelog.includes("sample_track_batch"));
-  for (const page of ["README.md", "PROGRESS.md", "TASKS.md"]) {
+  for (const page of ["CHANGELOG.md", "PROGRESS.md", "TASKS.md"]) {
     assert.ok(read(page).includes("v0.82.0") && read(page).includes("sample_track_batch"), `${page} mentions v0.82.0 and batched sampling`);
   }
   for (const file of ["benchmarks/timeline.vel", "scripts/bench_timeline.mjs"]) assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} exists`);
