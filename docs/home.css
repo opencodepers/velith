@@ -571,5 +571,5 @@ body{font-size:16px;line-height:1.5}
   .pg-run{min-height:44px;padding:0 16px}
   .rail-btn{min-height:44px;padding:10px 12px}
   .code-tab,.arch-tab{min-height:40px}
-  .code .copy,.code .bar .copy{min-height:36px;padding-left:10px;padding-right:10px}
+  .code .copy,.code .bar .copy,.copy{min-height:36px;padding-left:10px;padding-right:10px}
 }

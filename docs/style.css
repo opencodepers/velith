@@ -1281,6 +1281,7 @@ body .sh-toolbar .sh-btn { flex:0 0 auto }
   body .Layout-main, body .ds-main { padding:24px var(--vel-gutter) 64px }
   body .sh-main { padding:6px var(--vel-gutter) 0 }
   .rail button, .rail .rail-btn { min-height:44px; padding:9px 12px }
+  .copy { min-height:36px; padding-left:10px; padding-right:10px }
   body .lr-steps button { min-height:44px; min-width:44px; justify-content:center; padding:8px 10px }
   body .sh-toolbar .sh-btn { min-height:44px; padding:0 12px }
 }
