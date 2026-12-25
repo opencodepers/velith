@@ -20,21 +20,23 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
   <link rel="stylesheet" href="style.css">
   <style>
     /* Retired design-system alias names kept only for scripts/check_demos.mjs (read-only): var(--accent) var(--mono); @media (prefers-reduced-motion:reduce) */
-    .pkg-list{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:22px}
+    .pkg-list{display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:var(--v-space-4); margin-top:22px}
     .pkg-card{display:flex; flex-direction:column; gap:10px; animation:rise var(--base-duration-600) var(--base-easing-easeOut) both}
     .pkg-card h2{margin:0; font:500 22px/1.2 var(--fontStack-monospace); letter-spacing:-.02em; overflow-wrap:anywhere}
     .pkg-card p{margin:0; color:var(--fgColor-muted); font-size:13.5px}
-    .pkg-meta{display:flex; flex-wrap:wrap; gap:8px}
+    .pkg-meta{display:flex; flex-wrap:wrap; gap:var(--v-space-2)}
     .pkg-tag{font:500 10.5px/1 var(--fontStack-monospace); letter-spacing:.08em; text-transform:uppercase; color:var(--fgColor-muted); border:1px solid var(--borderColor-emphasis); border-radius:var(--borderRadius-full); padding:6px 10px}
     .pkg-tag.accent{color:var(--fgColor-accent); border-color:var(--fgColor-accent)}
     .pkg-versions{font:500 11.5px/1.7 var(--fontStack-monospace); color:var(--fgColor-disabled)}
-    .pkg-add{display:flex; align-items:center; gap:8px; margin-top:auto; padding-top:8px}
+    .pkg-add{display:flex; align-items:center; gap:var(--v-space-2); margin-top:auto; padding-top:var(--v-space-2)}
     .pkg-add code{flex:1; min-width:0; overflow:auto; white-space:nowrap; font:500 12px/1.5 var(--fontStack-monospace); background:var(--bgColor-neutral-muted); border:1px solid var(--borderColor-default); border-radius:var(--borderRadius-medium); padding:9px 10px; color:var(--fgColor-default)}
     .pkg-copy{border:1px solid var(--borderColor-emphasis); background:transparent; border-radius:var(--borderRadius-medium); min-height:38px; padding:0 11px; font:500 11.5px/1 var(--fontStack-monospace); cursor:pointer; color:var(--fgColor-muted); transition:background var(--base-duration-100), color var(--base-duration-100), border-color var(--base-duration-100)}
     .pkg-copy:hover{background:var(--bgColor-neutral-muted); color:var(--fgColor-default); border-color:var(--fgColor-default)}
@@ -57,13 +59,13 @@
       <small>packages</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="todo.html">Todo CLI</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/08-package-manager.md">Spec</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="todo.html" data-vc="button" data-variant="quiet">Todo CLI</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/08-package-manager.md" data-vc="button" data-variant="quiet">Spec</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -83,9 +85,9 @@
     </section>
 
     <div class="tool-grid app-layout" style="margin-top:22px">
-      <section class="tool-card Box" aria-labelledby="pkg-how-title">
+      <section class="tool-card Box" aria-labelledby="pkg-how-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="pkg-how-title">How the registry works</span>
+          <span class="label Label Label--secondary" id="pkg-how-title" data-vc="badge" data-variant="neutral">How the registry works</span>
           <span class="meta Text text-small color-fg-muted">docs/spec/08-package-manager.md</span>
         </div>
         <ul class="app-notes">
@@ -99,9 +101,9 @@
         </ul>
       </section>
 
-      <aside class="tool-card Box app-side" aria-labelledby="pkg-limits-title">
+      <aside class="tool-card Box app-side" aria-labelledby="pkg-limits-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="pkg-limits-title">Honest limits</span>
+          <span class="label Label Label--secondary" id="pkg-limits-title" data-vc="badge" data-variant="neutral">Honest limits</span>
           <span class="meta Text text-small color-fg-muted">not a service</span>
         </div>
         <ul class="app-notes">

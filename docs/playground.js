@@ -147,6 +147,8 @@
         var b = document.createElement("button");
         b.type = "button";
         b.className = "pg-example";
+        b.setAttribute("data-vc", "toggle");
+        b.setAttribute("data-variant", "quiet");
         b.textContent = preset.name;
         b.title = preset.description || "";
         b.setAttribute("aria-pressed", preset.id === state.presetId ? "true" : "false");
@@ -165,6 +167,8 @@
         var b = document.createElement("button");
         b.type = "button";
         b.className = "pg-file";
+        b.setAttribute("data-vc", "toggle");
+        b.setAttribute("data-variant", "quiet");
         b.setAttribute("data-file", file.name);
         b.setAttribute("aria-pressed", file.name === state.active ? "true" : "false");
         b.textContent = file.name;
@@ -324,6 +328,8 @@
         var b = document.createElement("button");
         b.type = "button";
         b.className = "pg-error-item";
+        b.setAttribute("data-vc", "button");
+        b.setAttribute("data-variant", "quiet");
         b.setAttribute("data-file", d.file || "");
         b.setAttribute("data-line", String(d.line || 1));
         b.setAttribute("data-col", String(d.col || 1));

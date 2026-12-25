@@ -19,6 +19,8 @@
     el.style.colorScheme = mode;
   })();
 </script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="vendor/primer-primitives.css">
 <link rel="stylesheet" href="vendor/primer.css">
 <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -26,14 +28,14 @@
 <style>
   /* Design-system page only: compact showcase spacing, all values are Primer tokens. */
   .ds-shell{min-height:calc(100vh - var(--top-h))}
-  .ds-main{padding:28px clamp(16px,3vw,40px) 64px}
+  .ds-main{padding:28px clamp(var(--v-space-4),3vw,var(--v-space-8)) var(--v-space-10)}
   .ds-main h1.display{font-size:clamp(34px,5vw,58px)}
   .ds-section{margin:28px 0 0;scroll-margin-top:calc(var(--top-h) + 12px)}
-  .ds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
-  .ds-swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px}
+  .ds-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:var(--v-space-3)}
+  .ds-swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:var(--v-space-2)}
   .ds-swatch{border:1px solid var(--borderColor-default);border-radius:var(--borderRadius-medium);overflow:hidden;min-width:0}
   .ds-swatch i{display:block;height:44px}
-  .ds-swatch code{display:block;padding:6px 8px;font:400 10.5px/1.4 var(--fontStack-monospace);overflow-wrap:anywhere}
+  .ds-swatch code{display:block;padding:6px var(--v-space-2);font:400 10.5px/1.4 var(--fontStack-monospace);overflow-wrap:anywhere}
   .sw-bg{background:var(--bgColor-default)}
   .sw-bg-muted{background:var(--bgColor-muted)}
   .sw-bg-neutral{background:var(--bgColor-neutral-muted)}
@@ -47,11 +49,11 @@
   .sw-danger{background:var(--fgColor-danger)}
   .ds-main .Label{white-space:normal; overflow-wrap:anywhere; max-width:100%}
   .ds-demo-pad{padding:var(--base-size-16)}
-  .ds-demo-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .ds-icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
-  .ds-icon{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border:1px solid var(--borderColor-default);border-radius:var(--borderRadius-medium);font:400 10px/1.3 var(--fontStack-monospace);text-align:center;overflow-wrap:anywhere}
+  .ds-demo-row{display:flex;flex-wrap:wrap;gap:var(--v-space-2);align-items:center}
+  .ds-icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:var(--v-space-2)}
+  .ds-icon{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px var(--v-space-1);border:1px solid var(--borderColor-default);border-radius:var(--borderRadius-medium);font:400 10px/1.3 var(--fontStack-monospace);text-align:center;overflow-wrap:anywhere}
   .ds-icon .octicon{width:20px;height:20px;color:var(--fgColor-default)}
-  .ds-example-label{font:500 10px/1.4 var(--fontStack-monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--fgColor-muted);margin:0 0 8px}
+  .ds-example-label{font:500 10px/1.4 var(--fontStack-monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--fgColor-muted);margin:0 0 var(--v-space-2)}
   .ds-main .Subhead{margin-top:22px}
   .ds-main .flash{margin:0 0 10px}
   .ds-main .blankslate{margin:0}
@@ -69,7 +71,7 @@
     .rail::-webkit-scrollbar{height:6px}
     .rail nav{flex-direction:row; flex-wrap:nowrap}
     .rail nav ul{flex-direction:row; flex-wrap:nowrap}
-    .ds-main{padding:18px 14px 40px}
+    .ds-main{padding:18px 14px var(--v-space-8)}
   }
 </style>
   <script src="site-version.js"></script>
@@ -87,13 +89,13 @@
       <small>design system · primer</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="start.html">Start</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="start.html" data-vc="button" data-variant="quiet">Start</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="learn.html" data-vc="button" data-variant="quiet">Learn</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -165,6 +167,74 @@
             <li><code>--shadow-resting-medium</code>, <code>--shadow-floating-large</code></li>
           </ul></div></div>
         </div>
+        <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium" id="site-tokens-title">Velith site tokens · <code>tokens.css</code></h3><div class="Subhead-description">One source for the colour, type, space, radius, focus ring and motion values used by the home page, the inner pages and the shared components. Live values below are read from <code>tokens.css</code> at page load; the last column says where each token is used.</div></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Velith site tokens">
+          <div class="markdown-body">
+            <table class="ds-token-table">
+              <thead><tr><th>Token</th><th>Live value</th><th>Where it is used</th></tr></thead>
+              <tbody>
+            <tr data-token-row="--v-color-void"><td><code>--v-color-void</code></td><td><output data-token-value>—</output></td><td>Void Black: home background and text on Ice; shared button text; field and select background.</td></tr>
+            <tr data-token-row="--v-color-graphite"><td><code>--v-color-graphite</code></td><td><output data-token-value>—</output></td><td>Graphite surface: home cards, dark theme raised surface, shared disabled field.</td></tr>
+            <tr data-token-row="--v-color-steel"><td><code>--v-color-steel</code></td><td><output data-token-value>—</output></td><td>Dark Steel: scrollbars, dividers and quiet surfaces on home and inner pages.</td></tr>
+            <tr data-token-row="--v-color-titanium"><td><code>--v-color-titanium</code></td><td><output data-token-value>—</output></td><td>Titanium: secondary text, quiet labels and hover fills on home and inner pages.</td></tr>
+            <tr data-token-row="--v-color-ice"><td><code>--v-color-ice</code></td><td><output data-token-value>—</output></td><td>Ice White: primary text, primary button fill and focus ring colour base.</td></tr>
+            <tr data-token-row="--v-color-pink"><td><code>--v-color-pink</code></td><td><output data-token-value>—</output></td><td>Hot Pink accent: one per screen on the home wordmark, section numbers, detail labels and inner-page kicker rule.</td></tr>
+            <tr data-token-row="--v-color-ink"><td><code>--v-color-ink</code></td><td><output data-token-value>—</output></td><td>Ink: playground shell, editor and code surfaces.</td></tr>
+            <tr data-token-row="--v-color-code"><td><code>--v-color-code</code></td><td><output data-token-value>—</output></td><td>Code text on the home playground editor and output.</td></tr>
+            <tr data-token-row="--v-color-surface"><td><code>--v-color-surface</code></td><td><output data-token-value>—</output></td><td>Inner-page card, stage and tool-card surface.</td></tr>
+            <tr data-token-row="--v-color-line"><td><code>--v-color-line</code></td><td><output data-token-value>—</output></td><td>Hairline borders and grid rules on home and inner pages.</td></tr>
+            <tr data-token-row="--v-color-line-strong"><td><code>--v-color-line-strong</code></td><td><output data-token-value>—</output></td><td>Strong borders on buttons, inputs and panels.</td></tr>
+            <tr data-token-row="--v-color-body"><td><code>--v-color-body</code></td><td><output data-token-value>—</output></td><td>Home body copy colour.</td></tr>
+            <tr data-token-row="--v-color-dim"><td><code>--v-color-dim</code></td><td><output data-token-value>—</output></td><td>Home dim copy colour.</td></tr>
+            <tr data-token-row="--v-color-light-bg"><td><code>--v-color-light-bg</code></td><td><output data-token-value>—</output></td><td>Inner pages light theme background.</td></tr>
+            <tr data-token-row="--v-color-light-surface"><td><code>--v-color-light-surface</code></td><td><output data-token-value>—</output></td><td>Inner pages light theme raised surface.</td></tr>
+            <tr data-token-row="--v-color-light-surface-2"><td><code>--v-color-light-surface-2</code></td><td><output data-token-value>—</output></td><td>Inner pages light theme second surface.</td></tr>
+            <tr data-token-row="--v-color-light-quiet"><td><code>--v-color-light-quiet</code></td><td><output data-token-value>—</output></td><td>Inner pages light theme quiet text and status labels.</td></tr>
+            <tr data-token-row="--v-font-display"><td><code>--v-font-display</code></td><td><output data-token-value>—</output></td><td>Space Grotesk stack: home display headings, inner rail labels, design-system heading stack.</td></tr>
+            <tr data-token-row="--v-font-body"><td><code>--v-font-body</code></td><td><output data-token-value>—</output></td><td>Inter stack: home and inner body copy, fields, selects, buttons on inner pages.</td></tr>
+            <tr data-token-row="--v-font-mono"><td><code>--v-font-mono</code></td><td><output data-token-value>—</output></td><td>JetBrains Mono stack: code, kickers, buttons and micro labels.</td></tr>
+            <tr data-token-row="--v-type-2xs"><td><code>--v-type-2xs</code></td><td><output data-token-value>—</output></td><td>Micro size: home mini buttons and shared badges.</td></tr>
+            <tr data-token-row="--v-type-xs"><td><code>--v-type-xs</code></td><td><output data-token-value>—</output></td><td>Small label size: shared buttons and toggles.</td></tr>
+            <tr data-token-row="--v-type-sm"><td><code>--v-type-sm</code></td><td><output data-token-value>—</output></td><td>Body-small size: home playground code and output, shared fields and selects.</td></tr>
+            <tr data-token-row="--v-type-base"><td><code>--v-type-base</code></td><td><output data-token-value>—</output></td><td>Base body size: home body text.</td></tr>
+            <tr data-token-row="--v-type-lede"><td><code>--v-type-lede</code></td><td><output data-token-value>—</output></td><td>Fluid lede size: home intro paragraph.</td></tr>
+            <tr data-token-row="--v-leading-body"><td><code>--v-leading-body</code></td><td><output data-token-value>—</output></td><td>Base line height: home and inner body copy and shared fields.</td></tr>
+            <tr data-token-row="--v-leading-code"><td><code>--v-leading-code</code></td><td><output data-token-value>—</output></td><td>Code line height: home playground code and textarea.</td></tr>
+            <tr data-token-row="--v-space-1"><td><code>--v-space-1</code></td><td><output data-token-value>—</output></td><td>4 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-2"><td><code>--v-space-2</code></td><td><output data-token-value>—</output></td><td>8 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-3"><td><code>--v-space-3</code></td><td><output data-token-value>—</output></td><td>12 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-4"><td><code>--v-space-4</code></td><td><output data-token-value>—</output></td><td>16 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-5"><td><code>--v-space-5</code></td><td><output data-token-value>—</output></td><td>20 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-6"><td><code>--v-space-6</code></td><td><output data-token-value>—</output></td><td>24 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-7"><td><code>--v-space-7</code></td><td><output data-token-value>—</output></td><td>32 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-8"><td><code>--v-space-8</code></td><td><output data-token-value>—</output></td><td>40 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-9"><td><code>--v-space-9</code></td><td><output data-token-value>—</output></td><td>48 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-space-10"><td><code>--v-space-10</code></td><td><output data-token-value>—</output></td><td>64 px space step: padding, margins and gaps across home, inner pages and shared components.</td></tr>
+            <tr data-token-row="--v-gutter"><td><code>--v-gutter</code></td><td><output data-token-value>—</output></td><td>Shared side gutter clamp: home grid, inner tool pages and top bars.</td></tr>
+            <tr data-token-row="--v-col-gap"><td><code>--v-col-gap</code></td><td><output data-token-value>—</output></td><td>Shared column gap clamp: home grid sections and inner editorial grids.</td></tr>
+            <tr data-token-row="--v-max-width"><td><code>--v-max-width</code></td><td><output data-token-value>—</output></td><td>1480 px shared content maximum: home wraps and inner tool shells.</td></tr>
+            <tr data-token-row="--v-baseline"><td><code>--v-baseline</code></td><td><output data-token-value>—</output></td><td>8 px baseline rhythm: home grid and inner spacing alias.</td></tr>
+            <tr data-token-row="--v-top-h"><td><code>--v-top-h</code></td><td><output data-token-value>—</output></td><td>68 px home top bar height token; home aliases --top to it; inner --top-h stays 64 px.</td></tr>
+            <tr data-token-row="--v-radius-none"><td><code>--v-radius-none</code></td><td><output data-token-value>—</output></td><td>Sharp corners: home grid panels, shared cards and scrollbar thumbs.</td></tr>
+            <tr data-token-row="--v-radius-sm"><td><code>--v-radius-sm</code></td><td><output data-token-value>—</output></td><td>2 px corners: inner buttons, fields and selects, shared buttons.</td></tr>
+            <tr data-token-row="--v-radius-md"><td><code>--v-radius-md</code></td><td><output data-token-value>—</output></td><td>4 px corners: table wrappers and inner hover focus shapes.</td></tr>
+            <tr data-token-row="--v-radius-full"><td><code>--v-radius-full</code></td><td><output data-token-value>—</output></td><td>50% corners: home status dots and round markers.</td></tr>
+            <tr data-token-row="--v-focus-color"><td><code>--v-focus-color</code></td><td><output data-token-value>—</output></td><td>Ice White focus colour, composed into --v-focus-ring.</td></tr>
+            <tr data-token-row="--v-focus-width"><td><code>--v-focus-width</code></td><td><output data-token-value>—</output></td><td>2 px focus outline width, composed into --v-focus-ring.</td></tr>
+            <tr data-token-row="--v-focus-offset"><td><code>--v-focus-offset</code></td><td><output data-token-value>—</output></td><td>4 px home and shared component focus outline offset.</td></tr>
+            <tr data-token-row="--v-focus-offset-inner"><td><code>--v-focus-offset-inner</code></td><td><output data-token-value>—</output></td><td>3 px inner-page focus outline offset.</td></tr>
+            <tr data-token-row="--v-focus-ring"><td><code>--v-focus-ring</code></td><td><output data-token-value>—</output></td><td>Complete focus ring: home :focus-visible, inner :focus-visible, shared buttons, toggles and fields.</td></tr>
+            <tr data-token-row="--v-duration-instant"><td><code>--v-duration-instant</code></td><td><output data-token-value>—</output></td><td>0 s motion length: shared reduced-motion block and instant state changes.</td></tr>
+            <tr data-token-row="--v-duration-fast"><td><code>--v-duration-fast</code></td><td><output data-token-value>—</output></td><td>150 ms: shared toggle and badge transitions.</td></tr>
+            <tr data-token-row="--v-duration-base"><td><code>--v-duration-base</code></td><td><output data-token-value>—</output></td><td>200 ms: home skip link and shared button, field and select transitions.</td></tr>
+            <tr data-token-row="--v-duration-slow"><td><code>--v-duration-slow</code></td><td><output data-token-value>—</output></td><td>350 ms: shared card borders and backgrounds.</td></tr>
+            <tr data-token-row="--v-duration-reveal"><td><code>--v-duration-reveal</code></td><td><output data-token-value>—</output></td><td>900 ms: home scroll reveal opacity and transform.</td></tr>
+            <tr data-token-row="--v-duration-reveal-long"><td><code>--v-duration-reveal-long</code></td><td><output data-token-value>—</output></td><td>1200 ms: home scroll reveal clip line.</td></tr>
+            <tr data-token-row="--v-ease-out"><td><code>--v-ease-out</code></td><td><output data-token-value>—</output></td><td>Shared ease-out curve: home reveal and shared control transitions.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
       <section class="ds-section" id="typography" aria-labelledby="type-title">
@@ -190,23 +260,23 @@
           <div class="Box">
             <div class="Box-header"><h3 class="Box-title">Button</h3></div>
             <div class="Box-body"><div class="ds-demo-row">
-              <button class="Button Button--primary" type="button"><svg class="octicon octicon-play mr-1" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#play"></use></svg>Run</button>
-              <button class="Button" type="button">Secondary</button>
-              <button class="Button Button--danger" type="button">Delete</button>
-              <button class="Button Button--invisible" type="button">Invisible</button>
-              <button class="Button Button--small" type="button" disabled>Disabled</button>
+              <button class="Button Button--primary" type="button" data-vc="button" data-variant="primary"><svg class="octicon octicon-play mr-1" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#play"></use></svg>Run</button>
+              <button class="Button" type="button" data-vc="button" data-variant="secondary">Secondary</button>
+              <button class="Button Button--danger" type="button" data-vc="button" data-variant="secondary">Delete</button>
+              <button class="Button Button--invisible" type="button" data-vc="button" data-variant="quiet">Invisible</button>
+              <button class="Button Button--small" type="button" disabled data-vc="button" data-variant="secondary">Disabled</button>
             </div></div>
           </div>
 
           <div class="Box">
             <div class="Box-header"><h3 class="Box-title">Label</h3></div>
             <div class="Box-body"><div class="ds-demo-row">
-              <span class="Label">Default</span>
-              <span class="Label Label--secondary">Secondary</span>
-              <span class="Label Label--accent">Accent</span>
-              <span class="Label Label--success">Success</span>
-              <span class="Label Label--attention">Attention</span>
-              <span class="Label Label--danger">Danger</span>
+              <span class="Label" data-vc="badge" data-variant="neutral">Default</span>
+              <span class="Label Label--secondary" data-vc="badge" data-variant="neutral">Secondary</span>
+              <span class="Label Label--accent" data-vc="badge" data-variant="accent">Accent</span>
+              <span class="Label Label--success" data-vc="badge" data-variant="neutral">Success</span>
+              <span class="Label Label--attention" data-vc="badge" data-variant="neutral">Attention</span>
+              <span class="Label Label--danger" data-vc="badge" data-variant="neutral">Danger</span>
             </div></div>
           </div>
 
@@ -223,7 +293,7 @@
           <div class="Box">
             <div class="Box-header"><h3 class="Box-title">Subhead</h3></div>
             <div class="Box-body">
-              <div class="Subhead mt-0 mb-0"><h4 class="Subhead-heading Subhead-heading--medium">Section heading</h4><div class="Subhead-description">A short description in the Subhead component.</div><div class="Subhead-actions"><a class="Button Button--small" href="#components">Action</a></div></div>
+              <div class="Subhead mt-0 mb-0"><h4 class="Subhead-heading Subhead-heading--medium">Section heading</h4><div class="Subhead-description">A short description in the Subhead component.</div><div class="Subhead-actions"><a class="Button Button--small" href="#components" data-vc="button" data-variant="secondary">Action</a></div></div>
             </div>
           </div>
 
@@ -246,14 +316,14 @@
           <svg class="octicon octicon-search blankslate-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#search"></use></svg>
           <h4 class="blankslate-heading">Nothing here yet</h4>
           <p class="blankslate-description">Blankslate for empty lists and first-run states.</p>
-          <div class="blankslate-action"><button class="Button Button--primary" type="button">Create the first item</button></div>
+          <div class="blankslate-action"><button class="Button Button--primary" type="button" data-vc="button" data-variant="primary">Create the first item</button></div>
         </div></div>
 
         <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium">Timeline</h3></div>
         <div class="Box"><div class="Box-body">
           <div class="TimelineItem">
             <div class="TimelineItem-badge"><svg class="octicon octicon-git-branch" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#git-branch"></use></svg></div>
-            <div class="TimelineItem-body"><strong>v0.68.1</strong> <span class="Label Label--accent ml-1">Current site</span><div class="text-small color-fg-muted">Primer rebuild, vendored packages, 51 pages, spec/40-primer.md.</div></div>
+            <div class="TimelineItem-body"><strong>v0.68.1</strong> <span class="Label Label--accent ml-1" data-vc="badge" data-variant="accent">Current site</span><div class="text-small color-fg-muted">Primer rebuild, vendored packages, 51 pages, spec/40-primer.md.</div></div>
           </div>
           <div class="TimelineItem">
             <div class="TimelineItem-badge"><svg class="octicon octicon-check" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#check"></use></svg></div>
@@ -272,9 +342,9 @@
           </div></div>
           <div class="Box"><div class="Box-header"><h4 class="Box-title">ActionList</h4></div><div class="Box-body">
             <ul class="ActionListWrap">
-              <li class="ActionListItem"><button class="ActionListContent" type="button"><span class="ActionListItem-label">Copy link</span></button></li>
-              <li class="ActionListItem"><button class="ActionListContent" type="button"><span class="ActionListItem-label">Open in playground</span><span class="ActionListItem-description">Runs the compiler in the browser.</span></button></li>
-              <li class="ActionListItem ActionListItem--danger"><button class="ActionListContent" type="button"><span class="ActionListItem-label">Delete item</span></button></li>
+              <li class="ActionListItem"><button class="ActionListContent" type="button" data-vc="button" data-variant="secondary"><span class="ActionListItem-label">Copy link</span></button></li>
+              <li class="ActionListItem"><button class="ActionListContent" type="button" data-vc="button" data-variant="secondary"><span class="ActionListItem-label">Open in playground</span><span class="ActionListItem-description">Runs the compiler in the browser.</span></button></li>
+              <li class="ActionListItem ActionListItem--danger"><button class="ActionListContent" type="button" data-vc="button" data-variant="secondary"><span class="ActionListItem-label">Delete item</span></button></li>
             </ul>
           </div></div>
         </div>
@@ -291,6 +361,48 @@
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium" id="shared-title">Shared site components</h3><div class="Subhead-description">Seven shared site components, one markup pattern each (<code>data-vc</code> + <code>data-variant</code>), styled by <code>components.css</code> from <code>tokens.css</code>. Focus, hover, disabled, pressed and reduced-motion states are in that one file.</div></div>
+        <div class="ds-grid" data-shared-components>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Button</h3></div><div class="Box-body">
+            <div class="ds-demo-row">
+              <button data-vc="button" data-variant="primary" type="button">Primary</button>
+              <button data-vc="button" data-variant="secondary" type="button">Secondary</button>
+              <button data-vc="button" data-variant="quiet" type="button">Quiet</button>
+              <button data-vc="button" data-variant="secondary" type="button" disabled>Disabled</button>
+            </div>
+            <p class="ds-example-label mt-3">Pattern: <code>&lt;button data-vc="button" data-variant="primary|secondary|quiet"&gt;</code></p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Field</h3></div><div class="Box-body">
+            <label class="ds-example-label" for="ds-shared-field">Field label</label>
+            <input id="ds-shared-field" data-vc="field" type="text" value="Velith" autocomplete="off">
+            <p class="ds-example-label mt-3">Pattern: <code>&lt;input data-vc="field"&gt;</code> or <code>&lt;textarea data-vc="field"&gt;</code></p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Select</h3></div><div class="Box-body">
+            <label class="ds-example-label" for="ds-shared-select">Select label</label>
+            <select id="ds-shared-select" data-vc="select"><option>Dark</option><option>Light</option></select>
+            <p class="ds-example-label mt-3">Pattern: <code>&lt;select data-vc="select"&gt;</code></p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Toggle</h3></div><div class="Box-body">
+            <div class="ds-demo-row">
+              <button data-vc="toggle" data-variant="quiet" type="button" aria-pressed="true">On</button>
+              <button data-vc="toggle" data-variant="quiet" type="button" aria-pressed="false">Off</button>
+              <button data-vc="toggle" data-variant="quiet" type="button" aria-pressed="false" disabled>Disabled</button>
+            </div>
+            <p class="ds-example-label mt-3">Pattern: <code>&lt;button data-vc="toggle" data-variant="quiet" aria-pressed="true|false"&gt;</code></p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Badge</h3></div><div class="Box-body">
+            <div class="ds-demo-row">
+              <span data-vc="badge" data-variant="neutral">Neutral</span>
+              <span data-vc="badge" data-variant="accent">Accent</span>
+            </div>
+            <p class="ds-example-label mt-3">Pattern: <code>&lt;span data-vc="badge" data-variant="neutral|accent"&gt;</code></p>
+          </div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Card</h3></div><div class="Box-body">
+            <div data-vc="card">Shared card surface using the site tokens.</div>
+            <p class="ds-example-label mt-3">Pattern: <code>&lt;div data-vc="card"&gt;</code></p>
+          </div></div>
         </div>
 
         <div class="Subhead"><h3 class="Subhead-heading Subhead-heading--medium">Layout primitives</h3></div>
@@ -344,15 +456,15 @@
         <div class="Subhead"><h2 class="Subhead-heading" id="frontage-title">Black chrome frontage · <span data-velith-version="site">v0.78.2</span></h2><div class="Subhead-description">The home page (<code>index.html</code>) uses this frontage system directly in <code>home.css</code> with no Primer CSS. Inner pages keep Primer from v0.68.1 and receive it through the "VELITH FRONTAGE" layer at the end of <code>style.css</code>. The frontage first shipped in site release v0.78.1 and was refined in v0.78.2.</div></div>
         <div class="ds-grid">
           <div class="Box"><div class="Box-header"><h3 class="Box-title">Palette</h3></div><div class="Box-body text-small color-fg-muted">
-            <span class="Label" style="background:#08090B;color:#F1F3F7">Void Black #08090B</span>
-            <span class="Label" style="background:#17191E;color:#F1F3F7">Graphite #17191E</span>
-            <span class="Label" style="background:#292D34;color:#F1F3F7">Dark Steel #292D34</span>
-            <span class="Label" style="background:#B9BEC8;color:#08090B">Titanium #B9BEC8</span>
-            <span class="Label" style="background:#F1F3F7;color:#08090B">Ice White #F1F3F7</span>
-            <span class="Label" style="background:#FF5C9A;color:#08090B">Accent · Hot Pink #FF5C9A (once per screen)</span>
+            <span class="Label" style="background:var(--v-color-void);color:var(--v-color-ice)" data-vc="badge" data-variant="neutral">Void Black · --v-color-void</span>
+            <span class="Label" style="background:var(--v-color-graphite);color:var(--v-color-ice)" data-vc="badge" data-variant="neutral">Graphite · --v-color-graphite</span>
+            <span class="Label" style="background:var(--v-color-steel);color:var(--v-color-ice)" data-vc="badge" data-variant="neutral">Dark Steel · --v-color-steel</span>
+            <span class="Label" style="background:var(--v-color-titanium);color:var(--v-color-void)" data-vc="badge" data-variant="neutral">Titanium · --v-color-titanium</span>
+            <span class="Label" style="background:var(--v-color-ice);color:var(--v-color-void)" data-vc="badge" data-variant="neutral">Ice White · --v-color-ice</span>
+            <span class="Label" style="background:var(--v-color-pink);color:var(--v-color-void)" data-vc="badge" data-variant="neutral">Accent · Hot Pink · --v-color-pink (once per screen)</span>
           </div></div>
           <div class="Box"><div class="Box-header"><h3 class="Box-title">Type and motion</h3></div><div class="Box-body text-small color-fg-muted">Space Grotesk for display, Inter for body, JetBrains Mono for code — all self-hosted under <code>assets/fonts/</code> with OFL licences. Three.js 0.170.0 and Lenis 1.1.18 are vendored under <code>vendor/</code>; smooth scroll, reveals and the WebGL hero respect <code>prefers-reduced-motion</code>, and phones get the still <code>hero-sculpture.webp</code>.</div></div>
-          <div class="Box"><div class="Box-header"><h3 class="Box-title">Front page files</h3></div><div class="Box-body text-small color-fg-muted"><code>home.css</code>, <code>home-core.js</code>, <code>home-pg.js</code>, <code>home-hero.js</code>, <code>home-data.js</code> and <code>index.html</code>. The playground compiles real repository sources with <code>playground-compiler.js</code> and <code>Velith.instantiate</code>. See <a href="spec/45-immersive.md">spec 45</a>.</div></div>
+          <div class="Box"><div class="Box-header"><h3 class="Box-title">Front page files</h3></div><div class="Box-body text-small color-fg-muted"><code>tokens.css</code>, <code>components.css</code>, <code>home.css</code>, <code>home-core.js</code>, <code>home-pg.js</code>, <code>home-hero.js</code>, <code>home-data.js</code> and <code>index.html</code>; site token and component audit in spec 45.12. The playground compiles real repository sources with <code>playground-compiler.js</code> and <code>Velith.instantiate</code>. See <a href="spec/45-immersive.md">spec 45</a>.</div></div>
         </div>
       </section>
 
@@ -373,5 +485,15 @@
   <script src="velith.js"></script>
   <script src="primer-theme.js"></script>
   <script>Velith.initTheme();</script>
+  <script>
+  (function () {
+    var root = getComputedStyle(document.documentElement);
+    document.querySelectorAll("[data-token-row]").forEach(function (row) {
+      var name = row.getAttribute("data-token-row");
+      var out = row.querySelector("[data-token-value]");
+      if (out) out.textContent = root.getPropertyValue(name).trim() || "—";
+    });
+  })();
+  </script>
 </body>
 </html>

@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -39,14 +41,14 @@
       <small>error handling</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="weather.html">Weather</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="budget.html">Budget</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md">Spec</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="weather.html" data-vc="button" data-variant="quiet">Weather</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="budget.html" data-vc="button" data-variant="quiet">Budget</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/docs/spec/16-error-handling.md" data-vc="button" data-variant="quiet">Spec</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -62,9 +64,9 @@
     <p class="app-hint">The outputs in this guide are real outputs from the Wasm build used by this site. On a native build, <code>parse_int</code> and <code>parse_float</code> errors also include the rejected text, for example <code>invalid integer: nope</code>.</p>
 
     <div class="tool-grid app-layout">
-      <section class="tool-card Box" aria-labelledby="ex1-title">
+      <section class="tool-card Box" aria-labelledby="ex1-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex1-title">01 / Return Result and match it</span>
+          <span class="label Label Label--secondary" id="ex1-title" data-vc="badge" data-variant="neutral">01 / Return Result and match it</span>
           <span class="meta Text text-small color-fg-muted">Result</span>
         </div>
         <p>A function that can fail returns <code>Result&lt;T, String&gt;</code>. Build <code>Ok(value)</code> on success and <code>Err(message)</code> on failure, then handle both arms with <code>match</code>.</p>
@@ -89,9 +91,9 @@ fn main() {
 7 -&gt; error: odd number</code></pre>
       </section>
 
-      <section class="tool-card Box" aria-labelledby="ex2-title">
+      <section class="tool-card Box" aria-labelledby="ex2-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex2-title">02 / Pass errors up with ?</span>
+          <span class="label Label Label--secondary" id="ex2-title" data-vc="badge" data-variant="neutral">02 / Pass errors up with ?</span>
           <span class="meta Text text-small color-fg-muted">? operator</span>
         </div>
         <p><code>expr?</code> evaluates to the success value, or returns the <code>Err</code> to the caller at once. Both functions return <code>Result&lt;..., String&gt;</code>, so <code>?</code> works at each step. If the return type does not match, the compiler gives E0327 with a suggestion.</p>
@@ -127,9 +129,9 @@ error: must be positive
 error: invalid integer</code></pre>
       </section>
 
-      <section class="tool-card Box" aria-labelledby="ex3-title">
+      <section class="tool-card Box" aria-labelledby="ex3-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex3-title">03 / Option and ? for missing values</span>
+          <span class="label Label Label--secondary" id="ex3-title" data-vc="badge" data-variant="neutral">03 / Option and ? for missing values</span>
           <span class="meta Text text-small color-fg-muted">Option</span>
         </div>
         <p><code>Option&lt;T&gt;</code> is <code>Some(value)</code> or <code>None</code>. <code>?</code> on an <code>Option</code> returns <code>None</code> early, so the caller can decide what a missing value means.</p>
@@ -163,9 +165,9 @@ fn main() {
 no even number</code></pre>
       </section>
 
-      <section class="tool-card Box" aria-labelledby="ex4-title">
+      <section class="tool-card Box" aria-labelledby="ex4-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex4-title">04 / unwrap, expect and panic</span>
+          <span class="label Label Label--secondary" id="ex4-title" data-vc="badge" data-variant="neutral">04 / unwrap, expect and panic</span>
           <span class="meta Text text-small color-fg-muted">Stop on purpose</span>
         </div>
         <p><code>unwrap()</code> returns the value or stops; <code>expect("message")</code> adds your own message first. <code>panic("message")</code> stops directly. The message includes the file and line where the failure happened, and the program exits with code 1 on native builds. In Wasm, the page shows the panic message in its error state and the console logs it.</p>
@@ -177,9 +179,9 @@ no even number</code></pre>
         <p class="app-hint">On <code>Option</code>, <code>unwrap()</code> reports <code>called unwrap on Option::None at file:line</code>. On <code>Result</code>, <code>unwrap()</code> includes the error value when it is a <code>String</code>.</p>
       </section>
 
-      <section class="tool-card Box" aria-labelledby="ex5-title">
+      <section class="tool-card Box" aria-labelledby="ex5-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex5-title">05 / Honest standard library results</span>
+          <span class="label Label Label--secondary" id="ex5-title" data-vc="badge" data-variant="neutral">05 / Honest standard library results</span>
           <span class="meta Text text-small color-fg-muted">std/json · parse_int_or</span>
         </div>
         <p>Fallible standard library calls return <code>Result</code>: <code>parse_int</code>, <code>parse_float</code>, <code>std/json</code> <code>parse</code>, and <code>std/io</code> <code>read_file</code> and <code>write_file</code>. <code>web::fetch</code> sends network, timeout and non-2xx HTTP failures to <code>on_error(message)</code>. When the old behaviour is what you want, use the clearly named <code>parse_int_or</code> and <code>parse_float_or</code>.</p>
@@ -198,9 +200,9 @@ fallback: 0</code></pre>
         <p class="app-hint">The <a href="todo.html">Todo CLI</a> uses <code>?</code> for file reads, writes and JSON, and prints a clear message for invalid stored JSON, missing ids and save errors. The <a href="weather.html">weather page</a> handles fetch and JSON errors. The playground preset <strong>Result and ? end to end</strong> runs a full example in your browser.</p>
       </section>
 
-      <section class="tool-card Box" aria-labelledby="ex6-title">
+      <section class="tool-card Box" aria-labelledby="ex6-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ex6-title">06 / Option and Result methods</span>
+          <span class="label Label Label--secondary" id="ex6-title" data-vc="badge" data-variant="neutral">06 / Option and Result methods</span>
           <span class="meta Text text-small color-fg-muted">v0.28 · map · and_then · ok_or · ?</span>
         </div>
         <p>New in v0.28: <code>Option</code> has <code>is_some()</code>, <code>is_none()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>and_then(f)</code> and <code>ok_or(err)</code>. <code>Result</code> has <code>is_ok()</code>, <code>is_err()</code>, <code>unwrap_or(default)</code>, <code>map(f)</code>, <code>map_err(f)</code> and <code>and_then(f)</code>. Failure variants pass through <code>map</code>, <code>map_err</code> and <code>and_then</code> unchanged, and <code>?</code> works with the results, for example <code>lookup(xs, i).ok_or("missing")?</code>.</p>

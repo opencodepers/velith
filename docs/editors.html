@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -39,14 +41,14 @@
       <small>editors</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" aria-current="page">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html">Sheets</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only" href="start.html" data-vc="button" data-variant="secondary">Start</a>
+      <a class="pill-btn wide-only" href="learn.html" data-vc="button" data-variant="secondary">Learn</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" aria-current="page" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="sheets.html" data-vc="button" data-variant="quiet">Sheets</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -60,9 +62,9 @@
     <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/tree/main/editors/vscode">editors/vscode</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/lsp.ts">compiler/src/lsp.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/compiler/src/analysis.ts">compiler/src/analysis.ts</a> · <a href="https://github.com/opencodepers/velith/blob/main/scripts/test_lsp.mjs">scripts/test_lsp.mjs</a></p>
 
     <div class="tool-grid">
-      <section class="tool-card Box" aria-labelledby="ext-title">
+      <section class="tool-card Box" aria-labelledby="ext-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="ext-title">VS Code extension</span>
+          <span class="label Label Label--secondary" id="ext-title" data-vc="badge" data-variant="neutral">VS Code extension</span>
           <span class="meta Text text-small color-fg-muted">editors/vscode · no build step, no dependencies</span>
         </div>
         <p class="app-hint">A plain folder with one Node entry file. It sets the <code>velith</code> language id, links <code>.vel</code> files, contributes a TextMate grammar, language configuration and snippets, and starts <code>velith lsp</code> with Node's <code>child_process.spawn</code> over stdin/stdout.</p>
@@ -92,9 +94,9 @@ code --extensionDevelopmentPath="$PWD/editors/vscode"
         <p class="app-hint"><strong>Not yet:</strong> still no semantic tokens, no call hierarchy, no snippets inside completion and no incremental sync. The extension is not published to the VS Code Marketplace; load the folder as above. The editor providers are wired in <code>extension.js</code> and the server side is tested end to end by <code>scripts/test_lsp.mjs</code>; interactive VS Code UI actions (Workspace Symbols picker, Quick Fix menu, Inlay Hints toggle) are unverified in this repository (no VS Code binary or display in the test environment).</p>
       </section>
 
-      <section class="tool-card Box" aria-labelledby="lsp-title">
+      <section class="tool-card Box" aria-labelledby="lsp-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="lsp-title">Language server</span>
+          <span class="label Label Label--secondary" id="lsp-title" data-vc="badge" data-variant="neutral">Language server</span>
           <span class="meta Text text-small color-fg-muted">velith lsp · JSON-RPC over stdio</span>
         </div>
         <p class="app-hint"><code>velith lsp</code> reads JSON-RPC 2.0 messages with <code>Content-Length</code> headers on stdin and writes replies on stdout. Completion, hover, definition, references, rename, signature help, document symbols, workspace symbols, code actions and inlay hints use the compiler's own parse, module, type and standard-library data; they do not guess signatures with regexes.</p>

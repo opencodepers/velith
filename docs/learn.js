@@ -99,6 +99,8 @@
         var b = document.createElement("button");
         b.type = "button";
         b.className = "rail-btn";
+        b.setAttribute("data-vc", "button");
+        b.setAttribute("data-variant", "quiet");
         b.setAttribute("data-step", step.id);
         var n = document.createElement("span");
         n.className = "n";
@@ -155,6 +157,8 @@
       target.type = "button";
       target.id = "learn-event-target";
       target.className = "lr-target";
+      target.setAttribute("data-vc", "button");
+      target.setAttribute("data-variant", "secondary");
       target.textContent = step.target;
       el.targetSlot.appendChild(target);
     }

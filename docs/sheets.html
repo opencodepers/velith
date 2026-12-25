@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -43,7 +45,7 @@
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding: 8px clamp(8px, 2vw, 18px) 0;
+      padding: var(--v-space-2) clamp(var(--v-space-2), 2vw, 18px) 0;
       position: relative;
     }
     .sh-intro {
@@ -68,7 +70,7 @@
       align-items: center;
       justify-content: center;
       min-height: 36px;
-      padding: 0 12px;
+      padding: 0 var(--v-space-3);
       border: 1px solid var(--borderColor-emphasis);
       border-radius: var(--borderRadius-full);
       background: var(--bgColor-muted);
@@ -97,7 +99,7 @@
     .sh-formula-bar {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--v-space-2);
       min-height: 38px;
       padding: 0 10px;
       border: 1px solid var(--borderColor-emphasis);
@@ -118,7 +120,7 @@
     .sh-fx {
       font: 500 11px/1 var(--fontStack-monospace);
       color: var(--fgColor-disabled);
-      padding-right: 8px;
+      padding-right: var(--v-space-2);
       border-right: 1px solid var(--borderColor-default);
     }
     .sh-formula {
@@ -205,7 +207,7 @@
       margin: 0 -5px -5px 0;
       background: var(--fgColor-accent);
       border: 2px solid var(--bgColor-muted);
-      border-radius: 2px;
+      border-radius: var(--v-radius-sm);
       cursor: crosshair;
       touch-action: none;
       z-index: 7;
@@ -218,11 +220,11 @@
       height: 100%;
       min-width: 0;
       margin: 0;
-      padding: 0 8px;
+      padding: 0 var(--v-space-2);
       border: 0;
       border-right: 1px solid var(--borderColor-default);
       border-bottom: 1px solid var(--borderColor-default);
-      border-radius: 0;
+      border-radius: var(--v-radius-none);
       background: var(--bgColor-muted);
       color: var(--fgColor-default);
       font: 400 12.5px/1 var(--fontStack-monospace);
@@ -255,7 +257,7 @@
       border: 1px solid var(--borderColor-emphasis);
       border-radius: var(--borderRadius-large);
       box-shadow: var(--shadow-floating-large);
-      padding: 12px;
+      padding: var(--v-space-3);
       display: flex;
       flex-direction: column;
       gap: 10px;
@@ -293,7 +295,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: var(--v-space-3);
       min-height: 30px;
       padding: 2px 2px 7px;
       flex-wrap: wrap;
@@ -309,7 +311,7 @@
       line-height: 1.3;
     }
     @media (max-width: 760px) {
-      .sh-main { padding: 6px 8px 0; gap: 5px; }
+      .sh-main { padding: 6px var(--v-space-2) 0; gap: 5px; }
       .sh-intro { font-size: 11px; }
       .sh-toolbar {
         flex-wrap: nowrap;
@@ -343,15 +345,15 @@
       <small>sheets · flagship app</small>
     </a>
     <nav class="top-right d-flex flex-items-center flex-justify-end" aria-label="Primary">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only" href="start.html">Start</a>
-      <a class="pill-btn wide-only" href="learn.html">Learn</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="benchmarks.html">Benchmarks</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html">Playground</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel">Source</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only" href="start.html" data-vc="button" data-variant="secondary">Start</a>
+      <a class="pill-btn wide-only" href="learn.html" data-vc="button" data-variant="secondary">Learn</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="benchmarks.html" data-vc="button" data-variant="quiet">Benchmarks</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="playground.html" data-vc="button" data-variant="quiet">Playground</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel" data-vc="button" data-variant="quiet">Source</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </nav>
@@ -364,21 +366,21 @@
     </p>
 
     <div class="sh-toolbar" role="toolbar" aria-label="Sheet actions">
-      <button id="sheet-new" class="sh-btn accent Button Button--primary Button--small" type="button">New</button>
+      <button id="sheet-new" class="sh-btn accent Button Button--primary Button--small" type="button" data-vc="button" data-variant="primary">New</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-undo" class="sh-btn Button Button--secondary Button--small" type="button">Undo</button>
-      <button id="sheet-redo" class="sh-btn Button Button--secondary Button--small" type="button">Redo</button>
+      <button id="sheet-undo" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Undo</button>
+      <button id="sheet-redo" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Redo</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-copy" class="sh-btn Button Button--secondary Button--small" type="button">Copy</button>
-      <button id="sheet-paste" class="sh-btn Button Button--secondary Button--small" type="button">Paste</button>
+      <button id="sheet-copy" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Copy</button>
+      <button id="sheet-paste" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Paste</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-bold" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle bold for selected cells" aria-label="Bold"><strong>B</strong></button>
-      <button id="sheet-italic" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle italic for selected cells" aria-label="Italic"><em>I</em></button>
-      <button id="sheet-align" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle right alignment for selected cells" aria-label="Right align">→</button>
-      <button id="sheet-numfmt" class="sh-btn Button Button--secondary Button--small" type="button" title="Cycle number format: General, thousands separators, fixed 2 decimals">Number: General</button>
+      <button id="sheet-bold" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle bold for selected cells" aria-label="Bold" data-vc="button" data-variant="secondary"><strong>B</strong></button>
+      <button id="sheet-italic" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle italic for selected cells" aria-label="Italic" data-vc="button" data-variant="secondary"><em>I</em></button>
+      <button id="sheet-align" class="sh-btn Button Button--secondary Button--small" type="button" title="Toggle right alignment for selected cells" aria-label="Right align" data-vc="button" data-variant="secondary">→</button>
+      <button id="sheet-numfmt" class="sh-btn Button Button--secondary Button--small" type="button" title="Cycle number format: General, thousands separators, fixed 2 decimals" data-vc="button" data-variant="secondary">Number: General</button>
       <span class="sh-sep" aria-hidden="true"></span>
-      <button id="sheet-export" class="sh-btn Button Button--secondary Button--small" type="button">Export CSV</button>
-      <button id="sheet-import" class="sh-btn Button Button--secondary Button--small" type="button">Import CSV</button>
+      <button id="sheet-export" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Export CSV</button>
+      <button id="sheet-import" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Import CSV</button>
       <span class="sh-spacer"></span>
       <span id="sheet-save" class="sh-save">Saved locally</span>
     </div>
@@ -386,7 +388,7 @@
     <div class="sh-formula-bar" aria-label="Formula bar">
       <span id="sheet-address" class="sh-addr">A1</span>
       <span class="sh-fx" aria-hidden="true">fx</span>
-      <input id="sheet-formula" class="sh-formula" type="text" placeholder="Type a value or =formula" autocomplete="off" spellcheck="false" aria-label="Formula for the active cell">
+      <input id="sheet-formula" class="sh-formula" type="text" placeholder="Type a value or =formula" autocomplete="off" spellcheck="false" aria-label="Formula for the active cell" data-vc="field">
       <span id="sheet-range" class="sh-range"></span>
     </div>
 
@@ -397,19 +399,19 @@
     <div id="sheet-io" class="sh-io" style="display:none">
       <div class="sh-io-panel Box" role="dialog" aria-label="CSV text">
         <div class="sh-io-head">
-          <span id="sheet-io-title" class="label Label Label--secondary">CSV export</span>
+          <span id="sheet-io-title" class="label Label Label--secondary" data-vc="badge" data-variant="neutral">CSV export</span>
           <div class="sh-io-actions">
-            <button id="sheet-io-copy" class="sh-btn Button Button--secondary Button--small" style="display:none" type="button">Copy CSV</button>
-            <button id="sheet-io-load" class="sh-btn accent Button Button--primary Button--small" style="display:none" type="button">Load CSV</button>
-            <button id="sheet-io-close" class="sh-btn Button Button--secondary Button--small" type="button">Close</button>
+            <button id="sheet-io-copy" class="sh-btn Button Button--secondary Button--small" style="display:none" type="button" data-vc="button" data-variant="secondary">Copy CSV</button>
+            <button id="sheet-io-load" class="sh-btn accent Button Button--primary Button--small" style="display:none" type="button" data-vc="button" data-variant="primary">Load CSV</button>
+            <button id="sheet-io-close" class="sh-btn Button Button--secondary Button--small" type="button" data-vc="button" data-variant="secondary">Close</button>
           </div>
         </div>
-        <textarea id="sheet-csv" class="sh-csv" spellcheck="false" aria-label="CSV text" placeholder="Paste CSV text here"></textarea>
+        <textarea id="sheet-csv" class="sh-csv" spellcheck="false" aria-label="CSV text" placeholder="Paste CSV text here" data-vc="field"></textarea>
       </div>
     </div>
 
     <footer class="sh-statusbar">
-      <span id="sheet-status" class="label Label Label--secondary" aria-live="polite">Loading Velith Sheets...</span>
+      <span id="sheet-status" class="label Label Label--secondary" aria-live="polite" data-vc="badge" data-variant="neutral">Loading Velith Sheets...</span>
       <span class="sh-note">80 × 26 · arrows move · Shift+arrow extends · fill handle drags down/right · drag header edges to resize · Ctrl+C/V/Z/Y</span>
     </footer>
   </main>

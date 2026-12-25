@@ -9,6 +9,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2308090B'/%3E%3Cpath d='M5.6 5h6.6L16 15.6 19.8 5h6.6L19.6 26h-7.2z' fill='%23F1F3F7'/%3E%3C/svg%3E">
   <link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="home.css">
   <script>document.documentElement.classList.add("js");</script>
   <script defer src="vendor/lenis.min.js"></script>
@@ -37,15 +39,15 @@
       <a href="start.html">Documentation</a>
       <a href="built.html">Built with Velith</a>
       <a href="https://github.com/opencodepers/velith" target="_blank" rel="noopener">GitHub</a>
-      <a class="nav-cta" href="#playground">Run Velith <span aria-hidden="true">↗</span></a>
+      <a class="nav-cta" href="#playground" data-vc="button" data-variant="secondary">Run Velith <span aria-hidden="true">↗</span></a>
     </nav>
-    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileMenu">Menu</button>
+    <button class="menu-btn" id="menuBtn" type="button" aria-expanded="false" aria-controls="mobileMenu" data-vc="button" data-variant="secondary">Menu</button>
   </header>
 
   <div class="mobile-menu" id="mobileMenu" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Site menu">
     <div class="mm-top">
       <span class="logo" aria-hidden="true">Velith <span data-velith-version="slash">/ v0.80.0</span></span>
-      <button class="mm-close" id="menuClose" type="button">Close ×</button>
+      <button class="mm-close" id="menuClose" type="button" data-vc="button" data-variant="secondary">Close ×</button>
     </div>
     <nav class="mm-nav" aria-label="Mobile">
       <a href="#language"><span>Language</span><small>03</small></a>
@@ -78,8 +80,8 @@
             <p class="hero-tag"><span class="hero-rise"><span style="--d:.2s">Beyond the</span></span><span class="hero-rise"><span class="line2" style="--d:.3s">Syntax.</span></span></p>
             <p class="hero-deck hero-rise" style="overflow:hidden"><span style="display:block;animation:riseUp 1.15s cubic-bezier(.16,1,.3,1) .42s forwards;transform:translateY(112%)">A programming language built to explore what's possible.</span></p>
             <div class="hero-actions">
-              <a class="btn btn-solid" href="#philosophy" data-cursor="Explore">Explore Velith <span class="ar" aria-hidden="true">↓</span></a>
-              <a class="btn btn-ghost" href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" data-cursor="Open">View on GitHub <span class="ar" aria-hidden="true">↗</span></a>
+              <a class="btn btn-solid" href="#philosophy" data-cursor="Explore" data-vc="button" data-variant="primary">Explore Velith <span class="ar" aria-hidden="true">↓</span></a>
+              <a class="btn btn-ghost" href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" data-cursor="Open" data-vc="button" data-variant="secondary">View on GitHub <span class="ar" aria-hidden="true">↗</span></a>
             </div>
           </div>
         </div>
@@ -180,23 +182,23 @@
 
           <div class="code-win rv" id="codeWin" role="tabpanel" aria-labelledby="tab-catalog" style="--d:120ms">
             <div class="code-tabs" role="tablist" aria-label="Real Velith source files">
-              <button class="code-tab" role="tab" type="button" id="tab-catalog" aria-selected="true" aria-controls="codeWin" data-code-tab="catalog">Data &amp; match</button>
-              <button class="code-tab" role="tab" type="button" id="tab-errors" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="errors">Errors that compose</button>
-              <button class="code-tab" role="tab" type="button" id="tab-collections" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="collections">Collections &amp; closures</button>
-              <button class="code-tab" role="tab" type="button" id="tab-json" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="json">JSON</button>
+              <button class="code-tab" role="tab" type="button" id="tab-catalog" aria-selected="true" aria-controls="codeWin" data-code-tab="catalog" data-vc="button" data-variant="quiet">Data &amp; match</button>
+              <button class="code-tab" role="tab" type="button" id="tab-errors" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="errors" data-vc="button" data-variant="quiet">Errors that compose</button>
+              <button class="code-tab" role="tab" type="button" id="tab-collections" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="collections" data-vc="button" data-variant="quiet">Collections &amp; closures</button>
+              <button class="code-tab" role="tab" type="button" id="tab-json" aria-selected="false" aria-controls="codeWin" tabindex="-1" data-code-tab="json" data-vc="button" data-variant="quiet">JSON</button>
             </div>
             <div class="code-bar">
               <span class="file" id="codeFile">examples/catalog.vel</span>
               <span class="code-actions">
-                <button class="mini-btn" id="codeCopy" type="button" data-cursor="Copy">Copy</button>
-                <button class="mini-btn run" id="codeRun" type="button" data-cursor="Run">Run in playground ↘</button>
-                <a class="mini-btn" id="codeSource" href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" target="_blank" rel="noopener">Source ↗</a>
+                <button class="mini-btn" id="codeCopy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button>
+                <button class="mini-btn run" id="codeRun" type="button" data-cursor="Run" data-vc="button" data-variant="secondary">Run in playground ↘</button>
+                <a class="mini-btn" id="codeSource" href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">Source ↗</a>
               </span>
             </div>
             <div class="code-scroll" id="codeScroll" tabindex="0" role="region" aria-label="Velith source code" data-lenis-prevent>
               <ol class="code-lines" id="codeLines"></ol>
             </div>
-            <noscript><p style="padding:16px;color:#B9BEC8;font:12px/1.7 monospace">Enable JavaScript to highlight the code, or open <a href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" style="color:#F1F3F7">examples/catalog.vel</a> on GitHub.</p></noscript>
+            <noscript><p style="padding:var(--v-space-4);color:var(--v-color-titanium);font:12px/1.7 monospace">Enable JavaScript to highlight the code, or open <a href="https://github.com/opencodepers/velith/blob/main/examples/catalog.vel" style="color:var(--v-color-ice)">examples/catalog.vel</a> on GitHub.</p></noscript>
             <p class="sr-only" id="codeAnnounce" aria-live="polite"></p>
           </div>
         </div>
@@ -213,7 +215,7 @@
           </div>
           <span class="sec-index" aria-hidden="true">Select a layer</span>
         </div>
-        <p class="lede rv" style="max-width:62ch;margin:-22px 0 40px">One small compiler pipeline, two independent back ends and a proof kernel that checks the maths the runtime depends on. Select a layer to see what is implemented and where it lives in the repository.</p>
+        <p class="lede rv" style="max-width:62ch;margin:-22px 0 var(--v-space-8)">One small compiler pipeline, two independent back ends and a proof kernel that checks the maths the runtime depends on. Select a layer to see what is implemented and where it lives in the repository.</p>
 
         <div class="arch-grid">
           <div class="arch-figure rv">
@@ -237,12 +239,12 @@
               <circle cx="108" cy="52" r="2" fill="#292D34"/><circle cx="262" cy="52" r="2" fill="#292D34"/><circle cx="402" cy="52" r="2" fill="#292D34"/><circle cx="526" cy="52" r="2" fill="#292D34"/>
             </svg>
             <div class="arch-tabs" role="group" aria-label="Architecture layers">
-              <button class="arch-tab" type="button" data-arch="compiler" aria-pressed="true"><span class="atn">01</span>Compiler</button>
-              <button class="arch-tab" type="button" data-arch="types" aria-pressed="false"><span class="atn">02</span>Type system</button>
-              <button class="arch-tab" type="button" data-arch="c" aria-pressed="false"><span class="atn">03</span>C back end</button>
-              <button class="arch-tab" type="button" data-arch="wasm" aria-pressed="false"><span class="atn">04</span>WebAssembly</button>
-              <button class="arch-tab" type="button" data-arch="memory" aria-pressed="false"><span class="atn">05</span>Runtime &amp; memory</button>
-              <button class="arch-tab" type="button" data-arch="proof" aria-pressed="false"><span class="atn">06</span>Proof kernel</button>
+              <button class="arch-tab" type="button" data-arch="compiler" aria-pressed="true" data-vc="toggle" data-variant="quiet"><span class="atn">01</span>Compiler</button>
+              <button class="arch-tab" type="button" data-arch="types" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="atn">02</span>Type system</button>
+              <button class="arch-tab" type="button" data-arch="c" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="atn">03</span>C back end</button>
+              <button class="arch-tab" type="button" data-arch="wasm" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="atn">04</span>WebAssembly</button>
+              <button class="arch-tab" type="button" data-arch="memory" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="atn">05</span>Runtime &amp; memory</button>
+              <button class="arch-tab" type="button" data-arch="proof" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="atn">06</span>Proof kernel</button>
             </div>
           </div>
 
@@ -257,7 +259,7 @@
                 <li>CLI: velith run, build, fmt, lint, test, new, cert</li>
                 <li>Language server: diagnostics, rename, references, symbols, quick fixes, inlay hints</li>
               </ul>
-              <div class="arch-links"><a class="mini-btn" href="https://github.com/opencodepers/velith/tree/main/compiler/src" target="_blank" rel="noopener">compiler/src ↗</a><a class="mini-btn" href="spec/07-toolchain.md">Toolchain spec</a></div>
+              <div class="arch-links"><a class="mini-btn" href="https://github.com/opencodepers/velith/tree/main/compiler/src" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">compiler/src ↗</a><a class="mini-btn" href="spec/07-toolchain.md" data-vc="button" data-variant="secondary">Toolchain spec</a></div>
             </div>
             <div class="arch-panel" data-panel="types" hidden>
               <p class="ad-kicker">Static type system</p>
@@ -269,7 +271,7 @@
                 <li>Built-in Result&lt;T, E&gt; and Option&lt;T&gt; with the ? operator</li>
                 <li>Tuples, destructuring, List, Map and Set with user hash / eq keys</li>
               </ul>
-              <div class="arch-links"><a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md" target="_blank" rel="noopener">Type spec on GitHub ↗</a><a class="mini-btn" href="spec/03-types.md">Type spec</a></div>
+              <div class="arch-links"><a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/docs/spec/03-types.md" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">Type spec on GitHub ↗</a><a class="mini-btn" href="spec/03-types.md" data-vc="button" data-variant="secondary">Type spec</a></div>
             </div>
             <div class="arch-panel" data-panel="c" hidden>
               <p class="ad-kicker">Native compilation target</p>
@@ -281,7 +283,7 @@
                 <li>Trial-deletion cycle collector at block and program exit</li>
                 <li>Leak harness: 1,000,000 iterations peak at 432 bytes, end at 0 live bytes</li>
               </ul>
-              <div class="arch-links"><a class="mini-btn" href="spec/18-native-memory.md">Memory spec</a><a class="mini-btn" href="benchmarks.html">Benchmarks</a></div>
+              <div class="arch-links"><a class="mini-btn" href="spec/18-native-memory.md" data-vc="button" data-variant="secondary">Memory spec</a><a class="mini-btn" href="benchmarks.html" data-vc="button" data-variant="secondary">Benchmarks</a></div>
             </div>
             <div class="arch-panel" data-panel="wasm" hidden>
               <p class="ad-kicker">WebAssembly target</p>
@@ -293,7 +295,7 @@
                 <li>Playground compiles Velith to Wasm in this tab</li>
                 <li>Live demos: studio, tide, motion, anim, glfield and Sheets</li>
               </ul>
-              <div class="arch-links"><a class="mini-btn" href="playground.html">Full playground ↗</a><a class="mini-btn" href="spec/10-web-and-playground.md">Web spec</a></div>
+              <div class="arch-links"><a class="mini-btn" href="playground.html" data-vc="button" data-variant="secondary">Full playground ↗</a><a class="mini-btn" href="spec/10-web-and-playground.md" data-vc="button" data-variant="secondary">Web spec</a></div>
             </div>
             <div class="arch-panel" data-panel="memory" hidden>
               <p class="ad-kicker">Runtime and memory</p>
@@ -305,7 +307,7 @@
                 <li>List element assignment xs[i] = value with bounds checks</li>
                 <li>Proven-safe bounds checks are eliminated where possible</li>
               </ul>
-              <div class="arch-links"><a class="mini-btn" href="spec/04-memory.md">Memory model</a><a class="mini-btn" href="spec/18-native-memory.md">Native memory spec</a></div>
+              <div class="arch-links"><a class="mini-btn" href="spec/04-memory.md" data-vc="button" data-variant="secondary">Memory model</a><a class="mini-btn" href="spec/18-native-memory.md" data-vc="button" data-variant="secondary">Native memory spec</a></div>
             </div>
             <div class="arch-panel" data-panel="proof" hidden>
               <p class="ad-kicker">Proof kernel</p>
@@ -317,7 +319,7 @@
                 <li>Kernel: 2,347 lines in stdlib/proof.vel</li>
                 <li>Run it: node compiler/src/cli.ts prove stdlib/mathproof.vel stdlib/animproof.vel</li>
               </ul>
-              <div class="arch-links"><a class="mini-btn" href="proofs.html">Live proof atlas</a><a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/stdlib/proof.vel" target="_blank" rel="noopener">proof.vel ↗</a></div>
+              <div class="arch-links"><a class="mini-btn" href="proofs.html" data-vc="button" data-variant="secondary">Live proof atlas</a><a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/stdlib/proof.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">proof.vel ↗</a></div>
             </div>
           </div>
         </div>
@@ -339,43 +341,43 @@
           </div>
 
           <div class="eco-rows rv" style="--d:100ms">
-            <a class="eco-row" href="packages.html" data-cursor="Open">
+            <a class="eco-row" href="packages.html" data-cursor="Open" data-vc="card">
               <span class="eco-n">01</span>
               <h3>Package manager</h3>
               <div><p>Manifests in <code>velith.toml</code>, exact lockfiles in <code>velith.lock</code>, path, git and registry dependencies, plus add, install, update, publish, search and info. The registry is a git-backed JSON index with two real packages: velith-text and velith-stats.</p><div class="eco-tags"><span>velith.lock</span><span>Semver</span><span>Git-backed registry</span></div></div>
               <span class="eco-go" aria-hidden="true">↗</span>
             </a>
-            <a class="eco-row" href="start.html" data-cursor="Open">
+            <a class="eco-row" href="start.html" data-cursor="Open" data-vc="card">
               <span class="eco-n">02</span>
               <h3>Toolchain</h3>
               <div><p>Format, lint and test with <code>#[test]</code>. Scaffold projects with <code>velith new</code> (cli, lib and web templates), build and run native or Wasm, and issue local TLS certificates with <code>velith cert</code>.</p><div class="eco-tags"><span>fmt</span><span>lint</span><span>test</span><span>new</span><span>run --wasm</span></div></div>
               <span class="eco-go" aria-hidden="true">↗</span>
             </a>
-            <a class="eco-row" href="editors.html" data-cursor="Open">
+            <a class="eco-row" href="editors.html" data-cursor="Open" data-vc="card">
               <span class="eco-n">03</span>
               <h3>Editor intelligence</h3>
               <div><p>A language server for editors: diagnostics, rename, references, signature help, document symbols, workspace symbols, quick fixes and inlay hints. A VS Code extension ships in <code>editors/vscode</code>.</p><div class="eco-tags"><span>LSP</span><span>VS Code</span><span>Quick fixes</span></div></div>
               <span class="eco-go" aria-hidden="true">↗</span>
             </a>
-            <a class="eco-row" href="spec/07-toolchain.md" data-cursor="Spec">
+            <a class="eco-row" href="spec/07-toolchain.md" data-cursor="Spec" data-vc="card">
               <span class="eco-n">04</span>
               <h3>Native + WebAssembly</h3>
               <div><p>One codebase, two back ends. Compile to native C through clang or gcc, or to WebAssembly for Node and the browser. <code>velith run --wasm</code> works with Node.js only.</p><div class="eco-tags"><span>C back end</span><span>Wasm back end</span><span>Browser DOM &amp; WebGL</span></div></div>
               <span class="eco-go" aria-hidden="true">↗</span>
             </a>
-            <a class="eco-row" href="learn.html" data-cursor="Learn">
+            <a class="eco-row" href="learn.html" data-cursor="Learn" data-vc="card">
               <span class="eco-n">05</span>
               <h3>Standard library</h3>
               <div><p>Pure Velith modules for JSON, text, math, time, tensors and neural networks, timelines and clips, HTTP, WebSockets, crypto, TLS, X.509, signatures and a proof kernel — on native and Wasm where the platform allows.</p><div class="eco-tags"><span>std::json</span><span>std::http</span><span>std::tls</span><span>std::tensor</span><span>std::timeline</span><span>std::proof</span></div></div>
               <span class="eco-go" aria-hidden="true">↗</span>
             </a>
-            <a class="eco-row" href="#playground" data-cursor="Run">
+            <a class="eco-row" href="#playground" data-cursor="Run" data-vc="card">
               <span class="eco-n">06</span>
               <h3>The browser lab</h3>
               <div><p>Real Velith programs compiled to Wasm and running in the page: an animation studio, Ember tide, Spiral motion, timeline animation, a WebGL field, Velith Sheets and the full compiler playground below.</p><div class="eco-tags"><span>Live WebGL</span><span>Wasm</span><span>No server</span></div></div>
               <span class="eco-go" aria-hidden="true">↗</span>
             </a>
-            <a class="eco-row" href="built.html" data-cursor="Browse">
+            <a class="eco-row" href="built.html" data-cursor="Browse" data-vc="card">
               <span class="eco-n">07</span>
               <h3>Built in the open</h3>
               <div><p>Thirty-four real apps, demos, tools and libraries are catalogued with source paths, compiled sizes and live links. MIT licensed, developed in public on GitHub.</p><div class="eco-tags"><span>34 entries</span><span>MIT license</span><span>GitHub</span></div></div>
@@ -402,15 +404,15 @@
           <div class="pg-main">
             <div class="pg-top">
               <label for="pgExample">Example</label>
-              <select class="pg-select" id="pgExample" aria-label="Example program"></select>
+              <select class="pg-select" id="pgExample" aria-label="Example program" data-vc="select"></select>
               <span class="pg-file" id="pgFile">examples/hello.vel</span>
-              <button class="pg-run" id="pgRun" type="button" disabled data-cursor="Run"><span aria-hidden="true">▸</span> Run</button>
+              <button class="pg-run" id="pgRun" type="button" disabled data-cursor="Run" data-vc="button" data-variant="primary"><span aria-hidden="true">▸</span> Run</button>
             </div>
             <div class="pg-editor">
               <pre class="pg-gutter" id="pgGutter" aria-hidden="true">1</pre>
               <div class="pg-edit-wrap">
                 <pre class="pg-pre" id="pgPre" aria-hidden="true"></pre>
-                <textarea class="pg-code" id="pgCode" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Velith source code editor"></textarea>
+                <textarea class="pg-code" id="pgCode" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Velith source code editor" data-vc="field"></textarea>
               </div>
             </div>
           </div>
@@ -438,37 +440,37 @@
           <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Contents</span><span class="Counter CounterLabel">11</span></div>
           <nav class="NavList" aria-label="Demos"><ul class="ActionListWrap">
         
-<li class="ActionListItem ActionListItem--navActive"><button type="button" class="rail-btn ActionListContent" data-demo="calculator" aria-current="true"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Calculator</span></button></li>
+<li class="ActionListItem ActionListItem--navActive"><button type="button" class="rail-btn ActionListContent" data-demo="calculator" aria-current="true" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Calculator</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="interest"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Interest</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="interest" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Interest</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="rps"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Rock paper scissors</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="rps" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>Rock paper scissors</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="guess"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Guess the number</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="guess" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">04</span>Guess the number</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="text"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Text tool</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="text" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">05</span>Text tool</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="collatz"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Collatz steps</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="collatz" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">06</span>Collatz steps</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="stats"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Square list</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="stats" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">07</span>Square list</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="shapes"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>Shape match</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="shapes" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">08</span>Shape match</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="alloc"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Alloc loop</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="alloc" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">09</span>Alloc loop</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="ledger"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>Ledger report</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="ledger" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">10</span>Ledger report</span></button></li>
 
         
-<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="train"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Train XOR</span></button></li>
+<li class="ActionListItem"><button type="button" class="rail-btn ActionListContent" data-demo="train" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">11</span>Train XOR</span></button></li>
 
       </ul></nav>
           <div class="rail-foot">Press <kbd>1</kbd> to <kbd>9</kbd> to switch. Every program is compiled from <code>demos/&lt;name&gt;.vel</code>.</div>
@@ -487,17 +489,17 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="calc" data-returns="String" aria-label="Calculator inputs">
               <div class="fields">
                 <div class="field">
                   <label for="calc-a">First number</label>
-                  <input class="arg-input" id="calc-a" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="12.5" autocomplete="off" aria-describedby="calc-a-err">
+                  <input class="arg-input" id="calc-a" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="12.5" autocomplete="off" aria-describedby="calc-a-err" data-vc="field">
                   <span class="err" id="calc-a-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="calc-op">Operation</label>
-                  <select id="calc-op" data-arg data-type="Int">
+                  <select id="calc-op" data-arg data-type="Int" data-vc="select">
                     <option value="0">Add</option>
                     <option value="1">Subtract</option>
                     <option value="2">Multiply</option>
@@ -506,23 +508,23 @@
                 </div>
                 <div class="field">
                   <label for="calc-b">Second number</label>
-                  <input class="arg-input" id="calc-b" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="4" autocomplete="off" aria-describedby="calc-b-err">
+                  <input class="arg-input" id="calc-b" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="4" autocomplete="off" aria-describedby="calc-b-err" data-vc="field">
                   <span class="err" id="calc-b-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Calculate</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Calculate</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>calc(a, op, b)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/calculator.vel">calculator.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy calculator.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/calculator.vel">calculator.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy calculator.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -539,38 +541,38 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="compound" data-returns="String" aria-label="Interest inputs">
               <div class="fields">
                 <div class="field">
                   <label for="int-p">Starting amount</label>
-                  <input class="arg-input" id="int-p" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="1000" autocomplete="off" aria-describedby="int-p-err">
+                  <input class="arg-input" id="int-p" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="1000" autocomplete="off" aria-describedby="int-p-err" data-vc="field">
                   <span class="err" id="int-p-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="int-r">Yearly rate (%)</label>
-                  <input class="arg-input" id="int-r" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="5" autocomplete="off" aria-describedby="int-r-err">
+                  <input class="arg-input" id="int-r" data-arg data-type="Float" data-example="60" type="text" inputmode="decimal" value="5" autocomplete="off" aria-describedby="int-r-err" data-vc="field">
                   <span class="err" id="int-r-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="int-y">Years</label>
-                  <input class="arg-input" id="int-y" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="10" autocomplete="off" aria-describedby="int-y-err">
+                  <input class="arg-input" id="int-y" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="10" autocomplete="off" aria-describedby="int-y-err" data-vc="field">
                   <span class="err" id="int-y-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Calculate</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Calculate</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>compound(principal, rate, years)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/interest.vel">interest.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy interest.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/interest.vel">interest.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy interest.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -587,12 +589,12 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="play" data-returns="String" aria-label="Rock paper scissors inputs">
               <div class="fields one">
                 <div class="field">
                   <label for="rps-player">Your move</label>
-                  <select id="rps-player" data-arg data-type="Int">
+                  <select id="rps-player" data-arg data-type="Int" data-vc="select">
                     <option value="0">Rock</option>
                     <option value="1">Paper</option>
                     <option value="2">Scissors</option>
@@ -601,18 +603,18 @@
                 <input class="arg-input" type="hidden" data-arg data-type="Seed" value="">
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Play</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Play</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>play(player, seed)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/rps.vel">rps.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy rps.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/rps.vel">rps.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy rps.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -629,28 +631,28 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="guess" data-returns="String" aria-label="Number guess input">
               <div class="fields one">
                 <div class="field">
                   <label for="guess-n">Your guess</label>
-                  <input class="arg-input" id="guess-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50" autocomplete="off" aria-describedby="guess-n-err">
+                  <input class="arg-input" id="guess-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50" autocomplete="off" aria-describedby="guess-n-err" data-vc="field">
                   <span class="err" id="guess-n-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Guess</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Guess</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>guess(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/guess.vel">guess.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy guess.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/guess.vel">guess.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy guess.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -667,28 +669,28 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="describe" data-returns="String" aria-label="Text input">
               <div class="fields one">
                 <div class="field">
                   <label for="text-input">Your text</label>
-                  <input class="arg-input" id="text-input" data-arg data-type="String" type="text" value="Velith" autocomplete="off" aria-describedby="text-input-err">
+                  <input class="arg-input" id="text-input" data-arg data-type="String" type="text" value="Velith" autocomplete="off" aria-describedby="text-input-err" data-vc="field">
                   <span class="err" id="text-input-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Run</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>describe(text)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/text.vel">text.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy text.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/text.vel">text.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy text.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -705,28 +707,28 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="collatz" data-returns="String" aria-label="Collatz input">
               <div class="fields one">
                 <div class="field">
                   <label for="collatz-n">Starting number</label>
-                  <input class="arg-input" id="collatz-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="27" autocomplete="off" aria-describedby="collatz-n-err">
+                  <input class="arg-input" id="collatz-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="27" autocomplete="off" aria-describedby="collatz-n-err" data-vc="field">
                   <span class="err" id="collatz-n-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Run</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>collatz(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/collatz.vel">collatz.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy collatz.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/collatz.vel">collatz.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy collatz.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -744,28 +746,28 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="summarize" data-returns="String" aria-label="List inputs">
               <div class="fields one">
                 <div class="field">
                   <label for="stats-n">Count</label>
-                  <input class="arg-input" id="stats-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="stats-n-err">
+                  <input class="arg-input" id="stats-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="stats-n-err" data-vc="field">
                   <span class="err" id="stats-n-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Run</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>summarize(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/stats.vel">stats.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy stats.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/stats.vel">stats.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy stats.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -782,12 +784,12 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="describe_shape" data-returns="String" aria-label="Shape inputs">
               <div class="fields">
                 <div class="field">
                   <label for="shape-kind">Shape</label>
-                  <select id="shape-kind" data-arg data-type="Int">
+                  <select id="shape-kind" data-arg data-type="Int" data-vc="select">
                     <option value="0">Circle</option>
                     <option value="1">Rectangle</option>
                     <option value="2">Square</option>
@@ -795,23 +797,23 @@
                 </div>
                 <div class="field">
                   <label for="shape-size">Size</label>
-                  <input class="arg-input" id="shape-size" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="3" autocomplete="off" aria-describedby="shape-size-err">
+                  <input class="arg-input" id="shape-size" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="3" autocomplete="off" aria-describedby="shape-size-err" data-vc="field">
                   <span class="err" id="shape-size-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Run</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>describe_shape(kind, size)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/shapes.vel">shapes.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy shapes.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/shapes.vel">shapes.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy shapes.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -828,28 +830,28 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="stress" data-returns="String" aria-label="Allocation loop input">
               <div class="fields one">
                 <div class="field">
                   <label for="alloc-n">Iterations</label>
-                  <input class="arg-input" id="alloc-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50000" autocomplete="off" aria-describedby="alloc-n-err">
+                  <input class="arg-input" id="alloc-n" data-arg data-type="Int" data-example="60" type="text" inputmode="numeric" value="50000" autocomplete="off" aria-describedby="alloc-n-err" data-vc="field">
                   <span class="err" id="alloc-n-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Run</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Run</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>stress(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/alloc.vel">alloc.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy alloc.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/alloc.vel">alloc.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy alloc.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -866,28 +868,28 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Run</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-fn="report" data-returns="String" aria-label="Ledger report input">
               <div class="fields one">
                 <div class="field">
                   <label for="ledger-n">Count</label>
-                  <input class="arg-input" id="ledger-n" data-arg data-type="Int" data-example="8" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="ledger-n-err">
+                  <input class="arg-input" id="ledger-n" data-arg data-type="Int" data-example="8" type="text" inputmode="numeric" value="5" autocomplete="off" aria-describedby="ledger-n-err" data-vc="field">
                   <span class="err" id="ledger-n-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Build ledger</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Build ledger</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Result</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Result</span>
               <output class="result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>report(n)</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/ledger.vel">ledger.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy ledger.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/ledger.vel">ledger.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy ledger.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -905,34 +907,34 @@
         <p class="demo-hint" data-output></p>
         <div class="workspace">
           <div class="stage">
-            <div class="stage-head"><span class="label Label Label--secondary">Train</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
+            <div class="stage-head"><span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Train</span><span class="meta Text text-small color-fg-muted" data-wasm-meta></span></div>
             <form class="demo-form" data-form data-trainer data-fn="train_report" data-returns="String" aria-label="XOR training controls">
               <div class="fields">
                 <div class="field">
                   <label for="train-steps">Steps</label>
-                  <input class="arg-input" id="train-steps" data-arg data-type="Int" data-example="200" type="text" inputmode="numeric" value="200" autocomplete="off" aria-describedby="train-steps-err">
+                  <input class="arg-input" id="train-steps" data-arg data-type="Int" data-example="200" type="text" inputmode="numeric" value="200" autocomplete="off" aria-describedby="train-steps-err" data-vc="field">
                   <span class="err" id="train-steps-err" data-err></span>
                 </div>
                 <div class="field">
                   <label for="train-lr">Learning rate</label>
-                  <input class="arg-input" id="train-lr" data-arg data-type="Float" data-example="0.5" type="text" inputmode="decimal" value="0.5" autocomplete="off" aria-describedby="train-lr-err">
+                  <input class="arg-input" id="train-lr" data-arg data-type="Float" data-example="0.5" type="text" inputmode="decimal" value="0.5" autocomplete="off" aria-describedby="train-lr-err" data-vc="field">
                   <span class="err" id="train-lr-err" data-err></span>
                 </div>
               </div>
               <div class="actions">
-                <button class="btn accent" type="submit">Start</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-train-stop>Stop</button>
-                <button class="btn ghost Button Button--secondary" type="button" data-reset>Reset</button>
+                <button class="btn accent" type="submit" data-vc="button" data-variant="primary">Start</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-train-stop data-vc="button" data-variant="secondary">Stop</button>
+                <button class="btn ghost Button Button--secondary" type="button" data-reset data-vc="button" data-variant="secondary">Reset</button>
               </div>
             </form>
             <div class="stage-out">
-              <span class="label Label Label--secondary">Training</span>
+              <span class="label Label Label--secondary" data-vc="badge" data-variant="neutral">Training</span>
               <output class="result train-result" data-result aria-live="polite">Run to see the output.</output>
               <div class="out-meta"><span>train_report(steps, lr)</span><span data-train-iter>iteration 0</span><span data-time></span></div>
             </div>
           </div>
           <div class="code">
-            <div class="bar"><a href="demos/train.vel">train.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy train.vel source">Copy</button></div>
+            <div class="bar"><a href="demos/train.vel">train.vel</a><button class="copy Button Button--invisible Button--small" type="button" data-copy aria-label="Copy train.vel source" data-vc="button" data-variant="quiet">Copy</button></div>
             <pre><code data-source-text>Loading the source...</code></pre>
           </div>
         </div>
@@ -971,9 +973,9 @@
                 <div class="show-stat"><b>Wasm</b><span>Runs in the page</span></div>
               </div>
               <div class="show-links">
-                <a class="btn btn-solid" href="sheets.html" data-cursor="Open">Open Velith Sheets <span class="ar" aria-hidden="true">↗</span></a>
-                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel" target="_blank" rel="noopener">sheets.vel ↗</a>
-                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/sheets_engine.vel" target="_blank" rel="noopener">sheets_engine.vel ↗</a>
+                <a class="btn btn-solid" href="sheets.html" data-cursor="Open" data-vc="button" data-variant="primary">Open Velith Sheets <span class="ar" aria-hidden="true">↗</span></a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/sheets.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">sheets.vel ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/sheets_engine.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">sheets_engine.vel ↗</a>
               </div>
             </div>
           </article>
@@ -990,9 +992,9 @@
                 <p>What it is: the first of four real Velith studio scenes. Up to 2,400 point-sprite shards rise on a spring, orbit a crystal core and pass a 1.8 s latch. Every vertex is computed in Wasm each frame.</p>
                 <p class="stage-detail"><b>The detail</b><span>The 8 s loop is recorded from the same fixed-step 1/60 s clock the page runs: 240 frames at 30 fps into 1,062,140 bytes of VP9. No server and no screen recorder.</span></p>
                 <div class="show-links">
-                  <a class="mini-btn" href="studio.html#sunset" data-cursor="Play">Open studio ↗</a>
-                  <a class="mini-btn" href="studio-gallery.html#sunset" data-cursor="Watch">Recorded clips ↗</a>
-                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel" target="_blank" rel="noopener">studio.vel ↗</a>
+                  <a class="mini-btn" href="studio.html#sunset" data-cursor="Play" data-vc="button" data-variant="secondary">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#sunset" data-cursor="Watch" data-vc="button" data-variant="secondary">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">studio.vel ↗</a>
                 </div>
               </div>
             </article>
@@ -1008,9 +1010,9 @@
                 <p>What it is: a second compiled Velith scene with thin blue shards falling through a slow high drift. The scene swaps in without a page reload and keeps the same fixed-step clock.</p>
                 <p class="stage-detail"><b>The detail</b><span>The cold night rain loop holds 239 frames in 1,663,491 bytes of WebM. The in-page GIF export keeps 100 frames at 320 px and 12.5 fps, encodes both a per-frame adaptive palette and a 256-entry global fallback, and keeps the smaller global fallback (1,902,440 bytes).</span></p>
                 <div class="show-links">
-                  <a class="mini-btn" href="studio.html#rain" data-cursor="Play">Open studio ↗</a>
-                  <a class="mini-btn" href="studio-gallery.html#rain" data-cursor="Watch">Recorded clips ↗</a>
-                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel" target="_blank" rel="noopener">studio_rain.vel ↗</a>
+                  <a class="mini-btn" href="studio.html#rain" data-cursor="Play" data-vc="button" data-variant="secondary">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#rain" data-cursor="Watch" data-vc="button" data-variant="secondary">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_rain.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">studio_rain.vel ↗</a>
                 </div>
               </div>
             </article>
@@ -1026,9 +1028,9 @@
                 <p>What it is: a warm ember ring on a tight close orbit, driven by the same fixed-step 1/60 s clock and Bezier camera keys as the other scenes.</p>
                 <p class="stage-detail"><b>The detail</b><span>The palette blend weight is computed each frame by a fixed-point sampler proved in <code>std::timeline</code>. The loop is 791,188 bytes of WebM at 615 × 380 px.</span></p>
                 <div class="show-links">
-                  <a class="mini-btn" href="studio.html#ember" data-cursor="Play">Open studio ↗</a>
-                  <a class="mini-btn" href="studio-gallery.html#ember" data-cursor="Watch">Recorded clips ↗</a>
-                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel" target="_blank" rel="noopener">studio_ember.vel ↗</a>
+                  <a class="mini-btn" href="studio.html#ember" data-cursor="Play" data-vc="button" data-variant="secondary">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#ember" data-cursor="Watch" data-vc="button" data-variant="secondary">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_ember.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">studio_ember.vel ↗</a>
                 </div>
               </div>
             </article>
@@ -1044,9 +1046,9 @@
                 <p>What it is: a fourth real Velith studio scene where one slow circular camera orbit turns a full circle in 8 s around a lit cyan cluster, so depth, parallax and motion show in the clip. It uses the same fixed-step clock, spring cascade, fixed-point blend weight and recorder helpers as the other scenes.</p>
                 <p class="stage-detail"><b>The detail</b><span>The loop is 238 frames, 7.94 s and 814,360 bytes of VP9 at 615 × 380 px; the committed GIF is 572,586 bytes with a 256-entry global fallback palette. Source: 807 lines in <code>studio_orbit.vel</code>.</span></p>
                 <div class="show-links">
-                  <a class="mini-btn" href="studio.html#orbit" data-cursor="Play">Open studio ↗</a>
-                  <a class="mini-btn" href="studio-gallery.html#orbit" data-cursor="Watch">Recorded clips ↗</a>
-                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_orbit.vel" target="_blank" rel="noopener">studio_orbit.vel ↗</a>
+                  <a class="mini-btn" href="studio.html#orbit" data-cursor="Play" data-vc="button" data-variant="secondary">Open studio ↗</a>
+                  <a class="mini-btn" href="studio-gallery.html#orbit" data-cursor="Watch" data-vc="button" data-variant="secondary">Recorded clips ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/studio_orbit.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">studio_orbit.vel ↗</a>
                 </div>
               </div>
             </article>
@@ -1062,8 +1064,8 @@
                 <p>What it is: a live WebGL demo where up to 1,800 glowing point-sprite lanterns rise on a spring cascade while the camera follows a curved orbit over a dark sea.</p>
                 <p class="stage-detail"><b>The detail</b><span>The camera radius comes from the fixed-point sampler proved in <code>std::timeline</code>. Source: 3,147 lines across four Velith files.</span></p>
                 <div class="show-links">
-                  <a class="mini-btn" href="tide.html" data-cursor="Open">Open tide ↗</a>
-                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel" target="_blank" rel="noopener">tide.vel ↗</a>
+                  <a class="mini-btn" href="tide.html" data-cursor="Open" data-vc="button" data-variant="secondary">Open tide ↗</a>
+                  <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/tide.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">tide.vel ↗</a>
                 </div>
               </div>
             </article>
@@ -1084,9 +1086,9 @@
                 <div class="show-stat"><b>HTTP + WS</b><span>TLS · auth</span></div>
               </div>
               <div class="show-links">
-                <a class="mini-btn" href="chat.html" data-cursor="Open">Open guest client ↗</a>
-                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel" target="_blank" rel="noopener">Server source ↗</a>
-                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel" target="_blank" rel="noopener">Client source ↗</a>
+                <a class="mini-btn" href="chat.html" data-cursor="Open" data-vc="button" data-variant="secondary">Open guest client ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/examples/chat-server/main.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">Server source ↗</a>
+                <a class="mini-btn" href="https://github.com/opencodepers/velith/blob/main/demos/chat.vel" target="_blank" rel="noopener" data-vc="button" data-variant="secondary">Client source ↗</a>
               </div>
               <p class="show-note">To run the full server locally: <code>velith run examples/chat-server/main.vel</code>, then open <code>http://127.0.0.1:8787/</code>.</p>
             </div>
@@ -1095,7 +1097,7 @@
 
         <div class="show-foot rv">
           <p>Thirty-four real builds, each with source paths, compiled sizes and live links.</p>
-          <a class="btn btn-ghost" href="built.html" data-cursor="Browse">Explore Built with Velith <span class="ar" aria-hidden="true">↗</span></a>
+          <a class="btn btn-ghost" href="built.html" data-cursor="Browse" data-vc="button" data-variant="secondary">Explore Built with Velith <span class="ar" aria-hidden="true">↗</span></a>
         </div>
       </div>
     </section>
@@ -1118,8 +1120,8 @@
               <div>
                 <h3>Install</h3>
                 <p>The installer downloads the <span data-velith-version>v0.80.0</span> release archive and prints the PATH line. The toolchain needs Node.js 24 or newer; a C compiler such as <code>clang</code> or <code>gcc</code> is optional for native builds.</p>
-                <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
-                <div class="cmd"><code>velith --version</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <div class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/opencodepers/velith/main/scripts/install.sh | bash</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
+                <div class="cmd"><code>velith --version</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
                 <p class="cmd-out">→ velith 0.76.0</p>
               </div>
             </div>
@@ -1128,9 +1130,9 @@
               <div>
                 <h3>Create and run</h3>
                 <p><code>velith new</code> writes <code>velith.toml</code>, <code>src/main.vel</code> and a README, then prints the next commands. Parameters after <code>--</code> reach the program.</p>
-                <div class="cmd"><code>velith new hello</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
-                <div class="cmd"><code>cd hello</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
-                <div class="cmd"><code>velith run</code><button class="copy" type="button" data-cursor="Copy">Copy</button></div>
+                <div class="cmd"><code>velith new hello</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
+                <div class="cmd"><code>cd hello</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
+                <div class="cmd"><code>velith run</code><button class="copy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button></div>
                 <p class="cmd-out">Hello, world! This is hello.</p>
                 <p>No C compiler? <code>velith run --wasm</code> runs the same project with Node.js only. Use <code>--template web</code> for a browser project, or <code>--template lib</code> for a library.</p>
               </div>
@@ -1151,7 +1153,7 @@
           <div class="program-card rv" style="--d:100ms">
             <div class="code-bar">
               <span class="file">examples/hello.vel</span>
-              <span class="code-actions"><button class="mini-btn" id="startCopy" type="button" data-cursor="Copy">Copy</button><button class="mini-btn run" id="startRun" type="button" data-cursor="Run">Run in playground ↘</button></span>
+              <span class="code-actions"><button class="mini-btn" id="startCopy" type="button" data-cursor="Copy" data-vc="button" data-variant="secondary">Copy</button><button class="mini-btn run" id="startRun" type="button" data-cursor="Run" data-vc="button" data-variant="secondary">Run in playground ↘</button></span>
             </div>
             <div class="code-scroll" tabindex="0" role="region" aria-label="The first Velith program" data-lenis-prevent>
               <ol class="code-lines" id="startCode"></ol>
@@ -1169,8 +1171,8 @@
         <h2 class="rv" id="cta-title" style="--d:60ms">The next chapter is <span class="metal">yours to write.</span></h2>
         <p class="rv" style="--d:130ms">Explore the language. Build something extraordinary.</p>
         <div class="cta-actions rv" style="--d:200ms">
-          <a class="btn btn-solid" href="start.html" data-cursor="Start">Get Started <span class="ar" aria-hidden="true">↗</span></a>
-          <a class="btn btn-ghost" href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" data-cursor="Open">Explore GitHub <span class="ar" aria-hidden="true">↗</span></a>
+          <a class="btn btn-solid" href="start.html" data-cursor="Start" data-vc="button" data-variant="primary">Get Started <span class="ar" aria-hidden="true">↗</span></a>
+          <a class="btn btn-ghost" href="https://github.com/opencodepers/velith" target="_blank" rel="noopener" data-cursor="Open" data-vc="button" data-variant="secondary">Explore GitHub <span class="ar" aria-hidden="true">↗</span></a>
         </div>
       </div>
     </section>

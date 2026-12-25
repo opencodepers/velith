@@ -20,6 +20,8 @@
       el.style.colorScheme = mode;
     })();
   </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="components.css">
   <link rel="stylesheet" href="vendor/primer-primitives.css">
   <link rel="stylesheet" href="vendor/primer.css">
   <link rel="stylesheet" href="vendor/primer-view-components.css">
@@ -39,12 +41,12 @@
       <small>webgl instanced field</small>
     </a>
     <div class="top-right d-flex flex-items-center flex-justify-end">
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html">Demos</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html">Built with Velith</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="gl.html">Lit cube</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="orbit.html">Orbit demo</a>
-      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html">Editors</a>
-      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme">
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="index.html" data-vc="button" data-variant="quiet">Demos</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="built.html" data-vc="button" data-variant="quiet">Built with Velith</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="gl.html" data-vc="button" data-variant="quiet">Lit cube</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="orbit.html" data-vc="button" data-variant="quiet">Orbit demo</a>
+      <a class="pill-btn wide-only Button Button--invisible Button--small d-none d-lg-inline-flex" href="editors.html" data-vc="button" data-variant="quiet">Editors</a>
+      <button class="pill-btn Button Button--secondary Button--small" id="themeBtn" type="button" aria-label="Switch to light theme" data-vc="button" data-variant="secondary">
         <svg class="octicon octicon-moon" viewBox="0 0 16 16" aria-hidden="true"><use href="vendor/octicons/octicons-sprite.svg#moon"></use></svg><span id="themeTxt">Dark</span>
       </button>
     </div>
@@ -54,9 +56,9 @@
     <aside class="rail" aria-label="WebGL field demo controls">
       <div class="rail-head d-flex flex-items-center flex-justify-between"><span class="Text text-small color-fg-muted">Explore</span><span class="Counter CounterLabel">2</span></div>
       <nav class="NavList" aria-label="WebGL field demo controls"><ul class="ActionListWrap">
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-pause" aria-pressed="false"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-reset"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Reset</span></button></li>
-        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-bench"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>VAO bench</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-pause" aria-pressed="false" data-vc="toggle" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">01</span>Pause</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-reset" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">02</span>Reset</span></button></li>
+        <li class="ActionListItem"><button type="button" class="rail-btn" id="gf-bench" data-vc="button" data-variant="quiet"><span class="ActionListItem-label"><span class="n" aria-hidden="true">03</span>VAO bench</span></button></li>
       </ul></nav>
       <div class="rail-foot">
         Drag on the scene to orbit. Release to let it auto-rotate.<br>
@@ -75,9 +77,9 @@
       <p class="built">Built in Velith. <a href="https://github.com/opencodepers/velith/blob/main/demos/glfield.vel">glfield.vel source</a> · <a href="https://github.com/opencodepers/velith/blob/main/stdlib/mat4.vel">stdlib/mat4.vel</a> · <a href="gl.html">WebGL lit cube</a> · <a href="index.html">back to demos</a></p>
       </header>
 
-      <section class="tool-card Box art-workbench" aria-labelledby="gf-title">
+      <section class="tool-card Box art-workbench" aria-labelledby="gf-title" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="gf-title">Instanced cubes over a textured ground, with post effect</span>
+            <span class="label Label Label--secondary" id="gf-title" data-vc="badge" data-variant="neutral">Instanced cubes over a textured ground, with post effect</span>
             <span class="meta Text text-small color-fg-muted">WebGL 2 first · WebGL 1 fallback · Wasm</span>
           </div>
           <div class="gl-stage">
@@ -98,9 +100,9 @@
         </section>
 
       <div class="art-editorial">
-        <aside class="tool-card Box app-side" aria-labelledby="gf-how">
+        <aside class="tool-card Box app-side" aria-labelledby="gf-how" data-vc="card">
           <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-            <span class="label Label Label--secondary" id="gf-how">What runs where</span>
+            <span class="label Label Label--secondary" id="gf-how" data-vc="badge" data-variant="neutral">What runs where</span>
             <span class="meta Text text-small color-fg-muted">Velith vs browser</span>
           </div>
           <ul class="app-notes">
@@ -114,9 +116,9 @@
           </ul>
           <p class="app-hint"><b>What only a real browser can check:</b> GPU shader compilation, rendered pixels and lighting, the visible texture, framebuffer and post effect, real instancing speed, real frame rate, pointer orbit on a real device, responsive layout at 390 px, and actual <code>webglcontextlost</code>/<code>webglcontextrestored</code> events from a GPU reset. Automated checks drive <code>glfield.wasm</code> against a stub WebGL context and a fake clock; their ms/fps numbers come from the test clock. This page is the live test. <code>tools/webgl-check.mjs</code> (v0.69) loads it in headless Chromium on SwiftShader software WebGL, samples the real canvas pixels, fires a real context loss/restore and runs the VAO bench button; its report is software-rendering evidence on one machine, not hardware GPU speed.</p>
         </aside>
-        <section class="tool-card Box gl-code" aria-labelledby="gf-api-title">
+        <section class="tool-card Box gl-code" aria-labelledby="gf-api-title" data-vc="card">
         <div class="tool-head Subhead d-flex flex-items-center flex-justify-between">
-          <span class="label Label Label--secondary" id="gf-api-title">WebGL API in v0.69</span>
+          <span class="label Label Label--secondary" id="gf-api-title" data-vc="badge" data-variant="neutral">WebGL API in v0.69</span>
           <span class="meta Text text-small color-fg-muted">WebGL 2 · Uint32 · VAO · readback · image file</span>
         </div>
         <ul class="app-notes">
